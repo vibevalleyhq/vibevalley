@@ -201,7 +201,7 @@ function WorktreeGroupRow(props: { group: WorktreeGroup; ctx: SidebarTreeCtx }) 
             }}
             tooltip={<Bubble text={tipText()} />}
             class={`relative h-7 flex-row items-center gap-1 rounded-md pr-1.5 ${isSelected() ? "bg-selected" : "hover:bg-hover"}`}
-            style={{ paddingLeft: ROW_BASE_PAD }}
+            style={{ paddingLeft: ROW_BASE_PAD + INDENT_STEP }}
           >
             <If when={isSelected()}>
               <ActiveBar />
@@ -329,7 +329,8 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
               if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
             }}
             tooltip={<Bubble text={repoTip()} />}
-            class={`relative min-h-11 flex-row items-start gap-1 rounded-md py-1.5 pr-1.5 pl-2 ${isRepoSelected() ? "bg-selected" : "hover:bg-hover"}`}
+            class={`relative min-h-11 flex-row items-start gap-1 rounded-md py-1.5 pr-1.5 ${isRepoSelected() ? "bg-selected" : "hover:bg-hover"}`}
+            style={{ paddingLeft: ROW_BASE_PAD }}
           >
             <If when={isRepoSelected()}>
               <ActiveBar />

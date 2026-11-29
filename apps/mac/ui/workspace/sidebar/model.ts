@@ -148,13 +148,9 @@ export interface SidebarTreeCtx {
   readonly openRepoDetail: (path: string) => void;
 }
 
-// Pixel-strict tree grid constants:
-// Depth 0 (Repo):     chevron @ 6,  icon @ 30, label @ 50
-// Depth 1 (Tab):      icon @ 30,    label @ 50
-// Depth 1 (Worktree): chevron @ 18, icon @ 42, label @ 62
-// Depth 2 (Tab):      icon @ 42,    label @ 62
-export const ROW_BASE_PAD = 12;
-export const INDENT_STEP = 14;
+/** Left inset of a repo row; each tree level below it (worktree, then terminal/chat tab) steps in by one `INDENT_STEP`. */
+export const ROW_BASE_PAD = 8;
+export const INDENT_STEP = 12;
 
 export const rowClass = (selected: boolean) => `relative h-7 flex-row items-center gap-1.5 rounded-md pr-1.5 ${selected ? "bg-selected" : "hover:bg-hover"}`;
 export const repoFoldKey = (repo: RepoNode) => `repo:${repo.path}`;
