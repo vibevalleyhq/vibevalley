@@ -29,6 +29,9 @@ mod vdp_bus;
 mod viewer;
 mod voice_asr;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use gpui::{App, AppContext as _, Bounds, Focusable as _, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
 
 pub fn ensure_main_window(cx: &mut App) {

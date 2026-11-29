@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
-import { localUpdateFeedUrl, resolvePackageOptions } from "./build.ts";
+import { localUpdateFeedUrl, parseProfileArg, resolvePackageOptions } from "./build.ts";
 import { buildFinderLayoutScript } from "./dmg-layout.ts";
 import {
   channelBundleId,
@@ -18,7 +18,7 @@ import {
   requireDeveloperId,
   verifyMacExecutable,
 } from "./package-platform.ts";
-import { renderInfoPlist } from "./package.ts";
+import { renderInfoPlist, resolveCargoBuildSpec } from "./package.ts";
 
 test("channel helpers resolve bundle names, bundle IDs, icons, and DMG background across all channels", () => {
   const root = resolve(import.meta.dirname, "../..");
@@ -151,12 +151,34 @@ test("alpha builds default to zip + local file:// update feed while beta and rel
     skipVerify: false,
     skipBuild: false,
   });
-  expect(alpha.profile).toBe("debug");
+  expect(alpha.profile).toBe("alpha");
+  expect(alpha.packageArgs).toContain("--profile");
+  expect(alpha.packageArgs).toContain("alpha");
+  expect(alpha.packageArgs).not.toContain("--shot");
   expect(alpha.makeZip).toBe(true);
   expect(alpha.localFeed).toBe(localUpdateFeedUrl(outDir));
   expect(alpha.localFeed).toBe("file:///Users/dev/My%20Apps/dist/release.json");
   expect(alpha.packageArgs).toContain("--update-feed");
   expect(alpha.packageArgs).toContain("file:///Users/dev/My%20Apps/dist/release.json");
+
+  const alphaDebugShot = resolvePackageOptions({
+    channel: "alpha",
+    targetVersion: "0.1.0-alpha.2",
+    outDir,
+    profileArg: parseProfileArg("debug"),
+    shot: true,
+    noDmg: false,
+    noZip: false,
+    noLocalFeed: false,
+    verify: false,
+    skipVerify: false,
+    skipBuild: false,
+  });
+  expect(alphaDebugShot.profile).toBe("debug");
+  expect(alphaDebugShot.packageArgs).toContain("debug");
+  expect(alphaDebugShot.packageArgs).toContain("--shot");
+  expect(parseProfileArg(undefined)).toBeUndefined();
+  expect(() => parseProfileArg("fast")).toThrow("--profile");
 
   const alphaNoFeed = resolvePackageOptions({
     channel: "alpha",
@@ -191,4 +213,24 @@ test("alpha builds default to zip + local file:// update feed while beta and rel
     expect(plan.localFeed).toBeUndefined();
     expect(plan.packageArgs).not.toContain("--update-feed");
   }
+});
+
+test("resolveCargoBuildSpec uses --profile alpha without shot by default and makes shot opt-in", () => {
+  expect(resolveCargoBuildSpec("alpha")).toEqual({
+    args: ["build", "--locked", "--profile", "alpha", "-p", "vibevalley-mac", "-p", "vibevalley-cli"],
+    env: undefined,
+  });
+  expect(resolveCargoBuildSpec("alpha", { shot: true })).toEqual({
+    args: ["build", "--locked", "--profile", "alpha", "-p", "vibevalley-mac", "-p", "vibevalley-cli", "--features", "vibevalley-mac/shot"],
+    env: undefined,
+  });
+  expect(resolveCargoBuildSpec("debug")).toEqual({
+    args: ["build", "--locked", "-p", "vibevalley-mac", "-p", "vibevalley-cli"],
+    env: { VIBEVALLEY_EMBED_UI: "1" },
+  });
+  expect(resolveCargoBuildSpec("release")).toEqual({
+    args: ["build", "--locked", "--release", "-p", "vibevalley-mac", "-p", "vibevalley-cli"],
+    env: undefined,
+  });
+  expect(() => resolveCargoBuildSpec("release", { shot: true })).toThrow("--shot");
 });
