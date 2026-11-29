@@ -653,7 +653,7 @@ test("english locale renders issues, chat, and settings cleanly with zero crashe
   await fake.pump(app);
   expect(app.count("id:settings-nav")).toBe(1);
   const settingsTexts = app.texts();
-  expect(settingsTexts).toContain("General & Appearance");
+  expect(settingsTexts).toContain("General");
   expect(settingsTexts).toContain("Appearance");
   expect(settingsTexts).toContain("Page language");
 

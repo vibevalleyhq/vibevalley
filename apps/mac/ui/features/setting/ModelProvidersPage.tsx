@@ -87,7 +87,7 @@ export function ModelProvidersPage(props: { embedded?: boolean }) {
   useVdpNode({ testId: "settings-providers-page", role: "region" });
   const query = useQuery(providerQuery);
   const body = () => (
-    <View testID="settings-providers" class="gap-5">
+    <View testID="model-providers" class="gap-5">
       <SettingsReadiness features={["orchestrator", "call"]} selfHref="/settings/providers" />
       <If
         when={ready(query, undefined)}

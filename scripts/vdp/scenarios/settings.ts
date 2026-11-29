@@ -1,16 +1,25 @@
 import { defineScenario } from "../dsl.ts";
 
+// Two-level settings: every nav entry is one page (docs/subsystems/setting.md).
 const SETTING_SECTIONS = [
-  { id: "general", label: "General & Appearance" },
-  { id: "models", label: "Models & Voice" },
-  { id: "capabilities", label: "Memory & Capabilities" },
-  { id: "integrations", label: "Connections & Integrations" },
+  { id: "profile", label: "Profile" },
+  { id: "general", label: "General" },
+  { id: "appearance", label: "Appearance" },
+  { id: "providers", label: "Model Providers" },
+  { id: "models", label: "Model routing" },
+  { id: "voice", label: "Voice" },
+  { id: "memory", label: "Memory" },
+  { id: "skills", label: "Skills" },
+  { id: "mcp", label: "MCP" },
+  { id: "github", label: "GitHub" },
+  { id: "chat", label: "Chat channels" },
+  { id: "remote", label: "Remote access" },
   { id: "about", label: "Data & About" },
 ] as const;
 
 export const settingsScenario = defineScenario({
   id: "settings",
-  description: "Settings navigation via left rail button and 5-section clicks with single Dark General & Appearance sample",
+  description: "Settings navigation via left rail button and every two-level nav entry, with dark General and Providers samples",
   async run(v) {
     const primaryTheme = v.defaultThemes[0] ?? "light";
     const includeDarkSample = v.defaultThemes.length > 1 && v.defaultThemes.includes("dark");
@@ -42,14 +51,10 @@ export const settingsScenario = defineScenario({
       }
     }
 
-    await v.nav("/settings/models/providers");
-    await v.waitRoute("/settings/models/providers");
-    await v.wait("settings-providers-page");
-    await v.assertClean(`settings-providers-${primaryTheme}`);
-    await v.assertLayoutChecks(`settings-providers-${primaryTheme}`);
-    await v.shot(`settings-providers-${primaryTheme}`, { label: `Model Providers (${primaryTheme})`, settleMs: 80 });
-
     if (includeDarkSample) {
+      await v.nav("/settings/providers");
+      await v.waitRoute("/settings/providers");
+      await v.wait("settings-providers-page");
       await v.theme("dark");
       await v.assertClean("settings-providers-dark");
       await v.assertLayoutChecks("settings-providers-dark");

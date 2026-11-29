@@ -108,7 +108,7 @@ export function ModelsPage(props: { embedded?: boolean }) {
         <SettingsPage
           title={t("web.setting.nav.models")}
           description={t("web.setting.models.intro")}
-          action={<TextLink href="/settings/models/providers">{t("web.provider.manageProviders")}</TextLink>}
+          action={<TextLink href="/settings/providers">{t("web.provider.manageProviders")}</TextLink>}
         >
           {body()}
         </SettingsPage>
@@ -312,7 +312,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
       <If when={discoveredTotal() === 0}>
         <SettingsGroup testid="models-empty-cta">
           <SettingRow icon="plug" label={t("web.setting.nav.providers")} hint={t("web.provider.empty")} last>
-            <ButtonLink href="/settings/models/providers" tone="primary" icon="key" testID="models-go-providers">
+            <ButtonLink href="/settings/providers" tone="primary" icon="key" testID="models-go-providers">
               {t("web.provider.emptyCta")}
             </ButtonLink>
           </SettingRow>

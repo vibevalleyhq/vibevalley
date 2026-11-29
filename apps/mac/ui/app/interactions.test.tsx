@@ -611,6 +611,9 @@ test("settings: general settings route renders controls and persists updates", a
   expect(fake.calls.find((c) => c.op === "setting.update")?.payload).toMatchObject({ locale: "en" });
   expect(fake.calls.find((c) => c.op === "host.locale")?.payload).toBe("en");
 
+  // Theme lives on its own Appearance page in the two-level settings layout.
+  await app.press("id:settings-section-appearance");
+  await app.waitFor("id:theme-dark");
   await app.press("id:theme-dark");
   expect(fake.calls.find((c) => c.op === "host.theme")?.payload).toBe("dark");
 });
@@ -797,6 +800,8 @@ test("regression: defineStored preferences persist through nsh Storage and survi
   });
 
   await first.app.press("id:start-farm");
+  await first.app.press("id:settings-section-appearance");
+  await first.app.waitFor("id:theme-dark");
   await first.app.press("id:theme-dark");
   await first.app.press("id:scale-110");
   await first.app.waitUntil(() => {
@@ -817,6 +822,7 @@ test("regression: defineStored preferences persist through nsh Storage and survi
   await reloaded.app.waitUntil(() => reloaded.app.viewStyle("id:start-farm")?.backgroundColor !== undefined);
   expect(reloaded.app.viewStyle("id:start-workbench")?.backgroundColor).toBeUndefined();
 
+  await reloaded.app.press("id:settings-section-appearance");
   await reloaded.app.waitUntil(
     () => reloaded.app.viewStyle("id:theme-dark")?.backgroundColor !== undefined && reloaded.app.viewStyle("id:scale-110")?.backgroundColor !== undefined,
   );

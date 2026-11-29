@@ -264,7 +264,7 @@ export function McpSettingsPage(props: { embedded?: boolean }) {
         )}
       </If>
 
-      <SettingsGroup title={props.embedded === true ? t("web.setting.nav.mcp") : undefined} action={props.embedded === true ? refreshButton() : undefined}>
+      <SettingsGroup title={props.embedded === true ? t("web.setting.mcp.params") : undefined} action={props.embedded === true ? refreshButton() : undefined}>
         <SettingRow label={t("web.setting.mcp.projectScopeTitle")} hint={t("web.setting.mcp.projectScopeHint")}>
           <Select
             label={t("web.setting.mcp.selectRepo")}

@@ -3854,7 +3854,7 @@ export const catalogs = {
         generalAppearance: "通用与外观",
         appearance: "外观",
         providers: "模型商",
-        models: "模型与模型策略",
+        models: "模型分配",
         modelsVoice: "模型与语音",
         capabilities: "记忆与能力",
         mcp: "MCP 接入",
@@ -3863,36 +3863,24 @@ export const catalogs = {
         chat: "聊天通道",
         integrations: "连接与集成",
         width: "导航的宽窄（拖动，双击回默认）",
-        groupWorkspace: "工作台与能力",
-        groupConnect: "连接与集成",
-        groupAbout: "数据与关于",
+        groupConnect: "连接",
+        profile: "个人资料",
+        general: "通用",
+        voice: "语音",
+        memory: "记忆",
+        skills: "技能",
+        groupPersonal: "个人",
+        groupGeneral: "偏好",
+        groupModels: "模型",
+        groupAgent: "能力",
+        groupSystem: "系统",
       },
-      generalAppearance: { intro: "设置个人名片、界面语言、默认启动页、主题外观、动效与终端字体。" },
-      modelsVoice: {
-        intro: "统一管理模型商 API 密钥、各业务场景主备选模型策略与 MOSS Live 实时语音试音台。",
-        tabPolicy: "场景策略",
-        tabProviders: "模型商密钥",
-        tabVoice: "语音试音台",
-      },
-      capabilitiesSection: {
-        intro: "管理外部记忆来源与内置/扩展技能目录；可按需前往环境与队友页面。",
-        tabMemory: "外部记忆",
-        tabSkills: "技能目录",
-        jumpRuntimes: "前往环境",
-        jumpAgents: "前往队友",
-      },
+      capabilitiesSection: { tabMemory: "外部记忆", tabSkills: "技能目录" },
       integrations: {
-        intro: "以卡片总览与按需展开管理 MCP 工具接入、GitHub 交付凭据、聊天通道与远程设备配对。",
-        back: "所有集成",
-        configure: "配置",
         mcpHint: "一键写入本地编码工具 MCP 配置或查看连接参数",
         githubHint: "PR 推送与代码检查所用 Token 与 gh 登录状态",
         chatHint: "微信、飞书与 QQ 对话接入及配对状态",
         remoteHint: "手机端与远程设备局域网 / Tailscale 接入配对",
-        readyCount: "{installed}/{total} 已接入",
-        chatReady: "多平台通道",
-        remoteEnabled: "已开启 · {n} 台设备",
-        remoteDisabled: "已关闭",
       },
       dataAboutSection: { intro: "查看服务端版本、桌面自动更新、命令行安装状态、本机目录与存储后端。" },
       words: {
@@ -4017,6 +4005,7 @@ export const catalogs = {
         legacyGlobalBody: "检测到 $HOME 全局配置目录下仍有历史 vibevalley 条目，建议清理以防跨项目端口冲突",
         cleanupLegacyGlobal: "一键清理全局残留",
         cleanedLegacyToast: "已清理 {count} 处旧版全局 MCP 配置",
+        params: "接入参数",
       },
       data: {
         storageTitle: "存储后端",
@@ -4107,6 +4096,16 @@ export const catalogs = {
       },
       readiness: { ready: "{feature}：可以用了", lacks: "{feature}：{why}", fix: "去设置" },
       remote: { toggleLabel: "手机与客户端接入", toggleHint: "开启后允许已配对设备通过局域网直连或 Tailscale 连接到这台 Mac。" },
+      pages: {
+        profile: "显示名称、简介与头像，出现在总览与频道里。",
+        general: "界面语言、启动时打开的页面与灵动岛。",
+        appearance: "主题、动效、界面缩放与终端字体。",
+        providers: "各模型商的连接与 API 密钥；验证后即可在模型分配里选用。",
+        models: "为对话、润色、语音、生图与深度搜索指定使用的模型。",
+        voice: "实时语音通话与试音台。",
+        memory: "外部记忆来源：启用后主助手与执行会话可以读写。",
+        skills: "内置与扩展技能目录。",
+      },
     },
     "web.shell": {
       sidebar: {
@@ -8449,7 +8448,7 @@ export const catalogs = {
         generalAppearance: "General & Appearance",
         appearance: "Appearance",
         providers: "Model Providers",
-        models: "Models & Model Policy",
+        models: "Model routing",
         modelsVoice: "Models & Voice",
         capabilities: "Memory & Capabilities",
         mcp: "MCP Integrations",
@@ -8458,36 +8457,24 @@ export const catalogs = {
         chat: "Chat Channels",
         integrations: "Connections & Integrations",
         width: "Navigation width (drag; double-click for the default)",
-        groupWorkspace: "Workbench & Capabilities",
-        groupConnect: "Connections & Integrations",
-        groupAbout: "Data & About",
+        groupConnect: "Connections",
+        profile: "Profile",
+        general: "General",
+        voice: "Voice",
+        memory: "Memory",
+        skills: "Skills",
+        groupPersonal: "Personal",
+        groupGeneral: "Preferences",
+        groupModels: "Models",
+        groupAgent: "Capabilities",
+        groupSystem: "System",
       },
-      generalAppearance: { intro: "Customize your profile card, language, startup screen, theme, animations, and terminal typography." },
-      modelsVoice: {
-        intro: "Manage provider API keys, per-scene primary and fallback model policies, and the MOSS Live voice stage in one place.",
-        tabPolicy: "Scene Policy",
-        tabProviders: "Provider Keys",
-        tabVoice: "Voice Stage",
-      },
-      capabilitiesSection: {
-        intro: "Configure external memory sources and browse built-in or installed skills.",
-        tabMemory: "External Memory",
-        tabSkills: "Skills",
-        jumpRuntimes: "Open Runtimes",
-        jumpAgents: "Open Agents",
-      },
+      capabilitiesSection: { tabMemory: "External Memory", tabSkills: "Skills" },
       integrations: {
-        intro: "Review and configure MCP host integrations, GitHub delivery credentials, chat channels, and remote pairing.",
-        back: "All Integrations",
-        configure: "Configure",
         mcpHint: "Install VibeValley MCP into local coding tools or copy snippets",
         githubHint: "Token and local gh CLI authentication for pushing PRs and checks",
         chatHint: "WeChat, Feishu/Lark, and QQ messaging bridges",
         remoteHint: "Pair mobile apps and remote clients via LAN or Tailscale",
-        readyCount: "{installed}/{total} installed",
-        chatReady: "Bridges",
-        remoteEnabled: "Enabled · {n} devices",
-        remoteDisabled: "Off",
       },
       dataAboutSection: { intro: "Inspect version, desktop auto-updates, CLI installation, local paths, and active storage backend." },
       words: {
@@ -8613,6 +8600,7 @@ export const catalogs = {
         legacyGlobalBody: "Found legacy vibevalley entries in $HOME global host configs; clean up to avoid port conflicts",
         cleanupLegacyGlobal: "Clean legacy global",
         cleanedLegacyToast: "Removed {count} legacy global MCP config(s)",
+        params: "Connection",
       },
       data: {
         storageTitle: "Storage Backend",
@@ -8705,6 +8693,16 @@ export const catalogs = {
       },
       readiness: { ready: "{feature}: ready", lacks: "{feature}: {why}", fix: "Set it up" },
       remote: { toggleLabel: "Mobile & client listener", toggleHint: "Allow paired devices to connect to this Mac over local Wi-Fi LAN or Tailscale." },
+      pages: {
+        profile: "Your display name, bio and avatar, shown on the dashboard and in channels.",
+        general: "Interface language, the page to open at launch, and the island.",
+        appearance: "Theme, motion, interface scale and terminal font.",
+        providers: "Connections and API keys for each model provider; once verified they can be picked in Model routing.",
+        models: "Choose the model for chat, polishing, voice, images and deep search.",
+        voice: "Realtime voice calls and the test bench.",
+        memory: "External memory sources the orchestrator and sessions can read and write once enabled.",
+        skills: "Built-in and extension skill catalog.",
+      },
     },
     "web.shell": {
       sidebar: {
@@ -13052,9 +13050,6 @@ export interface Messages {
   "web.setting.appearance.themes.dark": undefined;
   "web.setting.appearance.themes.light": undefined;
   "web.setting.appearance.themes.system": undefined;
-  "web.setting.capabilitiesSection.intro": undefined;
-  "web.setting.capabilitiesSection.jumpAgents": undefined;
-  "web.setting.capabilitiesSection.jumpRuntimes": undefined;
   "web.setting.capabilitiesSection.tabMemory": undefined;
   "web.setting.capabilitiesSection.tabSkills": undefined;
   "web.setting.data.backend": undefined;
@@ -13101,7 +13096,6 @@ export interface Messages {
   "web.setting.general.starts.farm": undefined;
   "web.setting.general.starts.workbench": undefined;
   "web.setting.general.startupTitle": undefined;
-  "web.setting.generalAppearance.intro": undefined;
   "web.setting.github.cli": undefined;
   "web.setting.github.cliHint": undefined;
   "web.setting.github.login": undefined;
@@ -13118,16 +13112,9 @@ export interface Messages {
   "web.setting.github.tokenConfigured": undefined;
   "web.setting.github.tokenHint": undefined;
   "web.setting.github.tokenPlaceholder": undefined;
-  "web.setting.integrations.back": undefined;
   "web.setting.integrations.chatHint": undefined;
-  "web.setting.integrations.chatReady": undefined;
-  "web.setting.integrations.configure": undefined;
   "web.setting.integrations.githubHint": undefined;
-  "web.setting.integrations.intro": undefined;
   "web.setting.integrations.mcpHint": undefined;
-  "web.setting.integrations.readyCount": { readonly installed: string | number; readonly total: string | number };
-  "web.setting.integrations.remoteDisabled": undefined;
-  "web.setting.integrations.remoteEnabled": { readonly n: string | number };
   "web.setting.integrations.remoteHint": undefined;
   "web.setting.keys.saved": undefined;
   "web.setting.language.en": undefined;
@@ -13152,6 +13139,7 @@ export interface Messages {
   "web.setting.mcp.legacyGlobalTitle": undefined;
   "web.setting.mcp.noRepoSelected": undefined;
   "web.setting.mcp.notDetected": undefined;
+  "web.setting.mcp.params": undefined;
   "web.setting.mcp.projectScopeHint": undefined;
   "web.setting.mcp.projectScopeTitle": undefined;
   "web.setting.mcp.refresh": undefined;
@@ -13173,29 +13161,41 @@ export interface Messages {
   "web.setting.missing.mossKey": undefined;
   "web.setting.missing.mossOff": undefined;
   "web.setting.models.intro": undefined;
-  "web.setting.modelsVoice.intro": undefined;
-  "web.setting.modelsVoice.tabPolicy": undefined;
-  "web.setting.modelsVoice.tabProviders": undefined;
-  "web.setting.modelsVoice.tabVoice": undefined;
   "web.setting.nav.appearance": undefined;
   "web.setting.nav.capabilities": undefined;
   "web.setting.nav.chat": undefined;
   "web.setting.nav.dataAbout": undefined;
+  "web.setting.nav.general": undefined;
   "web.setting.nav.generalAppearance": undefined;
-  "web.setting.nav.groupAbout": undefined;
+  "web.setting.nav.groupAgent": undefined;
   "web.setting.nav.groupConnect": undefined;
-  "web.setting.nav.groupWorkspace": undefined;
+  "web.setting.nav.groupGeneral": undefined;
+  "web.setting.nav.groupModels": undefined;
+  "web.setting.nav.groupPersonal": undefined;
+  "web.setting.nav.groupSystem": undefined;
   "web.setting.nav.integrations": undefined;
   "web.setting.nav.label": undefined;
   "web.setting.nav.mcp": undefined;
+  "web.setting.nav.memory": undefined;
   "web.setting.nav.models": undefined;
   "web.setting.nav.modelsVoice": undefined;
+  "web.setting.nav.profile": undefined;
   "web.setting.nav.providers": undefined;
   "web.setting.nav.remote": undefined;
   "web.setting.nav.search": undefined;
   "web.setting.nav.searchEmpty": undefined;
   "web.setting.nav.searchResults": undefined;
+  "web.setting.nav.skills": undefined;
+  "web.setting.nav.voice": undefined;
   "web.setting.nav.width": undefined;
+  "web.setting.pages.appearance": undefined;
+  "web.setting.pages.general": undefined;
+  "web.setting.pages.memory": undefined;
+  "web.setting.pages.models": undefined;
+  "web.setting.pages.profile": undefined;
+  "web.setting.pages.providers": undefined;
+  "web.setting.pages.skills": undefined;
+  "web.setting.pages.voice": undefined;
   "web.setting.profile.avatar": undefined;
   "web.setting.profile.avatarHint": undefined;
   "web.setting.profile.clearCustom": undefined;
