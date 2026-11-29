@@ -12,7 +12,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 use tokio_stream::Stream;
 use vibevalley_core::SliceMask;
-use vibevalley_kit::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedSubscription};
+use vibevalley_kit::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedPublish, FeedSubscription};
 use vibevalley_protocol::{
     ApiError, BizCode, BoardSlice, CollabSlice, FarmFrame, FarmLevel, FarmView, InboxSlice, OpsSlice, STATE_EVERY_MS, SessionsSlice, SliceKind,
 };
@@ -73,9 +73,10 @@ impl FeedKey for SliceKey {
     }
 
     fn coalesce_leading(self) -> bool {
-        // Farm coalesces transient `GameEffect` bursts across the `STATE_EVERY_MS` window
-        // instead of draining the first effect on the leading edge.
-        self.0 == SliceKind::Farm
+        // Keep all six slices aligned on the leading edge so co-dirtied commits share one DB
+        // snapshot. Transient `Farm` effect bursts defer dynamically via `FeedPublish::Defer`
+        // only when `LiveState` actually has queued `GameEffect`s.
+        false
     }
 
     fn allow_same_seq_publish(self) -> bool {
@@ -245,33 +246,143 @@ fn initial_farm_json(clean_farm: &ArcSwap<(Arc<str>, Arc<str>)>, json: &Arc<str>
     json.clone()
 }
 
+fn empty_inbox_slice() -> InboxSlice {
+    InboxSlice {
+        seq: 0,
+        items: Vec::new(),
+        call: vibevalley_protocol::CallState::Idle,
+        call_reason: String::new(),
+    }
+}
+
+fn empty_farm_frame() -> FarmFrame {
+    FarmFrame {
+        seq: 0,
+        view: FarmView {
+            level: FarmLevel::default(),
+            plots: Default::default(),
+            plays: Default::default(),
+            decorations: Vec::new(),
+        },
+        progress: None,
+        effects: Vec::new(),
+    }
+}
+
 fn empty_slice_json(kind: SliceKind) -> Arc<str> {
     let raw = match kind {
         SliceKind::Board => serde_json::to_string(&BoardSlice::default()).expect("BoardSlice serializes"),
         SliceKind::Sessions => serde_json::to_string(&SessionsSlice::default()).expect("SessionsSlice serializes"),
         SliceKind::Collab => serde_json::to_string(&CollabSlice::default()).expect("CollabSlice serializes"),
-        SliceKind::Inbox => serde_json::to_string(&InboxSlice {
-            seq: 0,
-            items: Vec::new(),
-            call: vibevalley_protocol::CallState::Idle,
-            call_reason: String::new(),
-        })
-        .expect("InboxSlice serializes"),
+        SliceKind::Inbox => serde_json::to_string(&empty_inbox_slice()).expect("InboxSlice serializes"),
         SliceKind::Ops => serde_json::to_string(&OpsSlice::default()).expect("OpsSlice serializes"),
-        SliceKind::Farm => serde_json::to_string(&FarmFrame {
-            seq: 0,
-            view: FarmView {
-                level: FarmLevel::default(),
-                plots: Default::default(),
-                plays: Default::default(),
-                decorations: Vec::new(),
-            },
-            progress: None,
-            effects: Vec::new(),
-        })
-        .expect("FarmFrame serializes"),
+        SliceKind::Farm => serde_json::to_string(&empty_farm_frame()).expect("FarmFrame serializes"),
     };
     Arc::<str>::from(raw)
+}
+
+/// Marker trait implemented by the six protocol slice structs that can be
+/// subscribed directly as zero-JSON `Arc<T>` values via [`StateFeed::subscribe_typed`].
+pub trait TypedSlice: Sized + Send + Sync + 'static {
+    const KIND: SliceKind;
+    fn subscribe_from(feed: &StateFeed) -> watch::Receiver<Arc<Self>>;
+    fn snapshot_from(feed: &StateFeed) -> Arc<Self>;
+}
+
+macro_rules! impl_typed_slice {
+    ($ty:ty, $kind:expr, $sub:ident, $snap:ident) => {
+        impl TypedSlice for $ty {
+            const KIND: SliceKind = $kind;
+            fn subscribe_from(feed: &StateFeed) -> watch::Receiver<Arc<Self>> {
+                feed.$sub()
+            }
+            fn snapshot_from(feed: &StateFeed) -> Arc<Self> {
+                feed.$snap()
+            }
+        }
+    };
+}
+
+impl_typed_slice!(BoardSlice, SliceKind::Board, subscribe_board_typed, snapshot_board_typed);
+impl_typed_slice!(SessionsSlice, SliceKind::Sessions, subscribe_sessions_typed, snapshot_sessions_typed);
+impl_typed_slice!(CollabSlice, SliceKind::Collab, subscribe_collab_typed, snapshot_collab_typed);
+impl_typed_slice!(InboxSlice, SliceKind::Inbox, subscribe_inbox_typed, snapshot_inbox_typed);
+impl_typed_slice!(OpsSlice, SliceKind::Ops, subscribe_ops_typed, snapshot_ops_typed);
+impl_typed_slice!(FarmFrame, SliceKind::Farm, subscribe_farm_typed, snapshot_farm_typed);
+
+/// Typed projected slice payload published alongside pre-encoded JSON in [`StateFeed::start_batch_typed`].
+pub(crate) enum ProjectedSlice {
+    Board(Arc<BoardSlice>),
+    Sessions(Arc<SessionsSlice>),
+    Collab(Arc<CollabSlice>),
+    Inbox(Arc<InboxSlice>),
+    Ops(Arc<OpsSlice>),
+    Farm(Arc<FarmFrame>),
+}
+
+/// Batch item outcome returned by typed server slice projectors.
+pub(crate) type TypedBatchOutcome<E> = (SliceKind, i64, Result<(FeedPublish, Option<ProjectedSlice>), E>);
+
+struct TypedSliceFeeds {
+    board: watch::Sender<Arc<BoardSlice>>,
+    session: watch::Sender<Arc<SessionsSlice>>,
+    collab: watch::Sender<Arc<CollabSlice>>,
+    inbox: watch::Sender<Arc<InboxSlice>>,
+    ops: watch::Sender<Arc<OpsSlice>>,
+    farm: watch::Sender<Arc<FarmFrame>>,
+}
+
+impl TypedSliceFeeds {
+    fn new() -> Self {
+        let (board, _) = watch::channel(Arc::new(BoardSlice::default()));
+        let (session, _) = watch::channel(Arc::new(SessionsSlice::default()));
+        let (collab, _) = watch::channel(Arc::new(CollabSlice::default()));
+        let (inbox, _) = watch::channel(Arc::new(empty_inbox_slice()));
+        let (ops, _) = watch::channel(Arc::new(OpsSlice::default()));
+        let (farm, _) = watch::channel(Arc::new(empty_farm_frame()));
+        Self {
+            board,
+            session,
+            collab,
+            inbox,
+            ops,
+            farm,
+        }
+    }
+
+    fn publish(&self, slice: ProjectedSlice) {
+        match slice {
+            ProjectedSlice::Board(v) => {
+                self.board.send_replace(v);
+            }
+            ProjectedSlice::Sessions(v) => {
+                self.session.send_replace(v);
+            }
+            ProjectedSlice::Collab(v) => {
+                self.collab.send_replace(v);
+            }
+            ProjectedSlice::Inbox(v) => {
+                self.inbox.send_replace(v);
+            }
+            ProjectedSlice::Ops(v) => {
+                self.ops.send_replace(v);
+            }
+            ProjectedSlice::Farm(v) => {
+                self.farm.send_replace(v);
+            }
+        }
+    }
+
+    fn receiver_count(&self, kind: SliceKind) -> usize {
+        match kind {
+            SliceKind::Board => self.board.receiver_count(),
+            SliceKind::Sessions => self.session.receiver_count(),
+            SliceKind::Collab => self.collab.receiver_count(),
+            SliceKind::Inbox => self.inbox.receiver_count(),
+            SliceKind::Ops => self.ops.receiver_count(),
+            SliceKind::Farm => self.farm.receiver_count(),
+        }
+    }
 }
 
 /// Six pre-encoded slice feeds named in strict singular form, sharing the underlying [`FeedHub`] channels.
@@ -312,6 +423,7 @@ impl SliceFeedSet {
 pub struct StateFeed {
     hub: Arc<FeedHub<SliceKey, SLICE_COUNT>>,
     feeds: SliceFeedSet,
+    typed: Arc<TypedSliceFeeds>,
 }
 
 impl StateFeed {
@@ -324,8 +436,14 @@ impl StateFeed {
     /// Passing `Duration::ZERO` projects every coalesced single-flight batch immediately.
     fn with_throttle(throttle: Duration) -> Self {
         let hub = Arc::new(FeedHub::new(throttle, |key: SliceKey| (0, empty_slice_json(key.0))));
+        let typed = Arc::new(TypedSliceFeeds::new());
+        for &key in SliceKey::all() {
+            let weak = Arc::downgrade(&typed);
+            hub.channel(key)
+                .set_extra_watchers(move || weak.upgrade().map_or(0, |feeds| feeds.receiver_count(key.0)));
+        }
         let feeds = SliceFeedSet::from_hub(&hub);
-        Self { hub, feeds }
+        Self { hub, feeds, typed }
     }
 
     /// Latest global monotonic sequence number.
@@ -379,6 +497,77 @@ impl StateFeed {
         }
     }
 
+    /// Subscribes to zero-JSON typed `Arc<T>` updates for slice `T`.
+    /// If the slice was dirtied while watcherless, immediately schedules an on-demand projection.
+    pub fn subscribe_typed<T: TypedSlice>(&self) -> watch::Receiver<Arc<T>> {
+        T::subscribe_from(self)
+    }
+
+    /// Returns the latest typed `Arc<T>` snapshot for slice `T`.
+    pub fn snapshot_typed<T: TypedSlice>(&self) -> Arc<T> {
+        T::snapshot_from(self)
+    }
+
+    pub fn subscribe_board_typed(&self) -> watch::Receiver<Arc<BoardSlice>> {
+        let rx = self.typed.board.subscribe();
+        self.hub.wake_if_stale(SliceKey(SliceKind::Board));
+        rx
+    }
+
+    pub fn subscribe_sessions_typed(&self) -> watch::Receiver<Arc<SessionsSlice>> {
+        let rx = self.typed.session.subscribe();
+        self.hub.wake_if_stale(SliceKey(SliceKind::Sessions));
+        rx
+    }
+
+    pub fn subscribe_collab_typed(&self) -> watch::Receiver<Arc<CollabSlice>> {
+        let rx = self.typed.collab.subscribe();
+        self.hub.wake_if_stale(SliceKey(SliceKind::Collab));
+        rx
+    }
+
+    pub fn subscribe_inbox_typed(&self) -> watch::Receiver<Arc<InboxSlice>> {
+        let rx = self.typed.inbox.subscribe();
+        self.hub.wake_if_stale(SliceKey(SliceKind::Inbox));
+        rx
+    }
+
+    pub fn subscribe_ops_typed(&self) -> watch::Receiver<Arc<OpsSlice>> {
+        let rx = self.typed.ops.subscribe();
+        self.hub.wake_if_stale(SliceKey(SliceKind::Ops));
+        rx
+    }
+
+    pub fn subscribe_farm_typed(&self) -> watch::Receiver<Arc<FarmFrame>> {
+        let rx = self.typed.farm.subscribe();
+        self.hub.wake_if_stale(SliceKey(SliceKind::Farm));
+        rx
+    }
+
+    pub fn snapshot_board_typed(&self) -> Arc<BoardSlice> {
+        self.typed.board.borrow().clone()
+    }
+
+    pub fn snapshot_sessions_typed(&self) -> Arc<SessionsSlice> {
+        self.typed.session.borrow().clone()
+    }
+
+    pub fn snapshot_collab_typed(&self) -> Arc<CollabSlice> {
+        self.typed.collab.borrow().clone()
+    }
+
+    pub fn snapshot_inbox_typed(&self) -> Arc<InboxSlice> {
+        self.typed.inbox.borrow().clone()
+    }
+
+    pub fn snapshot_ops_typed(&self) -> Arc<OpsSlice> {
+        self.typed.ops.borrow().clone()
+    }
+
+    pub fn snapshot_farm_typed(&self) -> Arc<FarmFrame> {
+        self.typed.farm.borrow().clone()
+    }
+
     /// Returns `true` if any slice has an unprojected dirty watermark or lazy-deferred bit.
     pub fn has_unprojected_dirty(&self) -> bool {
         self.hub.has_unprojected_dirty()
@@ -425,6 +614,29 @@ impl StateFeed {
             let fut = projector(batch.into_iter().map(|(k, seq)| (k.0, seq)).collect());
             async move { fut.await.into_iter().map(|(k, seq, res)| (SliceKey(k), seq, res)).collect() }
         });
+    }
+
+    /// Spawns the single-flight typed batch projector worker on `task`, publishing
+    /// both pre-encoded JSON frames and zero-JSON typed `Arc<T>` snapshots atomically
+    /// only when body content changed (or when forced for burst effects).
+    pub(crate) fn start_batch_typed<F, Fut, E>(self: &Arc<Self>, task: &TaskGroup, mut projector: F)
+    where
+        F: FnMut(Vec<(SliceKind, i64)>, bool) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Vec<TypedBatchOutcome<E>>> + Send + 'static,
+        E: std::fmt::Display + Send + 'static,
+    {
+        let typed = Arc::clone(&self.typed);
+        self.hub.start_batch_with_meta(
+            task,
+            "state.feed",
+            move |batch: Vec<(SliceKey, i64)>, can_defer: bool| {
+                let fut = projector(batch.into_iter().map(|(k, seq)| (k.0, seq)).collect(), can_defer);
+                async move { fut.await.into_iter().map(|(k, seq, res)| (SliceKey(k), seq, res)).collect() }
+            },
+            move |_key, _seq, slice| {
+                typed.publish(slice);
+            },
+        );
     }
 
     /// Wakes the projector immediately (bypassing throttle cooldown and watcherless deferral)
@@ -692,7 +904,7 @@ mod tests {
                     let _ = rx.await;
                 }
                 in_flight.fetch_sub(1, Ordering::SeqCst);
-                Ok::<_, String>(Arc::<str>::from(json!({ "slice": kind.as_str(), "seq": seq }).to_string()))
+                Ok::<_, String>(Arc::<str>::from(json!({ "slice": kind.as_str(), "seq": seq, "v": seq }).to_string()))
             })
         });
 
@@ -732,7 +944,7 @@ mod tests {
                 if kind == SliceKind::Ops {
                     calls.lock().push(seq);
                 }
-                Ok::<_, String>(Arc::<str>::from(json!({ "seq": seq }).to_string()))
+                Ok::<_, String>(Arc::<str>::from(json!({ "seq": seq, "v": seq }).to_string()))
             })
         });
 
@@ -900,6 +1112,119 @@ mod tests {
             vec![(SliceKind::Board, 1), (SliceKind::Sessions, 1), (SliceKind::Inbox, 1), (SliceKind::Farm, 1),]
         );
 
+        assert!(task.shutdown(Duration::from_secs(1)).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn watched_four_slice_dirty_mark_with_throttle_delivers_single_leading_batch() {
+        let task = TaskGroup::new();
+        let feed = Arc::new(StateFeed::new());
+        let batches = Arc::new(Mutex::new(Vec::<Vec<(SliceKind, i64)>>::new()));
+        let batches_c = batches.clone();
+
+        feed.start_batch(&task, move |batch| {
+            let batches = batches_c.clone();
+            async move {
+                batches.lock().push(batch.clone());
+                batch
+                    .into_iter()
+                    .map(|(k, seq)| (k, seq, Ok::<_, String>(Arc::<str>::from(json!({ "seq": seq, "v": seq }).to_string()))))
+                    .collect()
+            }
+        });
+
+        let mut w_board = feed.subscribe(SliceKind::Board);
+        let mut w_sessions = feed.subscribe(SliceKind::Sessions);
+        let mut w_inbox = feed.subscribe(SliceKind::Inbox);
+        let mut w_farm = feed.subscribe(SliceKind::Farm);
+        assert_eq!(w_board.borrow_and_update(true).seq, 0);
+        assert_eq!(w_sessions.borrow_and_update(true).seq, 0);
+        assert_eq!(w_inbox.borrow_and_update(true).seq, 0);
+        assert_eq!(w_farm.borrow_and_update(true).seq, 0);
+
+        feed.mark_dirty(SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM);
+        assert!(w_farm.changed().await);
+        assert_eq!(w_farm.borrow_and_update(false).seq, 1);
+
+        tokio::time::advance(Duration::from_millis(STATE_EVERY_MS + 10)).await;
+        tokio::task::yield_now().await;
+
+        let recorded = batches.lock().clone();
+        assert_eq!(
+            recorded.len(),
+            1,
+            "co-dirtied 4 slices must not split across leading + trailing batches: {recorded:?}"
+        );
+        assert_eq!(
+            recorded[0],
+            vec![(SliceKind::Board, 1), (SliceKind::Sessions, 1), (SliceKind::Inbox, 1), (SliceKind::Farm, 1)]
+        );
+
+        assert!(task.shutdown(Duration::from_secs(1)).await);
+    }
+
+    #[tokio::test]
+    async fn content_hash_dedup_skips_unchanged_broadcast_and_typed_subscriptions_wake_lazy_slices() {
+        let task = TaskGroup::new();
+        let feed = Arc::new(StateFeed::with_throttle(Duration::ZERO));
+        let rev = Arc::new(AtomicUsize::new(1));
+        let rev_c = rev.clone();
+
+        feed.start_batch_typed(&task, move |batch, _can_defer| {
+            let rev = rev_c.clone();
+            async move {
+                let count = rev.load(Ordering::SeqCst);
+                batch
+                    .into_iter()
+                    .map(|(k, seq)| match k {
+                        SliceKind::Board => {
+                            let slice = Arc::new(BoardSlice {
+                                seq,
+                                commits: Some(vibevalley_protocol::CommitCount {
+                                    total: count as i64,
+                                    repos: Vec::new(),
+                                }),
+                                ..BoardSlice::default()
+                            });
+                            let json = encode_slice(slice.as_ref()).unwrap();
+                            (k, seq, Ok::<_, String>((FeedPublish::Payload(json), Some(ProjectedSlice::Board(slice)))))
+                        }
+                        other => (
+                            other,
+                            seq,
+                            Ok::<_, String>((FeedPublish::Payload(Arc::<str>::from(json!({ "seq": seq }).to_string())), None)),
+                        ),
+                    })
+                    .collect()
+            }
+        });
+
+        // Mark dirty while watcherless: must stay lazily deferred.
+        assert_eq!(feed.mark_dirty(SliceMask::BOARD), 1);
+        tokio::task::yield_now().await;
+        assert_eq!(feed.feeds().board.seq(), 0);
+
+        // Subscribing typed wakes the lazily deferred slice and receives the Arc<BoardSlice>.
+        let mut board_rx = feed.subscribe_typed::<BoardSlice>();
+        assert_eq!(feed.watcher_counts().get("board"), Some(&1));
+        assert!(board_rx.changed().await.is_ok());
+        assert_eq!(board_rx.borrow_and_update().commits.as_ref().map(|c| c.total), Some(1));
+
+        // Conservative dirty mark with identical body must advance seq without waking typed or JSON watchers.
+        assert_eq!(feed.mark_dirty(SliceMask::BOARD), 2);
+        feed.flush().await;
+        assert_eq!(feed.feeds().board.seq(), 2);
+        assert!(!board_rx.has_changed().unwrap(), "unchanged body modulo seq must not wake typed subscribers");
+
+        // Real body change wakes typed subscribers with the new Arc<BoardSlice>.
+        rev.store(2, Ordering::SeqCst);
+        assert_eq!(feed.mark_dirty(SliceMask::BOARD), 3);
+        assert!(board_rx.changed().await.is_ok());
+        assert_eq!(board_rx.borrow_and_update().commits.as_ref().map(|c| c.total), Some(2));
+        assert_eq!(feed.snapshot_typed::<BoardSlice>().commits.as_ref().map(|c| c.total), Some(2));
+
+        drop(board_rx);
+        assert_eq!(feed.watcher_counts().get("board"), Some(&0));
         assert!(task.shutdown(Duration::from_secs(1)).await);
     }
 }

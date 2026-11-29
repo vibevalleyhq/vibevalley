@@ -1,22 +1,22 @@
 //! The chat kept in memory beside its tables: changed only after the write it
 //! mirrors is committed via [`crate::service::ChannelService`].
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use vibevalley_core::rules::compare_text;
 use vibevalley_i18n::{list, t};
 use vibevalley_kit::db::tx::PostCommitHooks;
-use vibevalley_protocol::{ApiError, Channel, ChannelLast, ChannelUnread, DEFAULT_ORCHESTRATOR, EVERYONE, ParticipantId};
+use vibevalley_protocol::{ApiError, Channel, ChannelLast, ChannelUnread, DEFAULT_ORCHESTRATOR, EVERYONE, ParticipantId, UserMention};
 
 use super::types::{
     AddressedMessage, CALLERS_MAX, Committed, FileAt, LAST_MAX, NoteRef, Place, Reach, Seat, THREAD_TITLE_MAX, ThreadSubject, actor_of, channel_type, line_of,
-    local_user_id, meta_of, new_id, notify_of, subject_kind,
+    local_user_id, meta_of, new_id, notify_of, subject_kind, to_message,
 };
 use super::words::{self, Nameable};
 use crate::context::{LookIn, internal, missing, now};
-use crate::service::channel::{ChannelRow, ChannelService, MsgRow, NewThread, ParticipantRow};
+use crate::service::channel::{ChannelRow, ChannelService, MsgRow, NewThread, ParticipantRow, PlacedRow};
 use crate::service::{DbError, Service, Tx};
 use crate::storage::Storage;
 
@@ -692,6 +692,37 @@ impl ChatModel {
         }
     }
 
+    fn base_title(&self, row: &ChannelRow) -> String {
+        let topic = self.subject_by_thread.get(&row.id);
+        if row.r#type == "thread" && row.name.as_deref().is_some_and(|n| !n.is_empty()) {
+            row.name.clone().unwrap_or_default()
+        } else if row.r#type == "direct"
+            && let Some(peer) = self.direct_peer_of(&row.id)
+        {
+            self.participant(&peer).map(|p| p.name.clone()).unwrap_or_default()
+        } else if row.r#type == "thread"
+            && let Some((sk, s)) = topic
+            && sk == "talk"
+        {
+            self.participant(s).map(|p| p.name.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        }
+    }
+
+    /// Converts raw `user_mentions` rows into protocol [`UserMention`] items, filtering quiet channels.
+    pub(super) fn user_mentions_from_rows(&self, rows: Vec<PlacedRow>) -> Vec<UserMention> {
+        let quiet = |id: &str| self.channel(id).is_some_and(|c| c.notify == "none");
+        rows.into_iter()
+            .filter(|r| !quiet(&r.row.channel_id) && !quiet(&r.top_id))
+            .map(|r| UserMention {
+                message: to_message(&r.row),
+                channel: r.top_id.clone(),
+                address: self.target_of_row(&r.channel_type, r.root_number, None, Some(&r.top_id), Some(&r.channel_name)),
+            })
+            .collect()
+    }
+
     /// `counted`: a channel as a page lists it, with the user's unread and
     /// a title.
     pub(super) async fn counted_async(&self, channels: &ChannelService, row: &ChannelRow) -> Result<Channel, ApiError> {
@@ -701,20 +732,7 @@ impl ChatModel {
             "mentions" => channels.user_mentions(&viewer).await.q()?.iter().filter(|m| m.row.channel_id == row.id).count() as i64,
             _ => channels.user_unread(&row.id, &viewer, self.read_in(&viewer, &row.id).unwrap_or(0)).await.q()?,
         };
-        let topic = self.subject_by_thread.get(&row.id);
-        let mut title = String::new();
-        if row.r#type == "thread" && row.name.as_deref().is_some_and(|n| !n.is_empty()) {
-            title = row.name.clone().unwrap_or_default();
-        } else if row.r#type == "direct"
-            && let Some(peer) = self.direct_peer_of(&row.id)
-        {
-            title = self.participant(&peer).map(|p| p.name.clone()).unwrap_or_default();
-        } else if row.r#type == "thread"
-            && let Some((sk, s)) = topic
-            && sk == "talk"
-        {
-            title = self.participant(s).map(|p| p.name.clone()).unwrap_or_default();
-        }
+        let mut title = self.base_title(row);
         if title.is_empty()
             && row.r#type == "thread"
             && let Some(root) = &row.root_id
@@ -727,6 +745,84 @@ impl ChatModel {
             _ => None,
         };
         Ok(self.to_channel(row, n, title, last.as_ref()))
+    }
+
+    /// Batched equivalent of [`Self::counted_async`] resolving unreads, root thread titles,
+    /// and last messages in constant O(1) SQL queries instead of 3N sequential queries.
+    pub(super) async fn counted_batch_async(
+        &self,
+        channels: &ChannelService,
+        rows: &[ChannelRow],
+        prefetched_mentions: Option<&[PlacedRow]>,
+    ) -> Result<Vec<Channel>, ApiError> {
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let viewer = local_user_id();
+        let needs_mentions = rows.iter().any(|r| r.notify == "mentions");
+        let owned_mentions = if needs_mentions && prefetched_mentions.is_none() {
+            Some(channels.user_mentions(&viewer).await.q()?)
+        } else {
+            None
+        };
+        let mut mention_counts: HashMap<&str, i64> = HashMap::new();
+        if let Some(mrows) = prefetched_mentions.or(owned_mentions.as_deref()) {
+            for m in mrows {
+                *mention_counts.entry(m.row.channel_id.as_str()).or_insert(0) += 1;
+            }
+        }
+
+        let mut unread_ids: Vec<String> = Vec::new();
+        let mut base_titles: Vec<String> = Vec::with_capacity(rows.len());
+        let mut root_id_set: HashSet<&str> = HashSet::new();
+        let mut root_ids: Vec<String> = Vec::new();
+        let mut last_pairs: Vec<(&str, i64)> = Vec::new();
+
+        for row in rows {
+            if row.notify != "none" && row.notify != "mentions" {
+                unread_ids.push(row.id.clone());
+            }
+            let title = self.base_title(row);
+            if title.is_empty()
+                && row.r#type == "thread"
+                && let Some(root) = &row.root_id
+                && root_id_set.insert(root.as_str())
+            {
+                root_ids.push(root.clone());
+            }
+            base_titles.push(title);
+            if let Some(n) = row.last_number
+                && n != 0
+            {
+                last_pairs.push((row.id.as_str(), n));
+            }
+        }
+
+        let (unread_counts, root_bodies, last_msgs) = tokio::try_join!(
+            channels.user_unread_batch(&unread_ids, &viewer),
+            channels.message_bodies_by_ids(&root_ids),
+            channels.messages_by_channel_numbers(&last_pairs),
+        )
+        .q()?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for (row, mut title) in rows.iter().zip(base_titles) {
+            let unread = match row.notify.as_str() {
+                "none" => 0,
+                "mentions" => mention_counts.get(row.id.as_str()).copied().unwrap_or(0),
+                _ => unread_counts.get(&row.id).copied().unwrap_or(0),
+            };
+            if title.is_empty()
+                && row.r#type == "thread"
+                && let Some(root) = &row.root_id
+            {
+                let body = root_bodies.get(root).map(String::as_str).unwrap_or("");
+                title = line_of(body, THREAD_TITLE_MAX);
+            }
+            let last = last_msgs.get(&row.id);
+            out.push(self.to_channel(row, unread, title, last));
+        }
+        Ok(out)
     }
 
     pub(super) fn home_of(&self, participant: &str) -> Option<String> {

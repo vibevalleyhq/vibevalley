@@ -44,6 +44,30 @@ pub trait Server: Send + Sync + 'static {
     fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
         Box::pin(async move { self.subscribe_slice(slice) })
     }
+    /// Direct zero-JSON `watch::Receiver<Arc<BoardSlice>>` subscription for in-process Rust consumers.
+    fn subscribe_board_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::BoardSlice>>> {
+        None
+    }
+    /// Direct zero-JSON `watch::Receiver<Arc<SessionsSlice>>` subscription for in-process Rust consumers.
+    fn subscribe_sessions_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::SessionsSlice>>> {
+        None
+    }
+    /// Direct zero-JSON `watch::Receiver<Arc<CollabSlice>>` subscription for in-process Rust consumers.
+    fn subscribe_collab_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::CollabSlice>>> {
+        None
+    }
+    /// Direct zero-JSON `watch::Receiver<Arc<InboxSlice>>` subscription for in-process Rust consumers.
+    fn subscribe_inbox_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::InboxSlice>>> {
+        None
+    }
+    /// Direct zero-JSON `watch::Receiver<Arc<OpsSlice>>` subscription for in-process Rust consumers.
+    fn subscribe_ops_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::OpsSlice>>> {
+        None
+    }
+    /// Direct zero-JSON `watch::Receiver<Arc<FarmFrame>>` subscription for in-process Rust consumers.
+    fn subscribe_farm_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::FarmFrame>>> {
+        None
+    }
     /// Current fault-injection gate, if attached.
     fn fault_gate(&self) -> Option<SharedFaultGate> {
         None

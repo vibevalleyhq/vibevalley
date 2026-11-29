@@ -32,6 +32,20 @@ pub trait FeedKey: Copy + Eq + Send + Sync + 'static {
     }
 }
 
+/// Publication directive returned by a batch projector for one key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeedPublish {
+    /// Publish if body content changed (advancing `seq` watermark even when deduped).
+    Payload(Arc<str>),
+    /// Unconditionally publish without content-hash dedup (e.g., transient burst effects).
+    Force(Arc<str>),
+    /// Defer this key to the trailing throttle window (ignored when `can_defer` is `false`).
+    Defer,
+}
+
+/// Outcome item returned by [`FeedHub::start_batch_with_meta`] projectors.
+pub type BatchMetaOutcome<K, M, E> = (K, i64, Result<(FeedPublish, Option<M>), E>);
+
 const fn mask_all(count: usize) -> u8 {
     if count >= 8 { u8::MAX } else { (1u8 << count) - 1 }
 }
@@ -42,7 +56,7 @@ pub struct FeedHub<K: FeedKey, const N: usize> {
     channels: [Arc<FeedChannel>; N],
     gate: WakeGate<N>,
     notify: Notify,
-    flush_notify: Notify,
+    flush_tx: watch::Sender<u64>,
     throttle: Duration,
     last_published: Mutex<[Option<Instant>; N]>,
     running: AtomicBool,
@@ -63,13 +77,14 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
             let (seq, payload) = init(key);
             Arc::new(FeedChannel::new(key.topic(), seq, payload))
         });
+        let (flush_tx, _) = watch::channel(0u64);
         let (cycle_tx, _) = watch::channel(0u64);
         let (dirty_tx, _) = watch::channel(0i64);
         Self {
             channels,
             gate: WakeGate::new(0),
             notify: Notify::new(),
-            flush_notify: Notify::new(),
+            flush_tx,
             throttle,
             last_published: Mutex::new([None; N]),
             running: AtomicBool::new(false),
@@ -157,7 +172,8 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
         self.mark_dirty_bits(bits)
     }
 
-    fn wake_if_stale(&self, key: K) {
+    /// Wakes the projector on demand if `key` was lazily deferred or has an unprojected dirty seq.
+    pub fn wake_if_stale(&self, key: K) {
         let bit = 1u8 << key.index();
         let deferred = (self.gate.deferred_lazy_bits() & bit) != 0;
         if deferred || self.channel(key).seq() < self.dirty_seq(key) {
@@ -194,6 +210,33 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
         Fut: Future<Output = Vec<(K, i64, Result<Arc<str>, E>)>> + Send + 'static,
         E: std::fmt::Display + Send + 'static,
     {
+        self.start_batch_with_meta(
+            task,
+            worker_name,
+            move |batch, _can_defer| {
+                let fut = projector(batch);
+                async move {
+                    fut.await
+                        .into_iter()
+                        .map(|(k, seq, res)| (k, seq, res.map(|payload| (FeedPublish::Payload(payload), None::<()>))))
+                        .collect()
+                }
+            },
+            |_, _, ()| {},
+        );
+    }
+
+    /// Spawns a single-flight batch projector worker supporting dynamic leading deferral
+    /// (`FeedPublish::Defer`), forced burst delivery (`FeedPublish::Force`), and post-publish
+    /// typed metadata hooks invoked only when a frame is actually broadcast (not deduped).
+    pub fn start_batch_with_meta<M, F, Fut, E, P>(self: &Arc<Self>, task: &TaskGroup, worker_name: &'static str, mut projector: F, mut on_published: P)
+    where
+        M: Send + 'static,
+        F: FnMut(Vec<(K, i64)>, bool) -> Fut + Send + 'static,
+        Fut: Future<Output = Vec<BatchMetaOutcome<K, M, E>>> + Send + 'static,
+        E: std::fmt::Display + Send + 'static,
+        P: FnMut(K, i64, M) + Send + 'static,
+    {
         self.running.store(true, Ordering::Release);
         let this = Arc::clone(self);
         let cancel = task.token();
@@ -206,6 +249,7 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
                 }
             }
             let _guard = RunningGuard(Arc::clone(&this));
+            let mut flush_rx = this.flush_tx.subscribe();
 
             loop {
                 let pending = this.gate.take_pending();
@@ -219,9 +263,7 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
                     }
                 }
 
-                let mut ready: Vec<(K, i64)> = Vec::new();
-                let mut ready_record_throttle = 0u8;
-                let mut deferred_throttle = 0u8;
+                let mut candidates: Vec<(K, i64, bool)> = Vec::new();
                 let mut lazy_skip = 0u8;
 
                 for &key in K::all() {
@@ -238,7 +280,19 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
                     if this.channel(key).seq() >= target_seq {
                         continue;
                     }
-                    if is_demanded || this.can_publish_leading(key) {
+                    candidates.push((key, target_seq, is_demanded));
+                }
+
+                // Keep co-dirtied non-demanded keys aligned so a single dirty commit never splits
+                // across two DB snapshots when one slice is still inside its throttle cooldown.
+                let any_non_demanded_throttled = candidates.iter().any(|&(key, _, is_demanded)| !is_demanded && !this.can_publish_leading(key));
+                let mut ready: Vec<(K, i64)> = Vec::with_capacity(candidates.len());
+                let mut ready_record_throttle = 0u8;
+                let mut deferred_throttle = 0u8;
+
+                for (key, target_seq, is_demanded) in candidates {
+                    let bit = 1u8 << key.index();
+                    if is_demanded || !any_non_demanded_throttled {
                         ready.push((key, target_seq));
                         if !is_demanded {
                             ready_record_throttle |= bit;
@@ -253,20 +307,27 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
                 }
 
                 if !ready.is_empty() {
-                    this.project_batch(&mut projector, ready, ready_record_throttle).await;
+                    let can_defer = demanded == 0 && !this.throttle.is_zero();
+                    let extra_deferred = this
+                        .project_batch(&mut projector, &mut on_published, ready, ready_record_throttle, can_defer)
+                        .await;
+                    deferred_throttle |= extra_deferred;
                     if cancel.is_cancelled() {
                         return;
                     }
                 }
 
                 if deferred_throttle != 0 && !this.throttle.is_zero() {
-                    let sleep = tokio::time::sleep(this.throttle);
-                    tokio::pin!(sleep);
-                    tokio::select! {
-                        biased;
-                        _ = cancel.cancelled() => return,
-                        _ = &mut sleep => {}
-                        _ = this.flush_notify.notified() => {}
+                    let _ = flush_rx.borrow_and_update();
+                    if this.gate.demand_bits() == 0 {
+                        let sleep = tokio::time::sleep(this.throttle);
+                        tokio::pin!(sleep);
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => return,
+                            _ = &mut sleep => {}
+                            _ = flush_rx.changed() => {}
+                        }
                     }
                     if cancel.is_cancelled() {
                         return;
@@ -300,7 +361,9 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
                         this.gate.mark_lazy_deferred(trailing_lazy);
                     }
                     if !trailing_ready.is_empty() {
-                        this.project_batch(&mut projector, trailing_ready, trailing_record_throttle).await;
+                        let _ = this
+                            .project_batch(&mut projector, &mut on_published, trailing_ready, trailing_record_throttle, false)
+                            .await;
                         if cancel.is_cancelled() {
                             return;
                         }
@@ -330,7 +393,7 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
         if need_mask != 0 {
             self.gate.request_demand(need_mask);
         }
-        self.flush_notify.notify_one();
+        self.flush_tx.send_modify(|v| *v += 1);
         self.notify.notify_one();
 
         while self.running.load(Ordering::Acquire) {
@@ -351,7 +414,7 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
             }
             if late_mask != 0 {
                 self.gate.request_demand(late_mask);
-                self.flush_notify.notify_one();
+                self.flush_tx.send_modify(|v| *v += 1);
                 self.notify.notify_one();
             }
         }
@@ -371,25 +434,52 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
         }
     }
 
-    async fn project_batch<F, Fut, E>(&self, projector: &mut F, batch: Vec<(K, i64)>, record_throttle_mask: u8)
+    async fn project_batch<M, F, Fut, E, P>(
+        &self,
+        projector: &mut F,
+        on_published: &mut P,
+        batch: Vec<(K, i64)>,
+        record_throttle_mask: u8,
+        can_defer: bool,
+    ) -> u8
     where
-        F: FnMut(Vec<(K, i64)>) -> Fut + Send + 'static,
-        Fut: Future<Output = Vec<(K, i64, Result<Arc<str>, E>)>> + Send + 'static,
+        M: Send + 'static,
+        F: FnMut(Vec<(K, i64)>, bool) -> Fut + Send + 'static,
+        Fut: Future<Output = Vec<BatchMetaOutcome<K, M, E>>> + Send + 'static,
         E: std::fmt::Display + Send + 'static,
+        P: FnMut(K, i64, M) + Send + 'static,
     {
-        let results = projector(batch).await;
+        let results = projector(batch, can_defer).await;
         let now = Instant::now();
+        let mut extra_deferred = 0u8;
         for (key, target_seq, outcome) in results {
             let channel = self.channel(key);
             match outcome {
-                Ok(payload) => {
-                    if key.allow_same_seq_publish() {
-                        channel.publish(target_seq, payload);
+                Ok((FeedPublish::Payload(payload), meta)) => {
+                    let published = if key.allow_same_seq_publish() {
+                        channel.publish_if_changed(target_seq, payload)
                     } else {
-                        channel.publish_if_newer(target_seq, payload);
+                        channel.publish_if_newer(target_seq, payload)
+                    };
+                    if published && let Some(meta) = meta {
+                        on_published(key, target_seq, meta);
                     }
                     if (record_throttle_mask & (1u8 << key.index())) != 0 {
                         self.last_published.lock()[key.index()] = Some(now);
+                    }
+                }
+                Ok((FeedPublish::Force(payload), meta)) => {
+                    channel.publish(target_seq, payload);
+                    if let Some(meta) = meta {
+                        on_published(key, target_seq, meta);
+                    }
+                    if (record_throttle_mask & (1u8 << key.index())) != 0 {
+                        self.last_published.lock()[key.index()] = Some(now);
+                    }
+                }
+                Ok((FeedPublish::Defer, _)) => {
+                    if can_defer {
+                        extra_deferred |= 1u8 << key.index();
                     }
                 }
                 Err(err) => {
@@ -397,6 +487,7 @@ impl<K: FeedKey, const N: usize> FeedHub<K, N> {
                 }
             }
         }
+        extra_deferred
     }
 }
 

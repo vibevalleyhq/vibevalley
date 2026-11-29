@@ -2,14 +2,17 @@
 //! cursor-paged event trajectories (`session_event`), and durable delivery mailboxes (`session_mailbox`).
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use parking_lot::Mutex;
 use sea_orm::sea_query::{Alias, Condition, Expr, Func, OnConflict, Order, Query, SelectStatement};
 use sea_orm::{
     ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update,
 };
 use serde::{Deserialize, Serialize};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
+use vibevalley_kit::cache::LruCache;
 use vibevalley_protocol::{Run, Session, SessionEvent, SessionPermissionMode, SessionSubagents, SessionTelemetry};
 
 use super::{batch_chunk_rows, with_write_tx};
@@ -730,14 +733,51 @@ async fn drain_passive_context_impl<C: ConnectionTrait>(db: &C, session_id: &str
     rows.into_iter().map(read_mailbox_row).collect()
 }
 
+const TELEMETRY_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(512).expect("non-zero capacity");
+const TELEMETRY_SESSION_CHUNK: usize = super::MAX_SQL_BIND_PARAMS - TELEMETRY_EVENT_TYPES.len();
+
+struct TelemetryCache {
+    generation: u64,
+    entries: LruCache<String, Option<SessionTelemetry>>,
+}
+
+impl TelemetryCache {
+    fn new() -> Self {
+        Self {
+            generation: 0,
+            entries: LruCache::new(TELEMETRY_CACHE_CAP),
+        }
+    }
+
+    fn invalidate(&mut self, session_id: &str) {
+        self.generation = self.generation.wrapping_add(1);
+        self.entries.remove(session_id);
+    }
+
+    fn invalidate_many<'a>(&mut self, session_ids: impl IntoIterator<Item = &'a str>) {
+        let mut any = false;
+        for id in session_ids {
+            self.entries.remove(id);
+            any = true;
+        }
+        if any {
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct SessionService {
     db: Arc<Database>,
+    telemetry_cache: Arc<Mutex<TelemetryCache>>,
 }
 
 impl SessionService {
     pub(super) fn new(db: Arc<Database>) -> Self {
-        Self { db }
+        Self {
+            db,
+            telemetry_cache: Arc::new(Mutex::new(TelemetryCache::new())),
+        }
     }
 
     pub(crate) async fn all(&self) -> DbResult<Vec<Session>> {
@@ -839,11 +879,17 @@ impl SessionService {
         if writes.iter().all(|(_, events)| events.is_empty()) {
             return Ok(());
         }
-        with_write_tx(&self.db, async |tx| upsert_events_batch_impl(tx, writes).await).await
+        with_write_tx(&self.db, async |tx| upsert_events_batch_impl(tx, writes).await).await?;
+        self.telemetry_cache
+            .lock()
+            .invalidate_many(writes.iter().filter(|(_, events)| !events.is_empty()).map(|(id, _)| id.as_str()));
+        Ok(())
     }
 
     pub(crate) async fn delete_events(&self, session_id: &str) -> DbResult<()> {
-        delete_events_impl(self.db.write_conn(), session_id).await
+        delete_events_impl(self.db.write_conn(), session_id).await?;
+        self.telemetry_cache.lock().invalidate(session_id);
+        Ok(())
     }
 
     pub(crate) async fn max_event_seq(&self, session_id: &str) -> DbResult<i64> {
@@ -897,6 +943,13 @@ impl SessionService {
     }
 
     pub(crate) async fn telemetry_for_session(&self, session_id: &str) -> DbResult<Option<SessionTelemetry>> {
+        let read_gen = {
+            let mut cache = self.telemetry_cache.lock();
+            if let Some(hit) = cache.entries.get(session_id) {
+                return Ok(hit.clone());
+            }
+            cache.generation
+        };
         let rows = self
             .db
             .query_metrics()
@@ -914,42 +967,93 @@ impl SessionService {
             )
             .await?;
         let events = rows.into_iter().map(read_db_json).collect::<DbResult<Vec<SessionEvent>>>()?;
-        Ok(fold_session_telemetry(&events))
+        let folded = fold_session_telemetry(&events);
+        let mut cache = self.telemetry_cache.lock();
+        if cache.generation == read_gen {
+            cache.entries.insert(session_id.to_owned(), folded.clone());
+        }
+        Ok(folded)
     }
 
-    pub(crate) async fn telemetry_by_session(&self) -> DbResult<HashMap<String, SessionTelemetry>> {
-        let active_ids = Query::select()
-            .column(session::Column::Id)
-            .from(session::Entity)
-            .and_where(Expr::col(session::Column::Departed).eq(false))
-            .to_owned();
-        let rows = self
-            .db
+    /// Loads folded telemetry only for the requested resting `session_ids` (excluding sessions
+    /// whose live overlay already provides telemetry), serving warm resting entries from a
+    /// bounded generation-guarded LRU cache invalidated on every `session_event` write.
+    pub(crate) async fn telemetry_by_session_for(&self, session_ids: &[String]) -> DbResult<HashMap<String, SessionTelemetry>> {
+        self.db
             .query_metrics()
             .observe(
                 "session.telemetry_by_session",
-                "SELECT session_id, payload FROM session_event WHERE event_type IN (...)",
-                session_event::Entity::find()
-                    .select_only()
-                    .columns([session_event::Column::SessionId, session_event::Column::Payload])
-                    .filter(session_event::Column::SessionId.in_subquery(active_ids))
-                    .filter(session_event::Column::EventType.is_in(TELEMETRY_EVENT_TYPES))
-                    .order_by_asc(session_event::Column::SessionId)
-                    .order_by_asc(session_event::Column::Seq)
-                    .into_tuple::<(String, String)>()
-                    .all(self.db.read_conn()),
+                "SELECT session_id, payload FROM session_event WHERE session_id IN (...) AND event_type IN (...)",
+                self.telemetry_by_session_for_inner(session_ids),
             )
-            .await?;
+            .await
+    }
 
+    async fn telemetry_by_session_for_inner(&self, session_ids: &[String]) -> DbResult<HashMap<String, SessionTelemetry>> {
+        if session_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
         let mut out: HashMap<String, SessionTelemetry> = HashMap::new();
-        for (session_id, payload) in rows {
-            let event: SessionEvent = read_db_json(payload)?;
-            let mut candidate = out.get(&session_id).cloned().unwrap_or_default();
-            if apply_session_telemetry(&mut candidate, &event) {
-                out.insert(session_id, candidate);
+        let mut missing: Vec<String> = Vec::new();
+        let read_gen = {
+            let mut cache = self.telemetry_cache.lock();
+            for id in session_ids {
+                if let Some(hit) = cache.entries.get(id.as_str()) {
+                    if let Some(tel) = hit {
+                        out.insert(id.clone(), tel.clone());
+                    }
+                } else {
+                    missing.push(id.clone());
+                }
+            }
+            cache.generation
+        };
+        if missing.is_empty() {
+            return Ok(out);
+        }
+
+        let mut fetched: HashMap<String, SessionTelemetry> = HashMap::new();
+        for chunk in missing.chunks(TELEMETRY_SESSION_CHUNK) {
+            let rows = session_event::Entity::find()
+                .select_only()
+                .columns([session_event::Column::SessionId, session_event::Column::Payload])
+                .filter(session_event::Column::SessionId.is_in(chunk.iter().cloned()))
+                .filter(session_event::Column::EventType.is_in(TELEMETRY_EVENT_TYPES))
+                .order_by_asc(session_event::Column::SessionId)
+                .order_by_asc(session_event::Column::Seq)
+                .into_tuple::<(String, String)>()
+                .all(self.db.read_conn())
+                .await?;
+            for (session_id, payload) in rows {
+                let event: SessionEvent = read_db_json(payload)?;
+                let mut candidate = fetched.get(&session_id).cloned().unwrap_or_default();
+                if apply_session_telemetry(&mut candidate, &event) {
+                    fetched.insert(session_id, candidate);
+                }
             }
         }
+
+        {
+            let mut cache = self.telemetry_cache.lock();
+            if cache.generation == read_gen {
+                for id in &missing {
+                    cache.entries.insert(id.clone(), fetched.get(id).cloned());
+                }
+            }
+        }
+        out.extend(fetched);
         Ok(out)
+    }
+
+    pub(crate) async fn telemetry_by_session(&self) -> DbResult<HashMap<String, SessionTelemetry>> {
+        let active_ids: Vec<String> = session::Entity::find()
+            .select_only()
+            .column(session::Column::Id)
+            .filter(session::Column::Departed.eq(false))
+            .into_tuple()
+            .all(self.db.read_conn())
+            .await?;
+        self.telemetry_by_session_for(&active_ids).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1107,7 +1211,7 @@ impl SessionService {
                 .all(tx)
                 .await?;
             if departed.is_empty() {
-                return Ok(0);
+                return Ok((0, Vec::new()));
             }
             let departed_ids: Vec<String> = departed.iter().map(|(id, _)| id.clone()).collect();
             let mut latest_ended: HashMap<String, i64> = HashMap::new();
@@ -1130,7 +1234,7 @@ impl SessionService {
                 .map(|(sid, _)| sid)
                 .collect();
             if expired_ids.is_empty() {
-                return Ok(0);
+                return Ok((0, Vec::new()));
             }
 
             let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
@@ -1153,25 +1257,37 @@ impl SessionService {
                 pairs.extend(batch);
             }
             if pairs.is_empty() {
-                return Ok(0);
+                return Ok((0, Vec::new()));
             }
             let mut by_session: HashMap<String, Vec<i64>> = HashMap::new();
             for (sid, seq) in pairs {
                 by_session.entry(sid).or_default().push(seq);
             }
             let mut deleted = 0u64;
+            let mut pruned_sessions: Vec<String> = Vec::with_capacity(by_session.len());
             for (sid, seqs) in by_session {
+                let mut sid_deleted = 0u64;
                 for seq_chunk in seqs.chunks(super::MAX_SQL_BIND_PARAMS - 1) {
                     let res = session_event::Entity::delete_many()
                         .filter(session_event::Column::SessionId.eq(&sid))
                         .filter(session_event::Column::Seq.is_in(seq_chunk.iter().copied()))
                         .exec(tx)
                         .await?;
-                    deleted += res.rows_affected;
+                    sid_deleted += res.rows_affected;
+                }
+                if sid_deleted > 0 {
+                    deleted += sid_deleted;
+                    pruned_sessions.push(sid);
                 }
             }
-            Ok(deleted)
+            Ok((deleted, pruned_sessions))
         })
         .await
+        .map(|(deleted, pruned_sessions)| {
+            if !pruned_sessions.is_empty() {
+                self.telemetry_cache.lock().invalidate_many(pruned_sessions.iter().map(String::as_str));
+            }
+            deleted
+        })
     }
 }
