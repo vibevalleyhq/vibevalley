@@ -3167,7 +3167,7 @@ export const catalogs = {
       console: "开放平台",
       empty: "还没有已配置并验证的模型商。请先前往「模型商」填写 API 密钥并拉取可用模型。",
       emptyCta: "前往配置模型商",
-      emptyScene: "暂无支持 {capability} 的可用模型，请先前往模型商验证对应凭据。",
+      emptyScene: "暂无可用的「{capability}」模型",
       manageProviders: "管理模型商",
       name: "名称",
       enabled: "启用",
@@ -3233,8 +3233,8 @@ export const catalogs = {
       connectionNamePlaceholder: "例如：官方主线路 / 备用网关",
       webSearchToggle: "原生联网",
       webSearchHint: "对话时开启模型商原生联网搜索（DeepSeek / Kimi / OpenRouter / Gemini）",
-      searchSectionTitle: "深度搜索（Deep Search）检索源",
-      searchSectionIntro: "为自研 Agent 的多跳检索与网页正文化抓取配置独立搜索服务；未配置密钥时默认使用零配置公开检索回退。",
+      searchSectionTitle: "深度搜索",
+      searchSectionIntro: "Agent 联网检索用的搜索服务；不填密钥时使用免配置的公开检索。",
       searchEngineLabel: "检索服务",
       searchBaseUrl: "自托管或兼容接口地址",
       searchEngine: {
@@ -3261,6 +3261,13 @@ export const catalogs = {
       modelFor: "{use}用的模型",
       openSpeechShort: "去生成",
       adapted: "已拉取模型",
+      addProvider: "添加模型商",
+      connect: "连接",
+      scenesLater: "添加模型商后可以分配的场景",
+      listSeparator: "、",
+      speakersHint: "多角色对话合成，用于播客式摘要与多人朗读。",
+      voiceDesignHint: "用一句描述生成新的音色。",
+      visionHint: "实时通话里理解摄像头与屏幕画面。",
     },
     "web.remote": {
       title: "远程访问",
@@ -7734,7 +7741,7 @@ export const catalogs = {
       console: "Platform console",
       empty: "No verified provider models available yet. Configure an API key under Model Providers to fetch models first.",
       emptyCta: "Go to Model Providers",
-      emptyScene: "No discovered model supports {capability}. Verify a provider with {capability} models first.",
+      emptyScene: "No {capability} model yet",
       manageProviders: "Manage providers",
       name: "Name",
       enabled: "Enabled",
@@ -7801,8 +7808,8 @@ export const catalogs = {
       connectionNamePlaceholder: "e.g. Primary or Custom gateway",
       webSearchToggle: "Native search",
       webSearchHint: "Enable provider-native web search for this scene (DeepSeek / Kimi / OpenRouter / Gemini)",
-      searchSectionTitle: "Deep Search Backend",
-      searchSectionIntro: "Configure the pluggable web search service for multi-hop Agent Deep Search; falls back cleanly when no key is set.",
+      searchSectionTitle: "Deep Search",
+      searchSectionIntro: "Search service for agent web research; without a key it falls back to a keyless public search.",
       searchEngineLabel: "Search service",
       searchBaseUrl: "Self-hosted or custom endpoint URL",
       searchEngine: {
@@ -7829,6 +7836,13 @@ export const catalogs = {
       modelFor: "Model for {use}",
       openSpeechShort: "Open",
       adapted: "Discovered models",
+      addProvider: "Add a provider",
+      connect: "Connect",
+      scenesLater: "Scenes you can route once a provider is added",
+      listSeparator: ", ",
+      speakersHint: "Multi-voice dialogue for podcast-style summaries and read-alouds.",
+      voiceDesignHint: "Create a new voice from a one-line description.",
+      visionHint: "Understands camera and screen during live calls.",
     },
     "web.remote": {
       title: "Remote Access",
@@ -12322,6 +12336,7 @@ export interface Messages {
   "web.provider.add": undefined;
   "web.provider.addConnection": undefined;
   "web.provider.addFallback": undefined;
+  "web.provider.addProvider": undefined;
   "web.provider.baseUrl": undefined;
   "web.provider.baseUrlPlaceholder": { readonly url: string | number };
   "web.provider.baseUrlToggle": undefined;
@@ -12332,6 +12347,7 @@ export interface Messages {
   "web.provider.capability.realtime": undefined;
   "web.provider.capability.tts": undefined;
   "web.provider.capability.vision": undefined;
+  "web.provider.connect": undefined;
   "web.provider.connectionFor": { readonly use: string | number };
   "web.provider.connectionName": undefined;
   "web.provider.connectionNamePlaceholder": undefined;
@@ -12355,6 +12371,7 @@ export interface Messages {
   "web.provider.groupVoice": undefined;
   "web.provider.imageNotice": undefined;
   "web.provider.intro": undefined;
+  "web.provider.listSeparator": undefined;
   "web.provider.liveHint": undefined;
   "web.provider.manage": undefined;
   "web.provider.manageProviders": undefined;
@@ -12375,6 +12392,7 @@ export interface Messages {
   "web.provider.removeFallback": undefined;
   "web.provider.saveAndVerify": undefined;
   "web.provider.saveFirst": undefined;
+  "web.provider.scenesLater": undefined;
   "web.provider.searchBaseUrl": undefined;
   "web.provider.searchEngine.auto": undefined;
   "web.provider.searchEngine.bocha": undefined;
@@ -12385,6 +12403,7 @@ export interface Messages {
   "web.provider.searchEngineLabel": undefined;
   "web.provider.searchSectionIntro": undefined;
   "web.provider.searchSectionTitle": undefined;
+  "web.provider.speakersHint": undefined;
   "web.provider.speechNotice": undefined;
   "web.provider.title": undefined;
   "web.provider.transcriptionHint": undefined;
@@ -12420,6 +12439,8 @@ export interface Messages {
   "web.provider.vendorHint.zhipu": undefined;
   "web.provider.verifiedBadge": { readonly n: string | number };
   "web.provider.verifying": undefined;
+  "web.provider.visionHint": undefined;
+  "web.provider.voiceDesignHint": undefined;
   "web.provider.webSearchHint": undefined;
   "web.provider.webSearchToggle": undefined;
   "web.provider.words": undefined;

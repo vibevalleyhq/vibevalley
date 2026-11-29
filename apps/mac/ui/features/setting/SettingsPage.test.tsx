@@ -480,6 +480,8 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:models-empty-cta") === 1);
+  expect(app.count("id:models-scene-summary")).toBe(1);
+  expect(app.count("id:scene-select-orchestrator-trigger")).toBe(0);
   // Model routing and Providers are separate nav entries now, not tabs of one page.
   expect(app.count("id:models-subtab")).toBe(0);
   expect(app.count("id:settings-section-models")).toBe(1);
@@ -487,15 +489,13 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
 
   // Clicking CTA on empty Scene Policy navigates to /settings/models/providers.
   await app.press("id:models-go-providers");
-  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-card-deepseek") === 1);
-  expect(app.count("id:provider-card-moss")).toBe(1);
-  expect(app.count("id:provider-card-minimax")).toBe(1);
-  expect(app.count("id:provider-card-kimi")).toBe(1);
-  expect(app.count("id:provider-card-openrouter")).toBe(1);
-  expect(app.count("id:provider-card-openai")).toBe(1);
-  expect(app.count("id:provider-card-anthropic")).toBe(1);
-  expect(app.count("id:provider-card-gemini")).toBe(1);
-  expect(app.count("id:provider-card-custom")).toBe(1);
+  // No scene pickers are shown before any model exists; the page lists the routable scenes instead.
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-row-deepseek") === 1);
+  for (const id of ["moss", "minimax", "kimi", "openrouter", "openai", "anthropic", "gemini", "custom"]) {
+    expect(app.count(`id:provider-row-${id}`)).toBe(1);
+  }
+  await app.press("id:provider-connect-deepseek");
+  await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek") === 1);
 
   // Enter DeepSeek API key and click Save & Verify -> auto-fetches models with capability tags.
   await app.type("id:provider-key-deepseek >> id:secret", "sk-deepseek-9999");

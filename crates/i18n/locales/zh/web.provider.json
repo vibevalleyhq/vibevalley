@@ -11,7 +11,7 @@
   "console": "开放平台",
   "empty": "还没有已配置并验证的模型商。请先前往「模型商」填写 API 密钥并拉取可用模型。",
   "emptyCta": "前往配置模型商",
-  "emptyScene": "暂无支持 {capability} 的可用模型，请先前往模型商验证对应凭据。",
+  "emptyScene": "暂无可用的「{capability}」模型",
   "manageProviders": "管理模型商",
   "name": "名称",
   "enabled": "启用",
@@ -84,8 +84,8 @@
   "connectionNamePlaceholder": "例如：官方主线路 / 备用网关",
   "webSearchToggle": "原生联网",
   "webSearchHint": "对话时开启模型商原生联网搜索（DeepSeek / Kimi / OpenRouter / Gemini）",
-  "searchSectionTitle": "深度搜索（Deep Search）检索源",
-  "searchSectionIntro": "为自研 Agent 的多跳检索与网页正文化抓取配置独立搜索服务；未配置密钥时默认使用零配置公开检索回退。",
+  "searchSectionTitle": "深度搜索",
+  "searchSectionIntro": "Agent 联网检索用的搜索服务；不填密钥时使用免配置的公开检索。",
   "searchEngineLabel": "检索服务",
   "searchBaseUrl": "自托管或兼容接口地址",
   "searchEngine": {
@@ -111,5 +111,12 @@
   "connectionFor": "{use}用的模型商",
   "modelFor": "{use}用的模型",
   "openSpeechShort": "去生成",
-  "adapted": "已拉取模型"
+  "adapted": "已拉取模型",
+  "addProvider": "添加模型商",
+  "connect": "连接",
+  "scenesLater": "添加模型商后可以分配的场景",
+  "listSeparator": "、",
+  "speakersHint": "多角色对话合成，用于播客式摘要与多人朗读。",
+  "voiceDesignHint": "用一句描述生成新的音色。",
+  "visionHint": "实时通话里理解摄像头与屏幕画面。"
 }

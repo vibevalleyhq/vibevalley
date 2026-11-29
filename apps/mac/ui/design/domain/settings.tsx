@@ -67,9 +67,9 @@ export function SettingsGroup(props: {
               )}
             </If>
           </View>
-          <View class="shrink-0 flex-row items-center gap-2">
-            <If when={props.note}>{(note) => <Text class="text-2xs text-faint">{note()}</Text>}</If>
-            {props.action}
+          <View class="min-w-0 shrink flex-row items-center gap-2">
+            <If when={props.note}>{(note) => <Text class="truncate text-2xs text-faint">{note()}</Text>}</If>
+            <View class="shrink-0 flex-row items-center gap-2">{props.action}</View>
           </View>
         </View>
       </If>

@@ -127,7 +127,9 @@ export function CardSurface(props: {
     if (hasFace() && props.card.issue.owner.kind === "agent" && props.card.issue.owner.id === cardAgent(props.card)) return false;
     return true;
   });
-  const hasTopRow = computed(() => Boolean(showNumber() || showRepo() || loud() || hasFace() || showOwner()));
+  const hasTopRow = computed(() => Boolean(showNumber() || showRepo() || loud()));
+  // Who works it sits at the bottom-right corner of every card, so the top row keeps the number and repo whole.
+  const hasWho = computed(() => hasFace() || showOwner());
   const showsStatus = computed(() => ownStatus(props.card.lane, look().status));
   const unassignedTodo = computed(
     () => fields().agent && props.card.kind === "todo" && props.card.lane === "todo" && props.card.issue.status !== "backlog" && !cardAgent(props.card),
@@ -173,9 +175,76 @@ export function CardSurface(props: {
             </If>
             <If when={showRepo() ? repo() : undefined}>{(r) => <Text class="min-w-0 flex-1 truncate text-2xs text-faint">{r()}</Text>}</If>
           </View>
-          <If when={loud() || hasFace() || showOwner()}>
-            <View class="max-w-[65%] shrink flex-row items-center gap-1.5">
-              <If when={loud()}>{(pr) => <PriorityMark priority={pr()} size={12} />}</If>
+          <If when={loud()}>{(pr) => <PriorityMark priority={pr()} size={12} />}</If>
+        </View>
+      </If>
+      <Text
+        class={`${hasTopRow() ? (compact() ? "mt-1 " : "mt-1.5 ") : ""}line-clamp-2 ${compact() ? "text-xs leading-4" : "text-sm leading-[19px]"} font-medium text-ink`}
+      >
+        {look().title}
+      </Text>
+      <If when={look().wait}>{(wait) => <Text class="mt-1 line-clamp-1 text-xs text-water">{wait()}</Text>}</If>
+      <If when={showPreview()}>{(pv) => <CardThumbnail preview={pv()} />}</If>
+      {/* Only what differs from the lane's default: its own status, unassigned todo, progress, attachments, flags. */}
+      <If when={marks() || hasWho()}>
+        <View class={`${compact() ? "mt-1" : "mt-2"} flex-row items-end gap-2`}>
+          <View class="min-w-0 flex-1">
+            <If when={marks()}>
+              <View testID={isInteractive() ? "card-marks" : undefined} class={`${compact() ? "gap-1" : "gap-1.5"} flex-row flex-wrap items-center`}>
+                <If when={showsStatus()}>
+                  <StatusMark status={look().status} tone={look().statusTone} size={13} />
+                </If>
+                <If when={unassignedTodo()}>
+                  <View
+                    testID={isInteractive() ? "card-unassigned" : undefined}
+                    accessibilityLabel={t("web.issue.card.assignHelper")}
+                    class="flex-row items-center gap-1 rounded-sm border border-dashed border-line bg-side px-1.5 py-px"
+                  >
+                    <Icon name="agents" size={11} tone="muted" />
+                    <Text class="text-2xs leading-3.5 font-medium text-muted">{t("web.issue.card.assignHelper")}</Text>
+                  </View>
+                </If>
+                <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                <If when={parentIssue()}>
+                  {(p) => <ParentBadge parent={p()} onOpen={openTarget} testid={isInteractive() ? "card-parent-badge" : undefined} />}
+                </If>
+                <BlockedByChips
+                  blockers={blockerIssues()}
+                  onOpen={openTarget}
+                  onBeforePress={isInteractive() ? props.onBeforeNestedPress : noop}
+                  testid={isInteractive() ? "card-blocked-by" : undefined}
+                />
+                <TagPills tags={tags()} max={3} testid={isInteractive() ? "card-tags" : undefined} />
+                <If when={dateLabel()}>
+                  {(dt) => (
+                    <View
+                      testID={isInteractive() ? "card-date" : undefined}
+                      class="flex-row items-center gap-1 rounded-sm border border-transparent bg-side px-1.5 py-px"
+                    >
+                      <Icon name="calendar" size={10} tone="muted" />
+                      <Text class="font-mono text-2xs leading-3.5 text-faint tabular-nums">{dt()}</Text>
+                    </View>
+                  )}
+                </If>
+                <If when={attachmentCount() > 0}>
+                  <View
+                    testID={isInteractive() ? "card-attachments" : undefined}
+                    accessibilityLabel={t("web.issue.attachments.count", { n: attachmentCount() })}
+                    tooltip={<Bubble text={t("web.issue.attachments.count", { n: attachmentCount() })} />}
+                    class="flex-row items-center gap-0.5"
+                  >
+                    <Icon name="attach" size={12} tone="muted" />
+                    <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
+                  </View>
+                </If>
+                <Each of={look().flags} key={(f) => `${f.tone}:${f.text}`}>
+                  {(f) => <FlagChip text={f().text} tone={f().tone} />}
+                </Each>
+              </View>
+            </If>
+          </View>
+          <If when={hasWho()}>
+            <View class="ml-auto shrink-0 flex-row items-center gap-1.5 self-end">
               <If when={showOwner() ? props.card.issue.owner : undefined}>
                 {(owner) => (
                   <View testID={isInteractive() ? "card-owner" : undefined} class="min-w-0 shrink">
@@ -188,65 +257,6 @@ export function CardSurface(props: {
               </If>
             </View>
           </If>
-        </View>
-      </If>
-      <Text
-        class={`${hasTopRow() ? (compact() ? "mt-1 " : "mt-1.5 ") : ""}line-clamp-2 ${compact() ? "text-xs leading-4" : "text-sm leading-[19px]"} font-medium text-ink`}
-      >
-        {look().title}
-      </Text>
-      <If when={look().wait}>{(wait) => <Text class="mt-1 line-clamp-1 text-xs text-water">{wait()}</Text>}</If>
-      <If when={showPreview()}>{(pv) => <CardThumbnail preview={pv()} />}</If>
-      {/* Only what differs from the lane's default: its own status, unassigned todo, progress, attachments, flags. */}
-      <If when={marks()}>
-        <View testID={isInteractive() ? "card-marks" : undefined} class={`${compact() ? "mt-1 gap-1" : "mt-2 gap-1.5"} flex-row flex-wrap items-center`}>
-          <If when={showsStatus()}>
-            <StatusMark status={look().status} tone={look().statusTone} size={13} />
-          </If>
-          <If when={unassignedTodo()}>
-            <View
-              testID={isInteractive() ? "card-unassigned" : undefined}
-              accessibilityLabel={t("web.issue.card.assignHelper")}
-              class="flex-row items-center gap-1 rounded-sm border border-dashed border-line bg-side px-1.5 py-px"
-            >
-              <Icon name="agents" size={11} tone="muted" />
-              <Text class="text-2xs leading-3.5 font-medium text-muted">{t("web.issue.card.assignHelper")}</Text>
-            </View>
-          </If>
-          <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
-          <If when={parentIssue()}>{(p) => <ParentBadge parent={p()} onOpen={openTarget} testid={isInteractive() ? "card-parent-badge" : undefined} />}</If>
-          <BlockedByChips
-            blockers={blockerIssues()}
-            onOpen={openTarget}
-            onBeforePress={isInteractive() ? props.onBeforeNestedPress : noop}
-            testid={isInteractive() ? "card-blocked-by" : undefined}
-          />
-          <TagPills tags={tags()} max={3} testid={isInteractive() ? "card-tags" : undefined} />
-          <If when={dateLabel()}>
-            {(dt) => (
-              <View
-                testID={isInteractive() ? "card-date" : undefined}
-                class="flex-row items-center gap-1 rounded-sm border border-transparent bg-side px-1.5 py-px"
-              >
-                <Icon name="calendar" size={10} tone="muted" />
-                <Text class="font-mono text-2xs leading-3.5 text-faint tabular-nums">{dt()}</Text>
-              </View>
-            )}
-          </If>
-          <If when={attachmentCount() > 0}>
-            <View
-              testID={isInteractive() ? "card-attachments" : undefined}
-              accessibilityLabel={t("web.issue.attachments.count", { n: attachmentCount() })}
-              tooltip={<Bubble text={t("web.issue.attachments.count", { n: attachmentCount() })} />}
-              class="flex-row items-center gap-0.5"
-            >
-              <Icon name="attach" size={12} tone="muted" />
-              <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
-            </View>
-          </If>
-          <Each of={look().flags} key={(f) => `${f.tone}:${f.text}`}>
-            {(f) => <FlagChip text={f().text} tone={f().tone} />}
-          </Each>
         </View>
       </If>
       <If when={childIssues().length > 0}>

@@ -91,7 +91,7 @@ function mountProviderHost(route: string, locale: "en" | "zh", initial?: Provide
   return { fake, getCurrent: () => current };
 }
 
-test("ModelProvidersPage renders all 14 providers and allows adding and persisting a second connection on deepseek", async () => {
+test("ModelProvidersPage lists unconfigured providers compactly, connects deepseek, and persists a second connection", async () => {
   const { fake, getCurrent } = mountProviderHost("/settings/models/providers", "en");
 
   const app = await open("../../app/main.tsx", {
@@ -102,13 +102,15 @@ test("ModelProvidersPage renders all 14 providers and allows adding and persisti
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-card-deepseek") === 1);
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-row-deepseek") === 1);
 
+  // Unconfigured vendors are one compact row each (card only once connected); every adapter appears exactly once.
   for (const adapter of ProviderConnectionAdapterValues) {
-    expect(app.count(`id:provider-card-${adapter}`)).toBe(1);
-    expect(app.count(`id:provider-logo-${adapter}`)).toBe(1);
+    expect(app.count(`id:provider-card-${adapter}`) + app.count(`id:provider-row-${adapter}`)).toBe(1);
   }
 
+  await app.press("id:provider-connect-deepseek");
+  await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek") === 1 && app.count("id:provider-logo-deepseek") === 1);
   await app.type("id:provider-key-deepseek >> id:secret", "sk-primary-1111");
   await app.press("id:provider-add-deepseek");
   await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek-2") === 1);

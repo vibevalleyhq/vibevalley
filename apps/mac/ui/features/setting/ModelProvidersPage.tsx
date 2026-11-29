@@ -138,6 +138,8 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
   const draft = signal<ProviderUpdate>(editableProviderUpdate(start));
   const verifying = signal<string | undefined>(undefined);
   const baseUrlOpen = signal<Record<string, boolean>>({});
+  // Unconfigured vendors stay one compact line each until the user chooses to connect one.
+  const expanded = signal<ReadonlySet<string>>(new Set());
   const error = signal<string | undefined>(undefined);
   const assetsDir = useAssetsDir();
   const client = useQueryClient();
@@ -293,9 +295,14 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
     return items;
   });
 
+  const isActive = (item: ProviderRowItem) =>
+    item.isExtra || savedFor(item.rowId) !== undefined || draftFor(item.rowId) !== undefined || expanded().has(item.rowId);
+  const activeRows = computed(() => rows().filter(isActive));
+  const idleRows = computed(() => rows().filter((item) => !isActive(item)));
+
   return (
     <View testID="model-providers-form" class="gap-5">
-      <Each of={rows()} key={(item) => item.rowId}>
+      <Each of={activeRows()} key={(item) => item.rowId}>
         {(item) => {
           const rowId = () => item().rowId;
           const vendor = () => item().vendor;
@@ -330,7 +337,9 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                   <Text role="header" class="truncate text-sm font-semibold text-ink">
                     {cardTitle()}
                   </Text>
-                  <Text class="shrink-0 text-2xs text-faint">{connectionNote(saved())}</Text>
+                  <If when={saved()}>
+                    <Text class="shrink-0 text-2xs text-faint">{connectionNote(saved())}</Text>
+                  </If>
                 </View>
                 <View class="shrink-0 flex-row items-center gap-1.5">
                   <If when={saved() ?? entry()}>
@@ -342,7 +351,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                       onChange={(enabled) => upsertDraft(rowId(), vendor(), { enabled })}
                     />
                   </If>
-                  <If when={!isExtra()}>
+                  <If when={!isExtra() && (saved() !== undefined || entry() !== undefined)}>
                     <Button
                       size="compact"
                       tone="quiet"
@@ -404,6 +413,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                 after={
                   <Button
                     size="compact"
+                    tone={hasDraftKey() ? "primary" : undefined}
                     testID={`provider-verify-${rowId()}`}
                     icon="refresh"
                     disabled={!canVerify()}
@@ -470,6 +480,42 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
           );
         }}
       </Each>
+
+      <If when={idleRows().length > 0}>
+        <SettingsGroup title={t("web.provider.addProvider")} testid="provider-idle-list">
+          <Each of={idleRows()} key={(item) => item.rowId}>
+            {(item, i) => {
+              const logo = () => {
+                const dir = assetsDir();
+                return dir ? providerLogoUrl(dir, item().vendor.adapter) : undefined;
+              };
+              return (
+                <View
+                  testID={`provider-row-${item().rowId}`}
+                  class={`flex-row items-center gap-3 px-4 py-2.5 ${i() < idleRows().length - 1 ? "border-b border-line" : ""}`}
+                >
+                  <If when={logo()} else={<View class="size-6 shrink-0" />}>
+                    {(src) => <Image src={src()} accessibilityLabel={item().vendor.name} class="size-6 shrink-0 rounded-md" />}
+                  </If>
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <Text class="text-sm font-medium text-ink">{item().vendor.name}</Text>
+                    <Text class="truncate text-xs text-muted">{t(`web.provider.vendorHint.${item().vendor.adapter}`)}</Text>
+                  </View>
+                  <Button
+                    size="compact"
+                    tone="plain"
+                    icon="add"
+                    testID={`provider-connect-${item().rowId}`}
+                    onPress={() => expanded.set(new Set([...untracked(expanded), item().rowId]))}
+                  >
+                    {t("web.provider.connect")}
+                  </Button>
+                </View>
+              );
+            }}
+          </Each>
+        </SettingsGroup>
+      </If>
 
       <SaveBar
         dirty={dirty()}
