@@ -462,10 +462,8 @@ impl ConnectorWorkflow {
             },
             Err(_) => return,
         };
-        let event = if let Some(issue_id) = session.issue_id() {
-            let Ok(Some(raw_issue)) = self.ctx.service.issue.get(issue_id).await else {
-                return;
-            };
+        let bound_issue = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
+        let event = if let Some(raw_issue) = bound_issue {
             let Ok(sessions) = self.ctx.service.session.all().await else {
                 return;
             };

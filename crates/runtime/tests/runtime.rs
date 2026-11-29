@@ -126,10 +126,22 @@ async fn list_models_and_capabilities_reflect_unified_runtime() {
     assert!(caps.usage);
 
     let models = runtime.list_models().await.unwrap();
-    assert_eq!(
-        models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-        vec!["deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"]
-    );
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.len() >= 15);
+    for expected in [
+        "deepseek-flash",
+        "deepseek-v4-pro",
+        "deepseek-chat",
+        "deepseek-reasoner",
+        "MiniMax-M2.5",
+        "kimi-k2-0905-preview",
+        "gpt-4.1",
+        "claude-sonnet-4-20250514",
+        "gemini-2.5-pro",
+        "grok-3",
+    ] {
+        assert!(ids.contains(&expected), "missing catalog model `{expected}` in {ids:?}");
+    }
     assert!(models[0].is_default);
     assert_eq!(models[0].effort_levels, vec!["high", "max"]);
 }
@@ -224,7 +236,7 @@ async fn without_a_key_it_is_unusable_and_resume_needs_a_known_session() {
     let err = runtime
         .open(SessionOptions {
             cwd: std::env::temp_dir(),
-            model: Some("gpt".into()),
+            model: Some("openrouter/".into()),
             ..Default::default()
         })
         .await

@@ -301,7 +301,7 @@ pub fn default_device_name() -> String {
 
 /// Exchanges a one-time pairing code against `POST <base_url>/api/v1/remote/pair/exchange`
 /// for a persistent Bearer device token.
-pub fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
+pub async fn exchange_pair_code_async(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
     let normalized = normalize_url(base_url)?;
     let trimmed_code = code.trim();
     if trimmed_code.is_empty() {
@@ -326,34 +326,32 @@ pub fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -> Resu
     }
     let client = builder.build().map_err(|e| format!("failed to build HTTP client: {e}"))?;
 
-    vibevalley_kit::rt::block_on(async move {
-        let response = client
-            .post(&endpoint)
-            .header("x-vibevalley-client", REMOTE_CLIENT_HEADER)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("failed to reach {normalized}: {e}"))?;
-        let status = response.status();
-        let text = response.text().await.map_err(|e| format!("failed to read pairing response: {e}"))?;
-        let envelope: Envelope = serde_json::from_str(&text).map_err(|_| {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                format!("pairing failed with HTTP {}", status.as_u16())
-            } else {
-                format!("pairing failed with HTTP {}: {trimmed}", status.as_u16())
-            }
-        })?;
-        if envelope.biz_code != 0 {
-            return Err(envelope.message);
+    let response = client
+        .post(&endpoint)
+        .header("x-vibevalley-client", REMOTE_CLIENT_HEADER)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("failed to reach {normalized}: {e}"))?;
+    let status = response.status();
+    let text = response.text().await.map_err(|e| format!("failed to read pairing response: {e}"))?;
+    let envelope: Envelope = serde_json::from_str(&text).map_err(|_| {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            format!("pairing failed with HTTP {}", status.as_u16())
+        } else {
+            format!("pairing failed with HTTP {}: {trimmed}", status.as_u16())
         }
-        let data = envelope.data.ok_or_else(|| "pairing response missing data".to_string())?;
-        serde_json::from_value(data).map_err(|e| format!("invalid pairing response shape: {e}"))
-    })
+    })?;
+    if envelope.biz_code != 0 {
+        return Err(envelope.message);
+    }
+    let data = envelope.data.ok_or_else(|| "pairing response missing data".to_string())?;
+    serde_json::from_value(data).map_err(|e| format!("invalid pairing response shape: {e}"))
 }
 
 /// Validates and persists a remote Control Plane target, exchanging a pairing code when no direct token is provided.
-pub fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
+pub async fn configure_remote_async(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
     let url = normalize_url(&req.url)?;
     let custom_label = non_empty_trimmed(req.label.as_deref());
     let mode = if let Some(raw_token) = non_empty_trimmed(req.token.as_deref()) {
@@ -364,7 +362,7 @@ pub fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result<Mode,
         }
     } else if let Some(pair_code) = non_empty_trimmed(req.pair_code.as_deref()) {
         let device_name = non_empty_trimmed(req.device_name.as_deref()).unwrap_or_else(default_device_name);
-        let exchanged = exchange_pair_code(&url, &pair_code, &device_name)?;
+        let exchanged = exchange_pair_code_async(&url, &pair_code, &device_name).await?;
         let label = custom_label.or_else(|| non_empty_trimmed(Some(&exchanged.server_name)));
         Mode::Remote {
             url,

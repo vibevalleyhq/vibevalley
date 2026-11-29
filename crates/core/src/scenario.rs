@@ -356,7 +356,11 @@ fn build_typical(b: &mut ScenarioBuilder) {
     }
 
     // Issues covering all statuses, priorities, asking, conflict, family, and closed.
-    let i21 = issue("i21", 21, "写一句话就能起草工单", Priority::Low, now - 4 * HOUR_MS);
+    let mut i21 = issue("i21", 21, "写一句话就能起草工单", Priority::Low, now - 4 * HOUR_MS);
+    i21.refining = Some(IssueRefining {
+        session: "w5".into(),
+        name: "起草员".into(),
+    });
 
     let mut i22 = issue("i22", 22, "看板拖拽与列表快捷键切换", Priority::High, now - 3 * HOUR_MS);
     i22.repo = Some("vibevalley".into());
@@ -1317,11 +1321,7 @@ fn worker(id: &str, name: &str, agent: &str, runtime: &str, hired_at: Millis) ->
     s
 }
 
-fn bind_worker_issue(s: &mut Session, issue_id: impl Into<IssueId>, repo: Option<&str>, _branch: Option<&str>, cwd: Option<&str>, refining: bool) {
-    s.attach_binding(ContextRef::Issue {
-        id: issue_id.into(),
-        refining: refining.then_some(true),
-    });
+fn bind_worker_issue(s: &mut Session, _issue_id: impl Into<IssueId>, repo: Option<&str>, _branch: Option<&str>, cwd: Option<&str>, _refining: bool) {
     if let Some(cwd) = cwd {
         s.cwd = Some(cwd.into());
     }

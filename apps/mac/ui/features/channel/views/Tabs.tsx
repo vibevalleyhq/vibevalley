@@ -11,13 +11,14 @@ import { Empty } from "../../../design/layout";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
+import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { chatPath, sessionThreadOf } from "../model/places";
 import { Dot, HelperFace, PhaseGlyph, phaseDot, phaseText } from "./presence";
 
 /** The sessions arranged in this channel; the general holds those arranged in no channel. */
 export function Sessions(props: { channel: Channel }) {
+  const board = useBoardSlice();
   const sessionsSlice = useSessionsSlice();
   const collab = useCollabSlice();
   const router = useRouter();
@@ -52,7 +53,7 @@ export function Sessions(props: { channel: Channel }) {
       <Scroll class="flex-1" contentClass="gap-2.5 p-4">
         <Each of={sessions()} key={(h) => h.id}>
           {(h) => {
-            const thread = () => sessionThreadOf(collab()?.chat, h());
+            const thread = () => sessionThreadOf(collab()?.chat, h(), board()?.issues);
             const meta = () => [`@${h().id}`, sessionRepo(h())].filter(Boolean).join(" · ");
             return (
               <View testID={`channel-session-${h().id}`} class="flex-row items-center gap-3 rounded-lg border border-line bg-page px-3.5 py-3 hover:bg-hover">

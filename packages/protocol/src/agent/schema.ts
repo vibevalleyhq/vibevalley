@@ -1,19 +1,29 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import * as T from "./shapes";
+import { AgentRole } from "../common/schema.gen";
+import {
+  AgentExecutionMode,
+  AgentProblemLevel,
+  AgentTemplateSource,
+  Build,
+  Head,
+  OrchestratorLook,
+  Outfit,
+  PersonaMode,
+  Species,
+  TemplateCategory,
+  Toolset,
+} from "./schema.gen";
+import type * as T from "./shapes";
 
-const AgentProblemLevel = z.enum(T.AgentProblemLevelValues) satisfies Codec<T.AgentProblemLevel>;
+export { AgentExecutionMode, Build, Outfit, PersonaMode, Species };
 
 const AgentProblem = z.object({
   field: z.string(),
   level: AgentProblemLevel,
   text: z.string(),
 }) satisfies Codec<T.AgentProblem>;
-
-export const PersonaMode = z.enum(T.PersonaModeValues) satisfies Codec<T.PersonaMode>;
-
-const Toolset = z.enum(T.ToolsetValues) satisfies Codec<T.Toolset>;
 
 const MCPServerStdio = z.object({
   type: z.literal("stdio"),
@@ -32,18 +42,10 @@ const MCPServerHTTP = z.object({
 
 const MCPServer = z.discriminatedUnion("type", [MCPServerStdio, MCPServerHTTP]) satisfies Codec<T.MCPServer>;
 
-export const Species = z.enum(T.SpeciesValues) satisfies Codec<T.Species>;
-
-export const Outfit = z.enum(T.OutfitValues) satisfies Codec<T.Outfit>;
-
-export const Build = z.enum(T.BuildValues) satisfies Codec<T.Build>;
-
-const Head = z.enum(T.HeadValues) satisfies Codec<T.Head>;
-
 export const Look = z.object({
   species: Species.nullable(),
   outfit: Outfit.nullable(),
-  orchestrator: z.enum(T.OrchestratorLookValues).nullable(),
+  orchestrator: OrchestratorLook.nullable(),
   build: Build,
   head: Head,
   body: z.string(),
@@ -55,13 +57,11 @@ export const Look = z.object({
 
 const AgentFrom = z.object({ template: z.string(), version: z.number() }) satisfies Codec<T.AgentFrom>;
 
-export const AgentExecutionMode = z.enum(T.AgentExecutionModeValues) satisfies Codec<T.AgentExecutionMode>;
-
 export const Agent = z.object({
   id: z.string(),
   code: z.string(),
   name: z.string(),
-  role: z.enum(T.AgentRoleValues),
+  role: AgentRole,
   mode: AgentExecutionMode,
   duty: z.string(),
   enabled: z.boolean(),
@@ -83,12 +83,10 @@ export const Agent = z.object({
   from: z.exactOptional(AgentFrom),
 }) satisfies Codec<T.Agent>;
 
-const TemplateCategory = z.enum(T.TemplateCategoryValues) satisfies Codec<T.TemplateCategory>;
-
 export const AgentTemplate = z.object({
   id: z.string(),
   version: z.number(),
-  role: z.enum(T.AgentRoleValues),
+  role: AgentRole,
   name: z.string(),
   duty: z.string(),
   tags: z.array(z.string()),
@@ -98,7 +96,7 @@ export const AgentTemplate = z.object({
   personaMode: PersonaMode,
   look: Look,
   persona: z.string(),
-  source: z.enum(T.AgentTemplateSourceValues),
+  source: AgentTemplateSource,
   category: z.exactOptional(TemplateCategory),
   style: z.exactOptional(z.string()),
   skills: z.array(z.string()),

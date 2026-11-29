@@ -12,7 +12,7 @@ use vibevalley_oar::{
     AgentError, Capabilities, ContentBlock, EventKind, FileChangeKind, PermissionDecision, PermissionMode, Result, Session, StopReason, SubagentStatus, Usage,
 };
 
-use crate::ai::models::{charge_usd, deepseek_price};
+use crate::ai::models::{charge_usd, model_price};
 use crate::core::doc::{CONVERSATION_SCOPE, GovernanceDoc, OarSessionDoc, OarSessionState, read_doc_opt, write_doc};
 use crate::core::engine::{KIND as GENERATION_KIND, Request};
 use crate::core::events::{AgentEvent, Brain, TurnOutcome};
@@ -272,7 +272,7 @@ impl WorkerDriver {
                     usage: Usage {
                         input_tokens: Some(usage.input),
                         output_tokens: Some(usage.output),
-                        cost_usd: deepseek_price(&model).map(|p| charge_usd(p, usage)),
+                        cost_usd: model_price(&model).map(|p| charge_usd(p, usage)),
                         ..Default::default()
                     },
                 });

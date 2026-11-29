@@ -8,7 +8,7 @@ use super::model::{Q, WriteTx, message_of};
 use super::service::Chat;
 use super::types::{
     AddressedMessage, ChannelEvent, HELD_SHOWN, LAST_MAX, Made, Meta, NO_NUMBER, Note, Noticing, Picked, Posting, RETRY_WINDOW_MS, SEARCH_MAX, SEND_KEY_MAX,
-    Saying, Speaking, Spoken, ThreadSubject, Write, line_of, meta_of, meta_text, no_channel, reactions_of, reactions_text, refused, to_message,
+    Saying, Speaking, Spoken, ThreadSubject, Write, line_of, local_user_id, meta_of, meta_text, no_channel, reactions_of, reactions_text, refused, to_message,
 };
 use super::words::{self, Has};
 use crate::context::{LookIn, missing, now};
@@ -433,6 +433,19 @@ impl Chat {
             if files_changed {
                 channels.set_meta_in_tx(&wtx.tx, id, text_meta.as_deref(), revision).await.q()?;
             }
+            let parsed_links = vibevalley_core::note::links::extract_markdown_links(&words);
+            self.ctx
+                .service
+                .link
+                .replace_parsed_links_in_tx(
+                    &wtx.tx,
+                    &vibevalley_protocol::EntityRef::Message { id: id.to_owned() },
+                    &parsed_links,
+                    &who.to_string(),
+                    at,
+                )
+                .await
+                .q()?;
             wtx.commit().await?;
         }
         let changed = self.finish_message_change_async(&inner.model, &row).await?;
@@ -458,6 +471,12 @@ impl Chat {
             channels.delete_message_in_tx(&wtx.tx, id, at, revision).await.q()?;
             channels.delete_mentions_for_message_in_tx(&wtx.tx, id).await.q()?;
             channels.withdraw_deliveries_for_message_in_tx(&wtx.tx, id, at).await.q()?;
+            self.ctx
+                .service
+                .link
+                .delete_for_entity_in_tx(&wtx.tx, vibevalley_protocol::EntityKind::Message, id)
+                .await
+                .q()?;
             wtx.commit().await?;
         }
         let message = self.finish_message_change_async(&inner.model, &row).await?;
@@ -618,6 +637,33 @@ impl Chat {
             )
             .await?;
         Ok(written.thread)
+    }
+
+    /// Records pre-hire words in the issue's primary thread without triggering `DeliveryRouter`.
+    pub async fn record_pre_hire_words_async(&self, issue: &str, title: &str, words: &str, send_key: Option<String>) -> Result<(), ApiError> {
+        let trimmed = words.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let thread = self.issue_thread_async(issue, title, None).await?;
+        let viewer = local_user_id();
+        let mut inner = self.locked().await;
+        if inner.model.participant(&viewer).is_none() {
+            let mut wtx = WriteTx::begin(&mut inner, &self.ctx.service).await?;
+            wtx.ensure_human(&ParticipantId::local_user(), None).await?;
+            wtx.commit().await?;
+        }
+        self.write_async(
+            &mut inner,
+            Write {
+                send_key,
+                skip_dispatch: true,
+                read_by: Some(viewer),
+                ..Write::new(&thread, &local_user_id(), MessageKind::Chat, trimmed)
+            },
+        )
+        .await?;
+        Ok(())
     }
 
     pub fn issue_thread_id(&self, issue: &str) -> Option<String> {

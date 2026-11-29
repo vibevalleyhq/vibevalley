@@ -12,6 +12,7 @@ function makeIssue(id: string, number: number): Issue {
   return {
     id: id as IssueId,
     number,
+    bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
     title: "Render comment attachments on issue thread",
     description: "Issue thread should render media and file attachments.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

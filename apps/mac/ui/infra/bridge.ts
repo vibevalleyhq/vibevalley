@@ -10,6 +10,14 @@ import {
   AppletRemoveResult,
   CommandLineState,
   HostCapturedImage,
+  type HostIslandAgentPolicy,
+  HostIslandAgentPolicySchema,
+  HostIslandAgentVisibility,
+  HostIslandAgentVisibilityValues,
+  HostIslandCompactStyle,
+  HostIslandCompactStyleValues,
+  HostIslandTriggerMode,
+  HostIslandTriggerModeValues,
   MotionChoice,
   NoteAppletInfo,
   ThemeChoice,
@@ -292,6 +300,24 @@ export function subscribe(name: string, payload: unknown, on: (event: unknown) =
   };
 }
 
+export {
+  type HostIslandAgentPolicy,
+  HostIslandAgentVisibility,
+  HostIslandAgentVisibilityValues,
+  HostIslandCompactStyle,
+  HostIslandCompactStyleValues,
+  HostIslandTriggerMode,
+  HostIslandTriggerModeValues,
+};
+
+export interface HostIslandPatch {
+  readonly enabled?: boolean | undefined;
+  readonly triggerMode?: HostIslandTriggerMode | undefined;
+  readonly compactStyle?: HostIslandCompactStyle | undefined;
+  readonly redactDetails?: boolean | undefined;
+  readonly agentPolicies?: Readonly<Record<string, HostIslandAgentPolicy>> | undefined;
+}
+
 const HostInfoSchema = z.object({
   name: z.exactOptional(z.string()),
   version: z.exactOptional(z.string()),
@@ -303,7 +329,20 @@ const HostInfoSchema = z.object({
   terminalFontSize: z.exactOptional(z.number()),
   uiFontSize: z.exactOptional(z.number()),
   motion: z.exactOptional(MotionChoice),
+  islandEnabled: z.exactOptional(z.boolean()),
+  islandTriggerMode: z.exactOptional(HostIslandTriggerMode),
+  islandCompactStyle: z.exactOptional(HostIslandCompactStyle),
+  islandRedactDetails: z.exactOptional(z.boolean()),
+  islandAgentPolicies: z.exactOptional(z.record(z.string(), HostIslandAgentPolicySchema)),
   capabilities: z.exactOptional(z.array(z.string())),
+});
+
+const HostIslandSchema = z.object({
+  islandEnabled: z.boolean(),
+  islandTriggerMode: z.exactOptional(HostIslandTriggerMode),
+  islandCompactStyle: z.exactOptional(HostIslandCompactStyle),
+  islandRedactDetails: z.exactOptional(z.boolean()),
+  islandAgentPolicies: z.exactOptional(z.record(z.string(), HostIslandAgentPolicySchema)),
 });
 
 const HostFontSchema = z.object({
@@ -362,6 +401,7 @@ export const hostApi = {
   reveal: (path: string) => call("host.reveal", path),
   theme: (theme: "light" | "dark" | "system") => call("host.theme", theme),
   motion: (choice: MotionChoice) => call("host.motion", choice),
+  island: (patch: boolean | HostIslandPatch) => callDecoded("host.island", typeof patch === "boolean" ? { enabled: patch } : patch, HostIslandSchema),
   opening: (opening: { phase: string; progress: number }) => call("host.opening", opening),
   /** A terminal pane at `cwd` (a worktree, repo, session's or issue's directory), optionally running `command`. */
   openTerminal: (at: { cwd: string; title?: string; command?: string }) => callDecoded("host.openTerminal", at, OpenTerminalSchema),

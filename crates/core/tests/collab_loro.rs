@@ -4,11 +4,14 @@
 use std::collections::HashSet;
 
 use serde_json::json;
+use vibevalley_core::collab::doc::block_text_key;
 use vibevalley_core::collab::{
     CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, HTML_TEXT_KEY, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, SuggestionSpan,
     coalesce_suggestions, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
 };
+use vibevalley_core::note::doc::{DocDocument, block_primary_text};
 use vibevalley_core::note::{presence_highlight_from_payloads, presence_highlight_script};
+use vibevalley_protocol::{BlockKind, DocBlock, DocColumn, DocMutationOp, JsNumber};
 
 fn sample_presence(id: &str, name: &str, updated_at: i64) -> PresencePayload {
     PresencePayload {
@@ -564,4 +567,192 @@ fn version_vector_incremental_sync_converges_after_offline_edits_and_shallow_com
     assert!(fallback.is_snapshot);
     let late_client = CollabDoc::from_snapshot_with_peer(&fallback.bytes, 4).unwrap();
     assert_eq!(late_client.project_snapshot(), shallow_server.project_snapshot());
+}
+
+#[test]
+fn doc_block_1to1_loro_two_humans_and_agent_converge_with_isolated_undo_manager() {
+    let seed_doc = DocDocument {
+        version: 1,
+        blocks: vec![
+            DocBlock {
+                id: "b1".into(),
+                kind: BlockKind::Prose { text: "Hello world".into() },
+                collapsed: None,
+                children: None,
+            },
+            DocBlock {
+                id: "b2".into(),
+                kind: BlockKind::Heading {
+                    level: 2,
+                    text: "Section".into(),
+                },
+                collapsed: None,
+                children: None,
+            },
+            DocBlock {
+                id: "cols".into(),
+                kind: BlockKind::Columns {
+                    columns: vec![
+                        DocColumn {
+                            blocks: vec![DocBlock {
+                                id: "c1".into(),
+                                kind: BlockKind::Prose { text: "Left col".into() },
+                                collapsed: None,
+                                children: None,
+                            }],
+                            width_ratio: Some(JsNumber(1.0)),
+                        },
+                        DocColumn {
+                            blocks: vec![DocBlock {
+                                id: "c2".into(),
+                                kind: BlockKind::Prose { text: "Right col".into() },
+                                collapsed: None,
+                                children: None,
+                            }],
+                            width_ratio: Some(JsNumber(1.0)),
+                        },
+                    ],
+                },
+                collapsed: None,
+                children: None,
+            },
+        ],
+    };
+
+    let base = CollabDoc::with_peer_id(1).unwrap();
+    base.sync_doc_blocks(&seed_doc.blocks).unwrap();
+    base.commit(&CommitMeta::user("seed", Some("seed doc".into()), 1_000)).unwrap();
+    let seed_bytes = base.export_snapshot().unwrap();
+
+    let human_a = CollabDoc::from_snapshot_with_peer(&seed_bytes, 101).unwrap();
+    let human_b = CollabDoc::from_snapshot_with_peer(&seed_bytes, 102).unwrap();
+    let agent = CollabDoc::from_snapshot_with_peer(&seed_bytes, 103).unwrap();
+
+    // Attach local UndoManager to Human A excluding remote/agent origins.
+    let mut undo_a = human_a.new_undo_manager(&["agent:", "session:"]);
+
+    // 1. Human A edits b1 prefix, inserts a new block b_ha after b2, and commits.
+    human_a
+        .apply_doc_ops(&[
+            DocMutationOp::TextDiff {
+                block_id: "b1".into(),
+                offset: 0,
+                delete_count: 0,
+                insert: "[A] ".into(),
+            },
+            DocMutationOp::InsertBlock {
+                block: DocBlock {
+                    id: "b_ha".into(),
+                    kind: BlockKind::Prose { text: "Human A note".into() },
+                    collapsed: None,
+                    children: None,
+                },
+                parent_id: None,
+                column_index: None,
+                after_block_id: Some("b2".into()),
+            },
+        ])
+        .unwrap();
+    human_a.commit(&CommitMeta::user("human-a", Some("A edit".into()), 2_000)).unwrap();
+    assert!(undo_a.can_undo());
+
+    // 2. Human B concurrently edits the middle of the SAME block b1 and updates b2 heading.
+    human_b
+        .apply_doc_ops(&[
+            DocMutationOp::TextDiff {
+                block_id: "b1".into(),
+                offset: 5,
+                delete_count: 0,
+                insert: " brave".into(),
+            },
+            DocMutationOp::UpdateBlock {
+                block: DocBlock {
+                    id: "b2".into(),
+                    kind: BlockKind::Heading {
+                        level: 2,
+                        text: "Section (B)".into(),
+                    },
+                    collapsed: None,
+                    children: None,
+                },
+            },
+        ])
+        .unwrap();
+    human_b.commit(&CommitMeta::user("human-b", Some("B edit".into()), 2_100)).unwrap();
+
+    // 3. Agent concurrently appends "!" to the SAME block b1, inserts a block inside column 1, and commits.
+    agent
+        .apply_doc_ops(&[
+            DocMutationOp::TextDiff {
+                block_id: "b1".into(),
+                offset: 11,
+                delete_count: 0,
+                insert: "!".into(),
+            },
+            DocMutationOp::InsertBlock {
+                block: DocBlock {
+                    id: "b_agent".into(),
+                    kind: BlockKind::Todo {
+                        checked: false,
+                        text: "Agent check".into(),
+                    },
+                    collapsed: None,
+                    children: None,
+                },
+                parent_id: Some("cols".into()),
+                column_index: Some(1),
+                after_block_id: Some("c2".into()),
+            },
+        ])
+        .unwrap();
+    agent
+        .commit(&CommitMeta::session("coder", "codex", "s1", 1, Some("agent edit".into()), 2_200))
+        .unwrap();
+
+    // Sync all 3 peers in distinct arrival orders.
+    let bytes_a = human_a.export_snapshot().unwrap();
+    let bytes_b = human_b.export_snapshot().unwrap();
+    let bytes_ag = agent.export_snapshot().unwrap();
+
+    human_a.import_bytes(&bytes_b).unwrap();
+    human_a.import_bytes(&bytes_ag).unwrap();
+
+    human_b.import_bytes(&bytes_ag).unwrap();
+    human_b.import_bytes(&bytes_a).unwrap();
+
+    agent.import_bytes(&bytes_a).unwrap();
+    agent.import_bytes(&bytes_b).unwrap();
+
+    let doc_a = human_a.export_doc_blocks().expect("doc_a");
+    let doc_b = human_b.export_doc_blocks().expect("doc_b");
+    let doc_ag = agent.export_doc_blocks().expect("doc_ag");
+    assert_eq!(doc_a, doc_b);
+    assert_eq!(doc_b, doc_ag);
+
+    // Same block text merged across 2 humans + 1 agent cleanly.
+    assert_eq!(human_a.text_get(&block_text_key("b1")).as_deref(), Some("[A] Hello brave world!"));
+    assert_eq!(block_primary_text(&doc_a[0].kind), Some("[A] Hello brave world!"));
+    // Human B's heading update + Human A's inserted block + Agent's column child all exist.
+    assert!(doc_a.iter().any(|b| b.id == "b_ha"));
+    let cols_block = doc_a.iter().find(|b| b.id == "cols").expect("cols block");
+    let BlockKind::Columns { columns } = &cols_block.kind else {
+        panic!("expected columns");
+    };
+    assert_eq!(columns[1].blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["c2", "b_agent"]);
+
+    // Human A triggers local UndoManager: ONLY Human A's edits ("[A] " and "b_ha") revert,
+    // while Human B's (" brave", "Section (B)") and Agent's ("!", "b_agent") stay untouched!
+    assert!(undo_a.undo().unwrap());
+    human_a.commit(&CommitMeta::user("human-a", Some("undo A".into()), 3_000)).unwrap();
+    let after_undo = human_a.export_doc_blocks().unwrap();
+    assert_eq!(block_primary_text(&after_undo[0].kind), Some("Hello brave world!"));
+    assert!(!after_undo.iter().any(|b| b.id == "b_ha"));
+    assert!(after_undo.iter().any(|b| b.id == "b2" && block_primary_text(&b.kind) == Some("Section (B)")));
+
+    // Redo restores Human A's edits without disturbing Human B or Agent edits.
+    assert!(undo_a.redo().unwrap());
+    human_a.commit(&CommitMeta::user("human-a", Some("redo A".into()), 3_100)).unwrap();
+    let after_redo = human_a.export_doc_blocks().unwrap();
+    assert_eq!(block_primary_text(&after_redo[0].kind), Some("[A] Hello brave world!"));
+    assert!(after_redo.iter().any(|b| b.id == "b_ha"));
 }

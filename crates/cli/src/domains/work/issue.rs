@@ -120,6 +120,9 @@ pub enum IssueActionCmd {
         /// Description text, '-' for stdin, or '@file'
         #[arg(long)]
         description: Option<String>,
+        /// Existing NoteId to bind zero-copy as this issue's collaborative body note
+        #[arg(long)]
+        body_note: Option<String>,
         /// Repository name
         #[arg(long)]
         repo: Option<String>,
@@ -539,6 +542,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
         IssueActionCmd::Create {
             title,
             description,
+            body_note,
             repo,
             agent,
             owner,
@@ -568,6 +572,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             let request = IssueRequest {
                 title: title.join(" "),
                 description: load_description(description)?,
+                body_note_id: body_note,
                 repo,
                 agent,
                 owner,

@@ -1,6 +1,9 @@
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, DocColumn, DocKpiItem, Issue, IssueStatus } from "@vibevalley/protocol";
+import type { BaseColumn, BaseViewKind, DocBlock, DocColumn, DocKpiItem, DocMutationOp, Issue, IssueStatus, Suggestion } from "@vibevalley/protocol";
+import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "@vibevalley/protocol/rules";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
+
+export { collectBlockIds, findBlockById };
 
 import type { IconName } from "../../../design/icons";
 import type { DotTone } from "../../../design/Tag";
@@ -38,23 +41,35 @@ type SlashI18nId =
   | "bookmark"
   | "toc"
   | "math"
+  | "typst"
+  | "svgArtifact"
+  | "embed"
+  | "motionScene"
+  | "widget"
   | "columns"
+  | "columns2"
+  | "columns3"
+  | "columns4"
   | "pageBreak"
   | "kpi"
   | "chart"
   | "diagram"
   | "compare"
   | "media"
+  | "aiImage"
   | "preview"
   | "baseEmbed"
+  | "reviewTable"
   | "issueCard"
   | "issueList";
 
 export interface SlashCommandItem {
   readonly key: string;
   readonly type: BlockType;
+  readonly action?: "aiImage";
   readonly headingLevel?: 1 | 2 | 3;
   readonly listOrdered?: boolean;
+  readonly columnCount?: 2 | 3 | 4;
   readonly category: SlashCategory;
   readonly labelKey: `web.note.doc.slash.${SlashI18nId}.label`;
   readonly descKey: `web.note.doc.slash.${SlashI18nId}.desc`;
@@ -226,13 +241,97 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["math", "latex", "formula", "equation", "gongshi"],
   },
   {
+    key: "typst",
+    type: "typst",
+    category: "structure",
+    labelKey: "web.note.doc.slash.typst.label",
+    descKey: "web.note.doc.slash.typst.desc",
+    shortcut: "```typst",
+    icon: "notes",
+    keywords: ["typst", "pdf", "typeset", "latex", "paiban"],
+  },
+  {
+    key: "svgArtifact",
+    type: "svgArtifact",
+    category: "structure",
+    labelKey: "web.note.doc.slash.svgArtifact.label",
+    descKey: "web.note.doc.slash.svgArtifact.desc",
+    shortcut: "```svg-artifact",
+    icon: "branch",
+    keywords: ["svg", "artifact", "architecture", "stage", "interactive", "widget", "jiagou"],
+  },
+  {
+    key: "embed",
+    type: "embed",
+    category: "structure",
+    labelKey: "web.note.doc.slash.embed.label",
+    descKey: "web.note.doc.slash.embed.desc",
+    icon: "link",
+    keywords: ["embed", "youtube", "bilibili", "twitter", "x", "figma", "github", "video", "qianru"],
+  },
+  {
+    key: "motionScene",
+    type: "motionScene",
+    category: "structure",
+    labelKey: "web.note.doc.slash.motionScene.label",
+    descKey: "web.note.doc.slash.motionScene.desc",
+    shortcut: "```dolly",
+    icon: "present",
+    keywords: ["dolly", "motion", "2d", "animation", "svg", "dongxiao"],
+  },
+  {
+    key: "widget",
+    type: "widget",
+    category: "structure",
+    labelKey: "web.note.doc.slash.widget.label",
+    descKey: "web.note.doc.slash.widget.desc",
+    shortcut: "```widget",
+    icon: "bolt",
+    keywords: ["widget", "applet", "quickjs", "miniapp", "xiaochengxu", "sandbox"],
+  },
+  {
     key: "columns",
     type: "columns",
+    columnCount: 2,
     category: "structure",
     labelKey: "web.note.doc.slash.columns.label",
     descKey: "web.note.doc.slash.columns.desc",
+    shortcut: "/col",
     icon: "sidebar",
-    keywords: ["columns", "grid", "layout", "fenlan"],
+    keywords: ["columns", "col", "grid", "layout", "fenlan"],
+  },
+  {
+    key: "columns2",
+    type: "columns",
+    columnCount: 2,
+    category: "structure",
+    labelKey: "web.note.doc.slash.columns2.label",
+    descKey: "web.note.doc.slash.columns2.desc",
+    shortcut: "/2col",
+    icon: "sidebar",
+    keywords: ["2col", "columns2", "two", "columns", "2lan", "fenlan"],
+  },
+  {
+    key: "columns3",
+    type: "columns",
+    columnCount: 3,
+    category: "structure",
+    labelKey: "web.note.doc.slash.columns3.label",
+    descKey: "web.note.doc.slash.columns3.desc",
+    shortcut: "/3col",
+    icon: "sidebar",
+    keywords: ["3col", "columns3", "three", "columns", "3lan", "fenlan"],
+  },
+  {
+    key: "columns4",
+    type: "columns",
+    columnCount: 4,
+    category: "structure",
+    labelKey: "web.note.doc.slash.columns4.label",
+    descKey: "web.note.doc.slash.columns4.desc",
+    shortcut: "/4col",
+    icon: "sidebar",
+    keywords: ["4col", "columns4", "four", "columns", "4lan", "fenlan"],
   },
   {
     key: "pageBreak",
@@ -289,6 +388,16 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["media", "image", "audio", "video", "tupian"],
   },
   {
+    key: "ai-image",
+    type: "media",
+    action: "aiImage",
+    category: "data",
+    labelKey: "web.note.doc.slash.aiImage.label",
+    descKey: "web.note.doc.slash.aiImage.desc",
+    icon: "generate",
+    keywords: ["ai", "image", "generate", "shengtu", "tupian", "peitu"],
+  },
+  {
     key: "preview",
     type: "preview",
     category: "data",
@@ -305,6 +414,15 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     descKey: "web.note.doc.slash.baseEmbed.desc",
     icon: "folder",
     keywords: ["base", "embed", "database", "duoweiku"],
+  },
+  {
+    key: "reviewTable",
+    type: "baseEmbed",
+    category: "data",
+    labelKey: "web.note.doc.slash.reviewTable.label",
+    descKey: "web.note.doc.slash.reviewTable.desc",
+    icon: "diff",
+    keywords: ["review-table", "review", "visual", "compare", "zoucha", "duibi", "before", "after"],
   },
   {
     key: "issueCard",
@@ -329,6 +447,17 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
 const SLASH_COMMAND_BY_KEY = new Map(SLASH_COMMANDS.map((item) => [item.key, item]));
 
 let blockIdCounter = 0;
+let pendingSlashColumnCount: 2 | 3 | 4 | undefined;
+
+export function setPendingSlashColumnCount(count: 2 | 3 | 4 | undefined): void {
+  pendingSlashColumnCount = count;
+}
+
+function consumePendingSlashColumnCount(): 2 | 3 | 4 | undefined {
+  const val = pendingSlashColumnCount;
+  pendingSlashColumnCount = undefined;
+  return val;
+}
 
 export function makeBlockId(prefix = "blk"): string {
   blockIdCounter += 1;
@@ -337,7 +466,7 @@ export function makeBlockId(prefix = "blk"): string {
 
 export function createDefaultBlock(
   type: BlockType,
-  opts?: { readonly id?: string; readonly headingLevel?: 1 | 2 | 3; readonly listOrdered?: boolean },
+  opts?: { readonly id?: string; readonly headingLevel?: 1 | 2 | 3; readonly listOrdered?: boolean; readonly columnCount?: 2 | 3 | 4 },
 ): DocBlock {
   const id = opts?.id ?? makeBlockId();
   switch (type) {
@@ -376,12 +505,98 @@ export function createDefaultBlock(
       return { id, type: "toc", maxLevel: 3 };
     case "math":
       return { id, type: "math", expression: "E = mc^2", display: true };
-    case "columns":
+    case "typst":
       return {
         id,
-        type: "columns",
-        columns: [{ blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }] }, { blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }] }],
+        type: "typst",
+        title: "Typst",
+        source: "= Typst\n$ sum_(k=1)^n k = (n(n+1)) / 2 $",
       };
+    case "svgArtifact":
+      return {
+        id,
+        type: "svgArtifact",
+        title: "Interactive Architecture Stage",
+        svgMarkup:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200"><rect data-node="gateway" data-step="1" x="32" y="70" width="140" height="58" rx="10" fill="var(--vv-surface)" stroke="var(--vv-line)" stroke-width="1.5"/><text x="102" y="104" text-anchor="middle" fill="var(--vv-ink)" font-size="14">Gateway</text><path data-edge-from="gateway" data-edge-to="outbox" d="M 172 99 L 250 99" stroke="var(--vv-line)" stroke-width="1.5" fill="none"/><rect data-node="outbox" data-step="2" x="250" y="70" width="150" height="58" rx="10" fill="var(--vv-surface)" stroke="var(--vv-accent)" stroke-width="2"/><text x="325" y="104" text-anchor="middle" fill="var(--vv-ink)" font-size="14">Service + Outbox</text><path data-edge-from="outbox" data-edge-to="feed" d="M 400 99 L 478 99" stroke="var(--vv-line)" stroke-width="1.5" fill="none"/><rect data-node="feed" data-step="3" x="478" y="70" width="130" height="58" rx="10" fill="var(--vv-surface)" stroke="var(--vv-line)" stroke-width="1.5"/><text x="543" y="104" text-anchor="middle" fill="var(--vv-ink)" font-size="14">StateFeed</text></svg>',
+        steps: [
+          { step: 1, title: "Request Ingress", summary: "Typed validation at gateway", focusNodes: ["gateway"] },
+          { step: 2, title: "Atomic Outbox Tx", summary: "Single transaction + outbox enqueue", focusNodes: ["outbox"] },
+          { step: 3, title: "Slice Projection", summary: "Dirty mask pushes incremental slices", focusNodes: ["feed"] },
+        ],
+        annotations: [
+          { nodeId: "gateway", title: "Gateway", detail: "Validates inputs once at the boundary and mints request trace.", badge: "HTTP/IPC" },
+          { nodeId: "outbox", title: "Service + Outbox", detail: "Persists DB mutation and outbox item atomically.", badge: "SQLite WAL" },
+          { nodeId: "feed", title: "StateFeed", detail: "Broadcasts minimal dirty-slice delta to subscribers.", badge: "6 Slices" },
+        ],
+      };
+    case "embed":
+      return {
+        id,
+        type: "embed",
+        url: "https://vibevalley.dev",
+        mode: "card",
+      };
+    case "motionScene":
+      return {
+        id,
+        type: "motionScene",
+        title: "Dolly 2D Flow",
+        durationSecs: 3,
+        posterTimeSecs: 1.2,
+        height: 240,
+        loopPlayback: true,
+        source: JSON.stringify(
+          {
+            version: 1,
+            width: 640,
+            height: 220,
+            duration: 3,
+            root: {
+              kind: "layout",
+              direction: "row",
+              gap: 24,
+              padding: 28,
+              align: "center",
+              justify: "center",
+              children: [
+                { id: "n1", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Input" },
+                {
+                  id: "n2",
+                  kind: "rect",
+                  width: 150,
+                  height: 64,
+                  radius: 10,
+                  fill: "var(--vv-accent-soft)",
+                  stroke: "var(--vv-accent)",
+                  label: "Dolly 2D",
+                },
+                { id: "n3", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-ok)", label: "SVG Frame" },
+              ],
+            },
+          },
+          null,
+          2,
+        ),
+      };
+    case "widget":
+      return {
+        id,
+        type: "widget",
+        widgetId: `w_${id}`,
+        title: "QuickJS Widget",
+        source:
+          "export function render(state, ctx) {\n  const count = state.get('count', 0);\n  return vv.ui.Card({ children: [vv.ui.Metric({ label: 'Count', value: String(count) }), vv.ui.Button({ label: '+1', onPress: () => state.set('count', count + 1) })] });\n}\n",
+        height: 180,
+      };
+    case "columns": {
+      const colCount = opts?.columnCount ?? consumePendingSlashColumnCount() ?? 2;
+      const columns: DocColumn[] = Array.from({ length: colCount }, () => ({
+        blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }],
+        widthRatio: 1,
+      }));
+      return { id, type: "columns", columns };
+    }
     case "pageBreak":
       return { id, type: "pageBreak", title: "Next Slide", speakerNotes: "" };
     case "kpi":
@@ -518,6 +733,18 @@ export function matchMarkdownInputRule(text: string, blockId: string, onEnter = 
     const lang = (fenceMatch?.[1] ?? "").trim();
     if (lang.toLowerCase() === "mermaid") {
       return { block: { id: blockId, type: "diagram", source: "flowchart LR\n  A --> B" } };
+    }
+    if (lang.toLowerCase() === "typst") {
+      return { block: { id: blockId, type: "typst", source: "" } };
+    }
+    if (lang.toLowerCase() === "svg-artifact" || lang.toLowerCase() === "svgartifact") {
+      return { block: createDefaultBlock("svgArtifact", { id: blockId }) };
+    }
+    if (lang.toLowerCase() === "dolly") {
+      return { block: createDefaultBlock("motionScene", { id: blockId }) };
+    }
+    if (lang.toLowerCase() === "embed") {
+      return { block: createDefaultBlock("embed", { id: blockId }) };
     }
     return { block: { id: blockId, type: "code", language: lang || "plaintext", code: "" } };
   }
@@ -759,6 +986,16 @@ function extractBlockText(block: DocBlock): string {
       return block.code;
     case "math":
       return block.expression;
+    case "typst":
+      return block.source;
+    case "svgArtifact":
+      return block.title ?? "";
+    case "embed":
+      return block.meta?.title || block.url;
+    case "motionScene":
+      return block.title ?? block.source;
+    case "widget":
+      return block.title ?? block.widgetId;
     case "diagram":
       return block.source;
     case "bookmark":
@@ -833,6 +1070,8 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
       return { id: block.id, type: "code", language: block.type === "code" ? block.language : "plaintext", code: text, ...extra };
     case "math":
       return { id: block.id, type: "math", expression: text, display: true, ...extra };
+    case "typst":
+      return { id: block.id, type: "typst", source: text || "= Typst\n", ...extra };
     case "diagram":
       return { id: block.id, type: "diagram", source: text || "flowchart LR\n  A --> B", ...extra };
     default:
@@ -847,7 +1086,7 @@ function cloneBlockWithFreshIds(block: DocBlock): DocBlock {
     return {
       ...block,
       id,
-      columns: block.columns.map((col) => ({ blocks: col.blocks.map(cloneBlockWithFreshIds) })),
+      columns: block.columns.map((col) => ({ ...col, blocks: col.blocks.map(cloneBlockWithFreshIds) })),
       ...(children !== undefined ? { children } : {}),
     };
   }
@@ -859,13 +1098,57 @@ function cloneBlockWithFreshIds(block: DocBlock): DocBlock {
 }
 
 function mapColumnBlocks(columns: readonly DocColumn[], fn: (blocks: readonly DocBlock[]) => DocBlock[]): DocColumn[] {
-  return columns.map((col) => ({ blocks: fn(col.blocks) }));
+  return columns.map((col) => ({ ...col, blocks: fn(col.blocks) }));
 }
 
 export function insertBlockAfter(blocks: readonly DocBlock[], afterId: string | undefined, newBlock: DocBlock): DocBlock[] {
   if (afterId === undefined) return [...blocks, newBlock];
   const res = insertBlockAfterRec(blocks, afterId, newBlock);
   return res.inserted ? res.blocks : [...res.blocks, newBlock];
+}
+
+export function insertBlockBefore(blocks: readonly DocBlock[], beforeId: string | undefined, newBlock: DocBlock): DocBlock[] {
+  if (beforeId === undefined) return [newBlock, ...blocks];
+  const res = insertBlockBeforeRec(blocks, beforeId, newBlock);
+  return res.inserted ? res.blocks : [newBlock, ...res.blocks];
+}
+
+function insertBlockBeforeRec(blocks: readonly DocBlock[], beforeId: string, newBlock: DocBlock): { readonly blocks: DocBlock[]; readonly inserted: boolean } {
+  let inserted = false;
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (!inserted && b.id === beforeId) {
+      out.push(newBlock);
+      inserted = true;
+    }
+    let next = b;
+    if (!inserted && b.children && b.children.length > 0) {
+      const childRes = insertBlockBeforeRec(b.children, beforeId, newBlock);
+      if (childRes.inserted) {
+        inserted = true;
+        next = { ...b, children: childRes.blocks };
+      }
+    }
+    if (!inserted && b.type === "columns") {
+      let colMatched = false;
+      const cols: DocColumn[] = [];
+      for (const col of b.columns) {
+        if (!inserted) {
+          const colRes = insertBlockBeforeRec(col.blocks, beforeId, newBlock);
+          if (colRes.inserted) {
+            inserted = true;
+            colMatched = true;
+          }
+          cols.push({ ...col, blocks: colRes.blocks });
+        } else {
+          cols.push(col);
+        }
+      }
+      if (colMatched) next = { ...b, columns: cols };
+    }
+    out.push(next);
+  }
+  return { blocks: out, inserted };
 }
 
 function insertBlockAfterRec(blocks: readonly DocBlock[], afterId: string, newBlock: DocBlock): { readonly blocks: DocBlock[]; readonly inserted: boolean } {
@@ -881,17 +1164,21 @@ function insertBlockAfterRec(blocks: readonly DocBlock[], afterId: string, newBl
       }
     }
     if (!inserted && b.type === "columns") {
+      let colMatched = false;
       const cols: DocColumn[] = [];
       for (const col of b.columns) {
         if (!inserted) {
           const colRes = insertBlockAfterRec(col.blocks, afterId, newBlock);
-          if (colRes.inserted) inserted = true;
-          cols.push({ blocks: colRes.blocks });
+          if (colRes.inserted) {
+            inserted = true;
+            colMatched = true;
+          }
+          cols.push({ ...col, blocks: colRes.blocks });
         } else {
           cols.push(col);
         }
       }
-      if (inserted) next = { ...b, columns: cols };
+      if (colMatched) next = { ...b, columns: cols };
     }
     out.push(next);
     if (!inserted && b.id === afterId) {
@@ -903,20 +1190,7 @@ function insertBlockAfterRec(blocks: readonly DocBlock[], afterId: string, newBl
 }
 
 export function replaceBlockById(blocks: readonly DocBlock[], id: string, updater: (block: DocBlock) => DocBlock): DocBlock[] {
-  return blocks.map((b) => {
-    if (b.id === id) return updater(b);
-    let next = b;
-    if (next.children) {
-      const updatedChildren = replaceBlockById(next.children, id, updater);
-      if (updatedChildren !== next.children) {
-        next = { ...next, children: updatedChildren };
-      }
-    }
-    if (next.type === "columns") {
-      next = { ...next, columns: mapColumnBlocks(next.columns, (colBlocks) => replaceBlockById(colBlocks, id, updater)) };
-    }
-    return next;
-  });
+  return mapBlocks(blocks, (b) => (b.id === id ? updater(b) : b));
 }
 
 export function deleteBlockById(blocks: readonly DocBlock[], id: string): DocBlock[] {
@@ -988,21 +1262,278 @@ export function appendChildToToggle(blocks: readonly DocBlock[], toggleId: strin
   }));
 }
 
-export function setColumnsCount(block: Extract<DocBlock, { type: "columns" }>, count: 2 | 3): Extract<DocBlock, { type: "columns" }> {
-  const cols = [...block.columns];
+export type ColumnsBlock = Extract<DocBlock, { type: "columns" }>;
+
+export function setColumnsCount(block: ColumnsBlock, count: 2 | 3 | 4): ColumnsBlock {
+  const cols = block.columns.map((c) => ({ ...c }));
   while (cols.length < count) {
-    cols.push({ blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }] });
+    cols.push({ blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }], widthRatio: 1 });
   }
   if (cols.length > count) {
     const trimmed = cols.slice(0, count);
     const overflow = cols.slice(count).flatMap((c) => c.blocks);
     const last = trimmed[count - 1];
     if (last !== undefined && overflow.length > 0) {
-      trimmed[count - 1] = { blocks: [...last.blocks, ...overflow] };
+      trimmed[count - 1] = { ...last, blocks: [...last.blocks, ...overflow] };
     }
     return { ...block, columns: trimmed };
   }
   return { ...block, columns: cols };
+}
+
+export function insertColumnAt(block: ColumnsBlock, index: number): ColumnsBlock {
+  if (block.columns.length >= 4) return block;
+  const clamped = Math.max(0, Math.min(block.columns.length, index));
+  const nextCols = [...block.columns];
+  nextCols.splice(clamped, 0, { blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }], widthRatio: 1 });
+  return { ...block, columns: nextCols };
+}
+
+export function removeColumnAt(blocks: readonly DocBlock[], columnsBlockId: string, colIndex: number): DocBlock[] {
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (b.id === columnsBlockId && b.type === "columns") {
+      if (colIndex < 0 || colIndex >= b.columns.length) {
+        out.push(b);
+        continue;
+      }
+      if (b.columns.length <= 2) {
+        const remaining = b.columns.flatMap((c) => c.blocks);
+        out.push(...remaining);
+        continue;
+      }
+      const removedBlocks = b.columns[colIndex]?.blocks ?? [];
+      const nextCols = b.columns.filter((_, idx) => idx !== colIndex);
+      const mergeIdx = Math.min(colIndex, nextCols.length - 1);
+      if (removedBlocks.length > 0 && nextCols[mergeIdx] !== undefined) {
+        const target = nextCols[mergeIdx];
+        nextCols[mergeIdx] = { ...target, blocks: [...target.blocks, ...removedBlocks] };
+      }
+      out.push({ ...b, columns: nextCols });
+      continue;
+    }
+    let next = b;
+    if (next.children) {
+      next = { ...next, children: removeColumnAt(next.children, columnsBlockId, colIndex) };
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+export function setColumnsRatioPreset(block: ColumnsBlock, ratios: readonly number[]): ColumnsBlock {
+  const nextCols = block.columns.map((col, idx) => {
+    const ratio = ratios[idx] ?? 1;
+    return { ...col, widthRatio: ratio };
+  });
+  return { ...block, columns: nextCols };
+}
+
+export function resetColumnsRatio(block: ColumnsBlock): ColumnsBlock {
+  return {
+    ...block,
+    columns: block.columns.map((col) => {
+      const { widthRatio: _removed, ...rest } = col;
+      return rest;
+    }),
+  };
+}
+
+export function updateColumnWidthRatios(block: ColumnsBlock, ratios: readonly number[]): ColumnsBlock {
+  return {
+    ...block,
+    columns: block.columns.map((col, idx) => {
+      const nextRatio = ratios[idx];
+      return nextRatio !== undefined && Number.isFinite(nextRatio) && nextRatio > 0 ? { ...col, widthRatio: Math.round(nextRatio * 100) / 100 } : col;
+    }),
+  };
+}
+
+export function unstackColumnsById(blocks: readonly DocBlock[], columnsBlockId: string): DocBlock[] {
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (b.id === columnsBlockId && b.type === "columns") {
+      const flat = b.columns.flatMap((c) => c.blocks);
+      if (flat.length > 0) {
+        out.push(...flat);
+      }
+      continue;
+    }
+    let next = b;
+    if (next.children) {
+      next = { ...next, children: unstackColumnsById(next.children, columnsBlockId) };
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+function findAndRemoveBlock(blocks: readonly DocBlock[], targetId: string): { readonly blocks: DocBlock[]; readonly removed?: DocBlock | undefined } {
+  let removed: DocBlock | undefined;
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (b.id === targetId) {
+      removed = b;
+      continue;
+    }
+    let next = b;
+    if (removed === undefined && next.children) {
+      const res = findAndRemoveBlock(next.children, targetId);
+      if (res.removed !== undefined) {
+        removed = res.removed;
+        next = { ...next, children: res.blocks };
+      }
+    }
+    if (removed === undefined && next.type === "columns") {
+      const cols: DocColumn[] = [];
+      let colMatched = false;
+      for (const col of next.columns) {
+        if (removed === undefined) {
+          const res = findAndRemoveBlock(col.blocks, targetId);
+          if (res.removed !== undefined) {
+            removed = res.removed;
+            colMatched = true;
+          }
+          cols.push({ ...col, blocks: res.blocks });
+        } else {
+          cols.push(col);
+        }
+      }
+      if (colMatched) {
+        next = { ...next, columns: cols };
+      }
+    }
+    out.push(next);
+  }
+  return { blocks: out, removed };
+}
+
+function pruneEmptyColumnsContainers(blocks: readonly DocBlock[]): DocBlock[] {
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (b.type === "columns") {
+      const totalInner = b.columns.reduce((acc, col) => acc + col.blocks.length, 0);
+      if (totalInner === 0) continue;
+    }
+    let next = b;
+    if (next.children) {
+      next = { ...next, children: pruneEmptyColumnsContainers(next.children) };
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+export type BlockDropTarget =
+  | { readonly kind: "before"; readonly targetBlockId: string }
+  | { readonly kind: "after"; readonly targetBlockId: string }
+  | { readonly kind: "column-left"; readonly targetBlockId: string }
+  | { readonly kind: "column-right"; readonly targetBlockId: string }
+  | { readonly kind: "into-column"; readonly columnsBlockId: string; readonly colIndex: number };
+
+function findBlockShallowOrNested(blocks: readonly DocBlock[], id: string): DocBlock | undefined {
+  let found: DocBlock | undefined;
+  visitBlocks(blocks, (b) => {
+    if (found === undefined && b.id === id) found = b;
+  });
+  return found;
+}
+
+function isDescendantBlock(container: DocBlock, targetId: string): boolean {
+  let matched = false;
+  if (container.type === "columns") {
+    for (const col of container.columns) {
+      visitBlocks(col.blocks, (b) => {
+        if (b.id === targetId) matched = true;
+      });
+    }
+  }
+  if (container.children) {
+    visitBlocks(container.children, (b) => {
+      if (b.id === targetId) matched = true;
+    });
+  }
+  return matched;
+}
+
+/** Moves `draggedId` onto `target`, creating 2-column layouts on `column-left`/`column-right` and preventing nested `Columns`. */
+export function moveBlockToDropTarget(blocks: readonly DocBlock[], draggedId: string, target: BlockDropTarget): DocBlock[] {
+  const draggedBlock = findBlockShallowOrNested(blocks, draggedId);
+  if (!draggedBlock) return [...blocks];
+
+  if (target.kind === "before" || target.kind === "after") {
+    if (draggedId === target.targetBlockId) return [...blocks];
+    if (isDescendantBlock(draggedBlock, target.targetBlockId)) return [...blocks];
+    const removedRes = findAndRemoveBlock(blocks, draggedId);
+    if (!removedRes.removed) return [...blocks];
+    const inserted =
+      target.kind === "before"
+        ? insertBlockBefore(removedRes.blocks, target.targetBlockId, removedRes.removed)
+        : insertBlockAfter(removedRes.blocks, target.targetBlockId, removedRes.removed);
+    return pruneEmptyColumnsContainers(inserted);
+  }
+
+  if (draggedBlock.type === "columns") {
+    return [...blocks];
+  }
+
+  if (target.kind === "into-column") {
+    if (draggedId === target.columnsBlockId) return [...blocks];
+    const removedRes = findAndRemoveBlock(blocks, draggedId);
+    if (!removedRes.removed) return [...blocks];
+    const moved = removedRes.removed;
+    const updated = replaceBlockById(removedRes.blocks, target.columnsBlockId, (colBlock) => {
+      if (colBlock.type !== "columns") return colBlock;
+      const clampedIdx = Math.max(0, Math.min(colBlock.columns.length - 1, target.colIndex));
+      return {
+        ...colBlock,
+        columns: colBlock.columns.map((col, idx) => (idx === clampedIdx ? { ...col, blocks: [...col.blocks, moved] } : col)),
+      };
+    });
+    return pruneEmptyColumnsContainers(updated);
+  }
+
+  if (draggedId === target.targetBlockId) return [...blocks];
+  const targetBlock = findBlockShallowOrNested(blocks, target.targetBlockId);
+  if (!targetBlock || targetBlock.type === "columns") return [...blocks];
+  // Do not synthesize a nested Columns inside an existing Columns container.
+  const targetInsideColumns = blocks.some((b) => b.type === "columns" && isDescendantBlock(b, target.targetBlockId));
+  if (targetInsideColumns) {
+    const hostColumns = blocks.find((b) => b.type === "columns" && isDescendantBlock(b, target.targetBlockId));
+    if (hostColumns && hostColumns.type === "columns") {
+      if (hostColumns.columns.length >= 4) return [...blocks];
+      const removedRes = findAndRemoveBlock(blocks, draggedId);
+      if (!removedRes.removed) return [...blocks];
+      const moved = removedRes.removed;
+      const targetColIdx = hostColumns.columns.findIndex((c) => c.blocks.some((cb) => cb.id === target.targetBlockId));
+      const insertColIdx = target.kind === "column-left" ? Math.max(0, targetColIdx) : Math.max(0, targetColIdx) + 1;
+      const updated = replaceBlockById(removedRes.blocks, hostColumns.id, (colBlock) => {
+        if (colBlock.type !== "columns") return colBlock;
+        const nextCols = [...colBlock.columns];
+        nextCols.splice(insertColIdx, 0, { blocks: [moved], widthRatio: 1 });
+        return { ...colBlock, columns: nextCols };
+      });
+      return pruneEmptyColumnsContainers(updated);
+    }
+    return [...blocks];
+  }
+
+  const removedRes = findAndRemoveBlock(blocks, draggedId);
+  if (!removedRes.removed) return [...blocks];
+  const moved = removedRes.removed;
+  const synthesized = replaceBlockById(removedRes.blocks, target.targetBlockId, (tb) => {
+    const leftBlocks = target.kind === "column-left" ? [moved] : [tb];
+    const rightBlocks = target.kind === "column-left" ? [tb] : [moved];
+    return {
+      id: makeBlockId("cols"),
+      type: "columns",
+      columns: [
+        { blocks: leftBlocks, widthRatio: 1 },
+        { blocks: rightBlocks, widthRatio: 1 },
+      ],
+    };
+  });
+  return pruneEmptyColumnsContainers(synthesized);
 }
 
 type TableBlock = Extract<DocBlock, { type: "table" }>;
@@ -1041,6 +1572,7 @@ export function addTableColumn(block: TableBlock): TableBlock {
     headers: [...block.headers, `Column ${colNum}`],
     rows: block.rows.map((row) => [...row, ""]),
     alignments: [...(block.alignments ?? block.headers.map(() => "left")), "left"],
+    ...(block.columnWidths !== undefined ? { columnWidths: [...block.columnWidths, 180] } : {}),
   };
 }
 
@@ -1048,11 +1580,13 @@ export function insertTableColumnAt(block: TableBlock, index: number): TableBloc
   const clamped = Math.max(0, Math.min(block.headers.length, index));
   const colNum = block.headers.length + 1;
   const baseAligns = block.headers.map((_, idx) => block.alignments?.[idx] ?? "left");
+  const nextWidths = block.columnWidths ? [...block.columnWidths.slice(0, clamped), 180, ...block.columnWidths.slice(clamped)] : undefined;
   return {
     ...block,
     headers: [...block.headers.slice(0, clamped), `Column ${colNum}`, ...block.headers.slice(clamped)],
     rows: block.rows.map((row) => [...row.slice(0, clamped), "", ...row.slice(clamped)]),
     alignments: [...baseAligns.slice(0, clamped), "left", ...baseAligns.slice(clamped)],
+    ...(nextWidths !== undefined ? { columnWidths: nextWidths } : {}),
   };
 }
 
@@ -1069,11 +1603,13 @@ export function moveTableColumn(block: TableBlock, fromIndex: number, toIndex: n
     return next;
   };
   const baseAligns = block.headers.map((_, idx) => block.alignments?.[idx] ?? "left");
+  const baseWidths = block.columnWidths ? block.headers.map((_, idx) => block.columnWidths?.[idx] ?? 180) : undefined;
   return {
     ...block,
     headers: reorder(block.headers),
     rows: block.rows.map((row) => reorder(row)),
     alignments: reorder(baseAligns),
+    ...(baseWidths !== undefined ? { columnWidths: reorder(baseWidths) } : {}),
   };
 }
 
@@ -1117,6 +1653,7 @@ export function removeTableColumn(block: TableBlock, colIndex: number): TableBlo
     headers: block.headers.filter((_, idx) => idx !== colIndex),
     rows: block.rows.map((row) => row.filter((_, idx) => idx !== colIndex)),
     alignments: block.alignments?.filter((_, idx) => idx !== colIndex),
+    ...(block.columnWidths !== undefined ? { columnWidths: block.columnWidths.filter((_, idx) => idx !== colIndex) } : {}),
   };
 }
 
@@ -1153,18 +1690,11 @@ interface TocEntry {
 export function extractTocEntries(blocks: readonly DocBlock[], maxLevel = 3): readonly TocEntry[] {
   const clampedMax = Math.max(1, Math.min(6, maxLevel));
   const out: TocEntry[] = [];
-  const walk = (list: readonly DocBlock[]) => {
-    for (const b of list) {
-      if (b.type === "heading" && b.level <= clampedMax && b.text.trim() !== "") {
-        out.push({ blockId: b.id, level: b.level, text: b.text.trim() });
-      }
-      if (b.type === "columns") {
-        for (const col of b.columns) walk(col.blocks);
-      }
-      if (b.children) walk(b.children);
+  visitBlocks(blocks, (b) => {
+    if (b.type === "heading" && b.level <= clampedMax && b.text.trim() !== "") {
+      out.push({ blockId: b.id, level: b.level, text: b.text.trim() });
     }
-  };
-  walk(blocks);
+  });
   return out;
 }
 
@@ -1186,65 +1716,72 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
   let wordCount = 0;
   let pageBreaks = 0;
 
-  const walk = (list: readonly DocBlock[]) => {
-    for (const b of list) {
-      blockCount += 1;
-      switch (b.type) {
-        case "prose":
-        case "heading":
-        case "todo":
-          wordCount += countTextWords(b.text);
-          break;
-        case "quote":
-          wordCount += countTextWords(b.text) + countTextWords(b.attribution);
-          break;
-        case "toggle":
-          wordCount += countTextWords(b.title) + countTextWords(b.text);
-          break;
-        case "callout":
-          wordCount += countTextWords(b.title) + countTextWords(b.text);
-          break;
-        case "list":
-          for (const item of b.items) wordCount += countTextWords(item);
-          break;
-        case "code":
-          wordCount += countTextWords(b.code);
-          break;
-        case "table":
-          for (const h of b.headers) wordCount += countTextWords(h);
-          for (const row of b.rows) {
-            for (const cell of row) wordCount += countTextWords(cell);
-          }
-          break;
-        case "bookmark":
-          wordCount += countTextWords(b.title) + countTextWords(b.description);
-          break;
-        case "math":
-          wordCount += countTextWords(b.expression);
-          break;
-        case "pageBreak":
-          pageBreaks += 1;
-          break;
-        case "columns":
-          for (const col of b.columns) walk(col.blocks);
-          break;
-        case "divider":
-        case "toc":
-        case "kpi":
-        case "chart":
-        case "diagram":
-        case "compare":
-        case "media":
-        case "preview":
-        case "baseEmbed":
-        case "issueCard":
-        case "issueList":
-          break;
-      }
-      if (b.children) walk(b.children);
+  visitBlocks(blocks, (b) => {
+    blockCount += 1;
+    switch (b.type) {
+      case "prose":
+      case "heading":
+      case "todo":
+        wordCount += countTextWords(b.text);
+        break;
+      case "quote":
+        wordCount += countTextWords(b.text) + countTextWords(b.attribution);
+        break;
+      case "toggle":
+        wordCount += countTextWords(b.title) + countTextWords(b.text);
+        break;
+      case "callout":
+        wordCount += countTextWords(b.title) + countTextWords(b.text);
+        break;
+      case "list":
+        for (const item of b.items) wordCount += countTextWords(item);
+        break;
+      case "code":
+        wordCount += countTextWords(b.code);
+        break;
+      case "table":
+        for (const h of b.headers) wordCount += countTextWords(h);
+        for (const row of b.rows) {
+          for (const cell of row) wordCount += countTextWords(cell);
+        }
+        break;
+      case "bookmark":
+        wordCount += countTextWords(b.title) + countTextWords(b.description);
+        break;
+      case "math":
+        wordCount += countTextWords(b.expression);
+        break;
+      case "typst":
+        wordCount += countTextWords(b.source);
+        break;
+      case "svgArtifact":
+        wordCount += countTextWords(b.title);
+        break;
+      case "embed":
+        wordCount += countTextWords(b.meta?.title) + countTextWords(b.meta?.description) + countTextWords(b.caption);
+        break;
+      case "motionScene":
+      case "widget":
+        wordCount += countTextWords(b.title);
+        break;
+      case "pageBreak":
+        pageBreaks += 1;
+        break;
+      case "columns":
+      case "divider":
+      case "toc":
+      case "kpi":
+      case "chart":
+      case "diagram":
+      case "compare":
+      case "media":
+      case "preview":
+      case "baseEmbed":
+      case "issueCard":
+      case "issueList":
+        break;
     }
-  };
-  walk(blocks);
+  });
 
   return { blockCount, wordCount, slideCount: pageBreaks + 1 };
 }
@@ -1253,19 +1790,12 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
 export function computeSlideIndices(blocks: readonly DocBlock[]): ReadonlyMap<string, number> {
   const map = new Map<string, number>();
   let slide = 1;
-  const walk = (list: readonly DocBlock[]) => {
-    for (const b of list) {
-      if (b.type === "pageBreak") {
-        slide += 1;
-        map.set(b.id, slide);
-      }
-      if (b.type === "columns") {
-        for (const col of b.columns) walk(col.blocks);
-      }
-      if (b.children) walk(b.children);
+  visitBlocks(blocks, (b) => {
+    if (b.type === "pageBreak") {
+      slide += 1;
+      map.set(b.id, slide);
     }
-  };
-  walk(blocks);
+  });
   return map;
 }
 
@@ -1634,17 +2164,21 @@ function splitBlocksInList(
       }
     }
     if (focus === undefined && next.type === "columns") {
+      let colMatched = false;
       const cols: DocColumn[] = [];
       for (const col of next.columns) {
         if (focus === undefined) {
           const colRes = splitBlocksInList(col.blocks, blockId, selStart, selEnd, newId);
-          if (colRes.focus !== undefined) focus = colRes.focus;
-          cols.push({ blocks: colRes.blocks });
+          if (colRes.focus !== undefined) {
+            focus = colRes.focus;
+            colMatched = true;
+          }
+          cols.push({ ...col, blocks: colRes.blocks });
         } else {
           cols.push(col);
         }
       }
-      if (focus !== undefined) next = { ...next, columns: cols };
+      if (colMatched) next = { ...next, columns: cols };
     }
     out.push(next);
   }
@@ -1718,17 +2252,21 @@ function mergeBackwardInList(blocks: readonly DocBlock[], blockId: string): { re
       }
     }
     if (focus === undefined && next.type === "columns") {
+      let colMatched = false;
       const cols: DocColumn[] = [];
       for (const col of next.columns) {
         if (focus === undefined) {
           const colRes = mergeBackwardInList(col.blocks, blockId);
-          if (colRes.focus !== undefined) focus = colRes.focus;
-          cols.push({ blocks: colRes.blocks });
+          if (colRes.focus !== undefined) {
+            focus = colRes.focus;
+            colMatched = true;
+          }
+          cols.push({ ...col, blocks: colRes.blocks });
         } else {
           cols.push(col);
         }
       }
-      if (focus !== undefined) next = { ...next, columns: cols };
+      if (colMatched) next = { ...next, columns: cols };
     }
     return next;
   });
@@ -1746,16 +2284,7 @@ export function mergeBlockBackward(
 
 export function neighborBlockId(blocks: readonly DocBlock[], currentId: string, dir: "prev" | "next"): string | undefined {
   const flat: string[] = [];
-  const walk = (list: readonly DocBlock[]) => {
-    for (const b of list) {
-      flat.push(b.id);
-      if (b.type === "columns") {
-        for (const col of b.columns) walk(col.blocks);
-      }
-      if (b.children) walk(b.children);
-    }
-  };
-  walk(blocks);
+  visitBlocks(blocks, (b) => flat.push(b.id));
   const idx = flat.indexOf(currentId);
   if (idx === -1) return undefined;
   return dir === "prev" ? flat[idx - 1] : flat[idx + 1];
@@ -1763,4 +2292,1052 @@ export function neighborBlockId(blocks: readonly DocBlock[], currentId: string, 
 
 export function updateKpiItem(items: readonly DocKpiItem[], idx: number, patch: Partial<DocKpiItem>): DocKpiItem[] {
   return items.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+}
+
+/** Builds a pre-configured `structure/base.json` payload for the `/review-table` Problem-Solution-3-Stage Visual Compare Base. */
+export function buildVisualReviewBaseDocument(): {
+  readonly version: 1;
+  readonly sheets: readonly [
+    {
+      readonly id: string;
+      readonly name: string;
+      readonly columns: readonly BaseColumn[];
+      readonly rows: readonly [];
+      readonly views: readonly { readonly id: string; readonly name: string; readonly kind: BaseViewKind; readonly groupBy?: string }[];
+    },
+  ];
+} {
+  const columns: readonly BaseColumn[] = [
+    { id: "c_issue", name: t("web.note.doc.reviewDefaultColIssue"), kind: "text", width: 220 },
+    { id: "c_solution", name: t("web.note.doc.reviewDefaultColSolution"), kind: "text", width: 220 },
+    {
+      id: "c_module",
+      name: t("web.note.doc.reviewDefaultColModule"),
+      kind: "select",
+      width: 128,
+      options: [
+        { value: "ui", label: "UI", color: "blue" },
+        { value: "core", label: "Core", color: "green" },
+        { value: "server", label: "Server", color: "amber" },
+        { value: "docs", label: "Docs", color: "stone" },
+      ],
+    },
+    { id: "c_before", name: t("web.note.doc.reviewDefaultColBefore"), kind: "media", width: 136 },
+    { id: "c_proposed", name: t("web.note.doc.reviewDefaultColProposed"), kind: "media", width: 136 },
+    { id: "c_after", name: t("web.note.doc.reviewDefaultColAfter"), kind: "media", width: 136 },
+    {
+      id: "c_status",
+      name: t("web.note.doc.reviewDefaultColStatus"),
+      kind: "select",
+      width: 112,
+      options: [
+        { value: "open", label: t("web.library.content.templates.seed.sheetUiReviewStOpen"), color: "amber" },
+        { value: "in_progress", label: t("web.library.content.templates.seed.sheetUiReviewStFixing"), color: "blue" },
+        { value: "resolved", label: t("web.library.content.templates.seed.sheetUiReviewStResolved"), color: "green" },
+      ],
+    },
+  ];
+  const views: readonly { readonly id: string; readonly name: string; readonly kind: BaseViewKind; readonly groupBy?: string }[] = [
+    { id: "v_table", name: t("web.note.base.table"), kind: "table" },
+    { id: "v_board", name: t("web.note.base.board"), kind: "board", groupBy: "c_status" },
+    { id: "v_gallery", name: t("web.note.base.gallery"), kind: "gallery" },
+  ];
+  return {
+    version: 1,
+    sheets: [
+      {
+        id: "sheet_review",
+        name: t("web.note.doc.reviewTemplateTitle"),
+        columns,
+        rows: [],
+        views,
+      },
+    ],
+  };
+}
+
+export function computeFormatBarPlacement(opts: {
+  readonly caretLocalY: number;
+  readonly gapFromPrevBlockBottom: number;
+  readonly barHeight?: number;
+  readonly safeGap?: number;
+}): "top" | "bottom" {
+  const barHeight = opts.barHeight ?? 34;
+  const safeGap = opts.safeGap ?? 8;
+  const availableAbove = opts.gapFromPrevBlockBottom + opts.caretLocalY;
+  return availableAbove >= barHeight + safeGap ? "top" : "bottom";
+}
+
+function formatColumnRatio(ratio: number): string {
+  const rounded = Math.round(ratio * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+function blockToMarkdown(block: DocBlock): string {
+  switch (block.type) {
+    case "prose":
+      return block.text;
+    case "heading":
+      return `${"#".repeat(Math.max(1, Math.min(6, block.level)))} ${block.text}`;
+    case "list":
+      return block.items.map((item, idx) => (block.ordered ? `${idx + 1}. ${item}` : `- ${item}`)).join("\n");
+    case "todo":
+      return `- [${block.checked ? "x" : " "}] ${block.text}`;
+    case "quote": {
+      const lines = (block.text || "").split("\n").map((l) => `> ${l}`);
+      if (block.attribution?.trim()) lines.push(`> — ${block.attribution.trim()}`);
+      return lines.join("\n");
+    }
+    case "callout":
+      return block.title ? `> **${block.title}**\n> ${block.text}` : `> ${block.text}`;
+    case "code":
+      return `\`\`\`${block.language ?? ""}\n${block.code}\n\`\`\``;
+    case "divider":
+    case "pageBreak":
+      return "---";
+    case "math":
+      return block.display !== false ? `$$\n${block.expression}\n$$` : `$${block.expression}$`;
+    case "typst":
+      return block.title?.trim() ? `\`\`\`typst ${block.title.trim()}\n${block.source}\n\`\`\`` : `\`\`\`typst\n${block.source}\n\`\`\``;
+    case "diagram":
+      return `\`\`\`mermaid\n${block.source}\n\`\`\``;
+    case "table": {
+      if (block.headers.length === 0) return "";
+      const head = `| ${block.headers.join(" | ")} |`;
+      const sep = `| ${block.headers
+        .map((_, idx) => {
+          const align = block.alignments?.[idx];
+          if (align === "left") return ":---";
+          if (align === "center") return ":---:";
+          if (align === "right") return "---:";
+          return "---";
+        })
+        .join(" | ")} |`;
+      const rows = block.rows.map((r) => `| ${block.headers.map((_, idx) => r[idx] ?? "").join(" | ")} |`);
+      return [head, sep, ...rows].join("\n");
+    }
+    case "bookmark": {
+      const label = block.title || block.url;
+      return block.description ? `[${label}](${block.url}) — ${block.description}` : `[${label}](${block.url})`;
+    }
+    case "toggle": {
+      const body = block.text.trim();
+      const childMd = block.children && block.children.length > 0 ? `\n\n${blocksToMarkdown(block.children)}` : "";
+      return `<details>\n<summary>${block.title}</summary>\n\n${body}${childMd}\n</details>`;
+    }
+    case "columns": {
+      const lines: string[] = ["::: columns"];
+      for (const col of block.columns) {
+        lines.push(col.widthRatio !== undefined ? `::: column width=${formatColumnRatio(col.widthRatio)}` : "::: column");
+        const inner = blocksToMarkdown(col.blocks);
+        if (inner) lines.push(inner);
+        lines.push(":::");
+      }
+      lines.push(":::");
+      return lines.join("\n");
+    }
+    case "media":
+      return `![${block.caption ?? ""}](${block.src})`;
+    case "baseEmbed":
+      return `![[note:${block.noteId}]]`;
+    case "issueCard":
+      return `![[issue:${block.issueId}]]`;
+    case "toc":
+      return "<!-- toc -->";
+    case "kpi":
+      return block.items.map((it) => `- **${it.label}**: ${it.value}`).join("\n");
+    case "chart":
+      return `<!-- chart:${block.title ?? "chart"} -->`;
+    case "compare":
+      return `<!-- compare:${block.title ?? "diff"} (${block.beforeLabel} vs ${block.afterLabel}) -->`;
+    case "preview":
+      return `<!-- preview:${block.title ?? "preview"} (${block.entry}) -->`;
+    case "issueList":
+      return `<!-- issue-list:${block.repo ?? "all"} -->`;
+    case "svgArtifact":
+      return `\`\`\`svg-artifact${block.title ? ` ${block.title}` : ""}\n${block.svgMarkup}\n\`\`\``;
+    case "embed":
+      return `\`\`\`embed\n${block.url}\n\`\`\``;
+    case "motionScene":
+      return `\`\`\`dolly${block.title ? ` ${block.title}` : ""}\n${block.source}\n\`\`\``;
+    case "widget":
+      return `\`\`\`widget\n${JSON.stringify(block, null, 2)}\n\`\`\``;
+  }
+}
+
+export function blocksToMarkdown(blocks: readonly DocBlock[]): string {
+  const parts: string[] = [];
+  for (const b of blocks) {
+    const rendered = blockToMarkdown(b);
+    if (rendered.trim() !== "") parts.push(rendered);
+  }
+  return parts.join("\n\n");
+}
+
+function parsePipeCells(line: string): string[] | undefined {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return undefined;
+  const inner = trimmed.replace(/^\|/u, "").replace(/\|$/u, "");
+  const cells = inner.split("|").map((c) => c.trim());
+  return cells.length > 0 ? cells : undefined;
+}
+
+function parseTableSeparatorLine(line: string, colCount: number): string[] | undefined {
+  const cells = parsePipeCells(line);
+  if (!cells || cells.length !== colCount) return undefined;
+  const aligns: string[] = [];
+  for (const cell of cells) {
+    const c = cell.trim();
+    const dashes = c.replace(/^:+/u, "").replace(/:+$/u, "");
+    if (dashes.length < 3 || !/^-+$/u.test(dashes)) return undefined;
+    if (c.startsWith(":") && c.endsWith(":")) aligns.push("center");
+    else if (c.startsWith(":")) aligns.push("left");
+    else if (c.endsWith(":")) aligns.push("right");
+    else aligns.push("");
+  }
+  return aligns;
+}
+
+function parseColRatioHeader(line: string): number | undefined {
+  const m = /width\s*=\s*["']?([0-9]+(?:\.[0-9]+)?)["']?/u.exec(line);
+  if (!m?.[1]) return undefined;
+  const n = Number.parseFloat(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+export function shouldAutoSplitPasteMarkdown(text: string): boolean {
+  const normalized = text.replace(/\r\n/gu, "\n").trim();
+  if (!normalized) return false;
+  if (!normalized.includes("\n")) {
+    return /^#{1,3}\s+|^```|^\$\$|^:::\s*columns\b/u.test(normalized);
+  }
+  if (/\n\s*\n/u.test(normalized)) return true;
+  const lines = normalized.split("\n");
+  return lines.some((l) => /^(?:#{1,3}\s+|```|\$\$|:::\s*columns|[-*]\s+|1\.\s+|-\s+\[[ xX]\]\s+|>\s+|---$|\*\*\*$|\|.+\|)/u.test(l.trim()));
+}
+
+export function parseMarkdownToBlocks(md: string): DocBlock[] {
+  const lines = md.replace(/\r\n/gu, "\n").split("\n");
+  const blocks: DocBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    if (trimmed === "::: columns" || trimmed.startsWith("::: columns ")) {
+      i += 1;
+      const columns: DocColumn[] = [];
+      while (i < lines.length) {
+        const cur = (lines[i] ?? "").trim();
+        if (!cur) {
+          i += 1;
+          continue;
+        }
+        if (cur === ":::") {
+          i += 1;
+          break;
+        }
+        if (cur === "::: column" || cur.startsWith("::: column ") || cur.startsWith("::: column{")) {
+          const widthRatio = parseColRatioHeader(cur);
+          i += 1;
+          const colLines: string[] = [];
+          let inFence = false;
+          while (i < lines.length) {
+            const inner = lines[i] ?? "";
+            const innerTrimmed = inner.trim();
+            if (innerTrimmed.startsWith("```")) inFence = !inFence;
+            if (!inFence && innerTrimmed === ":::") {
+              i += 1;
+              break;
+            }
+            colLines.push(inner);
+            i += 1;
+          }
+          columns.push({
+            blocks: parseMarkdownToBlocks(colLines.join("\n")),
+            ...(widthRatio !== undefined ? { widthRatio } : {}),
+          });
+          continue;
+        }
+        i += 1;
+      }
+      if (columns.length > 0) {
+        blocks.push({ id: makeBlockId("cols"), type: "columns", columns });
+      }
+      continue;
+    }
+
+    if (trimmed === "---" || trimmed === "***") {
+      blocks.push({ id: makeBlockId(), type: "divider" });
+      i += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("$$")) {
+      const rest = trimmed.slice(2);
+      if (rest.endsWith("$$") && rest.length > 2) {
+        blocks.push({ id: makeBlockId(), type: "math", expression: rest.slice(0, -2).trim(), display: true });
+        i += 1;
+      } else {
+        i += 1;
+        const exprLines: string[] = [];
+        while (i < lines.length && !(lines[i] ?? "").trim().startsWith("$$")) {
+          exprLines.push(lines[i] ?? "");
+          i += 1;
+        }
+        if (i < lines.length) i += 1;
+        blocks.push({ id: makeBlockId(), type: "math", expression: exprLines.join("\n").trim(), display: true });
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith("```")) {
+      const rawLang = trimmed.slice(3).trim();
+      i += 1;
+      const codeLines: string[] = [];
+      while (i < lines.length && !(lines[i] ?? "").trimStart().startsWith("```")) {
+        codeLines.push(lines[i] ?? "");
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      const code = codeLines.join("\n");
+      const lower = rawLang.toLowerCase();
+      if (lower === "mermaid") {
+        blocks.push({ id: makeBlockId(), type: "diagram", source: code });
+      } else if (lower.startsWith("typst")) {
+        const title = rawLang.slice(5).trim();
+        blocks.push({ id: makeBlockId(), type: "typst", source: code, ...(title ? { title } : {}) });
+      } else {
+        blocks.push({ id: makeBlockId(), type: "code", language: rawLang || "plaintext", code });
+      }
+      continue;
+    }
+
+    const headers = parsePipeCells(trimmed);
+    const nextLine = lines[i + 1];
+    if (headers && nextLine !== undefined) {
+      const aligns = parseTableSeparatorLine(nextLine, headers.length);
+      if (aligns) {
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length && (lines[i] ?? "").trim() !== "") {
+          const row = parsePipeCells(lines[i] ?? "");
+          if (!row) break;
+          rows.push(headers.map((_, colIdx) => row[colIdx] ?? ""));
+          i += 1;
+        }
+        blocks.push({
+          id: makeBlockId(),
+          type: "table",
+          headers,
+          rows,
+          ...(aligns.some((a) => a !== "") ? { alignments: aligns } : {}),
+        });
+        continue;
+      }
+    }
+
+    if (trimmed.startsWith("> ") || trimmed === ">") {
+      const quoteLines: string[] = [];
+      while (i < lines.length) {
+        const t = (lines[i] ?? "").trim();
+        if (t.startsWith("> ")) {
+          quoteLines.push(t.slice(2));
+          i += 1;
+        } else if (t === ">") {
+          quoteLines.push("");
+          i += 1;
+        } else {
+          break;
+        }
+      }
+      const last = quoteLines.at(-1);
+      const attrMatch = last ? /^(?:—|--)\s*(.+)$/u.exec(last) : null;
+      const attribution = attrMatch?.[1]?.trim();
+      if (attribution) quoteLines.pop();
+      blocks.push({
+        id: makeBlockId(),
+        type: "quote",
+        text: quoteLines.join("\n"),
+        ...(attribution ? { attribution } : {}),
+      });
+      continue;
+    }
+
+    const headingMatch = /^(#{1,3})\s+(.+)$/u.exec(trimmed);
+    if (headingMatch) {
+      const rawLen = headingMatch[1].length;
+      const level: 1 | 2 | 3 = rawLen === 1 ? 1 : rawLen === 2 ? 2 : 3;
+      blocks.push({ id: makeBlockId(), type: "heading", level, text: headingMatch[2].trim() });
+      i += 1;
+      continue;
+    }
+
+    const todoChecked = /^-\s+\[[xX]\]\s+(.*)$/u.exec(trimmed);
+    if (todoChecked) {
+      blocks.push({ id: makeBlockId(), type: "todo", checked: true, text: todoChecked[1].trim() });
+      i += 1;
+      continue;
+    }
+    const todoUnchecked = /^-\s+\[\s\]\s+(.*)$/u.exec(trimmed);
+    if (todoUnchecked) {
+      blocks.push({ id: makeBlockId(), type: "todo", checked: false, text: todoUnchecked[1].trim() });
+      i += 1;
+      continue;
+    }
+
+    if (/^[-*]\s+/u.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const t = (lines[i] ?? "").trim();
+        const m = /^[-*]\s+(.*)$/u.exec(t);
+        if (!m || /^\[[ xX]\]\s+/u.test(m[1])) break;
+        items.push(m[1].trim());
+        i += 1;
+      }
+      blocks.push({ id: makeBlockId(), type: "list", ordered: false, items });
+      continue;
+    }
+
+    if (/^\d+\.\s+/u.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const t = (lines[i] ?? "").trim();
+        const m = /^\d+\.\s+(.*)$/u.exec(t);
+        if (!m) break;
+        items.push(m[1].trim());
+        i += 1;
+      }
+      blocks.push({ id: makeBlockId(), type: "list", ordered: true, items });
+      continue;
+    }
+
+    const imgMatch = /^!\[([^\]]*)\]\(([^)\s]+)\)$/u.exec(trimmed);
+    if (imgMatch) {
+      const caption = imgMatch[1].trim();
+      blocks.push({
+        id: makeBlockId(),
+        type: "media",
+        mediaKind: "image",
+        src: imgMatch[2],
+        ...(caption ? { caption } : {}),
+      });
+      i += 1;
+      continue;
+    }
+
+    const paraLines: string[] = [line.trimEnd()];
+    i += 1;
+    while (i < lines.length) {
+      const t = (lines[i] ?? "").trim();
+      if (
+        !t ||
+        /^#{1,3}\s+/u.test(t) ||
+        t.startsWith("```") ||
+        t.startsWith("$$") ||
+        t === "::: columns" ||
+        t.startsWith("::: columns ") ||
+        t.startsWith("> ") ||
+        t === ">" ||
+        /^[-*]\s+/u.test(t) ||
+        /^\d+\.\s+/u.test(t) ||
+        t === "---" ||
+        t === "***"
+      ) {
+        break;
+      }
+      paraLines.push((lines[i] ?? "").trimEnd());
+      i += 1;
+    }
+    blocks.push({ id: makeBlockId(), type: "prose", text: paraLines.join("\n") });
+  }
+
+  return blocks;
+}
+
+export function replaceBlockWithManyById(
+  blocks: readonly DocBlock[],
+  targetId: string,
+  inserted: readonly DocBlock[],
+  opts?: { readonly beforeText?: string; readonly afterText?: string },
+): { readonly blocks: DocBlock[]; readonly focusBlockId?: string | undefined } {
+  if (inserted.length === 0) return { blocks: [...blocks], focusBlockId: targetId };
+  const beforeText = opts?.beforeText ?? "";
+  const afterText = opts?.afterText ?? "";
+  let focusBlockId: string | undefined;
+
+  const buildReplacement = (original: DocBlock): DocBlock[] => {
+    const out: DocBlock[] = [];
+    if (beforeText !== "") {
+      out.push(
+        original.type === "heading"
+          ? { id: original.id, type: "heading", level: original.level, text: beforeText }
+          : { id: original.id, type: "prose", text: beforeText },
+      );
+      out.push(...inserted);
+    } else {
+      const [first, ...rest] = inserted;
+      out.push({ ...first, id: original.id });
+      out.push(...rest);
+    }
+    if (afterText !== "") {
+      const tail: DocBlock = { id: makeBlockId(), type: "prose", text: afterText };
+      out.push(tail);
+      focusBlockId = tail.id;
+    } else {
+      focusBlockId = out.at(-1)?.id;
+    }
+    return out;
+  };
+
+  const walk = (list: readonly DocBlock[]): { readonly list: DocBlock[]; readonly done: boolean } => {
+    const out: DocBlock[] = [];
+    let done = false;
+    for (const b of list) {
+      if (!done && b.id === targetId) {
+        out.push(...buildReplacement(b));
+        done = true;
+        continue;
+      }
+      let next = b;
+      if (!done && next.children) {
+        const res = walk(next.children);
+        if (res.done) {
+          done = true;
+          next = { ...next, children: res.list };
+        }
+      }
+      if (!done && next.type === "columns") {
+        const cols: DocColumn[] = [];
+        for (const col of next.columns) {
+          if (!done) {
+            const res = walk(col.blocks);
+            if (res.done) done = true;
+            cols.push({ ...col, blocks: res.list });
+          } else {
+            cols.push(col);
+          }
+        }
+        if (done) next = { ...next, columns: cols };
+      }
+      out.push(next);
+    }
+    return { list: out, done };
+  };
+
+  const res = walk(blocks);
+  return { blocks: res.list, focusBlockId };
+}
+
+function flattenSelectableBlockIds(blocks: readonly DocBlock[]): string[] {
+  const ids: string[] = [];
+  visitBlocks(blocks, (b) => ids.push(b.id));
+  return ids;
+}
+
+export function selectContiguousBlockIds(blocks: readonly DocBlock[], anchorId: string, focusId: string): ReadonlySet<string> {
+  const flat = flattenSelectableBlockIds(blocks);
+  const a = flat.indexOf(anchorId);
+  const b = flat.indexOf(focusId);
+  if (a === -1 && b === -1) return new Set();
+  if (a === -1) return new Set([focusId]);
+  if (b === -1) return new Set([anchorId]);
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return new Set(flat.slice(lo, hi + 1));
+}
+
+export function collectBlocksByIdSet(blocks: readonly DocBlock[], selectedIds: ReadonlySet<string>): DocBlock[] {
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (selectedIds.has(b.id)) {
+      out.push(b);
+      continue;
+    }
+    if (b.type === "columns") {
+      for (const col of b.columns) {
+        out.push(...collectBlocksByIdSet(col.blocks, selectedIds));
+      }
+    }
+    if (b.children) {
+      out.push(...collectBlocksByIdSet(b.children, selectedIds));
+    }
+  }
+  return out;
+}
+
+export function moveSelectedBlocks(blocks: readonly DocBlock[], selectedIds: ReadonlySet<string>, direction: "up" | "down"): DocBlock[] {
+  if (selectedIds.size === 0) return [...blocks];
+  const moveInList = (list: readonly DocBlock[]): DocBlock[] => {
+    const next = list.map((b) => {
+      let cur = b;
+      if (cur.children) cur = { ...cur, children: moveInList(cur.children) };
+      if (cur.type === "columns") cur = { ...cur, columns: mapColumnBlocks(cur.columns, moveInList) };
+      return cur;
+    });
+    if (direction === "up") {
+      for (let i = 1; i < next.length; i++) {
+        if (selectedIds.has(next[i].id) && !selectedIds.has(next[i - 1].id)) {
+          const tmp = next[i - 1];
+          next[i - 1] = next[i];
+          next[i] = tmp;
+        }
+      }
+    } else {
+      for (let i = next.length - 2; i >= 0; i--) {
+        if (selectedIds.has(next[i].id) && !selectedIds.has(next[i + 1].id)) {
+          const tmp = next[i + 1];
+          next[i + 1] = next[i];
+          next[i] = tmp;
+        }
+      }
+    }
+    return next;
+  };
+  return moveInList(blocks);
+}
+
+export function duplicateSelectedBlocks(blocks: readonly DocBlock[], selectedIds: ReadonlySet<string>): DocBlock[] {
+  if (selectedIds.size === 0) return [...blocks];
+  const walk = (list: readonly DocBlock[]): DocBlock[] => {
+    const out: DocBlock[] = [];
+    for (const b of list) {
+      if (selectedIds.has(b.id)) {
+        out.push(b, cloneBlockWithFreshIds(b));
+        continue;
+      }
+      let next = b;
+      if (next.children) next = { ...next, children: walk(next.children) };
+      if (next.type === "columns") next = { ...next, columns: mapColumnBlocks(next.columns, walk) };
+      out.push(next);
+    }
+    return out;
+  };
+  return walk(blocks);
+}
+
+export function deleteSelectedBlocks(blocks: readonly DocBlock[], selectedIds: ReadonlySet<string>): DocBlock[] {
+  if (selectedIds.size === 0) return [...blocks];
+  const walk = (list: readonly DocBlock[]): DocBlock[] => {
+    const out: DocBlock[] = [];
+    for (const b of list) {
+      if (selectedIds.has(b.id)) continue;
+      let next = b;
+      if (next.children) next = { ...next, children: walk(next.children) };
+      if (next.type === "columns") next = { ...next, columns: mapColumnBlocks(next.columns, walk) };
+      out.push(next);
+    }
+    return out;
+  };
+  return pruneEmptyColumnsContainers(walk(blocks));
+}
+
+export function turnSelectedBlocksInto(
+  blocks: readonly DocBlock[],
+  selectedIds: ReadonlySet<string>,
+  targetType: BlockType,
+  opts?: { readonly headingLevel?: 1 | 2 | 3; readonly listOrdered?: boolean },
+): DocBlock[] {
+  if (selectedIds.size === 0) return [...blocks];
+  const walk = (list: readonly DocBlock[]): DocBlock[] =>
+    list.map((b) => {
+      if (selectedIds.has(b.id) && b.type !== "columns") {
+        return turnBlockInto(b, targetType, opts);
+      }
+      let next = b;
+      if (next.children) next = { ...next, children: walk(next.children) };
+      if (next.type === "columns") next = { ...next, columns: mapColumnBlocks(next.columns, walk) };
+      return next;
+    });
+  return walk(blocks);
+}
+
+export interface BlockSuggestionDiff {
+  readonly suggestion: Suggestion;
+  readonly blockId: string;
+  readonly beforeText: string;
+  readonly afterText: string;
+  readonly isDelete: boolean;
+}
+
+function isDocBlockCandidate(v: unknown): v is DocBlock {
+  return typeof v === "object" && v !== null && "id" in v && typeof v.id === "string" && "type" in v && typeof v.type === "string";
+}
+
+function parseDocBlocksFromSuggestionJson(raw: string): readonly DocBlock[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed) || !Array.isArray(parsed.blocks)) {
+      return undefined;
+    }
+    return parsed.blocks.filter(isDocBlockCandidate);
+  } catch {
+    return undefined;
+  }
+}
+
+export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions: readonly Suggestion[]): readonly BlockSuggestionDiff[] {
+  const open = suggestions.filter((s) => s.status === "open" && s.path === "structure/doc.json");
+  if (open.length === 0 || blocks.length === 0) return [];
+  const byId = new Map<string, DocBlock>();
+  visitBlocks(blocks, (b) => byId.set(b.id, b));
+  const out: BlockSuggestionDiff[] = [];
+
+  for (const sug of open) {
+    const target = sug.change.target?.trim();
+    if (target !== undefined && target !== "" && byId.has(target)) {
+      const blk = byId.get(target)!;
+      out.push({
+        suggestion: sug,
+        blockId: target,
+        beforeText: extractBlockText(blk),
+        afterText: sug.change.delete === true ? "" : (sug.change.content ?? sug.change.patch ?? ""),
+        isDelete: sug.change.delete === true,
+      });
+      continue;
+    }
+    if (sug.change.content !== undefined && sug.change.content !== "") {
+      const parsedBlocks = parseDocBlocksFromSuggestionJson(sug.change.content);
+      if (parsedBlocks !== undefined) {
+        const matched = parsedBlocks.find((pb) => {
+          const orig = byId.get(pb.id);
+          return orig !== undefined && JSON.stringify(orig) !== JSON.stringify(pb);
+        });
+        if (matched !== undefined) {
+          const orig = byId.get(matched.id)!;
+          out.push({
+            suggestion: sug,
+            blockId: matched.id,
+            beforeText: extractBlockText(orig),
+            afterText: extractBlockText(matched),
+            isDelete: false,
+          });
+          continue;
+        }
+      }
+    }
+    const fallbackBlock = blocks[0];
+    if (fallbackBlock !== undefined) {
+      out.push({
+        suggestion: sug,
+        blockId: fallbackBlock.id,
+        beforeText: extractBlockText(fallbackBlock),
+        afterText: sug.change.delete === true ? "" : (sug.change.summary ?? sug.change.content ?? sug.change.patch ?? ""),
+        isDelete: sug.change.delete === true,
+      });
+    }
+  }
+  return out;
+}
+
+interface IndexedBlockLoc {
+  readonly block: DocBlock;
+  readonly parentId: string | undefined;
+  readonly columnIndex: number | undefined;
+  readonly afterBlockId: string | undefined;
+}
+
+function indexBlocks(blocks: readonly DocBlock[]): { readonly map: Map<string, IndexedBlockLoc>; readonly order: string[] } {
+  const map = new Map<string, IndexedBlockLoc>();
+  const order: string[] = [];
+
+  const walk = (list: readonly DocBlock[], parentId: string | undefined, columnIndex: number | undefined) => {
+    let prevId: string | undefined;
+    for (const b of list) {
+      map.set(b.id, { block: b, parentId, columnIndex, afterBlockId: prevId });
+      order.push(b.id);
+      prevId = b.id;
+      if (b.type === "columns") {
+        for (let c = 0; c < b.columns.length; c++) {
+          walk(b.columns[c].blocks, b.id, c);
+        }
+      }
+      if (b.children) {
+        walk(b.children, b.id, undefined);
+      }
+    }
+  };
+  walk(blocks, undefined, undefined);
+  return { map, order };
+}
+
+function primaryTextOfBlock(block: DocBlock): string | undefined {
+  switch (block.type) {
+    case "prose":
+    case "heading":
+    case "todo":
+    case "quote":
+    case "callout":
+    case "toggle":
+      return block.text;
+    case "code":
+      return block.code;
+    case "math":
+      return block.expression;
+    case "typst":
+    case "diagram":
+      return block.source;
+    default:
+      return undefined;
+  }
+}
+
+function stripNestedChildrenForCompare(block: DocBlock): string {
+  if (block.type === "columns") {
+    return JSON.stringify({
+      ...block,
+      columns: block.columns.map((c) => ({ ...c, blocks: [] })),
+      children: undefined,
+    });
+  }
+  return JSON.stringify({ ...block, children: undefined });
+}
+
+function computeUnicodeTextDiff(blockId: string, prevText: string, nextText: string): Extract<DocMutationOp, { op: "textDiff" }> | undefined {
+  if (prevText === nextText) return undefined;
+  const prevChars = [...prevText];
+  const nextChars = [...nextText];
+  let prefix = 0;
+  while (prefix < prevChars.length && prefix < nextChars.length && prevChars[prefix] === nextChars[prefix]) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < prevChars.length - prefix &&
+    suffix < nextChars.length - prefix &&
+    prevChars[prevChars.length - 1 - suffix] === nextChars[nextChars.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const deleteCount = prevChars.length - prefix - suffix;
+  const insert = nextChars.slice(prefix, nextChars.length - suffix).join("");
+  return { op: "textDiff", blockId, offset: prefix, deleteCount, insert };
+}
+
+function withPrimaryText(block: DocBlock, text: string): DocBlock {
+  switch (block.type) {
+    case "prose":
+    case "heading":
+    case "todo":
+    case "quote":
+    case "callout":
+    case "toggle":
+      return { ...block, text };
+    case "code":
+      return { ...block, code: text };
+    case "math":
+      return { ...block, expression: text };
+    case "typst":
+    case "diagram":
+      return { ...block, source: text };
+    default:
+      return block;
+  }
+}
+
+export function computeDocMutationOps(prevBlocks: readonly DocBlock[], nextBlocks: readonly DocBlock[]): DocMutationOp[] {
+  const prevIdx = indexBlocks(prevBlocks);
+  const nextIdx = indexBlocks(nextBlocks);
+  const ops: DocMutationOp[] = [];
+
+  for (const prevId of prevIdx.order) {
+    if (!nextIdx.map.has(prevId)) {
+      const loc = prevIdx.map.get(prevId)!;
+      if (loc.parentId === undefined || nextIdx.map.has(loc.parentId)) {
+        ops.push({ op: "deleteBlock", blockId: prevId });
+      }
+    }
+  }
+
+  for (const nextId of nextIdx.order) {
+    const nextLoc = nextIdx.map.get(nextId)!;
+    const prevLoc = prevIdx.map.get(nextId);
+    if (!prevLoc) {
+      // Only emit InsertBlock if parent isn't also newly inserted (newly inserted parent carries its children).
+      if (nextLoc.parentId !== undefined && !prevIdx.map.has(nextLoc.parentId)) {
+        continue;
+      }
+      ops.push({
+        op: "insertBlock",
+        block: nextLoc.block,
+        ...(nextLoc.parentId !== undefined ? { parentId: nextLoc.parentId } : {}),
+        ...(nextLoc.columnIndex !== undefined ? { columnIndex: nextLoc.columnIndex } : {}),
+        ...(nextLoc.afterBlockId !== undefined ? { afterBlockId: nextLoc.afterBlockId } : {}),
+      });
+      continue;
+    }
+
+    if (prevLoc.parentId !== nextLoc.parentId || prevLoc.columnIndex !== nextLoc.columnIndex || prevLoc.afterBlockId !== nextLoc.afterBlockId) {
+      ops.push({
+        op: "moveBlock",
+        blockId: nextId,
+        ...(nextLoc.parentId !== undefined ? { parentId: nextLoc.parentId } : {}),
+        ...(nextLoc.columnIndex !== undefined ? { columnIndex: nextLoc.columnIndex } : {}),
+        ...(nextLoc.afterBlockId !== undefined ? { afterBlockId: nextLoc.afterBlockId } : {}),
+      });
+    }
+
+    if (stripNestedChildrenForCompare(prevLoc.block) !== stripNestedChildrenForCompare(nextLoc.block)) {
+      const prevPrimary = primaryTextOfBlock(prevLoc.block);
+      const nextPrimary = primaryTextOfBlock(nextLoc.block);
+      if (
+        prevLoc.block.type === nextLoc.block.type &&
+        prevPrimary !== undefined &&
+        nextPrimary !== undefined &&
+        stripNestedChildrenForCompare(withPrimaryText(prevLoc.block, "")) === stripNestedChildrenForCompare(withPrimaryText(nextLoc.block, ""))
+      ) {
+        const diff = computeUnicodeTextDiff(nextId, prevPrimary, nextPrimary);
+        if (diff) ops.push(diff);
+      } else {
+        ops.push({ op: "updateBlock", block: nextLoc.block });
+      }
+    }
+  }
+
+  return ops;
+}
+
+function applyDocMutationOpsToBlocks(blocks: readonly DocBlock[], ops: readonly DocMutationOp[]): DocBlock[] {
+  let cur: DocBlock[] = [...blocks];
+  for (const op of ops) {
+    switch (op.op) {
+      case "insertBlock": {
+        const cleaned = findAndRemoveBlock(cur, op.block.id).blocks;
+        if (op.parentId !== undefined) {
+          cur = replaceBlockById(cleaned, op.parentId, (parent) => {
+            if (parent.type === "columns") {
+              const cIdx = Math.max(0, Math.min(parent.columns.length - 1, op.columnIndex ?? 0));
+              const cols = parent.columns.map((col, idx) => {
+                if (idx !== cIdx) return col;
+                const list = [...col.blocks];
+                if (op.afterBlockId !== undefined) {
+                  const pos = list.findIndex((b) => b.id === op.afterBlockId);
+                  list.splice(pos >= 0 ? pos + 1 : list.length, 0, op.block);
+                } else {
+                  list.unshift(op.block);
+                }
+                return { ...col, blocks: list };
+              });
+              return { ...parent, columns: cols };
+            }
+            const children = [...(parent.children ?? [])];
+            if (op.afterBlockId !== undefined) {
+              const pos = children.findIndex((b) => b.id === op.afterBlockId);
+              children.splice(pos >= 0 ? pos + 1 : children.length, 0, op.block);
+            } else {
+              children.unshift(op.block);
+            }
+            return { ...parent, children };
+          });
+        } else {
+          cur = op.afterBlockId !== undefined ? insertBlockAfter(cleaned, op.afterBlockId, op.block) : [op.block, ...cleaned];
+        }
+        break;
+      }
+      case "updateBlock":
+        cur = replaceBlockById(cur, op.block.id, () => op.block);
+        break;
+      case "moveBlock": {
+        const removedRes = findAndRemoveBlock(cur, op.blockId);
+        if (!removedRes.removed) break;
+        const moved = removedRes.removed;
+        cur = applyDocMutationOpsToBlocks(removedRes.blocks, [
+          {
+            op: "insertBlock",
+            block: moved,
+            ...(op.parentId !== undefined ? { parentId: op.parentId } : {}),
+            ...(op.columnIndex !== undefined ? { columnIndex: op.columnIndex } : {}),
+            ...(op.afterBlockId !== undefined ? { afterBlockId: op.afterBlockId } : {}),
+          },
+        ]);
+        break;
+      }
+      case "deleteBlock":
+        cur = deleteBlockById(cur, op.blockId);
+        break;
+      case "textDiff":
+        cur = replaceBlockById(cur, op.blockId, (b) => {
+          const curText = primaryTextOfBlock(b);
+          if (curText === undefined) return b;
+          const chars = [...curText];
+          const start = Math.max(0, Math.min(chars.length, op.offset));
+          const end = Math.max(start, Math.min(chars.length, start + op.deleteCount));
+          const updated = `${chars.slice(0, start).join("")}${op.insert}${chars.slice(end).join("")}`;
+          return withPrimaryText(b, updated);
+        });
+        break;
+    }
+  }
+  return cur;
+}
+
+interface UndoEntry {
+  readonly undoOps: readonly DocMutationOp[];
+  readonly redoOps: readonly DocMutationOp[];
+  readonly beforeFocus?: BlockFocusTarget | undefined;
+  readonly afterFocus?: BlockFocusTarget | undefined;
+}
+
+export class LocalDocUndoStack {
+  private undoStack: UndoEntry[] = [];
+  private redoStack: UndoEntry[] = [];
+  private readonly maxEntries = 100;
+
+  clear(): void {
+    this.undoStack = [];
+    this.redoStack = [];
+  }
+
+  canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  record(
+    prevBlocks: readonly DocBlock[],
+    nextBlocks: readonly DocBlock[],
+    focus?: { readonly before?: BlockFocusTarget | undefined; readonly after?: BlockFocusTarget | undefined },
+  ): void {
+    const redoOps = computeDocMutationOps(prevBlocks, nextBlocks);
+    if (redoOps.length === 0) return;
+    const undoOps = computeDocMutationOps(nextBlocks, prevBlocks);
+    this.undoStack.push({
+      undoOps,
+      redoOps,
+      beforeFocus: focus?.before,
+      afterFocus: focus?.after,
+    });
+    if (this.undoStack.length > this.maxEntries) {
+      this.undoStack.shift();
+    }
+    this.redoStack = [];
+  }
+
+  undo(currentBlocks: readonly DocBlock[]): { readonly blocks: DocBlock[]; readonly focus?: BlockFocusTarget | undefined } | undefined {
+    const entry = this.undoStack.pop();
+    if (!entry) return undefined;
+    this.redoStack.push(entry);
+    return {
+      blocks: applyDocMutationOpsToBlocks(currentBlocks, entry.undoOps),
+      focus: entry.beforeFocus,
+    };
+  }
+
+  redo(currentBlocks: readonly DocBlock[]): { readonly blocks: DocBlock[]; readonly focus?: BlockFocusTarget | undefined } | undefined {
+    const entry = this.redoStack.pop();
+    if (!entry) return undefined;
+    this.undoStack.push(entry);
+    return {
+      blocks: applyDocMutationOpsToBlocks(currentBlocks, entry.redoOps),
+      focus: entry.afterFocus,
+    };
+  }
 }

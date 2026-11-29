@@ -60,10 +60,15 @@ test("every doc, canvas, base, and media template generates valid canonical stru
         expect(board.version).toBe(1);
         expect(isRecord(board.elements)).toBe(true);
         expect(Object.keys(board.elements as Record<string, unknown>).length).toBeGreaterThan(0);
-      } else if (tpl.kind === "deliverable" && tpl.seed !== undefined) {
+      } else if (tpl.kind === "deliverable") {
+        expect(tpl.seed.length).toBeGreaterThan(0);
         const files = buildDeliverableSeedFiles(tpl.seed, title);
         expect(files.length).toBeGreaterThan(0);
         const byPath = new Map(files.map((f) => [f.path, f]));
+        expect(byPath.has("structure/timeline.json")).toBe(false);
+        expect(byPath.has("structure/shots.json")).toBe(false);
+        expect(byPath.has("structure/tokens.json")).toBe(false);
+        expect(files.some((f) => f.path.startsWith("structure/frames/"))).toBe(false);
 
         if (tpl.noteType === "doc") {
           const docRaw = byPath.get("structure/doc.json")?.content ?? "{}";

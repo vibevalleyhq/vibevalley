@@ -36,6 +36,7 @@ export interface NewIssueAt {
   readonly tags?: readonly string[];
   readonly startAt?: number;
   readonly dueAt?: number;
+  readonly originChannelId?: string;
 }
 
 export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where: NewIssueAt, requestKey: string) => Promise<boolean>; onClose: () => void }) {
@@ -114,6 +115,7 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
           ...(pickedTags.length > 0 ? { tags: pickedTags } : {}),
           ...(pickedStartAt !== undefined ? { startAt: pickedStartAt } : {}),
           ...(pickedDueAt !== undefined ? { dueAt: pickedDueAt } : {}),
+          ...(initAt.originChannelId ? { originChannelId: initAt.originChannelId } : {}),
         },
         requestKey,
       );

@@ -121,14 +121,13 @@ impl Board {
                 let all_issues = all_issues.as_deref().expect("loaded above");
                 issue.blocked_by = super::board::resolve_blocked_by(all_issues, Some(&was.id), raw_blockers)?;
             }
-            let peer_relation_updates = if let Some(raw_relations) = &upd.relations {
+            let resolved_relations = if let Some(raw_relations) = &upd.relations {
                 let all_issues = all_issues.as_deref().expect("loaded above");
                 let resolved = super::board::resolve_relations(all_issues, Some(&was.id), raw_relations)?;
-                let updates = super::board::sync_bidirectional_relations(&was.id, &was.relations, &resolved, all_issues);
-                issue.relations = resolved;
-                updates
+                issue.relations = resolved.clone();
+                Some(resolved)
             } else {
-                Vec::new()
+                None
             };
             if touch_dag && let Some(all_issues) = &all_issues {
                 let graph: Vec<(String, Option<String>, Vec<String>)> = all_issues
@@ -160,8 +159,9 @@ impl Board {
             }
             let updated_id = was.id.clone();
             let updated_desc = issue.description.clone();
+            let next_repo = issue.repo.clone();
+            let update_repo = upd.repo.is_some();
             let mut edited = vec![issue];
-            edited.extend(peer_relation_updates);
             if let Some(before) = &upd.before {
                 for placed in self.placed_async(&was.id, before).await? {
                     if let Some(earlier) = edited.iter_mut().find(|m| m.id == placed.id) {
@@ -171,7 +171,34 @@ impl Board {
                     }
                 }
             }
+            if upd.description.is_some() || upd.title.is_some() {
+                let body_md = if upd.description.is_some() {
+                    updated_desc.clone()
+                } else {
+                    self.read_body_note_markdown_async(&edited[0]).await
+                };
+                if let Err(err) = self.write_body_note_markdown_async(&was.body_note_id, &edited[0].title, &body_md, at).await {
+                    tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to write body note");
+                }
+            }
             self.state.put_issues_async(&edited).await?;
+            if let Some(relations) = resolved_relations {
+                self.ctx.service.link.replace_issue_relations(&updated_id, &relations, "user:self", at).await?;
+            }
+            if update_repo {
+                let link_svc = self.ctx.service.link.clone();
+                let iid = updated_id.clone();
+                self.ctx
+                    .service
+                    .transaction::<_, crate::service::DbError>(move |tx| {
+                        Box::pin(async move {
+                            link_svc
+                                .sync_primary_project_in_tx(tx, &vibevalley_protocol::EntityRef::Issue { id: iid }, next_repo.as_deref(), "user:self", at)
+                                .await
+                        })
+                    })
+                    .await?;
+            }
             let should_refresh_queue = upd.blocked_by.is_some() && was.status == IssueStatus::Todo && was.queued_at.is_some();
             drop(_work);
             if should_refresh_queue {
@@ -182,11 +209,11 @@ impl Board {
                 if let Err(err) = self
                     .ctx
                     .service
-                    .note
-                    .replace_links_for_source(vibevalley_protocol::LinkEntityKind::Issue, &updated_id, &links, at)
+                    .link
+                    .replace_parsed_links(&vibevalley_protocol::EntityRef::Issue { id: updated_id.clone() }, &links, "user:self", at)
                     .await
                 {
-                    tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to sync markdown note links");
+                    tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to sync markdown entity links");
                 }
             }
             self.stored_async(&was.id).await
@@ -241,26 +268,10 @@ impl Board {
         if let Some(r) = &issue.refining {
             self.session_engine().dismiss_async(&r.session).await?;
         }
-        if let Err(err) = self.take_words_async(&issue.id).await {
-            tracing::warn!(issue_id = %issue.id, error = %err, "issue.remove failed to clear queued words");
-        }
-        let peers_to_clean: Vec<Issue> = self
-            .issues_async()
-            .await?
-            .into_iter()
-            .filter_map(|mut peer| {
-                if peer.id == issue.id {
-                    return None;
-                }
-                let before = peer.relations.len();
-                peer.relations.retain(|r| r.issue != issue.id);
-                (peer.relations.len() != before).then_some(peer)
-            })
-            .collect();
-        if !peers_to_clean.is_empty() {
-            self.state.put_issues_async(&peers_to_clean).await?;
-        }
-        self.state.remove_issue_async(&issue.id).await
+        let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
+        self.state.remove_issue_async(&issue.id).await?;
+        self.cleanup_orphan_body_note_async(&issue.body_note_id).await;
+        Ok(())
     }
 
     /// The verdict on what was handed back: a pass marks it reviewed (the

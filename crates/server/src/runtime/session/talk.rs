@@ -19,7 +19,7 @@ impl SessionEngine {
         let sessions = self.sessions_async().await.ok()?;
         sessions
             .into_iter()
-            .filter(|h| h.is_direct_talker() && h.issue_id().is_none() && h.profile_id() == Some(agent) && h.channel_id() == Some(channel))
+            .filter(|h| h.is_direct_talker() && h.profile_id() == Some(agent) && h.channel_id() == Some(channel))
             .max_by_key(|h| h.hired_at)
     }
 

@@ -71,6 +71,7 @@ fi
 
 sync_clean_dir "$assets_repo/dist/icons" "$root/assets/icons" "assets/icons/"
 sync_clean_dir "$assets_repo/dist/engines" "$root/assets/engines" "assets/engines/"
+sync_clean_dir "$assets_repo/dist/providers" "$root/assets/providers" "assets/providers/"
 sync_clean_dir "$assets_repo/dist/site" "$root/assets/site" "assets/site/"
 
 if [ "$with_avatars" -eq 1 ] && [ -d "$assets_repo/dist/avatars" ]; then

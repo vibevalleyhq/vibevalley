@@ -1,4 +1,5 @@
 import { Clipboard, context, effect, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { Menu, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
@@ -6,11 +7,13 @@ import type { Issue } from "@vibevalley/protocol";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { motionClass, popupTransition } from "../../../design/motion";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { useTimeout } from "../../../infra/base/timer";
+import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import type { Tone } from "../model/cards";
 
@@ -20,11 +23,15 @@ export interface IssueChrome {
   readonly desktopOpen: () => boolean;
   readonly drawerOpen: () => boolean;
   readonly inspectorVisible: () => boolean;
+  readonly bodyNoteHref: () => string | undefined;
+  readonly trajectoryHref: () => string | undefined;
   readonly mountSheet: () => void;
   readonly unmountSheet: () => void;
   readonly setWide: (on: boolean) => void;
   readonly toggleInspector: () => void;
   readonly closeDrawer: () => void;
+  readonly setBodyNoteHref: (href: string | undefined) => void;
+  readonly setTrajectoryHref: (href: string | undefined) => void;
 }
 
 export const IssueChromeContext = context<IssueChrome | undefined>(undefined);
@@ -35,12 +42,16 @@ export function createIssueChrome(): IssueChrome {
   const wide = signal(true);
   const desktopOpen = signal(true);
   const drawerOpen = signal(false);
+  const bodyNoteHref = signal<string | undefined>(undefined);
+  const trajectoryHref = signal<string | undefined>(undefined);
   return {
     hasSheet: () => sheetCount() > 0,
     wide,
     desktopOpen,
     drawerOpen,
     inspectorVisible: () => (wide() ? desktopOpen() : drawerOpen()),
+    bodyNoteHref,
+    trajectoryHref,
     mountSheet: () => sheetCount.set(untracked(sheetCount) + 1),
     unmountSheet: () => sheetCount.set(Math.max(0, untracked(sheetCount) - 1)),
     setWide: (on) => {
@@ -54,7 +65,74 @@ export function createIssueChrome(): IssueChrome {
     closeDrawer: () => {
       if (untracked(drawerOpen)) drawerOpen.set(false);
     },
+    setBodyNoteHref: (href) => bodyNoteHref.set(href),
+    setTrajectoryHref: (href) => trajectoryHref.set(href),
   };
+}
+
+const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
+const issueMoreItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+
+/** Overflow actions menu placed in the Issue top bar so secondary links stay out of the main content flow. */
+export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
+  const chrome = IssueChromeContext();
+  const router = useRouter();
+  const hasAny = () => chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || props.issueNumber !== undefined;
+  return (
+    <If when={hasAny()}>
+      <Menu
+        placement="bottom"
+        align="end"
+        offset={4}
+        popupClass={issueMorePopupClass}
+        popupStartingClass={popupTransition("opacity-0")}
+        popupEndingClass={popupTransition("opacity-0")}
+        trigger={
+          <View
+            testID="issue-more-menu"
+            accessibilityLabel={t("web.note.page.more")}
+            class="size-7 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus aria-expanded:bg-selected"
+          >
+            <Icon name="more" size={14} tone="muted" />
+          </View>
+        }
+      >
+        <If when={chrome?.bodyNoteHref()}>
+          {(href) => (
+            <MenuItem testID="issue-open-body-note" onSelect={() => router.navigate(href())} class={issueMoreItemClass}>
+              <Icon name="notes" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.canvas.openPage")}</Text>
+            </MenuItem>
+          )}
+        </If>
+        <If when={chrome?.trajectoryHref()}>
+          {(href) => (
+            <MenuItem testID="issue-open-trajectory" onSelect={() => router.navigate(href())} class={issueMoreItemClass}>
+              <Icon name="log" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.issue.detail.openTrajectory")}</Text>
+            </MenuItem>
+          )}
+        </If>
+        <If when={props.issueNumber !== undefined}>
+          {() => (
+            <MenuItem
+              testID="issue-copy-ref"
+              onSelect={() => {
+                void Clipboard.writeText(`#${props.issueNumber}`).then(
+                  () => toast(t("web.base.rich.copied")),
+                  () => undefined,
+                );
+              }}
+              class={issueMoreItemClass}
+            >
+              <Icon name="copy" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{`${t("web.base.rich.copy")} #${props.issueNumber}`}</Text>
+            </MenuItem>
+          )}
+        </If>
+      </Menu>
+    </If>
+  );
 }
 
 /** A string or number child as words in `class`; anything else as it is. */

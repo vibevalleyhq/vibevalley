@@ -5,7 +5,15 @@
     "noParent": "无父工单",
     "clearParent": "清除父工单",
     "subProgress": "{done} / {total} 已完成",
-    "compactProgress": "{done}/{total}"
+    "compactProgress": "{done}/{total}",
+    "dagTitle": "依赖关系图",
+    "filterAll": "全部状态",
+    "groupByStatus": "按状态",
+    "groupByOwner": "按负责人",
+    "groupByBlocker": "按阻塞关系",
+    "addChildPlaceholder": "输入子工单标题并回车快速追加…",
+    "addChildAction": "添加子工单",
+    "openInFull": "打开依赖图大图"
   },
   "owner": {
     "label": "负责人",
@@ -131,7 +139,9 @@
     "fold": "收起 {group}",
     "writeIn": "在「{group}」写一张",
     "empty": "暂无工单，按 C 或点右上角「新工单」写下第一条。",
-    "emptyFiltered": "当前筛选条件下没有匹配的工单。"
+    "emptyTitle": "工单看板还是空的",
+    "emptyFiltered": "当前筛选条件下没有匹配的工单。",
+    "emptyFilteredTitle": "没有匹配的工单"
   },
   "page": {
     "pickFirst": "请先选择执行会话与目标仓库，再点击「开始执行」。",
@@ -586,7 +596,9 @@
     "related": "相关",
     "duplicate": "重复",
     "relatedChip": "相关 #{n}",
-    "duplicateChip": "重复 #{n}"
+    "duplicateChip": "重复 #{n}",
+    "extraProjects": "附加项目",
+    "channels": "关联频道"
   },
   "digest": {
     "title": "晨间简报",

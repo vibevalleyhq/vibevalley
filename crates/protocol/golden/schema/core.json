@@ -403,11 +403,6 @@
    "session": {
     "bindings": [
      {
-      "id": "s5799",
-      "kind": "issue",
-      "refining": true
-     },
-     {
       "id": "s5798",
       "kind": "channel"
      }
@@ -749,7 +744,8 @@
      "stuck": "quiet"
     },
     "status": "canceled",
-    "title": "s5875"
+    "title": "s5875",
+    "bodyNoteId": "note_golden_1"
    },
    "type": "issueChanged"
   },
@@ -824,7 +820,8 @@
      "state": "asking"
     },
     "status": "canceled",
-    "title": "s5921"
+    "title": "s5921",
+    "bodyNoteId": "note_golden_1"
    },
    "type": "issueChanged"
   },
@@ -1507,7 +1504,8 @@
       "stuck": "failed"
      },
      "status": "backlog",
-     "title": "s4943"
+     "title": "s4943",
+     "bodyNoteId": "note_golden_1"
     }
    ],
    "machines": [
@@ -1603,11 +1601,6 @@
    "sessions": [
     {
      "bindings": [
-      {
-       "id": "s5013",
-       "kind": "issue",
-       "refining": true
-      },
       {
        "id": "s5012",
        "kind": "channel"
@@ -1762,7 +1755,8 @@
       "state": "draft"
      },
      "status": "backlog",
-     "title": "s5046"
+     "title": "s5046",
+     "bodyNoteId": "note_golden_1"
     }
    ],
    "machines": [

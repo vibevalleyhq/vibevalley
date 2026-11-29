@@ -16,7 +16,7 @@ struct TestServer {
 impl Drop for TestServer {
     fn drop(&mut self) {
         if let Some(app) = self.app.take() {
-            app.close_blocking();
+            vibevalley_runtime::rt::block_on(app.close());
         }
     }
 }
@@ -42,7 +42,7 @@ fn spawn_server() -> TestServer {
     ];
     let work = dir.path().join("work");
     std::fs::create_dir_all(work.join("repos")).unwrap();
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         starters: starters.iter().map(|s| s.to_string()).collect(),
         work_root: work,
@@ -52,7 +52,7 @@ fn spawn_server() -> TestServer {
         orchestrator_listens: false,
         offline_media: true,
         ..vibevalley_server::Config::under(dir.path().join("home"))
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
@@ -206,7 +206,6 @@ const COMMANDS: &[&str] = &[
     "library list",
     "machine list",
     "machine up",
-    "mcp",
     "media input delete",
     "media input list",
     "media input upload",

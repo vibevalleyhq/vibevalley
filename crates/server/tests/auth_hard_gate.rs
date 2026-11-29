@@ -211,7 +211,7 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let mut reg = Registry::new();
     reg.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(reg)),
         model_client: Some(model.clone()),
         clock: clock.clone(),
@@ -219,7 +219,7 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
         tick_crons: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
 
     let created = app
@@ -285,7 +285,7 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     assert_eq!(updated_seed.priority, vibevalley_protocol::Priority::High);
     assert_eq!(updated_seed.status, IssueStatus::Backlog);
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -303,14 +303,14 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
         caps,
     }));
 
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(reg)),
         probe_runtimes: false,
         tick_crons: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -356,6 +356,10 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
         "issue_pr_submit",
         "note_file_write",
         "note_doc_append_block",
+        "note_base_create",
+        "note_base_schema_mutate",
+        "note_base_view_mutate",
+        "note_base_row_mutate",
         "note_base_upsert_row",
         "note_base_run_agent_column",
         "memory_create",
@@ -412,6 +416,10 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
         "note_file_write",
         "note_create",
         "note_doc_append_block",
+        "note_base_create",
+        "note_base_schema_mutate",
+        "note_base_view_mutate",
+        "note_base_row_mutate",
         "note_base_upsert_row",
         "note_base_run_agent_column",
         "memory_create",
@@ -468,10 +476,14 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(exec_names.len(), vibevalley_server::agent::tool::helper().len(), "{exec_names:?}");
+    let expected_exec_len = vibevalley_server::agent::tool::helper()
+        .into_iter()
+        .filter(|t| !t.words.name.starts_with("media_"))
+        .count();
+    assert_eq!(exec_names.len(), expected_exec_len, "{exec_names:?}");
 
     drop(listener);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -486,14 +498,14 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
         turn.done("resumed and finished");
     }));
 
-    let app1 = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app1 = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(reg1)),
         probe_runtimes: false,
         tick_crons: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let profile = install_worker(&app1);
     let created = app1.router().call_as(
@@ -519,7 +531,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     assert_eq!(pause.source, vibevalley_protocol::HumanPauseSource::UserStop);
     assert_eq!(pause.clear_condition, vibevalley_protocol::ResumeCondition::ExplicitUserResume);
 
-    app1.close_blocking();
+    vibevalley_runtime::rt::block_on(app1.close());
 
     // Reopen server on the same DB -> pause MUST still be persisted and block non-user wakeup.
     let mut reg2 = Registry::new();
@@ -527,14 +539,14 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
         turn.commit("resumed.txt", "after pause\n");
         turn.done("resumed and completed");
     }));
-    let app2 = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app2 = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(reg2)),
         probe_runtimes: false,
         tick_crons: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
 
     let reloaded = board_issue(app2.test_internals().board, &issue_id).unwrap();
@@ -555,7 +567,7 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
     let reviewing = wait_stage(app2.test_internals().board, &issue_id, StageKind::Reviewing);
     assert!(reviewing.mandate.pause.is_none());
 
-    app2.close_blocking();
+    vibevalley_runtime::rt::block_on(app2.close());
 }
 
 #[test]
@@ -591,14 +603,14 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
         ])
     }));
     reg.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(reg)),
         probe_runtimes: false,
         tick_crons: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -625,5 +637,5 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
     assert!(last_run.summary.contains("peer reset connection"), "{}", last_run.summary);
 
     drop(listener);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }

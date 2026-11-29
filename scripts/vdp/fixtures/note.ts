@@ -328,6 +328,8 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           { id: "c_pts", name: "人天投入", kind: "number", width: 84 },
           { id: "c_score", name: "达成系数", kind: "formula", width: 108, formula: 'if({c_status} == "done", 100, {c_pts} * 10)' },
           { id: "c_verified", name: "已验收", kind: "checkbox", width: 72 },
+          { id: "c_cover", name: "封面预览", kind: "media", width: 108 },
+          { id: "c_rating", name: "质量评分", kind: "rating", width: 112 },
           {
             id: "c_agent",
             name: "Agent 协同",
@@ -336,10 +338,15 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
             agentConfig: { promptTemplate: "Review {{c_item}} delivery status and list blockers." },
           },
         ],
+        decoration: {
+          icon: "catalog",
+          accent: "wheat",
+          subtitle: "Q4 研发交付里程碑、跨团队验收矩阵与自动化协作台账",
+        },
         rows: [
           {
             id: "r1",
-            pageNoteId: childPage.id,
+            noteId: childPage.id,
             cells: {
               c_item: { _tag: "text", value: "OAuth2 Refresh Token 防重放锁与降级限流" },
               c_status: { _tag: "text", value: "review" },
@@ -349,6 +356,8 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
               c_issue: { _tag: "issueRef", issueId: issue2Id },
               c_pts: { _tag: "number", value: 6 },
               c_verified: { _tag: "bool", value: false },
+              c_cover: { _tag: "text", value: WALKTHROUGH_MOCKUP_PNG },
+              c_rating: { _tag: "number", value: 5 },
               c_agent: {
                 _tag: "agentRun",
                 status: "done",
@@ -361,7 +370,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           },
           {
             id: "r2",
-            pageNoteId: childMotionPage.id,
+            noteId: childMotionPage.id,
             cells: {
               c_item: { _tag: "text", value: "2026 秋招终面定级与 9 份正式 Offer 签发" },
               c_status: { _tag: "text", value: "done" },
@@ -371,6 +380,8 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
               c_issue: { _tag: "issueRef", issueId: issue12Id },
               c_pts: { _tag: "number", value: 5 },
               c_verified: { _tag: "bool", value: true },
+              c_cover: { _tag: "text", value: WALKTHROUGH_MOCKUP_PNG },
+              c_rating: { _tag: "number", value: 4.5 },
               c_agent: {
                 _tag: "agentRun",
                 status: "done",
@@ -404,7 +415,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           },
           {
             id: "r4",
-            pageNoteId: childMotionPage.id,
+            noteId: childMotionPage.id,
             cells: {
               c_item: { _tag: "text", value: "12 月 6 名新人 MacBook Pro 与门禁开通" },
               c_status: { _tag: "text", value: "review" },
@@ -420,7 +431,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           },
           {
             id: "r5",
-            pageNoteId: childEmptyStatePage.id,
+            noteId: childEmptyStatePage.id,
             cells: {
               c_item: { _tag: "text", value: "11 月差旅报销单抽检与云厂商对账" },
               c_status: { _tag: "text", value: "review" },
@@ -516,7 +527,18 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
             ],
           },
           { id: "v_board", name: "阶段看板", kind: "board", groupBy: "c_status" },
-          { id: "v_gallery", name: "交付画廊", kind: "gallery" },
+          {
+            id: "v_gallery",
+            name: "交付画廊",
+            kind: "gallery",
+            gallery: {
+              coverColumnId: "c_cover",
+              aspectRatio: "16:9",
+              fit: "cover",
+              cardSize: "md",
+              showSubtitle: true,
+            },
+          },
           { id: "v_timeline", name: "排期甘特", kind: "timeline" },
         ],
       },
@@ -1250,6 +1272,144 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
         source: "flowchart LR\n  A[Offer Signed] --> B[Admin Laptop + Badge]\n  B --> C[Mentor + Repo Access]\n  C --> D[Week-1 Checkin]",
       },
       {
+        id: "b_typst",
+        type: "typst",
+        title: "网关稳态延迟与容量边界公式（Typst 矢量排版）",
+        source:
+          '#table(\n  columns: (auto, 1fr, auto),\n  stroke: (x: none, y: 0.5pt),\n  table.header([*指标*], [*表达式*], [*目标*]),\n  [稳态上界], [$ T_"p99" <= T_0 + lambda / (mu - lambda) $], [< 8.0 ms],\n  [连接池余量], [$ rho = N_"active" / N_"max" $], [< 0.65],\n)',
+      },
+      { id: "b_w5_svg_h2", type: "heading", level: 2, text: "交互式架构诠释画布与联动状态控件" },
+      {
+        id: "b_svg_stage",
+        type: "svgArtifact",
+        title: "控制平面交互式架构诠释画布（Atomic Outbox + 联动 Widget）",
+        svgMarkup:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 190"><rect x="0" y="0" width="640" height="190" fill="var(--vv-bg)"/><rect data-node="gateway" data-step="1" x="28" y="58" width="122" height="62" rx="10" fill="var(--vv-surface)" stroke="var(--vv-line)" stroke-width="1.5"/><text x="89" y="86" text-anchor="middle" fill="var(--vv-ink)" font-size="13" font-weight="600">Gateway</text><text x="89" y="104" text-anchor="middle" fill="var(--vv-muted)" font-size="11" data-bind-text="{{qps}} req/s">1200 req/s</text><path data-edge-from="gateway" data-edge-to="outbox" d="M 150 89 L 204 89" stroke="var(--vv-line)" stroke-width="1.5" fill="none"/><rect data-node="outbox" data-step="2" x="204" y="58" width="160" height="62" rx="10" fill="var(--vv-accent-soft)" stroke="var(--vv-accent)" stroke-width="2"/><text x="284" y="86" text-anchor="middle" fill="var(--vv-ink)" font-size="13" font-weight="600">Service Tx + Outbox</text><text x="284" y="104" text-anchor="middle" fill="var(--vv-accent)" font-size="11">SQLite WAL Atomic</text><path data-edge-from="outbox" data-edge-to="feed" d="M 364 89 L 418 89" stroke="var(--vv-line)" stroke-width="1.5" fill="none"/><rect data-node="feed" data-step="3" x="418" y="58" width="190" height="62" rx="10" fill="var(--vv-surface)" stroke="var(--vv-water)" stroke-width="1.5"/><text x="513" y="86" text-anchor="middle" fill="var(--vv-ink)" font-size="13" font-weight="600">StateFeed · 6 Slices</text><text x="513" y="104" text-anchor="middle" fill="var(--vv-ok)" font-size="11" data-bind-text="{{mode}} active">outbox active</text></svg>',
+        steps: [
+          { step: 1, title: "Boundary Decode", summary: "Typed validation at HTTP/IPC door", focusNodes: ["gateway"] },
+          { step: 2, title: "Atomic Outbox Tx", summary: "Domain mutation + outbox event in one WAL commit", focusNodes: ["outbox"] },
+          { step: 3, title: "6-Slice Projection", summary: "Dirty mask publishes incremental snapshot delta", focusNodes: ["feed"] },
+        ],
+        annotations: [
+          { nodeId: "gateway", title: "Gateway", detail: "Boundary schema decode & trace span initialization.", badge: "Typed Door" },
+          {
+            nodeId: "outbox",
+            title: "Service Tx + Outbox",
+            detail: "Commits domain mutation and outbox item in a single atomic SQLite write.",
+            badge: "SQLite WAL",
+            statePatchJson: '{"mode":"outbox"}',
+          },
+          { nodeId: "feed", title: "StateFeed", detail: "Computes dirty slices cleanly in Rust and notifies clients.", badge: "6 Slices" },
+        ],
+        widgetSpec: [
+          JSON.stringify({ op: "state_init", state: { qps: 1200, mode: "outbox" } }),
+          JSON.stringify({
+            op: "set_node",
+            root: true,
+            node: { id: "root", kind: "stack", direction: "horizontal", gap: 12, children: ["sl_qps", "m_latency"] },
+          }),
+          JSON.stringify({
+            op: "set_node",
+            node: { id: "sl_qps", kind: "slider", bind: "qps", label: "QPS Load", min: 200, max: 3000, step: 100 },
+          }),
+          JSON.stringify({
+            op: "set_node",
+            node: { id: "m_latency", kind: "metric", label: "Latency", value: "1.8 ms" },
+          }),
+          JSON.stringify({ op: "done" }),
+        ].join("\n"),
+      },
+      {
+        id: "b_widget_calc",
+        type: "widget",
+        widgetId: "token-cost-sandbox",
+        title: "QuickJS 原生算力与缓存成本估算器（16MiB / 25ms 沙箱隔离）",
+        stateKey: "token_calc",
+        height: 210,
+        source: [
+          "export function render(state) {",
+          "  const qps = vv.state.get('qps', 1200);",
+          "  const cacheHit = vv.state.get('cacheHit', 78);",
+          "  const cost = Math.max(1, Math.round((qps * (100 - cacheHit)) / 120));",
+          "  return vv.ui.Card({ title: 'AI Gateway Budget' }, [",
+          "    vv.ui.Row({ gap: 12 }, [",
+          "      vv.ui.Metric({ label: 'Gateway QPS', value: String(qps), delta: 'Sandbox <= 25ms' }),",
+          "      vv.ui.Metric({ label: 'Prefix Cache', value: cacheHit + '%', delta: 'Est. $' + cost + '/day' }),",
+          "    ]),",
+          "    vv.ui.Slider({ label: 'Gateway QPS', value: qps, min: 200, max: 3000, step: 100, onChange: (v) => vv.state.set('qps', v) }),",
+          "  ]);",
+          "}",
+        ].join("\n"),
+      },
+      { id: "b_w5_embed_h2", type: "heading", level: 2, text: "外部富嵌入隐私门面与 Dolly 2D 动效" },
+      {
+        id: "b_embed_x",
+        type: "embed",
+        url: "https://x.com/elena_systems/status/1895000001",
+        mode: "card",
+        meta: {
+          provider: "twitter",
+          canonicalUrl: "https://x.com/elena_systems/status/1895000001",
+          title: "Moving our sync engine to an atomic SQLite outbox + 6-slice StateFeed kept p99 latency under 2ms.",
+          authorName: "Elena Vance",
+          authorHandle: "@elena_systems",
+          publishedAt: "2026-11-28 10:42",
+          statsLabel: "14 replies · 38 reposts · 192 likes",
+          siteName: "X",
+        },
+      },
+      {
+        id: "b_embed_bili",
+        type: "embed",
+        url: "https://www.bilibili.com/video/BV1xx411c7mD?p=1&t=42",
+        mode: "card",
+        meta: {
+          provider: "bilibili",
+          canonicalUrl: "https://www.bilibili.com/video/BV1xx411c7mD?p=1&t=42",
+          embedUrl: "https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&page=1&t=42&high_quality=1&autoplay=0",
+          title: "高并发网关原子 Outbox 与多端 StateFeed 演进实战",
+          authorName: "VibeValley Engineering",
+          siteName: "Bilibili",
+          durationSecs: 862,
+          startSecs: 42,
+          pageNum: 1,
+          bvid: "BV1xx411c7mD",
+        },
+      },
+      { id: "b_w5_dolly_h2", type: "heading", level: 2, text: "Dolly 2D 矢量场景树与单帧时间轴动效" },
+      {
+        id: "b_dolly",
+        type: "motionScene",
+        title: "Dolly 2D 矢量协同管道时序演示",
+        durationSecs: 3,
+        posterTimeSecs: 1.2,
+        height: 220,
+        loopPlayback: true,
+        source: JSON.stringify(
+          {
+            version: 1,
+            width: 640,
+            height: 196,
+            duration: 3,
+            root: {
+              kind: "layout",
+              direction: "row",
+              gap: 24,
+              padding: 28,
+              align: "center",
+              justify: "center",
+              children: [
+                { id: "d1", kind: "rect", width: 144, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Gateway" },
+                { id: "d2", kind: "rect", width: 158, height: 64, radius: 10, fill: "var(--vv-accent-soft)", stroke: "var(--vv-accent)", label: "Outbox WAL" },
+                { id: "d3", kind: "rect", width: 144, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-ok)", label: "6-Slice Push" },
+              ],
+            },
+          },
+          null,
+          2,
+        ),
+      },
+      {
         id: "b_slide_3",
         type: "pageBreak",
         title: "Q4 研发与人事协同总表与工单上下文",
@@ -1278,6 +1438,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     },
     CreatedNoteSchema,
   );
+
+  await v.rpc("note.cover.set", {
+    id: docNote.id,
+    assetPath: "preset:morning",
+    focalY: 0.42,
+    source: "preset",
+  });
 
   await v.rpc("note.tree.move", { id: childPage.id, parentId: docNote.id, sortOrder: 10 });
   await v.rpc("note.tree.move", { id: childMotionPage.id, parentId: docNote.id, sortOrder: 20 });

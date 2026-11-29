@@ -2,23 +2,12 @@ import { computed, effect, keymap, signal, Text, View, type JSX } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import {
-  type BaseRow,
-  type BaseRunAgentColumnRequest,
-  type BaseUpsertRowRequest,
-  type DocBlock,
-  type IssueId,
-  type Note,
-  NOTE_TYPES,
-  type NoteId,
-  type NoteType,
-  type Suggestion,
-  type SuggestionId,
-} from "@vibevalley/protocol";
+import { type DocBlock, type IssueId, type Note, NOTE_TYPES, type NoteId, type NoteType, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { Dialog } from "../../design/Dialog";
+import { NoteStudioArt } from "../../design/EmptyArt";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
@@ -36,17 +25,17 @@ import { useRouter, useSearch } from "../../infra/router";
 import { activeNoteType, contentSidebarOpen, isPinned, openTemplatePicker, togglePinned } from "../../infra/state/contentNav";
 import { BlockDocView } from "./BlockDocView";
 import { CollabToolbar } from "./CollabToolbar";
+import { exportNoteLongPng, exportNotePdf } from "./exportNote";
 import { HistoryPanel } from "./HistoryPanel";
 import { InstallAppletModal, useInstalledNoteApplet } from "./InstallAppletModal";
 import { kindLabel, noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNote, useNotes } from "./NoteCard";
 import { NoteDirectoryView } from "./NoteDirectoryView";
 import { presenterHref } from "./slides";
 import {
-  createBaseRowPage,
+  createBaseHostActions,
   createTypedNote,
   exportNoteDirectory,
   noteBaseQuery,
-  noteBaseSheetViewsQuery,
   noteDocQuery,
   noteLinksQuery,
   useNotePresence,
@@ -130,21 +119,44 @@ export function NotePage(props: { rest: string; chat: NoteChat }) {
                 <Text class="text-sm font-semibold text-ink">{t("web.note.page.all")}</Text>
               </View>
               <View class="flex-1 items-center justify-center p-8">
-                <View class="max-w-md items-center gap-4">
-                  <Empty icon="notes">{t("web.note.page.none")}</Empty>
-                  <View class="flex-row flex-wrap items-center justify-center gap-2">
-                    <Each of={NOTE_TYPES} key={(nt) => nt}>
-                      {(nt) => (
-                        <Button size="compact" icon={noteTypeIcon[nt()]} disabled={act.busy()} onPress={() => void createQuick(nt())}>
-                          {noteTypeLabel(nt())}
-                        </Button>
-                      )}
-                    </Each>
-                    <Button tone="primary" size="compact" icon="add" onPress={() => openTemplatePicker("recommended")}>
-                      {t("web.library.content.templates.title")}
-                    </Button>
-                  </View>
-                </View>
+                <Empty
+                  icon="notes"
+                  variant="firstRun"
+                  testid="notes-empty"
+                  illustration={<NoteStudioArt />}
+                  title={t("web.note.page.all")}
+                  description={t("web.note.page.none")}
+                  shortcut="⌘N"
+                  action={
+                    <View class="w-full max-w-md items-center gap-3 pt-1">
+                      <View class="grid w-full grid-cols-2 gap-2">
+                        <Each of={NOTE_TYPES} key={(nt) => nt}>
+                          {(nt) => (
+                            <View
+                              role="button"
+                              testID={`notes-empty-create-${nt()}`}
+                              accessibilityLabel={noteTypeLabel(nt())}
+                              disabled={act.busy()}
+                              onPress={() => void createQuick(nt())}
+                              class="flex-row items-center gap-2.5 rounded-lg border border-line bg-page px-3 py-2 hover:border-faint hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                            >
+                              <View class="size-7 shrink-0 items-center justify-center rounded-md bg-side">
+                                <Icon name={noteTypeIcon[nt()]} size={15} tone="accent" />
+                              </View>
+                              <View class="min-w-0 flex-1">
+                                <Text class="truncate text-xs font-semibold text-ink">{noteTypeLabel(nt())}</Text>
+                                <Text class="truncate text-2xs text-muted">{t(`web.library.content.noteTypeHint.${nt()}`)}</Text>
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                      <Button tone="primary" size="compact" icon="skill" onPress={() => openTemplatePicker("recommended")}>
+                        {t("web.library.content.templates.title")}
+                      </Button>
+                    </View>
+                  }
+                />
               </View>
             </View>
           }
@@ -274,15 +286,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
     enabled: () => props.note.noteType === "base",
     keepPrevious: true,
   });
-  const baseViewsQuery = useQuery(() => noteBaseSheetViewsQuery(props.note.id), {
-    enabled: () => props.note.noteType === "base",
-  });
   const currentBaseSnap = computed(() => ready(baseSnap, undefined) ?? baseSnap.previous()?.value);
-  const currentBaseViews = computed(() => {
-    const sid = activeSheetId() ?? currentBaseSnap()?.activeSheetId;
-    if (!sid) return undefined;
-    return ready(baseViewsQuery, undefined)?.get(sid);
-  });
   const baseError = computed(() => (baseSnap.error() !== undefined ? reasonOf(baseSnap.error()) : undefined));
 
   const issuesList = computed(() => board()?.issues ?? []);
@@ -339,28 +343,12 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
       return made.id;
     });
 
-  const upsertRow = async (req: BaseUpsertRowRequest) => {
-    await act.run(async () => {
-      await api.note.base.upsertRow(req);
-      void queries.invalidate({ prefix: ["note-base", props.note.id] });
-    });
-  };
-
-  const runAgentColumn = async (req: BaseRunAgentColumnRequest) =>
-    act.run(async () => {
-      const res = await api.note.base.runAgentColumn(req);
-      toast(t("web.note.base.agentRanToast", { n: res.executed }));
-      void queries.invalidate({ prefix: ["note-base", props.note.id] });
-      return res;
-    });
-
-  const createPageForRow = async (row: BaseRow): Promise<NoteId | undefined> =>
-    act.run(async () => {
-      const createdId = await createBaseRowPage(props.note, row, activeSheetId());
-      void queries.invalidate({ prefix: ["notes"] });
-      void queries.invalidate({ prefix: ["note-base", props.note.id] });
-      return createdId;
-    });
+  const baseActions = createBaseHostActions({
+    note: () => props.note,
+    activeSheetId,
+    queries,
+    toast,
+  });
 
   const saveVersion = () => {
     void act.run(async () => {
@@ -376,9 +364,12 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
       const made = await api.issue.create({
         title: props.note.title,
         description: `${kindLabel(props.note)} · ${noteHref(props.note.id)}`,
+        ...(props.note.noteType === "doc" ? { bodyNoteId: props.note.id } : {}),
         requestKey: newSendKey(),
       });
-      await api.note.update({ id: props.note.id, issue: made.id });
+      if (props.note.noteType !== "doc") {
+        await api.note.update({ id: props.note.id, issue: made.id });
+      }
       void queries.invalidate({ prefix: ["notes"] });
       toast(t("web.library.content.issueCreated"));
     });
@@ -545,14 +536,54 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
               <Icon name="pin" size={14} tone={pinned() ? "wheat" : "muted"} />
               <Text class="min-w-0 flex-1 truncate text-sm text-ink">{pinned() ? t("web.library.content.unpin") : t("web.library.content.pin")}</Text>
             </MenuItem>
-            <MenuItem
-              testID="note-export"
-              onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
-              class={menuItemClass}
+            <If
+              when={props.note.noteType === "doc"}
+              else={
+                <MenuItem
+                  testID="note-export"
+                  onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
+                  class={menuItemClass}
+                >
+                  <Icon name="download" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.exportArtifact")}</Text>
+                </MenuItem>
+              }
             >
-              <Icon name="download" size={14} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.exportArtifact")}</Text>
-            </MenuItem>
+              <MenuItem
+                testID="note-export-pdf-doc"
+                onSelect={() => void exportNotePdf(props.note, "doc", { version: effectiveVersion() }).catch((e) => toast(reasonOf(e), "bad"))}
+                class={menuItemClass}
+              >
+                <Icon name="pdf" size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfDoc")}</Text>
+              </MenuItem>
+              <MenuItem
+                testID="note-export-pdf-slides"
+                onSelect={() =>
+                  void exportNotePdf(props.note, "slides", { version: effectiveVersion(), includeSpeakerNotes: true }).catch((e) => toast(reasonOf(e), "bad"))
+                }
+                class={menuItemClass}
+              >
+                <Icon name="presenter" size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfSlides")}</Text>
+              </MenuItem>
+              <MenuItem
+                testID="note-export"
+                onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
+                class={menuItemClass}
+              >
+                <Icon name="download" size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.markdown")}</Text>
+              </MenuItem>
+              <MenuItem
+                testID="note-export-png"
+                onSelect={() => void exportNoteLongPng(props.note).catch((e) => toast(reasonOf(e), "bad"))}
+                class={menuItemClass}
+              >
+                <Icon name="image" size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.longPng")}</Text>
+              </MenuItem>
+            </If>
             <MenuItem testID="note-issue" onSelect={() => createLinkedIssue()} class={menuItemClass}>
               <Icon name="issues" size={14} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.turnIntoIssue")}</Text>
@@ -634,7 +665,6 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                   <BaseView
                     note={props.note}
                     snapshot={currentBaseSnap()}
-                    views={currentBaseViews()}
                     error={baseError()}
                     notes={props.notes}
                     issues={issuesList()}
@@ -645,11 +675,15 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                       activeSheetId.set(sid || undefined);
                       activeViewId.set(vid || undefined);
                     }}
-                    onUpsertRow={upsertRow}
-                    onRunAgentColumn={runAgentColumn}
+                    onUpsertRow={baseActions.upsertRow}
+                    onMutateColumn={baseActions.mutateColumn}
+                    onMutateView={baseActions.mutateView}
+                    onMutateRow={baseActions.mutateRow}
+                    onSetRowInTree={baseActions.setRowInTree}
+                    onRunAgentColumn={baseActions.runAgentColumn}
                     onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                     onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
-                    onCreatePageForRow={createPageForRow}
+                    onCreatePageForRow={baseActions.createPageForRow}
                   />
                 </If>
                 <If when={props.note.noteType === "canvas"}>
@@ -678,7 +712,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
 
         <If when={railOpen()}>
           <View testID="note-rail" accessibilityLabel={t("web.note.page.rail")} class="h-full w-84 shrink-0 border-l border-line bg-side">
-            <props.chat channel={props.note.channel} issue={props.note.issue} point={props.note.said?.number} onClose={() => railOpen.set(false)} />
+            <props.chat channel={undefined} issue={undefined} point={undefined} onClose={() => railOpen.set(false)} />
           </View>
         </If>
       </View>

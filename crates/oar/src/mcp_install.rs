@@ -17,6 +17,67 @@ use vibevalley_mcp::{McpServerConfig, McpTransportSpec};
 use super::process::find_binary;
 use super::specs::runtime_spec;
 
+#[path = "mcp_project.rs"]
+mod project;
+
+pub use project::{
+    cleanup_legacy_global_mcp_host, cleanup_legacy_global_mcp_host_in, detect_legacy_global_mcp_hosts, detect_legacy_global_mcp_hosts_in, ensure_git_exclude,
+    install_project_mcp_host, install_project_mcp_host_in, list_project_mcp_hosts, list_project_mcp_hosts_in, resolve_project_repo_root,
+    uninstall_project_mcp_host, uninstall_project_mcp_host_in,
+};
+
+/// Transport configuration parsed from or written to third-party coding agent host configs.
+///
+/// VibeValley's own server uses `StreamableHttp` exclusively; `Stdio` is retained here solely
+/// for managing third-party MCP servers on host inventories and detecting legacy stdio installs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum HostMcpTransport {
+    Stdio {
+        command: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args: Vec<String>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        env: BTreeMap<String, String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    StreamableHttp {
+        url: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        headers: BTreeMap<String, String>,
+        #[serde(default)]
+        stateless: bool,
+    },
+}
+
+impl HostMcpTransport {
+    pub fn from_mcp_spec(spec: &McpTransportSpec) -> Self {
+        let McpTransportSpec::StreamableHttp { url, headers, stateless } = spec;
+        Self::StreamableHttp {
+            url: url.clone(),
+            headers: headers.clone(),
+            stateless: *stateless,
+        }
+    }
+}
+
+/// Named host MCP entry used when configuring third-party host servers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostMcpConfig {
+    pub name: String,
+    pub transport: HostMcpTransport,
+}
+
+impl From<&McpServerConfig> for HostMcpConfig {
+    fn from(cfg: &McpServerConfig) -> Self {
+        Self {
+            name: cfg.name.clone(),
+            transport: HostMcpTransport::from_mcp_spec(&cfg.transport),
+        }
+    }
+}
+
 /// Coding agents that OAR knows how to probe and configure for user-level MCP servers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -58,9 +119,22 @@ impl McpHostId {
         }
     }
 
+    pub fn project_config_rel_path(self) -> &'static str {
+        match self {
+            Self::Antigravity => ".gemini/settings.json",
+            Self::Claude => ".mcp.json",
+            Self::Codex => ".codex/config.toml",
+            Self::Cursor => ".cursor/mcp.json",
+        }
+    }
+
+    pub fn project_config_path(self, repo_root: &Path) -> PathBuf {
+        repo_root.join(self.project_config_rel_path())
+    }
+
     pub fn supports_stdio(self) -> bool {
         match self {
-            Self::Antigravity | Self::Claude | Self::Codex | Self::Cursor => true,
+            Self::Antigravity | Self::Claude | Self::Codex | Self::Cursor => false,
         }
     }
 
@@ -104,13 +178,13 @@ impl FromStr for McpHostId {
     }
 }
 
-/// Installation state of a desired MCP server entry in one coding agent's user config.
+/// Installation state of a desired MCP server entry in one coding agent's config.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum McpInstallState {
     NotInstalled,
-    Installed { transport: McpTransportSpec },
-    Outdated { current: McpTransportSpec, reason: String },
+    Installed { transport: HostMcpTransport },
+    Outdated { current: HostMcpTransport, reason: String },
     Unsupported { reason: String },
 }
 
@@ -127,13 +201,13 @@ pub struct McpHostReport {
     pub supports_http: bool,
 }
 
-/// One user-level MCP server entry read from a coding agent's host config.
+/// One MCP server entry read from a coding agent's host config.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostMcpServer {
     pub host: McpHostId,
     pub name: String,
-    pub transport: McpTransportSpec,
+    pub transport: HostMcpTransport,
     pub enabled: bool,
     pub config_path: PathBuf,
 }
@@ -167,15 +241,9 @@ fn validate_server_name(name: &str) -> Result<&str, McpInstallError> {
     Ok(trimmed)
 }
 
-fn validate_transport_support(host: McpHostId, transport: &McpTransportSpec) -> Result<(), McpInstallError> {
+fn validate_host_transport_support(host: McpHostId, transport: &HostMcpTransport) -> Result<(), McpInstallError> {
     match transport {
-        McpTransportSpec::Stdio { command, .. } => {
-            if !host.supports_stdio() {
-                return Err(McpInstallError::UnsupportedTransport {
-                    host,
-                    reason: "stdio transport is not supported".into(),
-                });
-            }
+        HostMcpTransport::Stdio { command, .. } => {
             if command.trim().is_empty() {
                 return Err(McpInstallError::UnsupportedTransport {
                     host,
@@ -184,7 +252,7 @@ fn validate_transport_support(host: McpHostId, transport: &McpTransportSpec) -> 
             }
             Ok(())
         }
-        McpTransportSpec::StreamableHttp { url, .. } => {
+        HostMcpTransport::StreamableHttp { url, .. } => {
             if !host.supports_http() {
                 return Err(McpInstallError::UnsupportedTransport {
                     host,
@@ -231,15 +299,15 @@ fn headers_match(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> 
     a.len() == b.len() && normalize_headers(a) == normalize_headers(b)
 }
 
-fn compare_transport(current: McpTransportSpec, desired: &McpTransportSpec) -> McpInstallState {
+pub(super) fn compare_transport(current: HostMcpTransport, desired: &HostMcpTransport) -> McpInstallState {
     match (&current, desired) {
         (
-            McpTransportSpec::Stdio {
+            HostMcpTransport::Stdio {
                 command: cur_cmd,
                 args: cur_args,
                 env: cur_env,
             },
-            McpTransportSpec::Stdio {
+            HostMcpTransport::Stdio {
                 command: des_cmd,
                 args: des_args,
                 env: des_env,
@@ -265,12 +333,12 @@ fn compare_transport(current: McpTransportSpec, desired: &McpTransportSpec) -> M
             }
         }
         (
-            McpTransportSpec::StreamableHttp {
+            HostMcpTransport::StreamableHttp {
                 url: cur_url,
                 headers: cur_headers,
                 ..
             },
-            McpTransportSpec::StreamableHttp {
+            HostMcpTransport::StreamableHttp {
                 url: des_url,
                 headers: des_headers,
                 stateless: des_stateless,
@@ -288,7 +356,7 @@ fn compare_transport(current: McpTransportSpec, desired: &McpTransportSpec) -> M
                 }
             } else {
                 McpInstallState::Installed {
-                    transport: McpTransportSpec::StreamableHttp {
+                    transport: HostMcpTransport::StreamableHttp {
                         url: cur_url.clone(),
                         headers: cur_headers.clone(),
                         stateless: *des_stateless,
@@ -296,11 +364,11 @@ fn compare_transport(current: McpTransportSpec, desired: &McpTransportSpec) -> M
                 }
             }
         }
-        (McpTransportSpec::Stdio { .. }, McpTransportSpec::StreamableHttp { .. }) => McpInstallState::Outdated {
-            reason: "transport differs: configured stdio, expected streamableHttp".into(),
+        (HostMcpTransport::Stdio { .. }, HostMcpTransport::StreamableHttp { .. }) => McpInstallState::Outdated {
+            reason: "transport differs: legacy stdio entry must be upgraded to streamableHttp".into(),
             current,
         },
-        (McpTransportSpec::StreamableHttp { .. }, McpTransportSpec::Stdio { .. }) => McpInstallState::Outdated {
+        (HostMcpTransport::StreamableHttp { .. }, HostMcpTransport::Stdio { .. }) => McpInstallState::Outdated {
             reason: "transport differs: configured streamableHttp, expected stdio".into(),
             current,
         },
@@ -385,8 +453,7 @@ pub fn list_host_mcp_servers_in(home_dir: &Path, host: McpHostId) -> Result<Vec<
 
 /// Atomically adds or updates an MCP server entry on `host` under `$HOME`, optionally renaming from `previous_name`.
 pub fn upsert_host_mcp_server(host: McpHostId, previous_name: Option<&str>, config: &McpServerConfig, enabled: bool) -> Result<HostMcpServer, McpInstallError> {
-    let home_dir = current_home_dir().ok_or(McpInstallError::NoHomeDir(host))?;
-    upsert_host_mcp_server_in(&home_dir, host, previous_name, config, enabled)
+    upsert_host_mcp_entry(host, previous_name, &HostMcpConfig::from(config), enabled)
 }
 
 /// Hermetic variant of [`upsert_host_mcp_server`] scoped strictly to `home_dir`.
@@ -397,16 +464,43 @@ pub fn upsert_host_mcp_server_in(
     config: &McpServerConfig,
     enabled: bool,
 ) -> Result<HostMcpServer, McpInstallError> {
+    upsert_host_mcp_entry_in(home_dir, host, previous_name, &HostMcpConfig::from(config), enabled)
+}
+
+/// Atomically adds or updates a third-party or VibeValley MCP server entry (supports both stdio and HTTP) under `$HOME`.
+pub fn upsert_host_mcp_entry(host: McpHostId, previous_name: Option<&str>, config: &HostMcpConfig, enabled: bool) -> Result<HostMcpServer, McpInstallError> {
+    let home_dir = current_home_dir().ok_or(McpInstallError::NoHomeDir(host))?;
+    upsert_host_mcp_entry_in(&home_dir, host, previous_name, config, enabled)
+}
+
+/// Hermetic variant of [`upsert_host_mcp_entry`] scoped strictly to `home_dir`.
+pub fn upsert_host_mcp_entry_in(
+    home_dir: &Path,
+    host: McpHostId,
+    previous_name: Option<&str>,
+    config: &HostMcpConfig,
+    enabled: bool,
+) -> Result<HostMcpServer, McpInstallError> {
+    let config_path = host.config_path(home_dir);
+    upsert_host_mcp_entry_at(&config_path, host, previous_name, config, enabled)
+}
+
+pub(super) fn upsert_host_mcp_entry_at(
+    config_path: &Path,
+    host: McpHostId,
+    previous_name: Option<&str>,
+    config: &HostMcpConfig,
+    enabled: bool,
+) -> Result<HostMcpServer, McpInstallError> {
     let name = validate_server_name(&config.name)?;
     let prev = previous_name.map(validate_server_name).transpose()?.filter(|&p| p != name);
-    validate_transport_support(host, &config.transport)?;
-    let config_path = host.config_path(home_dir);
+    validate_host_transport_support(host, &config.transport)?;
     match host {
         McpHostId::Antigravity | McpHostId::Claude | McpHostId::Cursor => {
-            upsert_json_server(host, &config_path, prev, name, &config.transport, enabled)?;
+            upsert_json_server(host, config_path, prev, name, &config.transport, enabled)?;
         }
         McpHostId::Codex => {
-            codex_toml::upsert_toml_server(&config_path, prev, name, &config.transport, enabled)?;
+            codex_toml::upsert_toml_server(config_path, prev, name, &config.transport, enabled)?;
         }
     }
     Ok(HostMcpServer {
@@ -414,7 +508,7 @@ pub fn upsert_host_mcp_server_in(
         name: name.to_owned(),
         transport: config.transport.clone(),
         enabled,
-        config_path,
+        config_path: config_path.to_path_buf(),
     })
 }
 
@@ -440,18 +534,26 @@ pub fn remove_host_mcp_server(host: McpHostId, server_name: &str) -> Result<(), 
     remove_host_mcp_server_in(&home_dir, host, server_name)
 }
 
+pub(super) fn remove_server_at(config_path: &Path, host: McpHostId, server_name: &str) -> Result<(), McpInstallError> {
+    let name = validate_server_name(server_name)?;
+    match host {
+        McpHostId::Antigravity | McpHostId::Claude | McpHostId::Cursor => remove_json_server(host, config_path, name),
+        McpHostId::Codex => codex_toml::remove_toml_server(config_path, name),
+    }
+}
+
 /// Hermetic variant of [`remove_host_mcp_server`] scoped strictly to `home_dir`.
 pub fn remove_host_mcp_server_in(home_dir: &Path, host: McpHostId, server_name: &str) -> Result<(), McpInstallError> {
-    let name = validate_server_name(server_name)?;
     let config_path = host.config_path(home_dir);
-    match host {
-        McpHostId::Antigravity | McpHostId::Claude | McpHostId::Cursor => remove_json_server(host, &config_path, name),
-        McpHostId::Codex => codex_toml::remove_toml_server(&config_path, name),
-    }
+    remove_server_at(&config_path, host, server_name)
 }
 
 /// Renders a copyable configuration snippet for `config` in `host`'s native config format.
 pub fn render_mcp_snippet(host: McpHostId, config: &McpServerConfig) -> String {
+    render_host_mcp_snippet(host, &HostMcpConfig::from(config))
+}
+
+pub(super) fn render_host_mcp_snippet(host: McpHostId, config: &HostMcpConfig) -> String {
     match host {
         McpHostId::Antigravity | McpHostId::Claude | McpHostId::Cursor => serde_json::to_string_pretty(&json!({
             "mcpServers": {
@@ -463,9 +565,14 @@ pub fn render_mcp_snippet(host: McpHostId, config: &McpServerConfig) -> String {
     }
 }
 
-fn probe_host_report(host: McpHostId, home_dir: &Path, desired: &McpServerConfig, probe_system: bool) -> McpHostReport {
-    let config_path = host.config_path(home_dir);
-    let installed = detect_installed(host, home_dir, probe_system);
+pub(super) fn probe_host_report_at(
+    host: McpHostId,
+    home_dir: Option<&Path>,
+    config_path: PathBuf,
+    desired: &HostMcpConfig,
+    probe_system: bool,
+) -> McpHostReport {
+    let installed = home_dir.is_some_and(|h| detect_installed(host, h, probe_system));
     let state = match validate_server_name(&desired.name) {
         Err(err) => McpInstallState::Unsupported { reason: err.to_string() },
         Ok(name) => match read_host_server(host, &config_path, name) {
@@ -485,6 +592,11 @@ fn probe_host_report(host: McpHostId, home_dir: &Path, desired: &McpServerConfig
     }
 }
 
+fn probe_host_report(host: McpHostId, home_dir: &Path, desired: &McpServerConfig, probe_system: bool) -> McpHostReport {
+    let config_path = host.config_path(home_dir);
+    probe_host_report_at(host, Some(home_dir), config_path, &HostMcpConfig::from(desired), probe_system)
+}
+
 fn install_host_inner(home_dir: &Path, host: McpHostId, config: &McpServerConfig, probe_system: bool) -> Result<McpHostReport, McpInstallError> {
     upsert_host_mcp_server_in(home_dir, host, None, config, true)?;
     Ok(probe_host_report(host, home_dir, config, probe_system))
@@ -493,11 +605,11 @@ fn install_host_inner(home_dir: &Path, host: McpHostId, config: &McpServerConfig
 fn uninstall_host_inner(home_dir: &Path, host: McpHostId, server_name: &str, probe_system: bool) -> Result<McpHostReport, McpInstallError> {
     let name = validate_server_name(server_name)?;
     remove_host_mcp_server_in(home_dir, host, name)?;
-    let probe = McpServerConfig::stdio(name, "placeholder", Vec::new());
+    let probe = McpServerConfig::streamable_http(name, "http://127.0.0.1/mcp", true);
     Ok(probe_host_report(host, home_dir, &probe, probe_system))
 }
 
-fn read_host_server(host: McpHostId, path: &Path, server_name: &str) -> Result<Option<McpTransportSpec>, McpInstallError> {
+pub(super) fn read_host_server(host: McpHostId, path: &Path, server_name: &str) -> Result<Option<HostMcpTransport>, McpInstallError> {
     match host {
         McpHostId::Antigravity | McpHostId::Claude | McpHostId::Cursor => read_json_server(host, path, server_name),
         McpHostId::Codex => codex_toml::read_toml_server(path, server_name),
@@ -522,7 +634,7 @@ fn read_optional_file(path: &Path) -> Result<Option<String>, McpInstallError> {
 }
 
 /// Atomically writes `bytes` to `path` via a same-directory temporary file with `0600` permissions on Unix.
-fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), McpInstallError> {
+pub(super) fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), McpInstallError> {
     let parent = path.parent().ok_or_else(|| io_err(path, "config path has no parent directory"))?;
     std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
 
@@ -611,7 +723,7 @@ fn remove_claude_disabled_server(host: McpHostId, root: &mut Map<String, Value>,
     arr.len() != before
 }
 
-fn decode_json_entry(path: &Path, entry: &Value, root_disabled: bool) -> Result<(McpTransportSpec, bool), McpInstallError> {
+fn decode_json_entry(path: &Path, entry: &Value, root_disabled: bool) -> Result<(HostMcpTransport, bool), McpInstallError> {
     let Some(obj) = entry.as_object() else {
         return Err(McpInstallError::InvalidConfig {
             path: path.to_path_buf(),
@@ -655,7 +767,7 @@ fn decode_json_entry(path: &Path, entry: &Value, root_disabled: bool) -> Result<
         };
         let env = parse_string_map(path, "env", obj.get("env"))?;
         return Ok((
-            McpTransportSpec::Stdio {
+            HostMcpTransport::Stdio {
                 command: command.to_owned(),
                 args,
                 env,
@@ -666,7 +778,7 @@ fn decode_json_entry(path: &Path, entry: &Value, root_disabled: bool) -> Result<
     if let Some(url) = ["url", "serverUrl", "httpUrl"].into_iter().find_map(|k| obj.get(k).and_then(Value::as_str)) {
         let headers = parse_string_map(path, "headers", obj.get("headers"))?;
         return Ok((
-            McpTransportSpec::StreamableHttp {
+            HostMcpTransport::StreamableHttp {
                 url: url.to_owned(),
                 headers,
                 stateless: false,
@@ -680,9 +792,9 @@ fn decode_json_entry(path: &Path, entry: &Value, root_disabled: bool) -> Result<
     })
 }
 
-fn encode_json_entry(host: McpHostId, transport: &McpTransportSpec, enabled: bool) -> Value {
+fn encode_json_entry(host: McpHostId, transport: &HostMcpTransport, enabled: bool) -> Value {
     let mut obj = match transport {
-        McpTransportSpec::Stdio { command, args, env } => {
+        HostMcpTransport::Stdio { command, args, env } => {
             let mut obj = Map::new();
             obj.insert("command".into(), json!(command));
             obj.insert("args".into(), json!(args));
@@ -691,12 +803,20 @@ fn encode_json_entry(host: McpHostId, transport: &McpTransportSpec, enabled: boo
             }
             obj
         }
-        McpTransportSpec::StreamableHttp { url, headers, .. } => {
+        HostMcpTransport::StreamableHttp { url, headers, .. } => {
             let mut obj = Map::new();
-            if matches!(host, McpHostId::Claude) {
-                obj.insert("type".into(), json!("http"));
+            match host {
+                McpHostId::Claude => {
+                    obj.insert("type".into(), json!("http"));
+                    obj.insert("url".into(), json!(url));
+                }
+                McpHostId::Antigravity => {
+                    obj.insert("httpUrl".into(), json!(url));
+                }
+                McpHostId::Codex | McpHostId::Cursor => {
+                    obj.insert("url".into(), json!(url));
+                }
             }
-            obj.insert("url".into(), json!(url));
             if !headers.is_empty() {
                 obj.insert("headers".into(), json!(headers));
             }
@@ -746,7 +866,7 @@ fn read_json_servers(host: McpHostId, path: &Path) -> Result<Vec<HostMcpServer>,
     Ok(out)
 }
 
-fn read_json_server(host: McpHostId, path: &Path, server_name: &str) -> Result<Option<McpTransportSpec>, McpInstallError> {
+fn read_json_server(host: McpHostId, path: &Path, server_name: &str) -> Result<Option<HostMcpTransport>, McpInstallError> {
     let Some(raw) = read_optional_file(path)? else {
         return Ok(None);
     };
@@ -766,7 +886,7 @@ fn upsert_json_server(
     path: &Path,
     previous_name: Option<&str>,
     server_name: &str,
-    transport: &McpTransportSpec,
+    transport: &HostMcpTransport,
     enabled: bool,
 ) -> Result<(), McpInstallError> {
     let raw = read_optional_file(path)?;
@@ -920,7 +1040,7 @@ mod codex_toml {
         Ok(())
     }
 
-    fn decode_toml_entry(path: &Path, server_name: &str, entry: &dyn TableLike) -> Result<(McpTransportSpec, bool), McpInstallError> {
+    fn decode_toml_entry(path: &Path, server_name: &str, entry: &dyn TableLike) -> Result<(HostMcpTransport, bool), McpInstallError> {
         let enabled = match entry.get("enabled") {
             None => true,
             Some(item) => item.as_bool().ok_or_else(|| invalid(path, "`enabled` must be a boolean"))?,
@@ -964,11 +1084,11 @@ mod codex_toml {
         }
 
         if let Some(command) = command {
-            return Ok((McpTransportSpec::Stdio { command, args, env }, enabled));
+            return Ok((HostMcpTransport::Stdio { command, args, env }, enabled));
         }
         if let Some(url) = url {
             return Ok((
-                McpTransportSpec::StreamableHttp {
+                HostMcpTransport::StreamableHttp {
                     url,
                     headers,
                     stateless: false,
@@ -1014,7 +1134,7 @@ mod codex_toml {
         Ok(out)
     }
 
-    pub(super) fn read_toml_server(path: &Path, server_name: &str) -> Result<Option<McpTransportSpec>, McpInstallError> {
+    pub(super) fn read_toml_server(path: &Path, server_name: &str) -> Result<Option<HostMcpTransport>, McpInstallError> {
         let Some(raw) = read_optional_file(path)? else {
             return Ok(None);
         };
@@ -1037,10 +1157,10 @@ mod codex_toml {
         decode_toml_entry(path, server_name, entry).map(|(t, _)| Some(t))
     }
 
-    fn build_server_table(transport: &McpTransportSpec, enabled: bool) -> Table {
+    fn build_server_table(transport: &HostMcpTransport, enabled: bool) -> Table {
         let mut table = Table::new();
         match transport {
-            McpTransportSpec::Stdio { command, args, env } => {
+            HostMcpTransport::Stdio { command, args, env } => {
                 table.insert("command", Item::Value(Value::from(command.as_str())));
                 let mut arr = Array::new();
                 for arg in args {
@@ -1055,7 +1175,7 @@ mod codex_toml {
                     table.insert("env", Item::Table(env_table));
                 }
             }
-            McpTransportSpec::StreamableHttp { url, headers, .. } => {
+            HostMcpTransport::StreamableHttp { url, headers, .. } => {
                 table.insert("url", Item::Value(Value::from(url.as_str())));
                 if !headers.is_empty() {
                     let mut hdr_table = Table::new();
@@ -1072,7 +1192,7 @@ mod codex_toml {
         table
     }
 
-    pub(super) fn format_server_section(server_name: &str, transport: &McpTransportSpec) -> String {
+    pub(super) fn format_server_section(server_name: &str, transport: &HostMcpTransport) -> String {
         let mut doc = DocumentMut::new();
         let mut mcp_servers = Table::new();
         mcp_servers.set_implicit(true);
@@ -1085,7 +1205,7 @@ mod codex_toml {
         path: &Path,
         previous_name: Option<&str>,
         server_name: &str,
-        transport: &McpTransportSpec,
+        transport: &HostMcpTransport,
         enabled: bool,
     ) -> Result<(), McpInstallError> {
         let raw = read_optional_file(path)?.unwrap_or_default();
@@ -1210,8 +1330,22 @@ mod codex_toml {
 mod tests {
     use super::*;
 
-    fn stdio_cfg(name: &str, cmd: &str, args: &[&str]) -> McpServerConfig {
-        McpServerConfig::stdio(name, cmd, args.iter().map(|s| (*s).to_owned()).collect())
+    fn stdio_cfg(name: &str, cmd: &str, args: &[&str]) -> HostMcpConfig {
+        HostMcpConfig {
+            name: name.to_owned(),
+            transport: HostMcpTransport::Stdio {
+                command: cmd.to_owned(),
+                args: args.iter().map(|s| (*s).to_owned()).collect(),
+                env: BTreeMap::new(),
+            },
+        }
+    }
+
+    fn with_env(mut cfg: HostMcpConfig, k: &str, v: &str) -> HostMcpConfig {
+        if let HostMcpTransport::Stdio { ref mut env, .. } = cfg.transport {
+            env.insert(k.to_owned(), v.to_owned());
+        }
+        cfg
     }
 
     fn http_cfg(name: &str, url: &str) -> McpServerConfig {
@@ -1231,10 +1365,13 @@ mod tests {
     }
 
     #[test]
-    fn full_lifecycle_across_all_hosts_stdio_and_http() {
+    fn full_lifecycle_across_all_hosts_http_and_legacy_stdio_upgrade() {
         let home = tempfile::tempdir().unwrap();
-        let desired_stdio = stdio_cfg("vibevalley", "/usr/local/bin/vibevalley", &["mcp", "--channel", "alpha"]).with_env("VIBEVALLEY_CHANNEL", "alpha");
-        let drifted_stdio = stdio_cfg("vibevalley", "/opt/new/vibevalley", &["mcp", "--channel", "beta"]).with_env("VIBEVALLEY_CHANNEL", "beta");
+        let legacy_stdio = with_env(
+            stdio_cfg("vibevalley", "/usr/local/bin/vibevalley", &["mcp", "--channel", "alpha"]),
+            "VIBEVALLEY_CHANNEL",
+            "alpha",
+        );
         let desired_http = http_cfg("vibevalley", "http://127.0.0.1:8789/mcp")
             .with_header("Authorization", "Bearer tok-123")
             .with_header("MCP-Protocol-Version", vibevalley_mcp::PROTOCOL_STATELESS);
@@ -1243,26 +1380,18 @@ mod tests {
             .with_header("MCP-Protocol-Version", vibevalley_mcp::PROTOCOL_STATELESS);
 
         // 1. Missing config files -> NotInstalled across all hosts.
-        let initial = list_mcp_hosts_in(home.path(), &desired_stdio);
+        let initial = list_mcp_hosts_in(home.path(), &desired_http);
         assert_eq!(initial.len(), McpHostId::ALL.len());
         for report in &initial {
             assert_eq!(report.state, McpInstallState::NotInstalled, "host={}", report.id);
             assert!(!report.installed, "host={}", report.id);
-            assert!(report.supports_stdio);
+            assert!(!report.supports_stdio);
             assert!(report.supports_http);
         }
 
-        // 2. Stdio install -> Installed -> drift -> Outdated -> update -> Installed.
+        // 2. Legacy Stdio seeded on disk -> Outdated when checking StreamableHttp -> install upgrades to Installed.
         for &host in McpHostId::ALL {
-            let installed = install_mcp_host_in(home.path(), host, &desired_stdio).unwrap();
-            assert!(installed.installed, "host={host}");
-            assert_eq!(
-                installed.state,
-                McpInstallState::Installed {
-                    transport: desired_stdio.transport.clone(),
-                },
-                "host={host}"
-            );
+            upsert_host_mcp_entry_in(home.path(), host, None, &legacy_stdio, true).unwrap();
 
             #[cfg(unix)]
             {
@@ -1271,17 +1400,9 @@ mod tests {
                 assert_eq!(mode, 0o600, "host={host} must write 0600 permissions");
             }
 
-            let drift = mcp_status_in(home.path(), host, &drifted_stdio);
-            assert!(
-                matches!(drift.state, McpInstallState::Outdated { ref reason, .. } if reason.contains("command differs")),
-                "host={host} got {:?}",
-                drift.state
-            );
-
-            // Switch transport mode from Stdio to StreamableHttp -> Outdated before install, Installed after.
             let mode_drift = mcp_status_in(home.path(), host, &desired_http);
             assert!(
-                matches!(mode_drift.state, McpInstallState::Outdated { ref reason, .. } if reason.contains("transport differs")),
+                matches!(mode_drift.state, McpInstallState::Outdated { current: HostMcpTransport::Stdio { .. }, ref reason } if reason.contains("legacy stdio")),
                 "host={host} got {:?}",
                 mode_drift.state
             );
@@ -1290,7 +1411,7 @@ mod tests {
             assert_eq!(
                 http_installed.state,
                 McpInstallState::Installed {
-                    transport: desired_http.transport.clone(),
+                    transport: HostMcpTransport::from_mcp_spec(&desired_http.transport),
                 },
                 "host={host}"
             );
@@ -1427,14 +1548,13 @@ model = "o4-mini"
 "#;
         std::fs::write(&codex_path, original).unwrap();
 
-        let stdio = stdio_cfg("vibevalley", "/usr/local/bin/vibevalley", &["mcp", "--channel", "alpha"]).with_env("VIBEVALLEY_CHANNEL", "alpha");
-        let installed = install_mcp_host_in(home.path(), McpHostId::Codex, &stdio).unwrap();
-        assert_eq!(
-            installed.state,
-            McpInstallState::Installed {
-                transport: stdio.transport.clone(),
-            }
+        let stdio = with_env(
+            stdio_cfg("vibevalley", "/usr/local/bin/vibevalley", &["mcp", "--channel", "alpha"]),
+            "VIBEVALLEY_CHANNEL",
+            "alpha",
         );
+        let installed = upsert_host_mcp_entry_in(home.path(), McpHostId::Codex, None, &stdio, true).unwrap();
+        assert_eq!(installed.transport, stdio.transport);
 
         let after_install = std::fs::read_to_string(&codex_path).unwrap();
         assert!(after_install.contains("# Top-level Codex preferences"));
@@ -1446,13 +1566,11 @@ model = "o4-mini"
         assert!(after_install.contains("[mcp_servers.vibevalley]"));
         assert!(after_install.contains("[mcp_servers.vibevalley.env]"));
 
-        // Sibling server is still readable as Installed.
-        let sibling_probe = stdio_cfg("context7", "npx", &["-y", "@upstash/context7-mcp"]).with_env("API_KEY", "keep-secret");
+        // Sibling server is still readable.
+        let sibling_probe = with_env(stdio_cfg("context7", "npx", &["-y", "@upstash/context7-mcp"]), "API_KEY", "keep-secret");
         assert_eq!(
-            mcp_status_in(home.path(), McpHostId::Codex, &sibling_probe).state,
-            McpInstallState::Installed {
-                transport: sibling_probe.transport.clone(),
-            }
+            codex_toml::read_toml_server(&codex_path, "context7").unwrap(),
+            Some(sibling_probe.transport.clone()),
         );
 
         // Update vibevalley in-place to StreamableHttp with headers.
@@ -1461,7 +1579,7 @@ model = "o4-mini"
         assert_eq!(
             updated.state,
             McpInstallState::Installed {
-                transport: http.transport.clone(),
+                transport: HostMcpTransport::from_mcp_spec(&http.transport),
             }
         );
         let after_update = std::fs::read_to_string(&codex_path).unwrap();
@@ -1486,7 +1604,7 @@ model = "o4-mini"
         let claude_path = McpHostId::Claude.config_path(home.path());
         std::fs::write(&claude_path, "{ not valid json").unwrap();
 
-        let cfg = stdio_cfg("vibevalley", "/usr/local/bin/vibevalley", &["mcp"]);
+        let cfg = http_cfg("vibevalley", "http://127.0.0.1:8789/mcp");
         let err = install_mcp_host_in(home.path(), McpHostId::Claude, &cfg).unwrap_err();
         assert!(matches!(err, McpInstallError::InvalidConfig { .. }), "{err}");
         assert_eq!(std::fs::read_to_string(&claude_path).unwrap(), "{ not valid json");
@@ -1514,21 +1632,22 @@ model = "o4-mini"
 
     #[test]
     fn render_mcp_snippet_formats_json_and_toml_for_each_host() {
-        let stdio = stdio_cfg("vibevalley", "vibevalley", &["mcp", "--channel", "alpha"]);
         let http = http_cfg("vibevalley", "http://127.0.0.1:8789/mcp");
 
         let claude_http: Value = serde_json::from_str(&render_mcp_snippet(McpHostId::Claude, &http)).unwrap();
         assert_eq!(claude_http["mcpServers"]["vibevalley"]["type"], "http");
         assert_eq!(claude_http["mcpServers"]["vibevalley"]["url"], "http://127.0.0.1:8789/mcp");
 
-        let cursor_stdio: Value = serde_json::from_str(&render_mcp_snippet(McpHostId::Cursor, &stdio)).unwrap();
-        assert_eq!(cursor_stdio["mcpServers"]["vibevalley"]["command"], "vibevalley");
-        assert_eq!(cursor_stdio["mcpServers"]["vibevalley"]["args"], json!(["mcp", "--channel", "alpha"]));
+        let cursor_http: Value = serde_json::from_str(&render_mcp_snippet(McpHostId::Cursor, &http)).unwrap();
+        assert_eq!(cursor_http["mcpServers"]["vibevalley"]["url"], "http://127.0.0.1:8789/mcp");
+        assert!(cursor_http["mcpServers"]["vibevalley"].get("type").is_none());
 
-        let codex_stdio = render_mcp_snippet(McpHostId::Codex, &stdio);
-        assert!(codex_stdio.contains("[mcp_servers.vibevalley]"));
-        assert!(codex_stdio.contains("command = \"vibevalley\""));
-        assert!(codex_stdio.contains("args = [\"mcp\", \"--channel\", \"alpha\"]"));
+        let agy_http: Value = serde_json::from_str(&render_mcp_snippet(McpHostId::Antigravity, &http)).unwrap();
+        assert_eq!(agy_http["mcpServers"]["vibevalley"]["httpUrl"], "http://127.0.0.1:8789/mcp");
+
+        let codex_http = render_mcp_snippet(McpHostId::Codex, &http);
+        assert!(codex_http.contains("[mcp_servers.vibevalley]"));
+        assert!(codex_http.contains("url = \"http://127.0.0.1:8789/mcp\""));
     }
 
     #[test]
@@ -1561,14 +1680,15 @@ line two
 "#;
         std::fs::write(&codex_path, original).unwrap();
 
-        let desired = stdio_cfg("vibevalley", "/usr/local/bin/vibevalley", &["mcp"]).with_env("PROMPT", "line1\nline2\n# keep");
+        let desired = http_cfg("vibevalley", "http://127.0.0.1:8789/mcp").with_header("X-Keep", "line1\nline2\n# keep");
         assert_eq!(mcp_status_in(home.path(), McpHostId::Codex, &desired).state, McpInstallState::NotInstalled);
 
         let installed = install_mcp_host_in(home.path(), McpHostId::Codex, &desired).unwrap();
+        let desired_host = HostMcpTransport::from_mcp_spec(&desired.transport);
         assert_eq!(
             installed.state,
             McpInstallState::Installed {
-                transport: desired.transport.clone(),
+                transport: desired_host.clone(),
             }
         );
 
@@ -1578,22 +1698,19 @@ line two
         assert!(after_install.contains("url = \"http://127.0.0.1:9999/fake\""));
         assert!(after_install.contains("[not.a.table]"));
 
-        // Re-reading round-trips multiline env value accurately.
+        // Re-reading round-trips multiline header value accurately.
         assert_eq!(
             mcp_status_in(home.path(), McpHostId::Codex, &desired).state,
-            McpInstallState::Installed {
-                transport: desired.transport.clone(),
-            }
+            McpInstallState::Installed { transport: desired_host }
         );
 
-        // Sibling server with multiline string env remains Installed.
-        let other = stdio_cfg("other", "python3", &["-c", "print('ok')"]).with_env("MULTILINE", "line one\n[not.a.table]\nline two\n");
-        assert_eq!(
-            mcp_status_in(home.path(), McpHostId::Codex, &other).state,
-            McpInstallState::Installed {
-                transport: other.transport.clone(),
-            }
+        // Sibling server with multiline string env remains intact.
+        let other = with_env(
+            stdio_cfg("other", "python3", &["-c", "print('ok')"]),
+            "MULTILINE",
+            "line one\n[not.a.table]\nline two\n",
         );
+        assert_eq!(codex_toml::read_toml_server(&codex_path, "other").unwrap(), Some(other.transport.clone()));
 
         // Uninstall removes only real [mcp_servers.vibevalley] and leaves multiline decoy strings intact.
         let removed = uninstall_mcp_host_in(home.path(), McpHostId::Codex, "vibevalley").unwrap();
@@ -1601,10 +1718,7 @@ line two
         let after_remove = std::fs::read_to_string(&codex_path).unwrap();
         assert!(after_remove.contains("command = \"decoy\""));
         assert!(after_remove.contains("url = \"http://127.0.0.1:9999/fake\""));
-        assert_eq!(
-            mcp_status_in(home.path(), McpHostId::Codex, &other).state,
-            McpInstallState::Installed { transport: other.transport }
-        );
+        assert_eq!(codex_toml::read_toml_server(&codex_path, "other").unwrap(), Some(other.transport));
     }
 
     #[test]
@@ -1639,7 +1753,7 @@ line two
         assert!(!agy_list[1].enabled);
         assert_eq!(
             agy_list[1].transport,
-            McpTransportSpec::StreamableHttp {
+            HostMcpTransport::StreamableHttp {
                 url: "https://mcp.linear.app/mcp".into(),
                 headers: BTreeMap::new(),
                 stateless: false,
@@ -1673,11 +1787,11 @@ line two
 
         // Full CRUD + rename + toggle across all four hosts.
         for &host in McpHostId::ALL {
-            let created = upsert_host_mcp_server_in(
+            let created = upsert_host_mcp_entry_in(
                 home.path(),
                 host,
                 None,
-                &stdio_cfg("context7", "npx", &["-y", "@upstash/context7-mcp"]).with_env("API_KEY", "k1"),
+                &with_env(stdio_cfg("context7", "npx", &["-y", "@upstash/context7-mcp"]), "API_KEY", "k1"),
                 true,
             )
             .unwrap();
@@ -1715,7 +1829,7 @@ line two
             assert!(!found.enabled);
             assert!(matches!(
                 found.transport,
-                McpTransportSpec::StreamableHttp { ref url, .. } if url == "https://mcp.context7.com/mcp"
+                HostMcpTransport::StreamableHttp { ref url, .. } if url == "https://mcp.context7.com/mcp"
             ));
 
             remove_host_mcp_server_in(home.path(), host, "context7-http").unwrap();

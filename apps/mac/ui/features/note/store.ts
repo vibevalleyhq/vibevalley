@@ -1,8 +1,14 @@
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
-import { z } from "zod";
 
+import { t } from "@vibevalley/i18n";
 import type {
+  BaseColumnMutateRequest,
   BaseRow,
+  BaseRowMutateRequest,
+  BaseRunAgentColumnRequest,
+  BaseRunAgentColumnResult,
+  BaseUpsertRowRequest,
+  BaseViewMutateRequest,
   Note,
   NoteFileContent,
   NoteFileWriteItem,
@@ -15,11 +21,11 @@ import type {
   SuggestionCreate,
   SuggestionId,
 } from "@vibevalley/protocol";
-import { BaseViewKind, jsonString, noteId } from "@vibevalley/protocol/schema";
+import { noteId } from "@vibevalley/protocol/schema";
 
 import { api } from "../../infra/api";
 import { followNotePresence, followSuggestions } from "../../infra/gateway";
-import { defineQuery } from "../../infra/query";
+import { defineQuery, type QueryClient } from "../../infra/query";
 import { noteSuffixOf } from "./html";
 import { saveTextFile } from "./views/noteFiles";
 
@@ -261,7 +267,12 @@ export const noteDocQuery = defineQuery({
 
 export const noteLinksQuery = defineQuery({
   key: (id: string) => ["note-links", "note", id],
-  fetch: (id, context) => api.note.link.list({ entityKind: "note", entityId: id }, context),
+  fetch: (id, context) => api.entity.link.list({ entityKind: "note", entityId: id }, context),
+});
+
+export const issueLinksQuery = defineQuery({
+  key: (id: string) => ["note-links", "issue", id],
+  fetch: (id, context) => api.entity.link.list({ entityKind: "issue", entityId: id }, context),
 });
 
 interface NoteBaseQueryInput {
@@ -283,79 +294,66 @@ export const noteBaseQuery = defineQuery({
     ),
 });
 
-const BaseViewRefStub = z.object({
-  id: z.string(),
-  name: z.string(),
-  kind: BaseViewKind,
-});
+/** Shared Base mutation handlers for NotePage, NoteCanvas, and StandaloneNotePage without whole-table locking. */
+export function createBaseHostActions(deps: {
+  readonly note: () => Note;
+  readonly activeSheetId: () => string | undefined;
+  readonly queries: QueryClient;
+  readonly toast: (msg: string) => void;
+}) {
+  const invalidateBase = (alsoNotes = false) => {
+    const nid = deps.note().id;
+    void deps.queries.invalidate({ prefix: ["note-base", nid] });
+    if (alsoNotes) void deps.queries.invalidate({ prefix: ["notes"] });
+  };
 
-const BaseSheetViewsStub = z.object({
-  id: z.string(),
-  views: z.array(BaseViewRefStub).optional(),
-});
-
-const BaseViewsDocStub = z.object({
-  sheets: z.array(BaseSheetViewsStub).optional(),
-});
-
-const BaseViewsDocJsonStub = jsonString(BaseViewsDocStub);
-
-export type BaseViewSummaryRef = z.output<typeof BaseViewRefStub>;
-
-export const noteBaseSheetViewsQuery = defineQuery({
-  key: (id: string) => ["note-base-views", id],
-  fetch: async (id, context): Promise<ReadonlyMap<string, readonly BaseViewSummaryRef[]>> => {
-    const file = await api.note.file.get({ id: noteId(id), path: "structure/base.json" }, context);
-    const parsed = BaseViewsDocJsonStub.safeParse(file.content);
-    const map = new Map<string, readonly BaseViewSummaryRef[]>();
-    if (parsed.success && Array.isArray(parsed.data.sheets)) {
-      for (const sh of parsed.data.sheets) {
-        if (sh.views) map.set(sh.id, sh.views);
+  return {
+    upsertRow: async (req: BaseUpsertRowRequest): Promise<void> => {
+      await api.note.base.upsertRow(req);
+      invalidateBase(true);
+    },
+    mutateColumn: async (req: BaseColumnMutateRequest): Promise<void> => {
+      await api.note.base.mutateColumn(req);
+      invalidateBase(false);
+    },
+    mutateView: async (req: BaseViewMutateRequest): Promise<void> => {
+      await api.note.base.mutateView(req);
+      invalidateBase(false);
+    },
+    mutateRow: async (req: BaseRowMutateRequest): Promise<void> => {
+      await api.note.base.mutateRow(req);
+      invalidateBase(true);
+    },
+    runAgentColumn: async (req: BaseRunAgentColumnRequest): Promise<BaseRunAgentColumnResult> => {
+      const res = await api.note.base.runAgentColumn(req);
+      deps.toast(t("web.note.base.agentRanToast", { n: res.executed }));
+      invalidateBase(false);
+      return res;
+    },
+    createPageForRow: async (row: BaseRow): Promise<NoteId> => {
+      if (row.noteId.trim() !== "") return noteId(row.noteId);
+      const baseNote = deps.note();
+      const sid = deps.activeSheetId();
+      const snap = await api.note.base.upsertRow({
+        id: baseNote.id,
+        ...(sid !== undefined && sid !== "" ? { sheetId: sid } : {}),
+        rowId: row.id,
+        cells: {},
+      });
+      const boundId = snap.rows.find((r) => r.id === row.id)?.noteId?.trim();
+      if (boundId) {
+        invalidateBase(true);
+        return noteId(boundId);
       }
-    }
-    return map;
-  },
-});
-
-const BaseRowStub = z.looseObject({
-  id: z.string(),
-  pageNoteId: z.string().optional(),
-});
-
-const BaseSheetStub = z.looseObject({
-  id: z.string(),
-  rows: z.array(BaseRowStub).optional(),
-});
-
-const BaseFileJsonStub = jsonString(
-  z.looseObject({
-    version: z.number().optional(),
-    sheets: z.array(BaseSheetStub).optional(),
-  }),
-);
-
-/** Creates a child `doc` subpage for a `base` row and records its `pageNoteId` in `structure/base.json`. */
-export async function createBaseRowPage(baseNote: Note, row: BaseRow, activeSheetId?: string): Promise<NoteId> {
-  const firstText = Object.values(row.cells).find((c) => c._tag === "text");
-  const title = firstText && firstText._tag === "text" && firstText.value.trim() ? firstText.value.trim() : baseNote.title;
-  const made = await api.note.create({ title, noteType: "doc", parentId: baseNote.id });
-  try {
-    const file = await api.note.file.get({ id: baseNote.id, path: "structure/base.json" });
-    const parsed = BaseFileJsonStub.safeParse(file.content);
-    if (parsed.success && Array.isArray(parsed.data.sheets)) {
-      const targetSheet = parsed.data.sheets.find((s) => s.id === activeSheetId) ?? parsed.data.sheets[0];
-      const targetRow = targetSheet?.rows?.find((r) => r.id === row.id);
-      if (targetRow) {
-        targetRow.pageNoteId = made.id;
-        await api.note.file.write({
-          id: baseNote.id,
-          files: [{ path: "structure/base.json", content: `${JSON.stringify(parsed.data, null, 2)}\n`, mime: "application/json" }],
-          summary: `Link row ${row.id} to page ${made.id}`,
-        });
-      }
-    }
-  } catch {
-    // Fallback when base.json is absent in synthetic test mocks
-  }
-  return made.id;
+      const firstText = Object.values(row.cells).find((c) => c._tag === "text");
+      const title = firstText && firstText._tag === "text" && firstText.value.trim() ? firstText.value.trim() : baseNote.title;
+      const made = await api.note.create({ title, noteType: "doc", parentId: baseNote.id, inTree: false });
+      invalidateBase(true);
+      return made.id;
+    },
+    setRowInTree: async (targetId: NoteId, inTree: boolean): Promise<void> => {
+      await api.note.update({ id: targetId, inTree });
+      invalidateBase(true);
+    },
+  };
 }

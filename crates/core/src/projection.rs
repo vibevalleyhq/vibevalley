@@ -8,9 +8,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use vibevalley_protocol::{
-    BoardSlice, CallState, Channel, Chat, CollabSlice, CommitCount, Conflict, ConnectorStatus, ContextRef, Cron, EventTokens, FarmFrame, GameEffect, InboxItem,
-    InboxSlice, Issue, Machine, MediaJob, OpsSlice, Phase, Progress, Session, SessionEvent, SessionEventType, SessionId, SessionPlay, SessionSubagents,
-    SessionTelemetry, SessionsSlice, Spent, ToolConnection, UserMention,
+    BoardSlice, CallState, Channel, Chat, CollabSlice, CommitCount, ConnectorStatus, ContextRef, Cron, EventTokens, FarmFrame, GameEffect, InboxItem,
+    InboxSlice, Issue, Machine, MediaJob, OpsSlice, Phase, Progress, Session, SessionController, SessionEvent, SessionEventType, SessionId, SessionPlay,
+    SessionSubagents, SessionTelemetry, SessionsSlice, Spent, ToolConnection, UserMention,
 };
 
 use crate::channel::trim_and_sort_channels;
@@ -121,7 +121,7 @@ fn overlay_session(session: &Session, overlay: &LiveSessionOverlay) -> Session {
         // Issue-bound sessions commit `Working <-> Resting` atomically with `last_run` and
         // `issue.questions` in SQLite; never let a newer `Resting` live overlay downgrade a
         // pre-commit `Working` DB row onto stale `last_run` metadata.
-        let would_tear_issue_finish = session.issue_id().is_some() && session.phase.is_working() && !phase.is_working();
+        let would_tear_issue_finish = session.controller == SessionController::IssueBoard && session.phase.is_working() && !phase.is_working();
         if !would_tear_issue_finish {
             next.phase = phase.clone();
         }
@@ -300,18 +300,19 @@ pub fn project_sessions_shared(
     machines: Vec<Machine>,
     seq: i64,
 ) -> SessionsSlice {
-    let conflicts: HashMap<&str, Option<&Conflict>> = raw_issues.iter().map(|i| (i.id.as_str(), i.conflict.as_ref())).collect();
+    let session_issues = crate::rules::session_issues_map(raw_issues);
     let sessions = shared
         .overlaid_sessions
         .iter()
         .map(|h| {
+            let conflict = session_issues.get(h.id.as_str()).and_then(|i| i.conflict.as_ref());
             let live_has_tel = live.sessions.get(&h.id).is_some_and(|o| o.telemetry.is_some());
             if !live_has_tel && let Some(tel) = telemetry.remove(&h.id) {
                 let mut with_tel = h.clone();
                 with_tel.telemetry = Some(tel);
-                return session_view(&with_tel, with_tel.issue_id().and_then(|i| conflicts.get(i).copied().flatten()));
+                return session_view(&with_tel, conflict);
             }
-            session_view(h, h.issue_id().and_then(|i| conflicts.get(i).copied().flatten()))
+            session_view(h, conflict)
         })
         .collect();
     SessionsSlice { seq, sessions, machines }
@@ -363,12 +364,12 @@ pub fn project_board(input: &BoardInput, live: &LiveSnapshot, seq: i64) -> Board
 /// Projects [`SessionsSlice`] directly from [`SessionInput`] + [`LiveSnapshot`].
 pub fn project_sessions(input: &SessionInput, live: &LiveSnapshot, seq: i64) -> SessionsSlice {
     let sessions = overlay_sessions(&input.sessions, &live.sessions);
-    let conflicts: HashMap<&str, Option<&Conflict>> = input.issues.iter().map(|i| (i.id.as_str(), i.conflict.as_ref())).collect();
+    let session_issues = crate::rules::session_issues_map(&input.issues);
     SessionsSlice {
         seq,
         sessions: sessions
             .iter()
-            .map(|h| session_view(h, h.issue_id().and_then(|i| conflicts.get(i).copied().flatten())))
+            .map(|h| session_view(h, session_issues.get(h.id.as_str()).and_then(|i| i.conflict.as_ref())))
             .collect(),
         machines: input.machines.clone(),
     }
@@ -542,10 +543,6 @@ mod tests {
             110,
         );
         db_session.profile = Some("laozhou".into());
-        db_session.bindings.push(ContextRef::Issue {
-            id: "i1".into(),
-            refining: None,
-        });
 
         let mut state = empty_space_state();
         reduce(&mut state, &Fact::issue_changed(100, db_issue.clone()));

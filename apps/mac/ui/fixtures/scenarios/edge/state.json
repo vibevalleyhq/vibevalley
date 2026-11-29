@@ -44,7 +44,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-canceled"
       },
       {
         "id": "i-edge-land-none",
@@ -80,7 +81,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-land-none"
       },
       {
         "id": "i-edge-land-kept",
@@ -117,7 +119,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-land-kept"
       },
       {
         "id": "i-edge-land-submitted",
@@ -154,7 +157,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-land-submitted"
       },
       {
         "id": "i-edge-land-pr",
@@ -196,7 +200,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-land-pr"
       },
       {
         "id": "i-edge-land-merged",
@@ -233,7 +238,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-land-merged"
       },
       {
         "id": "i-edge-family",
@@ -268,7 +274,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-family"
       },
       {
         "id": "i-edge-fam-1",
@@ -306,7 +313,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-fam-1"
       },
       {
         "id": "i-edge-fam-2",
@@ -344,7 +352,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-fam-2"
       },
       {
         "id": "i-edge-fam-3",
@@ -383,7 +392,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-fam-3"
       },
       {
         "id": "i-edge-fam-5",
@@ -420,7 +430,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-fam-5"
       },
       {
         "id": "i-edge-fam-6",
@@ -463,7 +474,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-fam-6"
       },
       {
         "id": "i-edge-draft",
@@ -504,7 +516,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-draft"
       },
       {
         "id": "i-edge-orch",
@@ -555,7 +568,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-orch"
       },
       {
         "id": "i-edge-stuck-unknown",
@@ -616,7 +630,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-stuck-unknown"
       },
       {
         "id": "i-edge-quiet",
@@ -676,7 +691,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-quiet"
       },
       {
         "id": "i-edge-ask",
@@ -736,7 +752,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-ask"
       },
       {
         "id": "i-edge-interrupted",
@@ -804,7 +821,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-interrupted"
       },
       {
         "id": "i-edge-failed",
@@ -866,7 +884,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-failed"
       },
       {
         "id": "i-edge-conflict",
@@ -932,7 +951,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-conflict"
       },
       {
         "id": "i-edge-handed",
@@ -1005,7 +1025,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-handed"
       },
       {
         "id": "i-edge-reviewed",
@@ -1067,7 +1088,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-reviewed"
       },
       {
         "id": "i-edge-pr-open",
@@ -1152,7 +1174,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-pr-open"
       },
       {
         "id": "i-edge-fam-4",
@@ -1211,7 +1234,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i-edge-fam-4"
       }
     ],
     "boardSummary": {
@@ -1460,12 +1484,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-ask"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795191743624,
         "runs": 1,
         "lastRun": {
@@ -1496,12 +1515,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-pr-open"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795183643624,
         "runs": 7,
         "lastRun": {
@@ -1535,12 +1549,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-reviewed"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795189043624,
         "runs": 1,
         "lastRun": {
@@ -1570,12 +1579,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-handed"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795190243624,
         "runs": 1,
         "lastRun": {
@@ -1611,12 +1615,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-conflict"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795190843624,
         "runs": 1,
         "lastRun": {
@@ -1646,12 +1645,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-failed"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795191143624,
         "runs": 1,
         "lastRun": {
@@ -1682,12 +1676,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-interrupted"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795191443624,
         "runs": 1,
         "lastRun": {
@@ -1718,12 +1707,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-quiet"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795192043624,
         "runs": 1,
         "phase": {
@@ -1751,12 +1735,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-stuck-unknown"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795192163624,
         "runs": 1,
         "lastRun": {
@@ -1782,12 +1761,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-edge-fam-4"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795193243624,
         "runs": 1,
         "phase": {
@@ -2571,7 +2545,7 @@
           "history": []
         },
         "w-edge-fam4": {
-          "station": -1,
+          "station": 9,
           "toolsThisRun": 0,
           "counts": {},
           "files": [],
@@ -2587,7 +2561,7 @@
           "history": []
         },
         "w-edge-int": {
-          "station": -1,
+          "station": 6,
           "toolsThisRun": 0,
           "counts": {},
           "files": [],
@@ -2603,7 +2577,7 @@
           "history": []
         },
         "w-edge-quiet": {
-          "station": -1,
+          "station": 7,
           "toolsThisRun": 0,
           "counts": {},
           "files": [],
@@ -2619,7 +2593,7 @@
           "history": []
         },
         "w-edge-unk": {
-          "station": -1,
+          "station": 8,
           "toolsThisRun": 0,
           "counts": {},
           "files": [],

@@ -807,6 +807,166 @@ pub struct HostTrayPayload {
     pub lines: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum HostIslandTriggerMode {
+    Always,
+    #[default]
+    ActiveOrWaiting,
+    AlertsOnly,
+}
+
+impl HostIslandTriggerMode {
+    pub const ALL: [HostIslandTriggerMode; 3] = [
+        HostIslandTriggerMode::Always,
+        HostIslandTriggerMode::ActiveOrWaiting,
+        HostIslandTriggerMode::AlertsOnly,
+    ];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HostIslandTriggerMode::Always => "always",
+            HostIslandTriggerMode::ActiveOrWaiting => "activeOrWaiting",
+            HostIslandTriggerMode::AlertsOnly => "alertsOnly",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum HostIslandCompactStyle {
+    #[default]
+    AvatarsAndAction,
+    CountDots,
+    MinimalBar,
+}
+
+impl HostIslandCompactStyle {
+    pub const ALL: [HostIslandCompactStyle; 3] = [
+        HostIslandCompactStyle::AvatarsAndAction,
+        HostIslandCompactStyle::CountDots,
+        HostIslandCompactStyle::MinimalBar,
+    ];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HostIslandCompactStyle::AvatarsAndAction => "avatarsAndAction",
+            HostIslandCompactStyle::CountDots => "countDots",
+            HostIslandCompactStyle::MinimalBar => "minimalBar",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum HostIslandAgentVisibility {
+    Pinned,
+    #[default]
+    Normal,
+    AlertsOnly,
+    Muted,
+}
+
+impl HostIslandAgentVisibility {
+    pub const ALL: [HostIslandAgentVisibility; 4] = [
+        HostIslandAgentVisibility::Pinned,
+        HostIslandAgentVisibility::Normal,
+        HostIslandAgentVisibility::AlertsOnly,
+        HostIslandAgentVisibility::Muted,
+    ];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HostIslandAgentVisibility::Pinned => "pinned",
+            HostIslandAgentVisibility::Normal => "normal",
+            HostIslandAgentVisibility::AlertsOnly => "alertsOnly",
+            HostIslandAgentVisibility::Muted => "muted",
+        }
+    }
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostIslandAgentPolicy {
+    pub visibility: Option<HostIslandAgentVisibility>,
+    pub ring_tone: Option<String>,
+    pub show_runtime_badge: Option<bool>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostIslandPayload {
+    pub enabled: Option<bool>,
+    pub trigger_mode: Option<HostIslandTriggerMode>,
+    pub compact_style: Option<HostIslandCompactStyle>,
+    pub redact_details: Option<bool>,
+    pub agent_policies: Option<std::collections::BTreeMap<String, HostIslandAgentPolicy>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HostIslandActivityKind {
+    Editing,
+    RunningCmd,
+    Thinking,
+    Searching,
+    Asking,
+    Reviewing,
+    Error,
+    Working,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostIslandGlanceRow {
+    pub issue: String,
+    pub number: i64,
+    pub title: String,
+    pub doing: String,
+    pub tone: String,
+    pub agent_id: Option<String>,
+    pub agent_name: Option<String>,
+    pub agent_code: Option<String>,
+    pub avatar_path: Option<String>,
+    pub runtime_icon_path: Option<String>,
+    pub activity_kind: HostIslandActivityKind,
+    pub activity_detail: String,
+    pub elapsed_sec: Option<u64>,
+    pub needs_human: bool,
+    pub ring_tone: Option<String>,
+    pub show_runtime_badge: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostIslandGlanceStrip {
+    pub working: String,
+    pub waiting: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostIslandGlance {
+    pub working: usize,
+    pub waiting: usize,
+    pub strip: HostIslandGlanceStrip,
+    pub rows: Vec<HostIslandGlanceRow>,
+    pub compact_style: HostIslandCompactStyle,
+    pub trigger_mode: HostIslandTriggerMode,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1210,6 +1370,8 @@ pub enum HostOp {
     Theme(HostThemeChoice),
     #[serde(rename = "host.motion")]
     Motion(HostMotionChoice),
+    #[serde(rename = "host.island")]
+    Island(HostIslandPayload),
     #[serde(rename = "host.opening")]
     Opening(HostOpeningPayload),
     #[serde(rename = "host.openTerminal")]
@@ -1292,6 +1454,7 @@ impl HostOp {
         "host.reveal",
         "host.theme",
         "host.motion",
+        "host.island",
         "host.opening",
         "host.openTerminal",
         "host.openUrl",
@@ -1346,6 +1509,7 @@ impl HostOp {
             HostOp::Reveal(_) => "host.reveal",
             HostOp::Theme(_) => "host.theme",
             HostOp::Motion(_) => "host.motion",
+            HostOp::Island(_) => "host.island",
             HostOp::Opening(_) => "host.opening",
             HostOp::OpenTerminal(_) => "host.openTerminal",
             HostOp::OpenUrl(_) => "host.openUrl",
@@ -1417,6 +1581,7 @@ impl HostOp {
             "host.motion" => serde_json::from_value(payload)
                 .map(HostOp::Motion)
                 .map_err(|_| "motion is off, on or system".to_string()),
+            "host.island" => serde_json::from_value(payload).map(HostOp::Island).map_err(|e| format!("island: {e}")),
             "host.opening" => serde_json::from_value(payload).map(HostOp::Opening).map_err(|e| e.to_string()),
             "host.openTerminal" => serde_json::from_value(payload)
                 .map(HostOp::OpenTerminal)
@@ -1520,6 +1685,11 @@ crate::typescript::module! {
     ConnectionSaveRequest,
     HostSoundName,
     HostFontPayload,
+    HostIslandTriggerMode,
+    HostIslandCompactStyle,
+    HostIslandAgentVisibility,
+    HostIslandAgentPolicy,
+    HostIslandPayload,
     HostNotifyPayload,
     HostTrayPayload,
     HostOpeningPayload,
@@ -1607,6 +1777,14 @@ mod tests {
             ("host.reveal", json!("/tmp/file.txt"), HostOp::Reveal("/tmp/file.txt".into())),
             ("host.theme", json!("dark"), HostOp::Theme(HostThemeChoice::Dark)),
             ("host.motion", json!("off"), HostOp::Motion(HostMotionChoice::Off)),
+            (
+                "host.island",
+                json!({ "enabled": false }),
+                HostOp::Island(HostIslandPayload {
+                    enabled: Some(false),
+                    ..Default::default()
+                }),
+            ),
             (
                 "host.opening",
                 json!({ "phase": "ready", "progress": 100.0 }),
@@ -1921,6 +2099,55 @@ mod tests {
                 device_name: None,
                 label: Some("Studio".into()),
             }
+        );
+    }
+
+    #[test]
+    fn host_island_payload_decodes_granular_settings_and_preserves_legacy_enabled() {
+        let legacy = HostOp::from_wire("host.island", json!({ "enabled": true })).unwrap();
+        assert_eq!(
+            legacy,
+            HostOp::Island(HostIslandPayload {
+                enabled: Some(true),
+                ..Default::default()
+            })
+        );
+
+        let full = HostOp::from_wire(
+            "host.island",
+            json!({
+                "enabled": true,
+                "triggerMode": "alertsOnly",
+                "compactStyle": "minimalBar",
+                "redactDetails": true,
+                "agentPolicies": {
+                    "fox": {
+                        "visibility": "pinned",
+                        "ringTone": "wheat",
+                        "showRuntimeBadge": false
+                    }
+                }
+            }),
+        )
+        .unwrap();
+        let mut policies = std::collections::BTreeMap::new();
+        policies.insert(
+            "fox".into(),
+            HostIslandAgentPolicy {
+                visibility: Some(HostIslandAgentVisibility::Pinned),
+                ring_tone: Some("wheat".into()),
+                show_runtime_badge: Some(false),
+            },
+        );
+        assert_eq!(
+            full,
+            HostOp::Island(HostIslandPayload {
+                enabled: Some(true),
+                trigger_mode: Some(HostIslandTriggerMode::AlertsOnly),
+                compact_style: Some(HostIslandCompactStyle::MinimalBar),
+                redact_details: Some(true),
+                agent_policies: Some(policies),
+            })
         );
     }
 }

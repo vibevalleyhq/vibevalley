@@ -17,9 +17,11 @@
 pub mod cache;
 pub mod canvas;
 pub mod chart;
+mod chart_hit;
 pub mod code_block;
 pub mod core_bridge;
 pub mod diagram;
+mod diagram_hit;
 pub mod engine;
 pub mod genui;
 pub mod grammars;
@@ -28,10 +30,15 @@ pub mod i18n;
 pub mod icon;
 pub mod markdown;
 mod markdown_base;
+mod markdown_ext;
 mod math;
 pub mod pinyin;
+pub mod svg_stage;
+pub mod svg_stage_hit;
 pub mod theme;
+pub mod typst;
 pub mod whiteboard;
+pub mod widget;
 
 use nsh_core::element::Registry;
 
@@ -44,15 +51,17 @@ pub use chart::{
     ASYNC_CHART_BYTE_THRESHOLD, RenderedSvg, VvChart, VvChartElement, VvChartProps, cached_render_chart, chart_cache_stats, clear_chart_cache, render_chart,
     should_offload_chart, vv_chart, vv_chart_palette,
 };
+pub use chart_hit::{VvRichExport, rasterize_svg_to_png_data_url};
 pub use code_block::{
     ASYNC_HIGHLIGHT_BYTE_THRESHOLD, ASYNC_HIGHLIGHT_LINE_THRESHOLD, CODE_LINE_HEIGHT, DEFAULT_FOLD_LINES, VvCodeBlock, VvCodeBlockElement, VvCodeBlockEvent,
     VvCodeBlockProps, VvCodeCopyEvent, count_code_lines, should_offload_highlight, vv_code_block,
 };
 pub use core_bridge::VvCore;
 pub use diagram::{
-    DiagramError, RenderedDiagram, VvDiagram, VvDiagramElement, VvDiagramEvent, VvDiagramPressEvent, VvDiagramProps, cached_render_diagram_with_max_width,
-    clear_diagram_cache, diagram_cache_stats, render_diagram, render_diagram_with_max_width, vv_diagram,
+    DiagramError, RenderedDiagram, VvDiagram, VvDiagramElement, VvDiagramEvent, VvDiagramNodePressEvent, VvDiagramPressEvent, VvDiagramProps,
+    cached_render_diagram_with_max_width, clear_diagram_cache, diagram_cache_stats, render_diagram, render_diagram_with_max_width, vv_diagram,
 };
+pub use engine::chart::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTarget, ChartPointHit, ChartSeriesMeta, NormRect};
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use grammars::{BUNDLED_GRAMMARS, BundledGrammar, MERMAID_LANGUAGE};
 pub use highlight::{
@@ -67,13 +76,24 @@ pub use markdown::{
     VvMarkdown, VvMarkdownElement, VvMarkdownEvent, VvMarkdownProps, VvMarkdownSize, VvMentionPressEvent, VvTaskPressEvent, is_incremental_streaming_safe,
     native_markdown_root, parse_vv_markdown, vv_markdown, vv_markdown_extensions, vv_markdown_options,
 };
+pub use markdown_base::PATTERN_NOTE;
 pub use pinyin::VvPinyin;
+pub use svg_stage::{
+    VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent, VvSvgStageProps, clear_svg_stage_cache, svg_stage_cache_stats, vv_svg_stage,
+};
+pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, SvgNormRect, prepare_svg_stage};
 pub use theme::{
     AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, UiPalette, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme,
 };
+pub use typst::{DocPdfInput, ExportedPdf, RenderedTypstSvg, TypstDiagnostic, compile_typst_svg, export_doc_to_pdf, render_typst_svg_json};
+pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
     VvWhiteboard, VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardElement, VvWhiteboardEvent, VvWhiteboardExportEvent,
     VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, vv_whiteboard,
+};
+pub use widget::{
+    VvWidget, VvWidgetActionEvent, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo, WidgetFault,
+    WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,
 };
 
 /// JS module specifier passed to `nativeModule("vibevalley/rich")` and `Registry::ui_set`.
@@ -93,9 +113,12 @@ pub fn registry() -> Registry {
         .register::<VvChart>()
         .register::<VvGenUi>()
         .register::<VvIcon>()
+        .register::<VvSvgStage>()
         .register::<VvWhiteboard>()
+        .register::<VvWidget>()
         .module::<VvI18n>()
         .module::<VvPinyin>()
-        .module::<VvCore>();
+        .module::<VvCore>()
+        .module::<VvRichExport>();
     set
 }

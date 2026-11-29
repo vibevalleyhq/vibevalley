@@ -8,7 +8,9 @@ import { ChannelEvent as ChannelEventSchema, ChatMessage as ChatMessageSchema, m
 
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
-import { EmptyPanel, FieldInput, MarkdownText, PillButton, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
+import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
+import { EmptyPanel, FieldInput, PillButton, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
+import { WidgetMarkdownText } from "../design/WidgetCard";
 import { errorMessage, hapticImpact, hapticNotification, type RemoteSession } from "../infra/session";
 
 const ChatMessageListSchema = z.array(ChatMessageSchema);
@@ -355,7 +357,13 @@ export function ChannelsTab(props: {
                   <Text class="text-xs font-semibold text-accent">{msg().name}</Text>
                   <Text class="font-mono text-2xs text-faint">#{String(msg().number)}</Text>
                 </View>
-                <MarkdownText testID={`channel-message-body-${msg().id}`} text={msg().text} size="sm" />
+                <WidgetMarkdownText testID={`channel-message-body-${msg().id}`} text={msg().text} size="sm" />
+                <RemoteAttachmentStrip
+                  attachments={msg().attachments}
+                  baseUrl={() => props.session.credentials()?.baseUrl}
+                  token={() => props.session.credentials()?.token}
+                  testIDPrefix={`channel-message-${msg().id}`}
+                />
               </SectionCard>
             )}
           </List>

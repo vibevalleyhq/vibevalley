@@ -566,7 +566,6 @@ mod tests {
             Run {
                 needs_reconciliation: false,
                 id: "r1".into(),
-                issue: Some("i2".into()),
                 session: "s1".into(),
                 subagents: None,
                 triggered_by: trigger(),
@@ -580,7 +579,6 @@ mod tests {
             Run {
                 needs_reconciliation: false,
                 id: "r2".into(),
-                issue: Some("i1".into()),
                 session: "s2".into(),
                 subagents: None,
                 triggered_by: trigger(),

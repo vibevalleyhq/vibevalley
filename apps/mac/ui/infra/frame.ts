@@ -110,32 +110,49 @@ export function createSlices(source: SlicesSource = slices): Slices {
   let lastIssues: readonly Issue[] | undefined;
   let issuesById: ReadonlyMap<string, Issue> = emptyIssues;
 
-  const syncSessions = () => {
-    const list = ensureSlice("sessions")()?.sessions;
-    if (list !== lastSessions) {
-      if (list && list.length > 0) {
-        const byId = new Map<string, SessionView>();
-        const byIssue = new Map<string, SessionView>();
-        for (const s of list) {
-          byId.set(s.id, s);
-          const issueId = sessionIssueId(s);
-          if (issueId !== undefined) byIssue.set(issueId, s);
-        }
-        sessionsById = byId;
-        sessionsByIssue = byIssue;
-      } else {
-        sessionsById = emptySessions;
-        sessionsByIssue = emptySessions;
-      }
-      lastSessions = list;
-    }
-  };
-
   const syncIssues = () => {
     const list = ensureSlice("board")()?.issues;
     if (list !== lastIssues) {
       issuesById = list && list.length > 0 ? new Map(list.map((i) => [i.id, i])) : emptyIssues;
       lastIssues = list;
+    }
+  };
+
+  let lastByIssueSessions: readonly SessionView[] | undefined;
+  let lastByIssueIssues: readonly Issue[] | undefined;
+
+  const syncSessions = () => {
+    const list = ensureSlice("sessions")()?.sessions;
+    if (list !== lastSessions) {
+      if (list && list.length > 0) {
+        const byId = new Map<string, SessionView>();
+        for (const s of list) byId.set(s.id, s);
+        sessionsById = byId;
+      } else {
+        sessionsById = emptySessions;
+      }
+      lastSessions = list;
+    }
+  };
+
+  const syncSessionsByIssue = () => {
+    syncSessions();
+    syncIssues();
+    const list = lastSessions;
+    const issuesList = lastIssues ?? [];
+    if (list !== lastByIssueSessions || lastIssues !== lastByIssueIssues) {
+      if (list && list.length > 0 && issuesList.length > 0) {
+        const byIssue = new Map<string, SessionView>();
+        for (const s of list) {
+          const issueId = sessionIssueId(s.id, issuesList);
+          if (issueId !== undefined) byIssue.set(issueId, s);
+        }
+        sessionsByIssue = byIssue;
+      } else {
+        sessionsByIssue = emptySessions;
+      }
+      lastByIssueSessions = list;
+      lastByIssueIssues = lastIssues;
     }
   };
 
@@ -151,7 +168,7 @@ export function createSlices(source: SlicesSource = slices): Slices {
       return sessionsById;
     },
     sessionsByIssue: () => {
-      syncSessions();
+      syncSessionsByIssue();
       return sessionsByIssue;
     },
     issuesById: () => {

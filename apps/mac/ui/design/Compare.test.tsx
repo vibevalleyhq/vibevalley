@@ -307,6 +307,7 @@ test("IssueAttachments omits redundant Compare upload action while preserving fi
     const issue: Issue = {
       id: "i-cmp-1" as IssueId,
       number: 42,
+      bodyNoteId: "note_i-cmp-1" as Issue["bodyNoteId"],
       title: "Verify before/after comparison in issue detail",
       description: "Check visual diff workflow.",
       mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

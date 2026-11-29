@@ -42,16 +42,14 @@ fn expected_server_entity_schema() -> Vec<ExpectedTable> {
         entity_table!(attachment),
         entity_table!(channel),
         entity_table!(channel_delivery),
-        entity_table!(channel_member),
         entity_table!(channel_mention),
         entity_table!(channel_message),
         entity_table!(channel_participant),
-        entity_table!(channel_read_cursor),
-        entity_table!(channel_seen),
         entity_table!(connector_account),
         entity_table!(connector_inbound),
         entity_table!(connector_outbox),
         entity_table!(cron),
+        entity_table!(entity_link),
         entity_table!(issue),
         entity_table!(media_input),
         entity_table!(media_input_pin),
@@ -61,7 +59,6 @@ fn expected_server_entity_schema() -> Vec<ExpectedTable> {
         entity_table!(note),
         entity_table!(note_change),
         entity_table!(note_collab),
-        entity_table!(note_link),
         entity_table!(note_suggestion),
         entity_table!(note_version),
         entity_table!(pull),
@@ -224,8 +221,8 @@ mod tests {
 
         assert_eq!(
             entity_files.len(),
-            31,
-            "expected 31 business ORM entity files (outbox_item & seq_counter retired to kit; channel_event/remote_config/pull_event removed)"
+            28,
+            "expected 28 business ORM entity files (outbox_item & seq_counter retired to kit; channel_member/read_cursor/seen consolidated into channel_participant)"
         );
         assert_eq!(
             expected_entity_names, entity_files,
@@ -352,7 +349,9 @@ mod tests {
         assert_eq!(session_row.try_get_by_index::<Option<String>>(1).unwrap().as_deref(), Some("agent-1"));
         assert_eq!(session_row.try_get_by_index::<Option<String>>(2).unwrap().as_deref(), Some("/tmp/wt"));
         assert!(session_row.try_get_by_index::<String>(3).unwrap().contains("directCwd"));
-        assert!(session_row.try_get_by_index::<String>(4).unwrap().contains("issue"));
+        let bindings = session_row.try_get_by_index::<String>(4).unwrap();
+        assert!(bindings.contains("channel"), "{bindings}");
+        assert!(!bindings.contains("issue"), "{bindings}");
         assert_eq!(session_row.try_get_by_index::<Option<String>>(5).unwrap().as_deref(), Some("main"));
 
         let existing = list_existing_tables(db.read_conn(), DatabaseBackend::Sqlite).await.unwrap();
@@ -360,7 +359,8 @@ mod tests {
         assert!(!existing.contains("artifact_entry"));
         assert!(!existing.contains("artifact"));
         assert!(existing.contains("note"));
-        assert!(existing.contains("note_link"));
+        assert!(existing.contains("entity_link"));
+        assert!(!existing.contains("note_link"));
 
         let actual_columns = load_actual_columns(db.read_conn(), DatabaseBackend::Sqlite, &existing).await.unwrap();
         let issue_cols: BTreeSet<&str> = actual_columns
@@ -375,8 +375,28 @@ mod tests {
         assert!(issue_cols.contains("due_at"), "issue table must include due_at column");
         assert!(issue_cols.contains("status"), "issue table must include status column");
         assert!(issue_cols.contains("owner"), "issue table must include owner column");
-        assert!(issue_cols.contains("relations"), "issue table must include relations column");
+        assert!(!issue_cols.contains("relations"), "issue table must drop relations column");
         assert!(issue_cols.contains("body_note_id"), "issue table must include body_note_id column");
+        assert!(!issue_cols.contains("description"), "issue table must drop description column");
+
+        let note_cols: BTreeSet<&str> = actual_columns
+            .get("note")
+            .expect("note table must exist")
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert!(note_cols.contains("in_tree"));
+        assert!(note_cols.contains("preview_json"));
+        for dropped in ["channel_id", "message_id", "issue"] {
+            assert!(!note_cols.contains(dropped), "note table must drop {dropped}");
+        }
+        let note_ver_cols: BTreeSet<&str> = actual_columns
+            .get("note_version")
+            .expect("note_version table must exist")
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert!(!note_ver_cols.contains("message_id"));
 
         let memory_cols: BTreeSet<&str> = actual_columns
             .get("memory")
@@ -419,10 +439,152 @@ mod tests {
         assert!(ev_cols.contains("event_type"), "session_event table must include event_type column");
 
         let migrations = list_applied_migrations(db.read_conn(), DatabaseBackend::Sqlite, &existing).await.unwrap();
-        assert_eq!(migrations.len(), 14);
+        assert_eq!(migrations.len(), 17);
         assert!(!existing.contains("channel_event"));
         assert!(!existing.contains("remote_config"));
         assert!(!existing.contains("pull_event"));
+        assert!(!existing.contains("channel_member"));
+        assert!(!existing.contains("channel_read_cursor"));
+        assert!(!existing.contains("channel_seen"));
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn batch3_upgrades_legacy_issue_descriptions_and_preserves_note_links() {
+        use sea_orm_migration::MigratorTrait;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("server.db");
+        let url = format!("sqlite://{}?mode=rwc", db_path.display());
+
+        let conn = SeaDatabase::connect(&url).await.unwrap();
+        crate::db::migration::Migrator::up(&conn, Some(15)).await.unwrap();
+        conn.execute_unprepared(
+            "INSERT INTO issue (id, number, title, description, priority, deliver, created_at, mandate, blocked_by, criteria, checks, findings, questions, assignments)
+             VALUES ('iss_legacy', 42, 'Legacy Spec Issue', '# Overview\nKeep body markdown intact', 'high', 'change', 1000, '{}', '[]', '[]', '[]', '[]', '[]', '[]');
+             INSERT INTO note (id, title, note_type, sort_order, issue, by_id, by_name, version, seq, human_touched_paths, created_at, updated_at)
+             VALUES ('note_sidecar', 'Design Notes', 'doc', 0, 'iss_legacy', 'user:self', 'User', 1, 1, '[]', 1000, 1000);",
+        )
+        .await
+        .unwrap();
+        conn.close().await.unwrap();
+
+        let db = Database::open_at(&db_path).await.expect("batch 3 migration should succeed");
+
+        let iss_row = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT body_note_id FROM issue WHERE id = 'iss_legacy'",
+            ))
+            .await
+            .unwrap()
+            .expect("legacy issue preserved");
+        let body_note_id: String = iss_row.try_get_by_index(0).unwrap();
+        assert_eq!(body_note_id, "note_iss_iss_legacy");
+
+        let note_row = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT in_tree, preview_json FROM note WHERE id = 'note_iss_iss_legacy'",
+            ))
+            .await
+            .unwrap()
+            .expect("synthesized body note created");
+        assert_eq!(note_row.try_get_by_index::<i64>(0).unwrap(), 0);
+        let preview_json: Option<String> = note_row.try_get_by_index(1).unwrap();
+        assert!(preview_json.as_deref().unwrap_or_default().contains("Overview"));
+
+        let link_row = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT source_kind, source_id, target_kind, target_id, kind, origin FROM entity_link WHERE source_id = 'iss_legacy' AND target_id = 'note_sidecar'",
+            ))
+            .await
+            .unwrap()
+            .expect("legacy note.issue preserved in entity_link");
+        assert_eq!(link_row.try_get_by_index::<String>(0).unwrap(), "issue");
+        assert_eq!(link_row.try_get_by_index::<String>(4).unwrap(), "link");
+
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn batch4_migrates_note_links_and_issue_relations_to_canonical_entity_links() {
+        use sea_orm_migration::MigratorTrait;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("server.db");
+        let url = format!("sqlite://{}?mode=rwc", db_path.display());
+
+        let conn = SeaDatabase::connect(&url).await.unwrap();
+        crate::db::migration::Migrator::up(&conn, Some(16)).await.unwrap();
+        conn.execute_unprepared(
+            "INSERT INTO note (id, title, note_type, sort_order, in_tree, by_id, by_name, version, seq, human_touched_paths, created_at, updated_at)
+             VALUES
+               ('n_i1', 'Issue 1', 'doc', 0, 0, 'user:self', 'User', 1, 1, '[]', 1000, 1000),
+               ('n_i2', 'Issue 2', 'doc', 0, 0, 'user:self', 'User', 1, 1, '[]', 1000, 1000);
+             INSERT INTO issue (id, number, title, repo, priority, deliver, created_at, mandate, blocked_by, criteria, checks, findings, questions, assignments, relations, body_note_id)
+             VALUES
+               ('i1', 1, 'First', 'vibevalley', 'high', 'change', 1000, '{}', '[]', '[]', '[]', '[]', '[]', '[]', '[{\"kind\":\"related\",\"issue\":\"i2\"}]', 'n_i1'),
+               ('i2', 2, 'Second', NULL, 'medium', 'change', 1001, '{}', '[]', '[]', '[]', '[]', '[]', '[]', '[{\"kind\":\"related\",\"issue\":\"i1\"},{\"kind\":\"duplicate\",\"issue\":\"i1\"}]', 'n_i2');
+             INSERT INTO note_link (id, source_kind, source_id, target_kind, target_id, relation, title, created_at)
+             VALUES ('l1', 'issue', 'i1', 'channel', 'th_1', 'primary_thread', NULL, 1002);",
+        )
+        .await
+        .unwrap();
+        conn.close().await.unwrap();
+
+        let db = Database::open_at(&db_path).await.expect("batch 4 migration should succeed");
+
+        let related_rows = db
+            .read_conn()
+            .query_all_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT source_id, target_id, origin FROM entity_link WHERE kind = 'related'",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(related_rows.len(), 1, "symmetric related links must collapse into 1 canonical row");
+        assert_eq!(related_rows[0].try_get_by_index::<String>(0).unwrap(), "i1");
+        assert_eq!(related_rows[0].try_get_by_index::<String>(1).unwrap(), "i2");
+        assert_eq!(related_rows[0].try_get_by_index::<String>(2).unwrap(), "explicit");
+
+        let dup_row = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT source_id, target_id FROM entity_link WHERE kind = 'duplicate'",
+            ))
+            .await
+            .unwrap()
+            .expect("duplicate link preserved");
+        assert_eq!(dup_row.try_get_by_index::<String>(0).unwrap(), "i2");
+        assert_eq!(dup_row.try_get_by_index::<String>(1).unwrap(), "i1");
+
+        let primary_project = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT target_id FROM entity_link WHERE source_kind = 'issue' AND source_id = 'i1' AND kind = 'primary_project'",
+            ))
+            .await
+            .unwrap()
+            .expect("issue.repo migrated to primary_project");
+        assert_eq!(primary_project.try_get_by_index::<String>(0).unwrap(), "vibevalley");
+
+        // Partial unique index must reject a second primary_thread for the same issue.
+        let slot_conflict = db
+            .write_conn()
+            .execute_unprepared(
+                "INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
+                 VALUES ('issue', 'i1', 'primary_thread', 'channel', 'th_2', 'explicit', 'user:self', 2000)",
+            )
+            .await;
+        assert!(slot_conflict.is_err(), "partial unique index must reject second primary_thread");
+
         db.close().await;
     }
 
@@ -530,18 +692,19 @@ mod tests {
             .read_conn()
             .query_one_raw(Statement::from_string(
                 DatabaseBackend::Sqlite,
-                "SELECT read_number FROM channel_read_cursor WHERE participant_id = 'user:self' AND channel_id = 'general'",
+                "SELECT read_number, from_number FROM channel_participant WHERE channel_id = 'general' AND participant_id = 'user:self'",
             ))
             .await
             .unwrap()
-            .expect("legacy user read cursor migrated to user:self");
+            .expect("legacy user read cursor & membership migrated into channel_participant");
         assert_eq!(cursor_row.try_get_by_index::<i64>(0).unwrap(), 5);
+        assert_eq!(cursor_row.try_get_by_index::<Option<i64>>(1).unwrap(), Some(1));
 
         let legacy_participants = db
             .read_conn()
             .query_all_raw(Statement::from_string(
                 DatabaseBackend::Sqlite,
-                "SELECT id FROM channel_participant WHERE id = 'user' OR id LIKE 'profile:%'",
+                "SELECT participant_id FROM channel_participant WHERE participant_id = 'user' OR participant_id LIKE 'profile:%'",
             ))
             .await
             .unwrap();
@@ -551,13 +714,15 @@ mod tests {
             .read_conn()
             .query_one_raw(Statement::from_string(
                 DatabaseBackend::Sqlite,
-                "SELECT sender_id, reactions FROM channel_message WHERE id = 'msg-1'",
+                "SELECT sender_id, sender_kind, sender_name, reactions FROM channel_message WHERE id = 'msg-1'",
             ))
             .await
             .unwrap()
             .unwrap();
         assert_eq!(msg_row.try_get_by_index::<String>(0).unwrap(), "user:self");
-        let reactions = msg_row.try_get_by_index::<String>(1).unwrap();
+        assert_eq!(msg_row.try_get_by_index::<String>(1).unwrap(), "user");
+        assert_eq!(msg_row.try_get_by_index::<String>(2).unwrap(), "用户");
+        let reactions = msg_row.try_get_by_index::<String>(3).unwrap();
         assert!(reactions.contains("user:self") && reactions.contains("agent:reviewer"));
 
         // Verify the rebuilt channel_delivery CHECK constraint accepts canonical ('user', 'agent', 'session') rows.
@@ -595,5 +760,150 @@ mod tests {
         let detail = report.format_detail();
         assert!(detail.contains("machine_id"));
         assert!(detail.contains("m20261124_100001_create_server_tables"));
+    }
+
+    #[tokio::test]
+    async fn batch2_drops_legacy_channel_views_before_altering_tables() {
+        use sea_orm_migration::MigratorTrait;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("server.db");
+        let url = format!("sqlite://{}?mode=rwc", db_path.display());
+
+        let conn = SeaDatabase::connect(&url).await.unwrap();
+        crate::db::migration::Migrator::up(&conn, Some(14)).await.unwrap();
+        conn.execute_unprepared(
+            "INSERT INTO channel_participant (id, kind, name, agent_id, joined_at)
+             VALUES ('user:self', 'user', 'Alice', NULL, 100);
+             INSERT INTO channel (id, type, is_default, created_at, name)
+             VALUES ('general', 'channel', 1, 100, 'general');
+             INSERT INTO channel_message (id, channel_id, number, sender_id, kind, body, created_at, revision)
+             VALUES ('msg-1', 'general', 1, 'user:self', 'chat', 'hello', 120, 1);
+             CREATE VIEW channel_message_detail as
+             select m.*, p.name as sender_name, p.kind as sender_kind, p.agent_id as sender_agent
+             from channel_message m join channel_participant p on p.id = m.sender_id;
+             CREATE VIEW channel_message_location as
+             select d.*, c.type as channel_type, c.root_number,
+                    cast(coalesce(c.parent_id, c.id) as text) as top_id, cast(coalesce(ch.name, c.name, '') as text) as channel_name
+             from channel_message_detail d join channel c on c.id = d.channel_id left join channel ch on ch.id = c.parent_id;",
+        )
+        .await
+        .unwrap();
+        conn.close().await.unwrap();
+
+        let db = Database::open_at(&db_path)
+            .await
+            .expect("legacy views referencing p.id must not break batch 2 migration");
+
+        let remaining_views = db
+            .read_conn()
+            .query_all_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name",
+            ))
+            .await
+            .unwrap();
+        assert!(remaining_views.is_empty(), "legacy channel views must be dropped");
+
+        let participant_count: i64 = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT COUNT(*) FROM channel_participant WHERE participant_id = 'user:self'",
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        assert_eq!(participant_count, 1);
+
+        let msg_row = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT sender_kind, sender_name FROM channel_message WHERE id = 'msg-1'",
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(msg_row.try_get_by_index::<String>(0).unwrap(), "user");
+        assert_eq!(msg_row.try_get_by_index::<String>(1).unwrap(), "Alice");
+
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn batch2_recovers_partially_applied_channel_upgrade_without_data_loss() {
+        use sea_orm_migration::MigratorTrait;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("server.db");
+        let url = format!("sqlite://{}?mode=rwc", db_path.display());
+
+        let conn = SeaDatabase::connect(&url).await.unwrap();
+        crate::db::migration::Migrator::up(&conn, Some(15)).await.unwrap();
+        conn.execute_unprepared(
+            "INSERT INTO channel_participant (channel_id, participant_id, kind, name, agent_id, is_home, read_number, joined_at)
+             VALUES ('general', 'user:self', 'user', 'Alice', NULL, 0, 3, 100);
+             INSERT INTO channel (id, type, is_default, created_at, name)
+             VALUES ('general', 'channel', 1, 100, 'general');
+             INSERT INTO channel_message (id, channel_id, number, sender_id, sender_kind, sender_name, kind, body, created_at, revision)
+             VALUES ('msg-1', 'general', 1, 'user:self', 'user', 'Alice', 'chat', 'hello', 120, 1);
+             DELETE FROM seaql_server_migrations WHERE version = 'm20261129_100001_batch2_channel_participants_and_queue';
+             ALTER TABLE issue ADD COLUMN queued_words TEXT NOT NULL DEFAULT '[]';
+             ALTER TABLE session_run ADD COLUMN issue TEXT NULL;
+             CREATE VIEW channel_message_detail as
+             select m.*, p.name as sender_name, p.kind as sender_kind, p.agent_id as sender_agent
+             from channel_message m join channel_participant p on p.id = m.sender_id;
+             CREATE VIEW channel_message_location as
+             select d.*, c.type as channel_type, c.root_number,
+                    cast(coalesce(c.parent_id, c.id) as text) as top_id, cast(coalesce(ch.name, c.name, '') as text) as channel_name
+             from channel_message_detail d join channel c on c.id = d.channel_id left join channel ch on ch.id = c.parent_id;",
+        )
+        .await
+        .unwrap();
+        conn.close().await.unwrap();
+
+        let db = Database::open_at(&db_path)
+            .await
+            .expect("partially applied batch 2 DB must recover without wiping participants");
+
+        let remaining_views = db
+            .read_conn()
+            .query_all_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name",
+            ))
+            .await
+            .unwrap();
+        assert!(remaining_views.is_empty(), "broken legacy views must be dropped");
+
+        let participant_row = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT name, read_number FROM channel_participant WHERE channel_id = 'general' AND participant_id = 'user:self'",
+            ))
+            .await
+            .unwrap()
+            .expect("existing channel_participant rows must be preserved on recovery");
+        assert_eq!(participant_row.try_get_by_index::<String>(0).unwrap(), "Alice");
+        assert_eq!(participant_row.try_get_by_index::<i64>(1).unwrap(), 3);
+
+        let sender_name: String = db
+            .read_conn()
+            .query_one_raw(Statement::from_string(
+                DatabaseBackend::Sqlite,
+                "SELECT sender_name FROM channel_message WHERE id = 'msg-1'",
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        assert_eq!(sender_name, "Alice");
+
+        db.close().await;
     }
 }

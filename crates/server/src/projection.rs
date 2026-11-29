@@ -149,14 +149,21 @@ pub(crate) async fn project_slices_batch_json(sources: &SliceSources, batch: &[(
                 Err(e) => Err(err(e)),
             },
             SliceKind::Farm => match &shared_bundle {
-                Ok(Some((_, live, shared))) => encode_slice(&project_farm_shared(
-                    shared,
-                    live,
-                    sources.ctx.live.progress_snapshot(),
-                    sources.ctx.live.commits_snapshot(),
-                    seq,
-                ))
-                .map_err(err),
+                Ok(Some((_, live, shared))) => {
+                    let mut frame = project_farm_shared(shared, live, sources.ctx.live.progress_snapshot(), sources.ctx.live.commits_snapshot(), seq);
+                    let encoded = encode_slice(&frame).map_err(err);
+                    if let Ok(ref burst_json) = encoded {
+                        if frame.effects.is_empty() {
+                            sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), burst_json.clone());
+                        } else {
+                            frame.effects.clear();
+                            if let Ok(clean_json) = encode_slice(&frame) {
+                                sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), clean_json);
+                            }
+                        }
+                    }
+                    encoded
+                }
                 Ok(None) => unreachable!("core snapshot always loaded for Farm"),
                 Err(e) => Err(e.clone()),
             },

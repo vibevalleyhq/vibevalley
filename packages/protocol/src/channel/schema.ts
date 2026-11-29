@@ -4,11 +4,10 @@ import { Attachment } from "../attachment/schema";
 import type { Codec } from "../codec";
 import { Actor, MessageId, Outcome, ParticipantId, SessionId, Spent } from "../common/schema";
 import { NoteCard, NoteViewContext } from "../note/schema";
-import * as T from "./shapes.gen";
+import { ChannelType, MessageKind, Notify, SubjectKind } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-const MessageKind = z.enum(T.MessageKindValues) satisfies Codec<T.MessageKind>;
-
-export const Notify = z.enum(T.NotifyValues) satisfies Codec<T.Notify>;
+export { Notify };
 
 export const Embed = z.object({
   url: z.string(),
@@ -49,10 +48,6 @@ export const ChatMessage = z.object({
   note: z.exactOptional(NoteCard),
   viewContext: z.exactOptional(NoteViewContext),
 }) satisfies Codec<T.ChatMessage>;
-
-const ChannelType = z.enum(T.ChannelTypeValues) satisfies Codec<T.ChannelType>;
-
-const SubjectKind = z.enum(T.SubjectKindValues) satisfies Codec<T.SubjectKind>;
 
 export const Channel = z.object({
   id: z.string(),

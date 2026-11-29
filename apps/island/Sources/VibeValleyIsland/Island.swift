@@ -1,6 +1,6 @@
 // The window at the notch and what is in it. The panel never becomes key or active, so the app in front stays in front;
-// it is on every Space but not over full-screen apps (no fullScreenAuxiliary). Closed it is the strip beside the camera,
-// with the count on the left and the waiting on the right; the pointer over it opens it to a row an issue.
+// it is on every Space but not over full-screen apps (no fullScreenAuxiliary). Closed it shows Papertrails avatars and
+// real-time activity in the notch wings; hovering opens the 44pt rich row list.
 
 import AppKit
 import CoreText
@@ -14,6 +14,23 @@ final class IslandModel: ObservableObject {
   /** The notch's width (0 without one): the middle of the strip the camera covers. */
   @Published var notchWidth: CGFloat = 0
   @Published var stripHeight: CGFloat = 24
+}
+
+@MainActor
+private final class AvatarImageCache {
+  static let shared = AvatarImageCache()
+  private let cache = NSCache<NSString, NSImage>()
+
+  func image(at path: String?) -> NSImage? {
+    guard let path, !path.isEmpty else { return nil }
+    let key = path as NSString
+    if let hit = cache.object(forKey: key) {
+      return hit
+    }
+    guard let loaded = NSImage(contentsOfFile: path) else { return nil }
+    cache.setObject(loaded, forKey: key)
+    return loaded
+  }
 }
 
 /** Over the menu bar, not focusable. */
@@ -71,11 +88,14 @@ final class IslandController {
 
   func show(_ g: Glance) {
     model.glance = g
-    // Nothing in flight and nothing waiting: the notch is left alone.
-    guard !g.rows.isEmpty else {
+    let shouldShow = !g.rows.isEmpty || g.triggerMode == .always
+    guard shouldShow else {
       model.open = false
       panel.orderOut(nil)
       return
+    }
+    if g.rows.isEmpty && model.open {
+      model.open = false
     }
     place(animated: panel.isVisible)
     if !panel.isVisible { panel.orderFrontRegardless() }
@@ -92,7 +112,12 @@ final class IslandController {
     for open in [false, true] {
       model.open = open
       place(animated: false)
-      let frame = IslandLayout.frame(on: shape, open: open, rows: model.glance.rows.count)
+      let frame = IslandLayout.frame(
+        on: shape,
+        open: open,
+        rows: model.glance.rows.count,
+        compactStyle: model.glance.compactStyle
+      )
       lines.append("\(open ? "open" : "closed") \(frame)")
       let renderer = ImageRenderer(content: IslandView(model: model, font: font, onOpen: { _ in }).frame(width: frame.width, height: frame.height))
       renderer.scale = 2
@@ -107,6 +132,7 @@ final class IslandController {
   private func hover(_ inside: Bool) {
     closing?.cancel()
     if inside {
+      guard !model.glance.rows.isEmpty else { return }
       setOpen(true)
     } else {
       // A short grace, so a pointer passing over the edge does not make it flicker.
@@ -133,7 +159,12 @@ final class IslandController {
     let shape = shapeOf(screen)
     model.notchWidth = shape.notch?.width ?? 0
     model.stripHeight = IslandLayout.stripHeight(shape)
-    let frame = IslandLayout.frame(on: shape, open: model.open, rows: model.glance.rows.count)
+    let frame = IslandLayout.frame(
+      on: shape,
+      open: model.open,
+      rows: model.glance.rows.count,
+      compactStyle: model.glance.compactStyle
+    )
     guard animated else { return panel.setFrame(frame, display: true) }
     NSAnimationContext.runAnimationGroup { context in
       context.duration = 0.2
@@ -173,15 +204,81 @@ private func registerFont(_ path: String) -> String? {
   return CTFontDescriptorCopyAttribute(first, kCTFontNameAttribute) as? String
 }
 
-// Palette aligned with design/tokens.json (cream-100 #eedcb2, muted dim #a89a7a, leaf-500 #74a046, wheat #e5a93c, berry-500 #c84a3a).
+// Palette aligned with design/tokens.json (cream-100 #eedcb2, muted dim #a89a7a, leaf-500 #74a046, wheat #e5a93c, berry-500 #c84a3a, water-500 #4f8fbd).
 private let cream = Color(red: 0xEE / 255, green: 0xDC / 255, blue: 0xB2 / 255)
 private let dim = Color(red: 0xA8 / 255, green: 0x9A / 255, blue: 0x7A / 255)
+private let avatarPaper = Color(red: 0xFF / 255, green: 0xFA / 255, blue: 0xF0 / 255)
+private let barkDark = Color(red: 0x2F / 255, green: 0x1F / 255, blue: 0x13 / 255)
+private let leafColor = Color(red: 0x74 / 255, green: 0xA0 / 255, blue: 0x46 / 255)
+private let wheatColor = Color(red: 0xE5 / 255, green: 0xA9 / 255, blue: 0x3C / 255)
+private let berryColor = Color(red: 0xC8 / 255, green: 0x4A / 255, blue: 0x3A / 255)
+private let waterColor = Color(red: 0x4F / 255, green: 0x8F / 255, blue: 0xBD / 255)
+
 private func toneColor(_ tone: Tone) -> Color {
   switch tone {
-  case .working: Color(red: 0x74 / 255, green: 0xA0 / 255, blue: 0x46 / 255) // leaf-500 #74a046
-  case .waiting: Color(red: 0xE5 / 255, green: 0xA9 / 255, blue: 0x3C / 255) // wheat #e5a93c
-  case .stuck: Color(red: 0xC8 / 255, green: 0x4A / 255, blue: 0x3A / 255) // berry-500 #c84a3a
+  case .working: leafColor
+  case .waiting: wheatColor
+  case .stuck: berryColor
   }
+}
+
+private func ringColor(for row: IslandRow) -> Color {
+  guard let custom = row.ringTone?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty else {
+    return toneColor(row.tone)
+  }
+  switch custom.lowercased() {
+  case "leaf": return leafColor
+  case "wheat": return wheatColor
+  case "berry": return berryColor
+  case "water": return waterColor
+  default:
+    if let parsed = parseHexColor(custom) {
+      return parsed
+    }
+    return toneColor(row.tone)
+  }
+}
+
+private func parseHexColor(_ raw: String) -> Color? {
+  let hex = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+  guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+  let r = Double((value >> 16) & 0xFF) / 255.0
+  let g = Double((value >> 8) & 0xFF) / 255.0
+  let b = Double(value & 0xFF) / 255.0
+  return Color(red: r, green: g, blue: b)
+}
+
+private func activitySymbol(_ kind: ActivityKind) -> String {
+  switch kind {
+  case .editing: "pencil"
+  case .runningCmd: "terminal"
+  case .thinking: "sparkles"
+  case .searching: "magnifyingglass"
+  case .asking: "questionmark.circle.fill"
+  case .reviewing: "checkmark.circle.fill"
+  case .error: "exclamationmark.triangle.fill"
+  case .working: "gearshape.fill"
+  }
+}
+
+private func formatElapsed(_ seconds: Int) -> String {
+  let clamped = max(0, seconds)
+  if clamped < 60 {
+    return "\(clamped)s"
+  }
+  let mins = clamped / 60
+  if mins < 60 {
+    return "\(mins)m"
+  }
+  let hours = mins / 60
+  let remMins = mins % 60
+  return remMins > 0 ? "\(hours)h\(remMins)m" : "\(hours)h"
+}
+
+private func monogram(for row: IslandRow) -> String {
+  let source = (row.agentName?.isEmpty == false ? row.agentName! : row.title).trimmingCharacters(in: .whitespacesAndNewlines)
+  guard let first = source.first else { return "?" }
+  return String(first).uppercased()
 }
 
 /** Square at the top, where it meets the screen's edge; round below, like the notch. */
@@ -205,20 +302,86 @@ private struct IslandShape: Shape {
   }
 }
 
+private struct AgentAvatarView: View {
+  let row: IslandRow
+  let size: CGFloat
+  let showEngineBadge: Bool
+  let font: Font
+  @State private var breathing = false
+
+  var body: some View {
+    let ring = ringColor(for: row)
+    let isAnimated = row.tone == .working || row.tone == .waiting
+
+    ZStack(alignment: .bottomTrailing) {
+      ZStack {
+        Circle()
+          .fill(avatarPaper)
+        if let nsImage = AvatarImageCache.shared.image(at: row.avatarPath) {
+          Image(nsImage: nsImage)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size - 3, height: size - 3)
+            .clipShape(Circle())
+        } else {
+          Text(monogram(for: row))
+            .font(font)
+            .foregroundStyle(barkDark)
+        }
+      }
+      .frame(width: size, height: size)
+      .overlay(
+        Circle()
+          .stroke(ring.opacity(isAnimated ? (breathing ? 1.0 : 0.45) : 0.95), lineWidth: 1.5)
+      )
+      .onAppear {
+        if isAnimated {
+          withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+            breathing = true
+          }
+        }
+      }
+
+      if showEngineBadge, row.showRuntimeBadge, let engineImage = AvatarImageCache.shared.image(at: row.runtimeIconPath) {
+        ZStack {
+          Circle()
+            .fill(avatarPaper)
+          Image(nsImage: engineImage)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 9, height: 9)
+        }
+        .frame(width: 12, height: 12)
+        .overlay(Circle().stroke(Color.black.opacity(0.65), lineWidth: 0.75))
+        .offset(x: 2, y: 2)
+      }
+    }
+    .frame(width: size, height: size)
+  }
+}
+
 struct IslandView: View {
   @ObservedObject var model: IslandModel
   let font: String?
   let onOpen: (String) -> Void
 
-  private func text(_ size: CGFloat) -> Font { font.map { Font.custom($0, size: size) } ?? .system(size: size) }
+  private func text(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+    font.map { Font.custom($0, size: size).weight(weight) } ?? .system(size: size, weight: weight)
+  }
 
   var body: some View {
     VStack(spacing: 0) {
       strip.frame(height: model.stripHeight)
-      if model.open {
+      if model.open && !model.glance.rows.isEmpty {
         VStack(spacing: 0) {
           ForEach(model.glance.rows.prefix(IslandLayout.maxRows)) { row in
-            RowView(row: row, font: text(12), onOpen: onOpen)
+            RowView(
+              row: row,
+              titleFont: text(11.5, weight: .medium),
+              detailFont: text(10.5),
+              badgeFont: text(9.5, weight: .semibold),
+              onOpen: onOpen
+            )
           }
         }
         .padding(.vertical, IslandLayout.openPadding)
@@ -226,39 +389,222 @@ struct IslandView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(IslandShape(radius: model.open ? 16 : 10).fill(Color.black))
+    .background(IslandShape(radius: model.open && !model.glance.rows.isEmpty ? 16 : 11).fill(Color.black))
     .animation(.easeOut(duration: 0.2), value: model.open)
   }
 
-  /** The count beside the camera, the waiting on its other side; on a screen without a notch, the two together. */
+  @ViewBuilder
   private var strip: some View {
+    switch model.glance.compactStyle {
+    case .avatarsAndAction:
+      avatarsStrip
+    case .countDots:
+      countDotsStrip
+    case .minimalBar:
+      minimalBarStrip
+    }
+  }
+
+  /** Left wing: 1–2 Papertrails avatars + +N pill; Right wing: live verb / waiting alert pill. */
+  private var avatarsStrip: some View {
     HStack(spacing: 6) {
+      leftAvatarCluster
+      Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
+      rightActionWing
+    }
+    .padding(.horizontal, 11)
+  }
+
+  @ViewBuilder
+  private var leftAvatarCluster: some View {
+    if model.glance.rows.isEmpty {
       HStack(spacing: 5) {
-        Rectangle().fill(toneColor(.working)).frame(width: 7, height: 7)
-        Text(model.glance.strip.working).font(text(12)).foregroundStyle(cream)
+        Circle().fill(leafColor.opacity(0.65)).frame(width: 7, height: 7)
+        Text(model.glance.strip.working.isEmpty ? "0" : model.glance.strip.working)
+          .font(text(11, weight: .medium))
+          .foregroundStyle(dim)
+          .lineLimit(1)
       }
-      Spacer(minLength: model.notchWidth)
-      if model.glance.waiting > 0 {
-        Text(model.glance.strip.waiting).font(text(12)).foregroundStyle(toneColor(.waiting))
+    } else {
+      let shown = Array(model.glance.rows.prefix(2))
+      let extra = max(0, model.glance.rows.count - shown.count)
+      HStack(spacing: 4) {
+        HStack(spacing: -5) {
+          ForEach(Array(shown.enumerated()), id: \.element.id) { idx, row in
+            AgentAvatarView(
+              row: row,
+              size: 18,
+              showEngineBadge: false,
+              font: text(9, weight: .bold)
+            )
+            .zIndex(Double(shown.count - idx))
+          }
+        }
+        if extra > 0 {
+          Text("+\(extra)")
+            .font(text(9.5, weight: .semibold))
+            .foregroundStyle(cream)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color.white.opacity(0.14)))
+        }
       }
     }
-    .padding(.horizontal, 14)
+  }
+
+  @ViewBuilder
+  private var rightActionWing: some View {
+    if model.glance.waiting > 0 {
+      let alertRow = model.glance.rows.first(where: { $0.needsHuman || $0.tone != .working })
+      let alertColor = alertRow.map { toneColor($0.tone) } ?? wheatColor
+      HStack(spacing: 4) {
+        Circle().fill(alertColor).frame(width: 5, height: 5)
+        Text(model.glance.strip.waiting.isEmpty ? "\(model.glance.waiting)" : model.glance.strip.waiting)
+          .font(text(11, weight: .semibold))
+          .foregroundStyle(alertColor)
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
+      .padding(.horizontal, 6)
+      .padding(.vertical, 2)
+      .background(Capsule().fill(alertColor.opacity(0.16)))
+    } else if let lead = model.glance.rows.first {
+      HStack(spacing: 4) {
+        Image(systemName: activitySymbol(lead.activityKind))
+          .font(.system(size: 9, weight: .semibold))
+          .foregroundStyle(ringColor(for: lead))
+        Text(lead.activityDetail.isEmpty ? model.glance.strip.working : lead.activityDetail)
+          .font(text(11))
+          .foregroundStyle(cream)
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
+    } else {
+      Circle().fill(dim.opacity(0.4)).frame(width: 6, height: 6)
+    }
+  }
+
+  private var countDotsStrip: some View {
+    HStack(spacing: 6) {
+      HStack(spacing: 4) {
+        if model.glance.rows.isEmpty {
+          Circle().fill(dim.opacity(0.5)).frame(width: 6, height: 6)
+        } else {
+          ForEach(model.glance.rows.prefix(4)) { row in
+            Circle().fill(ringColor(for: row)).frame(width: 6, height: 6)
+          }
+        }
+        Text(model.glance.strip.working)
+          .font(text(11, weight: .medium))
+          .foregroundStyle(cream)
+          .lineLimit(1)
+      }
+      Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
+      if model.glance.waiting > 0 {
+        Text(model.glance.strip.waiting)
+          .font(text(11, weight: .semibold))
+          .foregroundStyle(wheatColor)
+          .lineLimit(1)
+      }
+    }
+    .padding(.horizontal, 12)
+  }
+
+  private var minimalBarStrip: some View {
+    let leadColor = model.glance.rows.first.map(ringColor(for:)) ?? dim.opacity(0.45)
+    return HStack(spacing: 6) {
+      HStack(spacing: 5) {
+        Capsule().fill(leadColor).frame(width: 18, height: 3.5)
+        Text("\(model.glance.working + model.glance.waiting)")
+          .font(text(10.5, weight: .semibold))
+          .foregroundStyle(cream)
+      }
+      Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
+      if model.glance.waiting > 0 {
+        Circle().fill(wheatColor).frame(width: 6, height: 6)
+      } else if !model.glance.rows.isEmpty {
+        Circle().fill(leafColor).frame(width: 5, height: 5)
+      }
+    }
+    .padding(.horizontal, 12)
   }
 }
 
 private struct RowView: View {
   let row: IslandRow
-  let font: Font
+  let titleFont: Font
+  let detailFont: Font
+  let badgeFont: Font
   let onOpen: (String) -> Void
   @State private var hovered = false
 
   var body: some View {
-    HStack(spacing: 8) {
-      Rectangle().fill(toneColor(row.tone)).frame(width: 7, height: 7)
-      Text("#\(row.number)").font(font).foregroundStyle(dim)
-      Text(row.title).font(font).foregroundStyle(cream).lineLimit(1).truncationMode(.tail)
-      Spacer(minLength: 8)
-      Text(row.doing).font(font).foregroundStyle(row.tone == .working ? dim : toneColor(row.tone)).lineLimit(1).truncationMode(.tail)
+    HStack(spacing: 10) {
+      AgentAvatarView(
+        row: row,
+        size: 28,
+        showEngineBadge: true,
+        font: titleFont
+      )
+
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 5) {
+          if let name = row.agentName, !name.isEmpty {
+            Text(name)
+              .font(titleFont)
+              .foregroundStyle(cream)
+              .lineLimit(1)
+          }
+          if let code = row.agentCode, !code.isEmpty {
+            Text(code)
+              .font(badgeFont)
+              .foregroundStyle(dim)
+              .padding(.horizontal, 4)
+              .padding(.vertical, 0.5)
+              .background(RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.08)))
+          }
+          if row.number > 0 {
+            Text("#\(row.number)")
+              .font(detailFont)
+              .foregroundStyle(dim)
+          }
+          Text(row.title)
+            .font(titleFont)
+            .foregroundStyle(cream.opacity(0.88))
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+
+        HStack(spacing: 4) {
+          Image(systemName: activitySymbol(row.activityKind))
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(row.tone == .working ? dim : toneColor(row.tone))
+          Text(row.activityDetail)
+            .font(detailFont)
+            .foregroundStyle(row.tone == .working ? dim : toneColor(row.tone))
+            .lineLimit(1)
+            .truncationMode(.tail)
+          if let sec = row.elapsedSec {
+            Text("· \(formatElapsed(sec))")
+              .font(detailFont)
+              .foregroundStyle(dim.opacity(0.75))
+              .lineLimit(1)
+          }
+        }
+      }
+
+      Spacer(minLength: 6)
+
+      if row.needsHuman {
+        let badgeColor = row.tone == .stuck ? berryColor : wheatColor
+        let label = row.tone == .stuck ? "去处理" : "去拍板"
+        Text(label)
+          .font(badgeFont)
+          .foregroundStyle(barkDark)
+          .padding(.horizontal, 7)
+          .padding(.vertical, 3)
+          .background(Capsule().fill(badgeColor))
+      }
     }
     .padding(.horizontal, 14)
     .frame(height: IslandLayout.rowHeight)

@@ -792,6 +792,7 @@ impl Shell {
         Some(
             div()
                 .id("devtools-overlay")
+                .occlude()
                 .absolute()
                 .bottom(px(44.0))
                 .left(px(24.0))

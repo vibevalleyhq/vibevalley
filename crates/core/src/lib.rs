@@ -47,6 +47,7 @@ pub use crate::projection::{
 };
 pub use crate::prompts::work_constraints;
 pub use crate::retro::issue_retro;
+pub use crate::rules::{CanonicalLink, LinkInvariantError, normalize_entity_pair, reject_hard_blocker_relation_name};
 pub use crate::status::{issue_order, pick_issues};
 
 #[cfg(test)]

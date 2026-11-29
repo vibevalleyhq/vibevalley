@@ -16,13 +16,13 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
-use vibevalley_mcp::McpTransportSpec;
 use vibevalley_protocol::{
     Agent, AgentProblem, AgentProblemLevel, ApiError, BizCode, Installation, InstallationAvailable, InstallationChecking, InstallationNotFound,
-    InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpTransportKind, ModelEntry, NoticeLevel, RuntimeInfo,
-    RuntimeRef, RuntimeSettings, Via,
+    InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpServerTransportKind, ModelEntry, NoticeLevel,
+    RuntimeInfo, RuntimeRef, RuntimeSettings, Via,
 };
 use vibevalley_runtime::machine::{MachineRegistry, MachineStatus as RtMachineStatus};
+use vibevalley_runtime::oar::mcp_install::HostMcpTransport;
 use vibevalley_runtime::oar::{HostMcpServer, Registry, Runtime};
 
 use super::preset::{
@@ -159,8 +159,8 @@ fn format_stdio_target(command: &str, args: &[String]) -> String {
 
 fn inventory_entry_from_host_mcp(server: HostMcpServer) -> InventoryEntry {
     let description = match &server.transport {
-        McpTransportSpec::Stdio { command, args, .. } => format_stdio_target(command, args),
-        McpTransportSpec::StreamableHttp { url, .. } => format!("streamableHttp · {url}"),
+        HostMcpTransport::Stdio { command, args, .. } => format_stdio_target(command, args),
+        HostMcpTransport::StreamableHttp { url, .. } => format!("streamableHttp · {url}"),
     };
     InventoryEntry {
         name: server.name,
@@ -172,8 +172,8 @@ fn inventory_entry_from_host_mcp(server: HostMcpServer) -> InventoryEntry {
 
 fn inventory_entry_from_mcp_entry(server: &McpServerEntry) -> InventoryEntry {
     let description = match server.transport {
-        McpTransportKind::Stdio => format_stdio_target(server.command.as_deref().unwrap_or_default(), &server.args),
-        McpTransportKind::StreamableHttp => format!("streamableHttp · {}", server.url.as_deref().unwrap_or_default()),
+        McpServerTransportKind::Stdio => format_stdio_target(server.command.as_deref().unwrap_or_default(), &server.args),
+        McpServerTransportKind::StreamableHttp => format!("streamableHttp · {}", server.url.as_deref().unwrap_or_default()),
     };
     InventoryEntry {
         name: server.name.clone(),
@@ -1153,7 +1153,7 @@ mod usage_tests {
                         HostMcpServer {
                             host: vibevalley_runtime::oar::McpHostId::Antigravity,
                             name: "github".into(),
-                            transport: McpTransportSpec::Stdio {
+                            transport: HostMcpTransport::Stdio {
                                 command: "npx".into(),
                                 args: vec!["-y".into(), "@modelcontextprotocol/server-github".into()],
                                 env: BTreeMap::new(),
@@ -1164,7 +1164,7 @@ mod usage_tests {
                         HostMcpServer {
                             host: vibevalley_runtime::oar::McpHostId::Antigravity,
                             name: "linear".into(),
-                            transport: McpTransportSpec::StreamableHttp {
+                            transport: HostMcpTransport::StreamableHttp {
                                 url: "https://mcp.linear.app/mcp".into(),
                                 headers: BTreeMap::new(),
                                 stateless: false,
@@ -1212,7 +1212,7 @@ mod usage_tests {
             &[McpServerEntry {
                 host: McpHostId::Antigravity,
                 name: "context7".into(),
-                transport: McpTransportKind::Stdio,
+                transport: McpServerTransportKind::Stdio,
                 command: Some("npx".into()),
                 args: vec!["-y".into(), "@upstash/context7-mcp".into()],
                 env: BTreeMap::new(),

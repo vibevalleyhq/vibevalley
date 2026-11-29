@@ -23,6 +23,10 @@ export interface VdpLayoutNode {
   readonly localBounds?: VdpUiBounds | undefined;
   readonly lineCount?: number | undefined;
   readonly focused?: boolean | undefined;
+  readonly naturalWidth?: number | undefined;
+  readonly naturalHeight?: number | undefined;
+  readonly imageError?: boolean | undefined;
+  readonly clipsChildren?: boolean | undefined;
   readonly pressable: boolean;
   readonly children?: readonly VdpLayoutNode[] | undefined;
 }
@@ -35,6 +39,11 @@ const optBounds = VdpUiBoundsSchema.nullish().transform((v) => v ?? undefined);
 const optLineCount = z
   .number()
   .int()
+  .nonnegative()
+  .nullish()
+  .transform((v) => v ?? undefined);
+const optPositiveDim = z
+  .number()
   .nonnegative()
   .nullish()
   .transform((v) => v ?? undefined);
@@ -53,6 +62,10 @@ const VdpLayoutNodeSchema: z.ZodType<VdpLayoutNode> = z.lazy(() =>
     localBounds: optBounds,
     lineCount: optLineCount,
     focused: optBool,
+    naturalWidth: optPositiveDim,
+    naturalHeight: optPositiveDim,
+    imageError: optBool,
+    clipsChildren: optBool,
     pressable: z.boolean().default(false),
     children: z
       .array(VdpLayoutNodeSchema)
@@ -254,4 +267,134 @@ export function assertInlineLayoutStable(before: VdpLayoutDump, after: VdpLayout
     throw new Error(`non-wrapping edit on "${opts.targetId}" shifted ${unexpectedShifts.length} node(s): ${sample}`);
   }
   return diff;
+}
+
+export interface BrokenImageIssue {
+  readonly id: string;
+  readonly surface: string;
+  readonly reason: string;
+}
+
+export interface ClippingOverflowIssue {
+  readonly childId: string;
+  readonly clipperId: string;
+  readonly surface: string;
+  readonly overflowPx: number;
+  readonly edge: "left" | "right" | "top" | "bottom";
+  readonly childBounds: VdpUiBounds;
+  readonly clipBounds: VdpUiBounds;
+}
+
+/** Finds any `role: "image"` nodes whose image failed (`imageError`) or lacks `naturalWidth > 0`. */
+export function findBrokenImages(dump: VdpLayoutDump): BrokenImageIssue[] {
+  const broken: BrokenImageIssue[] = [];
+  const walk = (node: VdpLayoutNode, surface: string) => {
+    if (node.role === "image") {
+      if (node.imageError === true) {
+        broken.push({ id: node.id, surface, reason: node.text ? `imageError=true: ${node.text}` : "imageError=true" });
+      } else if (node.naturalWidth !== undefined && node.naturalWidth <= 0) {
+        broken.push({ id: node.id, surface, reason: `naturalWidth=${node.naturalWidth}` });
+      } else if (node.bounds !== undefined && node.bounds.width > 0 && node.bounds.height > 0 && node.naturalWidth === undefined) {
+        broken.push({ id: node.id, surface, reason: "naturalWidth=undefined on mounted image bounds" });
+      }
+    }
+    for (const child of node.children ?? []) {
+      walk(child, surface);
+    }
+  };
+  for (const surfaceRoot of dump.surfaces) {
+    const surfaceName = surfaceRoot.surface ?? surfaceRoot.id.replace(/^view:/u, "");
+    walk(surfaceRoot, surfaceName);
+  }
+  return broken;
+}
+
+/** Asserts every rendered image node in the layout dump loaded with `naturalWidth > 0`. */
+export function assertImagesLoaded(dump: VdpLayoutDump): void {
+  const broken = findBrokenImages(dump);
+  if (broken.length > 0) {
+    const detail = broken
+      .slice(0, 8)
+      .map((item) => `${item.surface}::${item.id}(${item.reason})`)
+      .join(", ");
+    throw new Error(`found ${broken.length} unloaded/broken image node(s): ${detail}`);
+  }
+}
+
+/** Finds descendant nodes whose `bounds` extend beyond any enclosing `clipsChildren` ancestor bounds. */
+function findClippingOverflows(
+  dump: VdpLayoutDump,
+  opts?: { readonly tolerancePx?: number | undefined; readonly ignoreIdPrefixes?: readonly string[] | undefined },
+): ClippingOverflowIssue[] {
+  const tol = opts?.tolerancePx ?? 2;
+  const prefixes = opts?.ignoreIdPrefixes ?? DEFAULT_TRANSIENT_OVERLAY_PREFIXES;
+  const issues: ClippingOverflowIssue[] = [];
+
+  const checkAgainstClipper = (
+    child: VdpLayoutNode,
+    childBounds: VdpUiBounds,
+    clipper: { readonly id: string; readonly bounds: VdpUiBounds },
+    surface: string,
+  ) => {
+    const left = clipper.bounds.x - childBounds.x;
+    const right = childBounds.x + childBounds.width - (clipper.bounds.x + clipper.bounds.width);
+    const top = clipper.bounds.y - childBounds.y;
+    const bottom = childBounds.y + childBounds.height - (clipper.bounds.y + clipper.bounds.height);
+    const edges: readonly { readonly edge: ClippingOverflowIssue["edge"]; readonly px: number }[] = [
+      { edge: "left", px: left },
+      { edge: "right", px: right },
+      { edge: "top", px: top },
+      { edge: "bottom", px: bottom },
+    ];
+    for (const item of edges) {
+      if (item.px > tol) {
+        issues.push({
+          childId: child.id,
+          clipperId: clipper.id,
+          surface,
+          overflowPx: Math.round(item.px * 100) / 100,
+          edge: item.edge,
+          childBounds,
+          clipBounds: clipper.bounds,
+        });
+        return;
+      }
+    }
+  };
+
+  const walk = (node: VdpLayoutNode, surface: string, clippers: readonly { readonly id: string; readonly bounds: VdpUiBounds }[]) => {
+    if (!shouldIgnoreOverlay(node.id, prefixes) && node.bounds !== undefined && node.bounds.width > 0 && node.bounds.height > 0) {
+      for (const clipper of clippers) {
+        checkAgainstClipper(node, node.bounds, clipper, surface);
+      }
+    }
+    const nextClippers =
+      node.clipsChildren === true && node.bounds !== undefined && node.bounds.width > 0 && node.bounds.height > 0
+        ? [...clippers, { id: node.id, bounds: node.bounds }]
+        : clippers;
+    for (const child of node.children ?? []) {
+      walk(child, surface, nextClippers);
+    }
+  };
+
+  for (const surfaceRoot of dump.surfaces) {
+    const surfaceName = surfaceRoot.surface ?? surfaceRoot.id.replace(/^view:/u, "");
+    walk(surfaceRoot, surfaceName, []);
+  }
+  return issues;
+}
+
+/** Asserts no descendant node protrudes beyond an enclosing clipping container's bounds. */
+export function assertNoClippingOverflow(
+  dump: VdpLayoutDump,
+  opts?: { readonly tolerancePx?: number | undefined; readonly ignoreIdPrefixes?: readonly string[] | undefined },
+): void {
+  const issues = findClippingOverflows(dump, opts);
+  if (issues.length > 0) {
+    const detail = issues
+      .slice(0, 8)
+      .map((item) => `${item.surface}::${item.childId} > ${item.clipperId} (${item.edge} +${item.overflowPx}px)`)
+      .join(", ");
+    throw new Error(`detected ${issues.length} clipping overflow violation(s): ${detail}`);
+  }
 }

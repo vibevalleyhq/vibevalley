@@ -39,6 +39,7 @@ export function buildPromotedIssueDraft(m: ChatMessage, channel: Channel | undef
   return {
     text,
     attachmentFiles: [...m.attachments],
+    originChannelId: m.channel,
     ...(channel?.repo ? { repo: channel.repo } : {}),
   };
 }

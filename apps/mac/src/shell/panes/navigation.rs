@@ -237,13 +237,41 @@ impl Shell {
     }
 
     pub fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::host::restore_window_first_responder();
         self.ensure_panes(window, cx);
-        let Some(project) = self.workspace.ws.active() else { return };
-        let Some(tab) = project.layout.active_tab() else { return };
+        let Some(project) = self.workspace.ws.active() else {
+            window.focus(&self.focus, cx);
+            return;
+        };
+        let Some(tab) = project.layout.active_tab() else {
+            window.focus(&self.focus, cx);
+            return;
+        };
         let handle = match &tab.kind {
             PaneKind::Terminal { terminal_id, .. } => self.workspace.terminals.get(terminal_id).map(|t| t.view.read(cx).focus_handle(cx)),
             _ => self.workspace.panes.get(&(project.id(), tab.id)).map(|p| p.entity.focus_handle(cx)),
         };
         window.focus(&handle.unwrap_or_else(|| self.focus.clone()), cx);
+    }
+
+    pub(crate) fn restore_surface_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::host::restore_window_first_responder();
+        if self.overlays.palette.is_some() || self.overlays.startup.failure.is_some() {
+            return;
+        }
+        if self.overlays.launch.is_some() {
+            window.focus(&self.focus, cx);
+            return;
+        }
+        if self.chrome.modal_overlay || (!self.chrome.native_workspace && self.chrome.native_diorama.is_none()) {
+            let wb_focus = self.chrome.workbench.read(cx).focus_handle(cx);
+            if !wb_focus.contains_focused(window, cx) {
+                window.focus(&wb_focus, cx);
+            }
+            return;
+        }
+        if self.chrome.native_workspace {
+            self.focus_active_pane(window, cx);
+        }
     }
 }

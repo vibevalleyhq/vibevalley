@@ -16,8 +16,6 @@ const sampleNote: Note = {
   title: "设计稿和录屏在这，参考 https://example.com/design",
   noteType: "doc",
   sortOrder: 0,
-  channel: "general",
-  said: { channel: "general", number: 12 },
   by: localUserParticipant,
   byName: "You",
   version: 1,
@@ -40,6 +38,7 @@ function respondNoteDefaults(fake: ReturnType<typeof fakeHost>, list: Note[] = [
     extractedLinks: [],
   }));
   fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
   fake.respond("note.suggestion.list", () => []);
   fake.respond("note.history.list", () => []);
   fake.respond("note.type.list", () => []);
@@ -176,10 +175,31 @@ test("MessageTools overflow promotes a channel message to NewIssue with body, at
   expect(prefilled).toContain("/chat/general?m=7");
   expect(app.count("id:issue-attachment-tile")).toBe(4);
 
+  const createdLinks: unknown[] = [];
+  fake.respond("entity.link.upsert", (payload: unknown) => {
+    createdLinks.push(payload);
+    return {
+      id: "channel:general:discusses:issue:i-promoted-1",
+      sourceKind: "channel",
+      sourceId: "general",
+      kind: "discusses",
+      targetKind: "issue",
+      targetId: "i-promoted-1",
+      origin: "explicit",
+      createdBy: "user:self",
+      createdAt: SCENARIO_NOW,
+    };
+  });
+
   await app.press("id:issue-new-keep");
-  await fake.pumpUntil(app, () => createdIssues.length === 1);
+  await fake.pumpUntil(app, () => createdIssues.length === 1 && createdLinks.length === 1);
   expect(createdIssues[0]?.title).toContain("/chat/general?m=7");
   expect(createdIssues[0]?.attachments).toEqual(["a1", "a2", "a3", "a4"]);
+  expect(createdLinks[0]).toEqual({
+    source: { kind: "channel", id: "general" },
+    kind: "discusses",
+    target: { kind: "issue", id: "i-promoted-1" },
+  });
 });
 
 test("MessageTools overflow saves a channel message as a note with channel source and back-link", async () => {

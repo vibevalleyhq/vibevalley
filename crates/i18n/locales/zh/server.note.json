@@ -5,11 +5,9 @@
   "missing": "没有 {id} 这篇笔记",
   "noVersion": "「{title}」没有第 {version} 稿，最新是第 {latest} 稿",
   "made": "做了「{title}」",
-  "versioned": "「{title}」出了第 {version} 稿",
   "withNote": "{said}：{note}",
   "preview": {
-    "remove": "删掉「{title}」和它的 {n} 稿",
-    "cards": "频道里的卡片还在，点开说已经删掉了"
+    "remove": "删掉「{title}」和它的 {n} 稿"
   },
   "suggestion": {
     "empty": "建议里没有要改的东西",

@@ -1,0 +1,384 @@
+//! Helpers binding an issue's required [`Issue::body_note_id`] (`NoteType::Doc`)
+//! directly through `vibevalley_core`, `Storage`, and `ctx.service.note` while
+//! keeping `issue/` decoupled from the `note/` domain module.
+
+use std::collections::BTreeMap;
+
+use vibevalley_core::SliceMask;
+use vibevalley_core::collab::doc::doc_blocks_from_snapshot;
+use vibevalley_core::collab::{CollabDoc, CommitMeta, encode_frontiers};
+use vibevalley_core::note::doc::{
+    DOC_SCHEMA_VERSION, DocDocument, blocks_to_markdown, extract_doc_links, markdown_to_blocks, parse_doc_document, serialize_doc_document,
+};
+use vibevalley_core::note::{default_manifest, extract_note_preview, serialize_manifest, summary_from_note_preview};
+use vibevalley_protocol::{EntityRef, Issue, NoteFileEncoding, NoteFileWriteItem, NoteLinkRef, NoteType};
+
+use super::board::Board;
+use super::store::{BoardError, Result};
+use crate::service::DbError;
+use crate::service::note::{NewNote, NewVersion};
+
+struct BuiltDocArtifacts {
+    doc_json: String,
+    manifest_json: String,
+    preview_json: String,
+    summary: String,
+    links: Vec<NoteLinkRef>,
+    collab_snapshot: Vec<u8>,
+    frontiers_b64: String,
+    blocks: Vec<vibevalley_protocol::DocBlock>,
+}
+
+fn new_body_note_id() -> String {
+    format!("note_{}", uuid::Uuid::now_v7().simple())
+}
+
+fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, at: i64) -> Result<BuiltDocArtifacts> {
+    let blocks = markdown_to_blocks(markdown);
+    let doc_json = serialize_doc_document(&DocDocument {
+        version: DOC_SCHEMA_VERSION,
+        blocks: blocks.clone(),
+    })
+    .map_err(BoardError::Other)?;
+    let manifest_json = serialize_manifest(&default_manifest(note_id, NoteType::Doc, title)).map_err(BoardError::Other)?;
+
+    let mut files = BTreeMap::new();
+    files.insert("manifest.json".to_owned(), manifest_json.as_bytes().to_vec());
+    files.insert("structure/doc.json".to_owned(), doc_json.as_bytes().to_vec());
+    let preview = extract_note_preview(NoteType::Doc, &files);
+    let summary = summary_from_note_preview(&preview);
+    let preview_json = serde_json::to_string(&preview).map_err(|e| BoardError::Other(e.to_string()))?;
+    let links = extract_doc_links(&blocks);
+
+    let collab = CollabDoc::new();
+    collab
+        .text_update_diff("manifest.json", &manifest_json)
+        .map_err(|e| BoardError::Other(e.to_string()))?;
+    collab
+        .entry_put_text("manifest.json", "application/json", &manifest_json)
+        .map_err(|e| BoardError::Other(e.to_string()))?;
+    collab
+        .text_update_diff("structure/doc.json", &doc_json)
+        .map_err(|e| BoardError::Other(e.to_string()))?;
+    collab
+        .entry_put_text("structure/doc.json", "application/json", &doc_json)
+        .map_err(|e| BoardError::Other(e.to_string()))?;
+    collab.sync_doc_blocks(&blocks).map_err(|e| BoardError::Other(e.to_string()))?;
+    let frontiers = collab
+        .commit(&CommitMeta::user("user", Some(title.to_owned()), at))
+        .map_err(|e| BoardError::Other(e.to_string()))?;
+    let collab_snapshot = collab.export_snapshot().map_err(|e| BoardError::Other(e.to_string()))?;
+
+    Ok(BuiltDocArtifacts {
+        doc_json,
+        manifest_json,
+        preview_json,
+        summary,
+        links,
+        collab_snapshot,
+        frontiers_b64: encode_frontiers(&frontiers),
+        blocks,
+    })
+}
+
+impl Board {
+    /// Creates an internal embedded `NoteType::Doc` (`in_tree = false`) for a newly created issue
+    /// and returns `(note_id, summary)`.
+    pub(super) async fn create_embedded_body_note_async(&self, title: &str, markdown: &str, at: i64) -> Result<(String, String)> {
+        let note_id = new_body_note_id();
+        let built = build_doc_artifacts(&note_id, title, markdown, at)?;
+        let init_items = vec![NoteFileWriteItem {
+            path: "structure/doc.json".to_owned(),
+            content: built.doc_json.clone(),
+            encoding: Some(NoteFileEncoding::Utf8),
+            mime: Some("application/json".to_owned()),
+            expected_hash: None,
+        }];
+
+        let (storage_id, size, paths_list): (String, i64, Vec<String>) = if let Some(storage) = &self.storage() {
+            let (metas, _) = storage
+                .note
+                .init_directory_async(&note_id, NoteType::Doc, title, None, &init_items)
+                .await
+                .map_err(BoardError::Api)?;
+            storage
+                .note
+                .set_manifest_in_tree_async(&note_id, NoteType::Doc, title, Some(false))
+                .await
+                .map_err(BoardError::Api)?;
+            let (sid, total_size) = storage.note.snapshot_version_async(&note_id).await.map_err(BoardError::Api)?;
+            let paths: Vec<String> = metas.into_iter().map(|m| m.path).collect();
+            (sid, total_size, paths)
+        } else {
+            let total_size = (built.manifest_json.len() + built.doc_json.len()) as i64;
+            ("v1".to_owned(), total_size, vec!["manifest.json".to_owned(), "structure/doc.json".to_owned()])
+        };
+
+        let new_note = NewNote {
+            id: note_id.clone(),
+            title: title.to_owned(),
+            note_type: "doc".to_owned(),
+            parent_id: None,
+            sort_order: 0,
+            in_tree: false,
+            preview_json: Some(built.preview_json),
+            by_id: "user:self".to_owned(),
+            by_name: vibevalley_i18n::t("server.channel.name.user", &[]),
+            version: 1,
+            created_at: at,
+        };
+        let new_ver = NewVersion {
+            note_id: note_id.clone(),
+            version: 1,
+            storage_id,
+            size,
+            note: None,
+            by_id: "user:self".to_owned(),
+            by_name: vibevalley_i18n::t("server.channel.name.user", &[]),
+            created_at: at,
+        };
+
+        let svc = self.ctx.service.clone();
+        let svc_tx = svc.clone();
+        let nid_tx = note_id.clone();
+        let frontiers_tx = built.frontiers_b64.clone();
+        let snapshot_tx = built.collab_snapshot;
+        let paths_tx = paths_list;
+        let links_tx = built.links;
+        if let Err(err) = svc
+            .transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.add_in_tx(tx, new_note).await?;
+                    svc_tx.note.add_version_in_tx(tx, new_ver).await?;
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid_tx, &snapshot_tx, at).await?;
+                    svc_tx.note.set_seq_in_tx(tx, &nid_tx, 1, at).await?;
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(tx, &nid_tx, 1, "user", Some(&frontiers_tx), &paths_tx, &[], at)
+                        .await?;
+                    svc_tx
+                        .link
+                        .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: nid_tx }, &links_tx, "user:self", at)
+                        .await
+                })
+            })
+            .await
+        {
+            if let Some(storage) = &self.storage() {
+                let _ = storage.note.delete_directory_async(&note_id).await;
+            }
+            return Err(BoardError::Store(err));
+        }
+
+        Ok((note_id, built.summary))
+    }
+
+    /// Writes updated Markdown into an issue's `body_note_id` Doc and refreshes its cached preview & links.
+    pub(super) async fn write_body_note_markdown_async(&self, note_id: &str, title: &str, markdown: &str, at: i64) -> Result<String> {
+        let Some(row) = self.ctx.service.note.get(note_id).await? else {
+            return Ok(markdown.to_owned());
+        };
+        let built = build_doc_artifacts(note_id, title, markdown, at)?;
+        let is_uninitialized = row.seq == 0;
+        let doc_title = if row.in_tree { row.title.as_str() } else { title };
+        let seed_version: Option<(String, i64, String)> = if let Some(storage) = &self.storage() {
+            if is_uninitialized {
+                let init_items = vec![NoteFileWriteItem {
+                    path: "structure/doc.json".to_owned(),
+                    content: built.doc_json.clone(),
+                    encoding: Some(NoteFileEncoding::Utf8),
+                    mime: Some("application/json".to_owned()),
+                    expected_hash: None,
+                }];
+                storage
+                    .note
+                    .init_directory_async(note_id, NoteType::Doc, doc_title, None, &init_items)
+                    .await
+                    .map_err(BoardError::Api)?;
+                storage
+                    .note
+                    .set_manifest_in_tree_async(note_id, NoteType::Doc, doc_title, Some(row.in_tree))
+                    .await
+                    .map_err(BoardError::Api)?;
+                let (sid, total_size) = storage.note.snapshot_version_async(note_id).await.map_err(BoardError::Api)?;
+                (row.version == 0).then(|| (sid, total_size, vibevalley_i18n::t("server.channel.name.user", &[])))
+            } else {
+                storage
+                    .note
+                    .write_files_async(
+                        note_id,
+                        NoteType::Doc,
+                        doc_title,
+                        &[NoteFileWriteItem {
+                            path: "structure/doc.json".to_owned(),
+                            content: built.doc_json.clone(),
+                            encoding: Some(NoteFileEncoding::Utf8),
+                            mime: Some("application/json".to_owned()),
+                            expected_hash: None,
+                        }],
+                    )
+                    .await
+                    .map_err(BoardError::Api)?;
+                if !row.in_tree && row.title != title {
+                    storage
+                        .note
+                        .sync_manifest_title_async(note_id, NoteType::Doc, title)
+                        .await
+                        .map_err(BoardError::Api)?;
+                }
+                None
+            }
+        } else if is_uninitialized && row.version == 0 {
+            let total_size = (built.manifest_json.len() + built.doc_json.len()) as i64;
+            Some(("v1".to_owned(), total_size, vibevalley_i18n::t("server.channel.name.user", &[])))
+        } else {
+            None
+        };
+
+        let collab = match self.ctx.service.note.collab_snapshot(note_id).await? {
+            Some(bytes) => CollabDoc::from_snapshot(&bytes).unwrap_or_else(|_| CollabDoc::new()),
+            None => CollabDoc::new(),
+        };
+        if is_uninitialized {
+            collab
+                .text_update_diff("manifest.json", &built.manifest_json)
+                .map_err(|e| BoardError::Other(e.to_string()))?;
+            collab
+                .entry_put_text("manifest.json", "application/json", &built.manifest_json)
+                .map_err(|e| BoardError::Other(e.to_string()))?;
+        }
+        collab
+            .text_update_diff("structure/doc.json", &built.doc_json)
+            .map_err(|e| BoardError::Other(e.to_string()))?;
+        collab
+            .entry_put_text("structure/doc.json", "application/json", &built.doc_json)
+            .map_err(|e| BoardError::Other(e.to_string()))?;
+        collab.sync_doc_blocks(&built.blocks).map_err(|e| BoardError::Other(e.to_string()))?;
+        let frontiers = collab
+            .commit(&CommitMeta::user("user", Some("Update issue body".to_owned()), at))
+            .map_err(|e| BoardError::Other(e.to_string()))?;
+        let snapshot = collab.export_snapshot().map_err(|e| BoardError::Other(e.to_string()))?;
+        let frontiers_b64 = encode_frontiers(&frontiers);
+        let new_seq = row.seq + 1;
+        let init_paths: Vec<String> = if is_uninitialized {
+            vec!["manifest.json".to_owned(), "structure/doc.json".to_owned()]
+        } else {
+            vec!["structure/doc.json".to_owned()]
+        };
+
+        let svc = self.ctx.service.clone();
+        let svc_tx = svc.clone();
+        let nid_tx = note_id.to_owned();
+        let preview_tx = built.preview_json.clone();
+        let update_title = (!row.in_tree && row.title != title).then(|| title.to_owned());
+        svc.transaction::<_, DbError>(move |tx| {
+            Box::pin(async move {
+                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &nid_tx, &snapshot, at).await?;
+                if let Some((storage_id, size, by_name)) = seed_version {
+                    svc_tx
+                        .note
+                        .add_version_in_tx(
+                            tx,
+                            NewVersion {
+                                note_id: nid_tx.clone(),
+                                version: 1,
+                                storage_id,
+                                size,
+                                note: None,
+                                by_id: "user:self".to_owned(),
+                                by_name,
+                                created_at: at,
+                            },
+                        )
+                        .await?;
+                    svc_tx.note.set_version_in_tx(tx, &nid_tx, 1, at).await?;
+                }
+                if let Some(new_title) = update_title {
+                    svc_tx.note.rename_in_tx(tx, &nid_tx, &new_title, at).await?;
+                }
+                svc_tx.note.set_preview_json_in_tx(tx, &nid_tx, Some(&preview_tx), at).await?;
+                svc_tx.note.set_seq_in_tx(tx, &nid_tx, new_seq, at).await?;
+                svc_tx.note.clear_legacy_markdown_seed_in_tx(tx, &nid_tx).await?;
+                let links_tx = built.links;
+                let nid_link_tx = nid_tx.clone();
+                svc_tx
+                    .note
+                    .add_file_change_in_tx(tx, &nid_tx, new_seq, "user", Some(&frontiers_b64), &init_paths, &[], at)
+                    .await?;
+                svc_tx
+                    .link
+                    .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: nid_link_tx.clone() }, &links_tx, "user:self", at)
+                    .await?;
+                if let Some(issue) = svc_tx.issue.find_by_body_note_id_in_tx(tx, &nid_link_tx).await? {
+                    svc_tx
+                        .link
+                        .replace_parsed_links_in_tx(tx, &EntityRef::Issue { id: issue.id }, &links_tx, "user:self", at)
+                        .await?;
+                }
+                Ok(())
+            })
+        })
+        .await?;
+
+        self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB | SliceMask::INBOX);
+        Ok(built.summary)
+    }
+
+    /// Hydrates any `seq == 0` legacy issue body notes synthesized by Batch 3 migration into
+    /// full 24-block Docs, Loro snapshots, and storage directories on board startup.
+    pub(super) async fn hydrate_migrated_body_notes_async(&self) -> Result<()> {
+        let seeds = self.ctx.service.note.pending_legacy_markdown_seeds().await?;
+        for (note_id, markdown) in seeds {
+            let Some(row) = self.ctx.service.note.get(&note_id).await? else {
+                continue;
+            };
+            self.write_body_note_markdown_async(&note_id, &row.title, &markdown, row.created_at).await?;
+        }
+        Ok(())
+    }
+
+    /// Reads the full Markdown body of an issue from its `body_note_id` Doc for prompts/tools.
+    pub async fn read_body_note_markdown_async(&self, issue: &Issue) -> String {
+        if let Some(storage) = &self.storage()
+            && let Ok(files) = storage.note.read_all_raw_async(&issue.body_note_id, None).await
+            && let Some(bytes) = files.get("structure/doc.json")
+            && let Ok(raw) = std::str::from_utf8(bytes)
+            && let Ok(doc) = parse_doc_document(raw)
+        {
+            return blocks_to_markdown(&doc.blocks);
+        }
+        if let Ok(Some(snapshot)) = self.ctx.service.note.collab_snapshot(&issue.body_note_id).await
+            && let Ok(collab) = CollabDoc::from_snapshot(&snapshot)
+        {
+            let snap = collab.project_snapshot();
+            if let Some(blocks) = doc_blocks_from_snapshot(&snap) {
+                return blocks_to_markdown(&blocks);
+            }
+        }
+        issue.description.clone()
+    }
+
+    /// Cleans up an unshared, hidden (`in_tree == false`) embedded body note after its issue is removed.
+    pub(super) async fn cleanup_orphan_body_note_async(&self, body_note_id: &str) {
+        let Ok(Some(row)) = self.ctx.service.note.get(body_note_id).await else {
+            return;
+        };
+        if row.in_tree {
+            return;
+        }
+        let Ok(ref_count) = self.ctx.service.issue.count_referencing_body_note(body_note_id).await else {
+            return;
+        };
+        if ref_count > 0 {
+            return;
+        }
+        if let Err(err) = self.ctx.service.note.delete(body_note_id).await {
+            tracing::warn!(note_id = %body_note_id, error = %err, "failed to delete orphaned embedded body note row");
+            return;
+        }
+        if let Some(storage) = &self.storage() {
+            let _ = storage.note.delete_directory_async(body_note_id).await;
+        }
+        self.ctx.mark_dirty(SliceMask::COLLAB);
+    }
+}

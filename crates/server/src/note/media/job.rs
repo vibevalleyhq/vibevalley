@@ -1241,10 +1241,11 @@ impl Media {
     }
 
     pub(crate) async fn create_image_for_caller_async(&self, caller: Caller, request: MediaImageRequest) -> Result<MediaImageJob, ApiError> {
-        if caller != Caller::User {
-            return Err(refused("userRequired"));
-        }
-        self.image_async(request, MediaSource::User {}).await
+        let source = match caller {
+            Caller::User | Caller::Session => MediaSource::User {},
+            _ => return Err(refused("userRequired")),
+        };
+        self.image_async(request, source).await
     }
 
     pub(crate) async fn create_speech_for_caller_async(&self, caller: Caller, request: MediaSpeechRequest) -> Result<MediaSpeechJob, ApiError> {

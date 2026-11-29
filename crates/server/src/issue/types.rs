@@ -152,8 +152,9 @@ pub enum IssueChange {
     Assigned(String),
     Started {
         session: String,
-        worker: bool,
+        drafting_name: Option<String>,
     },
+    DraftCleared,
     Paused(HumanPause),
     Resumed,
     Mandate(IssueMandate),
@@ -163,9 +164,11 @@ impl IssueChange {
     pub(crate) fn dirty_mask(&self) -> SliceMask {
         let base = SliceMask::BOARD | SliceMask::INBOX | SliceMask::FARM;
         match self {
-            IssueChange::Reopened | IssueChange::Delivered(_, _) | IssueChange::Stuck { conflict: Some(_), .. } | IssueChange::Started { .. } => {
-                base | SliceMask::SESSIONS
-            }
+            IssueChange::Reopened
+            | IssueChange::Delivered(_, _)
+            | IssueChange::Stuck { conflict: Some(_), .. }
+            | IssueChange::Started { .. }
+            | IssueChange::DraftCleared => base | SliceMask::SESSIONS,
             IssueChange::Queued
             | IssueChange::Unqueued
             | IssueChange::Revived
@@ -219,6 +222,7 @@ impl IssueChange {
                 t.closed_at = Some(at);
                 t.conflict = None;
                 t.queued_at = None;
+                t.refining = None;
                 t.questions.clear();
                 t.mandate.pause = None;
             }
@@ -226,6 +230,7 @@ impl IssueChange {
                 t.canceled = Some(why);
                 t.closed_at = Some(at);
                 t.queued_at = None;
+                t.refining = None;
                 t.mandate.pause = None;
             }
             IssueChange::Stuck { why, conflict } => {
@@ -263,6 +268,7 @@ impl IssueChange {
                 t.description = description;
                 t.criteria = criteria;
                 t.questions = questions;
+                t.refining = None;
             }
             IssueChange::Reported {
                 questions,
@@ -296,18 +302,27 @@ impl IssueChange {
                     executions: vec![],
                 });
             }
-            IssueChange::Started { session, worker } => {
+            IssueChange::Started { session, drafting_name } => {
                 t.queued_at = None;
-                if worker {
-                    t.questions.clear();
-                    t.reviewed_at = None;
-                    t.mandate.pause = None;
-                    if t.latest_session_id() != Some(&session)
-                        && let Some(a) = t.assignments.iter_mut().rev().find(|a| a.ended_at.is_none())
-                    {
-                        a.executions.push(Execution::Worker { session, started_at: at });
+                match drafting_name {
+                    Some(name) => {
+                        t.refining = Some(vibevalley_protocol::IssueRefining { session, name });
+                    }
+                    None => {
+                        t.refining = None;
+                        t.questions.clear();
+                        t.reviewed_at = None;
+                        t.mandate.pause = None;
+                        if t.latest_session_id() != Some(&session)
+                            && let Some(a) = t.assignments.iter_mut().rev().find(|a| a.ended_at.is_none())
+                        {
+                            a.executions.push(Execution::Worker { session, started_at: at });
+                        }
                     }
                 }
+            }
+            IssueChange::DraftCleared => {
+                t.refining = None;
             }
             IssueChange::Paused(pause) => {
                 t.mandate.pause = Some(pause);

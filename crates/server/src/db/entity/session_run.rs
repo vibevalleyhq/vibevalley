@@ -6,7 +6,6 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: String,
     pub session: String,
-    pub issue: Option<String>,
     pub triggered_by: String,
     #[sea_orm(column_type = "Text")]
     pub heard: String,

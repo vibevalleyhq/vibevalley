@@ -165,9 +165,10 @@ impl ReviewProvider for Bound {
                 .await
                 .map_err(|e| Error::Invalid(e.message))?;
             let deliverables = serde_json::to_string(&ReviewDeliverables { report, changes, notes })?;
+            let body_markdown = o.issue.read_body_note_markdown_async(&issue).await;
             const EVIDENCE_CHARS: usize = 16_000;
             Ok(Some(OutcomeReview {
-                task_prompt: format!("{}\n{}", issue.title, issue.description),
+                task_prompt: build_outcome_review_task_prompt(&issue.title, &body_markdown, &issue.description),
                 rubric: Rubric {
                     markdown: issue
                         .criteria
@@ -624,6 +625,15 @@ impl Execution {
     }
 }
 
+fn build_outcome_review_task_prompt(title: &str, body_markdown: &str, legacy_description: &str) -> String {
+    let body = if body_markdown.trim().is_empty() {
+        legacy_description.trim()
+    } else {
+        body_markdown.trim()
+    };
+    if body.is_empty() { title.to_owned() } else { format!("{title}\n\n{body}") }
+}
+
 fn approval_error(error: Error) -> ApiError {
     let code = match error {
         Error::Missing(_) => BizCode::OrchestratorNotFound,
@@ -654,5 +664,17 @@ mod tests {
 
         let compaction: CompactionEntryPayload = serde_json::from_value(serde_json::json!({ "summary": "done" })).unwrap();
         assert_eq!(compaction.summary, "done");
+    }
+
+    #[test]
+    fn outcome_review_task_prompt_prefers_body_note_markdown_over_legacy_description() {
+        assert_eq!(
+            build_outcome_review_task_prompt("Ship #198", "## Updated Body\n- Check images", "Stale legacy description"),
+            "Ship #198\n\n## Updated Body\n- Check images"
+        );
+        assert_eq!(
+            build_outcome_review_task_prompt("Ship #198", "   \n ", "Legacy fallback"),
+            "Ship #198\n\nLegacy fallback"
+        );
     }
 }

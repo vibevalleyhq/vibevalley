@@ -7,9 +7,10 @@ import "@vibevalley/i18n/catalogs";
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
 
-async function mountSettings(route: string, locale: "en" | "zh") {
+async function mountSettings(route: string, locale: "en" | "zh", configure?: (fake: ReturnType<typeof fakeHost>) => void) {
   setLocale(locale);
   const fake = fakeHost(scenarios.typical, { route, locale });
+  configure?.(fake);
   const app = await open("../../app/main.tsx", {
     width: 1200,
     height: 800,
@@ -22,97 +23,222 @@ async function mountSettings(route: string, locale: "en" | "zh") {
   return { app, fake };
 }
 
-test("SettingsPage renders Skills and Memory sections directly and searches skills (en)", async () => {
-  const { app, fake } = await mountSettings("/settings/skills", "en");
+test("SettingsPage renders 5 orthogonal nav sections and switches Memory/Skills via capabilities subtab (en)", async () => {
+  const { app, fake } = await mountSettings("/settings/capabilities/skills", "en");
   expect(app.count("id:settings-nav")).toBe(1);
-  expect(app.count("id:settings-section-skills")).toBe(1);
-  expect(app.count("id:settings-section-memory")).toBe(1);
+  expect(app.count("id:settings-section-general")).toBe(1);
+  expect(app.count("id:settings-section-models")).toBe(1);
+  expect(app.count("id:settings-section-capabilities")).toBe(1);
+  expect(app.count("id:settings-section-integrations")).toBe(1);
+  expect(app.count("id:settings-section-about")).toBe(1);
+  expect(app.count("id:settings-section-profile")).toBe(0);
+  expect(app.count("id:settings-section-appearance")).toBe(0);
+  expect(app.count("id:settings-section-providers")).toBe(0);
+  expect(app.count("id:settings-section-voice")).toBe(0);
+  expect(app.count("id:settings-section-memory")).toBe(0);
+  expect(app.count("id:settings-section-skills")).toBe(0);
+  expect(app.count("id:settings-section-mcp")).toBe(0);
+  expect(app.count("id:settings-section-github")).toBe(0);
+  expect(app.count("id:settings-section-chat")).toBe(0);
+  expect(app.count("id:settings-section-remote")).toBe(0);
+  expect(app.count("id:settings-section-data")).toBe(0);
+
+  expect(app.count("id:settings-capabilities")).toBe(1);
   expect(app.count("id:settings-skills")).toBe(1);
   expect(app.count("id:skills-book")).toBe(1);
+  expect(app.count("id:capabilities-go-runtimes")).toBe(1);
+  expect(app.count("id:capabilities-go-agents")).toBe(1);
 
-  await app.press("id:settings-section-memory");
+  await app.press("id:capabilities-subtab-memory");
   await fake.pumpUntil(app, () => app.count("id:memory-form") === 1);
   expect(app.count("id:settings-memory")).toBe(1);
   expect(app.count("id:memory-form")).toBe(1);
-
-  await app.type("id:settings-search", "skills");
-  expect(app.count("id:settings-section-skills")).toBe(1);
-  expect(app.count("id:settings-section-general")).toBe(0);
 });
 
-test("SettingsPage search finds Memory by external source keyword (en)", async () => {
-  const { app, fake } = await mountSettings("/settings/memory", "en");
-  await fake.pumpUntil(app, () => app.count("id:memory-form") === 1);
-  expect(app.count("id:settings-memory")).toBe(1);
-  expect(app.count("id:memory-form")).toBe(1);
+test("SettingsPage row-level instant search finds hits, jumps on click/Enter without clearing query, and highlights matching rows (en & zh)", async () => {
+  const { app, fake } = await mountSettings("/settings/general", "en", (f) => {
+    f.respond("remote.status", () => ({
+      enabled: false,
+      listening: false,
+      port: 8791,
+      tailscaleOnline: false,
+      devices: [],
+    }));
+  });
+  await fake.pumpUntil(app, () => app.count("id:profile-settings-page") === 1);
 
   await app.type("id:settings-search", "EverOS");
-  expect(app.count("id:settings-section-memory")).toBe(1);
-  expect(app.count("id:settings-section-skills")).toBe(0);
+  expect(app.count("id:settings-search-results")).toBe(1);
+  expect(app.count("id:settings-search-hit-memory-sources")).toBe(1);
+  expect(app.count("id:settings-section-general")).toBe(0);
+
+  await app.press("id:settings-search-hit-memory-sources");
+  await fake.pumpUntil(app, () => app.count("id:memory-form") === 1);
+  expect(app.value("id:settings-search")).toBe("EverOS");
+
+  await app.press("id:settings-search-clear");
+  expect(app.count("id:settings-section-general")).toBe(1);
+
+  // Enter jumps directly to the first matching hit and highlights matching SettingRows via SettingsSearch.
+  await app.type("id:settings-search", "Theme");
+  expect(app.count("id:settings-search-hit-theme")).toBe(1);
+  await app.keyboard.press("enter");
+  await fake.pumpUntil(app, () => app.count("id:appearance-specimen") === 1);
+  expect(app.value("id:settings-search")).toBe("Theme");
+
+  // Non-matching query displays empty state.
+  await app.press("id:settings-search-clear");
+  await app.type("id:settings-search", "zzznomatchzzz");
+  expect(app.count("id:settings-search-empty")).toBe(1);
+
+  // Chinese search finds 技能 and 记忆 hits.
+  const zhApp = await mountSettings("/settings/general", "zh");
+  await zhApp.app.type("id:settings-search", "技能");
+  expect(zhApp.app.count("id:settings-search-hit-skills-catalog")).toBe(1);
+  expect(zhApp.app.count("id:settings-search-hit-memory-sources")).toBe(0);
+
+  await zhApp.app.press("id:settings-search-clear");
+  await zhApp.app.type("id:settings-search", "记忆");
+  expect(zhApp.app.count("id:settings-search-hit-memory-sources")).toBe(1);
+  expect(zhApp.app.count("id:settings-search-hit-skills-catalog")).toBe(0);
 });
 
-test("SettingsPage search finds 技能 and 记忆 in Chinese locale", async () => {
-  const skillsApp = await mountSettings("/settings/memory", "zh");
-  await skillsApp.fake.pumpUntil(skillsApp.app, () => skillsApp.app.count("id:memory-form") === 1);
-  expect(skillsApp.app.count("id:settings-memory")).toBe(1);
-  expect(skillsApp.app.count("id:memory-form")).toBe(1);
-
-  await skillsApp.app.type("id:settings-search", "技能");
-  expect(skillsApp.app.count("id:settings-section-skills")).toBe(1);
-  expect(skillsApp.app.count("id:settings-section-memory")).toBe(0);
-
-  const memoryApp = await mountSettings("/settings/skills", "zh");
-  await memoryApp.app.type("id:settings-search", "记忆");
-  expect(memoryApp.app.count("id:settings-section-memory")).toBe(1);
-  expect(memoryApp.app.count("id:settings-section-skills")).toBe(0);
-});
-
-test("SettingsPage general and appearance render separate sections with split IA groups (zh & en)", async () => {
+test("SettingsPage merges General & Appearance (+ Profile) and Data & About cleanly (zh & en)", async () => {
   const zh = await mountSettings("/settings/general", "zh");
+  await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:profile-settings-page") === 1);
   expect(zh.app.count("id:desk")).toBe(0);
   const zhTexts = zh.app.texts();
-  expect(zhTexts).toContain("个人与项目");
+  expect(zhTexts).toContain("工作台与能力");
   expect(zhTexts).toContain("连接与集成");
   expect(zhTexts).toContain("数据与关于");
-  expect(zhTexts).toContain("调整界面语言与启动默认页面。");
-  expect(zhTexts).toContain("语言");
+  expect(zhTexts).toContain("通用与外观");
+  expect(zhTexts).toContain("模型与语音");
+  expect(zhTexts).toContain("记忆与能力");
   expect(zhTexts).toContain("对整个 VibeValley");
-  expect(zhTexts).toContain("启动");
   expect(zhTexts).toContain("只对这台设备");
-  expect(zh.app.count("id:settings-section-profile")).toBe(1);
-  expect(zh.app.count("id:settings-section-appearance")).toBe(1);
-  expect(zh.app.count("id:settings-section-mcp")).toBe(1);
-  expect(zh.app.count("id:settings-section-data")).toBe(1);
-  expect(zh.app.count("id:settings-section-about")).toBe(1);
-  expect(zh.app.count("id:theme-dark")).toBe(0);
-
-  await zh.app.press("id:settings-section-data");
-  await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:data-storage-backend") === 1);
-  expect(zh.app.count("id:about-version")).toBe(0);
+  // Profile, General, and Appearance all render together on /settings/general.
+  expect(zh.app.count("id:profile-settings-page")).toBe(1);
+  expect(zh.app.count("id:start-workbench")).toBe(1);
+  expect(zh.app.count("id:theme-dark")).toBe(1);
+  expect(zh.app.count("id:motion-off")).toBe(1);
+  expect(zh.app.count("id:appearance-specimen")).toBe(1);
 
   await zh.app.press("id:settings-section-about");
-  await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:about-version") === 1);
-  expect(zh.app.count("id:data-storage-backend")).toBe(0);
+  await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:about-version") === 1 && zh.app.count("id:data-storage-backend") === 1);
 
   const en = await mountSettings("/settings/general", "en");
+  await en.fake.pumpUntil(en.app, () => en.app.count("id:profile-settings-page") === 1);
   const enTexts = en.app.texts();
-  expect(enTexts).toContain("Profile & Projects");
+  expect(enTexts).toContain("Workbench & Capabilities");
   expect(enTexts).toContain("Connections & Integrations");
   expect(enTexts).toContain("Data & About");
-  expect(enTexts).toContain("Configure interface language and startup behavior.");
-  expect(enTexts).toContain("Language");
+  expect(enTexts).toContain("General & Appearance");
+  expect(enTexts).toContain("Models & Voice");
+  expect(enTexts).toContain("Memory & Capabilities");
   expect(enTexts).toContain("For all of VibeValley");
-  expect(enTexts).toContain("Startup");
   expect(enTexts).toContain("This device only");
-  expect(enTexts).toContain("Appearance");
-
-  await en.app.press("id:settings-section-appearance");
-  await en.fake.pumpUntil(en.app, () => en.app.count("id:theme-dark") === 1);
+  expect(en.app.count("id:theme-dark")).toBe(1);
   expect(en.app.count("id:motion-off")).toBe(1);
 });
 
-test("SettingsPage omits unlabelled lone file icon on /settings/models and /settings/memory", async () => {
-  for (const route of ["/settings/models", "/settings/memory"]) {
+test("SettingsPage redirects all 11 legacy routes cleanly", async () => {
+  const cases: readonly { readonly route: string; readonly readyTestId: string }[] = [
+    { route: "/settings/profile", readyTestId: "profile-settings-page" },
+    { route: "/settings/appearance", readyTestId: "appearance-specimen" },
+    { route: "/settings/providers", readyTestId: "model-providers-form" },
+    { route: "/settings/voice", readyTestId: "voice-config" },
+    { route: "/settings/memory", readyTestId: "memory-form" },
+    { route: "/settings/skills", readyTestId: "skills-book" },
+    { route: "/settings/skills/new", readyTestId: "skill-form" },
+    { route: "/settings/mcp", readyTestId: "mcp-settings-page" },
+    { route: "/settings/github", readyTestId: "github-token-form" },
+    { route: "/settings/chat/feishu", readyTestId: "connector-feishu" },
+    { route: "/settings/remote", readyTestId: "remote-access-page" },
+    { route: "/settings/data", readyTestId: "data-storage-backend" },
+  ];
+
+  const { app, fake } = await mountSettings("/settings/general", "en", (f) => {
+    f.respond("remote.status", () => ({
+      enabled: false,
+      listening: false,
+      port: 8791,
+      tailscaleOnline: false,
+      devices: [],
+    }));
+  });
+  for (const item of cases) {
+    await app.host.send("route", item.route);
+    await fake.pumpUntil(app, () => app.count(`id:${item.readyTestId}`) === 1);
+  }
+});
+
+test("SettingsPage Integrations overview renders 4 live cards and navigates to sub-pages with back button", async () => {
+  const { app, fake } = await mountSettings("/settings/integrations", "en", (f) => {
+    f.respond("runtime.mcp.list", () => ({
+      serverName: "vibevalley",
+      stdioCommand: "vibevalley",
+      stdioArgs: ["mcp"],
+      httpUrl: "http://127.0.0.1:8790/mcp",
+      hosts: [
+        {
+          id: "claude",
+          label: "Claude Code",
+          installed: true,
+          configPath: "/Users/test/.claude.json",
+          status: { kind: "installed", transport: "stdio" },
+          supportsStdio: true,
+          supportsHttp: true,
+          stdioSnippet: "{}",
+        },
+        {
+          id: "codex",
+          label: "Codex",
+          installed: false,
+          configPath: "/Users/test/.codex/config.toml",
+          status: { kind: "notInstalled" },
+          supportsStdio: true,
+          supportsHttp: true,
+          stdioSnippet: "{}",
+        },
+      ],
+    }));
+    f.respond("github.get", () => ({
+      installed: false,
+      version: null,
+      loggedIn: true,
+      account: "octocat",
+      authMode: "token",
+      reason: "",
+      checkedAt: SCENARIO_NOW,
+    }));
+    f.respond("remote.status", () => ({
+      enabled: true,
+      listening: true,
+      port: 8791,
+      tailscaleOnline: false,
+      devices: [{ id: "d1", name: "iPhone", platform: "ios", scope: "remote", createdAt: SCENARIO_NOW }],
+    }));
+  });
+
+  await fake.pumpUntil(app, () => app.count("id:integrations-overview") === 1 && app.texts().includes("1/2 installed"));
+  expect(app.count("id:integration-card-mcp")).toBe(1);
+  expect(app.count("id:integration-card-github")).toBe(1);
+  expect(app.count("id:integration-card-chat")).toBe(1);
+  expect(app.count("id:integration-card-remote")).toBe(1);
+  expect(app.texts()).toContain("Connected via Token");
+  expect(app.texts()).toContain("Enabled · 1 devices");
+
+  await app.press("id:integration-open-mcp");
+  await fake.pumpUntil(app, () => app.count("id:mcp-settings-page") === 1);
+  expect(app.count("id:integrations-back")).toBe(1);
+  expect(app.count("id:integrations-subtab")).toBe(1);
+
+  await app.press("id:integrations-back");
+  await fake.pumpUntil(app, () => app.count("id:integrations-overview") === 1);
+});
+
+test("SettingsPage omits unlabelled lone file icon on /settings/models and /settings/capabilities/memory", async () => {
+  for (const route of ["/settings/models", "/settings/capabilities/memory"]) {
     const { app, fake } = await mountSettings(route, "en");
     await fake.pump(app);
     const texts = app.texts();
@@ -123,7 +249,7 @@ test("SettingsPage omits unlabelled lone file icon on /settings/models and /sett
 
 test("SkillsPage auto-selects first built-in skill when no installed/own skills exist and avoids mid-text clipping at 900x720", async () => {
   setLocale("en");
-  const fake = fakeHost(scenarios.typical, { route: "/settings/skills", locale: "en" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/capabilities/skills", locale: "en" });
   const runtimes = (scenarios.typical.responses["runtime.list"] as readonly Record<string, unknown>[]).map((r) => ({
     ...r,
     skills: [],
@@ -161,7 +287,7 @@ test("SkillsPage auto-selects first built-in skill when no installed/own skills 
 
 test("ConnectorsPage stacks horizontal selector below xl (< 1280px) so ConnectorCard is not squeezed at 900x720", async () => {
   setLocale("en");
-  const fake = fakeHost(scenarios.typical, { route: "/settings/chat/weixin", locale: "en" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/chat/weixin", locale: "en" });
   const app = await open("../../app/main.tsx", {
     width: 900,
     height: 720,
@@ -178,11 +304,11 @@ test("ConnectorsPage stacks horizontal selector below xl (< 1280px) so Connector
   expect(cardBox.width).toBeGreaterThan(450);
 });
 
-test("SettingsPage collapses duplicate voice readiness warnings, omits self-pointing fix link on /settings/providers, and clears nav active state", async () => {
+test("SettingsPage collapses duplicate voice readiness warnings, omits self-pointing fix link on /settings/models/providers, and clears nav active state", async () => {
   setLocale("zh");
   const baseSettings = scenarios.typical.responses["setting.get"] as Record<string, unknown>;
   const baseReadiness = baseSettings.readiness as Record<string, unknown>;
-  const fake = fakeHost(scenarios.typical, { route: "/settings/voice", locale: "zh" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/models/voice", locale: "zh" });
   fake.respond("setting.get", {
     ...baseSettings,
     readiness: {
@@ -204,29 +330,29 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
   });
   await fake.pumpUntil(app, () => app.count("id:readiness") === 1);
 
-  // /settings/voice collapses the 3 identical MOSS account warnings into a single concise row.
+  // /settings/models/voice collapses the 3 identical MOSS account warnings into a single concise row.
   expect(app.count("id:readiness-row-lacking")).toBe(1);
   expect(app.count("id:readiness-fix")).toBe(1);
   expect(app.texts()).toContain("MOSS Live、实时视觉、通话：还没有 MOSS 账号");
 
-  // Navigating to /settings/providers omits the redundant self-pointing 去设置 link.
+  // Navigating to /settings/providers redirects to /settings/models/providers and omits the redundant self-pointing 去设置 link.
   await app.press("id:readiness-fix");
-  await fake.pumpUntil(app, () => app.count("id:settings-providers") === 1);
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1);
   expect(app.count("id:readiness-row-ready")).toBe(1);
   expect(app.count("id:readiness-row-lacking")).toBe(1);
   expect(app.count("id:readiness-fix")).toBe(0);
   expect(app.texts()).toContain("通话：还没有 MOSS 账号");
 
-  // Switching away from /settings/providers keeps only the target section selected.
+  // Switching away from Models & Voice keeps only the target section selected.
   await app.press("id:settings-section-general");
   await fake.pumpUntil(app, () => app.count("id:settings-general") === 1);
-  expect(app.count("id:settings-providers")).toBe(0);
+  expect(app.count("id:model-providers-form")).toBe(0);
 });
 
-test("SettingsPage GitHub section distinguishes Token, gh, and unconfigured states and saves githubToken", async () => {
+test("SettingsPage GitHub integration distinguishes Token, gh, and unconfigured states and saves githubToken", async () => {
   setLocale("zh");
   for (const mode of ["token", "gh", "none"] as const) {
-    const fake = fakeHost(scenarios.typical, { route: "/settings/github", locale: "zh" });
+    const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/github", locale: "zh" });
     fake.respond("github.get", {
       installed: mode === "gh",
       version: mode === "gh" ? "2.62.0" : null,
@@ -251,7 +377,7 @@ test("SettingsPage GitHub section distinguishes Token, gh, and unconfigured stat
     }
   }
 
-  const fake = fakeHost(scenarios.typical, { route: "/settings/github", locale: "zh" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/github", locale: "zh" });
   const baseSettings = scenarios.typical.responses["setting.get"] as Record<string, unknown>;
   fake.respond("github.get", {
     installed: false,
@@ -295,7 +421,7 @@ test("SettingsPage GitHub section distinguishes Token, gh, and unconfigured stat
   expect(app.texts()).toContain("octocat");
 });
 
-test("SettingsPage splits Model Providers (/settings/providers) and Models & Model Policy (/settings/models) with verify, capability tags, CTA, and scene fallbacks", async () => {
+test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/settings/models/providers) with verify, capability tags, CTA, and scene fallbacks", async () => {
   setLocale("zh");
   const emptyProvider = {
     revision: 0,
@@ -396,15 +522,20 @@ test("SettingsPage splits Model Providers (/settings/providers) and Models & Mod
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:models-empty-cta") === 1);
-  expect(app.count("id:settings-section-providers")).toBe(1);
+  expect(app.count("id:models-subtab")).toBe(1);
   expect(app.count("id:settings-section-models")).toBe(1);
 
-  // Clicking CTA on empty Models & Model Policy navigates to /settings/providers.
+  // Clicking CTA on empty Scene Policy navigates to /settings/models/providers.
   await app.press("id:models-go-providers");
-  await fake.pumpUntil(app, () => app.count("id:settings-providers") === 1 && app.count("id:provider-card-deepseek") === 1);
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-card-deepseek") === 1);
   expect(app.count("id:provider-card-moss")).toBe(1);
-  expect(app.count("id:provider-card-minimax")).toBe(0);
-  expect(app.count("id:provider-card-openai")).toBe(0);
+  expect(app.count("id:provider-card-minimax")).toBe(1);
+  expect(app.count("id:provider-card-kimi")).toBe(1);
+  expect(app.count("id:provider-card-openrouter")).toBe(1);
+  expect(app.count("id:provider-card-openai")).toBe(1);
+  expect(app.count("id:provider-card-anthropic")).toBe(1);
+  expect(app.count("id:provider-card-gemini")).toBe(1);
+  expect(app.count("id:provider-card-custom")).toBe(1);
 
   // Enter DeepSeek API key and click Save & Verify -> auto-fetches models with capability tags.
   await app.type("id:provider-key-deepseek >> id:secret", "sk-deepseek-9999");
@@ -415,8 +546,8 @@ test("SettingsPage splits Model Providers (/settings/providers) and Models & Mod
   expect(fake.calls.some((c) => c.op === "provider.verify")).toBe(true);
   expect(app.texts()).toContain("Chat 对话");
 
-  // Switch back to Models & Model Policy; empty CTA disappears and DeepSeek models are selectable for Chat scenes.
-  await app.press("id:settings-section-models");
+  // Switch back to Scene Policy; empty CTA disappears and DeepSeek models are selectable for Chat scenes.
+  await app.press("id:models-subtab-policy");
   await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1 && app.count("id:models-empty-cta") === 0);
   await app.press("id:scene-select-orchestrator-trigger");
   await fake.pumpUntil(app, () => app.count("text:deepseek-chat") >= 1);
@@ -432,4 +563,83 @@ test("SettingsPage splits Model Providers (/settings/providers) and Models & Mod
   await app.press("id:save");
   await fake.pumpUntil(app, () => (currentProvider.orchestrator as { model?: string } | null)?.model === "deepseek-chat");
   expect((currentProvider.scenePolicies as { scene: string; fallbacks: { model: string }[] }[])[0]?.fallbacks[0]?.model).toBe("deepseek-reasoner");
+});
+
+test("SettingsPage general renders Dynamic Island toggle, granular controls, and per-agent policies", async () => {
+  setLocale("en");
+  let islandEnabled = false;
+  let islandTriggerMode = "activeOrWaiting";
+  let islandCompactStyle = "avatarsAndAction";
+  let islandRedactDetails = false;
+  let islandAgentPolicies: Record<string, { visibility?: string; ringTone?: string | null; showRuntimeBadge?: boolean }> = {};
+  const fake = fakeHost(scenarios.typical, { route: "/settings/general", locale: "en" });
+  fake.respond("host.info", () => ({
+    name: "desktop",
+    islandEnabled,
+    islandTriggerMode,
+    islandCompactStyle,
+    islandRedactDetails,
+    islandAgentPolicies,
+  }));
+  fake.respond(
+    "host.island",
+    (payload: {
+      enabled?: boolean;
+      triggerMode?: string;
+      compactStyle?: string;
+      redactDetails?: boolean;
+      agentPolicies?: Record<string, { visibility?: string; ringTone?: string | null; showRuntimeBadge?: boolean }>;
+    }) => {
+      if (payload?.enabled !== undefined) islandEnabled = payload.enabled;
+      if (payload?.triggerMode !== undefined) islandTriggerMode = payload.triggerMode;
+      if (payload?.compactStyle !== undefined) islandCompactStyle = payload.compactStyle;
+      if (payload?.redactDetails !== undefined) islandRedactDetails = payload.redactDetails;
+      if (payload?.agentPolicies !== undefined) islandAgentPolicies = payload.agentPolicies;
+      return {
+        islandEnabled,
+        islandTriggerMode,
+        islandCompactStyle,
+        islandRedactDetails,
+        islandAgentPolicies,
+      };
+    },
+  );
+
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 800,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:setting-island-switch") === 1 && app.count("id:setting-island-agent-laozhou") === 1);
+  expect(fake.calls.some((c) => c.op === "host.info")).toBe(true);
+  expect(app.count("id:setting-island-preview")).toBe(1);
+
+  await app.press("id:setting-island-switch");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "host.island"));
+  expect(fake.calls.findLast((c) => c.op === "host.island")?.payload).toEqual({ enabled: true });
+  expect(islandEnabled).toBe(true);
+
+  await app.press("id:setting-island-trigger-always");
+  await fake.pumpUntil(app, () => islandTriggerMode === "always");
+  expect(fake.calls.findLast((c) => c.op === "host.island")?.payload).toEqual({ triggerMode: "always" });
+
+  await app.press("id:setting-island-style-countDots");
+  await fake.pumpUntil(app, () => islandCompactStyle === "countDots");
+  expect(fake.calls.findLast((c) => c.op === "host.island")?.payload).toEqual({ compactStyle: "countDots" });
+
+  await app.press("id:setting-island-redact");
+  await fake.pumpUntil(app, () => islandRedactDetails === true);
+  expect(fake.calls.findLast((c) => c.op === "host.island")?.payload).toEqual({ redactDetails: true });
+
+  await app.press("id:setting-island-agent-vis-laozhou-pinned");
+  await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.visibility === "pinned");
+
+  await app.press("id:setting-island-agent-ring-laozhou-wheat");
+  await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.ringTone === "wheat");
+
+  await app.press("id:setting-island-agent-badge-laozhou");
+  await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.showRuntimeBadge === false);
 });

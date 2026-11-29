@@ -10,13 +10,12 @@ import { fakeHost } from "../../fixtures/fakeHost";
 import { responses as noteResponses } from "../../fixtures/notes";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
 
-function makeNote(id: string, title: string, noteType: NoteType = "doc", issue?: IssueId): Note {
+function makeNote(id: string, title: string, noteType: NoteType = "doc"): Note {
   return {
     id: noteId(id),
     title,
     noteType,
     sortOrder: 1,
-    ...(issue ? { issue } : {}),
     by: localUserParticipant,
     byName: "You",
     version: 1,
@@ -27,8 +26,25 @@ function makeNote(id: string, title: string, noteType: NoteType = "doc", issue?:
   };
 }
 
-function setupInteractiveNotes(initial: Note[], route: string) {
-  const store = [...initial];
+interface InitialNoteSeed {
+  readonly note: Note;
+  readonly issue?: IssueId;
+}
+
+function setupInteractiveNotes(initial: (Note | InitialNoteSeed)[], route: string) {
+  const store: Note[] = initial.map((item) => ("note" in item ? item.note : item));
+  const linkedByIssue = new Map<string, Set<string>>();
+  const linkNote = (issue: string, nid: string) => {
+    let set = linkedByIssue.get(issue);
+    if (!set) {
+      set = new Set();
+      linkedByIssue.set(issue, set);
+    }
+    set.add(nid);
+  };
+  for (const item of initial) {
+    if ("note" in item && item.issue !== undefined) linkNote(item.issue, item.note.id);
+  }
   const updateCalls: { id: string; issue?: string }[] = [];
   const createCalls: { title: string; noteType: NoteType; issue?: string }[] = [];
 
@@ -37,7 +53,8 @@ function setupInteractiveNotes(initial: Note[], route: string) {
 
   fake.respond("note.list", (payload: unknown) => {
     const p = (payload ?? {}) as { issue?: string; noteType?: NoteType };
-    return store.filter((n) => (p.issue === undefined || n.issue === p.issue) && (p.noteType === undefined || n.noteType === p.noteType));
+    const linked = p.issue !== undefined ? linkedByIssue.get(p.issue) : undefined;
+    return store.filter((n) => (p.issue === undefined || (linked?.has(n.id) ?? false)) && (p.noteType === undefined || n.noteType === p.noteType));
   });
 
   fake.respond("note.update", (payload: unknown) => {
@@ -52,9 +69,9 @@ function setupInteractiveNotes(initial: Note[], route: string) {
     };
     if (p.issue !== undefined) {
       if (p.issue === "") {
-        delete (next as { issue?: IssueId }).issue;
+        for (const set of linkedByIssue.values()) set.delete(p.id);
       } else {
-        (next as { issue?: IssueId }).issue = p.issue as IssueId;
+        linkNote(p.issue, p.id);
       }
     }
     store[idx] = next;
@@ -64,8 +81,9 @@ function setupInteractiveNotes(initial: Note[], route: string) {
   fake.respond("note.create", (payload: unknown) => {
     const p = payload as { title: string; noteType: NoteType; issue?: string };
     createCalls.push({ title: p.title, noteType: p.noteType, ...(p.issue !== undefined ? { issue: p.issue } : {}) });
-    const made = makeNote(`note-created-${store.length + 1}`, p.title, p.noteType, p.issue as IssueId | undefined);
+    const made = makeNote(`note-created-${store.length + 1}`, p.title, p.noteType);
     store.unshift(made);
+    if (p.issue !== undefined && p.issue !== "") linkNote(p.issue, made.id);
     return made;
   });
 
@@ -125,13 +143,57 @@ test("IssueNotes in TodoDetail supports searchable linking, creating a new linke
   expect(updateCalls).toContainEqual({ id: "note-alpha", issue: "" });
 });
 
+test("IssueNotes displays agent-discovered links with reason and removes them on click", async () => {
+  setLocale("en");
+  const allIssues = scenarios.typical.state.board.issues;
+  const activeIssue: Issue = allIssues.find((i) => (i.status === "in_progress" || i.status === "in_review") && !allIssues.some((c) => c.parent === i.id))!;
+
+  const { fake } = setupInteractiveNotes([], `/issues/${activeIssue.id}`);
+  let agentLinks = [
+    {
+      id: `issue:${activeIssue.id}:related:note:note-agent-1`,
+      sourceKind: "issue",
+      sourceId: activeIssue.id,
+      kind: "related",
+      targetKind: "note",
+      targetId: "note-agent-1",
+      origin: "agent",
+      reason: "Shares retry state machine",
+      createdBy: "orchestrator",
+      title: "Retry Architecture",
+      createdAt: SCENARIO_NOW,
+    },
+  ];
+  const deleteCalls: unknown[] = [];
+  fake.respond("entity.link.list", () => ({ outgoing: agentLinks, backlinks: [] }));
+  fake.respond("entity.link.delete", (payload: unknown) => {
+    deleteCalls.push(payload);
+    agentLinks = [];
+    return {};
+  });
+
+  const app = await open("../../app/main.tsx", {
+    width: 1280,
+    height: 1100,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:issue-agent-links") === 1);
+  expect(app.texts().join("\n")).toContain("Shares retry state machine");
+
+  await app.press(`id:issue-agent-link-remove-issue:${activeIssue.id}:related:note:note-agent-1`);
+  await fake.pumpUntil(app, () => deleteCalls.length === 1 && app.count("id:issue-agent-links") === 0);
+});
+
 test("IssueNotes in IssueDetail links and unlinks notes", async () => {
   setLocale("en");
   const allIssues = scenarios.typical.state.board.issues;
   const activeIssue: Issue = allIssues.find((i) => (i.status === "in_progress" || i.status === "in_review") && !allIssues.some((c) => c.parent === i.id))!;
 
   const { fake, updateCalls } = setupInteractiveNotes(
-    [makeNote("note-linked-1", "Existing Spec", "doc", activeIssue.id), makeNote("note-pool-1", "Tracker Sheet", "base")],
+    [{ note: makeNote("note-linked-1", "Existing Spec", "doc"), issue: activeIssue.id }, makeNote("note-pool-1", "Tracker Sheet", "base")],
     `/issues/${activeIssue.id}`,
   );
 

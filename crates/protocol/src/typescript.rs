@@ -19,6 +19,7 @@ use ts_rs::{Config, TS};
 pub struct Decl {
     pub name: String,
     pub text: String,
+    pub is_unit_enum: bool,
 }
 
 /// What one `contract/<module>.rs` declares.
@@ -98,20 +99,23 @@ pub fn declare<T: TS + ?Sized>(cfg: &Config) -> Decl {
     let name = T::ident(cfg);
     let docs = T::docs().unwrap_or_default();
     let decl = T::decl(cfg);
-    let text = match string_union(&decl) {
+    let unit = string_union(&decl);
+    let is_unit_enum = unit.is_some();
+    let text = match unit {
         Some(values) => format!(
             "{docs}export const {name}Values = [{}] as const;\n{docs}export type {name} = (typeof {name}Values)[number];",
             values.join(", ")
         ),
         None => format!("{docs}export {decl}"),
     };
-    Decl { name, text }
+    Decl { name, text, is_unit_enum }
 }
 
 pub fn alias<T: TS + ?Sized>(name: &str, cfg: &Config) -> Decl {
     Decl {
         name: name.to_owned(),
         text: format!("export type {name} = {};", T::inline(cfg)),
+        is_unit_enum: false,
     }
 }
 
@@ -124,6 +128,7 @@ fn note_types_decl() -> Decl {
     Decl {
         name: "NOTE_TYPES".to_owned(),
         text: format!("export const NOTE_TYPES = [{names}] as const;"),
+        is_unit_enum: false,
     }
 }
 
@@ -144,6 +149,7 @@ fn note_type_specs_decl() -> Decl {
     Decl {
         name: "NOTE_TYPE_SPECS".to_owned(),
         text,
+        is_unit_enum: false,
     }
 }
 
@@ -159,9 +165,9 @@ fn string_union(decl: &str) -> Option<Vec<&str>> {
 
 const BUILTIN: &[&str] = &["Array", "Record", "Partial", "Branded", "Readonly"];
 
-/// Every `shapes.gen.ts` and `endpoints.gen.ts`, as (path from the repository root, contents).
+/// Every `shapes.gen.ts`, `schema.gen.ts`, and `endpoints.gen.ts`, as (path from the repository root, contents).
 pub fn files() -> Vec<(String, String)> {
-    let mut out = shape_files();
+    let mut out = shape_and_schema_files();
     out.push(("packages/protocol/src/endpoints.gen.ts".to_owned(), endpoint_table()));
     out
 }
@@ -190,7 +196,7 @@ fn endpoint_table() -> String {
 
 const HEADER: &str = "// Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.\n\n";
 
-fn shape_files() -> Vec<(String, String)> {
+fn shape_and_schema_files() -> Vec<(String, String)> {
     let cfg = Config::new().with_large_int("number");
     let mut modules = crate::contract::ts_modules(&cfg);
     for m in &mut modules {
@@ -214,52 +220,61 @@ fn shape_files() -> Vec<(String, String)> {
             }
         }
     }
-    modules
-        .iter()
-        .map(|m| {
-            let mut imports: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-            let mut unknown = Vec::new();
-            let own: Vec<&str> = m.decls.iter().map(|d| d.name.as_str()).collect();
-            let mut named: Vec<&str> = m.decls.iter().flat_map(|d| type_names(&d.text)).collect();
-            named.sort_unstable();
-            named.dedup();
-            for n in named {
-                if own.contains(&n) || BUILTIN.contains(&n) || n.ends_with("Values") && own.contains(&&n[..n.len() - 6]) {
-                    continue;
-                }
-                match home.get(n) {
-                    Some(from) => imports.entry(from).or_default().push(n),
-                    None => unknown.push(n),
-                }
+    let mut out_files = Vec::with_capacity(modules.len() * 2);
+    for m in &modules {
+        let mut imports: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut unknown = Vec::new();
+        let own: Vec<&str> = m.decls.iter().map(|d| d.name.as_str()).collect();
+        let mut named: Vec<&str> = m.decls.iter().flat_map(|d| type_names(&d.text)).collect();
+        named.sort_unstable();
+        named.dedup();
+        for n in named {
+            if own.contains(&n) || BUILTIN.contains(&n) || n.ends_with("Values") && own.contains(&&n[..n.len() - 6]) {
+                continue;
             }
-            assert!(
-                unknown.is_empty(),
-                "contract/{}.rs names {unknown:?}, which no contract module lists in its typescript::module!",
-                m.name
-            );
-            let mut out = String::from(HEADER);
-            for (from, names) in &imports {
-                out.push_str(&format!("import type {{ {} }} from \"../{from}/shapes.gen\";\n", names.join(", ")));
+            match home.get(n) {
+                Some(from) => imports.entry(from).or_default().push(n),
+                None => unknown.push(n),
             }
-            if !imports.is_empty() {
+        }
+        assert!(
+            unknown.is_empty(),
+            "contract/{}.rs names {unknown:?}, which no contract module lists in its typescript::module!",
+            m.name
+        );
+        let mut out = String::from(HEADER);
+        for (from, names) in &imports {
+            out.push_str(&format!("import type {{ {} }} from \"../{from}/shapes.gen\";\n", names.join(", ")));
+        }
+        if !imports.is_empty() {
+            out.push('\n');
+        }
+        if m.name == "common" {
+            out.push_str(BRANDED);
+            out.push_str("\n\n");
+        }
+        for (i, decl) in m.decls.iter().enumerate() {
+            if i > 0 {
                 out.push('\n');
             }
-            if m.name == "common" {
-                out.push_str(BRANDED);
-                out.push_str("\n\n");
+            for line in decl.text.lines() {
+                out.push_str(line.trim_end());
+                out.push('\n');
             }
-            for (i, decl) in m.decls.iter().enumerate() {
-                if i > 0 {
-                    out.push('\n');
-                }
-                for line in decl.text.lines() {
-                    out.push_str(line.trim_end());
-                    out.push('\n');
-                }
+        }
+        out_files.push((format!("packages/protocol/src/{}/shapes.gen.ts", m.name), out));
+
+        let enums: Vec<&str> = m.decls.iter().filter(|d| d.is_unit_enum).map(|d| d.name.as_str()).collect();
+        if !enums.is_empty() {
+            let mut schema = String::from(HEADER);
+            schema.push_str("import { z } from \"zod\";\n\nimport type { Codec } from \"../codec\";\nimport * as T from \"./shapes.gen\";\n\n");
+            for name in enums {
+                schema.push_str(&format!("export const {name} = z.enum(T.{name}Values) satisfies Codec<T.{name}>;\n"));
             }
-            (format!("packages/protocol/src/{}/shapes.gen.ts", m.name), out)
-        })
-        .collect()
+            out_files.push((format!("packages/protocol/src/{}/schema.gen.ts", m.name), schema));
+        }
+    }
+    out_files
 }
 
 /// A tagged union's member written `{ "kind": "once" } & CronWhenOnce` becomes

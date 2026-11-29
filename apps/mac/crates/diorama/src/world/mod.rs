@@ -1,6 +1,7 @@
 mod domain_sync;
 mod editor;
 mod history;
+mod layout;
 mod presets;
 mod render_batch;
 mod serialize;

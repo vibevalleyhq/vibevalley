@@ -6,7 +6,7 @@ import type { SettingsStatus, UserProfile } from "@vibevalley/protocol";
 import { ownerPortraitUrl, roleAvatarUrl, useAssetsDir } from "../../design/art";
 import { Button } from "../../design/Button";
 import { USER_AVATAR_PRESETS, UserAvatar } from "../../design/domain/Face";
-import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
+import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { TextInput } from "../../design/Field";
 import { SaveBar } from "../../design/KeyField";
 import { Banner, Quiet } from "../../design/layout";
@@ -225,27 +225,25 @@ function ProfileForm(props: { status: SettingsStatus }) {
   );
 }
 
-export function ProfileSettingsPage() {
+export function ProfileSettingsContent() {
   const settings = useSettings();
   return (
-    <SettingsPage title={t("web.setting.nav.profile")} description={t("web.setting.profile.intro")}>
-      <If
-        when={ready(settings, undefined)}
-        else={<Quiet>{settings.error() ? t("web.base.form.unreachable", { why: reasonOf(settings.error()) }) : t("web.base.form.asking")}</Quiet>}
-      >
-        {(s) => (
-          <Keyed
-            key={JSON.stringify({
-              name: s().profile?.displayName ?? "",
-              tagline: s().profile?.tagline ?? "",
-              attachment: s().profile?.avatarAttachmentId ?? "",
-              preset: s().profile?.avatarPreset ?? "",
-            })}
-          >
-            {() => <ProfileForm status={untracked(s)} />}
-          </Keyed>
-        )}
-      </If>
-    </SettingsPage>
+    <If
+      when={ready(settings, undefined)}
+      else={<Quiet>{settings.error() ? t("web.base.form.unreachable", { why: reasonOf(settings.error()) }) : t("web.base.form.asking")}</Quiet>}
+    >
+      {(s) => (
+        <Keyed
+          key={JSON.stringify({
+            name: s().profile?.displayName ?? "",
+            tagline: s().profile?.tagline ?? "",
+            attachment: s().profile?.avatarAttachmentId ?? "",
+            preset: s().profile?.avatarPreset ?? "",
+          })}
+        >
+          {() => <ProfileForm status={untracked(s)} />}
+        </Keyed>
+      )}
+    </If>
   );
 }

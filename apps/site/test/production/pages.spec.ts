@@ -127,8 +127,8 @@ for (const path of ["/", "/en/"]) {
     const start = page.locator("#start");
     await expect(start.locator("pre")).toContainText("vp run nsh:install");
     await expect(start.locator("pre")).toContainText("open apps/mac/dist/VibeValley.app");
-    await expect(start.locator("pre")).toContainText("--branch refactor/native-macos-cutover");
-    await expect(start.locator("a")).toHaveAttribute("href", "https://github.com/vibevalleyhq/vibevalley/tree/refactor/native-macos-cutover#readme");
+    await expect(start.locator("pre")).toContainText("git clone https://github.com/vibevalleyhq/vibevalley.git");
+    await expect(start.getByTestId("readme-link")).toHaveAttribute("href", "https://github.com/vibevalleyhq/vibevalley#readme");
     const device = page.locator("#devices img");
     await expect(device).toHaveCount(1);
     await expect(device).toHaveAttribute("src", /native-farm-.*\.webp$/u);

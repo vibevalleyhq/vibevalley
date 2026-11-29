@@ -33,9 +33,10 @@ impl Board {
         }
         let cwd = self.resolve_issue_cwd_async(&issue, drive.is_local).await;
         let word = words.trim();
+        let body_md = self.read_body_note_markdown_async(&issue).await;
         let mut prompt = vibevalley_core::refine::refinement_brief(
             &issue.title,
-            &issue.description,
+            &body_md,
             &issue.criteria,
             &issue.questions,
             word,
@@ -53,6 +54,7 @@ impl Board {
             issue
         };
         let name = format!("{} (draft #{})", drive.name, issue.number);
+        let hook_name = name.clone();
         let state = self.state.clone();
         let issue_id = issue.id.clone();
         self.session_engine()
@@ -70,7 +72,7 @@ impl Board {
                         issue_id,
                         IssueChange::Started {
                             session: sid.to_string(),
-                            worker: false,
+                            drafting_name: Some(hook_name),
                         },
                     )
                 })),
@@ -112,7 +114,7 @@ impl Board {
         }
         // What the issue's thread is told (`handedBack`).
         let name = |key: &str, extra: (&str, String)| vibevalley_i18n::t(key, &[("name", session.name.clone().into()), (extra.0, extra.1.into())]);
-        let told = match read {
+        let (told, final_change) = match read {
             Ok(draft) => {
                 let mut questions = vibevalley_core::text::questions_from_text(&said);
                 questions.extend(asked.iter().cloned());
@@ -133,13 +135,13 @@ impl Board {
                     criteria,
                     questions,
                 };
-                if let Err(e) = self.change_async(&issue.id, drafted).await {
-                    eprintln!("vibevalley: draft of issue {}: {e}", issue.id);
-                }
-                parts.join("\n\n")
+                (parts.join("\n\n"), drafted)
             }
-            Err(problem) if reason == StopReason::Completed => name("server.issue.refinement.unread", ("problem", problem)),
-            Err(_) => name("server.issue.refinement.unfinished", ("summary", vibevalley_core::text::summary_of(&said))),
+            Err(problem) if reason == StopReason::Completed => (name("server.issue.refinement.unread", ("problem", problem)), IssueChange::DraftCleared),
+            Err(_) => (
+                name("server.issue.refinement.unfinished", ("summary", vibevalley_core::text::summary_of(&said))),
+                IssueChange::DraftCleared,
+            ),
         };
         if let Err(err) = sessions.settle_report_async(&session, outcome, told, spent, None, None, None).await {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to settle report");
@@ -147,6 +149,18 @@ impl Board {
         // Not under `work`: a draft only touches its own issue and session.
         if let Err(e) = sessions.dismiss_async(&session.id).await {
             eprintln!("vibevalley: draft session {}: {e}", session.id);
+        }
+        if let IssueChange::Drafted {
+            ref title, ref description, ..
+        } = final_change
+            && let Err(e) = self
+                .write_body_note_markdown_async(&issue.body_note_id, title, description, crate::context::now())
+                .await
+        {
+            tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted body note");
+        }
+        if let Err(e) = self.change_async(&issue.id, final_change).await {
+            eprintln!("vibevalley: draft of issue {}: {e}", issue.id);
         }
     }
 }

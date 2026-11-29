@@ -60,6 +60,7 @@
 - **PR 状态轮询与同轮评审归并**：由独立模块 `issue/pull` 承担（[PR 与分支发布](docs/subsystems/pull.md)），`pull` 表及 `pull.known_events` JSON 列记录开放 PR、CI 指纹与同轮机器人评审去重（`bot_round_key`）；状态变为 `merged` 或 `closed` 时自动清空 `known_events` 并通知 `Board::settle_pull_async` 结清工单。
 - **交付物类型 `deliver` 与多态交付凭据 `DeliveryReceipt`**：`deliver` 声明期望交付形态（`change`、`pull_request`、`branch`、`answer`）；帮工可在 `issue_report` / `issue_update` 中回写多态 `DeliveryReceipt`（`pull_request { url, number, branch, summary }`、`commit { sha, branch, summary }`、`note { note_id, title, summary }`、`answer { summary }`），用户关单（`issue.status.update` → `done`）时亦可补充或覆盖凭据。
 - **原生父子工单与纯 DAG 依赖**：通过 `parent` 与 `blockedBy` 表达任务拆解与前置依赖阻塞，允许无仓库工单拆单；服务端不做父子分支自动合并或文件冻结，各子工单由执行会话自治交付各自凭据。
+- **统一单向关联层 `entity_link`（非阻塞、多项目与讨论串挂载）**：工单与关联工单（`related` 按 `min(A, B) -> max(A, B)` 规范单行存储、`duplicate`）、多项目归属（`primary_project` 主槽位 + 0..N 个 `in_project`，聚合水合到 `Issue.projects`）、按需主讨论串（`primary_thread`）、野生频道挂载（`discusses`）以及 Agent 发现边（`origin = 'agent'` 且附必填 `reason`）统一存储在 `entity_link`（`EntityLinkService`）中；结构硬依赖 `parent` 与 `blocked_by` 仍留在 `issue` 表。
 - **已完成只由用户点头**：单轮 `completed` 只进 `in_review`，助手或自动审查 `issue_review` 通过只记 `reviewedAt`；最后一轮为 `failed` 时禁止挪到 `done`。
 - **多帮工只读协同**：
   - **自动审查（`in_review`）**：非自研或非自查工单进入 `in_review`（`reviewedAt` 为空且未暂停）时，若存在已启用的 `reviewer` 档案且 `mandate.maxBotReviewRounds` 仍有额度，自动以只读模式（`RunMode::ReadOnlyReview`、`PermissionMode::Plan`、屏蔽写工具）派发审查会话；审查员仅可读取工单与改动（`issue_diff_get`）并调用 `issue_review` 通过或附 `findings` 打回，不可修改代码，不写 `assignments`；轮次状态持久化在 `issue.auto_review` 列。

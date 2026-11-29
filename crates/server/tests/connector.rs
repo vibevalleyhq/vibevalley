@@ -561,7 +561,7 @@ fn start(dir: &std::path::Path, world: &World) -> App {
     vibevalley_i18n::set_locale("zh");
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_server::app::create_app_with_overrides_blocking(
+    let started = vibevalley_runtime::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -589,7 +589,7 @@ fn start(dir: &std::path::Path, world: &World) -> App {
             }),
             ..Default::default()
         },
-    )
+    ))
     .unwrap();
     // The orchestrator, played: it answers each of the user's words where they were said.
     let (mut events, chat, cancel) = (
@@ -753,7 +753,7 @@ fn weixin_is_scanned_and_verified_and_the_users_words_reach_the_default_channel_
     assert_eq!(said_in(&s, &general), vec!["帮我看看打卡页"]);
     let after = status_is(&s, "weixin", "nothing pending", |st| st["pending"] == 0);
     assert!(after["lastInbound"].is_i64());
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -815,7 +815,7 @@ fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
         (said_in(&s, &thread) == vec!["接着说"]).then_some(())
     });
     assert_eq!(said_in(&s, &clock_in), vec!["打卡页怎么样了"]);
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -896,7 +896,7 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
     pending(1, "held again");
     let out = call(&s, "connector.logout", json!({ "id": "weixin" }));
     assert_eq!((out["state"].as_str(), out["pending"].as_i64(), out.get("user")), (Some("off"), Some(0), None));
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -906,7 +906,7 @@ fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
     {
         let s = start(dir.path(), &world);
         weixin_connected(&s, &world);
-        s.close_blocking();
+        vibevalley_runtime::rt::block_on(s.close());
     }
     {
         let s = start(dir.path(), &world);
@@ -920,7 +920,7 @@ fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
         let resting = reaches(&s, "weixin", "paused");
         assert!(resting["pausedUntil"].is_i64());
         assert!(resting["error"].as_str().unwrap().contains("登录过期了"), "{resting}");
-        s.close_blocking();
+        vibevalley_runtime::rt::block_on(s.close());
     }
     // Saved secrets that are not this app's keys are said, not guessed at.
     let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
@@ -928,7 +928,7 @@ fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
     drop(db);
     let s = start(dir.path(), &world);
     assert!(status(&s, "weixin")["error"].as_str().unwrap().contains("存着的登录信息读不出来"));
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -990,7 +990,7 @@ fn qq_pairs_by_its_code_takes_only_the_users_words_and_listens_again_after_the_g
         || said_in(&s, &general).contains(&"重连后".to_string()).then_some(()),
     );
     assert!(world.qq_gateway_auth.lock().unwrap().len() >= 2);
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -1025,7 +1025,7 @@ fn regression_rotating_qq_credentials_evicts_the_previous_token_and_expired_toke
     listening_with("tok-4");
     let tokens = world.qq_tokens.lock().unwrap().clone();
     assert_eq!((tokens[2].0.as_str(), tokens[3].0.as_str()), ("104", "104"));
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -1069,7 +1069,7 @@ fn the_feishu_bot_is_made_by_a_scan_and_takes_only_the_users_direct_words() {
 
     let out = call(&s, "connector.logout", json!({ "id": "feishu" }));
     assert_eq!(out["state"], "off");
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 fn start_with_clock_and_notify(
@@ -1101,7 +1101,7 @@ fn start_with_clock_and_notify(
         turn.commit("fix.txt", "ok\n");
         turn.done("all checks green");
     }));
-    vibevalley_server::app::create_app_with_overrides_blocking(
+    vibevalley_runtime::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -1131,7 +1131,7 @@ fn start_with_clock_and_notify(
             connector_notify: Some(notify),
             ..Default::default()
         },
-    )
+    ))
     .unwrap()
 }
 
@@ -1259,7 +1259,7 @@ fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygien
     assert_eq!((leaked_outbox, leaked_ctx_outbox), (0, 0));
     assert!(!status(&s, "weixin").to_string().contains("\"tok\""));
 
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -1336,7 +1336,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         assert!(first_digest.text.contains("#1 完成夜间编译修复"), "{}", first_digest.text);
         assert!(first_digest.text.contains("完成 1"), "{}", first_digest.text);
 
-        s.close_blocking();
+        vibevalley_runtime::rt::block_on(s.close());
     }
 
     // Reopen server on same DB & clock -> scheduled digest cron persists and fires on next interval!
@@ -1361,7 +1361,7 @@ fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_res
         vibevalley_runtime::rt::block_on(s.test_internals().orchestration.cron.tick_async());
         let second_digest = nth(&world, "weixin", 1);
         assert!(second_digest.text.contains("【进展简报 · 小时简报】"), "{}", second_digest.text);
-        s.close_blocking();
+        vibevalley_runtime::rt::block_on(s.close());
     }
 }
 
@@ -1422,7 +1422,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
         |_| {},
     ));
 
-    let s = vibevalley_server::app::create_app_with_overrides_blocking(
+    let s = vibevalley_runtime::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -1456,7 +1456,7 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
             }),
             ..Default::default()
         },
-    )
+    ))
     .unwrap();
 
     weixin_connected(&s, &world);
@@ -1593,5 +1593,5 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     });
     assert!(perm_dup_receipt.text.contains("【无需重复处理 ·"), "{}", perm_dup_receipt.text);
 
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }

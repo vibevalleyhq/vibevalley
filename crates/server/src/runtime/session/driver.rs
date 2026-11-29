@@ -21,7 +21,7 @@ pub enum RunMode {
 impl RunMode {
     /// Derives the run mode from a session and its bound issue.
     pub fn from_session_issue(session: &Session, issue: Option<&Issue>) -> Self {
-        if session.is_refining() {
+        if issue.is_some_and(|i| i.refining.as_ref().is_some_and(|r| r.session == session.id)) {
             Self::Drafting
         } else if session.is_readonly_issue_helper() {
             Self::ReadOnlyCollaborator
@@ -38,14 +38,16 @@ impl RunMode {
 
     pub fn as_doc_tag(self) -> Option<&'static str> {
         match self {
+            Self::Drafting => Some("drafting"),
             Self::ReadOnlyReview => Some("review"),
             Self::ReadOnlyCollaborator => Some("collaborator"),
-            Self::Execution | Self::Drafting | Self::ReadOnlyAnswer => None,
+            Self::Execution | Self::ReadOnlyAnswer => None,
         }
     }
 
     pub fn from_doc_tag(tag: &str) -> Option<Self> {
         match tag {
+            "drafting" => Some(Self::Drafting),
             "review" => Some(Self::ReadOnlyReview),
             "collaborator" => Some(Self::ReadOnlyCollaborator),
             _ => None,

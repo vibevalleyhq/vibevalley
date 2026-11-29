@@ -73,6 +73,10 @@ function localizedMediaKind(kind: string): string {
       return t("web.library.kind.audio");
     case "video":
       return t("web.library.kind.video");
+    case "storyboard":
+      return t("web.note.media.storyboard");
+    case "motion":
+      return t("web.note.media.motion");
     default:
       return t("web.library.kind.other");
   }
@@ -116,9 +120,33 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
   const outlineRows = computed(() =>
     props.data.outline
       .map((item) => ({ ...item, text: cleanPreviewText(item.text, props.ctx) }))
-      .filter((item) => item.text !== "" && !sameTitle(item.text, props.noteTitle))
+      .filter((item) => {
+        if (!item.text) return false;
+        if (sameTitle(item.text, props.noteTitle) && (item.kind === "heading" || item.kind === "preview")) return false;
+        return true;
+      })
       .slice(0, 4),
   );
+  const structuredOutlineRows = computed(() => outlineRows().filter((item) => item.kind !== "heading"));
+  const hasRichSummary = () => hasHeading() || hasExcerpt() || outlineRows().length > 0;
+  const outlineBadgeIcon = (kind: string) => {
+    switch (kind) {
+      case "kpi":
+        return "spend" as const;
+      case "chart":
+        return "catalog" as const;
+      case "diagram":
+        return "branch" as const;
+      case "table":
+        return "log" as const;
+      case "preview":
+        return "web" as const;
+      case "code":
+        return "terminal" as const;
+      default:
+        return "notes" as const;
+    }
+  };
   const countsText = computed(() => {
     const parts: string[] = [];
     if (props.data.blockCount > 0) parts.push(t("web.note.preview.blocks", { n: props.data.blockCount }));
@@ -128,7 +156,7 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
   return (
     <View class="flex-1 overflow-hidden px-3 pt-3">
       <View class="flex-1 justify-between gap-1.5 overflow-hidden rounded-t-md border border-b-0 border-line bg-page px-3 pt-2.5 pb-2">
-        <View class="gap-1 overflow-hidden">
+        <View class="gap-1.5 overflow-hidden">
           <If when={hasHeading()}>
             <Text class="truncate text-xs font-semibold text-ink">{cleanedHeading()}</Text>
           </If>
@@ -138,18 +166,28 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
               <If
                 when={outlineRows().length > 0}
                 else={
-                  <If when={!hasHeading()}>
-                    <Text class="pt-0.5 text-2xs text-faint">{t("web.note.blocks.start")}</Text>
+                  <If when={!hasRichSummary()}>
+                    <View class="gap-2 pt-1.5">
+                      <View class="h-1.5 w-3/4 rounded-xs bg-hover" />
+                      <View class="h-1.5 w-full rounded-xs bg-side" />
+                      <View class="h-1.5 w-5/6 rounded-xs bg-side" />
+                    </View>
                   </If>
                 }
               >
                 <View class="gap-1 pt-0.5">
                   <Each of={outlineRows()} key="index">
                     {(item) => {
-                      const padLeft = () => Math.min(3, Math.max(0, item().depth)) * 8;
+                      const padLeft = () => (item().kind === "heading" || item().kind === "todo" ? Math.min(3, Math.max(0, item().depth)) * 8 : 0);
+                      const isStructured = () => item().kind !== "heading" && item().kind !== "todo";
                       return (
                         <View class="flex-row items-center gap-1.5" style={{ paddingLeft: padLeft() }}>
-                          <View class={`size-1.5 shrink-0 rounded-full ${item().checked === true ? "bg-accent" : "bg-faint"}`} />
+                          <If
+                            when={isStructured()}
+                            else={<View class={`size-1.5 shrink-0 rounded-full ${item().checked === true ? "bg-accent" : "bg-faint"}`} />}
+                          >
+                            <Icon name={outlineBadgeIcon(item().kind)} size={11} tone="accent" />
+                          </If>
                           <Text class="min-w-0 flex-1 truncate text-2xs text-muted">{item().text}</Text>
                         </View>
                       );
@@ -159,7 +197,23 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
               </If>
             }
           >
-            <Text class={`text-2xs leading-relaxed text-muted ${hasHeading() ? "line-clamp-4" : "line-clamp-5"}`}>{cleanedExcerpt()}</Text>
+            <View class="gap-1.5">
+              <Text class={`text-2xs leading-relaxed text-muted ${hasHeading() || structuredOutlineRows().length > 0 ? "line-clamp-3" : "line-clamp-5"}`}>
+                {cleanedExcerpt()}
+              </Text>
+              <If when={structuredOutlineRows().length > 0}>
+                <View class="flex-row flex-wrap gap-1 pt-0.5">
+                  <Each of={structuredOutlineRows().slice(0, 2)} key="index">
+                    {(item) => (
+                      <View class="max-w-full flex-row items-center gap-1 rounded-xs border border-line bg-side px-1.5 py-0.5">
+                        <Icon name={outlineBadgeIcon(item().kind)} size={10} tone="accent" />
+                        <Text class="truncate text-2xs text-muted">{item().text}</Text>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </View>
           </If>
         </View>
         <If when={countsText() !== ""}>
@@ -305,7 +359,12 @@ function MediaPreview(props: {
   readonly ctx?: PreviewTextContext | undefined;
 }) {
   const imgSrc = computed(() => frameImageSrc(props.data.framePath));
-  const glyph = () => (props.data.mediaKind === "video" ? "video" : props.data.mediaKind === "image" ? "image" : "audio");
+  const glyph = () => {
+    const k = props.data.mediaKind.toLowerCase();
+    if (k === "video" || k === "motion") return "video";
+    if (k === "image" || k === "storyboard") return "image";
+    return "audio";
+  };
   const caption = computed(() => {
     const cleaned = cleanPreviewText(props.data.caption ?? "", props.ctx);
     return cleaned && !sameTitle(cleaned, props.noteTitle) ? cleaned : "";

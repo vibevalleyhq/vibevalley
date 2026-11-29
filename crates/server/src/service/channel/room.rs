@@ -3,11 +3,12 @@
 
 use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, OnConflict, Order, Query};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Update,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Update,
 };
 
-use super::{ChannelService, UnreadRow, count_by_two, limit_u64};
-use crate::db::entity::{channel, channel_delivery, channel_member, channel_mention, channel_message, channel_participant, channel_read_cursor, channel_seen};
+use super::{ChannelService, UnreadRow, limit_u64};
+use crate::db::entity::{channel, channel_delivery, channel_mention, channel_message, channel_participant, entity_link};
 use crate::db::{DbError, DbResult, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,8 +18,6 @@ pub struct ChannelRow {
     pub is_default: bool,
     pub root_id: Option<String>,
     pub root_number: Option<i64>,
-    pub subject_kind: Option<String>,
-    pub subject_id: Option<String>,
     pub last_number: Option<i64>,
     pub reply_count: i64,
     pub created_at: i64,
@@ -26,7 +25,6 @@ pub struct ChannelRow {
     pub description: Option<String>,
     pub repo: Option<String>,
     pub parent_id: Option<String>,
-    pub peer_id: Option<String>,
     pub revision: i64,
     pub category: Option<String>,
     pub position: Option<i64>,
@@ -42,8 +40,6 @@ impl ChannelRow {
             is_default: false,
             root_id: None,
             root_number: None,
-            subject_kind: None,
-            subject_id: None,
             last_number: None,
             reply_count: 0,
             created_at,
@@ -51,7 +47,6 @@ impl ChannelRow {
             description: None,
             repo: None,
             parent_id: None,
-            peer_id: None,
             revision: 0,
             category: None,
             position: None,
@@ -65,8 +60,6 @@ pub(crate) struct NewThread<'a> {
     pub(crate) id: &'a str,
     pub(crate) root_id: &'a str,
     pub(crate) root_number: i64,
-    pub(crate) subject_kind: &'a str,
-    pub(crate) subject_id: Option<&'a str>,
     pub(crate) parent_id: &'a str,
     pub(crate) at: i64,
 }
@@ -79,8 +72,6 @@ impl From<channel::Model> for ChannelRow {
             is_default: r.is_default,
             root_id: r.root_id,
             root_number: r.root_number,
-            subject_kind: r.subject_kind,
-            subject_id: r.subject_id,
             last_number: r.last_number,
             reply_count: r.reply_count,
             created_at: r.created_at,
@@ -88,7 +79,6 @@ impl From<channel::Model> for ChannelRow {
             description: r.description,
             repo: r.repo,
             parent_id: r.parent_id,
-            peer_id: r.peer_id,
             revision: r.revision,
             category: r.category,
             position: r.position,
@@ -144,8 +134,6 @@ async fn create_channel_impl<C: ConnectionTrait>(
         is_default: Set(is_default),
         root_id: Set(None),
         root_number: Set(None),
-        subject_kind: Set(None),
-        subject_id: Set(None),
         last_number: Set(None),
         reply_count: Set(0),
         created_at: Set(at),
@@ -153,7 +141,6 @@ async fn create_channel_impl<C: ConnectionTrait>(
         description: Set(description.map(str::to_owned)),
         repo: Set(repo.map(str::to_owned)),
         parent_id: Set(None),
-        peer_id: Set(None),
         revision: Set(0),
         category: Set(None),
         position: Set(None),
@@ -165,15 +152,13 @@ async fn create_channel_impl<C: ConnectionTrait>(
     Ok(())
 }
 
-async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, peer: &str, at: i64) -> DbResult<()> {
+async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> DbResult<()> {
     let model = channel::ActiveModel {
         id: Set(id.to_owned()),
         channel_type: Set("direct".to_owned()),
         is_default: Set(false),
         root_id: Set(None),
         root_number: Set(None),
-        subject_kind: Set(None),
-        subject_id: Set(None),
         last_number: Set(None),
         reply_count: Set(0),
         created_at: Set(at),
@@ -181,7 +166,6 @@ async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, peer: &str, 
         description: Set(None),
         repo: Set(None),
         parent_id: Set(None),
-        peer_id: Set(Some(peer.to_owned())),
         revision: Set(0),
         category: Set(None),
         position: Set(None),
@@ -189,7 +173,7 @@ async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, peer: &str, 
         notify: Set("all".to_owned()),
     };
     channel::Entity::insert(model)
-        .on_conflict(OnConflict::column(channel::Column::PeerId).do_nothing().to_owned())
+        .on_conflict(OnConflict::column(channel::Column::Id).do_nothing().to_owned())
         .exec_without_returning(conn)
         .await?;
     Ok(())
@@ -232,8 +216,6 @@ async fn create_thread_impl<C: ConnectionTrait>(conn: &C, thread: &NewThread<'_>
         is_default: Set(false),
         root_id: Set(Some(thread.root_id.to_owned())),
         root_number: Set(Some(thread.root_number)),
-        subject_kind: Set(Some(thread.subject_kind.to_owned())),
-        subject_id: Set(thread.subject_id.map(str::to_owned)),
         last_number: Set(None),
         reply_count: Set(0),
         created_at: Set(thread.at),
@@ -241,7 +223,6 @@ async fn create_thread_impl<C: ConnectionTrait>(conn: &C, thread: &NewThread<'_>
         description: Set(None),
         repo: Set(None),
         parent_id: Set(Some(thread.parent_id.to_owned())),
-        peer_id: Set(None),
         revision: Set(0),
         category: Set(None),
         position: Set(None),
@@ -293,13 +274,10 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
     let c = Alias::new("c");
     let ch = Alias::new("ch");
     let m = Alias::new("m");
-    let rc = Alias::new("rc");
-    let f = Alias::new("f");
+    let cp = Alias::new("cp");
     let x = Alias::new("x");
-    let s = Alias::new("s");
     let u = Alias::new("u");
     let lm = Alias::new("lm");
-    let p = Alias::new("p");
 
     let mention_exists = Query::select()
         .expr(Expr::val(1i64))
@@ -308,15 +286,8 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
         .and_where(Expr::col((x, channel_mention::Column::TargetId)).eq(participant))
         .to_owned();
 
-    let seen_exists = Query::select()
-        .expr(Expr::val(1i64))
-        .from_as(channel_seen::Entity, s.clone())
-        .and_where(Expr::col((s.clone(), channel_seen::Column::ParticipantId)).eq(participant))
-        .and_where(Expr::col((s, channel_seen::Column::MessageId)).equals((m.clone(), channel_message::Column::Id)))
-        .to_owned();
-
-    let rc_num = Func::coalesce([Expr::col((rc.clone(), channel_read_cursor::Column::ReadNumber)), Expr::val(0i64)]);
-    let f_num = Func::coalesce([Expr::col((f.clone(), channel_member::Column::FromNumber)), Expr::val(0i64)]);
+    let rc_num = Func::coalesce([Expr::col((cp.clone(), channel_participant::Column::ReadNumber)), Expr::val(0i64)]);
+    let f_num = Func::coalesce([Expr::col((cp.clone(), channel_participant::Column::FromNumber)), Expr::val(0i64)]);
     let floor_expr = Expr::case(Expr::expr(rc_num.clone()).gte(f_num.clone()), rc_num).finally(f_num);
 
     let mention_flag = Expr::case(Expr::exists(mention_exists), 1i64).finally(0i64);
@@ -354,30 +325,22 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
         )
         .join_as(
             JoinType::LeftJoin,
-            channel_read_cursor::Entity,
-            rc.clone(),
+            channel_participant::Entity,
+            cp.clone(),
             Condition::all()
-                .add(Expr::col((rc.clone(), channel_read_cursor::Column::ParticipantId)).eq(participant))
-                .add(Expr::col((rc.clone(), channel_read_cursor::Column::ChannelId)).equals((c.clone(), channel::Column::Id))),
-        )
-        .join_as(
-            JoinType::LeftJoin,
-            channel_member::Entity,
-            f.clone(),
-            Condition::all()
-                .add(Expr::col((f.clone(), channel_member::Column::ChannelId)).equals((c.clone(), channel::Column::Id)))
-                .add(Expr::col((f.clone(), channel_member::Column::ParticipantId)).eq(participant))
-                .add(Expr::col((f.clone(), channel_member::Column::LeftAt)).is_null()),
+                .add(Expr::col((cp.clone(), channel_participant::Column::ChannelId)).equals((c.clone(), channel::Column::Id)))
+                .add(Expr::col((cp.clone(), channel_participant::Column::ParticipantId)).eq(participant)),
         )
         .and_where(Expr::col((m.clone(), channel_message::Column::SenderId)).ne(participant))
         .and_where(Expr::col((m.clone(), channel_message::Column::Kind)).ne("notice"))
         .cond_where(
-            Condition::any()
-                .add(Expr::col((c.clone(), channel::Column::Id)).eq(channel_id))
-                .add(Expr::col((f.clone(), channel_member::Column::ParticipantId)).is_not_null()),
+            Condition::any().add(Expr::col((c.clone(), channel::Column::Id)).eq(channel_id)).add(
+                Condition::all()
+                    .add(Expr::col((cp.clone(), channel_participant::Column::FromNumber)).is_not_null())
+                    .add(Expr::col((cp, channel_participant::Column::LeftAt)).is_null()),
+            ),
         )
         .and_where(Expr::col((m.clone(), channel_message::Column::Number)).gt(floor_expr))
-        .and_where(Expr::exists(seen_exists).not())
         .group_by_columns([
             (c.clone(), channel::Column::Id),
             (c.clone(), channel::Column::ChannelType),
@@ -393,7 +356,7 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
         .expr_as(Expr::col((u.clone(), Alias::new("channel_name"))), "channel_name")
         .expr_as(Expr::col((u.clone(), Alias::new("unread"))), "unread")
         .expr_as(Expr::col((u.clone(), Alias::new("mentions_you"))), "mentions_you")
-        .expr_as(Expr::col((p.clone(), channel_participant::Column::Name)), "latest_sender_name")
+        .expr_as(Expr::col((lm.clone(), channel_message::Column::SenderName)), "latest_sender_name")
         .from_subquery(unread_subquery, u.clone())
         .join_as(
             JoinType::LeftJoin,
@@ -402,12 +365,6 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
             Condition::all()
                 .add(Expr::col((lm.clone(), channel_message::Column::ChannelId)).equals((u.clone(), Alias::new("id"))))
                 .add(Expr::col((lm.clone(), channel_message::Column::Number)).equals((u.clone(), Alias::new("latest")))),
-        )
-        .join_as(
-            JoinType::LeftJoin,
-            channel_participant::Entity,
-            p.clone(),
-            Expr::col((p.clone(), channel_participant::Column::Id)).equals((lm.clone(), channel_message::Column::SenderId)),
         )
         .order_by((u, Alias::new("latest")), Order::Desc)
         .limit(20)
@@ -480,20 +437,11 @@ async fn delete_channel_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult
         .exec(conn)
         .await?;
 
-    channel_member::Entity::delete_many()
+    channel_participant::Entity::delete_many()
         .filter(
             Condition::any()
-                .add(channel_member::Column::ChannelId.eq(id))
-                .add(channel_member::Column::ChannelId.in_subquery(thread_ids_subquery.clone())),
-        )
-        .exec(conn)
-        .await?;
-
-    channel_read_cursor::Entity::delete_many()
-        .filter(
-            Condition::any()
-                .add(channel_read_cursor::Column::ChannelId.eq(id))
-                .add(channel_read_cursor::Column::ChannelId.in_subquery(thread_ids_subquery)),
+                .add(channel_participant::Column::ChannelId.eq(id))
+                .add(channel_participant::Column::ChannelId.in_subquery(thread_ids_subquery)),
         )
         .exec(conn)
         .await?;
@@ -519,6 +467,10 @@ impl ChannelService {
         default_id_impl(self.db.read_conn()).await
     }
 
+    pub(crate) async fn default_id_in_tx(&self, tx: &Tx) -> DbResult<Option<String>> {
+        default_id_impl(tx).await
+    }
+
     pub(crate) async fn create_channel(&self, id: &str, is_default: bool, name: &str, description: Option<&str>, repo: Option<&str>, at: i64) -> DbResult<()> {
         create_channel_impl(self.db.write_conn(), id, is_default, name, description, repo, at).await
     }
@@ -537,8 +489,8 @@ impl ChannelService {
         create_channel_impl(tx, id, is_default, name, description, repo, at).await
     }
 
-    pub(crate) async fn create_direct_in_tx(&self, tx: &Tx, id: &str, peer: &str, at: i64) -> DbResult<()> {
-        create_direct_impl(tx, id, peer, at).await
+    pub(crate) async fn create_direct_in_tx(&self, tx: &Tx, id: &str, at: i64) -> DbResult<()> {
+        create_direct_impl(tx, id, at).await
     }
 
     pub(crate) async fn clear_default_in_tx(&self, tx: &Tx) -> DbResult<()> {
@@ -598,7 +550,19 @@ impl ChannelService {
     }
 
     pub(crate) async fn topic_threads_in(&self, id: &str) -> DbResult<i64> {
-        count_by_two::<channel::Entity, _, _, _>(self.db.read_conn(), channel::Column::ParentId, id, channel::Column::SubjectKind, "issue").await
+        let links_subquery = Query::select()
+            .column(entity_link::Column::TargetId)
+            .from(entity_link::Entity)
+            .and_where(entity_link::Column::SourceKind.eq("issue"))
+            .and_where(entity_link::Column::TargetKind.eq("channel"))
+            .and_where(entity_link::Column::Kind.eq("primary_thread"))
+            .to_owned();
+        let count = channel::Entity::find()
+            .filter(channel::Column::ParentId.eq(id))
+            .filter(channel::Column::Id.in_subquery(links_subquery))
+            .count(self.db.read_conn())
+            .await?;
+        Ok(count as i64)
     }
 
     pub(crate) async fn delete_channel_in_tx(&self, tx: &Tx, id: &str) -> DbResult<()> {

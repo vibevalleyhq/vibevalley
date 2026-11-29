@@ -20,11 +20,12 @@ interface Props {
   shots: Shot[];
 }
 const SIZES = [
-  "(min-width: 1024px) 640px, calc(100vw - 48px)",
-  "(min-width: 1024px) 460px, calc(100vw - 48px)",
-  "(min-width: 1024px) 460px, calc(100vw - 48px)",
+  "(min-width: 1024px) 560px, calc(100vw - 48px)",
+  "(min-width: 1024px) 500px, calc(100vw - 48px)",
+  "(min-width: 1024px) 560px, calc(100vw - 48px)",
+  "(min-width: 1024px) 500px, calc(100vw - 48px)",
 ];
-const DRIFT = [0.04, -0.05, -0.09];
+const DRIFT = [0.04, -0.05, 0.03, -0.06];
 
 export default function Screens(props: Props) {
   const root = createReveal<HTMLElement>();
@@ -32,9 +33,9 @@ export default function Screens(props: Props) {
   return (
     <>
       <Section ref={root.set} id="screens" title={props.copy.title}>
-        <div class="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start gap-7">
+        <div class="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)] items-start gap-7">
           {props.shots.map((shot, i) => (
-            <Drift rate={DRIFT[i] ?? 0} class={[i === 0 && "lg:row-span-2", i === 1 && "lg:mt-15"]}>
+            <Drift rate={DRIFT[i] ?? 0} class={[i % 2 === 1 && "lg:mt-14"]}>
               <figure data-reveal class="m-0 rounded-lg border border-border-soft/45 bg-card [box-shadow:var(--inset-shadow-rim),_var(--shadow-card)] p-2.5">
                 <button
                   type="button"
@@ -49,7 +50,7 @@ export default function Screens(props: Props) {
                   <img
                     src={shot.src}
                     srcset={shot.srcset}
-                    sizes={SIZES[i]}
+                    sizes={SIZES[i] ?? SIZES[0]}
                     alt={shot.caption}
                     loading="lazy"
                     decoding="async"

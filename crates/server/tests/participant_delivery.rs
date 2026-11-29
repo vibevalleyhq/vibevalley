@@ -99,13 +99,13 @@ fn ok(env: vibevalley_protocol::Envelope) -> Value {
 fn multi_human_and_multi_agent_mentions_and_human_dm() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let chat = app.test_internals().channel;
     let call = |op, p| ok(app.router().call_as(Caller::User, op, p));
@@ -172,20 +172,20 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
         "sender must not receive own DM delivery"
     );
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
 fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let chat = app.test_internals().channel;
     let alice = ParticipantId::user("alice");
@@ -291,7 +291,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
         "Human speech must reset Agent -> Agent hop counter"
     );
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
         orchestrator_listens: true,
         ..vibevalley_server::Config::under(dir.path())
     };
-    let app = vibevalley_server::create_app_blocking(cfg.clone()).unwrap();
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(cfg.clone())).unwrap();
 
     // 1. Verify unified Daemon AgentSession (cwd: None, controller: Daemon) and ZERO removed orchestrator.* endpoints.
     for removed in [
@@ -359,8 +359,8 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
 
     // 3. Restart the server to verify durable PassiveContext survives crash/restart and is drained
     //    on the very next `wakes: true` turn!
-    app.close_blocking();
-    let reopened = vibevalley_server::create_app_blocking(cfg).unwrap();
+    vibevalley_runtime::rt::block_on(app.close());
+    let reopened = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
     ok(reopened.router().call_as(
         Caller::User,
         "channel.message.send",
@@ -377,5 +377,5 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
         "waking user message must be present in daemon turn prompt"
     );
 
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }

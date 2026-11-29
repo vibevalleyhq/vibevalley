@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionRunCodeResult } from "@vibevalley/protocol";
-import { sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import { sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { Dialog } from "../../../design/Dialog";
@@ -30,7 +30,7 @@ export function RerunDialog(props: {
   const note = signal("");
   const submitting = createAct((msg) => toast(msg));
 
-  const issueId = () => sessionIssueId(props.entry.session);
+  const issueId = () => props.entry.issue?.id;
   const currentProfile = () => sessionProfile(props.entry.session);
   const currentRuntime = () => props.entry.session.runtime;
 

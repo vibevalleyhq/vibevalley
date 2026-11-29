@@ -5,19 +5,9 @@ import { t } from "@vibevalley/i18n";
 import type { DeliveryReceipt, Issue, IssueStatus } from "@vibevalley/protocol";
 
 import type { MobileLayout } from "../design/layout";
-import {
-  EmptyPanel,
-  FieldInput,
-  MarkdownText,
-  PillButton,
-  SearchInput,
-  SectionCard,
-  SplitPane,
-  StatusTag,
-  TopBar,
-  useTimeout,
-  type TagTone,
-} from "../design/ui";
+import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
+import { EmptyPanel, FieldInput, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, useTimeout, type TagTone } from "../design/ui";
+import { WidgetMarkdownText } from "../design/WidgetCard";
 import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 
 type IssueFilterKind = "all" | "active" | "review" | "done";
@@ -388,7 +378,13 @@ export function IssuesTab(props: {
                   <StatusTag testID="issue-detail-status" label={issue().status} tone={statusTone(issue().status)} />
                 </View>
               </View>
-              <If when={issue().description}>{(desc) => <MarkdownText testID="issue-detail-description" text={desc()} size="sm" />}</If>
+              <If when={issue().description}>{(desc) => <WidgetMarkdownText testID="issue-detail-description" text={desc()} size="sm" />}</If>
+              <RemoteAttachmentStrip
+                attachments={issue().attachments}
+                baseUrl={() => props.session.credentials()?.baseUrl}
+                token={() => props.session.credentials()?.token}
+                testIDPrefix="issue-detail"
+              />
               <If when={issue().moves.length > 0}>
                 <View class="flex-row flex-wrap gap-2 pt-1">
                   <Each of={issue().moves} key={(status) => status}>
@@ -417,7 +413,7 @@ export function IssuesTab(props: {
                     <StatusTag label={t(`web.issue.receipt.kinds.${receipt().kind}`)} tone={receiptTone(receipt().kind)} />
                   </View>
                   <If when={receipt().kind === "answer"} else={<Text class="font-mono text-xs text-ink">{receiptHeadline(receipt())}</Text>}>
-                    <MarkdownText text={receiptHeadline(receipt())} size="sm" />
+                    <WidgetMarkdownText text={receiptHeadline(receipt())} size="sm" />
                   </If>
                   <If when={receiptSummary(receipt())}>{(summary) => <Text class="text-xs text-muted">{summary()}</Text>}</If>
                 </SectionCard>

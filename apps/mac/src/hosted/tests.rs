@@ -7,7 +7,8 @@ use vibevalley_server::{ClientRpc, HostDebugBridge};
 
 use super::bundle::{build_embedded_bundle, capabilities_from, is_workbench_view, resolve_bundle_dir_from};
 use super::hub::{
-    BRIDGE_CONCURRENCY, FailedServer, PortPreference, bind_preferred_or_ephemeral, client_identity_for, handle_desktop_connection_op, port_preference_from,
+    BRIDGE_CONCURRENCY, FailedServer, PortPreference, bind_preferred_or_ephemeral, client_identity_for, handle_desktop_connection_op_async,
+    port_preference_from,
 };
 use super::view::route_to_bridge;
 use super::*;
@@ -325,7 +326,23 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
     let dir = tempfile::tempdir().unwrap();
     let active = connection::Mode::Embedded;
 
-    let initial = handle_desktop_connection_op("host.connectionState", json!({}), dir.path(), &active);
+    let (initial, saved, reset) = vibevalley_kit::rt::block_on(async {
+        let initial = handle_desktop_connection_op_async("host.connectionState", json!({}), dir.path(), &active).await;
+        let raw_token = "vv_dev_host_op_secret_token_7788";
+        let saved = handle_desktop_connection_op_async(
+            "host.connectionSave",
+            json!({
+                "url": "https://hub.tailnet.ts.net:8791/",
+                "token": raw_token,
+                "label": "Studio Mac",
+            }),
+            dir.path(),
+            &active,
+        )
+        .await;
+        let reset = handle_desktop_connection_op_async("host.connectionReset", json!({}), dir.path(), &active).await;
+        (initial, saved, reset)
+    });
     assert_eq!(initial.biz_code, 0);
     let data = initial.data.unwrap();
     assert_eq!(data["activeMode"], "embedded");
@@ -333,16 +350,6 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
     assert_eq!(data["restartRequired"], false);
 
     let raw_token = "vv_dev_host_op_secret_token_7788";
-    let saved = handle_desktop_connection_op(
-        "host.connectionSave",
-        json!({
-            "url": "https://hub.tailnet.ts.net:8791/",
-            "token": raw_token,
-            "label": "Studio Mac",
-        }),
-        dir.path(),
-        &active,
-    );
     assert_eq!(saved.biz_code, 0);
     let saved_data = saved.data.unwrap();
     assert_eq!(saved_data["activeMode"], "embedded");
@@ -353,7 +360,6 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
     assert_eq!(saved_data["restartRequired"], true);
     assert!(!saved_data.to_string().contains(raw_token));
 
-    let reset = handle_desktop_connection_op("host.connectionReset", json!({}), dir.path(), &active);
     assert_eq!(reset.biz_code, 0);
     let reset_data = reset.data.unwrap();
     assert_eq!(reset_data["configuredMode"], "embedded");

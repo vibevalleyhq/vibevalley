@@ -13,7 +13,6 @@ pub struct Model {
     pub note: Option<String>,
     pub by_id: String,
     pub by_name: String,
-    pub message_id: Option<String>,
     pub created_at: i64,
 }
 

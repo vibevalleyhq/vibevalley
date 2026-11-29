@@ -195,12 +195,7 @@
             "repo": "vibevalley",
             "permissionMode": "bypass"
           },
-          "bindings": [
-            {
-              "kind": "issue",
-              "id": "i18"
-            }
-          ],
+          "bindings": [],
           "hiredAt": 1795834675812,
           "runs": 2,
           "phase": {
@@ -277,12 +272,7 @@
             "repo": "vibevalley",
             "permissionMode": "bypass"
           },
-          "bindings": [
-            {
-              "kind": "issue",
-              "id": "i17"
-            }
-          ],
+          "bindings": [],
           "hiredAt": 1795834675812,
           "runs": 2,
           "phase": {
@@ -356,12 +346,7 @@
             "repo": "vibevalley",
             "permissionMode": "bypass"
           },
-          "bindings": [
-            {
-              "kind": "issue",
-              "id": "i12"
-            }
-          ],
+          "bindings": [],
           "hiredAt": 1795819195812,
           "runs": 2,
           "phase": {
@@ -4108,6 +4093,22 @@
     "outgoing": [],
     "backlinks": []
   },
+  "entity.link.list": {
+    "outgoing": [],
+    "backlinks": []
+  },
+  "entity.link.upsert": {
+    "id": "channel:general:discusses:issue:i1",
+    "sourceKind": "channel",
+    "sourceId": "general",
+    "kind": "discusses",
+    "targetKind": "issue",
+    "targetId": "i1",
+    "origin": "explicit",
+    "createdBy": "user:self",
+    "createdAt": 1795836895812
+  },
+  "entity.link.delete": null,
   "note.file.list": {
     "noteId": "art-launch-board",
     "seq": 18,

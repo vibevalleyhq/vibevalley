@@ -4,9 +4,10 @@ import type { Codec } from "../codec";
 import { SessionId } from "../common/schema";
 import { IssueTemplate, Repo } from "../repo/schema";
 import { doingFields } from "../session/schema";
-import * as T from "./shapes.gen";
+import { AchievementCategory, BadgeTone, Crop, DailyTaskKind, ShopItemKind } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-const AchievementCategory = z.enum(T.AchievementCategoryValues) satisfies Codec<T.AchievementCategory>;
+export { DailyTaskKind, ShopItemKind };
 
 const AchievementTier = z.object({
   need: z.number(),
@@ -71,8 +72,6 @@ const ProgressTitle = z.object({
   tier: z.number(),
 }) satisfies Codec<T.ProgressTitle>;
 
-export const ShopItemKind = z.enum(T.ShopItemKindValues) satisfies Codec<T.ShopItemKind>;
-
 export const YardDecorationPlacement = z.object({
   asset: z.string(),
   x: z.number(),
@@ -101,8 +100,6 @@ export const ShopItem = z.object({
   decoration: z.exactOptional(YardDecorationPlacement),
   template: z.exactOptional(IssueTemplate),
 }) satisfies Codec<T.ShopItem>;
-
-export const DailyTaskKind = z.enum(T.DailyTaskKindValues) satisfies Codec<T.DailyTaskKind>;
 
 export const DailyTask = z.object({
   id: z.string(),
@@ -151,10 +148,6 @@ const FarmLevel = z.object({
   xp: z.number(),
   need: z.number(),
 }) satisfies Codec<T.FarmLevel>;
-
-const Crop = z.enum(T.CropValues) satisfies Codec<T.Crop>;
-
-const BadgeTone = z.enum(T.BadgeToneValues) satisfies Codec<T.BadgeTone>;
 
 const Badge = z.object({
   text: z.string(),

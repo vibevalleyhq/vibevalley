@@ -56,6 +56,10 @@ pub fn env_no_animation() -> bool {
     is_truthy_env(std::env::var("VIBEVALLEY_NO_ANIMATION").ok().as_deref())
 }
 
+const fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -69,6 +73,16 @@ pub struct Settings {
     pub option_as_meta: bool,
     pub scrollback_lines: usize,
     pub cursor_blink: bool,
+    #[serde(default = "default_true")]
+    pub island_enabled: bool,
+    #[serde(default)]
+    pub island_trigger_mode: vibevalley_protocol::HostIslandTriggerMode,
+    #[serde(default)]
+    pub island_compact_style: vibevalley_protocol::HostIslandCompactStyle,
+    #[serde(default)]
+    pub island_redact_details: bool,
+    #[serde(default)]
+    pub island_agent_policies: std::collections::BTreeMap<String, vibevalley_protocol::HostIslandAgentPolicy>,
     pub sidebar_width: f32,
     pub sidebar_visible: bool,
     pub inspector_open: bool,
@@ -93,6 +107,11 @@ impl Default for Settings {
             option_as_meta: true,
             scrollback_lines: 10_000,
             cursor_blink: true,
+            island_enabled: true,
+            island_trigger_mode: vibevalley_protocol::HostIslandTriggerMode::ActiveOrWaiting,
+            island_compact_style: vibevalley_protocol::HostIslandCompactStyle::AvatarsAndAction,
+            island_redact_details: false,
+            island_agent_policies: std::collections::BTreeMap::new(),
             sidebar_width: 280.0,
             sidebar_visible: true,
             inspector_open: true,

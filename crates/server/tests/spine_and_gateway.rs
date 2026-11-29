@@ -25,7 +25,7 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
 fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc<dyn InvokeObserver>>) -> vibevalley_server::App {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         version: "2.3.4-spine-test".into(),
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
@@ -35,7 +35,7 @@ fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc
         debug_enabled: false,
         invoke_observer,
         ..vibevalley_server::Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -140,7 +140,7 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     // Coordinated shutdown checkpoints WAL, closes pool, and drops Router with zero Arc cycles.
     drop(service);
     let weak_router = Arc::downgrade(started.router());
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak_router.strong_count(), 0, "Router must drop cleanly after App::close");
 
@@ -156,7 +156,7 @@ fn single_server_db_shares_pool_wal_fk_and_reopens_cleanly() {
     assert!(msgs.to_string().contains("persisted across close"));
     let notes = reopened.router().call_as(Caller::User, "note.list", json!({})).data.unwrap();
     assert!(notes.as_array().unwrap().iter().any(|a| a["title"] == "Spec"));
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn hub_invoke_enforces_rbac_and_fires_observer() {
     assert!(ends.contains(&(Caller::Remote, "issue.list".into(), 0)));
     assert!(ends.contains(&(Caller::Session, "setting.update".into(), BizCode::Forbidden.code())));
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn subscribe_with_enforces_subscription_rbac_and_http_subscribe_authenticates() 
     drop(authed_sub);
 
     drop(local_listener);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     assert_eq!(local_range.bytes().unwrap().as_ref(), b"4567");
 
     drop(local_listener);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -432,7 +432,7 @@ fn runtime_inbox_fact_folds_into_inbox_slice_and_clears() {
     assert!(cleared.seq > after.seq);
     assert!(!cleared.items.iter().any(|i| i.id == "runtime:test-budget-1"));
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn slice_feed_caches_pre_encoded_json_arc_across_reads() {
     assert!(Arc::ptr_eq(&json3, &json4));
     assert!(json3.contains("Cached JSON test"));
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -509,7 +509,7 @@ fn remote_supports_all_six_platforms_and_persists_scopes() {
         .unwrap();
     assert_eq!(whoami["data"]["device"]["scope"], SCOPE_REMOTE_MACHINE);
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -525,7 +525,7 @@ fn spine_exposes_live_voice_port_and_narrow_started_surface() {
     assert!(voice.grant().is_err(), "grant without configured MOSS provider must return ApiError");
     voice.stop("nonexistent-agent");
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -587,5 +587,5 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
         assert_eq!(started.ctx().feed.feed(kind).seq(), seq_batch);
     }
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }

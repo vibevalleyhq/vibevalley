@@ -1,12 +1,12 @@
 # VibeValley 自己的 agent
 
-助手和 `vibevalley` 农机的帮工跑在同一个自研的 agent 上：`crates/agent/src`。它把内置模型客户端、Durable SQLite 持久引擎、类型化工具、上下文压缩、资源与扩展、运行时挂架与内置 OAR 农机收拢成单向分层的单个 crate，只接 DeepSeek（OpenAI 兼容的 chat completions），不做多厂商路由。终端里也能经 `vibevalley chat` 与服务端助手对话。
+助手和 `vibevalley` 农机的帮工跑在同一个自研的 agent 上：`crates/agent/src`。它把内置多厂商模型路由客户端、Durable SQLite 持久引擎、类型化工具（含三层联网 Deep Search）、上下文压缩、资源与扩展、运行时挂架与内置 OAR 农机收拢成单向分层的单个 crate，通过三协议族（`OpenAICompat` / `Anthropic` / `Gemini`）支持多连接与故障转移。终端里也能经 `vibevalley chat` 与服务端助手对话。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 单个对话与子任务树：模型客户端、工具、SQLite 转写与六阶段任务状态机、断点续跑、插话与排队、压缩 | 模型名称的选择和 DeepSeek 钥匙的存放（[档案和农机](docs/subsystems/agent.md)、[设置和配置](docs/subsystems/setting.md)） |
+| 单个对话与子任务树：三协议族模型路由客户端、编码与联网检索工具、SQLite 转写与六阶段任务状态机、断点续跑、插话与排队、压缩 | 供应商连接、多连接 ID、场景主备策略与搜索引擎配置的存放（[AI 服务](docs/subsystems/provider.md)、[档案和农机](docs/subsystems/agent.md)、[设置和配置](docs/subsystems/setting.md)） |
 | 工具契约（`TypedTool` / `Tool`：JSON Schema 加执行，`ReplayPolicy::Safe \| Unsafe`）、编码工具 | 农场的业务工具（`crates/server/src/agent/tool/`）、跨档案的数据库记忆（[记性](docs/subsystems/memory.md)） |
 | 技能按需加载、上下文文件发现、`MemoryPort`、MCP 客户端、任务图、`Extension` 钩子与实验扩展槽、OAR 双向调度 | 输入什么时候送、一轮怎样记进工单（[助手](docs/subsystems/orchestrator.md)、[帮工](docs/subsystems/session.md)） |
 
@@ -16,10 +16,10 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/agent/src/ai/` | 模型通信：消息与 `ModelClient`、`OpenAiClient::deepseek` 流式接入（含 `reasoning_content`、`reasoning_effort`、429/5xx 退避重试与 `CancelToken` 请求取消、余额查询）、`models.rs` 目录与价目表 |
+| `crates/agent/src/ai/` | 模型通信：`ModelClient`、`OpenAiCompat`（含 11 种方言的 `OpenAiDialect`）、`Anthropic` 与 `Gemini` 三协议族驱动、`RoutedModelClient`（`RoutedPlan` 多目标故障转移与熔断，含 `reasoning_content` / `reasoning_effort`、429/5xx 退避重试与 `CancelToken` 请求取消）、`models.rs` 内置与动态价目表（`register_dynamic_price` / `model_price` / `sync_openrouter_pricing`） |
 | `crates/agent/src/durable/` | 持久底座：可插拔 [`StorageBackend`](crates/agent/src/durable/storage/mod.rs)（`SeaOrmStorage` 含 SQLite `open_sqlite_read_only` 与 PostgreSQL、`MemoryStorage`、`JsonlStorage`：sidecar + commit marker + 崩溃截断 + `read_only` 快照）、合规测试套（[`conformance`](crates/agent/src/durable/conformance.rs)）、元数据遥测（[`telemetry.rs`](crates/agent/src/durable/telemetry.rs)：`pi.durable.submit/phase/entry/submission/checkpoint`）、任务树投影（[`graph.rs`](crates/agent/src/durable/graph.rs)：`TaskGraph`）、SQLite/Store → JSONL 全闭环与 `at_seq` 切片导出（[`export.rs`](crates/agent/src/durable/export.rs)）、`Scheduler`（恢复扫描、信号唤醒、级联 `abort_tree`、`restart_limit` 断路器）、分支 `fork_conversation` 与乐观并发 `tx.compact` |
 | `crates/agent/src/core/` | 持久执行内核：`engine.rs` 六阶段状态机（`prepare` → `generate` → `tool_dispatch` → `tool_join` → `yield_check` → `follow_up_check`）与 Effect Sandwich；`doc.rs` 文档契约；`inbox.rs`（`WhenBusy::{Steer, Queue, Reject}`）；`pipeline.rs`（转写转换与 `tool_call_id` 配对）；`extension.rs` |
-| `crates/agent/src/tools/` | 类型化工具：`TypedTool`、`TypedToolAdapter`、`ToolOutput`；`coding_tools`（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`）；`read_only_tools`（`read`、`grep`、`find`、`ls`） |
+| `crates/agent/src/tools/` | 类型化工具：`TypedTool`、`TypedToolAdapter`、`ToolOutput`；`coding_tools`（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`）；`read_only_tools`（`read`、`grep`、`find`、`ls`）；`web_tools`（`web_search`、SSRF 防护 `web_fetch` 与多跳并发聚合 `deep_search`，经 `SearchResolver` 读取 `SearchSettings`） |
 | `crates/agent/src/compaction/` | 上下文压缩：默认 `LlmSummarizer`（`Compactor::with_llm`）、手动触发入口 `Engine::compact_manual`（`ControlAction::Compact` 与 `session.compact` / `vibevalley session compact` / `RunsPage`）、CJK 感知 token 估算、文件读写摘要持久化到 `FileOpsDoc`（`pi.file_ops`）与过期 `base_head` 丢弃 |
 | `crates/agent/src/resources/` | 资源接入：技能（`skills.rs`：`default_skill_dirs`、`scan_skills`、`LoadSkill`）、上下文文件与提示词拼装（`prompts.rs`：`AGENTS.md` / `CLAUDE.md`）、MCP 客户端（`mcp/`：`mod.rs`、`client.rs`） |
 | `crates/agent/src/codemode/` | QuickJS 确定性沙箱引擎：步数/内存/输出限额、确定性随机与虚拟时钟、调用与睡眠 `memo` 重放；`Engine::run_codemode_script` 与 `CodeModeExtension` 为助手及 `vibevalley` 帮工暴露 `session.runCode` / `vibevalley session run-code` / `RunsPage` 弹窗入口 |
@@ -37,7 +37,7 @@
 
 ## 模型和不变量
 
-- **只接 DeepSeek**：模型目录在 `ai/models.rs`（`deepseek-flash`、`deepseek-v4-pro`、`deepseek-chat`、`deepseek-reasoner`）；钥匙每次请求现取（设置里的优先）。帮工的 effort 原样发成 `reasoning_effort`，没有 effort 不开思考；回带工具调用的回答时带回 `reasoning_content`。
+- **三协议族多模型路由与动态价目发现**：服务端通过 `Setting::resolve_routed_plan` 把 13 家对话供应商连接映射为 `OpenAiCompat`（`OpenAiDialect`）、`Anthropic` 或 `Gemini` 三类 `ProviderEndpoint`，允许同一适配器配置多个不同 ID 的连接。`RoutedModelClient` 按优先级依次尝试：① 档案显式 `<连接或适配器>/<模型>`、② 场景主选连接覆盖模型、③ 场景主选绑定 + `scene_policies.fallbacks` + DeepSeek 兜底，并按需读取 `scene_policies.web_search` 策略；帮工 `effort` 原样转发且工具调用轮次完整保留 `reasoning_content`。`ai/models.rs` 在内置 DeepSeek 目录外提供动态价目表，连接验证发现 OpenRouter / Gemini 等模型的上下文窗口与单价时即时调用 `register_dynamic_price` 注册；三层联网 Deep Search 工具（`web_search`、`web_fetch`、`deep_search`）经 `SearchResolver` 按轮读取 `SearchSettings`（支持 `auto` / `tavily` / `exa` / `brave` / `bocha` / `searxng`）并执行 SSRF 防护与进门解码。
 - **六阶段持久状态机与九类崩溃恢复**：每次生成按 `prepare` → `generate` → `tool_dispatch` → `tool_join` → `yield_check` → `follow_up_check` 推进：
   - `generate` 落盘 `pi.assistant` 前崩溃则重试，落盘 `nextPhase` 后恢复直接跨 phase 不重复请求模型。
   - `pi.tool` 的只读工具（`ReplayPolicy::Safe`）中断后重跑且受 `restart_limit`（默认 5）断路器保护；已写入 `memo["output"]` 直接复用；会改东西的工具（`ReplayPolicy::Unsafe`）写入 `memo["started"]` 后崩溃不重放，附加 `git status --short` 给模型检查。
@@ -55,6 +55,7 @@
 |---|---|---|---|
 | 农场业务工具 | `team/tool` 给助手的那组 | 经 `/mcp` 挂的帮工工具 | 无 |
 | 编码工具 | 无 | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`（Plan 模式为 `read`、`grep`、`find`、`ls`） | 同帮工 |
+| 联网检索工具 | `web_search`、`web_fetch`、`deep_search` | 同助手（经 `VibeValleyRuntime::with_search` 注入） | 无 |
 | 技能 | `<home>/agent/<id>/skills`（开机时放进内置的） | `~/.agents/skills`、`~/.claude/skills`、`<工作目录>/.agents/skills` | 无 |
 | 任务图 | 无 | 有 | 有 |
 | `spawn_agent` | 无 | 有 | 无（不嵌套） |
@@ -74,7 +75,8 @@
 
 - **以 Durable SQLite 为唯一执行底座，单向分层**：用 12 个单向分层的模块替代早年平铺的 `conversation.jsonl` 与硬耦合 `generation/` 循环；扩展通过 `Extension` 钩子与 `DocSpec` 接入核心状态机，互不污染全局上下文与权限边界。
 - **反转 OAR 依赖并隔离实验能力**：`vibevalley-runtime::oar` 不再依赖 `vibevalley-runtime::agent`，外部农机、Code Mode 与树分支以 `ExperimentFlags` 按需挂载。
-- **只接 DeepSeek**：农场默认的模型就是它；多厂商路由、价目表的完整语义没人用，砍掉。
+- **三协议族收拢多厂商而不为每家写独立运行时**：13 家对话供应商分别归入 `OpenAiCompat`（11 种方言）、`Anthropic` Messages 与 `Gemini` generateContent 三套协议实现，共享 SSE 流式折叠、故障转移、`CancelToken` 取消与动态价目发现，避免为每家模型商维护重复的循环与重试代码。
+- **三层联网 Deep Search 独立于供应商绑定**：`web_search`、`web_fetch`（SSRF 校验）与 `deep_search` 通过 `SearchResolver` 实时读取搜索引擎配置，可配合任意对话模型使用，不把联网能力锁死在单一厂商内置搜索上。
 
 ## 还没做的
 

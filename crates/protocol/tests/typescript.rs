@@ -11,16 +11,19 @@ fn typescript_matches_the_contract() {
     let src = root.join("packages/protocol/src");
     let mut stale = Vec::new();
     for entry in std::fs::read_dir(&src).unwrap() {
-        let gen_file = entry.unwrap().path().join("shapes.gen.ts");
-        let rel = format!(
-            "packages/protocol/src/{}/shapes.gen.ts",
-            gen_file.parent().unwrap().file_name().unwrap().to_string_lossy()
-        );
-        if gen_file.exists() && !files.iter().any(|(p, _)| *p == rel) {
-            if write {
-                std::fs::remove_file(&gen_file).unwrap();
-            } else {
-                stale.push(rel);
+        let dir = entry.unwrap().path();
+        let Some(mod_name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        for gen_name in ["shapes.gen.ts", "schema.gen.ts"] {
+            let gen_file = dir.join(gen_name);
+            let rel = format!("packages/protocol/src/{mod_name}/{gen_name}");
+            if gen_file.exists() && !files.iter().any(|(p, _)| *p == rel) {
+                if write {
+                    std::fs::remove_file(&gen_file).unwrap();
+                } else {
+                    stale.push(rel);
+                }
             }
         }
     }

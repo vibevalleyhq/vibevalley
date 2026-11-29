@@ -1,12 +1,13 @@
+use crate::engine::chart::hit_map::{ChartHitMap, ChartPointHit};
 use crate::engine::chart::layout::{
     AnnotationScales, CartesianAxes, ChromeLayout, DATA_LABEL_FONT, DrawCtx, LegendItem, LegendSwatch, ResolvedLegend, XAxisMapping, compute_cartesian_plot,
     draw_annotations_back, draw_annotations_front, draw_left_y_axis, draw_numeric_x_axis, draw_x_gridlines, draw_y_gridlines,
 };
-use crate::engine::chart::scale::NumericScale;
+use crate::engine::chart::scale::{NumericScale, format_value};
 use crate::engine::chart::spec::{ChartSpec, NumberFormat, ScatterSpec};
 use crate::engine::chart::svg::{Paint, SvgBuilder, TextAnchor, TextStyle};
 
-pub(crate) fn render(spec: &ChartSpec, scatter: &ScatterSpec, is_bubble: bool, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render(spec: &ChartSpec, scatter: &ScatterSpec, is_bubble: bool, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let colors: Vec<String> = scatter
         .series
         .iter()
@@ -85,10 +86,13 @@ pub(crate) fn render(spec: &ChartSpec, scatter: &ScatterSpec, is_bubble: bool, c
     let has_sizes = is_bubble || min_size.is_finite();
     let fill_op = if has_sizes { 0.65 } else { 0.85 };
 
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
+    hit_map.set_plot(plot);
     svg.open_group("series");
     let mut labels: Vec<(f64, f64, String)> = Vec::new();
     for (s_idx, s) in scatter.series.iter().enumerate() {
         let color = &colors[s_idx];
+        hit_map.push_series(s_idx, &s.name, color);
         svg.open_group_with_name("scatter-series", &s.name);
         for pt in &s.points {
             let px = x_scale.map(pt.x, plot.x, plot.right()).clamp(plot.x, plot.right());
@@ -107,6 +111,23 @@ pub(crate) fn render(spec: &ChartSpec, scatter: &ScatterSpec, is_bubble: bool, c
             };
 
             svg.circle(px, py, r, Paint::fill(color).fill_opacity(fill_op).with_stroke(color, 1.4));
+            let x_str = format_value(pt.x, spec.x_axis.format, spec.x_axis.currency_symbol.as_deref(), spec.x_axis.decimals);
+            let y_str = format_value(pt.y, spec.y_axis.format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals);
+            let cat = pt.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| format!("x: {x_str}"));
+            hit_map.points.push(ChartPointHit {
+                series_index: s_idx,
+                series_name: s.name.clone(),
+                category: cat,
+                color: color.clone(),
+                value: pt.y,
+                formatted_value: y_str,
+                delta: pt.size,
+                formatted_delta: pt.size.map(|sz| format!("size: {}", format_value(sz, NumberFormat::Number, None, None))),
+                x_norm: hit_map.norm_x(px),
+                y_norm: hit_map.norm_y(py),
+                rect_norm: None,
+                pie_sector: None,
+            });
             if scatter.show_labels
                 && let Some(lbl) = pt.label.as_deref()
                 && !lbl.is_empty()
@@ -130,4 +151,5 @@ pub(crate) fn render(spec: &ChartSpec, scatter: &ScatterSpec, is_bubble: bool, c
     draw_numeric_x_axis(svg, plot, &x_scale, &spec.x_axis, ctx);
     draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
     chrome.draw_legend(svg, ctx.tokens);
+    hit_map
 }

@@ -656,6 +656,7 @@ pub(super) struct Write {
     pub(super) send_key: Option<String>,
     pub(super) reply_to: Option<i64>,
     pub(super) read_by: Option<String>,
+    pub(super) skip_dispatch: bool,
 }
 
 impl Write {
@@ -671,6 +672,7 @@ impl Write {
             send_key: None,
             reply_to: None,
             read_by: None,
+            skip_dispatch: false,
         }
     }
 }

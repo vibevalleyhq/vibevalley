@@ -5,12 +5,13 @@ use serde::Deserialize;
 use vibevalley_i18n::t;
 use vibevalley_protocol::*;
 
-use crate::rules::{Need, farm_of, need_of, plot_key_of};
+use crate::rules::{Need, farm_of, need_of, plot_key_of, session_issues_map};
 use crate::status::{is_farm_worker, is_hired, open_findings, session_of};
 
 const HISTORY_LIMIT: usize = 30;
 const FILE_LIMIT: usize = 24;
 const COMMAND_LIMIT: usize = 12;
+pub const MAX_FARM_STATIONS: usize = 24;
 
 pub fn empty_play() -> SessionPlay {
     SessionPlay {
@@ -31,7 +32,7 @@ pub fn play_of(plays: Option<&BTreeMap<String, SessionPlay>>, id: &str) -> Sessi
 /// `freeStation`: -1 when no station on this repo's farm is free.
 pub fn free_station(plays: Option<&BTreeMap<String, SessionPlay>>, sessions: &[&Session], repo: &str, prefer: Option<i64>) -> i64 {
     let taken: Vec<i64> = sessions.iter().filter(|h| farm_of(h) == repo).map(|h| play_of(plays, &h.id).station).collect();
-    let max = MAX_RUNNING as i64;
+    let max = MAX_FARM_STATIONS as i64;
     if let Some(p) = prefer
         && (0..max).contains(&p)
         && !taken.contains(&p)
@@ -336,21 +337,22 @@ pub(crate) fn farm_view(
     commits: Option<&CommitCount>,
     progress: Option<&Progress>,
 ) -> FarmView {
+    let session_issues = session_issues_map(issues_slice);
     let mut latest: HashMap<&str, &Session> = HashMap::new();
     for h in sessions {
         if !is_farm_worker(h) {
             continue;
         }
-        let key = plot_key_of(h);
+        let issue = session_issues.get(h.id.as_str()).copied();
+        let key = plot_key_of(h, issue);
         if latest.get(key).is_none_or(|was| h.hired_at >= was.hired_at) {
             latest.insert(key, h);
         }
     }
-    let issues: HashMap<&str, &Issue> = issues_slice.iter().map(|i| (i.id.as_str(), i)).collect();
     let plots = latest
         .into_iter()
         .map(|(key, h)| {
-            let issue = h.issue_id().and_then(|i| issues.get(i).copied());
+            let issue = session_issues.get(h.id.as_str()).copied();
             (key.to_string(), plot_of(h, issue, &play_of(plays, &h.id)))
         })
         .collect();

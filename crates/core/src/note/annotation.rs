@@ -6,8 +6,8 @@
 
 use serde_json::Value;
 use vibevalley_protocol::{
-    BlockKind, DocBlock, JsNumber, LinkEntityKind, LinkRelation, MediaAnnotation, MediaAnnotationKind, MediaAnnotationPoint, MediaAnnotationRect,
-    MediaAnnotationSeverity, MediaAnnotationStatus, MediaAnnotationSummary, NoteLinkRef,
+    BlockKind, DocBlock, EntityKind, JsNumber, MediaAnnotation, MediaAnnotationKind, MediaAnnotationPoint, MediaAnnotationRect, MediaAnnotationSeverity,
+    MediaAnnotationStatus, MediaAnnotationSummary, NoteLinkRef, RelationKind,
 };
 
 use crate::note::links::{dedup_links, extract_markdown_links};
@@ -134,9 +134,9 @@ pub fn extract_annotation_links(anns: &[MediaAnnotation]) -> Vec<NoteLinkRef> {
     for ann in anns {
         if let Some(issue_id) = ann.issue_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             out.push(NoteLinkRef {
-                kind: LinkEntityKind::Issue,
+                kind: EntityKind::Issue,
                 id: issue_id.to_owned(),
-                relation: LinkRelation::Link,
+                relation: RelationKind::Link,
                 title: (!ann.title.trim().is_empty()).then(|| ann.title.trim().to_owned()),
             });
         }
@@ -481,8 +481,8 @@ mod tests {
         assert_eq!(summary.linked_issues, 1);
 
         let links = extract_annotation_links(&list);
-        assert!(links.iter().any(|l| l.kind == LinkEntityKind::Issue && l.id == "i144"));
-        assert!(links.iter().any(|l| l.kind == LinkEntityKind::Issue && l.id == "144"));
+        assert!(links.iter().any(|l| l.kind == EntityKind::Issue && l.id == "i144"));
+        assert!(links.iter().any(|l| l.kind == EntityKind::Issue && l.id == "144"));
     }
 
     #[test]

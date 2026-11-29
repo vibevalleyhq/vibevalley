@@ -1,7 +1,7 @@
 import { computed, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { InventoryEntry, McpHostId, McpServerEntry, McpServerListResult, McpTransportKind } from "@vibevalley/protocol";
+import type { InventoryEntry, McpHostId, McpServerEntry, McpServerListResult, McpServerTransportKind } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { KeyValueEditor } from "../../design/Chips";
@@ -49,7 +49,7 @@ function splitArgs(raw: string): string[] {
 function McpServerForm(props: { host: McpHostId; initial?: McpServerEntry | undefined; onClose: () => void; onSaved: (result: McpServerListResult) => void }) {
   const initial = untrack(() => props.initial);
   const name = signal(initial?.name ?? "");
-  const transport = signal<McpTransportKind>(initial?.transport ?? "stdio");
+  const transport = signal<McpServerTransportKind>(initial?.transport ?? "stdio");
   const command = signal(initial?.command ?? "");
   const argsText = signal(initial?.args.join(" ") ?? "");
   const env = signal<Record<string, string>>(initial?.env ?? {});

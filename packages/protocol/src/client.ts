@@ -398,11 +398,6 @@ export class VibeValleyApi {
       get: (a: { id: string }, options?: { signal?: AbortSignal }): Promise<T.IssueTimeline> =>
         this.call<T.IssueTimeline>("issue.timeline.get", "/api/v1/issue/timeline/get", a, options),
     },
-    body: {
-      /** Lazily materializes or returns an issue's collaborative Block Doc body note. */
-      ensure: (a: { id: string }, options?: { signal?: AbortSignal }): Promise<T.IssueBodyEnsureResult> =>
-        this.call<T.IssueBodyEnsureResult>("issue.body.ensure", "/api/v1/issue/body/ensure", a, options),
-    },
     status: {
       /** Moving an issue is what it does, by where it stands: todo sends it out (or waits for room), or back from review is another round (the words are the findings. */
       update: (a: { id: string } & T.IssueStatusRequest, options?: { signal?: AbortSignal }): Promise<T.AppliedIssue> =>
@@ -513,9 +508,9 @@ export class VibeValleyApi {
         this.call<T.Note>("note.tree.move", "/api/v1/note/tree/move", a, options),
     },
     link: {
-      /** Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for a note or issue. */
-      list: (a: T.NoteLinkListRequest, options?: { signal?: AbortSignal }): Promise<T.NoteLinkListResult> =>
-        this.call<T.NoteLinkListResult>("note.link.list", "/api/v1/note/link/list", a, options),
+      /** Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for an entity. */
+      list: (a: T.EntityLinkListRequest, options?: { signal?: AbortSignal }): Promise<T.EntityLinkListResult> =>
+        this.call<T.EntityLinkListResult>("note.link.list", "/api/v1/note/link/list", a, options),
     },
     doc: {
       /** Projects a `doc` note's blocks, slide count, word count, and extracted links. */
@@ -524,6 +519,9 @@ export class VibeValleyApi {
       /** Appends a DocBlock to a `doc` note cleanly via Loro CRDT. */
       appendBlock: (a: T.NoteDocAppendBlockRequest, options?: { signal?: AbortSignal }): Promise<T.DocView> =>
         this.call<T.DocView>("note.doc.appendBlock", "/api/v1/note/doc/appendBlock", a, options),
+      /** Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT. */
+      applyOps: (a: T.NoteDocApplyOpsRequest, options?: { signal?: AbortSignal }): Promise<T.DocView> =>
+        this.call<T.DocView>("note.doc.applyOps", "/api/v1/note/doc/applyOps", a, options),
     },
     base: {
       /** Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. */
@@ -532,6 +530,18 @@ export class VibeValleyApi {
       /** Inserts or updates a row in a `base` note sheet. */
       upsertRow: (a: T.BaseUpsertRowRequest, options?: { signal?: AbortSignal }): Promise<T.BaseViewSnapshot> =>
         this.call<T.BaseViewSnapshot>("note.base.upsertRow", "/api/v1/note/base/upsertRow", a, options),
+      /** Creates a Base note with template, decoration, sheets, and backing row pages. */
+      create: (a: T.BaseCreateRequest, options?: { signal?: AbortSignal }): Promise<T.BaseCreateResult> =>
+        this.call<T.BaseCreateResult>("note.base.create", "/api/v1/note/base/create", a, options),
+      /** Mutates Base sheet columns and schema constraints atomically. */
+      mutateColumn: (a: T.BaseColumnMutateRequest, options?: { signal?: AbortSignal }): Promise<T.BaseViewSnapshot> =>
+        this.call<T.BaseViewSnapshot>("note.base.mutateColumn", "/api/v1/note/base/mutateColumn", a, options),
+      /** Mutates Base sheet views, filters, sorts, gallery config, or decoration. */
+      mutateView: (a: T.BaseViewMutateRequest, options?: { signal?: AbortSignal }): Promise<T.BaseViewSnapshot> =>
+        this.call<T.BaseViewSnapshot>("note.base.mutateView", "/api/v1/note/base/mutateView", a, options),
+      /** Mutates Base rows (upsert, delete, reorder) with schema validation and Row=Page lifecycle. */
+      mutateRow: (a: T.BaseRowMutateRequest, options?: { signal?: AbortSignal }): Promise<T.BaseViewSnapshot> =>
+        this.call<T.BaseViewSnapshot>("note.base.mutateRow", "/api/v1/note/base/mutateRow", a, options),
       /** Runs an Agent Action column across selected or pending rows of a `base` note sheet. */
       runAgentColumn: (a: T.BaseRunAgentColumnRequest, options?: { signal?: AbortSignal }): Promise<T.BaseRunAgentColumnResult> =>
         this.call<T.BaseRunAgentColumnResult>("note.base.runAgentColumn", "/api/v1/note/base/runAgentColumn", a, options),
@@ -616,9 +626,38 @@ export class VibeValleyApi {
         this.call<T.NoteCollabImportResult>("note.collab.import", "/api/v1/note/collab/import", a, options),
     },
     cover: {
-      /** Saves a derived auto-captured cover image outside the note directory and CRDT. */
-      set: (a: T.NoteCoverSetRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCover> =>
-        this.call<T.NoteCover>("note.cover.set", "/api/v1/note/cover/set", a, options),
+      /** Saves or clears a note cover image (`asset/cover.<ext>` or derived capture). */
+      set: (a: T.NoteCoverSetRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCover | null> =>
+        this.call<T.NoteCover | null>("note.cover.set", "/api/v1/note/cover/set", a, options),
+    },
+    asset: {
+      /** Imports an image into `asset/` from local path, attachment, media job, or safe URL. */
+      import: (a: T.NoteAssetImportRequest, options?: { signal?: AbortSignal }): Promise<T.NoteAssetImportResult> =>
+        this.call<T.NoteAssetImportResult>("note.asset.import", "/api/v1/note/asset/import", a, options),
+    },
+    export: {
+      /** Exports a `doc` note to a publication-grade vector PDF via Typst. */
+      pdf: (a: T.NoteExportPdfRequest, options?: { signal?: AbortSignal }): Promise<T.NoteExportPdfResult> =>
+        this.call<T.NoteExportPdfResult>("note.export.pdf", "/api/v1/note/export/pdf", a, options),
+    },
+    embed: {
+      /** Unfurls external URL metadata (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web). */
+      unfurl: (a: T.NoteEmbedUnfurlRequest, options?: { signal?: AbortSignal }): Promise<T.EmbedMeta> =>
+        this.call<T.EmbedMeta>("note.embed.unfurl", "/api/v1/note/embed/unfurl", a, options),
+    },
+  };
+
+  readonly entity = {
+    link: {
+      /** Lists outgoing and incoming canonical `entity_link` edges for any entity. */
+      list: (a: T.EntityLinkListRequest, options?: { signal?: AbortSignal }): Promise<T.EntityLinkListResult> =>
+        this.call<T.EntityLinkListResult>("entity.link.list", "/api/v1/entity/link/list", a, options),
+      /** Explicitly creates or updates a canonical cross-system link edge. */
+      upsert: (a: T.EntityLinkUpsertRequest, options?: { signal?: AbortSignal }): Promise<T.EntityLink> =>
+        this.call<T.EntityLink>("entity.link.upsert", "/api/v1/entity/link/upsert", a, options),
+      /** Deletes a cross-system link edge (normalizing symmetric kinds automatically). */
+      delete: (a: T.EntityLinkDeleteRequest, options?: { signal?: AbortSignal }): Promise<void> =>
+        this.call<void>("entity.link.delete", "/api/v1/entity/link/delete", a, options),
     },
   };
 

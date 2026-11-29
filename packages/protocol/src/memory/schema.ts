@@ -3,15 +3,14 @@ import { z } from "zod";
 import type { Codec } from "../codec";
 import { ActorKind, SessionId } from "../common/schema";
 import { MemorySourceInfo } from "../setting/schema";
-import * as T from "./shapes";
+import { MemoryKind } from "./schema.gen";
+import type * as T from "./shapes";
 
 export const RecallPreview = z.object({
   lines: z.array(z.string()),
   chars: z.number(),
   limit: z.number(),
 }) satisfies Codec<T.RecallPreview>;
-
-const MemoryKind = z.enum(T.MemoryKindValues) satisfies Codec<T.MemoryKind>;
 
 /** A memory's fields; a found one (MemoryFound) has them and more. */
 const memoryFields = {

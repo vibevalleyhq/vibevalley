@@ -1,5 +1,5 @@
 //! Dual-backend persistence for notes (`note`, `note_version`, `note_change`,
-//! `note_suggestion`, `note_collab`, `note_link`), media library items
+//! `note_suggestion`, `note_collab`), media library items
 //! (`media_library_item`), and media jobs (`media_job`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -10,17 +10,12 @@ use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, Update,
 };
-use vibevalley_protocol::{
-    Attachment, LibraryFileKind, LibraryItem, LibraryListRequest, LibraryOrigin, LibrarySort, LinkEntityKind, LinkRelation, NoteLink, NoteLinkListResult,
-    NoteLinkRef, NoteType, Suggestion,
-};
+use vibevalley_protocol::{Attachment, LibraryFileKind, LibraryItem, LibraryListRequest, LibraryOrigin, LibrarySort, Suggestion};
 
-use super::{batch_chunk_rows, with_write_tx};
+use super::with_write_tx;
 use crate::db::column::{db_json, read_db_json, read_db_word};
-use crate::db::entity::{attachment, issue, media_job, media_library_item, note, note_change, note_collab, note_link, note_suggestion, note_version};
+use crate::db::entity::{attachment, entity_link, media_job, media_library_item, note, note_change, note_collab, note_suggestion, note_version};
 use crate::db::{Database, DbResult, Tx};
-
-const NOTE_LINK_BATCH_ROWS: usize = batch_chunk_rows(8);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NoteRow {
@@ -29,9 +24,8 @@ pub(crate) struct NoteRow {
     pub(crate) note_type: String,
     pub(crate) parent_id: Option<String>,
     pub(crate) sort_order: i64,
-    pub(crate) channel_id: Option<String>,
-    pub(crate) message_id: Option<String>,
-    pub(crate) issue: Option<String>,
+    pub(crate) in_tree: bool,
+    pub(crate) preview_json: Option<String>,
     pub(crate) by_id: String,
     pub(crate) by_name: String,
     pub(crate) version: i64,
@@ -49,9 +43,8 @@ impl From<note::Model> for NoteRow {
             note_type: r.note_type,
             parent_id: r.parent_id,
             sort_order: r.sort_order,
-            channel_id: r.channel_id,
-            message_id: r.message_id,
-            issue: r.issue,
+            in_tree: r.in_tree,
+            preview_json: r.preview_json,
             by_id: r.by_id,
             by_name: r.by_name,
             version: r.version,
@@ -70,8 +63,8 @@ pub(crate) struct NewNote {
     pub(crate) note_type: String,
     pub(crate) parent_id: Option<String>,
     pub(crate) sort_order: i64,
-    pub(crate) channel_id: Option<String>,
-    pub(crate) issue: Option<String>,
+    pub(crate) in_tree: bool,
+    pub(crate) preview_json: Option<String>,
     pub(crate) by_id: String,
     pub(crate) by_name: String,
     pub(crate) version: i64,
@@ -98,7 +91,6 @@ pub(crate) struct VersionRow {
     pub(crate) note: Option<String>,
     pub(crate) by_id: String,
     pub(crate) by_name: String,
-    pub(crate) message_id: Option<String>,
     pub(crate) created_at: i64,
 }
 
@@ -111,7 +103,6 @@ impl From<note_version::Model> for VersionRow {
             note: r.note,
             by_id: r.by_id,
             by_name: r.by_name,
-            message_id: r.message_id,
             created_at: r.created_at,
         }
     }
@@ -258,21 +249,12 @@ async fn update_note_field_impl<C: ConnectionTrait, V: Into<sea_orm::Value>>(db:
     Ok(())
 }
 
-fn exclude_issue_body_notes() -> SimpleExpr {
-    let sub = Query::select()
-        .column(issue::Column::BodyNoteId)
-        .from(issue::Entity)
-        .and_where(issue::Column::BodyNoteId.is_not_null())
-        .to_owned();
-    note::Column::Id.not_in_subquery(sub)
-}
-
-async fn list_notes_impl<C: ConnectionTrait>(db: &C, filter: Option<(note::Column, &str)>, limit: Option<u64>) -> DbResult<Vec<NoteRow>> {
-    let mut query = note::Entity::find().filter(exclude_issue_body_notes());
-    if let Some((col, val)) = filter {
-        query = query.filter(col.eq(val));
+async fn list_notes_impl<C: ConnectionTrait>(db: &C, note_type: Option<&str>, limit: Option<u64>) -> DbResult<Vec<NoteRow>> {
+    let mut query = note::Entity::find().filter(note::Column::InTree.eq(true));
+    if let Some(ty) = note_type {
+        query = query.filter(note::Column::NoteType.eq(ty));
     }
-    query = query
+    let mut query = query
         .order_by_asc(note::Column::SortOrder)
         .order_by_desc(note::Column::UpdatedAt)
         .order_by_asc(note::Column::Id);
@@ -282,6 +264,37 @@ async fn list_notes_impl<C: ConnectionTrait>(db: &C, filter: Option<(note::Colum
     Ok(query.all(db).await?.into_iter().map(NoteRow::from).collect())
 }
 
+async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: &str, source_id: &str, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
+    let linked_ids: Vec<String> = entity_link::Entity::find()
+        .select_only()
+        .column(entity_link::Column::TargetId)
+        .filter(entity_link::Column::SourceKind.eq(source_kind))
+        .filter(entity_link::Column::SourceId.eq(source_id))
+        .filter(entity_link::Column::TargetKind.eq("note"))
+        .into_tuple::<String>()
+        .all(db)
+        .await?;
+    if linked_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for chunk in linked_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
+        let mut q = note::Entity::find().filter(note::Column::Id.is_in(chunk.iter().cloned()));
+        if let Some(ty) = note_type {
+            q = q.filter(note::Column::NoteType.eq(ty));
+        }
+        let rows = q.all(db).await?;
+        out.extend(rows.into_iter().map(NoteRow::from));
+    }
+    out.sort_by(|a, b| {
+        a.sort_order
+            .cmp(&b.sort_order)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(out)
+}
+
 async fn add_impl<C: ConnectionTrait>(db: &C, params: NewNote) -> DbResult<()> {
     note::ActiveModel {
         id: Set(params.id),
@@ -289,9 +302,8 @@ async fn add_impl<C: ConnectionTrait>(db: &C, params: NewNote) -> DbResult<()> {
         note_type: Set(params.note_type),
         parent_id: Set(params.parent_id),
         sort_order: Set(params.sort_order),
-        channel_id: Set(params.channel_id),
-        message_id: Set(None),
-        issue: Set(params.issue),
+        in_tree: Set(params.in_tree),
+        preview_json: Set(params.preview_json),
         by_id: Set(params.by_id),
         by_name: Set(params.by_name),
         version: Set(params.version),
@@ -314,25 +326,10 @@ async fn add_version_impl<C: ConnectionTrait>(db: &C, params: NewVersion) -> DbR
         note: Set(params.note),
         by_id: Set(params.by_id),
         by_name: Set(params.by_name),
-        message_id: Set(None),
         created_at: Set(params.created_at),
     }
     .insert(db)
     .await?;
-    Ok(())
-}
-
-async fn set_message_id_impl<C: ConnectionTrait>(db: &C, id: &str, message: &str) -> DbResult<()> {
-    super::update_col_by_id::<note::Entity, _, _>(db, note::Column::Id, id, note::Column::MessageId, Some(message.to_owned())).await
-}
-
-async fn set_version_message_id_impl<C: ConnectionTrait>(db: &C, note_id: &str, version: i64, message: &str) -> DbResult<()> {
-    Update::many(note_version::Entity)
-        .col_expr(note_version::Column::MessageId, Expr::value(Some(message.to_owned())))
-        .filter(note_version::Column::NoteId.eq(note_id))
-        .filter(note_version::Column::Version.eq(version))
-        .exec(db)
-        .await?;
     Ok(())
 }
 
@@ -494,20 +491,6 @@ async fn file_changes_after_impl<C: ConnectionTrait>(db: &C, note_id: &str, seq:
         .collect()
 }
 
-fn parse_link_kind(raw: &str) -> LinkEntityKind {
-    match raw {
-        "issue" => LinkEntityKind::Issue,
-        _ => LinkEntityKind::Note,
-    }
-}
-
-fn parse_link_relation(raw: &str) -> LinkRelation {
-    match raw {
-        "embed" => LinkRelation::Embed,
-        _ => LinkRelation::Link,
-    }
-}
-
 async fn find_media_job_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<MediaJobRow>> {
     Ok(media_job::Entity::find_by_id(id.to_owned()).one(db).await?.map(MediaJobRow::from))
 }
@@ -556,20 +539,23 @@ impl NoteService {
         get_impl(self.db.read_conn(), id).await
     }
 
-    pub(crate) async fn list_in_channel(&self, channel_id: &str) -> DbResult<Vec<NoteRow>> {
-        list_notes_impl(self.db.read_conn(), Some((note::Column::ChannelId, channel_id)), None).await
+    pub(crate) async fn list_in_channel(&self, channel_id: &str, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
+        list_linked_notes_impl(self.db.read_conn(), "channel", channel_id, note_type).await
     }
 
-    pub(crate) async fn list_for_issue(&self, issue_id: &str) -> DbResult<Vec<NoteRow>> {
-        list_notes_impl(self.db.read_conn(), Some((note::Column::Issue, issue_id)), None).await
+    pub(crate) async fn list_for_issue(&self, issue_id: &str, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
+        list_linked_notes_impl(self.db.read_conn(), "issue", issue_id, note_type).await
     }
 
-    pub(crate) async fn list_children(&self, parent_id: Option<&str>) -> DbResult<Vec<NoteRow>> {
+    pub(crate) async fn list_children(&self, parent_id: Option<&str>, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
         let mut query = note::Entity::find();
         query = match parent_id {
             Some(pid) => query.filter(note::Column::ParentId.eq(pid)),
-            None => query.filter(note::Column::ParentId.is_null()).filter(exclude_issue_body_notes()),
+            None => query.filter(note::Column::ParentId.is_null()).filter(note::Column::InTree.eq(true)),
         };
+        if let Some(ty) = note_type {
+            query = query.filter(note::Column::NoteType.eq(ty));
+        }
         let rows = query
             .order_by_asc(note::Column::SortOrder)
             .order_by_desc(note::Column::UpdatedAt)
@@ -579,8 +565,28 @@ impl NoteService {
         Ok(rows.into_iter().map(NoteRow::from).collect())
     }
 
-    pub(crate) async fn list(&self, limit: i64) -> DbResult<Vec<NoteRow>> {
-        list_notes_impl(self.db.read_conn(), None, Some(u64::try_from(limit).unwrap_or(0))).await
+    pub(crate) async fn list(&self, note_type: Option<&str>, limit: i64) -> DbResult<Vec<NoteRow>> {
+        list_notes_impl(self.db.read_conn(), note_type, Some(u64::try_from(limit).unwrap_or(0))).await
+    }
+
+    pub(crate) async fn versions_by_note_ids(&self, note_ids: &[String]) -> DbResult<HashMap<String, Vec<VersionRow>>> {
+        let mut out: HashMap<String, Vec<VersionRow>> = HashMap::new();
+        if note_ids.is_empty() {
+            return Ok(out);
+        }
+        for chunk in note_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
+            let rows = note_version::Entity::find()
+                .filter(note_version::Column::NoteId.is_in(chunk.iter().cloned()))
+                .order_by_asc(note_version::Column::NoteId)
+                .order_by_asc(note_version::Column::Version)
+                .all(self.db.read_conn())
+                .await?;
+            for row in rows {
+                let note_id = row.note_id.clone();
+                out.entry(note_id).or_default().push(VersionRow::from(row));
+            }
+        }
+        Ok(out)
     }
 
     pub(crate) async fn add_in_tx(&self, tx: &Tx, params: NewNote) -> DbResult<()> {
@@ -589,10 +595,6 @@ impl NoteService {
 
     pub(crate) async fn add_version_in_tx(&self, tx: &Tx, params: NewVersion) -> DbResult<()> {
         add_version_impl(tx, params).await
-    }
-
-    pub(crate) async fn set_message_id(&self, id: &str, message_id: &str) -> DbResult<()> {
-        set_message_id_impl(self.db.write_conn(), id, message_id).await
     }
 
     pub(crate) async fn set_version_in_tx(&self, tx: &Tx, id: &str, version: i64, at: i64) -> DbResult<()> {
@@ -607,8 +609,12 @@ impl NoteService {
         update_note_field_impl(tx, id, note::Column::Title, title, at).await
     }
 
-    pub(crate) async fn set_issue_in_tx(&self, tx: &Tx, id: &str, issue: Option<&str>, at: i64) -> DbResult<()> {
-        update_note_field_impl(tx, id, note::Column::Issue, issue.map(str::to_owned), at).await
+    pub(crate) async fn set_in_tree_in_tx(&self, tx: &Tx, id: &str, in_tree: bool, at: i64) -> DbResult<()> {
+        update_note_field_impl(tx, id, note::Column::InTree, in_tree, at).await
+    }
+
+    pub(crate) async fn set_preview_json_in_tx(&self, tx: &Tx, id: &str, preview_json: Option<&str>, at: i64) -> DbResult<()> {
+        update_note_field_impl(tx, id, note::Column::PreviewJson, preview_json.map(str::to_owned), at).await
     }
 
     pub(crate) async fn set_parent_order_in_tx(&self, tx: &Tx, id: &str, parent_id: Option<&str>, sort_order: i64, at: i64) -> DbResult<Result<(), String>> {
@@ -649,18 +655,18 @@ impl NoteService {
                 .filter(note::Column::ParentId.eq(id))
                 .exec(tx)
                 .await?;
-            note_link::Entity::delete_many()
+            entity_link::Entity::delete_many()
                 .filter(
                     Condition::any()
                         .add(
                             Condition::all()
-                                .add(note_link::Column::SourceKind.eq("note"))
-                                .add(note_link::Column::SourceId.eq(id)),
+                                .add(entity_link::Column::SourceKind.eq("note"))
+                                .add(entity_link::Column::SourceId.eq(id)),
                         )
                         .add(
                             Condition::all()
-                                .add(note_link::Column::TargetKind.eq("note"))
-                                .add(note_link::Column::TargetId.eq(id)),
+                                .add(entity_link::Column::TargetKind.eq("note"))
+                                .add(entity_link::Column::TargetId.eq(id)),
                         ),
                 )
                 .exec(tx)
@@ -669,178 +675,6 @@ impl NoteService {
             Ok(())
         })
         .await
-    }
-
-    /// Replaces all outgoing `note_link` edges for `(source_kind, source_id)` with `links`.
-    pub(crate) async fn replace_links_for_source(&self, source_kind: LinkEntityKind, source_id: &str, links: &[NoteLinkRef], created_at: i64) -> DbResult<()> {
-        let sk = source_kind.as_str().to_owned();
-        let sid = source_id.to_owned();
-        with_write_tx(&self.db, async |tx| {
-            note_link::Entity::delete_many()
-                .filter(note_link::Column::SourceKind.eq(&sk))
-                .filter(note_link::Column::SourceId.eq(&sid))
-                .exec(tx)
-                .await?;
-            let filtered: Vec<&NoteLinkRef> = links
-                .iter()
-                // Skip trivial self-links.
-                .filter(|link| !(link.kind == source_kind && link.id == sid))
-                .collect();
-            for chunk in filtered.chunks(NOTE_LINK_BATCH_ROWS) {
-                let models = chunk.iter().map(|link| note_link::ActiveModel {
-                    id: Set(format!("lnk_{}", uuid::Uuid::now_v7().simple())),
-                    source_kind: Set(sk.clone()),
-                    source_id: Set(sid.clone()),
-                    target_kind: Set(link.kind.as_str().to_owned()),
-                    target_id: Set(link.id.clone()),
-                    relation: Set(link.relation.as_str().to_owned()),
-                    title: Set(link.title.clone()),
-                    created_at: Set(created_at),
-                });
-                note_link::Entity::insert_many(models).exec_without_returning(tx).await?;
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    pub(crate) async fn list_links_for_entity(&self, entity_kind: LinkEntityKind, entity_id: &str) -> DbResult<NoteLinkListResult> {
-        let kind_str = entity_kind.as_str();
-        let outgoing_rows = note_link::Entity::find()
-            .filter(note_link::Column::SourceKind.eq(kind_str))
-            .filter(note_link::Column::SourceId.eq(entity_id))
-            .order_by_asc(note_link::Column::CreatedAt)
-            .all(self.db.read_conn())
-            .await?;
-        let backlink_rows = note_link::Entity::find()
-            .filter(note_link::Column::TargetKind.eq(kind_str))
-            .filter(note_link::Column::TargetId.eq(entity_id))
-            .order_by_asc(note_link::Column::CreatedAt)
-            .all(self.db.read_conn())
-            .await?;
-
-        let mut needed_note_ids: HashSet<String> = HashSet::new();
-        let mut needed_issue_ids: HashSet<String> = HashSet::new();
-        let mut needed_issue_nums: HashSet<i64> = HashSet::new();
-        for row in &outgoing_rows {
-            match parse_link_kind(&row.target_kind) {
-                LinkEntityKind::Note => {
-                    needed_note_ids.insert(row.target_id.clone());
-                }
-                LinkEntityKind::Issue => {
-                    needed_issue_ids.insert(row.target_id.clone());
-                    if let Ok(num) = row.target_id.parse::<i64>() {
-                        needed_issue_nums.insert(num);
-                    }
-                }
-            }
-        }
-        for row in &backlink_rows {
-            match parse_link_kind(&row.source_kind) {
-                LinkEntityKind::Note => {
-                    needed_note_ids.insert(row.source_id.clone());
-                }
-                LinkEntityKind::Issue => {
-                    needed_issue_ids.insert(row.source_id.clone());
-                    if let Ok(num) = row.source_id.parse::<i64>() {
-                        needed_issue_nums.insert(num);
-                    }
-                }
-            }
-        }
-
-        let mut resolved_notes: HashMap<String, (String, Option<NoteType>)> = HashMap::with_capacity(needed_note_ids.len());
-        let note_id_list: Vec<String> = needed_note_ids.into_iter().collect();
-        for chunk in note_id_list.chunks(super::MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, String)> = note::Entity::find()
-                .select_only()
-                .columns([note::Column::Id, note::Column::Title, note::Column::NoteType])
-                .filter(note::Column::Id.is_in(chunk.iter().cloned()))
-                .into_tuple()
-                .all(self.db.read_conn())
-                .await?;
-            for (id, title, note_type) in rows {
-                resolved_notes.insert(id, (title, NoteType::parse(&note_type)));
-            }
-        }
-
-        let mut resolved_issues: HashMap<String, (String, i64)> = HashMap::with_capacity(needed_issue_ids.len());
-        let mut issue_by_num: HashMap<String, String> = HashMap::with_capacity(needed_issue_nums.len());
-        let issue_id_list: Vec<String> = needed_issue_ids.into_iter().collect();
-        for chunk in issue_id_list.chunks(super::MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, i64)> = issue::Entity::find()
-                .select_only()
-                .columns([issue::Column::Id, issue::Column::Title, issue::Column::Number])
-                .filter(issue::Column::Id.is_in(chunk.iter().cloned()))
-                .into_tuple()
-                .all(self.db.read_conn())
-                .await?;
-            for (id, title, number) in rows {
-                issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
-                resolved_issues.insert(id, (title, number));
-            }
-        }
-        let missing_nums: Vec<i64> = needed_issue_nums.into_iter().filter(|n| !issue_by_num.contains_key(&n.to_string())).collect();
-        for chunk in missing_nums.chunks(super::MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, i64)> = issue::Entity::find()
-                .select_only()
-                .columns([issue::Column::Id, issue::Column::Title, issue::Column::Number])
-                .filter(issue::Column::Number.is_in(chunk.iter().copied()))
-                .into_tuple()
-                .all(self.db.read_conn())
-                .await?;
-            for (id, title, number) in rows {
-                issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
-                resolved_issues.insert(id, (title, number));
-            }
-        }
-
-        let resolve_meta = |kind: LinkEntityKind, id: &str, stored_title: Option<String>| -> (Option<String>, Option<NoteType>) {
-            match kind {
-                LinkEntityKind::Note => match resolved_notes.get(id) {
-                    Some((t, nt)) => (Some(t.clone()), *nt),
-                    None => (stored_title, None),
-                },
-                LinkEntityKind::Issue => {
-                    let resolved = resolved_issues
-                        .get(id)
-                        .map(|(t, n)| format!("#{n} {t}"))
-                        .or_else(|| issue_by_num.get(id).cloned())
-                        .or(stored_title);
-                    (resolved, None)
-                }
-            }
-        };
-
-        let to_wire = |r: note_link::Model, for_target: bool| -> NoteLink {
-            let sk = parse_link_kind(&r.source_kind);
-            let tk = parse_link_kind(&r.target_kind);
-            let (title, note_type) = if for_target {
-                resolve_meta(tk, &r.target_id, r.title)
-            } else {
-                resolve_meta(sk, &r.source_id, r.title)
-            };
-            NoteLink {
-                id: r.id,
-                source_kind: sk,
-                source_id: r.source_id,
-                target_kind: tk,
-                target_id: r.target_id,
-                relation: parse_link_relation(&r.relation),
-                title,
-                note_type,
-                created_at: r.created_at,
-            }
-        };
-
-        Ok(NoteLinkListResult {
-            outgoing: outgoing_rows.into_iter().map(|r| to_wire(r, true)).collect(),
-            backlinks: backlink_rows.into_iter().map(|r| to_wire(r, false)).collect(),
-        })
-    }
-
-    pub(crate) async fn set_version_message_id(&self, note_id: &str, version: i64, message_id: &str) -> DbResult<()> {
-        set_version_message_id_impl(self.db.write_conn(), note_id, version, message_id).await
     }
 
     pub(crate) async fn versions(&self, note_id: &str) -> DbResult<Vec<VersionRow>> {
@@ -900,6 +734,29 @@ impl NoteService {
         created_at: i64,
     ) -> DbResult<()> {
         add_file_change_impl(tx, note_id, seq, actor, frontiers, paths, deleted, created_at).await
+    }
+
+    pub(crate) async fn pending_legacy_markdown_seeds(&self) -> DbResult<Vec<(String, String)>> {
+        Ok(note_change::Entity::find()
+            .select_only()
+            .columns([note_change::Column::NoteId, note_change::Column::Payload])
+            .filter(note_change::Column::Seq.eq(0))
+            .filter(note_change::Column::Kind.eq("files"))
+            .filter(note_change::Column::Actor.eq("migration"))
+            .into_tuple()
+            .all(self.db.read_conn())
+            .await?)
+    }
+
+    pub(crate) async fn clear_legacy_markdown_seed_in_tx(&self, tx: &Tx, note_id: &str) -> DbResult<()> {
+        note_change::Entity::delete_many()
+            .filter(note_change::Column::NoteId.eq(note_id))
+            .filter(note_change::Column::Seq.eq(0))
+            .filter(note_change::Column::Kind.eq("files"))
+            .filter(note_change::Column::Actor.eq("migration"))
+            .exec(tx)
+            .await?;
+        Ok(())
     }
 
     pub(crate) async fn file_changes_after(&self, note_id: &str, seq: i64, limit: i64) -> DbResult<Vec<FileChangeRow>> {

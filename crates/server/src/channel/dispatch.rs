@@ -326,7 +326,7 @@ fn is_active_session(p: &ParticipantRow) -> bool {
 }
 
 fn channel_of_participant(model: &ChatModel, p: &ParticipantRow) -> String {
-    match p.home_id.as_deref().and_then(|h| model.channel(h)) {
+    match model.home_of(&p.id).and_then(|h| model.channel(&h)) {
         Some(home) if home.r#type == "direct" => home.id.clone(),
         Some(home) if home.r#type == "thread" => home.parent_id.clone().unwrap_or_else(|| model.default_id()),
         Some(home) => home.id.clone(),
@@ -334,7 +334,7 @@ fn channel_of_participant(model: &ChatModel, p: &ParticipantRow) -> String {
     }
 }
 
-fn thread_owner_of(c: &Committed, active_sessions: &[&ParticipantRow]) -> Option<String> {
+fn thread_owner_of(model: &ChatModel, c: &Committed, active_sessions: &[&ParticipantRow]) -> Option<String> {
     if c.channel_type != ChannelType::Thread {
         return None;
     }
@@ -342,7 +342,7 @@ fn thread_owner_of(c: &Committed, active_sessions: &[&ParticipantRow]) -> Option
         Some((SubjectKind::Talk, id)) => active_sessions.iter().any(|p| &p.id == id).then(|| id.clone()),
         Some((SubjectKind::Issue, _)) => active_sessions
             .iter()
-            .filter(|p| p.home_id.as_deref() == Some(c.row.channel_id.as_str()))
+            .filter(|p| model.home_of(&p.id).as_deref() == Some(c.row.channel_id.as_str()))
             .max_by_key(|p| p.joined_at)
             .map(|p| p.id.clone()),
         None => None,
@@ -378,7 +378,7 @@ pub fn plan_deliveries(model: &ChatModel, reach: &mut Reach, c: &Committed, at: 
         .filter(|p| c.channel_type == ChannelType::Thread || channel_of_participant(model, p) == c.row.channel_id)
         .map(|p| p.id.clone())
         .collect();
-    let thread_owner = thread_owner_of(c, &active_sessions);
+    let thread_owner = thread_owner_of(model, c, &active_sessions);
 
     let audience = Audience {
         from: c.row.sender_id.clone(),
@@ -693,56 +693,70 @@ mod tests {
         };
         let thread = ChannelRow {
             parent_id: Some("c-gen".into()),
-            subject_kind: Some("issue".into()),
-            subject_id: Some("i1".into()),
             ..ChannelRow::empty("t-1", "thread", 2)
         };
-        let direct = ChannelRow {
-            peer_id: Some(agent_seat_id("reviewer")),
-            ..ChannelRow::empty("d-1", "direct", 3)
-        };
+        let direct = ChannelRow::empty("d-1", "direct", 3);
         model.load(
             vec![general, thread, direct],
             vec![
+                ParticipantRow::directory(local.to_string(), "user", "User", None, 1),
+                ParticipantRow::directory("orchestrator", "agent", "Assistant", None, 1),
+                ParticipantRow::directory(agent_seat_id("reviewer"), "agent", "Reviewer", Some("reviewer".into()), 2),
+                ParticipantRow::directory("w1", "agent", "Reviewer #1", Some("reviewer".into()), 3),
                 ParticipantRow {
-                    id: local.to_string(),
-                    kind: "user".into(),
-                    name: "User".into(),
-                    agent_id: None,
-                    home_id: None,
-                    joined_at: 1,
-                    left_at: None,
-                },
-                ParticipantRow {
+                    channel_id: "c-gen".into(),
                     id: "orchestrator".into(),
                     kind: "agent".into(),
                     name: "Assistant".into(),
                     agent_id: None,
-                    home_id: None,
+                    is_home: false,
+                    from_number: Some(0),
+                    read_number: 0,
+                    read_at: None,
                     joined_at: 1,
                     left_at: None,
                 },
                 ParticipantRow {
-                    id: agent_seat_id("reviewer"),
-                    kind: "agent".into(),
-                    name: "Reviewer".into(),
-                    agent_id: Some("reviewer".into()),
-                    home_id: None,
-                    joined_at: 2,
-                    left_at: None,
-                },
-                ParticipantRow {
+                    channel_id: "t-1".into(),
                     id: "w1".into(),
                     kind: "agent".into(),
                     name: "Reviewer #1".into(),
                     agent_id: Some("reviewer".into()),
-                    home_id: Some("t-1".into()),
+                    is_home: true,
+                    from_number: Some(0),
+                    read_number: 0,
+                    read_at: None,
+                    joined_at: 3,
+                    left_at: None,
+                },
+                ParticipantRow {
+                    channel_id: "d-1".into(),
+                    id: local.to_string(),
+                    kind: "user".into(),
+                    name: "User".into(),
+                    agent_id: None,
+                    is_home: false,
+                    from_number: Some(0),
+                    read_number: 0,
+                    read_at: None,
+                    joined_at: 3,
+                    left_at: None,
+                },
+                ParticipantRow {
+                    channel_id: "d-1".into(),
+                    id: agent_seat_id("reviewer"),
+                    kind: "agent".into(),
+                    name: "Reviewer".into(),
+                    agent_id: Some("reviewer".into()),
+                    is_home: false,
+                    from_number: Some(0),
+                    read_number: 0,
+                    read_at: None,
                     joined_at: 3,
                     left_at: None,
                 },
             ],
-            vec![],
-            &[("c-gen".into(), "orchestrator".into()), ("t-1".into(), "w1".into())],
+            vec![("issue".into(), "i1".into(), "t-1".into())],
         );
         let mut reach = Reach::default();
 

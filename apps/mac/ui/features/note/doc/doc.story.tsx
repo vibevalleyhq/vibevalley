@@ -3,7 +3,7 @@ import { mount, signal, Text, View } from "nsh";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { DocBlock, DocView, Issue, Note, NoteLinkListResult } from "@vibevalley/protocol";
+import type { DocBlock, DocView, EntityLinkListResult, Issue, Note } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { BlockDocView } from "../BlockDocView";
@@ -77,6 +77,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
   {
     id: ISSUE_1_ID,
     number: 42,
+    bodyNoteId: "note_42" as Issue["bodyNoteId"],
     title: "Ship 24-block Doc editor",
     description: "Complete all 24 BlockKinds",
     repo: "vibevalley",
@@ -98,6 +99,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
   {
     id: ISSUE_2_ID,
     number: 88,
+    bodyNoteId: "note_88" as Issue["bodyNoteId"],
     title: "Optimize CRDT batcher",
     description: "Batch Loro updates",
     repo: "vibevalley",
@@ -183,7 +185,7 @@ const SAMPLE_DOC_VIEW: DocView = {
   extractedLinks: [],
 };
 
-const SAMPLE_LINKS: NoteLinkListResult = {
+const SAMPLE_LINKS: EntityLinkListResult = {
   outgoing: [
     {
       id: "l_out_1",
@@ -191,7 +193,9 @@ const SAMPLE_LINKS: NoteLinkListResult = {
       sourceId: NOTE_MAIN_ID,
       targetKind: "issue",
       targetId: ISSUE_1_ID,
-      relation: "embed",
+      kind: "embed",
+      origin: "parsed",
+      createdBy: "user:self",
       title: "#42 Ship 24-block Doc editor",
       createdAt: 1_700_000_000_000,
     },
@@ -203,7 +207,9 @@ const SAMPLE_LINKS: NoteLinkListResult = {
       sourceId: NOTE_REF_ID,
       targetKind: "note",
       targetId: NOTE_MAIN_ID,
-      relation: "link",
+      kind: "link",
+      origin: "parsed",
+      createdBy: "user:self",
       title: "Design Guild Notes",
       noteType: "doc",
       createdAt: 1_700_000_000_000,

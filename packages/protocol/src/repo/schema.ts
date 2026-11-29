@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import * as T from "./shapes.gen";
+import { BranchCheck, BranchPublicationState, GitHubAuthMode, PublishPlatform, RepoHealthReason, RepoHealthStatus } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const GitHubAuthMode = z.enum(T.GitHubAuthModeValues) satisfies Codec<T.GitHubAuthMode>;
+export { GitHubAuthMode, RepoHealthReason, RepoHealthStatus };
 
 export const GitHubStatus = z.object({
   installed: z.boolean(),
@@ -89,10 +90,6 @@ const PullRequestCapability = z.object({
   reason: z.string(),
 }) satisfies Codec<T.PullRequestCapability>;
 
-export const RepoHealthStatus = z.enum(T.RepoHealthStatusValues) satisfies Codec<T.RepoHealthStatus>;
-
-export const RepoHealthReason = z.enum(T.RepoHealthReasonValues) satisfies Codec<T.RepoHealthReason>;
-
 export const RepoHealth = z.object({
   repo: z.string(),
   status: RepoHealthStatus,
@@ -157,17 +154,17 @@ export const SubmitBranch = z.object({
 }) satisfies Codec<T.SubmitBranch>;
 
 export const BranchPublication = z.object({
-  platform: z.enum(T.PublishPlatformValues),
+  platform: PublishPlatform,
   repository: z.string(),
   branch: z.string(),
   sha: z.string(),
   base: z.string(),
-  check: z.enum(T.BranchCheckValues),
+  check: BranchCheck,
   pushed: z.boolean(),
   url: z.exactOptional(z.string()),
   number: z.exactOptional(z.number().int()),
   reused: z.exactOptional(z.boolean()),
-  state: z.exactOptional(z.enum(T.BranchPublicationStateValues)),
+  state: z.exactOptional(BranchPublicationState),
 }) satisfies Codec<T.BranchPublication>;
 export const Repo = z.object({
   path: z.string(),

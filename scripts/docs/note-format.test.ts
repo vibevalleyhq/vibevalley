@@ -29,10 +29,10 @@ function extractSerdeRenames(rustSource: string, enumName: string): string[] {
 describe("Note 3+1 format.md contract alignment (#162)", () => {
   const noteContract = readFileSync(resolve(root, "crates/protocol/src/contract/note.rs"), "utf8");
 
-  test("doc/references/format.md documents all 24 BlockKind wire names", () => {
+  test("doc/references/format.md documents all 29 BlockKind wire names", () => {
     const docFormat = readFileSync(resolve(root, "crates/server/assets/note/types/doc/references/format.md"), "utf8");
     const kinds = extractSerdeRenames(noteContract, "BlockKind");
-    expect(kinds).toHaveLength(24);
+    expect(kinds).toHaveLength(29);
     for (const wire of kinds) {
       expect(docFormat, `missing BlockKind "${wire}" in doc/references/format.md`).toContain(`"${wire}"`);
     }
@@ -41,11 +41,11 @@ describe("Note 3+1 format.md contract alignment (#162)", () => {
   test("base/references/format.md documents all BaseColumnKind, BaseCellValue, BaseViewKind, BaseFilterOp, and BaseSummaryOp wire names", () => {
     const baseFormat = readFileSync(resolve(root, "crates/server/assets/note/types/base/references/format.md"), "utf8");
     const checks: readonly (readonly [string, number])[] = [
-      ["BaseColumnKind", 12],
-      ["BaseCellValue", 8],
+      ["BaseColumnKind", 15],
+      ["BaseCellValue", 10],
       ["BaseViewKind", 4],
-      ["BaseFilterOp", 5],
-      ["BaseSummaryOp", 5],
+      ["BaseFilterOp", 16],
+      ["BaseSummaryOp", 9],
     ];
     for (const [enumName, expectedCount] of checks) {
       const wires = extractSerdeRenames(noteContract, enumName);

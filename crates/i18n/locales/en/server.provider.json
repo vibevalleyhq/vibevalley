@@ -16,7 +16,6 @@
   "noKey": "Save and enable credentials for {provider} under Model Providers before verifying or fetching models.",
   "changed": "Provider settings changed. Reload before continuing; changes from another window were not overwritten.",
   "limit": "At most 32 provider entries can be saved.",
-  "duplicateAdapter": "Only one credential entry per provider is allowed (1 provider = 1 API key).",
   "baseUrl": "Base URL must start with http:// or https://, contain no whitespace, and be at most 512 characters.",
   "policy": "At most one policy per scene and up to 8 fallback models are allowed.",
   "id": "Provider IDs must be unique and contain 1–80 letters, digits, underscores or hyphens.",

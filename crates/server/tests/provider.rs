@@ -42,7 +42,7 @@ fn mock_fetch(handler: impl Fn(Request) -> Result<Response, FetchError> + Send +
 }
 
 #[test]
-fn invalid_connection_changes_and_duplicate_adapters_are_refused() {
+fn invalid_connection_changes_are_refused() {
     let c = json!({ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true, "key": "test-key" });
     let with = |k: &str, v: Value| {
         let mut c = c.clone();
@@ -51,14 +51,6 @@ fn invalid_connection_changes_and_duplicate_adapters_are_refused() {
     };
     let cases: Vec<(&str, Value)> = vec![
         ("connections", json!([c.clone(), c.clone()])),
-        // 1 provider = 1 API Key: duplicate adapter under a different id is refused.
-        (
-            "connections",
-            json!([
-                c.clone(),
-                { "id": "moss-2", "name": "MOSS 2", "adapter": "moss", "enabled": true, "key": "other-key" }
-            ]),
-        ),
         ("connections", with("id", "../invalid".into())),
         ("connections", with("name", " ".into())),
         ("connections", with("name", "x".repeat(81).into())),
@@ -135,6 +127,66 @@ fn capability_inference_tags_deepseek_minimax_moss_openai_and_anthropic() {
         infer_model_capabilities(ProviderConnectionAdapter::Anthropic, "claude-sonnet-4-5"),
         vec![ModelCapability::Chat, ModelCapability::Vision]
     );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Gemini, "gemini-2.5-pro"),
+        vec![ModelCapability::Chat, ModelCapability::Vision]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Gemini, "imagen-3.0-generate"),
+        vec![ModelCapability::Image]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::OpenRouter, "openai/gpt-4o"),
+        vec![ModelCapability::Chat, ModelCapability::Vision]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Kimi, "kimi-k2.5"),
+        vec![ModelCapability::Chat, ModelCapability::Vision]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Qwen, "qwen-vl-max"),
+        vec![ModelCapability::Chat, ModelCapability::Vision]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Zhipu, "glm-4v-plus"),
+        vec![ModelCapability::Chat, ModelCapability::Vision]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::SiliconFlow, "black-forest-labs/FLUX.1-dev"),
+        vec![ModelCapability::Image]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Doubao, "doubao-seed-1-6"),
+        vec![ModelCapability::Chat]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::Grok, "grok-3"),
+        vec![ModelCapability::Chat, ModelCapability::Vision]
+    );
+    assert_eq!(
+        infer_model_capabilities(ProviderConnectionAdapter::CustomOpenAi, "llama-3.3-70b"),
+        vec![ModelCapability::Chat]
+    );
+}
+
+#[test]
+fn multiple_connections_per_adapter_with_distinct_ids_are_allowed() {
+    let u: ProviderUpdate = serde_json::from_value(json!({
+        "revision": 0,
+        "connections": [
+            { "id": "openai-main", "name": "OpenAI Main", "adapter": "openai", "enabled": true, "key": "sk-main" },
+            { "id": "openai-proxy", "name": "OpenAI Proxy", "adapter": "openai", "enabled": true, "key": "sk-proxy", "baseUrl": "https://proxy.example.com/v1" }
+        ],
+        "orchestrator": null, "polish": null, "image": null, "understanding": null,
+        "speech": null, "live": null, "speakers": null, "voiceDesign": null,
+        "transcription": null, "vision": null, "scenePolicies": []
+    }))
+    .unwrap();
+    let saved = connections_over(&Default::default(), &u).unwrap();
+    assert_eq!(saved.connections.len(), 2);
+    assert_eq!(saved.connections[0].id, "openai-main");
+    assert_eq!(saved.connections[1].id, "openai-proxy");
+    assert_eq!(saved.connections[1].base_url.as_deref(), Some("https://proxy.example.com/v1"));
 }
 
 #[test]
@@ -383,3 +435,6 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
         assert_eq!(resolved[1].model, "MiniMax-M2.5");
     });
 }
+
+#[path = "provider_routing.rs"]
+mod provider_routing;

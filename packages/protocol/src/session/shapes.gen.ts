@@ -1,6 +1,6 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
-import type { AgentRole, IssueId, NoteId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
+import type { AgentRole, NoteId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
 import type { MachinePlatform, MachineStatus } from "../machine/shapes.gen";
 
 export const SessionActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other", "thinking", "speaking_text", "none"] as const;
@@ -11,7 +11,7 @@ export type SessionController = (typeof SessionControllerValues)[number];
 
 export type ExecutionPolicy = { "kind": "directCwd", repo?: string, permissionMode: SessionPermissionMode, } | { "kind": "sandboxDir" };
 
-export type ContextRef = { "kind": "issue", id: IssueId, refining?: boolean, } | { "kind": "channel", id: string, } | { "kind": "note", id: NoteId, };
+export type ContextRef = { "kind": "channel", id: string, } | { "kind": "note", id: NoteId, };
 
 export type Doing = { action: SessionAction, label: string, };
 
@@ -131,7 +131,7 @@ export type Run = {
 /**
  * The external worker disconnected before acknowledging its changes.
  */
-needsReconciliation?: boolean, id: string, session: SessionId, issue?: IssueId, subagents?: SessionSubagents, triggeredBy: RunTrigger, heard: Array<string>, startedAt: number, endedAt?: number, outcome?: Outcome, summary: string, spent?: Spent, };
+needsReconciliation?: boolean, id: string, session: SessionId, subagents?: SessionSubagents, triggeredBy: RunTrigger, heard: Array<string>, startedAt: number, endedAt?: number, outcome?: Outcome, summary: string, spent?: Spent, };
 
 export type FactSessionPhaseChanged = { "type": "sessionPhaseChanged", at: number, id: SessionId, phase: Phase, channel?: string, spent?: Spent, brief?: string, };
 

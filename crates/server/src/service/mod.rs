@@ -12,13 +12,13 @@ use crate::db::DbBackend;
 pub(crate) use crate::db::error::internal_db;
 use crate::db::{BoxFuture, Database, commit_tx, rollback_tx};
 pub(crate) use crate::db::{DatabaseConfig, DbError, DbResult, PostCommitHooks, Tx};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use vibevalley_core::SliceMask;
 
 pub(crate) mod channel;
 pub(crate) mod connector;
 pub(crate) mod cron;
 pub(crate) mod issue;
+pub(crate) mod link;
 pub(crate) mod memory;
 pub(crate) mod note;
 pub(crate) mod outbox;
@@ -33,6 +33,7 @@ pub(crate) use channel::ChannelService;
 pub(crate) use connector::ConnectorService;
 pub(crate) use cron::CronService;
 pub(crate) use issue::IssueService;
+pub(crate) use link::EntityLinkService;
 pub(crate) use memory::MemoryService;
 pub(crate) use note::NoteService;
 pub(crate) use outbox::OutboxService;
@@ -56,6 +57,7 @@ pub struct Service {
     pub(crate) note: NoteService,
     pub(crate) session: SessionService,
     pub(crate) issue: IssueService,
+    pub(crate) link: EntityLinkService,
     pub(crate) memory: MemoryService,
     pub(crate) cron: CronService,
     pub(crate) remote: RemoteService,
@@ -93,6 +95,7 @@ impl_domain_service_di!(
     (note, NoteService),
     (session, SessionService),
     (issue, IssueService),
+    (link, EntityLinkService),
     (memory, MemoryService),
     (cron, CronService),
     (remote, RemoteService),
@@ -109,6 +112,7 @@ impl Service {
             note: NoteService::new(database.clone()),
             session: SessionService::new(database.clone()),
             issue: IssueService::new(database.clone()),
+            link: EntityLinkService::new(database.clone()),
             memory: MemoryService::new(database.clone()),
             cron: CronService::new(database.clone()),
             remote: RemoteService::new(database.clone()),
@@ -168,6 +172,32 @@ impl Service {
     pub async fn seed_for_test(&self, issues: &[vibevalley_protocol::Issue], sessions: &[(&vibevalley_protocol::Session, bool)]) -> DbResult<()> {
         if !issues.is_empty() {
             self.issue.put_batch(issues).await?;
+            let links = self.link.clone();
+            let list = issues.to_vec();
+            self.transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    for iss in &list {
+                        if !iss.relations.is_empty() {
+                            links
+                                .replace_issue_relations_in_tx(tx, &iss.id, &iss.relations, "user:self", iss.created_at)
+                                .await?;
+                        }
+                        if iss.repo.is_some() {
+                            links
+                                .sync_primary_project_in_tx(
+                                    tx,
+                                    &vibevalley_protocol::EntityRef::Issue { id: iss.id.clone() },
+                                    iss.repo.as_deref(),
+                                    "user:self",
+                                    iss.created_at,
+                                )
+                                .await?;
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .await?;
         }
         for (session, departed) in sessions {
             self.session.put(session, *departed).await?;
@@ -223,36 +253,6 @@ impl Service {
     {
         self.database.write_with_hooks(f).await
     }
-
-    /// Loads only the sessions needed to derive a single issue (and its descendants):
-    /// targeted PK lookups for `session_ids` plus any active refining sessions bound to `issue_ids`.
-    pub(crate) async fn sessions_for_issues(&self, session_ids: &[String], issue_ids: &[String]) -> DbResult<Vec<vibevalley_protocol::Session>> {
-        use std::collections::HashSet;
-
-        use crate::db::entity::session;
-        use sea_orm::QuerySelect;
-
-        let mut needed: HashSet<String> = session_ids.iter().cloned().collect();
-        if !issue_ids.is_empty() {
-            let refining_ids: Vec<String> = session::Entity::find()
-                .select_only()
-                .column(session::Column::Id)
-                .filter(session::Column::Departed.eq(false))
-                .filter(session::Column::Bindings.contains("\"refining\":true"))
-                .into_tuple()
-                .all(self.database.read_conn())
-                .await?;
-            needed.extend(refining_ids);
-        }
-
-        let mut out = Vec::with_capacity(needed.len());
-        for sid in needed {
-            if let Some(sess) = self.session.get(&sid).await? {
-                out.push(sess);
-            }
-        }
-        Ok(out)
-    }
 }
 
 #[cfg(test)]
@@ -260,7 +260,7 @@ mod batch_tests {
     use super::connector::ConnectorInboundRow;
     use super::memory::NewMemory;
     use super::*;
-    use vibevalley_protocol::{ActorKind, ConnectorID, Issue, LinkEntityKind, LinkRelation, MemoryKind, NoteLinkRef, SessionEvent, SessionEventType};
+    use vibevalley_protocol::{ActorKind, ConnectorID, EntityKind, EntityRef, Issue, MemoryKind, NoteLinkRef, RelationKind, SessionEvent, SessionEventType};
 
     fn make_event(seq: i64, run: Option<&str>, text: &str) -> SessionEvent {
         SessionEvent {
@@ -386,26 +386,33 @@ mod batch_tests {
         assert_eq!(pending_out[0].body, "piece-0");
         assert_eq!(pending_out[249].body, "piece-249");
 
-        // 5. note.replace_links_for_source: 240 links + 1 self-link filtered out across chunks.
+        // 5. link.replace_parsed_links: 240 links + 1 self-link filtered out across chunks.
         let mut links: Vec<NoteLinkRef> = (0..240)
             .map(|i| NoteLinkRef {
-                kind: LinkEntityKind::Note,
+                kind: EntityKind::Note,
                 id: format!("note-target-{i}"),
-                relation: LinkRelation::Link,
+                relation: RelationKind::Link,
                 title: Some(format!("Target {i}")),
             })
             .collect();
         links.push(NoteLinkRef {
-            kind: LinkEntityKind::Note,
+            kind: EntityKind::Note,
             id: "note-src".to_owned(),
-            relation: LinkRelation::Link,
+            relation: RelationKind::Link,
             title: Some("Self".to_owned()),
         });
-        svc.note
-            .replace_links_for_source(LinkEntityKind::Note, "note-src", &links, 40_000)
+        let src = EntityRef::Note { id: "note-src".to_owned() };
+        svc.link.replace_parsed_links(&src, &links, "user:self", 40_000).await.unwrap();
+        let link_list = svc
+            .link
+            .list_for_entity(&vibevalley_protocol::EntityLinkListRequest {
+                entity_kind: EntityKind::Note,
+                entity_id: "note-src".to_owned(),
+                kind: None,
+                origin: None,
+            })
             .await
             .unwrap();
-        let link_list = svc.note.list_links_for_entity(LinkEntityKind::Note, "note-src").await.unwrap();
         assert_eq!(link_list.outgoing.len(), 240);
     }
 

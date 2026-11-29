@@ -3,12 +3,32 @@ import { z } from "zod";
 import { Attachment } from "../attachment/schema";
 import type { Codec } from "../codec";
 import { ActorKind, IssueId, NoteId, Outcome, SessionId, Spent } from "../common/schema";
-import { DocView, Note } from "../note/schema";
 import { Conflict, RepoHealth, ReviewRevision } from "../repo/schema";
 import { IssueAnswer, Session } from "../session/schema";
+import {
+  ActWords,
+  CheckResult,
+  Deliverable,
+  HumanPauseSource,
+  IssueAct,
+  IssueCanceled,
+  IssueCardKind,
+  IssueLane,
+  IssuePromptKind,
+  IssueRelationKind,
+  IssueStageKind,
+  IssueStatus,
+  Landing,
+  MandateStrength,
+  MilestoneKind,
+  Priority,
+  PullRequestState,
+  ResumeCondition,
+  StuckReason,
+} from "./schema.gen";
 import * as T from "./shapes.gen";
 
-export const IssueRelationKind = z.enum(T.IssueRelationKindValues) satisfies Codec<T.IssueRelationKind>;
+export { IssueLane, IssuePromptKind, IssueRelationKind, IssueStageKind, IssueStatus };
 
 export const IssueRelation = z.object({
   kind: IssueRelationKind,
@@ -19,8 +39,6 @@ export const ActorRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user"), id: z.string() }),
   z.object({ kind: z.literal("agent"), id: z.string() }),
 ]) satisfies Codec<T.ActorRef>;
-
-const Landing = z.enum(T.LandingValues) satisfies Codec<T.Landing>;
 
 export const DeliveryReceipt = z.discriminatedUnion("kind", [
   z.object({
@@ -47,18 +65,6 @@ export const DeliveryReceipt = z.discriminatedUnion("kind", [
     summary: z.string(),
   }),
 ]) satisfies Codec<T.DeliveryReceipt>;
-
-const IssueCanceled = z.enum(T.IssueCanceledValues) satisfies Codec<T.IssueCanceled>;
-
-const Priority = z.enum(T.PriorityValues) satisfies Codec<T.Priority>;
-
-export const IssueStatus = z.enum(T.IssueStatusValues) satisfies Codec<T.IssueStatus>;
-
-export const IssueLane = z.enum(T.IssueLaneValues) satisfies Codec<T.IssueLane>;
-
-const IssueCardKind = z.enum(T.IssueCardKindValues) satisfies Codec<T.IssueCardKind>;
-
-export const IssuePromptKind = z.enum(T.IssuePromptKindValues) satisfies Codec<T.IssuePromptKind>;
 
 export const BoardLaneCounts = z.object({
   backlog: z.number(),
@@ -117,8 +123,6 @@ export const BoardSummary = z.object({
   schedule: z.exactOptional(BoardSchedule),
 }) satisfies Codec<T.BoardSummary>;
 
-const PullRequestState = z.enum(T.PullRequestStateValues) satisfies Codec<T.PullRequestState>;
-
 const PullRequest = z.object({
   url: z.string(),
   number: z.number(),
@@ -142,19 +146,11 @@ export const Question = z.object({
   options: z.array(z.string()),
 }) satisfies Codec<T.Question>;
 
-const CheckResult = z.enum(T.CheckResultValues) satisfies Codec<T.CheckResult>;
-
 export const CriterionCheck = z.object({
   criterion: z.number(),
   result: CheckResult,
   proof: z.string(),
 }) satisfies Codec<T.CriterionCheck>;
-
-export const IssueStageKind = z.enum(T.IssueStageKindValues) satisfies Codec<T.IssueStageKind>;
-const StuckReason = z.enum(T.StuckReasonValues) satisfies Codec<T.StuckReason>;
-const IssueAct = z.enum(T.IssueActValues) satisfies Codec<T.IssueAct>;
-
-const ActWords = z.enum(T.ActWordsValues) satisfies Codec<T.ActWords>;
 
 const IssueAction = z.discriminatedUnion("does", [
   z.object({ act: IssueAct, does: z.literal("move"), status: IssueStatus, words: ActWords }),
@@ -170,8 +166,6 @@ const IssueStage = z.object({
   acts: z.array(IssueAction),
 }) satisfies Codec<T.IssueStage>;
 
-const MilestoneKind = z.enum(T.MilestoneKindValues) satisfies Codec<T.MilestoneKind>;
-
 const Milestone = z.object({
   at: z.number(),
   kind: MilestoneKind,
@@ -186,8 +180,6 @@ export const IssueTimeline = z.object({
   spent: z.exactOptional(Spent),
 }) satisfies Codec<T.IssueTimeline>;
 
-const Deliverable = z.enum(T.DeliverableValues) satisfies Codec<T.Deliverable>;
-
 const Assignment = z.object({
   id: z.string(),
   issue: IssueId,
@@ -201,12 +193,6 @@ const Assignment = z.object({
     ]),
   ),
 }) satisfies Codec<T.Assignment>;
-
-const MandateStrength = z.enum(T.MandateStrengthValues) satisfies Codec<T.MandateStrength>;
-
-const HumanPauseSource = z.enum(T.HumanPauseSourceValues) satisfies Codec<T.HumanPauseSource>;
-
-const ResumeCondition = z.enum(T.ResumeConditionValues) satisfies Codec<T.ResumeCondition>;
 
 const HumanPause = z.object({
   source: HumanPauseSource,
@@ -295,7 +281,8 @@ const issueFields = {
   dueAt: z.exactOptional(z.number()),
   owner: z.exactOptional(ActorRef),
   relations: z.exactOptional(z.array(IssueRelation)),
-  bodyNoteId: z.exactOptional(NoteId),
+  projects: z.exactOptional(z.array(z.string())),
+  bodyNoteId: NoteId,
 };
 
 export const Issue = z.object(issueFields) satisfies Codec<T.Issue>;
@@ -353,6 +340,7 @@ export const IssueRequest = z.object({
   dueAt: z.exactOptional(z.number()),
   owner: z.exactOptional(ActorRef),
   relations: z.exactOptional(z.array(IssueRelation)),
+  bodyNoteId: z.exactOptional(NoteId),
   requestKey: z.exactOptional(z.string()),
 }) satisfies Codec<T.IssueRequest>;
 
@@ -473,13 +461,3 @@ export const BacklogTriageConfirmInput = z.object({
 export const BacklogTriageDismissInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.BacklogTriageDismissInput>;
-
-export const IssueBodyEnsureInput = z.object({
-  id: z.string(),
-}) satisfies Codec<T.IssueBodyEnsureInput>;
-
-export const IssueBodyEnsureResult = z.object({
-  issue: Issue,
-  note: Note,
-  docView: DocView,
-}) satisfies Codec<T.IssueBodyEnsureResult>;

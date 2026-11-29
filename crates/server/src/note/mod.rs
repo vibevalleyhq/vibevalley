@@ -1,9 +1,12 @@
 //! Unified directory-backed note manager, Doc/Base engines, media library, and media job owners.
 
 pub mod annotation;
+pub mod asset_import;
 pub mod base;
 mod collab;
 pub mod doc;
+pub mod embed;
+pub mod export;
 pub mod library;
 mod manager;
 pub mod media;

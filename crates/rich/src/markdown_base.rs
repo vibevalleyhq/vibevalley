@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 use nsh_base::text_view::{
     CodeBlock, CustomNode, Document, Image as TextViewImage, ImageLength, MarkdownExtension, MarkdownOptions, Parser, TextViewClasses, TextViewLinkPressEvent,
-    TextViewLinks, TextViewMath, TextViewPart, TextViewParts, TextViewStyles, TextViewTaskPressEvent, text_view,
+    TextViewLinks, TextViewMath, TextViewStyles, TextViewTaskPressEvent, text_view,
 };
 use nsh_core::element::{ImageSrc, image_size};
 use nsh_core::keymap::Modifiers;
@@ -24,8 +24,10 @@ pub(crate) use crate::code_block::VvCodeCopyEvent;
 use crate::code_block::vv_code_block;
 pub(crate) use crate::diagram::VvDiagramPressEvent;
 use crate::diagram::vv_diagram;
+pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
+use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_note_pill};
 use crate::math::render_math_element;
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette};
+use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 
 /// Pattern for `#12` issue references outside code and links.
 ///
@@ -40,10 +42,12 @@ pub const PATTERN_MENTION: &str = r"(^|[\s(（，。,])@([\p{L}\p{N}_-]+)";
 pub enum CustomNodeKind {
     Issue,
     Mention,
+    Note,
     Mermaid,
     Canvas,
     Chart,
     GenUi,
+    Widget,
 }
 
 impl CustomNodeKind {
@@ -52,10 +56,12 @@ impl CustomNodeKind {
         match self {
             Self::Issue => "vv_issue",
             Self::Mention => "vv_mention",
+            Self::Note => "vv_note",
             Self::Mermaid => "vv_mermaid",
             Self::Canvas => "vv_canvas",
             Self::Chart => "vv_chart",
             Self::GenUi => "vv_genui",
+            Self::Widget => "vv_widget",
         }
     }
 
@@ -64,117 +70,13 @@ impl CustomNodeKind {
         match name {
             "vv_issue" => Some(Self::Issue),
             "vv_mention" => Some(Self::Mention),
+            "vv_note" => Some(Self::Note),
             "vv_mermaid" => Some(Self::Mermaid),
             "vv_canvas" => Some(Self::Canvas),
             "vv_chart" => Some(Self::Chart),
             "vv_genui" => Some(Self::GenUi),
+            "vv_widget" => Some(Self::Widget),
             _ => None,
-        }
-    }
-}
-
-/// Text scale preset for [`crate::VvMarkdown`], matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
-pub enum VvMarkdownSize {
-    /// Standard chat / report typography (14pt body).
-    #[default]
-    Base,
-    /// Compact panel / sidebar / outline typography (13pt body).
-    Sm,
-    /// Editorial standalone document typography (14.5pt body, clear heading hierarchy, generous spacing).
-    Doc,
-}
-
-impl VvMarkdownSize {
-    pub const fn is_doc(self) -> bool {
-        matches!(self, Self::Doc)
-    }
-
-    pub const fn body_pt(self) -> f32 {
-        match self {
-            Self::Base => 14.0,
-            Self::Sm => 13.0,
-            Self::Doc => 14.5,
-        }
-    }
-
-    pub const fn line_height_pt(self) -> f32 {
-        match self {
-            Self::Base => 22.0,
-            Self::Sm => 20.0,
-            Self::Doc => 24.0,
-        }
-    }
-
-    pub const fn h1_pt(self) -> f32 {
-        match self {
-            Self::Base => 18.0,
-            Self::Sm => 16.0,
-            Self::Doc => 26.0,
-        }
-    }
-
-    pub const fn h1_line_height_pt(self) -> f32 {
-        match self {
-            Self::Base => 24.0,
-            Self::Sm => 22.0,
-            Self::Doc => 34.0,
-        }
-    }
-
-    pub const fn h2_pt(self) -> f32 {
-        match self {
-            Self::Base => 14.0,
-            Self::Sm => 13.0,
-            Self::Doc => 19.0,
-        }
-    }
-
-    pub const fn h2_line_height_pt(self) -> f32 {
-        match self {
-            Self::Base => 22.0,
-            Self::Sm => 20.0,
-            Self::Doc => 26.0,
-        }
-    }
-
-    pub const fn h3_pt(self) -> f32 {
-        match self {
-            Self::Base => 14.0,
-            Self::Sm => 13.0,
-            Self::Doc => 15.5,
-        }
-    }
-
-    pub const fn h3_line_height_pt(self) -> f32 {
-        match self {
-            Self::Base => 22.0,
-            Self::Sm => 20.0,
-            Self::Doc => 22.5,
-        }
-    }
-
-    pub const fn h4_pt(self) -> f32 {
-        match self {
-            Self::Base => 14.0,
-            Self::Sm => 13.0,
-            Self::Doc => 14.5,
-        }
-    }
-
-    pub const fn h5_pt(self) -> f32 {
-        match self {
-            Self::Base => 14.0,
-            Self::Sm => 13.0,
-            Self::Doc => 13.5,
-        }
-    }
-
-    pub const fn h6_pt(self) -> f32 {
-        match self {
-            Self::Base => 14.0,
-            Self::Sm => 13.0,
-            Self::Doc => 13.0,
         }
     }
 }
@@ -397,11 +299,12 @@ pub fn vv_markdown_options(streaming: bool) -> MarkdownOptions {
 /// Constructs the base [`MarkdownExtension`] list without the `genui` fenced-block extension,
 /// used for Markdown embedded inside `VvGenUi` to prevent recursive GenUI mounting.
 pub(crate) fn vv_base_markdown_extensions(mentions: bool) -> Vec<MarkdownExtension> {
-    let mut exts = Vec::with_capacity(5);
+    let mut exts = Vec::with_capacity(6);
     exts.push(MarkdownExtension::pattern(CustomNodeKind::Issue.as_name(), PATTERN_ISSUE));
     if mentions {
         exts.push(MarkdownExtension::pattern(CustomNodeKind::Mention.as_name(), PATTERN_MENTION));
     }
+    exts.push(MarkdownExtension::pattern(CustomNodeKind::Note.as_name(), PATTERN_NOTE));
     exts.push(MarkdownExtension::language(CustomNodeKind::Mermaid.as_name(), "mermaid"));
     exts.push(MarkdownExtension::language(CustomNodeKind::Canvas.as_name(), "canvas"));
     exts.push(MarkdownExtension::language(CustomNodeKind::Chart.as_name(), "chart"));
@@ -415,6 +318,7 @@ pub(crate) fn vv_base_markdown_extensions(mentions: bool) -> Vec<MarkdownExtensi
 pub fn vv_markdown_extensions(mentions: bool) -> Vec<MarkdownExtension> {
     let mut exts = vv_base_markdown_extensions(mentions);
     exts.push(MarkdownExtension::language(CustomNodeKind::GenUi.as_name(), "genui"));
+    exts.push(MarkdownExtension::language(CustomNodeKind::Widget.as_name(), "widget"));
     exts
 }
 
@@ -434,160 +338,9 @@ pub fn parse_vv_markdown(source: &str, mentions: bool, streaming: bool) -> Docum
         .markdown(source)
 }
 
-const LINE_STRONG_LIGHT: Hsla = rgba(0x1c19_1724).to_hsla();
-const LINE_STRONG_DARK: Hsla = rgba(0xeceb_e829).to_hsla();
-const WARN_SOFT: AdaptiveColor = AdaptiveUi::pair(rgb(0xfbf0d9).to_hsla(), rgb(0x332917).to_hsla());
-const NOTE_SOFT: AdaptiveColor = AdaptiveUi::pair(rgba(0x2c6a_a312).to_hsla(), rgba(0x6aa6_dc1c).to_hsla());
-const IMPORTANT_SOFT: AdaptiveColor = AdaptiveUi::pair(rgba(0x7c5c_bd12).to_hsla(), rgba(0xb48e_f51c).to_hsla());
-const IMPORTANT_BORDER_LIGHT: Hsla = rgb(0x6e4eb2).to_hsla();
-const IMPORTANT_BORDER_DARK: Hsla = rgb(0xb48ef5).to_hsla();
-const TRANSPARENT: Hsla = rgba(0x0000_0000).to_hsla();
-
 /// Builds VibeValley's default `TextViewParts` typography matching `Markdown.tsx` and `MarkdownPane.tsx`.
-fn vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewParts {
-    TextViewParts::new()
-        .part(TextViewPart::Root, move |s| {
-            s.min_w(px(0.0))
-                .gap(move || px(if size.get().is_doc() { 10.0 } else { 4.0 }))
-                .text_size(move || Length::from(px(size.get().body_pt())))
-                .line_height(move || px(size.get().line_height_pt()))
-                .text_color(AdaptiveUi::INK)
-        })
-        .part(TextViewPart::Paragraph, move |s| s.my(move || px(if size.get().is_doc() { 4.0 } else { 2.0 })))
-        .part(TextViewPart::Heading, |s| {
-            s.mt(px(0.0)).mb(px(0.0)).font_weight(FontWeight::SEMIBOLD).text_color(AdaptiveUi::INK)
-        })
-        .part(TextViewPart::Heading1, move |s| {
-            s.text_size(move || Length::from(px(size.get().h1_pt())))
-                .line_height(move || px(size.get().h1_line_height_pt()))
-                .mt(move || px(if size.get().is_doc() { 4.0 } else { 0.0 }))
-                .mb(move || px(if size.get().is_doc() { 6.0 } else { 0.0 }))
-                .pb(move || px(if size.get().is_doc() { 10.0 } else { 0.0 }))
-                .border_b(move || AbsoluteLength::from(px(if size.get().is_doc() { 1.0 } else { 0.0 })))
-                .border_color(AdaptiveUi::LINE)
-        })
-        .part(TextViewPart::Heading2, move |s| {
-            s.text_size(move || Length::from(px(size.get().h2_pt())))
-                .line_height(move || px(size.get().h2_line_height_pt()))
-                .mt(move || px(if size.get().is_doc() { 22.0 } else { 0.0 }))
-                .mb(move || px(if size.get().is_doc() { 4.0 } else { 0.0 }))
-                .pb(move || px(if size.get().is_doc() { 7.0 } else { 0.0 }))
-                .border_b(move || AbsoluteLength::from(px(if size.get().is_doc() { 1.0 } else { 0.0 })))
-                .border_color(AdaptiveUi::LINE)
-        })
-        .part(TextViewPart::Heading3, move |s| {
-            s.text_size(move || Length::from(px(size.get().h3_pt())))
-                .line_height(move || px(size.get().h3_line_height_pt()))
-                .mt(move || px(if size.get().is_doc() { 16.0 } else { 0.0 }))
-                .mb(move || px(if size.get().is_doc() { 2.0 } else { 0.0 }))
-        })
-        .part(TextViewPart::Heading4, move |s| {
-            s.text_size(move || Length::from(px(size.get().h4_pt())))
-                .mt(move || px(if size.get().is_doc() { 12.0 } else { 0.0 }))
-        })
-        .part(TextViewPart::Heading5, move |s| {
-            s.text_size(move || Length::from(px(size.get().h5_pt())))
-                .mt(move || px(if size.get().is_doc() { 8.0 } else { 0.0 }))
-        })
-        .part(TextViewPart::Heading6, move |s| {
-            s.text_size(move || Length::from(px(size.get().h6_pt()))).text_color(move || {
-                let palette = UiPalette::for_mode(dark());
-                if size.get().is_doc() { palette.muted } else { palette.ink }
-            })
-        })
-        .part(TextViewPart::Link, |s| {
-            s.text_color(AdaptiveUi::WATER)
-                .underline()
-                .text_decoration_color(move || UiPalette::for_mode(dark()).water.opacity(0.42))
-        })
-        .part(TextViewPart::Blockquote, move |s| {
-            s.my(move || px(if size.get().is_doc() { 6.0 } else { 2.0 }))
-                .border_l(move || AbsoluteLength::from(px(if size.get().is_doc() { 3.0 } else { 2.0 })))
-                .border_color(move || {
-                    let is_dark = dark();
-                    if size.get().is_doc() {
-                        if is_dark { LINE_STRONG_DARK } else { LINE_STRONG_LIGHT }
-                    } else {
-                        UiPalette::for_mode(is_dark).line
-                    }
-                })
-                .pl(move || px(if size.get().is_doc() { 14.0 } else { 12.0 }))
-                .pr(move || px(if size.get().is_doc() { 12.0 } else { 0.0 }))
-                .py(move || px(if size.get().is_doc() { 6.0 } else { 0.0 }))
-                .rounded_r(move || Length::from(px(if size.get().is_doc() { 6.0 } else { 0.0 })))
-                .bg(move || if size.get().is_doc() { UiPalette::for_mode(dark()).side } else { TRANSPARENT })
-                .text_color(AdaptiveUi::MUTED)
-        })
-        .part(TextViewPart::Alert, move |s| {
-            s.my(move || px(if size.get().is_doc() { 8.0 } else { 4.0 }))
-                .py(move || px(if size.get().is_doc() { 12.0 } else { 8.0 }))
-                .px(move || px(if size.get().is_doc() { 14.0 } else { 12.0 }))
-                .rounded(px(8.0))
-                .border_1()
-                .border_l(px(3.0))
-                .text_color(AdaptiveUi::INK)
-        })
-        .part(TextViewPart::AlertNote, |s| {
-            s.bg(NOTE_SOFT).border_color(move || UiPalette::for_mode(dark()).water.opacity(0.45))
-        })
-        .part(TextViewPart::AlertTip, |s| {
-            s.bg(AdaptiveUi::OK_SOFT).border_color(move || UiPalette::for_mode(dark()).leaf.opacity(0.45))
-        })
-        .part(TextViewPart::AlertImportant, |s| {
-            s.bg(IMPORTANT_SOFT).border_color(move || {
-                let base = if dark() { IMPORTANT_BORDER_DARK } else { IMPORTANT_BORDER_LIGHT };
-                base.opacity(0.45)
-            })
-        })
-        .part(TextViewPart::AlertWarning, |s| {
-            s.bg(WARN_SOFT).border_color(move || UiPalette::for_mode(dark()).wheat.opacity(0.55))
-        })
-        .part(TextViewPart::AlertCaution, |s| {
-            s.bg(AdaptiveUi::BAD_SOFT).border_color(move || UiPalette::for_mode(dark()).berry.opacity(0.45))
-        })
-        .part(TextViewPart::Code, move |s| {
-            s.rounded_sm()
-                .bg(AdaptiveUi::INLINE_CODE_BG)
-                .px(move || px(if size.get().is_doc() { 5.0 } else { 4.0 }))
-                .py(move || px(if size.get().is_doc() { 1.0 } else { 0.0 }))
-                .font_family(CODE_FONT_MONO)
-                .text_size(move || Length::from(px(if size.get().is_doc() { 12.5 } else { 12.0 })))
-                .text_color(AdaptiveUi::INK)
-        })
-        .part(TextViewPart::List, move |s| {
-            s.my(move || px(if size.get().is_doc() { 4.0 } else { 2.0 }))
-                .pl(move || px(if size.get().is_doc() { 4.0 } else { 16.0 }))
-        })
-        .part(TextViewPart::ListItem, move |s| s.my(move || px(if size.get().is_doc() { 2.5 } else { 1.0 })))
-        .part(TextViewPart::ListMarker, |s| s.text_color(AdaptiveUi::MUTED))
-        .part(TextViewPart::Table, move |s| {
-            s.my(move || px(if size.get().is_doc() { 10.0 } else { 6.0 }))
-                .text_size(move || Length::from(px(if size.get().is_doc() { 13.5 } else { 13.0 })))
-                .line_height(move || px(if size.get().is_doc() { 21.0 } else { 19.0 }))
-        })
-        .part(TextViewPart::TableScroll, move |s| {
-            s.rounded(move || Length::from(px(if size.get().is_doc() { 8.0 } else { 6.0 })))
-                .overflow_hidden()
-                .border_1()
-                .border_color(AdaptiveUi::LINE)
-        })
-        .part(TextViewPart::TableHead, |s| s.bg(AdaptiveUi::SIDE))
-        .part(TextViewPart::TableCell, move |s| {
-            s.border_r_1()
-                .border_b_1()
-                .border_color(AdaptiveUi::LINE)
-                .px(move || px(if size.get().is_doc() { 14.0 } else { 8.0 }))
-                .py(move || px(if size.get().is_doc() { 9.0 } else { 4.0 }))
-        })
-        .part(TextViewPart::TableHeaderCell, move |s| {
-            s.bg(AdaptiveUi::SIDE)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(AdaptiveUi::INK)
-                .text_size(move || Length::from(px(if size.get().is_doc() { 13.0 } else { 12.5 })))
-        })
-        .part(TextViewPart::Rule, move |s| {
-            s.my(move || px(if size.get().is_doc() { 16.0 } else { 6.0 })).border_color(AdaptiveUi::LINE)
-        })
+fn vv_text_view_parts(size: Prop<VvMarkdownSize>) -> nsh_base::text_view::TextViewParts {
+    build_vv_text_view_parts(size)
 }
 
 fn render_missing_image(alt: &str, raw: &str) -> AnyElement {
@@ -785,10 +538,11 @@ fn with_optional_prefix(prefix: &str, token: Text) -> AnyElement {
     }
 }
 
-fn render_custom_node<Emit, GenUi>(node: &CustomNode, streaming: bool, emit: Emit, render_genui: &GenUi) -> AnyElement
+fn render_custom_node<Emit, GenUi, WidgetFn>(node: &CustomNode, streaming: bool, emit: Emit, render_genui: &GenUi, render_widget: &WidgetFn) -> AnyElement
 where
     Emit: Fn(BaseMarkdownEvent) + Copy + 'static,
     GenUi: Fn(&str, bool) -> AnyElement + 'static,
+    WidgetFn: Fn(&str) -> AnyElement + 'static,
 {
     let Some(kind) = CustomNodeKind::parse(&node.name) else {
         return text(node.text.clone()).into_element();
@@ -831,6 +585,16 @@ where
                 });
             with_optional_prefix(prefix, span)
         }
+        CustomNodeKind::Note => {
+            let Some((note_id, display_label)) =
+                parse_note_node_attrs(node.attributes.get("1").map(String::as_str), node.attributes.get("2").map(String::as_str))
+            else {
+                return text(node.text.clone()).into_element();
+            };
+            render_note_pill(note_id, display_label, move |url, modifiers| {
+                emit(BaseMarkdownEvent::LinkPress(VvLinkPressEvent { url, modifiers }));
+            })
+        }
         CustomNodeKind::Mermaid => vv_diagram()
             .source(node.text.clone())
             .interactive(true)
@@ -841,15 +605,23 @@ where
         CustomNodeKind::Canvas => vv_canvas().data(node.text.clone()).streaming(streaming).into_element(),
         CustomNodeKind::Chart => vv_chart().spec(node.text.clone()).streaming(streaming).into_element(),
         CustomNodeKind::GenUi => render_genui(&node.text, streaming),
+        CustomNodeKind::Widget => render_widget(&node.text),
     }
 }
 
 /// Shared `nsh_base::text_view()` assembly used by both [`VvBaseMarkdown`] (without GenUI)
-/// and [`crate::markdown::VvMarkdown`] (with GenUI wired in).
-pub(crate) fn render_markdown_view<Emit, GenUi>(props: VvMarkdownProps, allow_genui: bool, emit: Emit, render_genui: GenUi) -> impl IntoElement
+/// and [`crate::markdown::VvMarkdown`] (with GenUI and QuickJS widgets wired in).
+pub(crate) fn render_markdown_view<Emit, GenUi, WidgetFn>(
+    props: VvMarkdownProps,
+    allow_genui: bool,
+    emit: Emit,
+    render_genui: GenUi,
+    render_widget: WidgetFn,
+) -> impl IntoElement
 where
     Emit: Fn(BaseMarkdownEvent) + Copy + 'static,
     GenUi: Fn(&str, bool) -> AnyElement + 'static,
+    WidgetFn: Fn(&str) -> AnyElement + 'static,
 {
     provide_context(vv_text_view_parts(props.size));
 
@@ -883,7 +655,7 @@ where
             })
         })
         .render_math(move |math: &TextViewMath| render_math_element(&math.tex, math.display, size_prop.get().body_pt(), selectable_prop.get()))
-        .render_custom(move |node: &CustomNode| render_custom_node(node, streaming_prop.get(), emit, &render_genui))
+        .render_custom(move |node: &CustomNode| render_custom_node(node, streaming_prop.get(), emit, &render_genui, &render_widget))
         .render_code_block(move |block: &CodeBlock| {
             vv_code_block()
                 .code(block.code.clone())
@@ -917,5 +689,6 @@ pub(crate) fn VvBaseMarkdown(props: VvMarkdownProps) -> impl IntoElement {
         false,
         |_| {},
         |raw, _| vv_code_block().code(raw.to_owned()).language(Some(SharedString::from("genui"))).into_element(),
+        |raw| vv_code_block().code(raw.to_owned()).language(Some(SharedString::from("widget"))).into_element(),
     )
 }

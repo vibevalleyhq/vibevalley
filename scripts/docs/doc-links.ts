@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -70,8 +70,68 @@ for (const file of files) {
     }
   }
 }
+function agentsDirectoryTreeErrors(): string[] {
+  const errors: string[] = [];
+  const agentsPath = resolve(root, "AGENTS.md");
+  if (!existsSync(agentsPath)) {
+    const hasWorkspaceRootDirs = ["crates", "apps", "packages"].some((p) => existsSync(resolve(root, p)));
+    return hasWorkspaceRootDirs ? ["AGENTS.md: missing file"] : [];
+  }
+  const text = readFileSync(agentsPath, "utf8");
+  const match = /^## 目录\s*\n+```[^\n]*\n([\s\S]*?)\n```/mu.exec(text);
+  if (!match?.[1]) return ["AGENTS.md: missing fenced directory tree under `## 目录`"];
+
+  const documented = new Set<string>();
+  for (const rawLine of match[1].split("\n")) {
+    if (rawLine === "" || /^\s/u.test(rawLine)) continue;
+    const head = rawLine.split(/\s{2,}/u)[0]?.trim() ?? "";
+    if (head === "") continue;
+    if (head.includes("·")) {
+      const [firstRaw, ...rest] = head.split("·").map((s) => s.trim());
+      if (firstRaw) {
+        const cleanFirst = firstRaw.replace(/\/+$/u, "");
+        documented.add(cleanFirst);
+        const parentDir = cleanFirst.includes("/") ? cleanFirst.slice(0, cleanFirst.lastIndexOf("/") + 1) : "";
+        for (const extra of rest) {
+          const cleanExtra = `${parentDir}${extra.replace(/\/+$/u, "")}`;
+          if (cleanExtra !== "") documented.add(cleanExtra);
+        }
+      }
+    } else {
+      documented.add(head.replace(/\/+$/u, ""));
+    }
+  }
+
+  for (const relPath of documented) {
+    const absPath = resolve(root, relPath);
+    if (!existsSync(absPath) || !lstatSync(absPath).isDirectory()) {
+      errors.push(`AGENTS.md: directory entry \`${relPath}/\` does not exist on disk`);
+    }
+  }
+
+  for (const parent of ["crates", "apps", "packages"]) {
+    const parentAbs = resolve(root, parent);
+    if (!existsSync(parentAbs)) continue;
+    for (const entry of readdirSync(parentAbs, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const rel = `${parent}/${entry.name}`;
+      const abs = resolve(root, rel);
+      const isPkg = existsSync(resolve(abs, "Cargo.toml")) || existsSync(resolve(abs, "package.json"));
+      if (isPkg && !documented.has(rel)) {
+        errors.push(`AGENTS.md: workspace directory \`${rel}/\` exists on disk (has Cargo.toml/package.json) but is missing from \`## 目录\``);
+      }
+    }
+  }
+  if (existsSync(resolve(root, "xtask/Cargo.toml")) && !documented.has("xtask")) {
+    errors.push("AGENTS.md: workspace directory `xtask/` exists on disk but is missing from `## 目录`");
+  }
+
+  return errors;
+}
+
 const documents = new Map<string, string>(files.filter((file) => file.startsWith("docs/")).map((file) => [file, readFileSync(resolve(root, file), "utf8")]));
 broken.push(...indexCoverageErrors(documents));
+broken.push(...agentsDirectoryTreeErrors());
 for (const b of broken) console.error(`doc links: broken ${b}`);
 if (broken.length > 0) process.exit(1);
 console.log(`doc links: ${files.length} files ok`);

@@ -63,11 +63,38 @@
     "image": "Image"
   },
   "vendorHint": {
-    "deepseek": "DeepSeek models for assistant chat and text polish",
+    "deepseek": "DeepSeek models for assistant chat, reasoning, and text polish",
     "minimax": "MiniMax chat, speech, and multimodal models",
     "moss": "MOSS ASR dictation, TTS speech, realtime voice, vision, and image generation",
+    "kimi": "Kimi (Moonshot) long-context models with built-in $web_search",
+    "openrouter": "OpenRouter multi-model router with live :online search",
+    "qwen": "Alibaba Cloud DashScope Qwen chat and multimodal models",
+    "zhipu": "Zhipu GLM chat, reasoning, and vision models",
+    "siliconflow": "SiliconFlow high-speed open-weight inference gateway",
+    "doubao": "ByteDance Doubao (Volcengine Ark) chat and vision models",
     "openai": "OpenAI GPT, Whisper, TTS, and image models",
-    "anthropic": "Anthropic Claude chat and vision models"
+    "anthropic": "Anthropic Claude chat and vision models",
+    "gemini": "Google Gemini models with native reasoning and Search Grounding",
+    "grok": "xAI Grok chat and reasoning models",
+    "custom": "Any custom or proxy OpenAI-compatible Chat Completions endpoint"
+  },
+  "addConnection": "Add connection",
+  "removeConnection": "Remove connection",
+  "connectionName": "Connection name",
+  "connectionNamePlaceholder": "e.g. Primary or Custom gateway",
+  "webSearchToggle": "Native search",
+  "webSearchHint": "Enable provider-native web search for this scene (DeepSeek / Kimi / OpenRouter / Gemini)",
+  "searchSectionTitle": "Deep Search Backend",
+  "searchSectionIntro": "Configure the pluggable web search service for multi-hop Agent Deep Search; falls back cleanly when no key is set.",
+  "searchEngineLabel": "Search service",
+  "searchBaseUrl": "Self-hosted or custom endpoint URL",
+  "searchEngine": {
+    "auto": "Auto-select configured search service",
+    "tavily": "Tavily Web Search",
+    "exa": "Exa Semantic Search",
+    "brave": "Brave Web Search",
+    "bocha": "Bocha Web Search (CN optimized)",
+    "searxng": "SearXNG Self-Hosted"
   },
   "use": {
     "orchestrator": "Assistant chat",

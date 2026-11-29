@@ -1377,19 +1377,37 @@
  {
   "op": "note.link.list",
   "name": "note_link_list",
-  "description": "查询一篇笔记或一个工单的出链（outgoing）与反向引用（backlinks）。",
+  "description": "查询任意实体（笔记、工单、频道、消息、项目、会话、PR）的出链与反向引用。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
     "entityId": {
-     "description": "笔记 id 或工单 id",
+     "description": "实体 id（工单也支持编号或 #编号）",
      "type": "string"
     },
     "entityKind": {
-     "description": "实体类型（note 或 issue）",
+     "description": "实体类型（note、issue、channel、message、project、session、pull）",
      "enum": [
       "note",
-      "issue"
+      "issue",
+      "channel",
+      "message",
+      "project",
+      "session",
+      "pull"
+     ],
+     "type": "string"
+    },
+    "kind": {
+     "description": "可选按关系类型筛选",
+     "type": "string"
+    },
+    "origin": {
+     "description": "可选按来源筛选（parsed、explicit、agent）",
+     "enum": [
+      "parsed",
+      "explicit",
+      "agent"
      ],
      "type": "string"
     }
@@ -1397,6 +1415,140 @@
    "required": [
     "entityKind",
     "entityId"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "op": "entity.link.list",
+  "name": "entity_link_list",
+  "description": "查询实体的全局单向关联边（含出链与反向引用），支持按关系类型与发现来源筛选。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "entityId": {
+     "description": "实体 id（工单支持编号）",
+     "type": "string"
+    },
+    "entityKind": {
+     "description": "实体类型",
+     "enum": [
+      "channel",
+      "message",
+      "issue",
+      "project",
+      "note",
+      "session",
+      "pull"
+     ],
+     "type": "string"
+    },
+    "kind": {
+     "description": "可选关系类型（link、embed、mentions、discusses、in_project、related、duplicate 等）",
+     "type": "string"
+    },
+    "origin": {
+     "description": "可选来源筛选（parsed、explicit、agent）",
+     "enum": [
+      "parsed",
+      "explicit",
+      "agent"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "entityKind",
+    "entityId"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "op": "entity.link.upsert",
+  "name": "entity_link_create",
+  "description": "记录 agent 发现的跨实体关联（origin 固定为 agent），必须附带简短依据 reason；禁止写入硬阻塞或系统主槽位。",
+  "parameters": {
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "description": "关系类型（如 related、duplicate、discusses、in_project、link、embed、mentions）",
+     "type": "string"
+    },
+    "reason": {
+     "description": "发现该关联的简短客观依据（必填）",
+     "type": "string"
+    },
+    "sourceId": {
+     "description": "源实体 id（工单可传编号）",
+     "type": "string"
+    },
+    "sourceKind": {
+     "description": "源实体类型",
+     "enum": [
+      "channel",
+      "message",
+      "issue",
+      "project",
+      "note",
+      "session",
+      "pull"
+     ],
+     "type": "string"
+    },
+    "targetId": {
+     "description": "目标实体 id（工单可传编号）",
+     "type": "string"
+    },
+    "targetKind": {
+     "description": "目标实体类型",
+     "enum": [
+      "channel",
+      "message",
+      "issue",
+      "project",
+      "note",
+      "session",
+      "pull"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "sourceKind",
+    "sourceId",
+    "kind",
+    "targetKind",
+    "targetId",
+    "reason"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "op": "entity.link.delete",
+  "name": "entity_link_delete",
+  "description": "删除一条全局关联边（对对称关系 automatically 按规范方向匹配）。",
+  "parameters": {
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "description": "关系类型",
+     "type": "string"
+    },
+    "source": {
+     "description": "源实体引用 { kind, id }",
+     "type": "object"
+    },
+    "target": {
+     "description": "目标实体引用 { kind, id }",
+     "type": "object"
+    }
+   },
+   "required": [
+    "source",
+    "kind",
+    "target"
    ],
    "type": "object"
   }
@@ -1447,6 +1599,27 @@
   }
  },
  {
+  "op": "note.base.create",
+  "name": "note_base_create",
+  "description": "用内置模板（blank、book_shelf、game_library、review_ledger、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "title": { "type": "string", "description": "Base 标题" },
+    "template": {
+     "type": "string",
+     "enum": ["blank", "book_shelf", "game_library", "review_ledger", "watchlist"],
+     "description": "模板类型"
+    },
+    "decoration": { "type": "object", "description": "封面/图标/主题色/副标题装修" },
+    "sheets": { "type": "array", "description": "可选自定义 Sheet 列表" },
+    "parentId": { "type": "string", "description": "可选父笔记 id" }
+   },
+   "required": ["title"],
+   "type": "object"
+  }
+ },
+ {
   "op": "note.base.view",
   "name": "note_base_view",
   "description": "按指定 sheetId 与 viewId 读取经 Rust 计算投影的 BaseViewSnapshot（筛选/排序/分组/统计汇总与当前行数据）。",
@@ -1469,6 +1642,59 @@
    "required": [
     "id"
    ],
+   "type": "object"
+  }
+ },
+ {
+  "op": "note.base.mutateColumn",
+  "name": "note_base_schema_mutate",
+  "description": "增删改或重排 Base 的列（含 15 种列类型与 BaseColumnConstraints 强约束）。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "id": { "type": "string", "description": "base 笔记的 id" },
+    "sheetId": { "type": "string" },
+    "op": { "type": "string", "enum": ["add", "update", "upsert", "delete", "reorder"] },
+    "column": { "type": "object" },
+    "columnId": { "type": "string" },
+    "columnIds": { "type": "array", "items": { "type": "string" } }
+   },
+   "required": ["id", "op"],
+   "type": "object"
+  }
+ },
+ {
+  "op": "note.base.mutateView",
+  "name": "note_base_view_mutate",
+  "description": "增删改 Base 视图（table/board/gallery/timeline，含 AND/OR filterGroup、多列排序、分组、画廊设置与装修）。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "id": { "type": "string", "description": "base 笔记的 id" },
+    "sheetId": { "type": "string" },
+    "op": { "type": "string", "enum": ["add", "update", "upsert", "delete", "reorder"] },
+    "view": { "type": "object" },
+    "viewId": { "type": "string" },
+    "sheetDecoration": { "type": "object" }
+   },
+   "required": ["id", "op"],
+   "type": "object"
+  }
+ },
+ {
+  "op": "note.base.mutateRow",
+  "name": "note_base_row_mutate",
+  "description": "批量增删改或重排 Base 行（带强 Schema 校验、自动同步 Row=Page 子文档与封面图）。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "id": { "type": "string", "description": "base 笔记的 id" },
+    "sheetId": { "type": "string" },
+    "op": { "type": "string", "enum": ["add", "update", "upsert", "delete", "reorder"] },
+    "rows": { "type": "array", "items": { "type": "object" } },
+    "rowIds": { "type": "array", "items": { "type": "string" } }
+   },
+   "required": ["id", "op"],
    "type": "object"
   }
  },
@@ -1791,6 +2017,111 @@
     "path",
     "baseRev",
     "change"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "op": "note.cover.set",
+  "name": "note_cover_set",
+  "description": "设置、调整纵向裁切焦点（focalY）或清除笔记封面图（支持 note 内的 asset/* 路径、preset:morning/day/evening/night/paper 预设，或 base64 图片数据）。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "id": {
+     "description": "笔记的 id",
+     "type": "string"
+    },
+    "assetPath": {
+     "description": "note 内 asset/... 相对路径或 preset:morning|day|evening|night|paper",
+     "type": "string"
+    },
+    "focalY": {
+     "description": "纵向裁切焦点（0.0 到 1.0）",
+     "maximum": 1,
+     "minimum": 0,
+     "type": "number"
+    },
+    "source": {
+     "description": "封面来源标识（upload/preset/ai/library/asset）",
+     "type": "string"
+    },
+    "prompt": {
+     "description": "AI 生图提示词",
+     "type": "string"
+    },
+    "mime": {
+     "type": "string"
+    },
+    "data": {
+     "description": "base64 图片内容",
+     "type": "string"
+    },
+    "clear": {
+     "description": "为 true 时移除封面",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "op": "note.asset.import",
+  "name": "note_asset_import",
+  "description": "把本机图片、附件、已完成的生图任务（mediaJobId）或公网 HTTPS 图片导入笔记 asset/ 目录，并可选追加为 Doc 图片块（appendMediaBlock）或设为封面（setAsCover）。",
+  "parameters": {
+   "additionalProperties": true,
+   "properties": {
+    "id": {
+     "description": "笔记的 id",
+     "type": "string"
+    },
+    "sourcePath": {
+     "description": "本机图片路径或 preset:*",
+     "type": "string"
+    },
+    "attachmentId": {
+     "description": "附件 id",
+     "type": "string"
+    },
+    "mediaJobId": {
+     "description": "已完成的 MediaImageJob id",
+     "type": "string"
+    },
+    "url": {
+     "description": "公网 HTTPS 图片地址",
+     "type": "string"
+    },
+    "targetPath": {
+     "description": "可选目标路径（如 asset/hero.png）",
+     "type": "string"
+    },
+    "appendMediaBlock": {
+     "description": "为 true 时向 Doc 笔记追加一个图片 media 块",
+     "type": "boolean"
+    },
+    "afterBlockId": {
+     "description": "可选：追加到哪一个 blockId 之后",
+     "type": "string"
+    },
+    "setAsCover": {
+     "description": "为 true 时同时设为该笔记封面",
+     "type": "boolean"
+    },
+    "focalY": {
+     "description": "封面纵向裁切焦点（0.0..=1.0）",
+     "type": "number"
+    },
+    "caption": {
+     "description": "可选图片说明文字",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
    ],
    "type": "object"
   }

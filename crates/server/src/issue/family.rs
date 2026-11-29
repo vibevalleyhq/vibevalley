@@ -88,7 +88,9 @@ impl Board {
             } else {
                 (d.title.trim().to_string(), d.brief.trim().to_string())
             };
+            let (body_note_id, _) = self.create_embedded_body_note_async(&title, &description, at).await?;
             let mut child = Issue::new(&id, number, title, at);
+            child.body_note_id = body_note_id;
             child.description = description;
             child.repo = parent.repo.clone();
             child.parent = Some(parent.id.clone());

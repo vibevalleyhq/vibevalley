@@ -3,18 +3,15 @@
 //! - SEP-2243 Routable Streamable HTTP header match & `-32020` mismatch
 //! - Legacy `initialize` / `notifications/initialized` / `ping` compatibility
 //! - SEP-2640 Skills over MCP (`skills/list`, `skills/get`, `skill://` `resources/read`, embedded & directory loaders)
-//! - Async stdio JSON-RPC 2.0 loop (`serve_io`)
 //! - Pure `McpServerConfig` / `McpTransportSpec` serialization roundtrip
 //! - Secret redaction (`scrub_secrets`, `scrub_tool_result`, `scrub_resource_content`)
-
-use std::sync::Arc;
 
 use serde_json::{Value, json};
 use vibevalley_mcp::{
     BoxFuture, ContentBlock, EXT_SKILLS, HEADER_METHOD, HEADER_NAME, HEADER_PROTOCOL_VERSION, HttpHeaders, META_CLIENT_CAPABILITIES, META_PROTOCOL_VERSION,
     McpHandler, McpServerConfig, McpTransportSpec, PROTOCOL_LEGACY, PROTOCOL_STATELESS, RequestContext, ResourceContent, ResourceDef, ResourceTemplateDef,
     RpcError, SUPPORTED_PROTOCOLS, ServerCapabilities, ServerInfo, SkillCatalog, ToolCallResult, ToolDef, builtin_note_skills, dispatch_http, error_code,
-    scrub_resource_content, scrub_secrets, scrub_tool_result, serve_io,
+    scrub_resource_content, scrub_secrets, scrub_tool_result,
 };
 
 struct DemoHandler {
@@ -337,44 +334,13 @@ async fn sep_2640_skills_list_get_resource_read_and_directory_loader() {
     assert!(resources.iter().any(|r| r["uri"] == "skill://ops/deploy"));
 }
 
-#[tokio::test]
-async fn stdio_serve_io_handles_stateless_discover_skills_notifications_and_parse_errors() {
-    let handler = Arc::new(DemoHandler::new(sample_embedded_skills()));
-    let input = concat!(
-        "\n",
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{}}\n",
-        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
-        "not-json\n",
-        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"skills/list\",\"params\":{}}\n",
-        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"echo_meta\",\"arguments\":{\"msg\":\"hi\"}}}\n",
-    );
-    let mut output = Vec::new();
-    serve_io(handler.as_ref(), tokio::io::BufReader::new(input.as_bytes()), &mut output)
-        .await
-        .unwrap();
-
-    let lines: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    assert_eq!(lines.len(), 4, "{lines:?}");
-    assert_eq!(lines[0]["id"], 1);
-    assert_eq!(lines[0]["result"]["stateless"], true);
-    assert_eq!(lines[1]["error"]["code"], error_code::PARSE_ERROR);
-    assert_eq!(lines[2]["id"], 2);
-    assert_eq!(lines[2]["result"]["skills"].as_array().unwrap().len(), 2);
-    assert_eq!(lines[3]["id"], 3);
-    assert_eq!(lines[3]["result"]["isError"], false);
-}
-
 #[test]
-fn config_spec_roundtrips_stdio_and_streamable_http() {
-    let stdio_cfg =
-        McpServerConfig::stdio("vibevalley", "vibevalley", vec!["mcp".into(), "--channel".into(), "alpha".into()]).with_env("VIBEVALLEY_HOME", "/tmp/vv");
+fn config_spec_roundtrips_streamable_http() {
     let http_cfg = McpServerConfig::streamable_http("vibevalley-http", "http://127.0.0.1:8790/mcp", true).with_header("Authorization", "Bearer tok");
 
-    for cfg in [stdio_cfg, http_cfg] {
-        let json = serde_json::to_string(&cfg).unwrap();
-        let back: McpServerConfig = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, cfg);
-    }
+    let json = serde_json::to_string(&http_cfg).unwrap();
+    let back: McpServerConfig = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, http_cfg);
 
     let raw = r#"{"name":"remote","transport":{"type":"streamableHttp","url":"http://127.0.0.1:8790/mcp","stateless":true}}"#;
     let decoded: McpServerConfig = serde_json::from_str(raw).unwrap();
@@ -429,10 +395,10 @@ fn secret_redaction_scrubs_longest_first_across_text_tool_and_resource() {
 }
 
 #[tokio::test]
-async fn builtin_note_skills_catalog_exposes_all_4_types_and_merges_local() {
+async fn builtin_note_skills_catalog_exposes_all_5_guides_and_merges_local() {
     let mut catalog = builtin_note_skills();
-    assert_eq!(catalog.len(), 4);
-    for slug in ["doc", "base", "canvas", "media"] {
+    assert_eq!(catalog.len(), 5);
+    for slug in ["doc", "base", "canvas", "media", "widget"] {
         let uri = format!("skill://note/{slug}");
         let doc = catalog.get(&uri, None).unwrap_or_else(|| panic!("missing {uri}"));
         assert_eq!(doc.uri, uri);
@@ -444,11 +410,11 @@ async fn builtin_note_skills_catalog_exposes_all_4_types_and_merges_local() {
     std::fs::create_dir_all(&local_skill).unwrap();
     std::fs::write(local_skill.join("SKILL.md"), "# triage: Local triage\nCheck issues.\n").unwrap();
     catalog.merge(SkillCatalog::from_directory("local", dir.path()).unwrap());
-    assert_eq!(catalog.len(), 5);
+    assert_eq!(catalog.len(), 6);
 
     let handler = DemoHandler::new(catalog);
     let list_req = json!({ "jsonrpc": "2.0", "id": 1, "method": "skills/list", "params": { "tag": "note" } }).to_string();
     let reply = dispatch_http(&handler, &HttpHeaders::default(), None, &list_req).await;
     let body: Value = serde_json::from_str(reply.body.as_deref().unwrap()).unwrap();
-    assert_eq!(body["result"]["skills"].as_array().unwrap().len(), 4);
+    assert_eq!(body["result"]["skills"].as_array().unwrap().len(), 5);
 }

@@ -1,5 +1,5 @@
 // Papertrails static asset URLs rooted at the host's `assets/` directory (`host.assetsDir`).
-import { ConnectorIDValues, SpeciesValues } from "@vibevalley/protocol";
+import { ConnectorIDValues, ProviderConnectionAdapterValues, SpeciesValues } from "@vibevalley/protocol";
 
 import { useDesignHost } from "./host";
 
@@ -36,6 +36,10 @@ const ORCHESTRATOR_PORTRAIT_KEY: Readonly<Record<string, string>> = {
 
 const ENGINE_LOGOS = new Set(["antigravity", "claude", "codex", "cursor", "dsh", "grok", "kimi", "opencode", "pi", "vibevalley"]);
 
+const PROVIDER_LOGOS = ProviderConnectionAdapterValues;
+
+const PROVIDER_LOGO_SET: ReadonlySet<string> = new Set(PROVIDER_LOGOS);
+
 const CONNECTOR_EMBLEMS: ReadonlySet<string> = new Set<string>(ConnectorIDValues);
 
 /** Root `assets/` folder on disk, undefined until the host answers (or when unavailable). */
@@ -68,6 +72,12 @@ export function engineLogoUrl(dir: string, runtime: string | undefined): string 
   if (!runtime) return undefined;
   const key = runtime.toLowerCase().replace(/^acp:/u, "");
   return ENGINE_LOGOS.has(key) ? assetUrl(dir, `engines/${key}.png`) : undefined;
+}
+
+export function providerLogoUrl(dir: string, adapter: string | undefined): string | undefined {
+  if (!adapter) return undefined;
+  const key = adapter.toLowerCase();
+  return PROVIDER_LOGO_SET.has(key) ? assetUrl(dir, `providers/${key}.png`) : undefined;
 }
 
 export function connectorEmblemUrl(dir: string, id: string): string | undefined {

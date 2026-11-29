@@ -10,9 +10,9 @@ pub struct Model {
     pub note_type: String,
     pub parent_id: Option<String>,
     pub sort_order: i64,
-    pub channel_id: Option<String>,
-    pub message_id: Option<String>,
-    pub issue: Option<String>,
+    pub in_tree: bool,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub preview_json: Option<String>,
     pub by_id: String,
     pub by_name: String,
     pub version: i64,

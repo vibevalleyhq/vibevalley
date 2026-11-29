@@ -1034,7 +1034,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use vibevalley_protocol::{ContextRef, ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
+    use vibevalley_protocol::{ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
     use vibevalley_runtime::oar::{
         Capabilities, ControlAction, ControlOutcome, ControlStatus, Event, Installation, ModelInfo, Registry, Runtime as OarRuntime, Session as OarSession,
         SessionOptions, SessionStatus, voyage,
@@ -1310,11 +1310,7 @@ mod tests {
         assert!(sessions.session_async(&sid).await.unwrap().phase.is_working());
         assert_eq!(sessions.mailbox_entries_async(&sid).await.unwrap().len(), 1);
 
-        let mut issue_session = Session::new("w-issue", SessionController::IssueBoard, "worker", "stub", ExecutionPolicy::SandboxDir, now());
-        issue_session.attach_binding(ContextRef::Issue {
-            id: "i1".into(),
-            refining: None,
-        });
+        let issue_session = Session::new("w-issue", SessionController::IssueBoard, "worker", "stub", ExecutionPolicy::SandboxDir, now());
         sessions.persist_session_update_async(&issue_session).await.unwrap();
 
         sessions.close_workspace_async("w-issue").await;

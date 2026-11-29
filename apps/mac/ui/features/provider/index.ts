@@ -1,6 +1,5 @@
 export {
   discoveredModelsForCapability,
-  discoveredModelsForConnection,
   editableProviderUpdate,
   encodeBindingValue,
   parseBindingValue,

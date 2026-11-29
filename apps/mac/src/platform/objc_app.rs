@@ -2,9 +2,12 @@
 //! and process-startup environment mutation boundaries.
 
 use std::ffi::{CStr, OsStr, c_char, c_void};
+use std::io::Read as _;
+use std::os::fd::AsRawFd as _;
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Sets an environment variable during single-threaded process startup before GPUI or
 /// background worker threads are spawned.
@@ -12,6 +15,88 @@ pub fn set_startup_env(key: &str, value: impl AsRef<OsStr>) {
     // SAFETY: Invoked exclusively from `update::enter_bundle()` at the top of `main()`
     // before GPUI or any background thread exists.
     unsafe { std::env::set_var(key, value) };
+}
+
+/// Reads `child.stdout` using non-blocking `libc::poll` until EOF or `timeout`,
+/// killing the spawned process group on timeout without spinning a Tokio runtime or sleep loop.
+pub fn read_child_stdout_with_timeout(child: &mut Child, timeout: Duration) -> Option<Vec<u8>> {
+    let mut stdout = child.stdout.take()?;
+    let fd = stdout.as_raw_fd();
+    // SAFETY: `fd` is an open pipe descriptor owned by `stdout`.
+    let orig_flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if orig_flags < 0 {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    // SAFETY: Sets `O_NONBLOCK` on the valid pipe descriptor owned by `stdout`.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, orig_flags | libc::O_NONBLOCK) } < 0 {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+
+    let deadline = Instant::now() + timeout;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut timed_out = false;
+
+    loop {
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                out.extend_from_slice(&chunk[..n]);
+                continue;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(_) => {
+                timed_out = true;
+                break;
+            }
+        }
+
+        let now = Instant::now();
+        if now >= deadline {
+            timed_out = true;
+            break;
+        }
+        let rem_ms = deadline.duration_since(now).as_millis().min(i32::MAX as u128).max(1) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` points to a single initialized `pollfd` covering `fd`.
+        let rc = unsafe { libc::poll(&mut pfd, 1, rem_ms) };
+        if rc == 0 {
+            timed_out = true;
+            break;
+        }
+        if rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            timed_out = true;
+            break;
+        }
+    }
+
+    drop(stdout);
+    if timed_out {
+        if let Ok(pid) = i32::try_from(child.id()) {
+            // SAFETY: Sends `SIGKILL` to the child's own process group (`process_group(0)`).
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let _ = child.wait();
+    Some(out)
 }
 
 /// Whether this application is currently active in the macOS foreground.
@@ -199,27 +284,67 @@ pub fn set_app_icon_and_activate(icon_path: Option<&Path>) {
     app.activateIgnoringOtherApps(true);
 }
 
-/// Returns macOS keyboard focus from an embedded native child view (such as a
-/// `WKWebView`) back to GPUI's `contentView` when the user clicks a GPUI surface.
-pub fn restore_window_first_responder() {
+/// Recursively locates GPUI's `GPUIView` inside an AppKit view hierarchy.
+///
+/// # Safety
+///
+/// `view` must be null or a valid live `NSView` on the main thread.
+unsafe fn find_gpui_view(view: *mut objc2::runtime::AnyObject, gpui_cls: &objc2::runtime::AnyClass) -> *mut objc2::runtime::AnyObject {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
+
+    if view.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: Caller guarantees `view` is a live `NSView` on the main thread.
+    unsafe {
+        let is_gpui: bool = msg_send![view, isKindOfClass: gpui_cls];
+        if is_gpui {
+            return view;
+        }
+        let subviews: *mut AnyObject = msg_send![view, subviews];
+        if subviews.is_null() {
+            return std::ptr::null_mut();
+        }
+        let count: usize = msg_send![subviews, count];
+        for idx in 0..count {
+            let child: *mut AnyObject = msg_send![subviews, objectAtIndex: idx];
+            let found = find_gpui_view(child, gpui_cls);
+            if !found.is_null() {
+                return found;
+            }
+        }
+        std::ptr::null_mut()
+    }
+}
+
+/// Returns macOS keyboard focus from an embedded native child view (such as a
+/// `WKWebView`) back to GPUI's `GPUIView` when the user clicks a GPUI surface.
+pub fn restore_window_first_responder() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
     use objc2_app_kit::NSApplication;
     use objc2_foundation::MainThreadMarker;
 
     let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(gpui_cls) = AnyClass::get(c"GPUIView") else { return };
     let app = NSApplication::sharedApplication(mtm);
     // SAFETY: Called on the main thread (proven by `MainThreadMarker`); each returned AppKit
-    // pointer (`keyWindow`, `contentView`, `firstResponder`) is checked for null before sending messages.
+    // pointer (`keyWindow`, `contentView`, `firstResponder`, `GPUIView`) is checked for null
+    // before sending messages, and we never pass bare `contentView` to `makeFirstResponder:`.
     unsafe {
         let win: *mut AnyObject = msg_send![&*app, keyWindow];
         if win.is_null() {
             return;
         }
         let content: *mut AnyObject = msg_send![win, contentView];
+        let gpui_view = find_gpui_view(content, gpui_cls);
+        if gpui_view.is_null() {
+            return;
+        }
         let first: *mut AnyObject = msg_send![win, firstResponder];
-        if !content.is_null() && first != content {
-            let _: bool = msg_send![win, makeFirstResponder: content];
+        if first != gpui_view {
+            let _: bool = msg_send![win, makeFirstResponder: gpui_view];
         }
     }
 }

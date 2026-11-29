@@ -109,6 +109,7 @@ const sampleBoardSlice = {
     {
       id: "issue-1",
       number: 101,
+      bodyNoteId: "note_issue-1",
       title: "Optimistic mobile UX",
       description: "Test optimistic comment rollback.",
       mandate: { strength: "explicit", maxBotReviewRounds: 2, autoSubmitPr: false },
@@ -752,4 +753,47 @@ test("regression: ChannelsTab reports Reset reload failures and keeps history in
   expect(app.count("id:channel-error")).toBe(1);
   expect(app.texts()).toContain("channel reset reload failed");
   expect(app.count("id:channel-message-msg-1")).toBe(1);
+});
+
+test("ChannelsTab & IssuesTab resolve attachments with remote gateway URL and Bearer token (no file:// URIs)", async () => {
+  const issueAtt = { id: "att-iss-1", name: "spec.png", type: "image/png", size: 128 };
+  const msgAtt = { id: "att-msg-1", name: "trace.log", type: "text/plain", size: 64 };
+  const boardWithAtt = {
+    ...sampleBoardSlice,
+    issues: [{ ...sampleBoardSlice.issues[0], attachments: [issueAtt] }],
+  };
+  const channelWithAtt = [
+    {
+      ...sampleChannelHistory[0],
+      attachments: [msgAtt],
+    },
+  ];
+
+  const app = await open("../../App.story.tsx", {
+    platform: "macos",
+    locale: "en-US",
+    width: 390,
+    height: 844,
+    storage: harnessStorage(),
+    network: {
+      [`GET ${BASE}/api/v1/slice/inbox`]: sseResponse([{ id: "1", data: sampleInboxSlice }]),
+      [`GET ${BASE}/api/v1/slice/collab`]: sseResponse([{ id: "2", data: sampleCollabSlice }]),
+      [`GET ${BASE}/api/v1/slice/sessions`]: sseResponse([{ id: "3", data: sampleSessionsSlice }]),
+      [`GET ${BASE}/api/v1/slice/board`]: sseResponse([{ id: "4", data: boardWithAtt }]),
+      [`POST ${BASE}/api/v1/channel/message/list`]: okEnvelope(channelWithAtt),
+    },
+  });
+
+  await app.press("id:tab-channels");
+  await app.waitFor("id:channel-row-ch-1");
+  await app.press("id:channel-row-ch-1");
+  await app.waitFor("id:channel-message-msg-1-attachment-att-msg-1");
+  expect(app.texts()).toContain("trace.log");
+
+  await app.press("id:tab-issues");
+  await app.waitFor("id:issue-row-issue-1");
+  await app.press("id:issue-row-issue-1");
+  await app.waitFor("id:issue-detail-attachment-att-iss-1");
+  expect(app.count("id:issue-detail-attachment-img-att-iss-1")).toBe(1);
+  expect(app.texts()).toContain("spec.png");
 });

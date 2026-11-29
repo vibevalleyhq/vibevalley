@@ -375,20 +375,39 @@ impl McpHostId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum McpTransportKind {
+    #[serde(rename = "streamableHttp")]
+    StreamableHttp,
+}
+
+impl McpTransportKind {
+    pub const ALL: [McpTransportKind; 1] = [McpTransportKind::StreamableHttp];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            McpTransportKind::StreamableHttp => "streamableHttp",
+        }
+    }
+}
+
+/// Transport kind reported for third-party host inventories and legacy install detection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum McpServerTransportKind {
     #[serde(rename = "stdio")]
     Stdio,
     #[serde(rename = "streamableHttp")]
     StreamableHttp,
 }
 
-impl McpTransportKind {
-    pub const ALL: [McpTransportKind; 2] = [McpTransportKind::Stdio, McpTransportKind::StreamableHttp];
+impl McpServerTransportKind {
+    pub const ALL: [McpServerTransportKind; 2] = [McpServerTransportKind::Stdio, McpServerTransportKind::StreamableHttp];
 
     /// The string on the wire.
     pub fn as_str(self) -> &'static str {
         match self {
-            McpTransportKind::Stdio => "stdio",
-            McpTransportKind::StreamableHttp => "streamableHttp",
+            McpServerTransportKind::Stdio => "stdio",
+            McpServerTransportKind::StreamableHttp => "streamableHttp",
         }
     }
 }
@@ -401,8 +420,8 @@ impl McpTransportKind {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum McpInstallStatus {
     NotInstalled,
-    Installed { transport: McpTransportKind },
-    Outdated { current: McpTransportKind, reason: String },
+    Installed { transport: McpServerTransportKind },
+    Outdated { current: McpServerTransportKind, reason: String },
     Unsupported { reason: String },
 }
 
@@ -416,10 +435,9 @@ pub struct McpHostInfo {
     pub label: String,
     pub installed: bool,
     pub config_path: Option<String>,
+    pub project_rel_path: Option<String>,
     pub status: McpInstallStatus,
-    pub supports_stdio: bool,
     pub supports_http: bool,
-    pub stdio_snippet: String,
     pub http_snippet: Option<String>,
 }
 
@@ -429,7 +447,7 @@ pub struct McpHostInfo {
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct McpListInput {
-    pub transport: Option<McpTransportKind>,
+    pub repo_path: Option<String>,
 }
 
 #[skip_serializing_none]
@@ -439,9 +457,9 @@ pub struct McpListInput {
 #[serde(rename_all = "camelCase")]
 pub struct McpListResult {
     pub server_name: String,
-    pub stdio_command: String,
-    pub stdio_args: Vec<String>,
     pub http_url: Option<String>,
+    pub repo_path: Option<String>,
+    pub legacy_global_hosts: Option<Vec<McpHostId>>,
     pub hosts: Vec<McpHostInfo>,
 }
 
@@ -452,7 +470,8 @@ pub struct McpListResult {
 #[serde(rename_all = "camelCase")]
 pub struct McpInstallInput {
     pub host: McpHostId,
-    pub transport: Option<McpTransportKind>,
+    pub repo_path: Option<String>,
+    pub git_exclude: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -462,6 +481,8 @@ pub struct McpInstallInput {
 #[serde(rename_all = "camelCase")]
 pub struct McpUninstallInput {
     pub host: McpHostId,
+    pub repo_path: Option<String>,
+    pub cleanup_legacy_global: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -472,7 +493,7 @@ pub struct McpUninstallInput {
 pub struct McpServerEntry {
     pub host: McpHostId,
     pub name: String,
-    pub transport: McpTransportKind,
+    pub transport: McpServerTransportKind,
     pub command: Option<String>,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
@@ -511,7 +532,7 @@ pub struct McpServerSaveInput {
     pub host: McpHostId,
     pub previous_name: Option<String>,
     pub name: String,
-    pub transport: McpTransportKind,
+    pub transport: McpServerTransportKind,
     pub command: Option<String>,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
@@ -569,6 +590,7 @@ crate::typescript::module! {
     RuntimeSettingUpdateInput,
     McpHostId,
     McpTransportKind,
+    McpServerTransportKind,
     McpInstallStatus,
     McpHostInfo,
     McpListInput,

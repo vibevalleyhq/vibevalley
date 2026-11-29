@@ -88,8 +88,35 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         about: &["entityId"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
         dry_run: None,
-        input: Some("NoteLinkListRequest"),
-        result: Some("NoteLinkListResult"),
+        input: Some("EntityLinkListRequest"),
+        result: Some("EntityLinkListResult"),
+    },
+    Endpoint {
+        op: "entity.link.list",
+        module: "note",
+        about: &["entityId"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("EntityLinkListRequest"),
+        result: Some("EntityLinkListResult"),
+    },
+    Endpoint {
+        op: "entity.link.upsert",
+        module: "note",
+        about: &["source", "target"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("EntityLinkUpsertRequest"),
+        result: Some("EntityLink"),
+    },
+    Endpoint {
+        op: "entity.link.delete",
+        module: "note",
+        about: &["source", "target"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("EntityLinkDeleteRequest"),
+        result: None,
     },
     Endpoint {
         op: "note.doc.view",
@@ -110,6 +137,15 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         result: Some("DocView"),
     },
     Endpoint {
+        op: "note.doc.applyOps",
+        module: "note",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("NoteDocApplyOpsRequest"),
+        result: Some("DocView"),
+    },
+    Endpoint {
         op: "note.base.view",
         module: "note",
         about: &["id"],
@@ -125,6 +161,42 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
         dry_run: None,
         input: Some("BaseUpsertRowRequest"),
+        result: Some("BaseViewSnapshot"),
+    },
+    Endpoint {
+        op: "note.base.create",
+        module: "note",
+        about: &[],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("BaseCreateRequest"),
+        result: Some("BaseCreateResult"),
+    },
+    Endpoint {
+        op: "note.base.mutateColumn",
+        module: "note",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("BaseColumnMutateRequest"),
+        result: Some("BaseViewSnapshot"),
+    },
+    Endpoint {
+        op: "note.base.mutateView",
+        module: "note",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("BaseViewMutateRequest"),
+        result: Some("BaseViewSnapshot"),
+    },
+    Endpoint {
+        op: "note.base.mutateRow",
+        module: "note",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("BaseRowMutateRequest"),
         result: Some("BaseViewSnapshot"),
     },
     Endpoint {
@@ -338,10 +410,37 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         op: "note.cover.set",
         module: "note",
         about: &["id"],
-        can: &[Caller::User, Caller::Remote],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
         dry_run: None,
         input: Some("NoteCoverSetRequest"),
-        result: Some("NoteCover"),
+        result: Some("Option<NoteCover>"),
+    },
+    Endpoint {
+        op: "note.asset.import",
+        module: "note",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("NoteAssetImportRequest"),
+        result: Some("NoteAssetImportResult"),
+    },
+    Endpoint {
+        op: "note.export.pdf",
+        module: "note",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("NoteExportPdfRequest"),
+        result: Some("NoteExportPdfResult"),
+    },
+    Endpoint {
+        op: "note.embed.unfurl",
+        module: "note",
+        about: &[],
+        can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
+        dry_run: None,
+        input: Some("NoteEmbedUnfurlRequest"),
+        result: Some("EmbedMeta"),
     },
 ];
 
@@ -409,12 +508,33 @@ pub mod ops {
         type Input = t::NoteTreeMoveRequest;
         type Result = t::Note;
     }
-    /// Lists outgoing links and incoming backlinks for a note or issue.
+    /// Lists outgoing links and incoming backlinks for any entity.
     pub struct NoteLinkList;
     impl Op for NoteLinkList {
         const NAME: &'static str = "note.link.list";
-        type Input = t::NoteLinkListRequest;
-        type Result = t::NoteLinkListResult;
+        type Input = t::EntityLinkListRequest;
+        type Result = t::EntityLinkListResult;
+    }
+    /// Lists outgoing and incoming canonical `entity_link` edges for any entity.
+    pub struct EntityLinkList;
+    impl Op for EntityLinkList {
+        const NAME: &'static str = "entity.link.list";
+        type Input = t::EntityLinkListRequest;
+        type Result = t::EntityLinkListResult;
+    }
+    /// Explicitly creates or updates a canonical cross-system link edge.
+    pub struct EntityLinkUpsert;
+    impl Op for EntityLinkUpsert {
+        const NAME: &'static str = "entity.link.upsert";
+        type Input = t::EntityLinkUpsertRequest;
+        type Result = t::EntityLink;
+    }
+    /// Removes a cross-system link edge (normalizing symmetric kinds automatically).
+    pub struct EntityLinkDelete;
+    impl Op for EntityLinkDelete {
+        const NAME: &'static str = "entity.link.delete";
+        type Input = t::EntityLinkDeleteRequest;
+        type Result = ();
     }
     /// Projects a `doc` note into strongly-typed `DocView` blocks, counts, and extracted links.
     pub struct NoteDocView;
@@ -430,6 +550,20 @@ pub mod ops {
         type Input = t::NoteDocAppendBlockRequest;
         type Result = t::DocView;
     }
+    /// Applies structural and text CRDT operations to a `doc` note.
+    pub struct NoteDocApplyOps;
+    impl Op for NoteDocApplyOps {
+        const NAME: &'static str = "note.doc.applyOps";
+        type Input = t::NoteDocApplyOpsRequest;
+        type Result = t::DocView;
+    }
+    /// Creates a `base` note from structured sheets, rows, template, and decoration.
+    pub struct NoteBaseCreate;
+    impl Op for NoteBaseCreate {
+        const NAME: &'static str = "note.base.create";
+        type Input = t::BaseCreateRequest;
+        type Result = t::BaseCreateResult;
+    }
     /// Projects a `base` note into filtered/sorted/grouped `BaseViewSnapshot`.
     pub struct NoteBaseView;
     impl Op for NoteBaseView {
@@ -442,6 +576,27 @@ pub mod ops {
     impl Op for NoteBaseUpsertRow {
         const NAME: &'static str = "note.base.upsertRow";
         type Input = t::BaseUpsertRowRequest;
+        type Result = t::BaseViewSnapshot;
+    }
+    /// Mutates a column schema definition in a `base` note.
+    pub struct NoteBaseColumnMutate;
+    impl Op for NoteBaseColumnMutate {
+        const NAME: &'static str = "note.base.mutateColumn";
+        type Input = t::BaseColumnMutateRequest;
+        type Result = t::BaseViewSnapshot;
+    }
+    /// Mutates a view configuration in a `base` note.
+    pub struct NoteBaseViewMutate;
+    impl Op for NoteBaseViewMutate {
+        const NAME: &'static str = "note.base.mutateView";
+        type Input = t::BaseViewMutateRequest;
+        type Result = t::BaseViewSnapshot;
+    }
+    /// Batch mutates rows (upsert, delete, reorder) in a `base` note.
+    pub struct NoteBaseRowMutate;
+    impl Op for NoteBaseRowMutate {
+        const NAME: &'static str = "note.base.mutateRow";
+        type Input = t::BaseRowMutateRequest;
         type Result = t::BaseViewSnapshot;
     }
     /// Runs an `agentAction` column across selected rows of a `base` note.
@@ -604,11 +759,32 @@ pub mod ops {
         type Input = t::NoteCollabImportRequest;
         type Result = t::NoteCollabImportResult;
     }
-    /// Saves a derived auto-captured cover image outside the note directory and CRDT.
+    /// Saves or clears a note cover image (`asset/cover.<ext>` or derived capture).
     pub struct NoteCoverSet;
     impl Op for NoteCoverSet {
         const NAME: &'static str = "note.cover.set";
         type Input = t::NoteCoverSetRequest;
-        type Result = t::NoteCover;
+        type Result = Option<t::NoteCover>;
+    }
+    /// Imports an image from local path, attachment, completed media job, or safe URL into `asset/`.
+    pub struct NoteAssetImport;
+    impl Op for NoteAssetImport {
+        const NAME: &'static str = "note.asset.import";
+        type Input = t::NoteAssetImportRequest;
+        type Result = t::NoteAssetImportResult;
+    }
+    /// Exports a `doc` note into a vector PDF compiled cleanly via pure-Rust Typst.
+    pub struct NoteExportPdf;
+    impl Op for NoteExportPdf {
+        const NAME: &'static str = "note.export.pdf";
+        type Input = t::NoteExportPdfRequest;
+        type Result = t::NoteExportPdfResult;
+    }
+    /// Resolves structured metadata for external embed URLs (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web).
+    pub struct NoteEmbedUnfurl;
+    impl Op for NoteEmbedUnfurl {
+        const NAME: &'static str = "note.embed.unfurl";
+        type Input = t::NoteEmbedUnfurlRequest;
+        type Result = t::EmbedMeta;
     }
 }

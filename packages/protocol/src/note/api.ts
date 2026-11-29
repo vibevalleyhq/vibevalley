@@ -23,16 +23,32 @@ export interface NoteHandlers {
   readonly "note.previewDelete": (a: { readonly id: T.NoteId }) => Promise<T.Preview>;
   /** Moves a note within the page tree hierarchy (enforcing cycle protection). */
   readonly "note.tree.move": (a: T.NoteTreeMoveRequest) => Promise<T.Note>;
-  /** Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for a note or issue. */
-  readonly "note.link.list": (a: T.NoteLinkListRequest) => Promise<T.NoteLinkListResult>;
+  /** Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for an entity. */
+  readonly "note.link.list": (a: T.EntityLinkListRequest) => Promise<T.EntityLinkListResult>;
+  /** Lists outgoing and incoming canonical `entity_link` edges for any entity. */
+  readonly "entity.link.list": (a: T.EntityLinkListRequest) => Promise<T.EntityLinkListResult>;
+  /** Explicitly creates or updates a canonical cross-system link edge. */
+  readonly "entity.link.upsert": (a: T.EntityLinkUpsertRequest) => Promise<T.EntityLink>;
+  /** Deletes a cross-system link edge (normalizing symmetric kinds automatically). */
+  readonly "entity.link.delete": (a: T.EntityLinkDeleteRequest) => Promise<void>;
   /** Projects a `doc` note's blocks, slide count, word count, and extracted links. */
   readonly "note.doc.view": (a: T.NoteDocViewRequest) => Promise<T.DocView>;
   /** Appends a DocBlock to a `doc` note cleanly via Loro CRDT. */
   readonly "note.doc.appendBlock": (a: T.NoteDocAppendBlockRequest) => Promise<T.DocView>;
+  /** Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT. */
+  readonly "note.doc.applyOps": (a: T.NoteDocApplyOpsRequest) => Promise<T.DocView>;
   /** Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. */
   readonly "note.base.view": (a: T.BaseViewRequest) => Promise<T.BaseViewSnapshot>;
   /** Inserts or updates a row in a `base` note sheet. */
   readonly "note.base.upsertRow": (a: T.BaseUpsertRowRequest) => Promise<T.BaseViewSnapshot>;
+  /** Creates a Base note with template, decoration, sheets, and backing row pages. */
+  readonly "note.base.create": (a: T.BaseCreateRequest) => Promise<T.BaseCreateResult>;
+  /** Mutates Base sheet columns and schema constraints atomically. */
+  readonly "note.base.mutateColumn": (a: T.BaseColumnMutateRequest) => Promise<T.BaseViewSnapshot>;
+  /** Mutates Base sheet views, filters, sorts, gallery config, or decoration. */
+  readonly "note.base.mutateView": (a: T.BaseViewMutateRequest) => Promise<T.BaseViewSnapshot>;
+  /** Mutates Base rows (upsert, delete, reorder) with schema validation and Row=Page lifecycle. */
+  readonly "note.base.mutateRow": (a: T.BaseRowMutateRequest) => Promise<T.BaseViewSnapshot>;
   /** Runs an Agent Action column across selected or pending rows of a `base` note sheet. */
   readonly "note.base.runAgentColumn": (a: T.BaseRunAgentColumnRequest) => Promise<T.BaseRunAgentColumnResult>;
   /** Upserts a non-destructive `MediaAnnotation` on a `doc` media/compare block or `media` note and optionally syncs its linked `base` row. */
@@ -78,8 +94,14 @@ export interface NoteHandlers {
   readonly "note.collab.export": (a: T.NoteCollabExportRequest) => Promise<T.NoteCollabExportResult>;
   /** Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates. */
   readonly "note.collab.import": (a: T.NoteCollabImportRequest) => Promise<T.NoteCollabImportResult>;
-  /** Saves a derived auto-captured cover image outside the note directory and CRDT. */
-  readonly "note.cover.set": (a: T.NoteCoverSetRequest) => Promise<T.NoteCover>;
+  /** Saves or clears a note cover image (`asset/cover.<ext>` or derived capture). */
+  readonly "note.cover.set": (a: T.NoteCoverSetRequest) => Promise<T.NoteCover | null>;
+  /** Imports an image into `asset/` from local path, attachment, media job, or safe URL. */
+  readonly "note.asset.import": (a: T.NoteAssetImportRequest) => Promise<T.NoteAssetImportResult>;
+  /** Exports a `doc` note to a publication-grade vector PDF via Typst. */
+  readonly "note.export.pdf": (a: T.NoteExportPdfRequest) => Promise<T.NoteExportPdfResult>;
+  /** Unfurls external URL metadata (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web). */
+  readonly "note.embed.unfurl": (a: T.NoteEmbedUnfurlRequest) => Promise<T.EmbedMeta>;
 }
 
 export const noteEndpoints: readonly Endpoint[] = [
@@ -150,8 +172,29 @@ export const noteEndpoints: readonly Endpoint[] = [
   {
     op: "note.link.list",
     about: ["entityId"],
-    input: S.NoteLinkListRequest,
-    result: S.NoteLinkListResult,
+    input: S.EntityLinkListRequest,
+    result: S.EntityLinkListResult,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "entity.link.list",
+    about: ["entityId"],
+    input: S.EntityLinkListRequest,
+    result: S.EntityLinkListResult,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "entity.link.upsert",
+    about: ["source", "target"],
+    input: S.EntityLinkUpsertRequest,
+    result: S.EntityLink,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "entity.link.delete",
+    about: ["source", "target"],
+    input: S.EntityLinkDeleteRequest,
+    result: undefined,
     can: ["user", "remote", "orchestrator", "session"],
   },
   {
@@ -169,6 +212,13 @@ export const noteEndpoints: readonly Endpoint[] = [
     can: ["user", "remote", "orchestrator", "session"],
   },
   {
+    op: "note.doc.applyOps",
+    about: ["id"],
+    input: S.NoteDocApplyOpsRequest,
+    result: S.DocView,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
     op: "note.base.view",
     about: ["id"],
     input: S.BaseViewRequest,
@@ -179,6 +229,34 @@ export const noteEndpoints: readonly Endpoint[] = [
     op: "note.base.upsertRow",
     about: ["id"],
     input: S.BaseUpsertRowRequest,
+    result: S.BaseViewSnapshot,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.base.create",
+    about: [],
+    input: S.BaseCreateRequest,
+    result: S.BaseCreateResult,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.base.mutateColumn",
+    about: ["id"],
+    input: S.BaseColumnMutateRequest,
+    result: S.BaseViewSnapshot,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.base.mutateView",
+    about: ["id"],
+    input: S.BaseViewMutateRequest,
+    result: S.BaseViewSnapshot,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.base.mutateRow",
+    about: ["id"],
+    input: S.BaseRowMutateRequest,
     result: S.BaseViewSnapshot,
     can: ["user", "remote", "orchestrator", "session"],
   },
@@ -347,7 +425,28 @@ export const noteEndpoints: readonly Endpoint[] = [
     op: "note.cover.set",
     about: ["id"],
     input: S.NoteCoverSetRequest,
-    result: S.NoteCover,
-    can: ["user", "remote"],
+    result: z.nullable(S.NoteCover),
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.asset.import",
+    about: ["id"],
+    input: S.NoteAssetImportRequest,
+    result: S.NoteAssetImportResult,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.export.pdf",
+    about: ["id"],
+    input: S.NoteExportPdfRequest,
+    result: S.NoteExportPdfResult,
+    can: ["user", "remote", "orchestrator", "session"],
+  },
+  {
+    op: "note.embed.unfurl",
+    about: [],
+    input: S.NoteEmbedUnfurlRequest,
+    result: S.EmbedMeta,
+    can: ["user", "remote", "orchestrator", "session"],
   },
 ];

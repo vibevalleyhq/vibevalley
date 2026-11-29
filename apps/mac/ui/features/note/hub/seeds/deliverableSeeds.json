@@ -1,4 +1,507 @@
 {
+  "artDocs": [
+    {
+      "path": "structure/doc.json",
+      "json": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "b1",
+            "type": "heading",
+            "level": 1,
+            "text": "{{TITLE}}"
+          },
+          {
+            "id": "b2",
+            "type": "callout",
+            "tone": "info",
+            "title": "{{$t:artDocCalloutTitle}}",
+            "text": "{{$t:artDocLead}}"
+          },
+          {
+            "id": "b3",
+            "type": "table",
+            "headers": ["{{$t:artDocColItem}}", "{{$t:artDocColOwner}}", "{{$t:artDocColStatus}}"],
+            "rows": [
+              ["{{$t:artDocRow1}}", "Core", "Done"],
+              ["{{$t:artDocRow2}}", "UI", "Todo"]
+            ]
+          },
+          {
+            "id": "b4",
+            "type": "todo",
+            "checked": false,
+            "text": "{{$t:artDocTodo}}"
+          }
+        ]
+      }
+    }
+  ],
+  "artSlides": [
+    {
+      "path": "structure/doc.json",
+      "json": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "s1_h",
+            "type": "heading",
+            "level": 1,
+            "text": "{{TITLE}}"
+          },
+          {
+            "id": "s1_p",
+            "type": "prose",
+            "text": "{{$t:slidesRelS1Sub}}"
+          },
+          {
+            "id": "pb_1",
+            "type": "pageBreak",
+            "title": "{{$t:slidesRelS2Title}}",
+            "speakerNotes": "{{$t:slidesRelS1Notes}}"
+          },
+          {
+            "id": "s2_h",
+            "type": "heading",
+            "level": 2,
+            "text": "{{$t:slidesRelS2Title}}"
+          },
+          {
+            "id": "s2_l",
+            "type": "list",
+            "ordered": false,
+            "items": ["{{$t:slidesRelS2B1}}", "{{$t:slidesRelS2B2}}", "{{$t:slidesRelS2B3}}"]
+          },
+          {
+            "id": "pb_2",
+            "type": "pageBreak",
+            "title": "{{$t:slidesRelS4Title}}",
+            "speakerNotes": "{{$t:slidesRelS4Notes}}"
+          },
+          {
+            "id": "s3_kpi",
+            "type": "kpi",
+            "items": [
+              { "label": "{{$t:dashDoraP1}}", "value": "24", "delta": "+18%", "tone": "good" },
+              { "label": "{{$t:dashSloP2}}", "value": "22 ms", "delta": "-24%", "tone": "good" }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "artDashboard": [
+    {
+      "path": "structure/doc.json",
+      "json": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "b1",
+            "type": "heading",
+            "level": 1,
+            "text": "{{TITLE}}"
+          },
+          {
+            "id": "b2",
+            "type": "kpi",
+            "items": [
+              { "label": "{{$t:dashSloP1}}", "value": "99.98%", "delta": "+0.03%", "tone": "good" },
+              { "label": "{{$t:dashSloP2}}", "value": "24 ms", "delta": "-18%", "tone": "good" },
+              { "label": "{{$t:dashDoraP1}}", "value": "26", "delta": "+12%", "tone": "good" }
+            ]
+          },
+          {
+            "id": "b3",
+            "type": "chart",
+            "title": "{{$t:dashSloP2}}",
+            "kind": "bar",
+            "labels": ["{{$t:dashSloR1}}", "{{$t:dashSloR2}}", "{{$t:dashSloR3}}"],
+            "series": [{ "name": "{{$t:dashSloP99Col}}", "data": [14, 24, 11] }]
+          },
+          {
+            "id": "b4",
+            "type": "table",
+            "headers": ["{{$t:dashSloServiceCol}}", "{{$t:dashSloAvailCol}}", "{{$t:dashSloP99Col}}"],
+            "rows": [
+              ["{{$t:dashSloR1}}", "99.98%", "14 ms"],
+              ["{{$t:dashSloR2}}", "99.96%", "24 ms"]
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "artDesign": [
+    {
+      "path": "structure/board.json",
+      "json": {
+        "version": 1,
+        "grid": "dots",
+        "theme": "warm",
+        "viewport": { "x": 0, "y": 0, "zoom": 1 },
+        "elements": {
+          "t1": { "id": "t1", "type": "text", "variant": "title", "x": 48, "y": 32, "w": 640, "h": 48, "label": "{{TITLE}}" },
+          "c_desktop": {
+            "id": "c_desktop",
+            "type": "container",
+            "x": 48,
+            "y": 108,
+            "w": 420,
+            "h": 280,
+            "label": "{{$t:designDesktopName}}",
+            "fill": "default"
+          },
+          "d_card1": {
+            "id": "d_card1",
+            "type": "shape",
+            "shape": "card",
+            "x": 72,
+            "y": 164,
+            "w": 176,
+            "h": 112,
+            "title": "{{$t:designMetricsTitle}}",
+            "body": "{{$t:designHeroSub}}",
+            "fill": "leaf"
+          },
+          "d_card2": {
+            "id": "d_card2",
+            "type": "shape",
+            "shape": "card",
+            "x": 268,
+            "y": 164,
+            "w": 176,
+            "h": 112,
+            "title": "{{$t:designActionTitle}}",
+            "body": "{{$t:designPropCtaDefault}}",
+            "fill": "water"
+          },
+          "c_mobile": { "id": "c_mobile", "type": "container", "x": 512, "y": 108, "w": 240, "h": 280, "label": "{{$t:designMobileName}}", "fill": "side" },
+          "m_card": {
+            "id": "m_card",
+            "type": "shape",
+            "shape": "card",
+            "x": 532,
+            "y": 164,
+            "w": 200,
+            "h": 112,
+            "title": "{{$t:designPropCtaDefault}}",
+            "body": "{{$t:designPropDensity}}",
+            "fill": "sun"
+          }
+        }
+      }
+    }
+  ],
+  "artDesignSystem": [
+    {
+      "path": "structure/board.json",
+      "json": {
+        "version": 1,
+        "grid": "dots",
+        "theme": "warm",
+        "viewport": { "x": 0, "y": 0, "zoom": 1 },
+        "elements": {
+          "t1": { "id": "t1", "type": "text", "variant": "title", "x": 48, "y": 32, "w": 640, "h": 48, "label": "{{TITLE}}" },
+          "s_leaf": {
+            "id": "s_leaf",
+            "type": "shape",
+            "shape": "sticky",
+            "x": 48,
+            "y": 112,
+            "w": 156,
+            "h": 104,
+            "title": "Accent",
+            "label": "Accent",
+            "body": "Primary CTA",
+            "fill": "leaf"
+          },
+          "s_wheat": {
+            "id": "s_wheat",
+            "type": "shape",
+            "shape": "sticky",
+            "x": 220,
+            "y": 112,
+            "w": 156,
+            "h": 104,
+            "title": "Wheat",
+            "label": "Wheat",
+            "body": "Warn / Pin",
+            "fill": "sun"
+          },
+          "s_water": {
+            "id": "s_water",
+            "type": "shape",
+            "shape": "sticky",
+            "x": 392,
+            "y": 112,
+            "w": 156,
+            "h": 104,
+            "title": "Water",
+            "label": "Water",
+            "body": "Links / Info",
+            "fill": "water"
+          },
+          "s_berry": {
+            "id": "s_berry",
+            "type": "shape",
+            "shape": "sticky",
+            "x": 564,
+            "y": 112,
+            "w": 156,
+            "h": 104,
+            "title": "Berry",
+            "label": "Berry",
+            "body": "Destructive",
+            "fill": "berry"
+          },
+          "c_btn": {
+            "id": "c_btn",
+            "type": "shape",
+            "shape": "card",
+            "x": 48,
+            "y": 244,
+            "w": 328,
+            "h": 132,
+            "title": "{{$t:dsButtonTitle}}",
+            "body": "{{$t:dsButtonSummary}}",
+            "fill": "default"
+          },
+          "c_badge": {
+            "id": "c_badge",
+            "type": "shape",
+            "shape": "card",
+            "x": 392,
+            "y": 244,
+            "w": 328,
+            "h": 132,
+            "title": "{{$t:dsBadgeTitle}}",
+            "body": "{{$t:dsBadgeSummary}}",
+            "fill": "default"
+          }
+        }
+      }
+    }
+  ],
+  "artMotion": [
+    {
+      "path": "structure/media.json",
+      "json": {
+        "version": 1,
+        "title": "{{TITLE}}",
+        "mediaKind": "motion",
+        "caption": "{{$t:motionSc2CardBody}}",
+        "durationSec": 6,
+        "posterAsset": null,
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "duration": 6,
+        "chapters": [
+          { "at": 0, "label": "{{$t:motionCh1}}" },
+          { "at": 3, "label": "{{$t:motionCh2}}" }
+        ],
+        "scenes": [
+          {
+            "id": "sc01",
+            "start": 0,
+            "end": 3,
+            "title": "{{$t:motionCh1}}",
+            "layers": [
+              { "id": "badge", "text": "PAPERTRAILS", "opacity": 0.9 },
+              { "id": "headline", "text": "{{TITLE}}", "opacity": 1 }
+            ]
+          },
+          {
+            "id": "sc02",
+            "start": 3,
+            "end": 6,
+            "title": "{{$t:motionCh2}}",
+            "layers": [
+              { "id": "card", "text": "{{$t:motionSc2CardTitle}}", "opacity": 1 },
+              { "id": "sub", "text": "{{$t:motionSc2Headline}}", "opacity": 0.9 }
+            ]
+          }
+        ],
+        "items": [
+          { "id": "sc01", "kind": "video", "title": "{{$t:motionCh1}}", "durationSec": 3 },
+          { "id": "sc02", "kind": "video", "title": "{{$t:motionCh2}}", "durationSec": 3 }
+        ]
+      }
+    }
+  ],
+  "artPrototype": [
+    {
+      "path": "structure/doc.json",
+      "json": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "b1",
+            "type": "heading",
+            "level": 1,
+            "text": "{{TITLE}}"
+          },
+          {
+            "id": "b2",
+            "type": "preview",
+            "entry": "structure/index.html",
+            "height": 420,
+            "title": "{{TITLE}}"
+          }
+        ]
+      }
+    },
+    {
+      "path": "structure/index.html",
+      "text": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n  <title>{{TITLE}}</title>\n  <link rel=\"stylesheet\" href=\"./styles.css\" />\n</head>\n<body>\n  <main class=\"card\">\n    <span class=\"pill\">{{$t:artProtoBadge}}</span>\n    <h1>{{TITLE}}</h1>\n    <p>{{$t:artDocLead}}</p>\n    <div class=\"actions\">\n      <button id=\"cta\" type=\"button\">{{$t:artProtoCta}}</button>\n      <span id=\"counter\" class=\"count\">0</span>\n    </div>\n  </main>\n  <script type=\"module\" src=\"./app.js\"></script>\n</body>\n</html>\n",
+      "mime": "text/html"
+    },
+    {
+      "path": "structure/styles.css",
+      "text": ":root { color-scheme: light dark; }\n* { box-sizing: border-box; }\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; font-family: system-ui, -apple-system, sans-serif; background: #f6f4ef; color: #1c1917; }\n.card { width: min(520px, 100%); background: #fcfcfb; border: 1px solid rgba(28, 25, 23, 0.12); border-radius: 16px; padding: 24px; display: grid; gap: 12px; }\n.pill { justify-self: start; padding: 3px 10px; border-radius: 999px; background: rgba(77, 122, 42, 0.14); color: #3d6320; font-size: 12px; font-weight: 600; }\nh1 { margin: 0; font-size: 20px; }\np { margin: 0; font-size: 13px; color: #6b655e; line-height: 1.5; }\n.actions { display: flex; align-items: center; gap: 10px; padding-top: 6px; }\nbutton { border: 0; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; background: #4d7a2a; color: #fcfcfb; cursor: pointer; }\n.count { font-family: ui-monospace, monospace; font-size: 12px; color: #6b655e; }\n",
+      "mime": "text/css"
+    },
+    {
+      "path": "structure/app.js",
+      "text": "let n = 0;\nconst btn = document.getElementById(\"cta\");\nconst counter = document.getElementById(\"counter\");\nif (btn && counter) {\n  btn.addEventListener(\"click\", () => {\n    n += 1;\n    counter.textContent = String(n);\n  });\n}\n",
+      "mime": "application/javascript"
+    }
+  ],
+  "artSheet": [
+    {
+      "path": "structure/base.json",
+      "json": {
+        "version": 1,
+        "sheets": [
+          {
+            "id": "sheet_main",
+            "name": "{{TITLE}}",
+            "columns": [
+              { "id": "c_item", "name": "{{$t:artDocColItem}}", "kind": "text", "width": 240 },
+              {
+                "id": "c_status",
+                "name": "{{$t:artDocColStatus}}",
+                "kind": "select",
+                "width": 120,
+                "options": [
+                  { "value": "todo", "label": "Todo", "color": "amber" },
+                  { "value": "done", "label": "Done", "color": "green" }
+                ]
+              },
+              { "id": "c_owner", "name": "{{$t:artDocColOwner}}", "kind": "text", "width": 140 },
+              { "id": "c_done", "name": "{{$t:sheetTestColResult}}", "kind": "checkbox", "width": 96 }
+            ],
+            "rows": [
+              {
+                "id": "r1",
+                "cells": {
+                  "c_item": { "_tag": "text", "value": "{{$t:artDocRow1}}" },
+                  "c_status": { "_tag": "text", "value": "done" },
+                  "c_owner": { "_tag": "text", "value": "Core" },
+                  "c_done": { "_tag": "bool", "value": true }
+                },
+                "createdAt": 0,
+                "updatedAt": 0
+              },
+              {
+                "id": "r2",
+                "cells": {
+                  "c_item": { "_tag": "text", "value": "{{$t:artDocRow2}}" },
+                  "c_status": { "_tag": "text", "value": "todo" },
+                  "c_owner": { "_tag": "text", "value": "UI" },
+                  "c_done": { "_tag": "bool", "value": false }
+                },
+                "createdAt": 0,
+                "updatedAt": 0
+              }
+            ],
+            "views": [
+              { "id": "v_table", "name": "{{$t_key:web.note.base.table}}", "kind": "table" },
+              { "id": "v_board", "name": "{{$t_key:web.note.base.board}}", "kind": "board", "groupBy": "c_status" }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "artDiagram": [
+    {
+      "path": "structure/doc.json",
+      "json": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "b1",
+            "type": "heading",
+            "level": 1,
+            "text": "{{TITLE}}"
+          },
+          {
+            "id": "b2",
+            "type": "diagram",
+            "title": "{{TITLE}}",
+            "source": "flowchart LR\n  entry[\"{{$t:diagSeqClient}}\"]\n  core[\"{{$t:diagSeqDomain}}\"]\n  store[\"{{$t:diagMsNodeDb}}\"]\n  entry -->|{{$t:diagSeqE1}}| core\n  core -->|{{$t:diagMsEdgeStore}}| store"
+          },
+          {
+            "id": "b3",
+            "type": "list",
+            "ordered": false,
+            "items": ["{{$t:artDocRow1}}", "{{$t:artDocRow2}}"]
+          }
+        ]
+      }
+    }
+  ],
+  "artStoryboard": [
+    {
+      "path": "structure/media.json",
+      "json": {
+        "version": 1,
+        "title": "{{TITLE}}",
+        "mediaKind": "storyboard",
+        "caption": "{{$t:sbTone}}",
+        "durationSec": 6,
+        "posterAsset": null,
+        "aspectRatio": "16:9",
+        "fps": 30,
+        "styleGuide": {
+          "visualTone": "{{$t:sbTone}}",
+          "palette": ["#fcfcfb", "#1c1917", "#4d7a2a", "#2b7a9b"]
+        },
+        "shots": [
+          {
+            "id": "sh01",
+            "scene": "{{$t:sbS1Scene}}",
+            "durationSec": 2.5,
+            "framing": "wide",
+            "camera": "slow push-in",
+            "visual": "{{$t:sbS1Visual}}",
+            "dialogue": "{{$t:sbS1Dialogue}}",
+            "sfx": "soft fold",
+            "transitionOut": "crossfade",
+            "status": "ready"
+          },
+          {
+            "id": "sh02",
+            "scene": "{{$t:sbS2Scene}}",
+            "durationSec": 3.5,
+            "framing": "close-up",
+            "camera": "static lock",
+            "visual": "{{$t:sbS2Visual}}",
+            "dialogue": "{{$t:sbS2Dialogue}}",
+            "sfx": "click",
+            "transitionOut": "cut",
+            "status": "approved"
+          }
+        ],
+        "items": [
+          { "id": "sh01", "kind": "video", "title": "{{$t:sbS1Scene}}", "durationSec": 2.5 },
+          { "id": "sh02", "kind": "video", "title": "{{$t:sbS2Scene}}", "durationSec": 3.5 }
+        ]
+      }
+    }
+  ],
   "diagMicroservices": [
     {
       "path": "structure/doc.json",
@@ -1405,208 +1908,93 @@
             "id": "t1",
             "type": "text",
             "variant": "title",
-            "x": 60,
-            "y": 40,
-            "w": 620,
+            "x": 48,
+            "y": 32,
+            "w": 680,
             "h": 48,
             "label": "{{TITLE}}"
           },
-          "f1": {
-            "id": "f1",
-            "type": "card",
-            "x": 60,
-            "y": 120,
-            "w": 420,
-            "h": 260,
+          "f_desktop": {
+            "id": "f_desktop",
+            "type": "container",
+            "x": 48,
+            "y": 108,
+            "w": 440,
+            "h": 292,
             "label": "{{$t:designDesktopName}}",
+            "fill": "default"
+          },
+          "d_hero": {
+            "id": "d_hero",
+            "type": "shape",
+            "shape": "card",
+            "x": 72,
+            "y": 160,
+            "w": 392,
+            "h": 92,
+            "title": "{{TITLE}}",
+            "body": "{{$t:designHeroSub}}",
+            "fill": "leaf"
+          },
+          "d_metrics": {
+            "id": "d_metrics",
+            "type": "shape",
+            "shape": "card",
+            "x": 72,
+            "y": 268,
+            "w": 188,
+            "h": 112,
+            "title": "{{$t:designMetricsTitle}}",
+            "body": "P99 < 45ms · 99.98%",
+            "fill": "water"
+          },
+          "d_action": {
+            "id": "d_action",
+            "type": "shape",
+            "shape": "card",
+            "x": 276,
+            "y": 268,
+            "w": 188,
+            "h": 112,
+            "title": "{{$t:designActionTitle}}",
             "body": "{{$t:designPropCtaDefault}}",
             "fill": "default"
-          }
-        }
-      }
-    },
-    {
-      "path": "structure/frames/main.json",
-      "json": {
-        "id": "desktop-workspace",
-        "name": "{{$t:designDesktopName}}",
-        "viewport": {
-          "x": 0,
-          "y": 0,
-          "w": 1280,
-          "h": 800
-        },
-        "theme": "light",
-        "props": [
-          {
-            "name": "density",
-            "label": "{{$t:designPropDensity}}",
-            "type": "select",
-            "options": ["comfortable", "compact"],
-            "value": "comfortable"
           },
-          {
-            "name": "showBanner",
+          "f_mobile": {
+            "id": "f_mobile",
+            "type": "container",
+            "x": 528,
+            "y": 108,
+            "w": 248,
+            "h": 292,
+            "label": "{{$t:designMobileName}}",
+            "fill": "side"
+          },
+          "m_hero": {
+            "id": "m_hero",
+            "type": "shape",
+            "shape": "card",
+            "x": 548,
+            "y": 164,
+            "w": 208,
+            "h": 104,
+            "title": "{{$t:designPropCta}}",
+            "body": "{{$t:designPropCtaDefault}}",
+            "fill": "sun"
+          },
+          "m_props": {
+            "id": "m_props",
+            "type": "shape",
+            "shape": "sticky",
+            "x": 548,
+            "y": 284,
+            "w": 208,
+            "h": 96,
+            "title": "{{$t:designPropDensity}}",
             "label": "{{$t:designPropBanner}}",
-            "type": "boolean",
-            "value": true
-          },
-          {
-            "name": "ctaLabel",
-            "label": "{{$t:designPropCta}}",
-            "type": "text",
-            "value": "{{$t:designPropCtaDefault}}"
+            "body": "comfortable / compact",
+            "fill": "default"
           }
-        ],
-        "root": {
-          "id": "root",
-          "kind": "stack",
-          "direction": "vertical",
-          "gap": "{space.4}",
-          "padding": "{space.6}",
-          "fill": "{color.surface}",
-          "children": [
-            {
-              "id": "hero_banner",
-              "kind": "card",
-              "visibleWhen": "showBanner",
-              "fill": "{color.panel}",
-              "radius": "{radius.md}",
-              "children": [
-                {
-                  "id": "hero_badge",
-                  "kind": "badge",
-                  "text": "LIVE RELEASE",
-                  "fill": "{color.accent}",
-                  "color": "{color.surface}"
-                },
-                {
-                  "id": "hero_title",
-                  "kind": "text",
-                  "variant": "heading",
-                  "text": "{{TITLE}}"
-                },
-                {
-                  "id": "hero_sub",
-                  "kind": "text",
-                  "variant": "muted",
-                  "text": "{{$t:designHeroSub}}"
-                }
-              ]
-            },
-            {
-              "id": "cards_row",
-              "kind": "stack",
-              "direction": "horizontal",
-              "gap": "{space.4}",
-              "children": [
-                {
-                  "id": "metrics_card",
-                  "kind": "card",
-                  "radius": "{radius.md}",
-                  "fill": "{color.panel}",
-                  "children": [
-                    {
-                      "id": "metrics_title",
-                      "kind": "text",
-                      "variant": "heading",
-                      "text": "{{$t:designMetricsTitle}}"
-                    },
-                    {
-                      "id": "metrics_table",
-                      "kind": "table",
-                      "columns": ["Metric", "Target", "Current"],
-                      "rows": [
-                        ["P99 Latency", "< 45ms", "28ms"],
-                        ["Availability", "99.95%", "99.98%"],
-                        ["Render FPS", "60 fps", "60 fps"]
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "id": "action_card",
-                  "kind": "card",
-                  "radius": "{radius.md}",
-                  "fill": "{color.panel}",
-                  "children": [
-                    {
-                      "id": "action_title",
-                      "kind": "text",
-                      "variant": "heading",
-                      "text": "{{$t:designActionTitle}}"
-                    },
-                    {
-                      "id": "action_input",
-                      "kind": "input",
-                      "text": "dev.vibevalley.applet.workspace"
-                    },
-                    {
-                      "id": "action_btn",
-                      "kind": "button",
-                      "variant": "primary",
-                      "text": "{props.ctaLabel}"
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "path": "structure/frames/mobile-companion.json",
-      "json": {
-        "id": "mobile-companion",
-        "name": "{{$t:designMobileName}}",
-        "viewport": {
-          "x": 1360,
-          "y": 0,
-          "w": 390,
-          "h": 844
-        },
-        "theme": "dark",
-        "props": [
-          {
-            "name": "ctaLabel",
-            "label": "{{$t:designPropCta}}",
-            "type": "text",
-            "value": "{{$t:designPropCtaDefault}}"
-          }
-        ],
-        "root": {
-          "id": "m_root",
-          "kind": "stack",
-          "direction": "vertical",
-          "gap": "{space.3}",
-          "padding": "{space.4}",
-          "fill": "{color.surface}",
-          "children": [
-            {
-              "id": "m_badge",
-              "kind": "badge",
-              "text": "MOBILE"
-            },
-            {
-              "id": "m_title",
-              "kind": "text",
-              "variant": "heading",
-              "text": "{{TITLE}}"
-            },
-            {
-              "id": "m_preview",
-              "kind": "image",
-              "src": "asset/mobile-preview.png",
-              "h": 110
-            },
-            {
-              "id": "m_btn",
-              "kind": "button",
-              "variant": "primary",
-              "text": "{props.ctaLabel}"
-            }
-          ]
         }
       }
     }
@@ -1628,246 +2016,88 @@
             "id": "t1",
             "type": "text",
             "variant": "title",
-            "x": 60,
-            "y": 40,
-            "w": 620,
+            "x": 48,
+            "y": 32,
+            "w": 680,
             "h": 48,
             "label": "{{TITLE}}"
           },
           "s1": {
             "id": "s1",
-            "type": "sticky",
-            "x": 60,
-            "y": 120,
-            "w": 180,
-            "h": 120,
+            "type": "shape",
+            "shape": "sticky",
+            "x": 48,
+            "y": 112,
+            "w": 156,
+            "h": 108,
+            "title": "Accent #4D7A2A",
             "label": "Accent #4D7A2A",
+            "body": "Primary / Focus",
             "fill": "leaf"
           },
           "s2": {
             "id": "s2",
-            "type": "sticky",
-            "x": 260,
-            "y": 120,
-            "w": 180,
-            "h": 120,
+            "type": "shape",
+            "shape": "sticky",
+            "x": 220,
+            "y": 112,
+            "w": 156,
+            "h": 108,
+            "title": "Water #2B7A9B",
             "label": "Water #2B7A9B",
+            "body": "Links / Telemetry",
             "fill": "water"
           },
           "s3": {
             "id": "s3",
-            "type": "sticky",
-            "x": 460,
-            "y": 120,
-            "w": 180,
-            "h": 120,
+            "type": "shape",
+            "shape": "sticky",
+            "x": 392,
+            "y": 112,
+            "w": 156,
+            "h": 108,
+            "title": "Wheat #C89B3C",
             "label": "Wheat #C89B3C",
+            "body": "Warn / Pin",
             "fill": "sun"
+          },
+          "s4": {
+            "id": "s4",
+            "type": "shape",
+            "shape": "sticky",
+            "x": 564,
+            "y": 112,
+            "w": 156,
+            "h": 108,
+            "title": "Berry #B83A2D",
+            "label": "Berry #B83A2D",
+            "body": "Danger / Error",
+            "fill": "berry"
+          },
+          "c_button": {
+            "id": "c_button",
+            "type": "shape",
+            "shape": "card",
+            "x": 48,
+            "y": 244,
+            "w": 328,
+            "h": 144,
+            "title": "{{$t:dsButtonTitle}}",
+            "body": "{{$t:dsButtonSummary}} · {{$t:dsButtonDo}}",
+            "fill": "default"
+          },
+          "c_badge": {
+            "id": "c_badge",
+            "type": "shape",
+            "shape": "card",
+            "x": 392,
+            "y": 244,
+            "w": 328,
+            "h": 144,
+            "title": "{{$t:dsBadgeTitle}}",
+            "body": "{{$t:dsBadgeSummary}} · {{$t:dsBadgeDo}}",
+            "fill": "default"
           }
-        }
-      }
-    },
-    {
-      "path": "structure/tokens.json",
-      "json": {
-        "name": "{{TITLE}}",
-        "version": "1.0.0",
-        "defaultTheme": "light",
-        "color": [
-          {
-            "id": "surface",
-            "group": "surface",
-            "value": {
-              "light": "#fcfcfb",
-              "dark": "#151413"
-            },
-            "note": "Primary canvas surface"
-          },
-          {
-            "id": "panel",
-            "group": "surface",
-            "value": {
-              "light": "#f4f3ef",
-              "dark": "#1f1d1b"
-            },
-            "note": "Secondary panel & card"
-          },
-          {
-            "id": "ink",
-            "group": "text",
-            "value": {
-              "light": "#1c1917",
-              "dark": "#ecebe8"
-            },
-            "note": "Primary copy"
-          },
-          {
-            "id": "muted",
-            "group": "text",
-            "value": {
-              "light": "#6b655e",
-              "dark": "#a69f95"
-            },
-            "note": "Captions & metadata"
-          },
-          {
-            "id": "accent",
-            "group": "brand",
-            "value": {
-              "light": "#4d7a2a",
-              "dark": "#7fae4f"
-            },
-            "note": "Primary brand action"
-          },
-          {
-            "id": "danger",
-            "group": "status",
-            "value": {
-              "light": "#b83a2d",
-              "dark": "#e06c5f"
-            },
-            "note": "Destructive & alert"
-          }
-        ],
-        "type": {
-          "families": [
-            {
-              "id": "sans",
-              "value": "system-ui, -apple-system, sans-serif"
-            },
-            {
-              "id": "mono",
-              "value": "ui-monospace, SFMono-Regular, monospace"
-            }
-          ],
-          "scale": [
-            {
-              "id": "sm",
-              "value": "13px"
-            },
-            {
-              "id": "md",
-              "value": "15px"
-            },
-            {
-              "id": "xl",
-              "value": "24px"
-            }
-          ],
-          "styles": [
-            {
-              "id": "heading",
-              "family": "{sans}",
-              "size": "{xl}",
-              "weight": 700,
-              "lineHeight": 1.2
-            },
-            {
-              "id": "body",
-              "family": "{sans}",
-              "size": "{md}",
-              "weight": 400,
-              "lineHeight": 1.55
-            },
-            {
-              "id": "caption",
-              "family": "{sans}",
-              "size": "{sm}",
-              "weight": 500,
-              "lineHeight": 1.4
-            }
-          ]
-        },
-        "space": [
-          {
-            "id": "2",
-            "value": "8px"
-          },
-          {
-            "id": "4",
-            "value": "16px"
-          },
-          {
-            "id": "6",
-            "value": "24px"
-          },
-          {
-            "id": "8",
-            "value": "32px"
-          }
-        ],
-        "radius": [
-          {
-            "id": "sm",
-            "value": "6px"
-          },
-          {
-            "id": "md",
-            "value": "10px"
-          },
-          {
-            "id": "lg",
-            "value": "16px"
-          },
-          {
-            "id": "full",
-            "value": "9999px"
-          }
-        ]
-      }
-    },
-    {
-      "path": "structure/components/button.json",
-      "json": {
-        "id": "button",
-        "title": "{{$t:dsButtonTitle}}",
-        "summary": "{{$t:dsButtonSummary}}",
-        "variants": [
-          {
-            "id": "primary",
-            "bg": "{color.accent}",
-            "fg": "{color.surface}"
-          },
-          {
-            "id": "secondary",
-            "bg": "{color.panel}",
-            "fg": "{color.ink}"
-          },
-          {
-            "id": "danger",
-            "bg": "{color.danger}",
-            "fg": "{color.surface}"
-          }
-        ],
-        "states": ["default", "hover", "active", "disabled"],
-        "guidelines": {
-          "do": ["{{$t:dsButtonDo}}"],
-          "dont": ["{{$t:dsButtonDont}}"]
-        }
-      }
-    },
-    {
-      "path": "structure/components/badge.json",
-      "json": {
-        "id": "badge",
-        "title": "{{$t:dsBadgeTitle}}",
-        "summary": "{{$t:dsBadgeSummary}}",
-        "variants": [
-          {
-            "id": "accent",
-            "bg": "{color.accent}",
-            "fg": "{color.surface}"
-          },
-          {
-            "id": "neutral",
-            "bg": "{color.panel}",
-            "fg": "{color.muted}"
-          }
-        ],
-        "states": ["default"],
-        "guidelines": {
-          "do": ["{{$t:dsBadgeDo}}"],
-          "dont": []
         }
       }
     }
@@ -1878,41 +2108,14 @@
       "json": {
         "version": 1,
         "title": "{{TITLE}}",
-        "mediaKind": "video",
+        "mediaKind": "motion",
         "caption": "{{$t:motionSc2CardBody}}",
         "durationSec": 9,
         "posterAsset": null,
-        "items": [
-          {
-            "id": "sc01-hook",
-            "label": "{{$t:motionCh1}}",
-            "startSec": 0,
-            "endSec": 3
-          },
-          {
-            "id": "sc02-features",
-            "label": "{{$t:motionCh2}}",
-            "startSec": 3,
-            "endSec": 6
-          },
-          {
-            "id": "sc03-cta",
-            "label": "{{$t:motionCh3}}",
-            "startSec": 6,
-            "endSec": 9
-          }
-        ]
-      }
-    },
-    {
-      "path": "structure/timeline.json",
-      "json": {
-        "title": "{{TITLE}}",
         "width": 1920,
         "height": 1080,
         "fps": 30,
         "duration": 9,
-        "background": "#151413",
         "chapters": [
           {
             "at": 0,
@@ -1932,22 +2135,47 @@
             "id": "sc01-hook",
             "file": "structure/scenes/sc01-hook.json",
             "start": 0,
-            "end": 3
+            "end": 3,
+            "title": "{{$t:motionCh1}}"
           },
           {
             "id": "sc02-features",
             "file": "structure/scenes/sc02-features.json",
             "start": 3,
-            "end": 6
+            "end": 6,
+            "title": "{{$t:motionCh2}}"
           },
           {
             "id": "sc03-cta",
             "file": "structure/scenes/sc03-cta.json",
             "start": 6,
-            "end": 9
+            "end": 9,
+            "title": "{{$t:motionCh3}}"
           }
         ],
-        "audioTracks": []
+        "items": [
+          {
+            "id": "sc01-hook",
+            "kind": "video",
+            "title": "{{$t:motionCh1}}",
+            "startSec": 0,
+            "endSec": 3
+          },
+          {
+            "id": "sc02-features",
+            "kind": "video",
+            "title": "{{$t:motionCh2}}",
+            "startSec": 3,
+            "endSec": 6
+          },
+          {
+            "id": "sc03-cta",
+            "kind": "video",
+            "title": "{{$t:motionCh3}}",
+            "startSec": 6,
+            "endSec": 9
+          }
+        ]
       }
     },
     {
@@ -2020,33 +2248,10 @@
       "json": {
         "version": 1,
         "title": "{{TITLE}}",
-        "mediaKind": "video",
+        "mediaKind": "storyboard",
         "caption": "{{$t:sbTone}}",
         "durationSec": 8,
         "posterAsset": null,
-        "items": [
-          {
-            "id": "sh01",
-            "label": "{{$t:sbS1Scene}}",
-            "durationSec": 2.5
-          },
-          {
-            "id": "sh02",
-            "label": "{{$t:sbS2Scene}}",
-            "durationSec": 3
-          },
-          {
-            "id": "sh03",
-            "label": "{{$t:sbS3Scene}}",
-            "durationSec": 2.5
-          }
-        ]
-      }
-    },
-    {
-      "path": "structure/shots.json",
-      "json": {
-        "title": "{{TITLE}}",
         "aspectRatio": "16:9",
         "fps": 30,
         "styleGuide": {
@@ -2090,6 +2295,26 @@
             "sfx": "chime",
             "transitionOut": "match-cut",
             "status": "draft"
+          }
+        ],
+        "items": [
+          {
+            "id": "sh01",
+            "kind": "video",
+            "title": "{{$t:sbS1Scene}}",
+            "durationSec": 2.5
+          },
+          {
+            "id": "sh02",
+            "kind": "video",
+            "title": "{{$t:sbS2Scene}}",
+            "durationSec": 3
+          },
+          {
+            "id": "sh03",
+            "kind": "video",
+            "title": "{{$t:sbS3Scene}}",
+            "durationSec": 2.5
           }
         ]
       }

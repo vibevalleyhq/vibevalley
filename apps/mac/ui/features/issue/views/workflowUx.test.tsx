@@ -11,6 +11,7 @@ import { type BoardCard, cardLook, cardMove, cardUrgencyTone } from "../model/ca
 
 function makeUnsentIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
+    bodyNoteId: `note_${overrides.id}` as Issue["bodyNoteId"],
     description: "Verify unsent external-MCP workflow transitions and interactive criteria checklist.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "backlog",

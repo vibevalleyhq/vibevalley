@@ -1,19 +1,23 @@
-import { Clipboard, computed, signal, Text, View } from "nsh";
+import { Clipboard, computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Attachment, DeliveryReceipt, Issue, IssueAction, IssueAnswer, Question as QuestionItem } from "@vibevalley/protocol";
+import type { Attachment, DeliveryReceipt, Issue, IssueAction, IssueAnswer, Note as ProtocolNote, Question as QuestionItem } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
+import { splitMarkdownCompareBlocks } from "../../../design/compareModel";
+import { fileKind } from "../../../design/domain/AttachmentTile";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
-import { Markdown } from "../../../design/Markdown";
+import { Lightbox, type Picture } from "../../../design/Lightbox";
+import { extractInlineAttachmentIds, Markdown } from "../../../design/Markdown";
 import { Tag, type TagTone } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
+import { fileUrl, useAttachmentFile } from "../../../infra/attachmentFile";
 import { useNow } from "../../../infra/base/dom";
 import { shortMomentText, tookText } from "../../../infra/base/format";
 import { hostApi } from "../../../infra/bridge";
@@ -21,6 +25,7 @@ import { perform } from "../../../infra/issueActions";
 import { ready } from "../../../infra/query";
 import { Link as A } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
+import { InlineRichText, IssueBodyEditor } from "../../note";
 import { SubagentProgress } from "../../session";
 import { useIssueRuns } from "../model/history";
 import { issueTag, runText, tagOpen, tagText } from "../model/issue";
@@ -60,14 +65,32 @@ const resultMark: Record<NonNullable<CriterionRow["result"]>, { icon: IconName; 
   unsure: { icon: "warn", tone: "wait", label: t("web.issue.detail.result.unsure") },
 };
 
-export function Criteria(props: { rows: CriterionRow[]; checking: boolean }) {
-  const ticked = signal<ReadonlySet<number>>(new Set());
-  const tick = (i: number) => {
-    const n = new Set(ticked());
-    if (n.has(i)) n.delete(i);
-    else n.add(i);
-    ticked.set(n);
+export function Criteria(props: {
+  rows: CriterionRow[];
+  checking: boolean;
+  editable?: boolean | undefined;
+  busy?: boolean | undefined;
+  issues?: readonly Issue[] | undefined;
+  notes?: readonly ProtocolNote[] | undefined;
+  onToggle?: ((index: number, nextChecked: boolean) => Promise<boolean | void> | void) | undefined;
+  onOpenIssue?: ((id: string) => void) | undefined;
+  onOpenNote?: ((id: string) => void) | undefined;
+}) {
+  const pendingTicks = signal<ReadonlyMap<number, boolean>>(new Map());
+  const toggleRow = async (index: number, nextChecked: boolean) => {
+    if (props.busy === true || !props.onToggle) return;
+    const prevMap = new Map(untracked(pendingTicks));
+    prevMap.set(index, nextChecked);
+    pendingTicks.set(prevMap);
+    try {
+      await props.onToggle(index, nextChecked);
+    } finally {
+      const cleanupMap = new Map(untracked(pendingTicks));
+      cleanupMap.delete(index);
+      pendingTicks.set(cleanupMap);
+    }
   };
+  const canToggle = () => (props.checking || props.editable === true) && props.onToggle !== undefined;
   return (
     <View class="overflow-hidden rounded-lg border border-line bg-page">
       <View class="flex-row items-center border-b border-line bg-side">
@@ -76,7 +99,7 @@ export function Criteria(props: { rows: CriterionRow[]; checking: boolean }) {
           class="w-9 shrink-0 items-center justify-center border-r border-line py-1.5"
           style={{ borderColor: mix("line", 0.55) }}
         >
-          <If when={props.checking} else={<Text class="font-mono text-2xs text-muted">#</Text>}>
+          <If when={canToggle()} else={<Text class="font-mono text-2xs text-muted">#</Text>}>
             <Icon name="ticked" size={11} tone="muted" />
           </If>
         </View>
@@ -84,7 +107,7 @@ export function Criteria(props: { rows: CriterionRow[]; checking: boolean }) {
           <Icon name="issues" size={11} tone="muted" />
           <Text class="text-2xs font-medium text-muted">{t("web.issue.todo.criteriaTable.colItem")}</Text>
         </View>
-        <View class="w-28 shrink-0 flex-row items-center gap-1 border-r border-line px-2.5 py-1.5" style={{ borderColor: mix("line", 0.55) }}>
+        <View class="w-32 shrink-0 flex-row items-center gap-1 border-r border-line px-2.5 py-1.5" style={{ borderColor: mix("line", 0.55) }}>
           <Icon name="check" size={11} tone="muted" />
           <Text class="text-2xs font-medium text-muted">{t("web.issue.todo.criteriaTable.colStatus")}</Text>
         </View>
@@ -93,9 +116,10 @@ export function Criteria(props: { rows: CriterionRow[]; checking: boolean }) {
           <Text class="text-2xs font-medium text-muted">{t("web.issue.todo.criteriaTable.colProof")}</Text>
         </View>
       </View>
-      <Each of={props.rows} key={(r) => r.text}>
+      <Each of={props.rows} key={(_, idx) => String(idx)}>
         {(r, i) => {
           const parsed = () => parseCriterion(r().text);
+          const isChecked = () => pendingTicks().get(i()) ?? parsed().checked;
           const basisText = () => r().proof || parsed().proof;
           return (
             <View
@@ -104,38 +128,69 @@ export function Criteria(props: { rows: CriterionRow[]; checking: boolean }) {
               style={i() < props.rows.length - 1 ? { borderColor: mix("line", 0.55) } : undefined}
             >
               <View class="w-9 shrink-0 items-center justify-center border-r border-line py-2" style={{ borderColor: mix("line", 0.55) }}>
-                <If when={props.checking} else={<Text class="font-mono text-2xs text-muted tabular-nums">{i() + 1}</Text>}>
+                <If when={canToggle()} else={<Text class="font-mono text-2xs text-muted tabular-nums">{i() + 1}</Text>}>
                   <Checkbox
                     testid="criterion-tick"
                     label={t("web.issue.detail.ticked", { criterion: parsed().text })}
-                    checked={ticked().has(i())}
-                    onChange={() => tick(i())}
+                    checked={isChecked()}
+                    disabled={props.busy === true}
+                    onChange={(next) => void toggleRow(i(), next)}
                   />
                 </If>
               </View>
               <View class="min-w-0 flex-1 justify-center border-r border-line px-3 py-2" style={{ borderColor: mix("line", 0.55) }}>
-                <Text class={`text-sm leading-snug ${ticked().has(i()) ? "text-muted line-through" : "text-ink"}`}>{parsed().text}</Text>
+                <InlineRichText
+                  text={parsed().text}
+                  notes={props.notes ?? []}
+                  issues={props.issues ?? []}
+                  containerClass="px-0"
+                  textClass="text-sm"
+                  toneClass={isChecked() ? "text-muted line-through" : "text-ink"}
+                  onOpenNote={(nid) => props.onOpenNote?.(nid)}
+                  onOpenIssue={(iid) => props.onOpenIssue?.(iid)}
+                />
               </View>
-              <View class="w-28 shrink-0 justify-center border-r border-line px-2.5 py-2" style={{ borderColor: mix("line", 0.55) }}>
+              <View class="w-32 shrink-0 justify-center gap-1 border-r border-line px-2.5 py-2" style={{ borderColor: mix("line", 0.55) }}>
                 <If
                   when={r().result}
                   else={
                     <View testID="criterion-unsaid" accessibilityLabel={t("web.issue.detail.unsaid")}>
                       <Tag
-                        tone={ticked().has(i()) || parsed().checked ? "ok" : "neutral"}
-                        icon={ticked().has(i()) || parsed().checked ? "check" : undefined}
-                        label={ticked().has(i()) || parsed().checked ? t("web.issue.todo.criteriaTable.statusDone") : t("web.issue.detail.unsaid")}
+                        tone={isChecked() ? "ok" : "neutral"}
+                        icon={isChecked() ? "check" : undefined}
+                        label={isChecked() ? t("web.issue.todo.criteriaTable.statusDone") : t("web.issue.detail.unsaid")}
                       />
                     </View>
                   }
                 >
-                  {(res) => <Tag icon={resultMark[res()].icon} tone={resultMark[res()].tone} label={resultMark[res()].label} />}
+                  {(res) => (
+                    <View class="gap-1">
+                      <Tag icon={resultMark[res()].icon} tone={resultMark[res()].tone} label={resultMark[res()].label} />
+                      <Text class="text-2xs text-faint">{t("web.issue.detail.reviewed")}</Text>
+                      <If when={isChecked()}>
+                        <View testID="criterion-human-verified">
+                          <Tag tone="ok" icon="check" label={t("web.issue.todo.criteriaTable.statusDone")} />
+                        </View>
+                      </If>
+                    </View>
+                  )}
                 </If>
               </View>
               <View class="w-44 shrink-0 justify-center px-3 py-2">
-                <Text class={`text-xs leading-snug ${basisText() ? "text-muted" : "text-faint"}`}>
-                  {basisText() || t("web.issue.todo.criteriaTable.proofEmpty")}
-                </Text>
+                <If when={basisText()} else={<Text class="text-xs leading-snug text-faint">{t("web.issue.todo.criteriaTable.proofEmpty")}</Text>}>
+                  {(proof) => (
+                    <InlineRichText
+                      text={proof()}
+                      notes={props.notes ?? []}
+                      issues={props.issues ?? []}
+                      containerClass="px-0"
+                      textClass="text-xs"
+                      toneClass="text-muted"
+                      onOpenNote={(nid) => props.onOpenNote?.(nid)}
+                      onOpenIssue={(iid) => props.onOpenIssue?.(iid)}
+                    />
+                  )}
+                </If>
               </View>
             </View>
           );
@@ -158,8 +213,53 @@ function receiptKindMeta(kind: DeliveryReceipt["kind"]): { readonly icon: IconNa
   }
 }
 
-export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; class?: string }) {
+function ReceiptGalleryThumb(props: { readonly file: Attachment; readonly onKnown: (id: string, path: string) => void; readonly onOpen: () => void }) {
+  const fileRes = useAttachmentFile(() => props.file.id);
+  const src = computed(() => {
+    const f = fileRes();
+    if (f) {
+      props.onKnown(props.file.id, f.path);
+      return fileUrl(f.path);
+    }
+    return undefined;
+  });
+
+  return (
+    <If when={src()}>
+      {(url) => (
+        <View
+          role="button"
+          testID={`delivery-receipt-gallery-item-${props.file.id}`}
+          accessibilityLabel={props.file.name}
+          onPress={props.onOpen}
+          class="w-28 overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90"
+        >
+          <Image testID="delivery-receipt-gallery-thumb" src={url()} class="h-16 w-28 object-cover" />
+          <View class="border-t border-line px-1.5 py-0.5">
+            <Text class="truncate text-2xs text-ink">{props.file.name}</Text>
+          </View>
+        </View>
+      )}
+    </If>
+  );
+}
+
+const COMPARE_FENCE_RE = /(?:^|\n)[ \t]{0,3}(?:`{3,}|~{3,})compare\b/iu;
+
+export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; attachments?: readonly Attachment[] | undefined; class?: string }) {
   const meta = computed(() => receiptKindMeta(props.receipt.kind));
+  const summaryText = computed(() => props.receipt.summary ?? "");
+  const hasVisualDiff = computed(() => COMPARE_FENCE_RE.test(summaryText()) || splitMarkdownCompareBlocks(summaryText()).some((seg) => seg.kind === "compare"));
+  const inlineAttachmentIds = computed(() => extractInlineAttachmentIds(summaryText()));
+  const galleryAttachments = computed(() => (props.attachments ?? []).filter((a) => fileKind(a.type) === "image" && !inlineAttachmentIds().has(a.id)));
+  const knownPaths = signal<ReadonlyMap<string, string>>(new Map());
+  const galleryAt = signal<number | undefined>(undefined);
+  const pictures = computed((): readonly Picture[] =>
+    galleryAttachments().flatMap((att) => {
+      const path = knownPaths().get(att.id);
+      return path !== undefined ? [{ src: fileUrl(path), name: att.name, path }] : [];
+    }),
+  );
   const copySha = (sha: string) => {
     void Clipboard.writeText(sha).then(
       () => toast(t("web.base.rich.copied")),
@@ -172,6 +272,11 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; class?: s
         <View class="flex-row items-center gap-2">
           <Text class="text-xs font-semibold text-muted">{t("web.issue.receipt.title")}</Text>
           <Tag icon={meta().icon} tone={meta().tone} label={meta().label} />
+          <If when={hasVisualDiff()}>
+            <View testID="delivery-receipt-visual-diff-badge">
+              <Tag icon="diff" tone="info" label={t("web.base.compare.title")} />
+            </View>
+          </If>
         </View>
         <If when={props.receipt.kind === "pull_request" && props.receipt.branch ? props.receipt.branch : undefined}>
           {(branch) => (
@@ -202,7 +307,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; class?: s
               <Text class="text-xs font-medium text-water">{pr().number !== undefined ? `PR #${pr().number}` : t("web.issue.receipt.openPr")}</Text>
               <Text class="max-w-72 truncate font-mono text-2xs text-muted">{pr().url}</Text>
             </View>
-            <If when={pr().summary}>{(summary) => <Text class="text-sm leading-relaxed text-ink">{summary()}</Text>}</If>
+            <If when={pr().summary}>{(summary) => <Markdown size="sm" text={summary()} />}</If>
           </View>
         )}
       </If>
@@ -218,7 +323,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; class?: s
               </View>
               <IconButton icon="copy" size={14} label={t("web.base.rich.copy")} onClick={() => copySha(commit().sha)} />
             </View>
-            <If when={commit().summary}>{(summary) => <Text class="text-sm leading-relaxed text-ink">{summary()}</Text>}</If>
+            <If when={commit().summary}>{(summary) => <Markdown size="sm" text={summary()} />}</If>
           </View>
         )}
       </If>
@@ -235,7 +340,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; class?: s
               <Text class="text-xs font-medium text-water">{note().title || note().noteId}</Text>
               <Text class="text-2xs text-muted">{t("web.issue.receipt.openNote")}</Text>
             </A>
-            <If when={note().summary}>{(summary) => <Text class="text-sm leading-relaxed text-ink">{summary()}</Text>}</If>
+            <If when={note().summary}>{(summary) => <Markdown size="sm" text={summary()} />}</If>
           </View>
         )}
       </If>
@@ -246,6 +351,34 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; class?: s
             <Markdown size="sm" text={ans().summary} />
           </View>
         )}
+      </If>
+
+      <If when={galleryAttachments().length > 0}>
+        <View testID="delivery-receipt-gallery" class="gap-1.5 border-t border-line pt-2">
+          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.gallery")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={galleryAttachments()} key={(a) => a.id}>
+              {(att) => (
+                <ReceiptGalleryThumb
+                  file={att()}
+                  onKnown={(id, path) => {
+                    const prev = untracked(knownPaths);
+                    if (prev.get(id) !== path) {
+                      const next = new Map(prev);
+                      next.set(id, path);
+                      knownPaths.set(next);
+                    }
+                  }}
+                  onOpen={() => {
+                    const idx = galleryAttachments().findIndex((item) => item.id === att().id);
+                    if (idx >= 0) galleryAt.set(idx);
+                  }}
+                />
+              )}
+            </Each>
+          </View>
+          <Lightbox pictures={pictures()} at={galleryAt()} onAt={(at) => galleryAt.set(at)} />
+        </View>
       </If>
     </View>
   );
@@ -304,7 +437,6 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
   const tone = computed(() => stageTone[props.issue.stage.state]);
   const open = computed(() => props.issue.status !== "done" && props.issue.status !== "canceled");
   const attachAct = createAct();
-  const hasAttachmentsSection = computed(() => open() || (props.issue.attachments?.length ?? 0) > 0);
   const addAttachment = (file: Attachment) => {
     const current = (props.issue.attachments ?? []).map((a) => a.id);
     if (current.includes(file.id)) return;
@@ -338,7 +470,7 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
     </View>
   );
 
-  const hasAboveRuns = computed(() => Boolean(props.issue.description || props.issue.stage.state === "stuck" || hasAttachmentsSection()));
+  const hasAboveRuns = () => true;
   const main = (
     <>
       <ActLines issue={props.issue.id} />
@@ -347,24 +479,21 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
           <Text class="text-sm text-ink">{t("web.issue.detail.orchestratorStuck")}</Text>
         </Note>
       </If>
-      <If when={props.issue.description}>
-        <View>
-          <SheetLabel first={props.issue.stage.state !== "stuck"}>{t("web.issue.detail.job")}</SheetLabel>
-          <Markdown size="sm" text={props.issue.description} />
-        </View>
-      </If>
+      <View class="mb-4">
+        <IssueBodyEditor testid="orchestrator-issue-body" issue={props.issue} editable={false} sectionTitle={t("web.issue.detail.job")} />
+      </View>
       <IssueAttachments
         files={props.issue.attachments ?? []}
         editable={open()}
         busy={attachAct.busy()}
-        first={!props.issue.description && props.issue.stage.state !== "stuck"}
+        first={false}
         onAdd={addAttachment}
         onRemove={removeAttachment}
       />
       <If when={props.issue.deliveryReceipt}>
         {(receipt) => (
           <View class="mt-4">
-            <DeliveryReceiptCard receipt={receipt()} />
+            <DeliveryReceiptCard receipt={receipt()} attachments={props.issue.attachments} />
           </View>
         )}
       </If>
@@ -432,17 +561,24 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
 export function AnswerView(props: { answer: IssueAnswer }) {
   const list = (head: string, lines: readonly string[]) => (
     <If when={lines.length > 0}>
-      <View class="mt-2">
-        <Text class="text-xs text-muted">{head}</Text>
+      <View class="mt-2.5 gap-1">
+        <Text class="text-xs font-medium text-muted">{head}</Text>
         <Each of={lines} key="index">
-          {(l) => <Text class="text-sm text-ink">{`· ${l()}`}</Text>}
+          {(l) => (
+            <View class="flex-row items-start gap-1.5">
+              <Text class="pt-0.5 text-xs text-muted">·</Text>
+              <View class="min-w-0 flex-1">
+                <Markdown size="sm" text={l()} />
+              </View>
+            </View>
+          )}
         </Each>
       </View>
     </If>
   );
   return (
-    <View testID="issue-answer">
-      <Text class="text-base text-ink">{props.answer.conclusion}</Text>
+    <View testID="issue-answer" class="min-w-0 gap-1">
+      <Markdown size="base" text={props.answer.conclusion} />
       {list(t("web.issue.detail.evidence"), props.answer.evidence)}
       {list(t("web.issue.detail.unsure"), props.answer.unsure)}
       {list(t("web.issue.detail.next"), props.answer.next)}

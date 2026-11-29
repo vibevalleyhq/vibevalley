@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ai::models::{charge_usd, deepseek_price};
+use crate::ai::models::{charge_usd, model_price};
 use crate::ai::types::{ToolSpec, Usage};
 use crate::compaction::FileOps;
 use crate::core::extension::RubricVerdict;
@@ -97,7 +97,7 @@ pub struct UsageTotals {
 
 impl UsageTotals {
     pub fn from_usage(model: &str, usage: Usage) -> Self {
-        let cost = deepseek_price(model).map(|p| (charge_usd(p, usage) * 1_000_000.0).round() as i64);
+        let cost = model_price(model).map(|p| (charge_usd(p, usage) * 1_000_000.0).round() as i64);
         Self {
             input_tokens: usage.input as i64,
             output_tokens: usage.output as i64,

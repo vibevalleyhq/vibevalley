@@ -21,7 +21,10 @@ export const noteScenario = defineScenario({
     await v.nav(`/notes/${ids.docId}`);
     await v.waitRoute(`/notes/${ids.docId}`);
     await v.wait("note-block-doc-view");
+    await v.wait("doc-prose-rich-b2");
+    await v.wait("doc-cover-strip");
     await v.assertClean(`doc-top-${primaryTheme}`);
+    await v.assertImagesLoaded(`doc-cover-images-${primaryTheme}`);
     await v.shot(`01-doc-top-${primaryTheme}`, { label: `Engineering & People Ops Handbook (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/notes/${ids.hrBaseId}`);
@@ -29,6 +32,7 @@ export const noteScenario = defineScenario({
     await v.wait("note-base-view");
     await v.wait("base-table-view");
     await v.assertClean(`hr-recruiting-base-${primaryTheme}`);
+    await v.assertNoClippingOverflow(`hr-base-clipping-${primaryTheme}`);
     await v.shot(`05-hr-recruiting-base-${primaryTheme}`, { label: `2026 Autumn Recruiting & Offer Pipeline Base (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/notes/${ids.baseId}`);
@@ -36,6 +40,8 @@ export const noteScenario = defineScenario({
     await v.wait("note-base-view");
     await v.wait("base-table-view");
     await v.assertClean(`base-table-${primaryTheme}`);
+    await v.assertNoClippingOverflow(`base-table-clipping-${primaryTheme}`);
+    await v.assertImagesLoaded(`base-table-images-${primaryTheme}`);
     await v.shot(`06-base-table-${primaryTheme}`, { label: `R&D and HR Delivery Base Table (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/notes/${ids.canvasId}`);
@@ -72,6 +78,8 @@ export const noteScenario = defineScenario({
       await v.nav(`/notes/${ids.docId}`);
       await v.waitRoute(`/notes/${ids.docId}`);
       await v.wait("note-block-doc-view");
+      await v.wait("doc-prose-rich-b2");
+      await v.wait("doc-cover-strip");
       await v.assertClean("doc-top-dark");
       await v.shot("01-doc-top-dark", { label: "Block Doc Editorial View (dark)", settleMs: 90 });
       await v.theme(primaryTheme);
@@ -89,8 +97,60 @@ export const noteScenario = defineScenario({
     await v.nav(`/notes/${ids.docId}`);
     await v.waitRoute(`/notes/${ids.docId}`);
     await v.wait("doc-links-panel");
-    await v.key("end");
-    await v.shot(`02-doc-embeds-backlinks-${primaryTheme}`, { label: "Doc Embeds & Backlinks", settleMs: 70 });
+    await v.wait("doc-outline-item-b9");
+    await v.press("doc-outline-item-b9");
+    await v.wait("doc-chart-b_chart");
+    await v.wait("doc-diagram-b_diagram");
+    await v.wait("doc-typst-block-b_typst");
+    await v.wait("doc-typst-image-b_typst");
+    await v.wait("doc-svg-stage-b_svg_stage");
+    await v.wait("doc-embed-b_embed_x");
+    await v.wait("doc-embed-b_embed_bili");
+    await v.wait("doc-dolly-block-b_dolly");
+    await v.wait("doc-dolly-play-b_dolly");
+    await v.shot(`02-doc-embeds-backlinks-${primaryTheme}`, { label: "Doc Embeds & Backlinks", settleMs: 120 });
+
+    await v.press("doc-svg-step-b_svg_stage-2");
+    await v.wait("doc-svg-annotation-b_svg_stage");
+    await v.wait("doc-widget-b_widget_calc");
+    await v.wait("doc-outline-item-b_w5_svg_h2");
+    await v.press("doc-outline-item-b_w5_svg_h2");
+    await v.shot(`02d-doc-svg-stage-${primaryTheme}`, { label: "Doc Interactive SVG Stage & QuickJS Widget", settleMs: 140 });
+
+    await v.wait("doc-outline-item-b_w5_embed_h2");
+    await v.press("doc-outline-item-b_w5_embed_h2");
+    await v.wait("doc-embed-b_embed_x");
+    await v.wait("doc-embed-b_embed_bili");
+    await v.shot(`02e-doc-embeds-${primaryTheme}`, { label: "Doc Native X Card & Bilibili Privacy Facade", settleMs: 140 });
+
+    await v.wait("doc-outline-item-b_w5_dolly_h2");
+    await v.press("doc-outline-item-b_w5_dolly_h2");
+    await v.wait("doc-dolly-block-b_dolly");
+    await v.shot(`02f-doc-dolly-${primaryTheme}`, { label: "Doc Dolly 2D Motion Scene & Scrubber", settleMs: 180 });
+
+    if (includeDarkSample) {
+      await v.theme("dark");
+      await v.wait("doc-outline-item-b_w5_svg_h2");
+      await v.press("doc-outline-item-b_w5_svg_h2");
+      await v.shot("02d-doc-svg-stage-dark", { label: "Doc Interactive SVG Stage & Linked Widget (dark)", settleMs: 140 });
+      await v.press("doc-outline-item-b_w5_embed_h2");
+      await v.shot("02e-doc-embeds-dark", { label: "Doc Native X Card & Bilibili Privacy Facade (dark)", settleMs: 140 });
+      await v.press("doc-outline-item-b_w5_dolly_h2");
+      await v.shot("02f-doc-dolly-dark", { label: "Doc Dolly 2D Motion Scene & Scrubber (dark)", settleMs: 180 });
+      await v.theme(primaryTheme);
+    }
+
+    await v.press("doc-typst-toggle-b_typst");
+    await v.wait("doc-typst-split-b_typst");
+    await v.wait("doc-typst-image-b_typst");
+    await v.shot(`02c-doc-typst-${primaryTheme}`, { label: "Doc Typst Vector Block & Live Split Preview", settleMs: 120 });
+    await v.press("doc-typst-toggle-b_typst");
+
+    await v.press("doc-diagram-expand-b_diagram");
+    await v.wait("rich-preview-modal");
+    await v.assertClean(`doc-diagram-modal-${primaryTheme}`);
+    await v.shot(`02b-doc-diagram-modal-${primaryTheme}`, { label: "Doc Diagram Lightbox Preview & Fit View", settleMs: 80 });
+    await v.press("rich-preview-close");
 
     await v.nav(`/notes/${ids.baseId}`);
     await v.waitRoute(`/notes/${ids.baseId}`);
@@ -101,7 +161,10 @@ export const noteScenario = defineScenario({
 
     await v.press("base-view-switcher-gallery");
     await v.wait("base-gallery-view");
-    await v.shot(`07b-base-gallery-${primaryTheme}`, { label: "Base Gallery Cards View", settleMs: 70 });
+    await v.assertClean(`base-gallery-${primaryTheme}`);
+    await v.assertImagesLoaded(`base-gallery-images-${primaryTheme}`);
+    await v.assertNoClippingOverflow(`base-gallery-clipping-${primaryTheme}`);
+    await v.shot(`07b-base-gallery-${primaryTheme}`, { label: "Base Gallery Cards View", settleMs: 90 });
 
     await v.press("base-view-switcher-timeline");
     await v.wait("base-timeline-view");

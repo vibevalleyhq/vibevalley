@@ -17,7 +17,14 @@ import {
   type VdpUiTreeResult,
 } from "./client.ts";
 import { renderScenarioGalleryHtml } from "./gallery.ts";
-import { assertInlineLayoutStable, type InlineStabilityOptions, type LayoutDiffResult } from "./layout.ts";
+import {
+  assertImagesLoaded,
+  assertInlineLayoutStable,
+  assertNoClippingOverflow,
+  findBrokenImages,
+  type InlineStabilityOptions,
+  type LayoutDiffResult,
+} from "./layout.ts";
 import { type ScenarioRecordingRecord, ScenarioRecordingRecordSchema, VdpRecorder } from "./recorder.ts";
 
 export interface VdpRpcTransport {
@@ -274,6 +281,42 @@ export class VdpScenarioContext {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.recordedChecks.push({ name: checkName, passed: false, detail: msg });
+      throw err;
+    }
+  }
+
+  async assertImagesLoaded(label = "images-loaded", view?: string): Promise<void> {
+    const deadline = Date.now() + 800;
+    let dump = await this.dumpLayout(view);
+    while (Date.now() < deadline) {
+      const broken = findBrokenImages(dump);
+      if (broken.length === 0 || broken.some((b) => b.reason !== "naturalWidth=undefined on mounted image bounds")) {
+        break;
+      }
+      await this.settle(50);
+      dump = await this.dumpLayout(view);
+    }
+    try {
+      assertImagesLoaded(dump);
+      this.recordedChecks.push({ name: label, passed: true, detail: `route=${this.activeRoute}` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.recordedChecks.push({ name: label, passed: false, detail: msg });
+      throw err;
+    }
+  }
+
+  async assertNoClippingOverflow(
+    label = "no-clipping-overflow",
+    opts?: { readonly view?: string; readonly tolerancePx?: number; readonly ignoreIdPrefixes?: readonly string[] },
+  ): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    try {
+      assertNoClippingOverflow(dump, opts);
+      this.recordedChecks.push({ name: label, passed: true, detail: `route=${this.activeRoute}` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.recordedChecks.push({ name: label, passed: false, detail: msg });
       throw err;
     }
   }

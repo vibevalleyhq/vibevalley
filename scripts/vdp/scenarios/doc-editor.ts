@@ -125,6 +125,20 @@ export const docEditorScenario = defineScenario({
                 text: "周四 20:00 执行网关灰度发布；周五 15:00 完成四楼东区 6 台新人开发机联调。",
               },
               {
+                id: "ed_cols",
+                type: "columns",
+                columns: [
+                  {
+                    widthRatio: 1,
+                    blocks: [{ id: "ed_col0_p", type: "prose", text: "左栏：灰度放量指标与 OAuth2 Token 锁监控正常。" }],
+                  },
+                  {
+                    widthRatio: 1.5,
+                    blocks: [{ id: "ed_col1_p", type: "prose", text: "右栏：新人设备已贴资产码，门禁权限同步完成。" }],
+                  },
+                ],
+              },
+              {
                 id: "ed_table",
                 type: "table",
                 headers: ["事项", "负责人", "状态"],
@@ -368,6 +382,17 @@ export const docEditorScenario = defineScenario({
         `expected Enter in list item 0 to focus list item 1 at caret 0, got ${JSON.stringify(listProbe)}`,
       );
 
+      const cols0Bounds = await readBounds(v, "doc-column-pane-ed_cols-0");
+      const cols1Bounds = await readBounds(v, "doc-column-pane-ed_cols-1");
+      assertInvariant(
+        cols0Bounds.x + cols0Bounds.width <= cols1Bounds.x + 12,
+        `expected side-by-side multi-column panes, col0=${JSON.stringify(cols0Bounds)} col1=${JSON.stringify(cols1Bounds)}`,
+      );
+      assertInvariant(
+        cols0Bounds.width >= 160 && cols1Bounds.width >= 160,
+        `expected column minWidth >= 160px, got col0=${cols0Bounds.width} col1=${cols1Bounds.width}`,
+      );
+
       await publishEditorCursor(v, editorNote.id, { blockId: "ed_p1", status: "正在使用悬浮排版工具栏", offset: 28 });
       await v.click(midClickX, line1Y);
       await v.settle(40);
@@ -375,6 +400,24 @@ export const docEditorScenario = defineScenario({
       await v.wait("doc-format-bar-ed_p1");
       await v.wait("doc-presence-badge-agent:frontend");
       await v.assertPresent("doc-presence-badge-agent:frontend");
+      await v.assertPresent("doc-presence-caret-agent:frontend");
+
+      const h1Bounds = await readBounds(v, "doc-block-ed_h1");
+      const formatBarBounds = await readBounds(v, "doc-format-bar-ed_p1");
+      assertInvariant(
+        formatBarBounds.y >= h1Bounds.y + h1Bounds.height - 1,
+        `format bar occluded preceding block: bar.y=${formatBarBounds.y} < prevBlockBottom=${h1Bounds.y + h1Bounds.height}`,
+      );
+
+      const presenceBounds = await readBounds(v, "doc-presence-badge-agent:frontend");
+      const activeProbe = await readEditorProbe(v);
+      if (activeProbe.caretPageBounds !== null) {
+        const cb = activeProbe.caretPageBounds;
+        const horizOverlap = presenceBounds.x < cb.x + cb.width && presenceBounds.x + presenceBounds.width > cb.x;
+        const vertOverlap = presenceBounds.y < cb.y + cb.height && presenceBounds.y + presenceBounds.height > cb.y;
+        assertInvariant(!(horizOverlap && vertOverlap), `remote presence pill ${JSON.stringify(presenceBounds)} overlapped active caret ${JSON.stringify(cb)}`);
+      }
+
       await v.assertClean(`doc-editor-active-${primaryTheme}`);
       await v.shot(`03-doc-editor-active-${primaryTheme}`, {
         label: `Doc Editor Active Selection & Floating Format Bar (${primaryTheme})`,

@@ -1,0 +1,13 @@
+//! VibeValley's shared rules: `packages/protocol/src/rules/*.ts`, canonical
+//! `entity_link` graph invariants (`link`), and the server's `base/order.ts`
+//! and `base/clip.ts`. Strings are measured as JavaScript measures them (UTF-16
+//! units) where VibeValley cuts them.
+
+pub mod link;
+mod shared;
+
+pub use link::{CanonicalLink, LinkInvariantError, normalize_entity_pair, reject_hard_blocker_relation_name};
+pub(crate) use shared::{Need, clip, is_busy, js_len, need_of, phase_words, plain_text, plot_key_of, session_issues_map};
+pub use shared::{
+    Room, act_command, actor_role_of, closed_text, compare_text, cut, farm_of, key_between, one_line, phase_text, room_left, session_ids_of, short_title, slice,
+};

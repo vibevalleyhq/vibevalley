@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use tokio::sync::broadcast;
-use vibevalley_protocol::Phase;
-use vibevalley_runtime::agent::{ModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
+use vibevalley_protocol::{Phase, ProviderScene};
+use vibevalley_runtime::agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
 use vibevalley_runtime::oar::Registry;
 
 use crate::agent::{Agent, Profile};
@@ -105,13 +105,21 @@ pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, exe
             registry.register(r.clone());
         }
     }
-    let s = setting.clone();
-    let builtin =
-        VibeValleyRuntime::new(Arc::new(move || s.deepseek_api_key()), home.join("conversations")).with_execution(Arc::new(OnceLock::from(execution)));
-    registry.register(Arc::new(match model {
+    let s_key = setting.clone();
+    let s_search = setting.clone();
+    let builtin = VibeValleyRuntime::new(Arc::new(move || s_key.deepseek_api_key()), home.join("conversations"))
+        .with_execution(Arc::new(OnceLock::from(execution)))
+        .with_search(Arc::new(move || s_search.search_settings()));
+    let builtin = match model {
         Some(model) => builtin.with_client(model),
-        None => builtin,
-    }));
+        None => {
+            let s_route = setting.clone();
+            builtin.with_client(Arc::new(RoutedModelClient::new(Arc::new(move |m| {
+                s_route.resolve_routed_plan(ProviderScene::Orchestrator, m)
+            }))))
+        }
+    };
+    registry.register(Arc::new(builtin));
     registry
 }
 
@@ -205,7 +213,7 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
     let (mut session_rx, mut doing_rx, mut message_rx) = (runtime.subscribe_events(), runtime.subscribe_doing(), channel.subscribe_message_events());
     let initial_sessions = runtime.list_async().await;
     game.seed_sessions(&initial_sessions);
-    let (game, runtime_ref, cancel) = (Arc::downgrade(game), Arc::downgrade(runtime), ctx.task.child_token());
+    let (game, runtime_ref, service, cancel) = (Arc::downgrade(game), Arc::downgrade(runtime), ctx.service.clone(), ctx.task.child_token());
 
     ctx.spawn("game.event_bridge", async move {
         let (mut known_sessions, mut was_working) = (HashMap::new(), HashSet::new());
@@ -252,9 +260,20 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
                 ev = message_rx.recv() => match ev {
                     Ok(ChannelMessageEvent::Posted { message, thread_issue_id, answers }) => {
                         let Some(g) = game.upgrade() else { return };
-                        let thread_worker = thread_issue_id.as_deref().and_then(|iid| known_sessions.values().find(|s| s.is_board_worker() && s.issue_id() == Some(iid)).map(|s| s.id.as_str()));
+                        let thread_worker = if let Some(iid) = thread_issue_id.as_deref() {
+                            service
+                                .issue
+                                .get(iid)
+                                .await
+                                .ok()
+                                .flatten()
+                                .and_then(|issue| issue.latest_session_id().cloned())
+                                .filter(|sid| known_sessions.get(sid).is_some_and(|s| s.is_board_worker()))
+                        } else {
+                            None
+                        };
                         let mentioned: Vec<String> = message.mentions.iter().filter(|m| known_sessions.contains_key(m.as_str())).cloned().collect();
-                        g.on_message_posted(&message.actor, thread_worker, &mentioned, answers.is_some());
+                        g.on_message_posted(&message.actor, thread_worker.as_deref(), &mentioned, answers.is_some());
                     }
                     Ok(ChannelMessageEvent::Edited(_)) => {}
                     Err(broadcast::error::RecvError::Lagged(skipped)) => warn_lagged("game.event_bridge", "message", skipped),
@@ -269,7 +288,7 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
 mod tests {
     use std::time::Duration;
 
-    use vibevalley_protocol::{ContextRef, ExecutionPolicy, Issue, Session, SessionClose, SessionController, SessionPermissionMode};
+    use vibevalley_protocol::{Assignment, Execution, ExecutionPolicy, Issue, Session, SessionClose, SessionController, SessionPermissionMode};
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
@@ -312,6 +331,17 @@ mod tests {
 
         let mut issue = Issue::new("i1", 1, "Ship harvest", 10);
         issue.repo = Some("demo".into());
+        issue.assignments.push(Assignment {
+            id: "a1".into(),
+            issue: "i1".into(),
+            agent: "backend".into(),
+            assigned_at: 10,
+            ended_at: None,
+            executions: vec![Execution::Worker {
+                session: "w1".into(),
+                started_at: 10,
+            }],
+        });
         ctx.service.issue.put(&issue).await.unwrap();
 
         let mut worker = Session::new(
@@ -326,10 +356,6 @@ mod tests {
             10,
         );
         worker.profile = Some("backend".into());
-        worker.attach_binding(ContextRef::Issue {
-            id: "i1".into(),
-            refining: None,
-        });
         ctx.service.session.put(&worker, false).await.unwrap();
 
         spawn_skin_event_bridge(&ctx, &game, &runtime, &channel).await;

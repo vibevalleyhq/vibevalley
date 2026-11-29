@@ -85,11 +85,15 @@ impl McpHandler for Mcp {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
-            let called = mode::dispatch_tool_for_token_async(self.dispatch.as_ref(), ctx.bearer_token.as_deref(), name, &args_json, UNKNOWN_CALLER).await;
-            let mut result = match called {
-                Ok(text) => ToolCallResult::text(text),
-                Err(why) if why == UNKNOWN_CALLER || why.starts_with("没成：") => ToolCallResult::error(why),
-                Err(why) => ToolCallResult::error(format!("没成：{why}")),
+            let mut result = if token.is_empty() && self.dispatch.is_external_tool(name) {
+                self.dispatch.call_external_async(self.home.as_deref(), name, &args_json).await
+            } else {
+                let called = mode::dispatch_tool_for_token_async(self.dispatch.as_ref(), ctx.bearer_token.as_deref(), name, &args_json, UNKNOWN_CALLER).await;
+                match called {
+                    Ok(text) => ToolCallResult::text(text),
+                    Err(why) if why == UNKNOWN_CALLER || why.starts_with("没成：") => ToolCallResult::error(why),
+                    Err(why) => ToolCallResult::error(format!("没成：{why}")),
+                }
             };
             if !token.is_empty() {
                 scrub_tool_result(&mut result, &[token]);
@@ -240,13 +244,13 @@ mod tests {
         assert_eq!(body["result"]["stateless"], true);
         assert_eq!(body["result"]["capabilities"]["extensions"][EXT_SKILLS]["directoryRead"], true);
 
-        // SEP-2640 skills/list exposes all 4 embedded note types.
+        // SEP-2640 skills/list exposes all 5 embedded note skills (`doc`, `base`, `canvas`, `media`, `widget`).
         let list_req = r#"{"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}"#;
         let list_reply = dispatch_http(mcp.as_ref(), &HttpHeaders::default(), None, list_req).await;
         let list_body: Value = serde_json::from_str(list_reply.body.as_deref().unwrap()).unwrap();
         let skills = list_body["result"]["skills"].as_array().unwrap();
-        assert_eq!(skills.len(), 4, "{skills:?}");
-        for slug in ["doc", "base", "canvas", "media"] {
+        assert_eq!(skills.len(), 5, "{skills:?}");
+        for slug in ["doc", "base", "canvas", "media", "widget"] {
             let expected_uri = format!("skill://note/{slug}");
             assert!(skills.iter().any(|s| s["uri"] == expected_uri), "missing {expected_uri}");
         }

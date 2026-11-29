@@ -6,6 +6,7 @@
 
 mod actions;
 pub mod board;
+mod body;
 pub mod edit;
 pub mod family;
 pub mod pull;
@@ -17,7 +18,7 @@ mod tests;
 pub mod types;
 
 pub use actions::next_steps;
-pub use board::{Board, NewIssue, Sent};
+pub use board::{Board, IssueThreadPort, NewIssue, Sent};
 pub use family::{ChildDraft, MAX_CHILDREN};
 pub use pull::{
     Answer, GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, HostRun, HostedRepo, KnownPullEvent, Network, Publisher, Pull, PullRecord,

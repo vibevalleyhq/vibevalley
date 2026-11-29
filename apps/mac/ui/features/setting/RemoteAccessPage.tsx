@@ -332,7 +332,7 @@ function activeDevicesOf(status: RemoteStatus): readonly RemoteDeviceSummary[] {
   return status.devices.filter((d) => d.revokedAt === undefined);
 }
 
-export function RemoteAccessPage() {
+export function RemoteAccessPage(props: { embedded?: boolean }) {
   const status = signal<RemoteStatus | undefined>(undefined);
   const loadError = signal<string | undefined>(undefined);
   const actionError = signal<string | undefined>(undefined);
@@ -455,8 +455,8 @@ export function RemoteAccessPage() {
     }
   };
 
-  return (
-    <SettingsPage title={t("web.remote.title")} hint={t("web.remote.subtitle")}>
+  const body = () => (
+    <View class="gap-6">
       <ControlPlaneConnectionSection />
 
       <If
@@ -677,6 +677,19 @@ export function RemoteAccessPage() {
           );
         }}
       </If>
-    </SettingsPage>
+    </View>
+  );
+
+  return (
+    <If
+      when={props.embedded === true}
+      else={
+        <SettingsPage title={t("web.remote.title")} hint={t("web.remote.subtitle")}>
+          {body()}
+        </SettingsPage>
+      }
+    >
+      {body()}
+    </If>
   );
 }

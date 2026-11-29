@@ -57,6 +57,9 @@ pub struct ProviderModel {
     pub owner: String,
     #[serde(default)]
     pub capabilities: Vec<ModelCapability>,
+    pub context_window: Option<i64>,
+    pub input_price_usd: Option<f64>,
+    pub output_price_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -68,19 +71,46 @@ pub enum ProviderConnectionAdapter {
     MiniMax,
     #[serde(rename = "moss")]
     Moss,
+    #[serde(rename = "kimi")]
+    Kimi,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
+    #[serde(rename = "qwen")]
+    Qwen,
+    #[serde(rename = "zhipu")]
+    Zhipu,
+    #[serde(rename = "siliconflow")]
+    SiliconFlow,
+    #[serde(rename = "doubao")]
+    Doubao,
     #[serde(rename = "openai")]
     OpenAi,
     #[serde(rename = "anthropic")]
     Anthropic,
+    #[serde(rename = "gemini")]
+    Gemini,
+    #[serde(rename = "grok")]
+    Grok,
+    #[serde(rename = "custom")]
+    CustomOpenAi,
 }
 
 impl ProviderConnectionAdapter {
-    pub const ALL: [ProviderConnectionAdapter; 5] = [
+    pub const ALL: [ProviderConnectionAdapter; 14] = [
         ProviderConnectionAdapter::DeepSeek,
         ProviderConnectionAdapter::MiniMax,
         ProviderConnectionAdapter::Moss,
+        ProviderConnectionAdapter::Kimi,
+        ProviderConnectionAdapter::OpenRouter,
+        ProviderConnectionAdapter::Qwen,
+        ProviderConnectionAdapter::Zhipu,
+        ProviderConnectionAdapter::SiliconFlow,
+        ProviderConnectionAdapter::Doubao,
         ProviderConnectionAdapter::OpenAi,
         ProviderConnectionAdapter::Anthropic,
+        ProviderConnectionAdapter::Gemini,
+        ProviderConnectionAdapter::Grok,
+        ProviderConnectionAdapter::CustomOpenAi,
     ];
 
     /// The string on the wire.
@@ -89,10 +119,86 @@ impl ProviderConnectionAdapter {
             ProviderConnectionAdapter::DeepSeek => "deepseek",
             ProviderConnectionAdapter::MiniMax => "minimax",
             ProviderConnectionAdapter::Moss => "moss",
+            ProviderConnectionAdapter::Kimi => "kimi",
+            ProviderConnectionAdapter::OpenRouter => "openrouter",
+            ProviderConnectionAdapter::Qwen => "qwen",
+            ProviderConnectionAdapter::Zhipu => "zhipu",
+            ProviderConnectionAdapter::SiliconFlow => "siliconflow",
+            ProviderConnectionAdapter::Doubao => "doubao",
             ProviderConnectionAdapter::OpenAi => "openai",
             ProviderConnectionAdapter::Anthropic => "anthropic",
+            ProviderConnectionAdapter::Gemini => "gemini",
+            ProviderConnectionAdapter::Grok => "grok",
+            ProviderConnectionAdapter::CustomOpenAi => "custom",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum WebSearchEngine {
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "tavily")]
+    Tavily,
+    #[serde(rename = "exa")]
+    Exa,
+    #[serde(rename = "brave")]
+    Brave,
+    #[serde(rename = "bocha")]
+    Bocha,
+    #[serde(rename = "searxng")]
+    Searxng,
+}
+
+impl WebSearchEngine {
+    pub const ALL: [WebSearchEngine; 6] = [
+        WebSearchEngine::Auto,
+        WebSearchEngine::Tavily,
+        WebSearchEngine::Exa,
+        WebSearchEngine::Brave,
+        WebSearchEngine::Bocha,
+        WebSearchEngine::Searxng,
+    ];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WebSearchEngine::Auto => "auto",
+            WebSearchEngine::Tavily => "tavily",
+            WebSearchEngine::Exa => "exa",
+            WebSearchEngine::Brave => "brave",
+            WebSearchEngine::Bocha => "bocha",
+            WebSearchEngine::Searxng => "searxng",
+        }
+    }
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct WebSearchConfig {
+    pub engine: WebSearchEngine,
+    pub key: KeyStatus,
+    pub base_url: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct WebSearchUpdate {
+    pub engine: WebSearchEngine,
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
+    pub key: Option<Option<String>>,
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[cfg_attr(feature = "ts-gen", ts(optional = nullable, as = "Option<String>"))]
+    pub base_url: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -238,6 +344,7 @@ pub struct ProviderScenePolicy {
     pub scene: ProviderScene,
     #[serde(default)]
     pub fallbacks: Vec<ProviderBinding>,
+    pub web_search: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -282,6 +389,7 @@ pub struct ProviderStatus {
     pub speech: Option<ProviderBinding>,
     #[serde(default)]
     pub scene_policies: Vec<ProviderScenePolicy>,
+    pub web_search: Option<WebSearchConfig>,
 }
 
 #[skip_serializing_none]
@@ -346,6 +454,7 @@ pub struct ProviderUpdate {
     pub vision: Option<ProviderBinding>,
     #[serde(default)]
     pub scene_policies: Vec<ProviderScenePolicy>,
+    pub web_search: Option<WebSearchUpdate>,
 }
 
 #[skip_serializing_none]
@@ -404,6 +513,9 @@ crate::typescript::module! {
     types: [ModelCapability,
     ProviderModel,
     ProviderConnectionAdapter,
+    WebSearchEngine,
+    WebSearchConfig,
+    WebSearchUpdate,
     ProviderVerificationStatus,
     ProviderVerification,
     ProviderConnection,

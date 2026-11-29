@@ -26,7 +26,7 @@
 Every block in `blocks` (or passed as `block` to `note_doc_append_block` / `vv_doc_append_block`) uses camelCase wire keys:
 
 - `id` (`string`, required): stable block identifier (e.g. `"b1"`, `"b_kpi_1"`).
-- `type` (`string`, required): one of the 24 `BlockKind` wire discriminators below; its variant fields are flattened at the top level of the block object.
+- `type` (`string`, required): one of the 29 `BlockKind` wire discriminators below; its variant fields are flattened at the top level of the block object.
 - `collapsed` (`boolean`, optional): initial fold state (commonly `true` on `toggle` blocks holding long logs).
 - `children` (`DocBlock[]`, optional): nested child blocks (e.g. indented `list` items or `toggle` body blocks).
 
@@ -46,7 +46,7 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 }
 ```
 
-## All 24 `BlockKind` Contracts
+## All 29 `BlockKind` Contracts
 
 ### Basic (6)
 
@@ -257,4 +257,68 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 
 ```json
 { "id": "b_issues", "type": "issueList", "repo": "vibevalley", "status": "in_progress", "tag": "Note", "limit": 10 }
+```
+
+### Interactive Visuals, Typesetting & External Embeds (5)
+
+| `type` | Required Fields | Optional Fields | Notes |
+|---|---|---|---|
+| `typst` | `source: string` | `title?: string` | Native Typst mathematical & document typesetting block |
+| `svgArtifact` | `svgMarkup: string` | `title?: string`, `steps?: SvgArtifactStep[]`, `annotations?: SvgNodeAnnotation[]`, `widgetSpec?: string` | Native `VvSvgStage` interactive architecture stage with walkthrough stepper and bidirectional `VvGenUi` state sync |
+| `embed` | `url: string` | `mode?: "card"\|"player"`, `meta?: EmbedMeta`, `caption?: string` | Rich external embed (YouTube/Bilibili click-to-load facade, zero-WebView X/Twitter card, GitHub/Figma/Web OpenGraph card) |
+| `motionScene` | `source: string` | `title?: string`, `durationSecs?: number`, `posterTimeSecs?: number`, `height?: number`, `autoplay?: boolean`, `loopPlayback?: boolean` | Deterministic 2D + SVG Dolly motion timeline block |
+| `widget` | `widgetId: string` | `title?: string`, `source?: string`, `propsJson?: string`, `stateKey?: string`, `height?: number` | Sandboxed QuickJS + `VvGenUi` interactive widget block |
+
+#### Papertrails Explainable Architecture SVG Specification (`svgArtifact`)
+
+When authoring `svgMarkup` for `svgArtifact`:
+
+1. **Semantic CSS Palette (`var(--vv-*)`)**: Use `var(--vv-bg)`, `var(--vv-surface)`, `var(--vv-ink)`, `var(--vv-muted)`, `var(--vv-line)`, `var(--vv-accent)`, `var(--vv-accent-soft)`, `var(--vv-ok)`, `var(--vv-warn)`, and `var(--vv-water)`. `VvSvgStage` injects both Light and Dark Papertrails definitions and resolves them to concrete hex colors for retina `resvg` rasterization.
+2. **Geometry & Typography Hygiene**:
+   - Declare explicit `viewBox="0 0 W H"` and rounded rectangles (`rx="8"`–`12"`).
+   - Keep `>= 14px` padding between `<text>` baselines and card borders; use orthogonal connectors (`M x1 y1 L x2 y1 L x2 y2`) for clean routing.
+   - Never use `<foreignObject>` or external scripts.
+3. **Interactive Walkthrough & State Bindings**:
+   - `data-node="<id>"` (or `data-node-id`) on `<rect>` / `<g>` registers a clickable hit-target matched against `annotations[].nodeId` and `steps[].focusNodes`.
+   - `data-group="<group>"` groups related nodes; `data-edge-from="<src>" data-edge-to="<dst>"` tags edges.
+   - `data-step="1,2"` or `data-step="*"` drives the walkthrough stepper (non-matching steps dim to `opacity="0.24"` when `activeStep > 0`).
+   - `data-bind-text="{{key}}..."`, `data-bind-visible="boolKey"` / `"!boolKey"`, `data-bind-stroke="toneKey"`, and `{{key}}` inside `<text>` bind live state from the linked `widgetSpec` (`VvGenUi`) JSONL controls.
+
+```json
+{
+  "id": "b_svg_stage",
+  "type": "svgArtifact",
+  "title": "Outbox Pipeline",
+  "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 200\"><rect data-node=\"gateway\" data-step=\"1\" x=\"32\" y=\"68\" width=\"150\" height=\"60\" rx=\"10\" fill=\"var(--vv-surface)\" stroke=\"var(--vv-line)\" stroke-width=\"1.5\"/><text x=\"107\" y=\"103\" text-anchor=\"middle\" fill=\"var(--vv-ink)\" font-size=\"14\" data-bind-text=\"Gateway {{qps}}/s\">Gateway</text><path data-edge-from=\"gateway\" data-edge-to=\"outbox\" data-step=\"2\" d=\"M 182 98 L 250 98\" stroke=\"var(--vv-line)\" stroke-width=\"1.5\" fill=\"none\"/><rect data-node=\"outbox\" data-step=\"2\" data-bind-stroke=\"outboxTone\" x=\"250\" y=\"68\" width=\"160\" height=\"60\" rx=\"10\" fill=\"var(--vv-surface)\" stroke=\"var(--vv-accent)\" stroke-width=\"2\"/><text x=\"330\" y=\"103\" text-anchor=\"middle\" fill=\"var(--vv-ink)\" font-size=\"14\">Service + Outbox</text></svg>",
+  "steps": [
+    { "step": 1, "title": "Ingress", "summary": "Boundary validation", "focusNodes": ["gateway"] },
+    { "step": 2, "title": "Outbox Tx", "summary": "Atomic persistence + enqueue", "focusNodes": ["outbox"] }
+  ],
+  "annotations": [
+    { "nodeId": "gateway", "title": "Gateway", "detail": "Boundary decode & auth", "badge": "HTTP/IPC", "statePatchJson": "{\"outboxTone\":\"water\"}" },
+    { "nodeId": "outbox", "title": "Service + Outbox", "detail": "Single DB transaction", "badge": "SQLite WAL", "statePatchJson": "{\"outboxTone\":\"accent\"}" }
+  ],
+  "widgetSpec": "{\"op\":\"state_init\",\"state\":{\"qps\":1200,\"outboxTone\":\"accent\"}}\n{\"op\":\"set_node\",\"root\":true,\"node\":{\"id\":\"root\",\"kind\":\"select\",\"bind\":\"outboxTone\",\"label\":\"Outbox Tone\",\"options\":[{\"value\":\"accent\",\"label\":\"Normal\"},{\"value\":\"warn\",\"label\":\"Backpressure\"}]}}\n{\"op\":\"done\"}"
+}
+```
+
+```json
+{
+  "id": "b_embed",
+  "type": "embed",
+  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42",
+  "mode": "player"
+}
+```
+
+```json
+{ "id": "b_typst", "type": "typst", "title": "Throughput", "source": "$ Q = N / R $" }
+```
+
+```json
+{ "id": "b_motion", "type": "motionScene", "title": "Sweep", "source": "{}", "durationSecs": 3 }
+```
+
+```json
+{ "id": "b_widget", "type": "widget", "widgetId": "counter", "title": "Counter", "height": 220 }
 ```

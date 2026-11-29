@@ -82,6 +82,8 @@ impl Orchestrator {
         }));
         tools.push(Box::new(TypedToolAdapter(Remember(memory.clone()))));
         tools.push(Box::new(TypedToolAdapter(RewriteMemory(memory))));
+        let setting = self.setting.clone();
+        tools.extend(vibevalley_runtime::agent::tools::web_tools(Arc::new(move || setting.search_settings())));
         tools
     }
 

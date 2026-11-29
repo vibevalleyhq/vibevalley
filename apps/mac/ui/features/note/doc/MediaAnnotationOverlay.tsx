@@ -1,7 +1,7 @@
 import { computed, effect, Image, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Issue, IssueId, MediaAnnotation, MediaAnnotationRect, MediaAnnotationSeverity } from "@vibevalley/protocol";
+import type { Issue, IssueId, MediaAnnotation, MediaAnnotationRect, MediaAnnotationSeverity, NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { TextArea, TextInput } from "../../../design/Field";
@@ -22,6 +22,7 @@ import {
   severityVisualOf,
   translateNormalizedRect,
 } from "./mediaAnnotationModel";
+import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
 
 function severityLabel(sev: MediaAnnotationSeverity): string {
   return t(`web.note.annotation.severity.${sev}`);
@@ -465,6 +466,7 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
 interface MediaAnnotationStageProps {
   readonly scopeId: string;
   readonly src: string;
+  readonly noteId?: NoteId | undefined;
   readonly caption?: string | undefined;
   readonly annotations: readonly MediaAnnotation[];
   readonly editable?: boolean | undefined;
@@ -487,9 +489,14 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   const localSelectedId = signal<string | undefined>(undefined);
   const bounds = signal({ width: 0, height: 0 });
   const natural = signal<{ readonly src: string; readonly width: number; readonly height: number } | undefined>(undefined);
+  const resolvedMediaSrc = useResolvedNoteMediaSrc(
+    () => props.src,
+    () => props.noteId,
+  );
+  const displaySrc = computed(() => resolvedMediaSrc() ?? props.src);
 
   effect(() => {
-    const src = props.src;
+    const src = displaySrc();
     if (!src) {
       natural.set(undefined);
       return;
@@ -514,7 +521,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   const totalCount = computed(() => props.annotations.length);
   const natSame = computed(() => {
     const n = natural();
-    return n !== undefined && n.src === props.src ? n : undefined;
+    return n !== undefined && n.src === displaySrc() ? n : undefined;
   });
 
   return (
@@ -589,6 +596,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
         onLayout={(e) => bounds.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
         class={`relative w-full overflow-hidden rounded-md border border-line bg-page ${props.stageClass ?? "h-64"}`}
       >
+        <VdpAnchor testId={`media-annot-stage-${props.scopeId}`} role="img" />
         <If
           when={
             totalCount() === 0 && !addMode() && (props.onOpenLightbox !== undefined || (props.editable !== false && props.onChangeAnnotations !== undefined))
@@ -620,7 +628,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
             </If>
           </View>
         </If>
-        <Image src={props.src} accessibilityLabel={props.caption || props.src} class="h-full w-full object-contain" />
+        <Image src={displaySrc()} accessibilityLabel={props.caption || props.src} class="h-full w-full object-contain" />
         <MediaAnnotationOverlay
           scopeId={props.scopeId}
           annotations={props.annotations}

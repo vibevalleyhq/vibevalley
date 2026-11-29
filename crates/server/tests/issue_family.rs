@@ -184,7 +184,11 @@ fn a_draft_writes_the_issue_up_and_leaves_no_trace() {
     gate.release();
     let drafted = wait_issue(&w.board, "1", "drafted", |t| t.refining.is_none() && t.title != "Port");
     assert_eq!(drafted.title, "Serve on a port");
-    assert_eq!(drafted.description, "Why\nit has none\n\nTo do\n- add a flag\n\nFiles\n- src/main.rs");
+    assert_eq!(drafted.description, "Why it has none To do add a flag Files");
+    let markdown = block_on(w.board.read_body_note_markdown_async(&drafted));
+    assert!(markdown.contains("Why") && markdown.contains("it has none"), "{markdown}");
+    assert!(markdown.contains("- add a flag"), "{markdown}");
+    assert!(markdown.contains("- src/main.rs"), "{markdown}");
     assert_eq!(drafted.criteria, vec!["app --port 8080 serves"]);
     assert_eq!(drafted.questions[0].options, vec!["8080", "9090"]);
     assert_eq!((drafted.status, drafted.was_sent()), (IssueStatus::Backlog, false));

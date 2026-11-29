@@ -52,7 +52,7 @@ enum Want<'a> {
 
 fn gathered(issues_slice: &[Issue], sessions: &[Session], crons: &[Cron], user_mentions: &[UserMention]) -> Vec<Bare> {
     let mut out = vec![];
-    let issues: HashMap<&str, &Issue> = issues_slice.iter().map(|i| (i.id.as_str(), i)).collect();
+    let session_issues = crate::rules::session_issues_map(issues_slice);
     let mut children: HashMap<&str, Vec<&Issue>> = HashMap::new();
     for item in issues_slice {
         if let Some(p) = &item.parent {
@@ -65,7 +65,8 @@ fn gathered(issues_slice: &[Issue], sessions: &[Session], crons: &[Cron], user_m
         if !is_farm_worker(h) {
             continue;
         }
-        let Some(want) = want_of(h, &issues) else { continue };
+        let issue = session_issues.get(h.id.as_str()).copied();
+        let Some(want) = want_of(h, issue) else { continue };
         let from = InboxFrom::Session(InboxFromSession {
             id: h.id.clone(),
             name: h.name.clone(),
@@ -86,11 +87,7 @@ fn gathered(issues_slice: &[Issue], sessions: &[Session], crons: &[Cron], user_m
             Want::Fix => (format!("{}:fix:{}", h.id, h.runs), InboxKind::Fix, cut(summary, 40), at),
             Want::Interrupted => (format!("{}:interrupted:{}", h.id, h.runs), InboxKind::Interrupted, cut(summary, 40), at),
             Want::Conflict => {
-                let files = h
-                    .issue_id()
-                    .and_then(|i| issues.get(i))
-                    .and_then(|i| i.conflict.as_ref())
-                    .map_or(0, |c| c.files.len());
+                let files = issue.and_then(|i| i.conflict.as_ref()).map_or(0, |c| c.files.len());
                 (
                     format!("{}:conflict:{}", h.id, h.runs),
                     InboxKind::Conflict,
@@ -172,11 +169,8 @@ fn gathered(issues_slice: &[Issue], sessions: &[Session], crons: &[Cron], user_m
 }
 
 /// `wantOf`: what a session asks of the user; its issue's stage says it.
-fn want_of<'a>(h: &Session, issues: &HashMap<&str, &'a Issue>) -> Option<Want<'a>> {
-    let issue = h
-        .issue_id()
-        .and_then(|i| issues.get(i).copied())
-        .filter(|i| i.latest_session_id().is_some_and(|s| *s == h.id));
+fn want_of<'a>(h: &Session, issue: Option<&'a Issue>) -> Option<Want<'a>> {
+    let issue = issue.filter(|i| i.latest_session_id().is_some_and(|s| *s == h.id));
     let Some(issue) = issue else {
         return match need_of(h, None)? {
             Need::Retrying { .. } => None,

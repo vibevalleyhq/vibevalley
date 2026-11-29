@@ -4,14 +4,17 @@ import { expect, open, test } from "nsh/test";
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 
-import { fakeHost } from "../../../fixtures/fakeHost";
+import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
-async function mountVoiceSettings(options: { locale?: "en" | "zh"; colorScheme?: "light" | "dark"; motion?: "off" | "on" | "system" } = {}) {
+async function mountVoiceSettings(
+  options: { route?: string; locale?: "en" | "zh"; colorScheme?: "light" | "dark"; motion?: "off" | "on" | "system" } = {},
+  configure?: (fake: FakeHost) => void,
+) {
   const locale = options.locale ?? "en";
   setLocale(locale);
   const fake = fakeHost(scenarios.typical, {
-    route: "/settings/voice",
+    route: options.route ?? "/settings/models/voice",
     locale,
     ...(options.motion ? { motion: options.motion } : {}),
   });
@@ -43,6 +46,7 @@ async function mountVoiceSettings(options: { locale?: "en" | "zh"; colorScheme?:
     voiceState = { phase: "idle", muted: false, micLevel: 0, problem: null, heard: "", said: "" };
     return voiceState;
   });
+  configure?.(fake);
 
   const app = await open("../../../app/main.tsx", {
     width: 1200,
@@ -56,15 +60,21 @@ async function mountVoiceSettings(options: { locale?: "en" | "zh"; colorScheme?:
   return { app, fake };
 }
 
-test("Voice & Call renders Orb, Waveform, MOSS Live stage, and inline model/key configuration in Light and Dark themes", async () => {
+test("Voice Stage renders Orb, Waveform, MOSS Live stage, and read-only binding summary without duplicate key/select inputs in Light and Dark themes", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const { app, fake } = await mountVoiceSettings({ colorScheme, locale: "en" });
     expect(app.count("id:voice-orb")).toBe(1);
     expect(app.count("id:native-call-waveform")).toBe(1);
-    expect(app.count("id:voice-key-row")).toBe(1);
-    expect(app.count("id:voice-live-model")).toBe(1);
-    expect(app.count("id:voice-speech-model")).toBe(1);
-    expect(app.count("id:voice-transcription-model")).toBe(1);
+    expect(app.count("id:voice-config-group")).toBe(1);
+    expect(app.count("id:voice-binding-live")).toBe(1);
+    expect(app.count("id:voice-binding-speech")).toBe(1);
+    expect(app.count("id:voice-binding-transcription")).toBe(1);
+    expect(app.count("id:voice-go-models")).toBe(1);
+    // Provider API key and model dropdowns live solely in Models & Voice policy/provider tabs.
+    expect(app.count("id:voice-key-row")).toBe(0);
+    expect(app.count("id:voice-live-model")).toBe(0);
+    expect(app.count("id:voice-speech-model")).toBe(0);
+    expect(app.count("id:voice-transcription-model")).toBe(0);
 
     await app.press("id:native-call-start");
     await fake.pumpUntil(app, () => app.count("id:native-call-heard") === 1);
@@ -81,19 +91,40 @@ test("Voice & Call renders Orb, Waveform, MOSS Live stage, and inline model/key 
   }
 });
 
-test("Voice & Call respects reduceMotion off and saves updated MOSS key and model bindings", async () => {
-  const { app, fake } = await mountVoiceSettings({ locale: "en", motion: "off" });
+test("Voice Stage respects reduceMotion off, previews voice catalog, and navigates to Scene Policy via manage link", async () => {
+  const { app, fake } = await mountVoiceSettings({ route: "/settings/voice", locale: "en", motion: "off" }, (f) => {
+    f.respond("provider.get", () => ({
+      revision: 3,
+      connections: [{ id: "moss", name: "MOSS", adapter: "moss", enabled: true, key: { source: "settings", hint: "…1234" }, models: [] }],
+      orchestrator: null,
+      polish: null,
+      image: null,
+      understanding: null,
+      speech: { connection: "moss", model: "moss-tts-1.5-flash" },
+      speakers: null,
+      voiceDesign: null,
+      transcription: { connection: "moss", model: "moss-transcribe-1.0" },
+      live: { connection: "moss", model: "moss-live-1.0" },
+      vision: null,
+      scenePolicies: [],
+    }));
+    f.respond("provider.voice.list", () => ({
+      voices: [
+        { id: "v-1", name: "Ash" },
+        { id: "v-2", name: "Cedar" },
+      ],
+      hasMore: false,
+    }));
+  });
+
   expect(app.count("id:voice-orb")).toBe(1);
   expect(app.count("id:native-call-waveform")).toBe(1);
+  await fake.pumpUntil(app, () => app.count("id:voice-catalog-row") === 1 && app.texts().includes("Ash"));
+  expect(app.texts()).toContain("MOSS · moss-live-1.0");
+  expect(app.texts()).toContain("MOSS · moss-tts-1.5-flash");
+  expect(app.texts()).toContain("MOSS · moss-transcribe-1.0");
+  expect(app.texts()).toContain("Cedar");
 
-  await app.type("id:voice-key-row >> id:secret", "moss-secret-9999");
-  await fake.pump(app);
-  expect(app.count("id:save-bar-dirty")).toBe(1);
-  await app.press("id:save");
-  await fake.pump(app);
-
-  const updateCall = fake.calls.findLast((c) => c.op === "provider.update");
-  expect(updateCall).toBeDefined();
-  const payload = updateCall!.payload as { connections: { adapter?: string; key?: string }[] };
-  expect(payload.connections.find((c) => c.adapter === "moss")?.key).toBe("moss-secret-9999");
+  await app.press("id:voice-go-models");
+  await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1);
 });

@@ -7,8 +7,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::rust_scan::{
-    LineIndex, SourceFile, is_excluded_by_cfg_test, is_ident_char, is_ident_start, normalize_posix_path, strip_cfg_test_and_collect_excluded,
-    strip_rust_comments_and_literals, walk_matching_files,
+    LineIndex, RustPathRef as PathRef, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test, is_ident_char, is_snake_case_module_name,
+    normalize_posix_path, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, tokenize_rust, walk_matching_files,
 };
 
 const USAGE: &str = "\
@@ -116,26 +116,6 @@ pub struct DepsReport {
     pub ui_violations: Vec<UiLayerViolation>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum TokKind {
-    Ident,
-    Punct,
-}
-
-#[derive(Debug, Clone)]
-struct Tok {
-    kind: TokKind,
-    text: String,
-    offset: usize,
-}
-
-#[derive(Debug, Clone)]
-struct PathRef {
-    segments: Vec<String>,
-    offset: usize,
-    inline_mods: Vec<String>,
-}
-
 fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
@@ -143,240 +123,6 @@ fn round2(value: f64) -> f64 {
 fn compute_instability(fan_in: usize, fan_out: usize) -> f64 {
     let total = fan_in + fan_out;
     if total == 0 { 0.0 } else { round2(fan_out as f64 / total as f64) }
-}
-
-fn is_snake_case_module_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let Some(&first) = bytes.first() else {
-        return false;
-    };
-    first.is_ascii_lowercase() && bytes[1..].iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-fn tokenize_rust(code: &str) -> Vec<Tok> {
-    let bytes = code.as_bytes();
-    let len = bytes.len();
-    let mut tokens = Vec::new();
-    let mut i = 0usize;
-
-    while i < len {
-        let b = bytes[i];
-        if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
-            i += 1;
-            continue;
-        }
-        if b == b'r' && bytes.get(i + 1) == Some(&b'#') && bytes.get(i + 2).copied().is_some_and(is_ident_start) {
-            let start = i;
-            i += 2;
-            while i < len && is_ident_char(bytes[i]) {
-                i += 1;
-            }
-            tokens.push(Tok {
-                kind: TokKind::Ident,
-                text: code[start + 2..i].to_owned(),
-                offset: start,
-            });
-            continue;
-        }
-        if is_ident_start(b) {
-            let start = i;
-            i += 1;
-            while i < len && is_ident_char(bytes[i]) {
-                i += 1;
-            }
-            tokens.push(Tok {
-                kind: TokKind::Ident,
-                text: code[start..i].to_owned(),
-                offset: start,
-            });
-            continue;
-        }
-        if b == b':' && bytes.get(i + 1) == Some(&b':') {
-            tokens.push(Tok {
-                kind: TokKind::Punct,
-                text: "::".to_owned(),
-                offset: i,
-            });
-            i += 2;
-            continue;
-        }
-        let ch = code[i..].chars().next().expect("valid UTF-8 at token boundary");
-        tokens.push(Tok {
-            kind: TokKind::Punct,
-            text: ch.to_string(),
-            offset: i,
-        });
-        i += ch.len_utf8();
-    }
-
-    tokens
-}
-
-fn parse_use_tree(tokens: &[Tok], start_index: usize, prefix: &[String], inline_mods: &[String], start_offset: usize, out: &mut Vec<PathRef>) -> usize {
-    let mut i = start_index;
-    let mut segments = prefix.to_vec();
-
-    if tokens.get(i).is_some_and(|t| t.text == "::") {
-        i += 1;
-    }
-
-    while i < tokens.len() {
-        let tok = &tokens[i];
-        if tok.text == "{" {
-            i += 1;
-            while i < tokens.len() && tokens[i].text != "}" {
-                i = parse_use_tree(tokens, i, &segments, inline_mods, start_offset, out);
-                if tokens.get(i).is_some_and(|t| t.text == ",") {
-                    i += 1;
-                }
-            }
-            if tokens.get(i).is_some_and(|t| t.text == "}") {
-                i += 1;
-            }
-            return i;
-        }
-
-        if tok.text == "*" {
-            let mut star_segs = segments;
-            star_segs.push("*".to_owned());
-            out.push(PathRef {
-                segments: star_segs,
-                offset: tok.offset,
-                inline_mods: inline_mods.to_vec(),
-            });
-            return i + 1;
-        }
-
-        if tok.kind == TokKind::Ident {
-            if tok.text != "self" || segments.is_empty() {
-                segments.push(tok.text.clone());
-            }
-            let ref_offset = if segments.len() == 1 { tok.offset } else { start_offset };
-            i += 1;
-            if tokens.get(i).is_some_and(|t| t.text == "::") {
-                i += 1;
-                continue;
-            }
-            if tokens.get(i).is_some_and(|t| t.kind == TokKind::Ident && t.text == "as") {
-                i += 2;
-            }
-            if !segments.is_empty() {
-                out.push(PathRef {
-                    segments,
-                    offset: ref_offset,
-                    inline_mods: inline_mods.to_vec(),
-                });
-            }
-            return i;
-        }
-
-        break;
-    }
-
-    i
-}
-
-fn is_use_statement_position(tokens: &[Tok], index: usize) -> bool {
-    if index == 0 {
-        return true;
-    }
-    let Some(prev) = tokens.get(index - 1) else {
-        return true;
-    };
-    if matches!(prev.text.as_str(), ";" | "{" | "}" | "]") {
-        return true;
-    }
-    if prev.kind == TokKind::Ident && prev.text == "pub" {
-        return true;
-    }
-    if prev.text == ")" {
-        let mut depth = 0usize;
-        for k in (0..index).rev() {
-            if tokens[k].text == ")" {
-                depth += 1;
-            } else if tokens[k].text == "(" {
-                depth -= 1;
-                if depth == 0 {
-                    return k > 0 && tokens[k - 1].kind == TokKind::Ident && tokens[k - 1].text == "pub";
-                }
-            }
-        }
-    }
-    false
-}
-
-fn extract_path_refs(tokens: &[Tok]) -> Vec<PathRef> {
-    let mut refs = Vec::new();
-    let mut brace_stack: Vec<Option<String>> = Vec::new();
-    let active_inline_mods = |stack: &[Option<String>]| -> Vec<String> { stack.iter().filter_map(|m| m.clone()).collect() };
-
-    let mut i = 0usize;
-    while i < tokens.len() {
-        let tok = &tokens[i];
-
-        if tok.kind == TokKind::Ident
-            && tok.text == "mod"
-            && tokens.get(i + 1).is_some_and(|t| t.kind == TokKind::Ident)
-            && tokens.get(i + 2).is_some_and(|t| t.text == "{")
-        {
-            brace_stack.push(Some(tokens[i + 1].text.clone()));
-            i += 3;
-            continue;
-        }
-
-        if tok.text == "{" {
-            brace_stack.push(None);
-            i += 1;
-            continue;
-        }
-
-        if tok.text == "}" {
-            brace_stack.pop();
-            i += 1;
-            continue;
-        }
-
-        if tok.kind == TokKind::Ident && tok.text == "use" && tokens.get(i + 1).is_none_or(|t| t.text != "<") && is_use_statement_position(tokens, i) {
-            let mods = active_inline_mods(&brace_stack);
-            i = parse_use_tree(tokens, i + 1, &[], &mods, tok.offset, &mut refs);
-            while i < tokens.len() && tokens[i].text != ";" {
-                i += 1;
-            }
-            if tokens.get(i).is_some_and(|t| t.text == ";") {
-                i += 1;
-            }
-            continue;
-        }
-
-        let start_offset = tok.offset;
-        let mut cursor = i;
-        if tokens.get(cursor).is_some_and(|t| t.text == "::") {
-            cursor += 1;
-        }
-        if let Some(head) = tokens.get(cursor)
-            && head.kind == TokKind::Ident
-            && matches!(head.text.as_str(), "crate" | "super" | "self")
-            && tokens.get(cursor + 1).is_some_and(|t| t.text == "::")
-        {
-            let mut segments = vec![head.text.clone()];
-            cursor += 1;
-            while tokens.get(cursor).is_some_and(|t| t.text == "::") && tokens.get(cursor + 1).is_some_and(|t| t.kind == TokKind::Ident) {
-                segments.push(tokens[cursor + 1].text.clone());
-                cursor += 2;
-            }
-            refs.push(PathRef {
-                segments,
-                offset: start_offset,
-                inline_mods: active_inline_mods(&brace_stack),
-            });
-            i = cursor;
-            continue;
-        }
-
-        i += 1;
-    }
-
-    refs
 }
 
 fn resolve_crate_relative_segments(path_ref: &PathRef, file_mod_path: &[String]) -> Option<Vec<String>> {
@@ -707,7 +453,7 @@ pub fn analyze_rust_crate_deps(
         let tokens = tokenize_rust(non_test_code);
         let index = LineIndex::new(&file.text);
 
-        for path_ref in extract_path_refs(&tokens) {
+        for path_ref in extract_rust_path_refs(&tokens, None, true) {
             let Some(resolved) = resolve_crate_relative_segments(&path_ref, &mod_path) else {
                 continue;
             };

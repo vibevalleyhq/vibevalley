@@ -21,8 +21,50 @@ pub fn trigger_of(kind: RunTriggerKind, message: Option<String>) -> RunTrigger {
 }
 
 impl SessionEngine {
-    /// A round of `session` on `issue` starts now.
-    pub(super) async fn begin_run_async(&self, session: &str, issue: &str, trigger: RunTrigger) -> Result<String> {
+    pub fn active_run_id(&self, session: &str) -> Option<String> {
+        self.extra(session).run
+    }
+
+    pub async fn append_run_heard_async(&self, session: &str, message_ids: &[String]) -> Result<()> {
+        if message_ids.is_empty() {
+            return Ok(());
+        }
+        let _extra_guard = self.0.extra_lock.lock().await;
+        let Some(id) = self.extra(session).run else {
+            return Ok(());
+        };
+        let session_svc = self.0.ctx.service.session.clone();
+        self.0
+            .durable
+            .write_with_async((session_svc, id, message_ids.to_vec()), |tx, ctx| {
+                let (session_svc, id, message_ids) = (ctx.0.clone(), ctx.1.clone(), ctx.2.clone());
+                Box::pin(async move {
+                    if let Some(mut run) = session_svc.run_in_tx(tx.transaction(), &id).await.map_err(DbError::into_durable_error)? {
+                        let mut changed = false;
+                        for mid in message_ids {
+                            if !mid.is_empty() && !run.heard.contains(&mid) {
+                                run.heard.push(mid);
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            session_svc.put_run_in_tx(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// A round of `session` starts now.
+    pub(super) async fn begin_run_async(&self, session: &str, trigger: RunTrigger) -> Result<String> {
+        self.begin_run_with_heard_async(session, trigger, Vec::new()).await
+    }
+
+    /// A round of `session` starts now with initial `heard` message ids recorded.
+    pub(super) async fn begin_run_with_heard_async(&self, session: &str, trigger: RunTrigger, heard: Vec<String>) -> Result<String> {
         // A round still open (the agent never said it ended) ends here.
         self.end_run_async(session, Outcome::Interrupted, "", None).await?;
         let next_num = {
@@ -35,9 +77,8 @@ impl SessionEngine {
             subagents: None,
             id: id.clone(),
             session: session.into(),
-            issue: Some(issue.into()),
             triggered_by: trigger,
-            heard: vec![],
+            heard,
             started_at: now(),
             ended_at: None,
             outcome: None,
@@ -51,19 +92,9 @@ impl SessionEngine {
         let saved_extra = self
             .0
             .durable
-            .write_with_async((session_svc, session.to_string(), issue.to_string(), run, extra), |tx, ctx| {
-                let (session_svc, session, issue, mut run, extra) = (ctx.0.clone(), ctx.1.clone(), ctx.2.clone(), ctx.3.clone(), ctx.4.clone());
+            .write_with_async((session_svc, session.to_string(), run, extra), |tx, ctx| {
+                let (session_svc, session, run, extra) = (ctx.0.clone(), ctx.1.clone(), ctx.2.clone(), ctx.3.clone());
                 Box::pin(async move {
-                    if run.triggered_by.kind != RunTriggerKind::Refine {
-                        for sub in tx
-                            .submissions_async(&super::delivery::delivery_conversation(&issue))
-                            .await?
-                            .into_iter()
-                            .filter(|s| s.status == vibevalley_runtime::agent::durable::SubmissionStatus::Queued)
-                        {
-                            super::delivery::bind(tx, &mut run, &sub).await?;
-                        }
-                    }
                     session_svc.put_run_in_tx(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
                     session_svc
                         .put_extra_in_tx(tx.transaction(), &session, &extra)
@@ -105,7 +136,6 @@ impl SessionEngine {
                             run.summary = summary;
                             run.spent = spent;
                             session_svc.put_run_in_tx(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;
-                            super::delivery::settle_run(tx, &run).await?;
                         }
                         session_svc
                             .put_extra_in_tx(tx.transaction(), &session, &extra)

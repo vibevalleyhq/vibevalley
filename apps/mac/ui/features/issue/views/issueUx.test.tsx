@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Agent, Issue, IssueId, Session, SessionId, SliceBundle } from "@vibevalley/protocol";
+import type { Agent, DocView, Issue, IssueId, Note, Session, SessionId, SliceBundle } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -13,6 +13,7 @@ const LONG_TITLE = "Polish mobile responsive layout for remote worktree session 
 
 function makeIssueFixture(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
+    bodyNoteId: `note_${overrides.id}` as Issue["bodyNoteId"],
     description: "Ensure long titles stay intact across cards and detail views.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "in_review",
@@ -118,8 +119,8 @@ test("IssueDetail shows full unclamped title, omits empty repo crumb, localizes 
   expect(reqBox).toBeDefined();
   expect(askBox!.y + askBox!.height).toBeLessThanOrEqual(reqBox!.y);
   expect(app.count("id:issue-progress-bar")).toBe(1);
-  // Without a thread channel in collab slice, inline comment composer is gracefully omitted.
-  expect(app.count("id:issue-comment-composer")).toBe(0);
+  // Comment composer is always available on issue detail even before a thread channel is materialized.
+  expect(app.count("id:issue-comment-composer")).toBe(1);
 
   await app.press("id:issue-error-settings");
   await fake.pumpUntil(app, () => app.count("id:settings-providers") === 1);
@@ -182,7 +183,7 @@ test("IssueDetail renders inline comment composer when an issue thread channel e
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:issue-comment-composer") === 1);
-  expect(app.count("id:issue-comment-composer >> id:composer-input")).toBe(1);
+  expect(app.count("id:issue-comment-composer >> id:issue-comment-input")).toBe(1);
 });
 
 test("Board integrates filter bar, preserves long card titles, and suppresses unassigned badge on backlog drafts", async () => {
@@ -304,6 +305,43 @@ test("Board uses professional PM lane labels without concurrency badge, renders 
     },
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
+  const compareBodyNote: Note = {
+    id: compareIssue.bodyNoteId,
+    title: compareIssue.title,
+    noteType: "doc",
+    sortOrder: 0,
+    by: "user",
+    byName: "User",
+    version: 1,
+    seq: 1,
+    versions: [],
+    at: SCENARIO_NOW - 10_000,
+    updated: SCENARIO_NOW - 1_000,
+  };
+  const compareDocView: DocView = {
+    noteId: compareIssue.bodyNoteId,
+    title: compareIssue.title,
+    blocks: [
+      { id: "p1", type: "prose", text: "Visual audit for Kanban cards:" },
+      {
+        id: "cmp1",
+        type: "compare",
+        title: "Board Card Polish",
+        beforeLabel: "Before",
+        beforeAsset: "att-before",
+        afterLabel: "After",
+        afterAsset: "att-after",
+      },
+    ],
+    wordCount: 5,
+    slideCount: 0,
+    extractedLinks: [],
+  };
+  fake.respond("note.get", () => compareBodyNote);
+  fake.respond("note.doc.view", () => compareDocView);
+  fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("note.suggestion.list", () => []);
   fake.respond("issue.history.list", [
     { issue: compareIssue, sessions: [], missingSessions: [] },
     { issue: imageIssue, sessions: [], missingSessions: [] },
@@ -334,9 +372,9 @@ test("Board uses professional PM lane labels without concurrency badge, renders 
   // Compare card carries the subtle Compare badge; plain image attachment does not.
   expect(app.count("id:card-preview-compare")).toBe(1);
 
-  // Clicking a card opens Quick-Peek modal with responsive viewport scaling and preview-first Compare content, dismissible via Close, or expandable to full screen.
+  // Clicking a card opens Quick-Peek modal with responsive viewport scaling and collaborative Compare content, dismissible via Close, or expandable to full screen.
   await app.press("id:issue-card >> nth=0");
-  await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1 && app.count("id:compare-card") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1 && app.count("id:doc-compare-cmp1") === 1);
   const peekBox = app.layout("id:issue-peek-surface");
   expect(peekBox).toBeDefined();
   expect(peekBox!.width).toBe(1124);
@@ -1560,5 +1598,90 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   expect(created?.payload).toMatchObject({
     title: "Assign external owner by code",
     owner: { kind: "agent", id: "antigravity-ide" },
+  });
+});
+
+test("IssueDetail persists Criteria toggles via issue.update, renders Markdown AnswerView and visual DeliveryReceiptCard", async () => {
+  setLocale("zh");
+  const session = makeFailedSession("s-criteria", "waiting for review");
+  session.lastRun = { outcome: "completed", summary: "Ready for check", at: SCENARIO_NOW - 30_000 };
+  const issue = makeIssueFixture({
+    id: "i-rich-1",
+    number: 91,
+    title: "Rich review experience",
+    status: "in_review",
+    deliver: "answer",
+    assignments: [
+      {
+        id: "assign-rich",
+        issue: "i-rich-1" as IssueId,
+        agent: "laozhou",
+        assignedAt: SCENARIO_NOW - 300_000,
+        executions: [{ kind: "worker", session: session.id, startedAt: SCENARIO_NOW - 300_000 }],
+      },
+    ],
+    criteria: ["Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
+    checks: [{ criterion: 1, result: "met", proof: "Verified in #91" }],
+    attachments: [{ id: "att-shot-1", name: "after.png", type: "image/png", size: 2048 }],
+    answer: {
+      conclusion: "## Root cause\n\nResolved `MediaBlock` URI decoding.",
+      evidence: ["Verified with **unit tests** and #91"],
+      unsure: [],
+      next: ["Run `make vdp`"],
+    },
+    deliveryReceipt: {
+      kind: "pull_request",
+      url: "https://github.com/org/repo/pull/91",
+      number: 91,
+      branch: "fix/ux-91",
+      summary:
+        '```compare\n{"title":"Header Fix","before":{"url":"https://example.com/b.png","label":"Before"},"after":{"url":"https://example.com/a.png","label":"After"}}\n```',
+    },
+    stage: { state: "reviewing", acts: [{ act: "complete", does: "move", status: "done", words: "none" }], lead: "complete" },
+  });
+
+  const state: SliceBundle = {
+    ...scenarios.empty.state,
+    board: { seq: 30, issues: [issue] },
+    sessions: { ...scenarios.empty.state.sessions, sessions: [{ ...session, phase: { _tag: "resting" }, phaseText: "resting" }] },
+  };
+  const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${issue.id}`, locale: "zh" });
+  fake.respond("issue.history.list", [{ issue, sessions: [session], missingSessions: [] }]);
+  fake.respond("issue.timeline.get", { milestones: [] });
+  fake.respond("attachment.file", (payload: unknown) => {
+    const id = (payload as { id?: string } | undefined)?.id ?? "";
+    return { path: `/tmp/${id}.png`, type: "image/png", name: `${id}.png` };
+  });
+  fake.respond("issue.update", (payload: unknown) => {
+    const p = payload as { id: string; criteria?: string[] };
+    return { ...issue, criteria: p.criteria ?? issue.criteria, seq: 31 };
+  });
+
+  const app = await open("../../../app/main.tsx", {
+    width: 1200,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:criterion") === 2 && app.count("id:delivery-receipt") === 1);
+
+  // DeliveryReceiptCard renders visual diff badge and verification gallery thumbnail
+  expect(app.count("id:delivery-receipt-visual-diff-badge")).toBe(1);
+  expect(app.count("id:delivery-receipt-gallery")).toBe(1);
+  expect(app.count("id:delivery-receipt-gallery-item-att-shot-1")).toBe(1);
+
+  // AnswerView renders Markdown and Criteria shows agent check + human verified tag
+  expect(app.count("id:issue-answer")).toBe(1);
+  expect(app.count("id:criterion-human-verified")).toBe(1);
+
+  // Toggling unchecked criterion persists [x] via issue.update
+  await app.press("id:criterion-tick >> nth=0");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.update"));
+  const updateCall = fake.calls.findLast((c) => c.op === "issue.update");
+  expect(updateCall?.payload).toMatchObject({
+    id: issue.id,
+    criteria: ["[x] Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
   });
 });

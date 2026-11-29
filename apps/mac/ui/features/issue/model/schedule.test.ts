@@ -11,6 +11,7 @@ import { addUtcDays, buildMonthGrid, buildScheduleForCards, groupScheduledByDay,
 
 function issueStub(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number }): Issue {
   return {
+    bodyNoteId: `note_${overrides.id}` as Issue["bodyNoteId"],
     title: `Issue ${overrides.number}`,
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

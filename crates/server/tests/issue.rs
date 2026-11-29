@@ -6,21 +6,21 @@ use std::sync::Arc;
 use crate::support::*;
 use serde_json::{Value, json};
 use vibevalley_protocol::{Caller, SliceKind};
-use vibevalley_server::{App, Config, Router, create_app_blocking};
+use vibevalley_server::{App, Config, Router, create_app};
 
 fn call(router: &Router, op: &str, payload: Value) -> Value {
     serde_json::to_value(router.call_as(Caller::User, op, payload)).unwrap()
 }
 
 fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_runtime::oar::Registry>) -> App {
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(registry),
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         tick_crons: false,
         ..Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -115,7 +115,7 @@ fn an_issue_goes_through_the_endpoints_from_create_to_done() {
     assert_eq!(history["data"][0]["sessions"][0]["id"], "w1", "{history}");
     let closed = call(router, "issue.comment.create", json!({ "id": id, "text": "more" }));
     assert_eq!(closed["bizCode"], 300002);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -137,5 +137,5 @@ fn an_unsent_issue_is_updated_and_deleted() {
     assert_eq!(call(router, "issue.delete", json!({ "id": id })), json!({ "bizCode": 0, "message": "ok" }));
     assert!(board_issues(app.test_internals().board).is_empty());
     assert_eq!(call(router, "issue.conversation.get", json!({ "id": id }))["bizCode"], 300001);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }

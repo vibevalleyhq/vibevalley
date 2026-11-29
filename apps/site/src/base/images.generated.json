@@ -29,16 +29,22 @@
       "srcset": "/gen/images/native-farm-e48bce5a67cc.webp 480w, /gen/images/native-farm-0d4226ac8aa7.webp 720w, /gen/images/native-farm-376b0189d6f2.webp 1080w, /gen/images/native-farm-c2256d395306.webp 1440w"
     },
     "native-workbench": {
-      "src": "/gen/images/native-workbench-2b269ce3bd63.webp",
-      "width": 1440,
-      "height": 880,
-      "srcset": "/gen/images/native-workbench-bb8f93ac3e33.webp 480w, /gen/images/native-workbench-b5de3ea9e40c.webp 720w, /gen/images/native-workbench-0800d0bdd12c.webp 1080w, /gen/images/native-workbench-2b269ce3bd63.webp 1440w"
+      "src": "/gen/images/native-workbench-e234100aeffc.webp",
+      "width": 2880,
+      "height": 1800,
+      "srcset": "/gen/images/native-workbench-486ff615a149.webp 480w, /gen/images/native-workbench-e1bd0533aab0.webp 720w, /gen/images/native-workbench-289ccac165fb.webp 1080w, /gen/images/native-workbench-e234100aeffc.webp 2880w"
     },
     "native-chat": {
-      "src": "/gen/images/native-chat-fa1b89bfaf6a.webp",
-      "width": 1440,
-      "height": 880,
-      "srcset": "/gen/images/native-chat-f5b33d6ea6c6.webp 480w, /gen/images/native-chat-1d978a6a8eb1.webp 720w, /gen/images/native-chat-6a502d947e90.webp 1080w, /gen/images/native-chat-fa1b89bfaf6a.webp 1440w"
+      "src": "/gen/images/native-chat-617ae917ae73.webp",
+      "width": 2880,
+      "height": 1800,
+      "srcset": "/gen/images/native-chat-360b012837d2.webp 480w, /gen/images/native-chat-b47b459fc9e8.webp 720w, /gen/images/native-chat-65f89246abbd.webp 1080w, /gen/images/native-chat-617ae917ae73.webp 2880w"
+    },
+    "native-notes": {
+      "src": "/gen/images/native-notes-c88b514424c3.webp",
+      "width": 2880,
+      "height": 1800,
+      "srcset": "/gen/images/native-notes-87bdaa9f2f50.webp 480w, /gen/images/native-notes-cb4476b7ce83.webp 720w, /gen/images/native-notes-1a10bbff99c4.webp 1080w, /gen/images/native-notes-c88b514424c3.webp 2880w"
     }
   }
 }

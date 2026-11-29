@@ -11,7 +11,7 @@ use vibevalley_protocol::{BizCode, Caller, IssueStageKind, IssueStatus};
 use vibevalley_runtime::agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
 use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_runtime::oar::{McpServer, Registry};
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 struct Model(Mutex<VecDeque<Completion>>);
 
@@ -117,7 +117,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = Arc::new(Model(Mutex::new(VecDeque::new())));
-    let server = create_app_blocking(config(dir.path(), model.clone(), clock.clone())).unwrap();
+    let server = vibevalley_runtime::rt::block_on(create_app(config(dir.path(), model.clone(), clock.clone()))).unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
     server.set_mcp_url(format!("{url}/mcp"));
@@ -198,18 +198,17 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     });
 
     let draft_id = draft["id"].as_str().unwrap();
-    let run = vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(draft_id))
-        .unwrap()
-        .pop()
-        .unwrap();
-    assert!(run.heard.is_empty());
-    let queued = vibevalley_runtime::rt::block_on(server.test_internals().runtime.durable_store().read_async(|tx| {
-        let conv = format!("issue:{draft_id}");
-        Box::pin(async move { tx.submissions_async(&conv).await })
-    }))
-    .unwrap();
-    assert_eq!(queued.len(), 1);
-    assert_eq!(queued[0].status, vibevalley_runtime::agent::durable::SubmissionStatus::Queued);
+    assert!(
+        vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(draft_id))
+            .unwrap()
+            .is_empty(),
+        "completed draft session leaves no worker run trace"
+    );
+    let pre_msgs = vibevalley_runtime::rt::block_on(server.test_internals().channel.issue_messages_async(draft_id)).unwrap();
+    assert!(
+        pre_msgs.iter().any(|m| m.text == "For the implementer"),
+        "pre-hire comment remains in primary thread for implementer: {pre_msgs:?}"
+    );
 
     model.0.lock().unwrap().extend([
         answer(Some(ToolCall {
@@ -270,11 +269,11 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         .count(),
         1
     );
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
     drop(listener);
     drop(server);
 
-    let reopened = create_app_blocking(config(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms())))).unwrap();
+    let reopened = vibevalley_runtime::rt::block_on(create_app(config(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms()))))).unwrap();
     assert_eq!(
         crate::support::board_issue(reopened.test_internals().board, &id).unwrap().status,
         IssueStatus::Done
@@ -300,7 +299,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         crate::support::board_issue(reopened.test_internals().board, &scheduled.id).unwrap().stage.state,
         IssueStageKind::Reviewing
     );
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 
 mod recovery;

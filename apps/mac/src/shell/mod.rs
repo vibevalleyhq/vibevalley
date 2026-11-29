@@ -27,7 +27,7 @@ pub use slots::{ChatTabStatus, DioramaSlot, GitSummary, InspectorSlot, Palette, 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use gpui::{Entity, FocusHandle, Subscription};
+use gpui::{AnyWindowHandle, Entity, FocusHandle, Subscription};
 use serde_json::Value;
 use vibevalley_files::FsChange;
 use vibevalley_terminal::TermSession;
@@ -72,6 +72,7 @@ pub struct WorkspaceProjects {
 
 /// Hosted chrome surfaces, layout visibility/widths, active route, and drag/resize tracking.
 pub struct HostChrome {
+    pub main_window: AnyWindowHandle,
     pub sidebar: Entity<HostedView>,
     pub inspector: Option<InspectorSlot>,
     pub workbench: Entity<HostedView>,

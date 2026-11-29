@@ -19,8 +19,8 @@ import {
 } from "./baseModel";
 import { buildSandboxedHtml } from "./noteFiles";
 
-test("baseModel covers all 12 BaseColumnKinds, default cells, timeline projection, and sandboxed HTML", () => {
-  expect(BaseColumnKindValues).toHaveLength(12);
+test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projection, and sandboxed HTML", () => {
+  expect(BaseColumnKindValues).toHaveLength(15);
   for (const kind of BaseColumnKindValues) {
     const col: BaseColumn = { id: `c_${kind}`, name: kind, kind };
     expect(columnKindIcon(kind)).toBeTruthy();
@@ -30,7 +30,7 @@ test("baseModel covers all 12 BaseColumnKinds, default cells, timeline projectio
 
   const firstRow: BaseRow = {
     id: "r1",
-    pageNoteId: "note-p1" as NoteId,
+    noteId: "note-p1" as NoteId,
     createdAt: 1_764_200_000_000,
     updatedAt: 1_764_250_000_000,
     cells: {
@@ -67,7 +67,7 @@ test("baseModel covers all 12 BaseColumnKinds, default cells, timeline projectio
   expect(cleanWikilinkText("Review [[note:note_123|Spec Doc]] and [[issue:iss_1|#4 Bug]]")).toBe("Review Spec Doc and #4 Bug");
 });
 
-test("BaseView switches all 4 views, renders all 12 columns, runs agentAction, and opens Row=Page drawer", async () => {
+test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, and opens 3-mode Row=Page drawer", async () => {
   setLocale("en");
   const app = await open("./baseViews.story.tsx", {
     width: 1280,
@@ -78,10 +78,19 @@ test("BaseView switches all 4 views, renders all 12 columns, runs agentAction, a
 
   await app.waitFor("id:note-base-view");
   expect(app.count("id:base-table-view")).toBe(1);
+  expect(app.count("id:base-decoration-banner")).toBe(1);
   expect(app.count("id:base-table-summary")).toBe(1);
   expect(app.count("id:base-summary-strip")).toBe(0);
   expect(app.texts()).toContain("Sum: 30");
   expect(app.count("id:base-cell-formula-r1-c_formula")).toBe(1);
+  expect(app.count("id:base-cell-rating-r1-c_rating")).toBe(1);
+  expect(app.count("id:base-cell-progress-r1-c_progress")).toBe(1);
+  expect(app.count("id:base-cell-url-r1-c_url")).toBe(1);
+  expect(app.count("id:base-add-column")).toBe(1);
+  expect(app.count("id:base-toolbar-filter")).toBe(1);
+  expect(app.count("id:base-toolbar-sort")).toBe(1);
+  expect(app.count("id:base-toolbar-group")).toBe(1);
+  expect(app.count("id:base-toolbar-fields")).toBe(1);
   expect(app.texts()).toContain("42");
 
   // Click noteRef link and issueRef link in Table view.
@@ -122,9 +131,14 @@ test("BaseView switches all 4 views, renders all 12 columns, runs agentAction, a
   await app.press("id:base-view-switcher-table");
   await app.waitFor("id:base-table-view");
 
-  // Row = Page drawer: linked row opens existing page; unlinked row creates page.
+  // Row = Page drawer: 3 display modes, linked row opens existing page; unlinked row creates page.
   await app.press("id:base-row-peek-r1");
   await app.waitFor("id:base-row-drawer");
+  expect(app.count("id:base-row-mode-modal")).toBe(1);
+  expect(app.count("id:base-row-mode-full")).toBe(1);
+  await app.press("id:base-row-mode-modal");
+  await app.waitFor("id:base-row-mode-side");
+  await app.press("id:base-row-mode-side");
   expect(app.count("id:base-row-open-page")).toBe(1);
   await app.press("id:base-row-open-page");
   await app.waitFor("text:openNote:note-page-1");
@@ -189,4 +203,12 @@ test("CanvasView, MediaView, CollabToolbar, HistoryPanel, and NoteDirectoryView 
   await app.waitFor("id:note-file-row-structure/base.json");
   await app.press("id:note-file-row-manifest.json");
   await app.waitFor("text:manifest.json");
+});
+
+test("regression: baseCellAsMediaItems preserves data:image URIs intact without splitting at payload commas", async () => {
+  const { baseCellAsMediaItems } = await import("./baseModel");
+  const dataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";
+  expect(baseCellAsMediaItems({ _tag: "text", value: dataUri })).toEqual([dataUri]);
+  expect(baseCellAsMediaItems({ _tag: "text", value: "asset/a.png, asset/b.png" })).toEqual(["asset/a.png", "asset/b.png"]);
+  expect(baseCellAsMediaItems({ _tag: "strings", items: [dataUri, ""] })).toEqual([dataUri]);
 });

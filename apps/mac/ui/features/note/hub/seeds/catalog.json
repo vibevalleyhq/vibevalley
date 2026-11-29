@@ -212,6 +212,7 @@
     "kind": "deliverable",
     "noteType": "doc",
     "previewShape": "document",
+    "seed": "artDocs",
     "icon": "artifacts"
   },
   {
@@ -222,6 +223,7 @@
     "kind": "deliverable",
     "noteType": "doc",
     "previewShape": "slides",
+    "seed": "artSlides",
     "icon": "present"
   },
   {
@@ -232,6 +234,7 @@
     "kind": "deliverable",
     "noteType": "doc",
     "previewShape": "dashboard",
+    "seed": "artDashboard",
     "icon": "catalog"
   },
   {
@@ -242,6 +245,7 @@
     "kind": "deliverable",
     "noteType": "canvas",
     "previewShape": "design",
+    "seed": "artDesign",
     "icon": "devices"
   },
   {
@@ -252,6 +256,7 @@
     "kind": "deliverable",
     "noteType": "canvas",
     "previewShape": "design-system",
+    "seed": "artDesignSystem",
     "icon": "appearance"
   },
   {
@@ -262,6 +267,7 @@
     "kind": "deliverable",
     "noteType": "media",
     "previewShape": "motion",
+    "seed": "artMotion",
     "icon": "video"
   },
   {
@@ -272,6 +278,7 @@
     "kind": "deliverable",
     "noteType": "doc",
     "previewShape": "prototype",
+    "seed": "artPrototype",
     "icon": "web"
   },
   {
@@ -282,6 +289,7 @@
     "kind": "deliverable",
     "noteType": "base",
     "previewShape": "sheet",
+    "seed": "artSheet",
     "icon": "log"
   },
   {
@@ -292,6 +300,7 @@
     "kind": "deliverable",
     "noteType": "doc",
     "previewShape": "diagram",
+    "seed": "artDiagram",
     "icon": "branch"
   },
   {
@@ -302,6 +311,7 @@
     "kind": "deliverable",
     "noteType": "media",
     "previewShape": "storyboard",
+    "seed": "artStoryboard",
     "icon": "image"
   },
   {

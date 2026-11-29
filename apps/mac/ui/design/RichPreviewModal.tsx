@@ -1,77 +1,268 @@
-import { Clipboard, computed, effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, colorScheme, computed, effect, nativeModule, PanResponder, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog as Base } from "nsh/base";
+import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 
+import { Button } from "./Button";
+import { Chart } from "./code/Chart";
 import { CodeBlock } from "./code/CodeBlock";
 import { Diagram } from "./code/Diagram";
 import { dialogDimensions, useModalOverlay } from "./Dialog";
+import { useDesignHost } from "./host";
 import { IconButton } from "./IconButton";
 import { fadeAnimation } from "./motion";
 import { Segmented } from "./Segmented";
 import { Bubble } from "./Tip";
 
-export type RichPreviewPayload = {
-  readonly kind: "mermaid";
-  readonly source: string;
-};
+export interface ChartPreviewSeries {
+  readonly name: string;
+  readonly data: readonly number[];
+}
+
+export type RichPreviewPayload =
+  | {
+      readonly kind: "mermaid";
+      readonly source: string;
+      readonly title?: string | undefined;
+    }
+  | {
+      readonly kind: "chart";
+      readonly spec: string;
+      readonly title?: string | undefined;
+      readonly chartKind?: string | undefined;
+      readonly labels?: readonly string[] | undefined;
+      readonly series?: readonly ChartPreviewSeries[] | undefined;
+    };
 
 type RichPreviewMode = "diagram" | "source";
 
-const ZOOM_MIN = 50;
-const ZOOM_MAX = 200;
+const DEFAULT_ZOOM_MIN = 50;
+const DEFAULT_ZOOM_MAX = 200;
 const ZOOM_STEP = 25;
 const ZOOM_DEFAULT = 100;
+
+const ExportResultSchema = z.object({
+  ok: z.boolean(),
+  svg: z.string().optional(),
+  pngDataUrl: z.string().nullable().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  error: z.string().optional(),
+});
+
+interface RichExportNative {
+  readonly exportChart?: ((spec: string, dark: boolean, includePng: boolean) => string) | undefined;
+  readonly exportDiagram?: ((source: string, dark: boolean, includePng: boolean) => string) | undefined;
+}
+
+let cachedExportNative: RichExportNative | undefined;
+let exportNativeLoaded = false;
+
+function getRichExportNative(): RichExportNative | undefined {
+  if (exportNativeLoaded) return cachedExportNative;
+  exportNativeLoaded = true;
+  try {
+    cachedExportNative = nativeModule<RichExportNative>("vibevalley/rich");
+  } catch {
+    cachedExportNative = undefined;
+  }
+  return cachedExportNative;
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[",\n\r]/u.test(value)) {
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return value;
+}
+
+function formatChartCsv(labels: readonly string[], series: readonly ChartPreviewSeries[]): string {
+  const header = ["Category", ...series.map((s) => s.name)].map(escapeCsvCell).join(",");
+  const rows = labels.map((label, idx) => [label, ...series.map((s) => String(s.data[idx] ?? ""))].map(escapeCsvCell).join(","));
+  return [header, ...rows].join("\n");
+}
+
+const ChartSpecTableSchema = z.object({
+  categories: z.array(z.union([z.string(), z.number()])).optional(),
+  series: z
+    .array(
+      z.object({
+        name: z.union([z.string(), z.number()]).optional(),
+        data: z.array(z.number().nullable()).optional(),
+      }),
+    )
+    .optional(),
+});
+
+function parseChartTableFallback(item: Extract<RichPreviewPayload, { kind: "chart" }>): {
+  readonly labels: readonly string[];
+  readonly series: readonly ChartPreviewSeries[];
+} {
+  if (item.labels && item.series) {
+    return { labels: item.labels, series: item.series };
+  }
+  try {
+    const parsed = ChartSpecTableSchema.safeParse(JSON.parse(item.spec));
+    if (!parsed.success) return { labels: [], series: [] };
+    const labels = (parsed.data.categories ?? []).map((v) => String(v));
+    const series = (parsed.data.series ?? []).map((entry, idx) => ({
+      name: entry.name !== undefined ? String(entry.name) : `Series ${idx + 1}`,
+      data: (entry.data ?? []).map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0)),
+    }));
+    return { labels, series };
+  } catch {
+    return { labels: [], series: [] };
+  }
+}
+
+function ChartTableView(props: { readonly chart: Extract<RichPreviewPayload, { kind: "chart" }> }) {
+  const table = computed(() => parseChartTableFallback(props.chart));
+  return (
+    <View>
+      <View class="flex-row border-b border-line bg-side px-3 py-2">
+        <Text class="w-40 shrink-0 text-xs font-semibold text-ink">{t("web.note.doc.chartLabels")}</Text>
+        <Each of={table().series} key={(s, idx) => `${s.name}-${idx}`}>
+          {(s) => <Text class="w-28 shrink-0 text-right text-xs font-semibold text-ink">{s().name}</Text>}
+        </Each>
+      </View>
+      <Each of={table().labels} key={(_, idx) => String(idx)}>
+        {(label, rowIdx) => (
+          <View class={`flex-row border-b border-line px-3 py-1.5 ${rowIdx() % 2 === 1 ? "bg-side" : "bg-page"}`}>
+            <Text class="w-40 shrink-0 truncate text-xs text-ink">{label()}</Text>
+            <Each of={table().series} key={(_, sIdx) => String(sIdx)}>
+              {(s) => <Text class="w-28 shrink-0 text-right font-mono text-xs text-ink tabular-nums">{String(s().data[rowIdx()] ?? 0)}</Text>}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
 
 export interface RichPreviewModalProps {
   payload: RichPreviewPayload | undefined;
   onClose: () => void;
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
 }
 
-/** Modal viewer for rich message previews (Mermaid diagram + source toggle + zoom). */
+function RichPreviewProbe() {
+  const host = useDesignHost();
+  if (host.isProbeEnabled()) {
+    host.useProbe({ testId: "rich-preview-modal", role: "dialog" });
+  }
+  return null;
+}
+
+/** Modal viewer for rich previews (Mermaid diagram + pan/zoom + SVG/PNG export, or Chart + table + SVG/PNG/CSV export). */
 export function RichPreviewModal(props: RichPreviewModalProps) {
   useModalOverlay(() => props.payload !== undefined);
   const mode = signal<RichPreviewMode>("diagram");
+  const minZoom = () => Math.max(10, props.minZoom ?? DEFAULT_ZOOM_MIN);
+  const maxZoom = () => Math.max(minZoom(), props.maxZoom ?? DEFAULT_ZOOM_MAX);
   const zoom = signal(ZOOM_DEFAULT);
+  const pan = signal<{ readonly x: number; readonly y: number }>({ x: 0, y: 0 });
+  const viewportSize = signal<{ readonly width: number; readonly height: number }>({ width: 800, height: 520 });
   const copied = signal(false);
+  const statusNotice = signal<string | undefined>(undefined);
   let copySeq = 0;
+  let panAnchor = { x: 0, y: 0 };
 
   effect(() => {
     const _current = props.payload;
     void _current;
     mode.set("diagram");
     zoom.set(ZOOM_DEFAULT);
+    pan.set({ x: 0, y: 0 });
     copied.set(false);
+    statusNotice.set(undefined);
   });
 
   const dims = computed(() => dialogDimensions("xl", "fixed", windowSize()));
-  const maxDiagramWidth = computed(() => Math.max(320, Math.round((dims().width - 64) * (zoom() / 100))));
-  const canZoomOut = computed(() => zoom() > ZOOM_MIN);
-  const canZoomIn = computed(() => zoom() < ZOOM_MAX);
+  const clampZoom = (next: number) => Math.max(minZoom(), Math.min(maxZoom(), Math.round(next)));
+  const maxDiagramWidth = computed(() => Math.max(240, Math.round((dims().width - 64) * (zoom() / 100))));
+  const canZoomOut = computed(() => zoom() > minZoom());
+  const canZoomIn = computed(() => zoom() < maxZoom());
   const zoomLabel = computed(() => `${zoom()}%`);
 
-  const zoomOut = () => zoom.set(Math.max(ZOOM_MIN, zoom() - ZOOM_STEP));
-  const zoomIn = () => zoom.set(Math.min(ZOOM_MAX, zoom() + ZOOM_STEP));
-  const zoomReset = () => zoom.set(ZOOM_DEFAULT);
+  const zoomOut = () => zoom.set(clampZoom(zoom() - ZOOM_STEP));
+  const zoomIn = () => zoom.set(clampZoom(zoom() + ZOOM_STEP));
+  const zoomReset = () => {
+    zoom.set(ZOOM_DEFAULT);
+    pan.set({ x: 0, y: 0 });
+  };
+  const fitView = () => {
+    const vp = viewportSize();
+    const fitPct = Math.round(Math.min(1, (vp.width - 40) / Math.max(480, dims().width - 64)) * 100);
+    zoom.set(clampZoom(Math.max(fitPct, 100)));
+    pan.set({ x: 0, y: 0 });
+  };
 
-  const copySource = (source: string) => {
-    void Clipboard.writeText(source).then(
+  const panResponder = PanResponder.create({
+    onStartShouldSetPanResponder: () => mode() === "diagram" && props.payload?.kind === "mermaid",
+    onMoveShouldSetPanResponder: (_e, g) => mode() === "diagram" && props.payload?.kind === "mermaid" && (Math.abs(g.dx) > 2 || Math.abs(g.dy) > 2),
+    onPanResponderGrant: () => {
+      panAnchor = pan();
+    },
+    onPanResponderMove: (_e, g) => {
+      pan.set({ x: Math.round(panAnchor.x + g.dx), y: Math.round(panAnchor.y + g.dy) });
+    },
+  });
+
+  const writeClipboardWithFeedback = (content: string, notice?: string) => {
+    void Clipboard.writeText(content).then(
       () => {
         const seq = ++copySeq;
         copied.set(true);
+        statusNotice.set(notice ?? t("web.base.rich.copied"));
         setTimeout(() => {
-          if (copySeq === seq) copied.set(false);
+          if (copySeq === seq) {
+            copied.set(false);
+            statusNotice.set(undefined);
+          }
         }, 1500);
       },
       () => undefined,
     );
   };
 
+  const exportAsset = (item: RichPreviewPayload, format: "svg" | "png") => {
+    const mod = getRichExportNative();
+    const isDark = colorScheme() === "dark";
+    const includePng = format === "png";
+    const raw = item.kind === "chart" ? mod?.exportChart?.(item.spec, isDark, includePng) : mod?.exportDiagram?.(item.source, isDark, includePng);
+    if (!raw) {
+      if (item.kind === "chart") writeClipboardWithFeedback(item.spec);
+      else writeClipboardWithFeedback(item.source);
+      return;
+    }
+    try {
+      const parsed = ExportResultSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success || !parsed.data.ok) {
+        statusNotice.set(parsed.success ? parsed.data.error : undefined);
+        return;
+      }
+      if (format === "png" && parsed.data.pngDataUrl) {
+        writeClipboardWithFeedback(parsed.data.pngDataUrl, t("web.note.doc.chartExportPng"));
+      } else if (parsed.data.svg) {
+        writeClipboardWithFeedback(parsed.data.svg, format === "svg" ? t("web.note.doc.chartExportSvg") : t("web.base.rich.copied"));
+      }
+    } catch {
+      // Fallback safely if native export payload fails to decode.
+    }
+  };
+
+  const headerTitle = (item: RichPreviewPayload) => {
+    if (item.title && item.title.trim() !== "") return item.title;
+    return item.kind === "chart" ? t("web.note.doc.chartTabChart") : t("web.base.rich.diagram");
+  };
+
   return (
     <Base
       open={props.payload !== undefined}
       testID="rich-preview-modal"
-      accessibilityLabel={t("web.base.rich.diagram")}
+      accessibilityLabel={props.payload ? headerTitle(props.payload) : t("web.base.rich.diagram")}
       animation={fadeAnimation()}
       onOpenChange={(e) => !e.open && props.onClose()}
       backdropClass="bg-scrim"
@@ -81,24 +272,39 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
       <If when={props.payload}>
         {(item) => (
           <>
+            <RichPreviewProbe />
             <View class="min-h-12 shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
               <View class="min-w-0 flex-row items-center gap-3">
                 <Text role="header" class="truncate text-base font-semibold text-ink">
-                  {t("web.base.rich.diagram")}
+                  {headerTitle(item())}
                 </Text>
                 <Segmented
                   testid="rich-preview-tab"
-                  label={t("web.base.rich.diagram")}
+                  label={headerTitle(item())}
                   value={mode()}
                   onChange={(next) => mode.set(next)}
-                  options={[
-                    { value: "diagram", label: t("web.base.rich.viewDiagram") },
-                    { value: "source", label: t("web.base.rich.viewSource") },
-                  ]}
+                  options={
+                    item().kind === "chart"
+                      ? [
+                          { value: "diagram", label: t("web.note.doc.chartTabChart") },
+                          { value: "source", label: t("web.note.doc.chartTabTable") },
+                        ]
+                      : [
+                          { value: "diagram", label: t("web.base.rich.viewDiagram") },
+                          { value: "source", label: t("web.base.rich.viewSource") },
+                        ]
+                  }
                 />
               </View>
               <View class="shrink-0 flex-row items-center gap-1">
-                <If when={mode() === "diagram"}>
+                <If when={statusNotice()}>
+                  {(notice) => (
+                    <Text testID="rich-preview-status" class="mr-1 rounded-xs bg-ok-soft px-1.5 py-0.5 text-2xs font-medium text-ok-ink">
+                      {notice()}
+                    </Text>
+                  )}
+                </If>
+                <If when={mode() === "diagram" && item().kind === "mermaid"}>
                   <View class="mr-1 flex-row items-center gap-0.5 rounded-md border border-line bg-side p-0.5">
                     <IconButton
                       icon="minus"
@@ -121,35 +327,118 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
                       </Text>
                     </View>
                     <IconButton icon="add" size={12} label={t("web.base.rich.zoomIn")} disabled={!canZoomIn()} onClick={zoomIn} testid="rich-preview-zoom-in" />
+                    <Button size="compact" tone="quiet" testID="rich-preview-fit-view" onPress={fitView}>
+                      {t("web.note.doc.diagramFitView")}
+                    </Button>
                   </View>
+                </If>
+                <Button size="compact" tone="quiet" testID="rich-preview-export-svg" onPress={() => exportAsset(item(), "svg")}>
+                  {t("web.note.doc.chartExportSvg")}
+                </Button>
+                <Button size="compact" tone="quiet" testID="rich-preview-export-png" onPress={() => exportAsset(item(), "png")}>
+                  {t("web.note.doc.chartExportPng")}
+                </Button>
+                <If when={item().kind === "chart"}>
+                  <Button
+                    size="compact"
+                    tone="quiet"
+                    testID="rich-preview-export-csv"
+                    onPress={() => {
+                      const cur = item();
+                      if (cur.kind !== "chart") return;
+                      const table = parseChartTableFallback(cur);
+                      writeClipboardWithFeedback(formatChartCsv(table.labels, table.series), t("web.note.doc.chartExportCsv"));
+                    }}
+                  >
+                    {t("web.note.doc.chartExportCsv")}
+                  </Button>
                 </If>
                 <IconButton
                   icon={copied() ? "check" : "copy"}
                   size={14}
-                  label={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
-                  onClick={() => copySource(item().source)}
+                  label={copied() ? t("web.base.rich.copied") : item().kind === "mermaid" ? t("web.base.rich.copy") : t("web.note.doc.diagramCopySource")}
+                  onClick={() => {
+                    const cur = item();
+                    writeClipboardWithFeedback(cur.kind === "mermaid" ? cur.source : cur.spec);
+                  }}
                   testid="rich-preview-copy"
                 />
                 <IconButton icon="close" size={14} label={t("web.base.lightbox.close")} onClick={() => props.onClose()} testid="rich-preview-close" />
               </View>
             </View>
             <If
-              when={mode() === "diagram"}
+              when={(() => {
+                const cur = item();
+                return cur.kind === "chart" ? cur : undefined;
+              })()}
               else={
-                <Scroll class="min-h-0 flex-1" contentClass="p-5">
-                  <View testID="rich-preview-source-pane">
-                    <CodeBlock code={item().source} language="mermaid" foldLines={0} />
-                  </View>
-                </Scroll>
+                <If
+                  when={(() => {
+                    const cur = item();
+                    return mode() === "diagram" && cur.kind === "mermaid" ? cur : undefined;
+                  })()}
+                  else={
+                    <Scroll class="min-h-0 flex-1" contentClass="p-5">
+                      <View testID="rich-preview-source-pane">
+                        <If
+                          when={(() => {
+                            const cur = item();
+                            return cur.kind === "mermaid" ? cur : undefined;
+                          })()}
+                        >
+                          {(m) => <CodeBlock code={m().source} language="mermaid" foldLines={0} />}
+                        </If>
+                      </View>
+                    </Scroll>
+                  }
+                >
+                  {(m) => (
+                    <View
+                      class="min-h-0 flex-1 overflow-hidden"
+                      onLayout={(e) => viewportSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+                      onWheel={(e) => {
+                        if (Math.abs(e.delta.y) > 0) {
+                          const factor = e.deltaMode === "lines" ? -6 : -0.35;
+                          zoom.set(clampZoom(zoom() + e.delta.y * factor));
+                        }
+                      }}
+                      onPinch={(e) => {
+                        if (e.phase === "move") {
+                          zoom.set(clampZoom(zoom() * (1 + e.delta)));
+                        }
+                      }}
+                      {...panResponder.panHandlers}
+                    >
+                      <Scroll class="min-h-0 flex-1" contentClass="items-center justify-center p-5">
+                        <View testID="rich-preview-diagram-pane" class="max-w-full cursor-grab" style={{ translate: [pan().x, pan().y] }}>
+                          <Scroll horizontal class="max-w-full" contentClass="flex-row">
+                            <Diagram source={m().source} maxWidth={maxDiagramWidth()} interactive={false} />
+                          </Scroll>
+                        </View>
+                      </Scroll>
+                    </View>
+                  )}
+                </If>
               }
             >
-              <Scroll class="min-h-0 flex-1" contentClass="items-center justify-center p-5">
-                <View testID="rich-preview-diagram-pane" class="max-w-full">
-                  <Scroll horizontal class="max-w-full" contentClass="flex-row">
-                    <Diagram source={item().source} maxWidth={maxDiagramWidth()} interactive={false} />
+              {(c) => (
+                <If
+                  when={mode() === "diagram"}
+                  else={
+                    <Scroll class="min-h-0 flex-1" contentClass="p-5">
+                      <View testID="rich-preview-source-pane" class="overflow-hidden rounded-md border border-line bg-page">
+                        <ChartTableView chart={c()} />
+                      </View>
+                    </Scroll>
+                  }
+                >
+                  <Scroll class="min-h-0 flex-1" contentClass="items-center justify-center p-5">
+                    <View testID="rich-preview-diagram-pane" class="w-full items-center">
+                      <Chart spec={c().spec} title={c().title} showTitle={false} class="my-0 w-full" />
+                    </View>
                   </Scroll>
-                </View>
-              </Scroll>
+                </If>
+              )}
             </If>
           </>
         )}

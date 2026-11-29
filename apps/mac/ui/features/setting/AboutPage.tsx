@@ -49,16 +49,29 @@ function backendLabel(backend: string | undefined): string {
   }
 }
 
-export function DataSettingsPage() {
+export function DataAboutPage() {
   const settings = useSettings();
+  const updates = useUpdates();
+  const cli = useCommandLine();
   return (
-    <SettingsPage title={t("web.setting.nav.data")} description={t("web.setting.data.intro")}>
+    <SettingsPage title={t("web.setting.nav.dataAbout")} description={t("web.setting.dataAboutSection.intro")}>
       <If
         when={ready(settings, undefined)}
         else={<Quiet>{settings.error() ? t("web.base.form.unreachable", { why: reasonOf(settings.error()) }) : t("web.base.form.asking")}</Quiet>}
       >
         {(s) => (
           <>
+            <SettingsGroup>
+              <SettingRow label={t("web.setting.about.version")} hint={t("web.setting.about.versionHint")} last={!updates() && !cli.state()}>
+                <View class="rounded-md border border-line bg-side px-2 py-0.5">
+                  <Text testID="about-version" class="font-mono text-xs font-medium tabular-nums text-ink">
+                    {s().version}
+                  </Text>
+                </View>
+              </SettingRow>
+              <UpdateRow state={updates} last={!cli.state()} />
+              <CommandLineRow state={cli.state} onInstall={cli.install} onRemove={cli.remove} last />
+            </SettingsGroup>
             <SettingsGroup title={t("web.setting.data.storageTitle")}>
               <SettingRow label={t("web.setting.data.backend")} hint={t("web.setting.data.backendHint")} testid="data-storage-backend" last>
                 <Tag icon="folder" tone="neutral" label={backendLabel(s().storageBackend)} />
@@ -77,34 +90,6 @@ export function DataSettingsPage() {
               </Each>
             </SettingsGroup>
           </>
-        )}
-      </If>
-    </SettingsPage>
-  );
-}
-
-export function AboutPage() {
-  const settings = useSettings();
-  const updates = useUpdates();
-  const cli = useCommandLine();
-  return (
-    <SettingsPage title={t("web.setting.nav.about")} description={t("web.setting.about.intro")}>
-      <If
-        when={ready(settings, undefined)}
-        else={<Quiet>{settings.error() ? t("web.base.form.unreachable", { why: reasonOf(settings.error()) }) : t("web.base.form.asking")}</Quiet>}
-      >
-        {(s) => (
-          <SettingsGroup>
-            <SettingRow label={t("web.setting.about.version")} hint={t("web.setting.about.versionHint")} last={!updates() && !cli.state()}>
-              <View class="rounded-md border border-line bg-side px-2 py-0.5">
-                <Text testID="about-version" class="font-mono text-xs font-medium tabular-nums text-ink">
-                  {s().version}
-                </Text>
-              </View>
-            </SettingRow>
-            <UpdateRow state={updates} last={!cli.state()} />
-            <CommandLineRow state={cli.state} onInstall={cli.install} onRemove={cli.remove} last />
-          </SettingsGroup>
         )}
       </If>
     </SettingsPage>

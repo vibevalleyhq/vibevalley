@@ -56,7 +56,7 @@ export type ContentTemplate =
       readonly kind: "deliverable";
       readonly noteType: NoteType;
       readonly previewShape: DeliverablePreviewKind;
-      readonly seed?: DeliverableTemplateSeed | undefined;
+      readonly seed: DeliverableTemplateSeed;
       readonly icon?: IconName | undefined;
     })
   | (TemplateBase & { readonly kind: "ai"; readonly makeTab: AiMediaMakeTab; readonly icon: IconName });
@@ -87,7 +87,7 @@ const ContentTemplateSchema: z.ZodType<ContentTemplate> = z.discriminatedUnion("
     kind: z.literal("deliverable"),
     noteType: NoteTypeSchema,
     previewShape: PreviewKindSchema,
-    seed: z.exactOptional(DeliverableSeedSchema),
+    seed: DeliverableSeedSchema,
     icon: z.exactOptional(IconNameSchema),
   }),
   BaseSchema.extend({ kind: z.literal("ai"), makeTab: z.enum(["image", "speech", "audio"]), icon: IconNameSchema }),
@@ -182,8 +182,8 @@ export async function createFromTemplate(
       return;
     }
     case "deliverable": {
-      const files = tpl.seed ? buildDeliverableSeedFiles(tpl.seed, baseTitle) : undefined;
-      const made = await createTypedNote(tpl.noteType, baseTitle, files ? { files } : undefined);
+      const files = buildDeliverableSeedFiles(tpl.seed, baseTitle);
+      const made = await createTypedNote(tpl.noteType, baseTitle, { files });
       await deps.queries.invalidate({ prefix: ["notes"] });
       deps.router.navigate(noteHref(made.id));
       return;

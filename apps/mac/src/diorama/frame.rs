@@ -11,15 +11,15 @@ use vibevalley_protocol::{
 
 pub trait SessionExt {
     /// The farm's plot key: the issue it works, else itself.
-    fn plot_key(&self) -> &str;
+    fn plot_key<'a>(&'a self, issues: &'a [Issue]) -> &'a str;
     /// The action of a working session.
     fn doing(&self) -> Option<&'static str>;
     fn is_worker(&self) -> bool;
 }
 
 impl SessionExt for SessionView {
-    fn plot_key(&self) -> &str {
-        self.issue_id().unwrap_or(&self.id)
+    fn plot_key<'a>(&'a self, issues: &'a [Issue]) -> &'a str {
+        vibevalley_protocol::session_issue_id(issues, &self.id).unwrap_or(&self.id)
     }
 
     fn doing(&self) -> Option<&'static str> {
@@ -30,7 +30,7 @@ impl SessionExt for SessionView {
     }
 
     fn is_worker(&self) -> bool {
-        self.controller == SessionController::IssueBoard || self.controller == SessionController::Channel || self.issue_id().is_some()
+        self.controller == SessionController::IssueBoard || self.controller == SessionController::Channel
     }
 }
 
@@ -117,14 +117,14 @@ impl Frame {
     }
 
     pub fn plot_of(&self, s: &SessionView) -> Option<&PlotView> {
-        self.view.plots.get(s.plot_key())
+        self.view.plots.get(s.plot_key(&self.issues))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vibevalley_protocol::{AgentRole, ContextRef, Crop, DoingView, ExecutionPolicy, PhaseWorkingView, SessionAction, SessionPlayView};
+    use vibevalley_protocol::{AgentRole, Assignment, Crop, DoingView, Execution, ExecutionPolicy, PhaseWorkingView, SessionAction, SessionPlayView};
 
     #[test]
     fn reads_empty_bundle_and_incremental_slices() {
@@ -133,6 +133,25 @@ mod tests {
         assert!(f.sessions.is_empty());
 
         let mut frame = Frame::default();
+        let mut issue = Issue::new("i1", 1, "Issue 1", 0);
+        issue.assignments = vec![Assignment {
+            id: "a1".into(),
+            issue: "i1".into(),
+            agent: "a".into(),
+            assigned_at: 0,
+            ended_at: None,
+            executions: vec![Execution::Worker {
+                session: "s1".into(),
+                started_at: 0,
+            }],
+        }];
+        frame.apply_board(BoardSlice {
+            seq: 1,
+            issues: vec![issue],
+            board_summary: None,
+            commits: None,
+            repo_health: vec![],
+        });
         frame.apply_sessions(SessionsSlice {
             seq: 1,
             sessions: vec![SessionView {
@@ -145,10 +164,7 @@ mod tests {
                 brief: String::new(),
                 cwd: None,
                 policy: ExecutionPolicy::SandboxDir,
-                bindings: vec![ContextRef::Issue {
-                    id: "i1".into(),
-                    refining: None,
-                }],
+                bindings: vec![],
                 hired_at: 0,
                 runs: 1,
                 last_run: None,

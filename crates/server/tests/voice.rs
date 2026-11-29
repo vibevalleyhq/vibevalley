@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_protocol::{BizCode, Caller, Envelope, VoiceFix};
 use vibevalley_runtime::agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
-use vibevalley_server::app::{Overrides, create_app_with_overrides_blocking};
+use vibevalley_server::app::{Overrides, create_app_with_overrides};
 use vibevalley_server::gateway::bridge::LiveVoiceLine as _;
 use vibevalley_server::setting::Secret;
 use vibevalley_server::voice::moss::{Realtime, Transcriber, Verdict, pcm16_to_wav};
@@ -122,7 +122,7 @@ impl Farm {
 
 impl Drop for Farm {
     fn drop(&mut self) {
-        self.app.close_blocking();
+        vibevalley_runtime::rt::block_on(self.app.close());
     }
 }
 
@@ -136,7 +136,7 @@ fn farm(answers: &[&'static str]) -> Farm {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
     let live = Arc::new(Live(Mutex::new(Verdict::Ok)));
-    let app = create_app_with_overrides_blocking(
+    let app = vibevalley_runtime::rt::block_on(create_app_with_overrides(
         Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -150,7 +150,7 @@ fn farm(answers: &[&'static str]) -> Farm {
             voice_transcriber: Some(Arc::new(StubTranscriber)),
             ..Overrides::default()
         },
-    )
+    ))
     .unwrap();
     Farm { _dir: dir, app, live, model }
 }

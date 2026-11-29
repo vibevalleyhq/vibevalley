@@ -30,7 +30,7 @@ type WsStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsSt
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         version: "3.0.0-machine-test".into(),
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
@@ -39,7 +39,7 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
         tick_crons: false,
         debug_enabled: false,
         ..vibevalley_server::Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -194,7 +194,7 @@ fn machine_ws_enforces_bearer_auth_and_machine_scope_on_loopback_and_remote() {
     assert_eq!(wrong_scope_resp.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
     drop(local_listener);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         .await;
     });
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -699,7 +699,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
     rt_thread.join().unwrap();
 
     drop(ws3);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -822,7 +822,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
 
     // Clean shutdown with zero Arc cycles.
     let weak_router = Arc::downgrade(started.router());
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak_router.strong_count(), 0, "Router must drop cleanly after App::close");
 }

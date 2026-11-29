@@ -49,6 +49,7 @@ function makeTodoIssue(id: string, title: string, assignedAgent?: string): Issue
   return {
     id: id as IssueId,
     number: 101,
+    bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
     title,
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

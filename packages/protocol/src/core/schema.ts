@@ -13,11 +13,10 @@ import { RepoHealth } from "../repo/schema";
 import { RuntimeInfo } from "../runtime/schema";
 import { Machine, SessionEvent, SessionView } from "../session/schema";
 import { CallState } from "../voice/schema";
-import * as T from "./shapes";
+import { NoticeLevel, RetroWindow, SliceKind } from "./schema.gen";
+import type * as T from "./shapes";
 
-export const SliceKind = z.enum(T.SliceKindValues) satisfies Codec<T.SliceKind>;
-
-const NoticeLevel = z.enum(T.NoticeLevelValues) satisfies Codec<T.NoticeLevel>;
+export { RetroWindow, SliceKind };
 
 export const BoardSlice = z.object({
   seq: z.number(),
@@ -101,8 +100,6 @@ const LiveEventRuntime = z.object({
 }) satisfies Codec<T.LiveEventRuntime>;
 
 export const LiveEvent = z.discriminatedUnion("type", [LiveEventSession, LiveEventNotice, LiveEventRuntime]) satisfies Codec<T.LiveEvent>;
-
-export const RetroWindow = z.enum(T.RetroWindowValues) satisfies Codec<T.RetroWindow>;
 
 export const IssueRetroGetInput = z.object({
   window: z.exactOptional(RetroWindow),

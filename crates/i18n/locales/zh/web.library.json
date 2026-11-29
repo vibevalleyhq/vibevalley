@@ -4,7 +4,6 @@
   "make": "生成",
   "makeTitle": "生成",
   "empty": "还没有媒体文件",
-  "emptyHow": "生成一张图或一段语音、上传或拖进来一个文件，或者在频道里让执行会话把找到的东西放进来。",
   "nothingShown": "没有符合筛选的笔记或素材。",
   "drop": "松开，放进媒体库",
   "kind": {
@@ -68,6 +67,15 @@
   "content": {
     "title": "笔记",
     "new": "新建",
+    "newFromTemplate": "从模板中心创建…",
+    "emptyTitle": "从一篇笔记或一份素材开始",
+    "emptyHint": "用块文档写方案与规范、用多维库管台账、在自由画布推演架构，或把原型笔记一键装成桌面应用。",
+    "noteTypeHint": {
+      "doc": "结构化块、表格、公式与演示分页",
+      "base": "多视图台账、字段过滤与 Agent 列",
+      "canvas": "无限画布、架构图与连线便签",
+      "media": "音视频、分镜脚本、动效与图片标注"
+    },
     "searchAll": "搜索全部笔记…",
     "sidebarToggle": "展开或收起笔记导航",
     "recent": "全部最近",
@@ -96,7 +104,7 @@
       "stopAudio": "停止播放"
     },
     "templates": {
-      "title": "新建笔记",
+      "title": "模板中心",
       "search": "搜索模板…",
       "searchCount": "找到 {n} 个模板",
       "empty": "没有匹配的模板",
@@ -111,8 +119,8 @@
       },
       "items": {
         "noteBlank": {
-          "name": "空白大纲笔记",
-          "desc": "轻量单栏大纲，支持缩进、待办与双链"
+          "name": "空白块文档",
+          "desc": "从空白段落开始，输入 / 插入标题、表格、清单与双链"
         },
         "noteTech": {
           "name": "技术方案大纲",
@@ -765,7 +773,17 @@
         "sbS2Dialogue": "无需浏览器标签页，它本身就是一个趁手的 Mac 桌面工具。",
         "sbS3Scene": "收尾 · 本地持久运行",
         "sbS3Visual": "特写聚焦番茄钟与波形示波器在独立窗口里稳定跳动。",
-        "sbS3Dialogue": "离线可用，随时唤醒，专为专注与创作而生。"
+        "sbS3Dialogue": "离线可用，随时唤醒，专为专注与创作而生。",
+        "artDocCalloutTitle": "核心结论与约束",
+        "artDocLead": "说明背景、核心方案与需要团队协同拍板的边界。",
+        "artDocColItem": "交付事项",
+        "artDocColOwner": "负责方",
+        "artDocColStatus": "进展",
+        "artDocRow1": "方案设计与边界确认",
+        "artDocRow2": "实现与双主题验收",
+        "artDocTodo": "补充关键依赖、链接关联工单并发起评审",
+        "artProtoBadge": "单页沙箱",
+        "artProtoCta": "运行示例动作"
       }
     },
     "search": {

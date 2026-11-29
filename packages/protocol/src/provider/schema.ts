@@ -2,18 +2,31 @@ import { z } from "zod";
 
 import type { Codec } from "../codec";
 import { codePoints, KeyStatus } from "../common/schema";
-import * as T from "./shapes.gen";
+import { ModelCapability, ProviderConnectionAdapter, ProviderScene, ProviderVerificationStatus, WebSearchEngine } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const ModelCapability = z.enum(T.ModelCapabilityValues) satisfies Codec<T.ModelCapability>;
-export const ProviderConnectionAdapter = z.enum(T.ProviderConnectionAdapterValues) satisfies Codec<T.ProviderConnectionAdapter>;
-export const ProviderVerificationStatus = z.enum(T.ProviderVerificationStatusValues) satisfies Codec<T.ProviderVerificationStatus>;
-export const ProviderScene = z.enum(T.ProviderSceneValues) satisfies Codec<T.ProviderScene>;
+export { ModelCapability, ProviderConnectionAdapter, ProviderScene, ProviderVerificationStatus, WebSearchEngine };
 
 const ProviderModel = z.object({
   id: z.string(),
   owner: z.string(),
   capabilities: z.array(ModelCapability),
+  contextWindow: z.exactOptional(z.number().int()),
+  inputPriceUsd: z.exactOptional(z.number()),
+  outputPriceUsd: z.exactOptional(z.number()),
 }) satisfies Codec<T.ProviderModel>;
+
+export const WebSearchConfig = z.object({
+  engine: WebSearchEngine,
+  key: KeyStatus,
+  baseUrl: z.exactOptional(z.string()),
+}) satisfies Codec<T.WebSearchConfig>;
+
+export const WebSearchUpdate = z.object({
+  engine: WebSearchEngine,
+  key: z.exactOptional(z.string().nullable()),
+  baseUrl: z.exactOptional(z.string().nullable()),
+}) satisfies Codec<T.WebSearchUpdate>;
 
 const ProviderVerification = z.object({
   status: ProviderVerificationStatus,
@@ -36,6 +49,7 @@ const ProviderBinding = z.object({ connection: z.string(), model: z.string() }) 
 const ProviderScenePolicy = z.object({
   scene: ProviderScene,
   fallbacks: z.array(ProviderBinding),
+  webSearch: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.ProviderScenePolicy>;
 
 export const ProviderStatus = z.object({
@@ -52,6 +66,7 @@ export const ProviderStatus = z.object({
   understanding: ProviderBinding.nullable(),
   speech: ProviderBinding.nullable(),
   scenePolicies: z.array(ProviderScenePolicy),
+  webSearch: z.exactOptional(WebSearchConfig),
 }) satisfies Codec<T.ProviderStatus>;
 
 const ProviderConnectionUpdate = z.object({
@@ -77,6 +92,7 @@ export const ProviderUpdate = z.object({
   transcription: ProviderBinding.nullable(),
   vision: ProviderBinding.nullable(),
   scenePolicies: z.array(ProviderScenePolicy),
+  webSearch: z.exactOptional(WebSearchUpdate),
 }) satisfies Codec<T.ProviderUpdate>;
 
 export const ProviderVerifyRequest = z.object({ connection: z.string(), revision: z.number().int() }) satisfies Codec<T.ProviderVerifyRequest>;

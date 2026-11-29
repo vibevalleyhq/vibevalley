@@ -5,7 +5,15 @@
     "noParent": "No parent",
     "clearParent": "Clear parent",
     "subProgress": "{done} / {total} done",
-    "compactProgress": "{done}/{total}"
+    "compactProgress": "{done}/{total}",
+    "dagTitle": "Dependency DAG",
+    "filterAll": "All",
+    "groupByStatus": "By status",
+    "groupByOwner": "By assignee",
+    "groupByBlocker": "By blocker",
+    "addChildPlaceholder": "Quick-add child issue and press Enter…",
+    "addChildAction": "Add sub-issue",
+    "openInFull": "Expand DAG"
   },
   "owner": {
     "label": "Assignee",
@@ -131,7 +139,9 @@
     "fold": "Fold {group}",
     "writeIn": "Write one in \"{group}\"",
     "empty": "No tickets yet. Press C or click New issue to create one.",
-    "emptyFiltered": "No tickets match the current filter."
+    "emptyTitle": "No tickets yet",
+    "emptyFiltered": "No tickets match the current filter.",
+    "emptyFilteredTitle": "No matching tickets"
   },
   "page": {
     "pickFirst": "Almost: pick which helper and which repo, then press Start.",
@@ -586,7 +596,9 @@
     "related": "Related",
     "duplicate": "Duplicate",
     "relatedChip": "Related #{n}",
-    "duplicateChip": "Duplicate #{n}"
+    "duplicateChip": "Duplicate #{n}",
+    "extraProjects": "Additional projects",
+    "channels": "Linked channels"
   },
   "digest": {
     "title": "Morning Digest",

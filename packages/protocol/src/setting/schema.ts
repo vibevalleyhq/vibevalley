@@ -3,7 +3,10 @@ import { z } from "zod";
 import type { Codec } from "../codec";
 import { KeyStatus, Locale } from "../common/schema";
 import { SettingsUpdateVoice, VoiceSettings } from "../voice/schema";
-import * as T from "./shapes.gen";
+import { Feature, MemorySourceKind, Missing } from "./schema.gen";
+import type * as T from "./shapes.gen";
+
+export { MemorySourceKind };
 
 export const MemorySourceInfo = z.object({
   name: z.string(),
@@ -14,8 +17,6 @@ export const MemorySourceInfo = z.object({
   canForget: z.boolean(),
   transcripts: z.boolean(),
 }) satisfies Codec<T.MemorySourceInfo>;
-
-export const MemorySourceKind = z.enum(T.MemorySourceKindValues) satisfies Codec<T.MemorySourceKind>;
 
 const MemorySource = z.object({
   kind: MemorySourceKind,
@@ -34,7 +35,7 @@ const SpacePaths = z.object({
 
 const Readiness = z.discriminatedUnion("ready", [
   z.object({ ready: z.literal(true) }),
-  z.object({ ready: z.literal(false), missing: z.enum(T.MissingValues) }),
+  z.object({ ready: z.literal(false), missing: Missing }),
 ]) satisfies Codec<T.Readiness>;
 
 export const UserProfile = z.object({
@@ -54,7 +55,7 @@ export const SettingsStatus = z.object({
   githubToken: KeyStatus,
   voice: VoiceSettings,
   voiceDefaults: VoiceSettings,
-  readiness: z.record(z.enum(T.FeatureValues), Readiness),
+  readiness: z.record(Feature, Readiness),
   memorySources: z.array(MemorySource),
   profile: z.exactOptional(UserProfile),
   storageBackend: z.exactOptional(z.string()),

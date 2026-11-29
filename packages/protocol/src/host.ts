@@ -1,6 +1,15 @@
 import { z } from "zod";
 
 import type { Codec } from "./codec";
+import {
+  type HostIslandAgentPolicy,
+  HostIslandAgentVisibilityValues,
+  type HostIslandAgentVisibility as HostIslandAgentVisibilityShape,
+  HostIslandCompactStyleValues,
+  type HostIslandCompactStyle as HostIslandCompactStyleShape,
+  HostIslandTriggerModeValues,
+  type HostIslandTriggerMode as HostIslandTriggerModeShape,
+} from "./host/shapes.gen";
 import type { Locale } from "./shapes";
 
 export interface Notice {
@@ -193,6 +202,23 @@ export const ThemeChoice = z.enum(ThemeChoiceValues) satisfies Codec<ThemeChoice
 export const MotionChoiceValues = ["off", "on", "system"] as const;
 export type MotionChoice = (typeof MotionChoiceValues)[number];
 export const MotionChoice = z.enum(MotionChoiceValues) satisfies Codec<MotionChoice>;
+
+export { type HostIslandAgentPolicy, HostIslandAgentVisibilityValues, HostIslandCompactStyleValues, HostIslandTriggerModeValues };
+
+export type HostIslandTriggerMode = HostIslandTriggerModeShape;
+export const HostIslandTriggerMode = z.enum(HostIslandTriggerModeValues) satisfies Codec<HostIslandTriggerMode>;
+
+export type HostIslandCompactStyle = HostIslandCompactStyleShape;
+export const HostIslandCompactStyle = z.enum(HostIslandCompactStyleValues) satisfies Codec<HostIslandCompactStyle>;
+
+export type HostIslandAgentVisibility = HostIslandAgentVisibilityShape;
+export const HostIslandAgentVisibility = z.enum(HostIslandAgentVisibilityValues) satisfies Codec<HostIslandAgentVisibility>;
+
+export const HostIslandAgentPolicySchema = z.object({
+  visibility: z.exactOptional(HostIslandAgentVisibility),
+  ringTone: z.exactOptional(z.string()),
+  showRuntimeBadge: z.exactOptional(z.boolean()),
+}) satisfies Codec<HostIslandAgentPolicy>;
 
 export interface Host {
   readonly name: "desktop" | "browser";

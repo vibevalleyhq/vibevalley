@@ -25,6 +25,8 @@ base64 = { workspace = true, optional = true }
 jiff = { workspace = true }
 loro = { workspace = true, optional = true }
 regex = { workspace = true }
+roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true, optional = true }
+url = { workspace = true }

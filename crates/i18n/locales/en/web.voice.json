@@ -35,13 +35,6 @@
     "orchestratorLabel": "Assistant",
     "nativeCall": "MOSS Live call",
     "nativeNotice": "Starting captures your microphone and sends audio to the configured MOSS account; charges may apply. Final transcripts are recorded in chat. Leaving this page hangs up.",
-    "configTitle": "Models & API Key",
-    "configNote": "Voice & Call",
-    "accountLabel": "MOSS connection",
-    "accountHint": "Connection backing live calls, speech, and dictation",
-    "addConnection": "Add MOSS connection",
-    "keyLabel": "API Key",
-    "keyHint": "Stored locally in settings; takes effect when saved",
     "liveModel": "Live Call Model",
     "liveModelHint": "Used for MOSS Live calls and streaming dictation",
     "speechModel": "Speech Synthesis Model",
@@ -53,7 +46,8 @@
     "voicesHint": "Loaded from the saved Speech connection",
     "voicesCount": "{n} voices available",
     "voicesEmpty": "No voices returned by this connection",
-    "manageAll": "Manage all connections in Models & Environments",
-    "saved": "Voice settings saved"
+    "manageAll": "Adjust models in Scene Policy",
+    "bindingSummaryTitle": "Active Voice Bindings",
+    "bindingSummaryNote": "Single source of truth under Models & Voice"
   }
 }

@@ -5,7 +5,6 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use vibevalley_oar::Registry;
 
-use crate::core::extension::Extension;
 use crate::extensions::{CodeModeExtension, OarExtension, OarPolicy};
 use crate::harness::Harness;
 
@@ -13,17 +12,7 @@ use crate::harness::Harness;
 #[serde(rename_all = "camelCase", default)]
 pub struct ExperimentFlags {
     pub codemode: bool,
-    pub tree_branch: bool,
     pub oar_delegate: bool,
-}
-
-#[derive(Clone, Default)]
-struct TreeBranchExtension;
-
-impl Extension for TreeBranchExtension {
-    fn name(&self) -> &str {
-        "tree_branch"
-    }
 }
 
 pub fn mount_experiments(harness: &Harness, flags: &ExperimentFlags, oar: Option<(Arc<Registry>, OarPolicy)>) {
@@ -34,9 +23,6 @@ pub fn mount_experiments(harness: &Harness, flags: &ExperimentFlags, oar: Option
         && let Some((registry, policy)) = oar
     {
         harness.register_extension(Arc::new(OarExtension::new(registry, policy)));
-    }
-    if flags.tree_branch {
-        harness.register_extension(Arc::new(TreeBranchExtension));
     }
 }
 
@@ -62,12 +48,11 @@ mod tests {
         let registry = Arc::new(Registry::new());
         let flags = ExperimentFlags {
             codemode: true,
-            tree_branch: true,
             oar_delegate: true,
         };
         harness.with_experiments(&flags, Some((registry, OarPolicy::default())));
         let names = harness.extension_names();
-        assert_eq!(names, vec!["codemode", "oar", "tree_branch"]);
+        assert_eq!(names, vec!["codemode", "oar"]);
         Ok(())
     }
 }

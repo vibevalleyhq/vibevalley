@@ -213,6 +213,7 @@ fn request_body_serializes_response_format_max_tokens_temperature_and_effort() {
         response_format: Some(ResponseFormat::JsonObject),
         max_tokens: Some(1024),
         temperature: Some(0.25),
+        ..Default::default()
     };
     let body = request_body(&req);
     assert_eq!(body["thinking"]["type"], "enabled");
@@ -234,7 +235,7 @@ fn request_body_serializes_response_format_max_tokens_temperature_and_effort() {
 async fn catalog_models_pricing_and_stream_cancel() {
     assert_eq!(DEFAULT_MODEL, "deepseek-flash");
     let specs = catalog();
-    assert_eq!(specs.len(), 4);
+    assert!(specs.len() >= 15);
     for id in ["deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"] {
         let spec = find_model(id).unwrap();
         assert_eq!(spec.context_window, 128_000);

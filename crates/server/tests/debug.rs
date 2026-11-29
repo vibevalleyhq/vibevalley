@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use vibevalley_core::SliceMask;
 use vibevalley_protocol::{
-    BizCode, Caller, ContextRef, DebugBundleResult, DebugOverrideConfig, DebugSnapshot, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage,
-    DebugTrajectoryDetail, DebugTrajectoryExportResult, DebugTrajectoryKind, DebugTrajectorySummary, EventTokens, Execution, ExecutionPolicy, Issue, Phase,
-    Session, SessionAction, SessionController, SliceKind,
+    BizCode, Caller, DebugBundleResult, DebugOverrideConfig, DebugSnapshot, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTrajectoryDetail,
+    DebugTrajectoryExportResult, DebugTrajectoryKind, DebugTrajectorySummary, EventTokens, Execution, ExecutionPolicy, Issue, Phase, Session, SessionAction,
+    SessionController, SliceKind,
 };
 use vibevalley_runtime::agent::durable::Store;
 use vibevalley_runtime::agent::eval::{ReplaySpec, analyze_store};
@@ -23,7 +23,7 @@ use vibevalley_runtime::oar::voyage::{Header as VoyageHeader, Kind as VoyageKind
 use vibevalley_runtime::oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver, Registry, StopReason, Usage as OarUsage};
 use vibevalley_server::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, HostDebugBridge, InvokeObserver};
 use vibevalley_server::runtime::Step;
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 static DEBUG_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -34,7 +34,7 @@ fn start_server(dir: &Path, debug_enabled: bool, deepseek_key: &str) -> App {
 fn start_server_with_host(dir: &Path, debug_enabled: bool, deepseek_key: &str, host_debug: Option<Arc<dyn HostDebugBridge>>) -> App {
     let mut registry = Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -44,7 +44,7 @@ fn start_server_with_host(dir: &Path, debug_enabled: bool, deepseek_key: &str, h
         debug_enabled,
         host_debug,
         ..Config::under(dir)
-    })
+    }))
     .expect("server starts")
 }
 
@@ -133,7 +133,7 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
     }
 
     let weak = Arc::downgrade(started.router());
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak.strong_count(), 0, "Router dropped cleanly without Arc cycle");
 }
@@ -318,7 +318,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
         }
     }
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
     assert!(!vibevalley_runtime::oar::has_observer());
 }
 
@@ -400,7 +400,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     assert!(cleared.events.is_empty());
     assert_eq!(cleared.dropped, 0);
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -476,7 +476,7 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     assert_eq!(gate.delay_ms("server.health.get"), 0);
     assert_eq!(gate.delay_ms("slice:board"), 0);
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -497,6 +497,17 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
             started_at: 1_732_000_000_100,
         }],
     });
+    issue.assignments.push(vibevalley_protocol::Assignment {
+        id: "asgn-1".into(),
+        issue: "iss-1".into(),
+        agent: "claude".into(),
+        assigned_at: 1_732_000_000_100,
+        ended_at: None,
+        executions: vec![vibevalley_protocol::Execution::Worker {
+            session: "sess-issue-1".into(),
+            started_at: 1_732_000_000_100,
+        }],
+    });
     let mut issue_session = Session::new(
         "sess-issue-1",
         SessionController::IssueBoard,
@@ -510,10 +521,6 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     );
     issue_session.cwd = Some("/tmp/worktree-issue-1".into());
     issue_session.phase = Phase::working(1_732_000_000_100, SessionAction::Thinking, "debugging");
-    issue_session.attach_binding(ContextRef::Issue {
-        id: "iss-1".into(),
-        refining: None,
-    });
 
     let mut ws_session = Session::new(
         "sess-ws-1",
@@ -750,7 +757,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
         let _ = store.close().await;
     });
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -808,5 +815,5 @@ fn state_cache_inspects_live_loro_frontiers_and_ephemeral_presence() {
     let serialized = serde_json::to_string(&snap.state_cache.collab).unwrap();
     assert!(!serialized.contains("sk-collab-secret-token"), "leaked secret in collab snapshot: {serialized}");
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }

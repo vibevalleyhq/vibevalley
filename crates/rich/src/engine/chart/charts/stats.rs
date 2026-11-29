@@ -1,3 +1,4 @@
+use crate::engine::chart::hit_map::{ChartHitMap, ChartPointHit};
 use crate::engine::chart::layout::{
     AnnotationScales, CartesianAxes, ChromeLayout, DATA_LABEL_FONT, DrawCtx, ResolvedLegend, XAxisMapping, category_x_center, compute_cartesian_plot,
     compute_horizontal_plot, draw_annotations_back, draw_annotations_front, draw_category_x_axis, draw_category_y_axis, draw_left_y_axis, draw_numeric_x_axis,
@@ -62,10 +63,11 @@ fn percentile_sorted(sorted: &[f64], p: f64) -> f64 {
     }
 }
 
-pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let chrome = ChromeLayout::compute(spec, ctx, &[], ResolvedLegend::None);
     chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
 
     let resolved: Vec<(String, BoxStats, String)> = bp
         .groups
@@ -107,6 +109,8 @@ pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_
                 x_scale: None,
             };
             let (plot, x_plan) = compute_cartesian_plot(chrome.content, &axes, ctx.measurer);
+            hit_map.set_plot(plot);
+            hit_map.categories = labels.clone();
             let ann_scales = AnnotationScales {
                 x_map: XAxisMapping::Categories {
                     categories: &labels,
@@ -151,6 +155,25 @@ pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_
                 );
                 svg.line(cx - box_w * 0.5, y_med, cx + box_w * 0.5, y_med, Paint::stroke(color, 2.4));
 
+                hit_map.points.push(ChartPointHit {
+                    series_index: 0,
+                    series_name: "Median".to_owned(),
+                    category: lbl.clone(),
+                    color: color.clone(),
+                    value: st.median,
+                    formatted_value: format_value(st.median, spec.y_axis.format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals),
+                    delta: None,
+                    formatted_delta: Some(format!(
+                        "Q1–Q3: {}–{}",
+                        format_value(st.q1, spec.y_axis.format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals),
+                        format_value(st.q3, spec.y_axis.format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals)
+                    )),
+                    x_norm: hit_map.norm_x(cx),
+                    y_norm: hit_map.norm_y(y_med),
+                    rect_norm: Some(hit_map.norm_rect(cx - box_w * 0.5, y_max.min(y_min), box_w, (y_min - y_max).abs().max(box_h))),
+                    pie_sector: None,
+                });
+
                 if bp.show_mean
                     && let Some(mean) = st.mean
                 {
@@ -179,6 +202,8 @@ pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_
         BarOrientation::Horizontal => {
             let x_scale = NumericScale::build(min_v, max_v, &spec.x_axis, false, NumberFormat::Number);
             let (plot, max_cat_px) = compute_horizontal_plot(chrome.content, &spec.x_axis, &spec.y_axis, &labels, ctx.measurer);
+            hit_map.set_plot(plot);
+            hit_map.categories = labels.clone();
             draw_x_gridlines(svg, plot, &x_scale, &spec.x_axis, true, ctx.tokens);
             let dummy_y = NumericScale::build(0.0, labels.len().max(1) as f64, &spec.y_axis, true, NumberFormat::Number);
             let ann_scales = AnnotationScales {
@@ -220,6 +245,21 @@ pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_
                 );
                 svg.line(x_med, cy - box_h * 0.5, x_med, cy + box_h * 0.5, Paint::stroke(color, 2.4));
 
+                hit_map.points.push(ChartPointHit {
+                    series_index: 0,
+                    series_name: "Median".to_owned(),
+                    category: lbl.clone(),
+                    color: color.clone(),
+                    value: st.median,
+                    formatted_value: format_value(st.median, spec.x_axis.format, spec.x_axis.currency_symbol.as_deref(), spec.x_axis.decimals),
+                    delta: None,
+                    formatted_delta: None,
+                    x_norm: hit_map.norm_x(x_med),
+                    y_norm: hit_map.norm_y(cy),
+                    rect_norm: Some(hit_map.norm_rect(x_min.min(x_max), cy - box_h * 0.5, (x_max - x_min).abs().max(w), box_h)),
+                    pie_sector: None,
+                });
+
                 if bp.show_mean
                     && let Some(mean) = st.mean
                 {
@@ -244,6 +284,7 @@ pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_
             draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
         }
     }
+    hit_map
 }
 
 /// Computed histogram bin.
@@ -355,14 +396,15 @@ fn auto_bin_count(sorted: &[f64]) -> usize {
     sturges
 }
 
-pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let chrome = ChromeLayout::compute(spec, ctx, &[], ResolvedLegend::None);
     chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
 
     let bins = compute_histogram_bins(&hist.values, hist.bins, hist.bin_edges.as_deref(), hist.normalize);
     if bins.is_empty() {
-        return;
+        return hit_map;
     }
 
     let x_min = bins[0].x0;
@@ -390,6 +432,7 @@ pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: Draw
         x_scale: Some(&x_scale),
     };
     let (plot, _) = compute_cartesian_plot(chrome.content, &axes, ctx.measurer);
+    hit_map.set_plot(plot);
     let ann_scales = AnnotationScales {
         x_map: XAxisMapping::Numeric(&x_scale),
         y_left: &y_scale,
@@ -400,6 +443,7 @@ pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: Draw
     draw_annotations_back(svg, plot, &spec.annotations, &ann_scales, ctx.tokens);
 
     let color = ctx.tokens.series_color(0, hist.color.as_deref(), spec.palette.as_deref());
+    hit_map.push_series(0, "Histogram", &color);
     let y_fmt = if spec.y_axis.format == NumberFormat::Number {
         default_y_fmt
     } else {
@@ -420,8 +464,26 @@ pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: Draw
             let d = rounded_bar_path(x, top, w, h, 2.0, BarRoundEnd::Top);
             svg.path(&d, Paint::fill(&color).fill_opacity(0.85));
         }
+        let txt = format_value(bin.height, y_fmt, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals);
+        hit_map.points.push(ChartPointHit {
+            series_index: 0,
+            series_name: "Bin".to_owned(),
+            category: format!(
+                "{}–{}",
+                format_value(bin.x0, spec.x_axis.format, spec.x_axis.currency_symbol.as_deref(), spec.x_axis.decimals),
+                format_value(bin.x1, spec.x_axis.format, spec.x_axis.currency_symbol.as_deref(), spec.x_axis.decimals)
+            ),
+            color: color.clone(),
+            value: bin.height,
+            formatted_value: txt.clone(),
+            delta: None,
+            formatted_delta: None,
+            x_norm: hit_map.norm_x(x + w * 0.5),
+            y_norm: hit_map.norm_y(top),
+            rect_norm: Some(hit_map.norm_rect(x, plot.y, w, plot.height)),
+            pie_sector: None,
+        });
         if hist.show_values && bin.count > 0 && w >= 16.0 {
-            let txt = format_value(bin.height, y_fmt, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals);
             labels.push((x + w * 0.5, (top - 4.0).max(plot.y + 8.0), txt));
         }
     }
@@ -459,4 +521,5 @@ pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: Draw
     draw_left_y_axis(svg, plot, chrome.content.x, &y_scale, &spec.y_axis, ctx.tokens);
     draw_numeric_x_axis(svg, plot, &x_scale, &x_axis, ctx);
     draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
+    hit_map
 }

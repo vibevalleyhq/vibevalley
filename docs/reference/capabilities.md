@@ -95,19 +95,19 @@
 | `media.input.list` | 列出本机的媒体输入 | `/api/v1/media/input/list` | ✓ |   |   |   |
 | `media.input.delete` | 删除没有被任务保留的本机媒体输入 | `/api/v1/media/input/delete` | ✓ |   |   |   |
 | `media.input.previewDelete` | 预览删除本机媒体输入，不实际改动 | `/api/v1/media/input/previewDelete` | ✓ |   |   |   |
-| `media.image.create` | 创建生图任务，同一编号不重复生成 | `/api/v1/media/image/create` | ✓ |   | ✓ |   |
+| `media.image.create` | 创建生图任务，同一编号不重复生成 | `/api/v1/media/image/create` | ✓ |   | ✓ | ✓ |
 | `media.understanding.create` | 确认账号和上传许可后理解选中的本机输入 | `/api/v1/media/understanding/create` | ✓ |   |   |   |
 | `media.understanding.authorize` | 登记不可变理解请求，只授权指定频道的主助手执行一次 | `/api/v1/media/understanding/authorize` | ✓ |   |   |   |
 | `media.understanding.start` | 主助手按已授权任务编号执行理解，不接受新的输入或授权声明 | `/api/v1/media/understanding/start` |   |   | ✓ |   |
 | `media.speech.create` | 创建单人语音任务，生成后下载到本机，不重复提交同一编号 | `/api/v1/media/speech/create` | ✓ |   | ✓ |   |
 | `media.speech.resume` | 继续查询已知语音任务，不重新提交 | `/api/v1/media/speech/resume` | ✓ |   |   |   |
 | `media.understanding.cleanup` | 清理已知远端文件，不重复理解请求 | `/api/v1/media/understanding/cleanup` | ✓ |   |   |   |
-| `media.job.get` | 读取生成任务 | `/api/v1/media/job/get` | ✓ |   | ✓ |   |
-| `media.job.cancel` | 取消本机等待，不保证停止厂商计费 | `/api/v1/media/job/cancel` | ✓ |   | ✓ |   |
+| `media.job.get` | 读取生成任务 | `/api/v1/media/job/get` | ✓ |   | ✓ | ✓ |
+| `media.job.cancel` | 取消本机等待，不保证停止厂商计费 | `/api/v1/media/job/cancel` | ✓ |   | ✓ | ✓ |
 | `media.job.previewRelease` | 预览释放本机音频资产并放弃后续恢复 | `/api/v1/media/job/previewRelease` | ✓ |   |   |   |
 | `media.job.release` | 释放这个任务的本机音频资产，不删除共享资产，也不停止厂商计费 | `/api/v1/media/job/release` | ✓ |   |   |   |
-| `media.job.download` | 只重试结果下载，不重新生成 | `/api/v1/media/job/download` | ✓ |   | ✓ |   |
-| `media.job.list` | 列出最近生成任务 | `/api/v1/media/job/list` | ✓ |   | ✓ |   |
+| `media.job.download` | 只重试结果下载，不重新生成 | `/api/v1/media/job/download` | ✓ |   | ✓ | ✓ |
+| `media.job.list` | 列出最近生成任务 | `/api/v1/media/job/list` | ✓ |   | ✓ | ✓ |
 
 ## library
 
@@ -186,7 +186,6 @@ MOSS Live 语音通话
 | `issue.timeline.get` | 任务的时间线和每一轮加起来的花费 | `/api/v1/issue/timeline/get` | ✓ | ✓ |   |   |
 | `issue.create` | 写一张新任务 | `/api/v1/issue/create` | ✓ | ✓ | ✓ |   |
 | `issue.update` | 改一个任务 | `/api/v1/issue/update` | ✓ | ✓ | ✓ |   |
-| `issue.body.ensure` | 为任务按需懒物化或获取 Block Doc 协作正文笔记 | `/api/v1/issue/body/ensure` | ✓ | ✓ | ✓ |   |
 | `issue.delete` | 删掉一个任务 | `/api/v1/issue/delete` | ✓ | ✓ |   |   |
 | `issue.previewDelete` | 试删一个任务：说会删掉什么，不真删 | `/api/v1/issue/previewDelete` | ✓ | ✓ |   |   |
 | `issue.status.update` | 挪任务的状态：派活、再来一轮、完成或取消 | `/api/v1/issue/status/update` | ✓ | ✓ | ✓ |   |
@@ -240,8 +239,13 @@ MOSS Live 语音通话
 | `note.link.list` | 列出笔记或工单的出站双向链接（[[note:...]] / [[issue:...]]）与反向链接 | `/api/v1/note/link/list` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.view` | 读取块文档（Doc）的结构化内容块、字数、分页与外链投影 | `/api/v1/note/doc/view` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.appendBlock` | 向块文档（Doc）追加一个结构化内容块并刷新双向链接索引 | `/api/v1/note/doc/appendBlock` | ✓ | ✓ | ✓ | ✓ |
+| `note.doc.applyOps` | cap.op.note.doc.applyOps | `/api/v1/note/doc/applyOps` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.view` | 读取多维库（Base）指定工作表与视图经过筛选、排序、分组和汇总后的投影 | `/api/v1/note/base/view` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.upsertRow` | 在多维库（Base）工作表中新增或更新一行数据 | `/api/v1/note/base/upsertRow` | ✓ | ✓ | ✓ | ✓ |
+| `note.base.create` | cap.op.note.base.create | `/api/v1/note/base/create` | ✓ | ✓ | ✓ | ✓ |
+| `note.base.mutateColumn` | cap.op.note.base.mutateColumn | `/api/v1/note/base/mutateColumn` | ✓ | ✓ | ✓ | ✓ |
+| `note.base.mutateView` | cap.op.note.base.mutateView | `/api/v1/note/base/mutateView` | ✓ | ✓ | ✓ | ✓ |
+| `note.base.mutateRow` | cap.op.note.base.mutateRow | `/api/v1/note/base/mutateRow` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.runAgentColumn` | 在多维库（Base）指定行上触发 Agent 动作列执行并回写结果或生成工单 | `/api/v1/note/base/runAgentColumn` | ✓ | ✓ | ✓ |   |
 | `note.annotation.upsert` | cap.op.note.annotation.upsert | `/api/v1/note/annotation/upsert` | ✓ | ✓ | ✓ | ✓ |
 | `note.annotation.delete` | cap.op.note.annotation.delete | `/api/v1/note/annotation/delete` | ✓ | ✓ | ✓ | ✓ |
@@ -265,7 +269,20 @@ MOSS Live 语音通话
 | `note.history.compact` | 把较早的操作历史压缩成浅快照，当前内容保持不变 | `/api/v1/note/history/compact` | ✓ | ✓ |   |   |
 | `note.collab.export` | 按版本向量导出笔记的 Loro 增量同步更新或快照 | `/api/v1/note/collab/export` | ✓ | ✓ | ✓ | ✓ |
 | `note.collab.import` | 导入端上的 Loro 增量更新并合入笔记目录，可选返回服务端缺失增量 | `/api/v1/note/collab/import` | ✓ | ✓ |   |   |
-| `note.cover.set` | cap.op.note.cover.set | `/api/v1/note/cover/set` | ✓ | ✓ |   |   |
+| `note.cover.set` | cap.op.note.cover.set | `/api/v1/note/cover/set` | ✓ | ✓ | ✓ | ✓ |
+| `note.asset.import` | cap.op.note.asset.import | `/api/v1/note/asset/import` | ✓ | ✓ | ✓ | ✓ |
+| `note.export.pdf` | cap.op.note.export.pdf | `/api/v1/note/export/pdf` | ✓ | ✓ | ✓ | ✓ |
+| `note.embed.unfurl` | cap.op.note.embed.unfurl | `/api/v1/note/embed/unfurl` | ✓ | ✓ | ✓ | ✓ |
+
+## entity
+
+
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `entity.link.list` | cap.op.entity.link.list | `/api/v1/entity/link/list` | ✓ | ✓ | ✓ | ✓ |
+| `entity.link.upsert` | cap.op.entity.link.upsert | `/api/v1/entity/link/upsert` | ✓ | ✓ | ✓ | ✓ |
+| `entity.link.delete` | cap.op.entity.link.delete | `/api/v1/entity/link/delete` | ✓ | ✓ | ✓ | ✓ |
 
 ## game
 

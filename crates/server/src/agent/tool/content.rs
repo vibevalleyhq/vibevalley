@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use vibevalley_core::collab::CommitMeta;
+use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_name};
 use vibevalley_protocol::{
-    BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, LibraryAddRequest, LibraryListRequest, MediaImageRequest, MediaSource,
+    BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
+    EntityKind, EntityLinkDeleteRequest, EntityLinkListRequest, EntityRef, LibraryAddRequest, LibraryListRequest, LinkOrigin, MediaImageRequest, MediaSource,
     MediaSpeakersRequest, MediaSpeechRequest, MediaVoiceDesignRequest, NoteCard, NoteDocAppendBlockRequest, NoteFileDeleteRequest, NoteFileGetRequest,
-    NoteFileListRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteLinkListRequest, NoteListRequest, NoteRequest, NoteSuggestionCreateInput,
-    NoteTreeMoveRequest, NoteType, NoteTypeReadRequest, NoteVersionRequest, Session,
+    NoteFileListRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteType,
+    NoteTypeReadRequest, NoteVersionRequest, RelationKind, Session,
 };
 
 use super::registry::{ToolRegistry, Who, given};
@@ -158,7 +160,7 @@ pub async fn note_list(f: &ToolRegistry, who: &Who, a: NoteListArgs) -> Result<S
         None => None,
     };
     if let (Who::Helper(me), None) = (who, &channel) {
-        issue = me.issue_id().map(String::from);
+        issue = f.ctx.service.issue_for_session(&me.id).await.ok().flatten().map(|i| i.id);
     }
     text(
         &f.note
@@ -241,7 +243,7 @@ pub async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateArgs) -> 
                 a.req.content = Some(content);
             }
             if given(&a.req.issue).is_none() {
-                a.req.issue = me.issue_id().map(String::from);
+                a.req.issue = f.ctx.service.issue_for_session(&me.id).await.ok().flatten().map(|i| i.id);
             }
         }
     }
@@ -250,10 +252,9 @@ pub async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateArgs) -> 
         let resolved = f.chat.place_of_async(&maker.from, ch).await.map_err(|e| e.message)?;
         a.req.channel = Some(resolved);
     }
-    let created = f.note.create_async(&maker, &a.req).await.map_err(|e| e.message)?;
-    let mut out = created;
+    let out = f.note.create_async(&maker, &a.req).await.map_err(|e| e.message)?;
     if a.req.announce != Some(false)
-        && let Some(ch) = out.channel.as_deref()
+        && let Some(ch) = a.req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty())
     {
         let say = NoteManager::say_for_note_event("server.note.created", &out.title, a.req.note.as_deref().unwrap_or(""));
         let card = NoteCard {
@@ -263,16 +264,10 @@ pub async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateArgs) -> 
             version: 1,
             note: a.req.note.clone().unwrap_or_default(),
         };
-        if let Ok(msg) = f
+        let _ = f
             .chat
             .post_card_async(&maker.from, ch, &say, card, maker.run.clone(), format!("note:{}:v1", out.id))
-            .await
-        {
-            f.note.record_announced_message_async(&out.id, Some(1), &msg.number.to_string()).await;
-            if let Ok(refreshed) = f.note.get_async(&out.id).await {
-                out = refreshed;
-            }
-        }
+            .await;
     }
     text(&out)
 }
@@ -308,27 +303,7 @@ pub async fn note_version(f: &ToolRegistry, who: &Who, mut a: NoteVersionArgs) -
     }
     let maker = maker_of(who);
     let meta = commit_meta_for_who(f, who, a.req.note.clone());
-    let mut out = f.note.version_with_meta_async(&maker, &a.req, &meta).await.map_err(|e| e.message)?;
-    if let Some(ch) = out.channel.as_deref() {
-        let say = NoteManager::say_for_note_event("server.note.revised", &out.title, a.req.note.as_deref().unwrap_or(""));
-        let card = NoteCard {
-            id: out.id.clone(),
-            title: out.title.clone(),
-            note_type: out.note_type,
-            version: out.version,
-            note: a.req.note.clone().unwrap_or_default(),
-        };
-        if let Ok(msg) = f
-            .chat
-            .post_card_async(&maker.from, ch, &say, card, maker.run.clone(), format!("note:{}:v{}", out.id, out.version))
-            .await
-        {
-            f.note.record_announced_message_async(&out.id, Some(out.version), &msg.number.to_string()).await;
-            if let Ok(refreshed) = f.note.get_async(&out.id).await {
-                out = refreshed;
-            }
-        }
-    }
+    let out = f.note.version_with_meta_async(&maker, &a.req, &meta).await.map_err(|e| e.message)?;
     text(&out)
 }
 
@@ -336,8 +311,69 @@ pub async fn note_tree_move(f: &ToolRegistry, _who: &Who, req: NoteTreeMoveReque
     text(&f.note.move_tree_async(&req).await.map_err(|e| e.message)?)
 }
 
-pub async fn note_link_list(f: &ToolRegistry, _who: &Who, req: NoteLinkListRequest) -> Result<String, String> {
-    text(&f.note.list_links_async(&req).await.map_err(|e| e.message)?)
+async fn resolve_entity_ref(f: &ToolRegistry, kind: EntityKind, raw_id: &str) -> Result<EntityRef, String> {
+    let trimmed = raw_id.trim();
+    if trimmed.is_empty() {
+        return Err("entityId must not be empty".to_owned());
+    }
+    let resolved = if kind == EntityKind::Issue {
+        match f.issue_async(trimmed).await {
+            Ok(issue) => issue.id,
+            Err(_) => trimmed.to_owned(),
+        }
+    } else {
+        trimmed.to_owned()
+    };
+    Ok(EntityRef::from_parts(kind, resolved))
+}
+
+fn parse_relation_kind(raw: &str) -> Result<RelationKind, String> {
+    let clean = raw.trim().to_ascii_lowercase().replace('-', "_");
+    reject_hard_blocker_relation_name(&clean).map_err(|e| e.to_string())?;
+    serde_json::from_value::<RelationKind>(serde_json::Value::String(clean.clone())).map_err(|_| format!("unsupported relation kind `{}`", raw.trim()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityLinkCreateArgs {
+    pub source_kind: EntityKind,
+    pub source_id: String,
+    pub kind: String,
+    pub target_kind: EntityKind,
+    pub target_id: String,
+    pub reason: String,
+}
+
+pub async fn note_link_list(f: &ToolRegistry, who: &Who, req: EntityLinkListRequest) -> Result<String, String> {
+    entity_link_list(f, who, req).await
+}
+
+pub async fn entity_link_list(f: &ToolRegistry, _who: &Who, mut req: EntityLinkListRequest) -> Result<String, String> {
+    if req.entity_kind == EntityKind::Issue
+        && let Ok(issue) = f.issue_async(&req.entity_id).await
+    {
+        req.entity_id = issue.id;
+    }
+    text(&f.ctx.service.link.list_for_entity(&req).await.map_err(|e| e.to_string())?)
+}
+
+pub async fn entity_link_create(f: &ToolRegistry, who: &Who, args: EntityLinkCreateArgs) -> Result<String, String> {
+    let rel = parse_relation_kind(&args.kind)?;
+    let source = resolve_entity_ref(f, args.source_kind, &args.source_id).await?;
+    let target = resolve_entity_ref(f, args.target_kind, &args.target_id).await?;
+    let maker = maker_of(who);
+    let canon = CanonicalLink::from_wire(source, rel, target, LinkOrigin::Agent, Some(args.reason), maker.by, f.ctx.now()).map_err(|e| e.to_string())?;
+    let link = f.ctx.service.link.upsert(&canon).await.map_err(|e| e.to_string())?;
+    f.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
+    text(&link)
+}
+
+pub async fn entity_link_delete(f: &ToolRegistry, _who: &Who, req: EntityLinkDeleteRequest) -> Result<String, String> {
+    let source = resolve_entity_ref(f, req.source.entity_kind(), req.source.id()).await?;
+    let target = resolve_entity_ref(f, req.target.entity_kind(), req.target.id()).await?;
+    f.ctx.service.link.delete(&source, req.kind, &target).await.map_err(|e| e.to_string())?;
+    f.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
+    text(&serde_json::json!({ "ok": true }))
 }
 
 pub async fn note_doc_view(f: &ToolRegistry, _who: &Who, a: IdArgs) -> Result<String, String> {
@@ -348,8 +384,33 @@ pub async fn note_doc_append_block(f: &ToolRegistry, who: &Who, req: NoteDocAppe
     text(&f.note.doc_append_block_async(&maker_of(who), &req).await.map_err(|e| e.message)?)
 }
 
+pub async fn note_base_create(f: &ToolRegistry, who: &Who, mut req: BaseCreateRequest) -> Result<String, String> {
+    let maker = maker_of(who);
+    if let Some(ch) = given(&req.channel) {
+        let resolved = f.chat.place_of_async(&maker.from, ch).await.map_err(|e| e.message)?;
+        req.channel = Some(resolved);
+    }
+    req.issue = match given(&req.issue) {
+        Some(r) => Some(f.issue_async(r).await?.id),
+        None => None,
+    };
+    text(&f.note.base_create_async(&maker, &req).await.map_err(|e| e.message)?)
+}
+
 pub async fn note_base_view(f: &ToolRegistry, _who: &Who, req: BaseViewRequest) -> Result<String, String> {
     text(&f.note.base_view_async(&req).await.map_err(|e| e.message)?)
+}
+
+pub async fn note_base_schema_mutate(f: &ToolRegistry, who: &Who, req: BaseColumnMutateRequest) -> Result<String, String> {
+    text(&f.note.base_column_mutate_async(&maker_of(who), &req).await.map_err(|e| e.message)?)
+}
+
+pub async fn note_base_view_mutate(f: &ToolRegistry, who: &Who, req: BaseViewMutateRequest) -> Result<String, String> {
+    text(&f.note.base_view_mutate_async(&maker_of(who), &req).await.map_err(|e| e.message)?)
+}
+
+pub async fn note_base_row_mutate(f: &ToolRegistry, who: &Who, req: BaseRowMutateRequest) -> Result<String, String> {
+    text(&f.note.base_row_mutate_async(&maker_of(who), &req).await.map_err(|e| e.message)?)
 }
 
 pub async fn note_base_upsert_row(f: &ToolRegistry, who: &Who, req: BaseUpsertRowRequest) -> Result<String, String> {
@@ -427,7 +488,8 @@ pub async fn note_file_write(f: &ToolRegistry, who: &Who, mut req: NoteFileWrite
     let res: NoteFileWriteResult = f.note.write_files_with_meta_async(&maker, &req, &meta).await.map_err(|e| e.message)?;
     if req.announce == Some(true)
         && let Ok(note) = f.note.get_async(&req.id).await
-        && let Some(ch) = note.channel.as_deref()
+        && let Ok(channels) = f.ctx.service.link.linked_channel_ids_for_note(&note.id).await
+        && let Some(ch) = channels.first().map(String::as_str)
     {
         let say = NoteManager::say_for_note_event("server.note.revised", &note.title, req.summary.as_deref().unwrap_or(""));
         let card = NoteCard {
@@ -510,6 +572,7 @@ mod tests {
                 note_type: ty,
                 parent_id: None,
                 sort_order: None,
+                in_tree: None,
                 content: Some("body".into()),
                 files: None,
                 announce: None,

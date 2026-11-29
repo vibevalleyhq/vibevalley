@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { assertInlineLayoutStable, diffLayoutDumps, flattenLayoutDump, type VdpLayoutDump } from "./layout.ts";
+import { assertImagesLoaded, assertInlineLayoutStable, assertNoClippingOverflow, diffLayoutDumps, flattenLayoutDump, type VdpLayoutDump } from "./layout.ts";
 
 function makeDump(overrides?: { readonly lineCount?: number; readonly p2Y?: number; readonly siblingY?: number }): VdpLayoutDump {
   return {
@@ -90,5 +90,126 @@ describe("@vibevalley/vdp layout stability assertions", () => {
     const diff = diffLayoutDumps(before, siblingShifted);
     expect(diff.shiftedNodes.map((s) => s.id)).toEqual(["doc-block-p3"]);
     expect(() => assertInlineLayoutStable(before, siblingShifted, { targetId: "doc-block-input-p2" })).toThrow(/shifted 1 node\(s\): doc-block-p3/u);
+  });
+
+  it("verifies loaded image naturalWidth > 0 and rejects broken/unloaded images", () => {
+    const base = makeDump();
+    const s0 = base.surfaces[0]!;
+    const loadedDump: VdpLayoutDump = {
+      ...base,
+      surfaces: [
+        {
+          ...s0,
+          children: [
+            {
+              id: "cover-img",
+              role: "image",
+              bounds: { x: 100, y: 100, width: 320, height: 160 },
+              naturalWidth: 640,
+              naturalHeight: 320,
+              imageError: false,
+              pressable: false,
+            },
+          ],
+        },
+      ],
+    };
+    expect(() => assertImagesLoaded(loadedDump)).not.toThrow();
+
+    const brokenDump: VdpLayoutDump = {
+      ...base,
+      surfaces: [
+        {
+          ...s0,
+          children: [
+            {
+              id: "broken-img",
+              role: "image",
+              bounds: { x: 100, y: 100, width: 120, height: 80 },
+              imageError: true,
+              pressable: false,
+            },
+          ],
+        },
+      ],
+    };
+    expect(() => assertImagesLoaded(brokenDump)).toThrow(/broken-img.*imageError=true/u);
+
+    const zeroWidthDump: VdpLayoutDump = {
+      ...base,
+      surfaces: [
+        {
+          ...s0,
+          children: [
+            {
+              id: "zero-img",
+              role: "image",
+              bounds: { x: 100, y: 100, width: 120, height: 80 },
+              naturalWidth: 0,
+              pressable: false,
+            },
+          ],
+        },
+      ],
+    };
+    expect(() => assertImagesLoaded(zeroWidthDump)).toThrow(/zero-img.*naturalWidth=0/u);
+  });
+
+  it("detects descendants protruding beyond enclosing clipsChildren container bounds", () => {
+    const base = makeDump();
+    const s0 = base.surfaces[0]!;
+    const cleanDump: VdpLayoutDump = {
+      ...base,
+      surfaces: [
+        {
+          ...s0,
+          children: [
+            {
+              id: "base-cell-shell-r1-c1",
+              role: "group",
+              clipsChildren: true,
+              bounds: { x: 100, y: 200, width: 120, height: 28 },
+              pressable: false,
+              children: [
+                {
+                  id: "base-cell-select-r1-c1",
+                  role: "button",
+                  bounds: { x: 102, y: 200, width: 116, height: 28 },
+                  pressable: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(() => assertNoClippingOverflow(cleanDump)).not.toThrow();
+
+    const overflowDump: VdpLayoutDump = {
+      ...base,
+      surfaces: [
+        {
+          ...s0,
+          children: [
+            {
+              id: "base-cell-shell-r1-c1",
+              role: "group",
+              clipsChildren: true,
+              bounds: { x: 100, y: 200, width: 120, height: 28 },
+              pressable: false,
+              children: [
+                {
+                  id: "base-cell-select-r1-c1",
+                  role: "button",
+                  bounds: { x: 100, y: 200, width: 156, height: 28 },
+                  pressable: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(() => assertNoClippingOverflow(overflowDump)).toThrow(/base-cell-select-r1-c1 > base-cell-shell-r1-c1 \(right \+36px\)/u);
   });
 });

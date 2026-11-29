@@ -18,7 +18,7 @@ import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { tookText, spentText } from "../../../infra/base/format";
 import { followed, useMessage } from "../../../infra/channelFollow";
-import { useCollabSlice, useIssue, useSession, useSessionsMap, useSessionsSlice, useThreadOwner } from "../../../infra/frame";
+import { useBoardSlice, useCollabSlice, useIssue, useSession, useSessionsMap, useSessionsSlice, useThreadOwner } from "../../../infra/frame";
 import { useRouter, Link as A } from "../../../infra/router";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { createEffect } from "../../../infra/solid";
@@ -423,10 +423,11 @@ function Dispatch(props: { m: ChatMessage }) {
     () => open.set(false),
     { defer: true },
   );
+  const board = useBoardSlice();
   const sent = useSession(() => props.m.session);
   const issue = useIssue(() => {
     const s = sent();
-    return s ? sessionIssueId(s) : undefined;
+    return s ? sessionIssueId(s.id, board()?.issues ?? []) : undefined;
   });
   return (
     <View testID="dispatch" class="flex-row items-start gap-1.5">

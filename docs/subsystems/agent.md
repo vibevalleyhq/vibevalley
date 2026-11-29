@@ -1,13 +1,13 @@
 # 档案、农机和技能书
 
-- **档案（`Agent`）**：一份 agent 配置，含角色、名称、职责 `duty`、匹配词 `tags`、农机、模型、人设、技能、MCP、环境变量与外观（可从 `AgentTemplate` 安装或手工创建）。
+- **档案（`Agent`）**：一份 agent 配置，含角色、名称、职责 `duty`、匹配词 `tags`、农机、模型（支持 `<连接编号>/<模型>` 或 `<适配器>/<模型>` 显式指定多厂商路由，留空时跟随场景主选绑定）、人设、技能、MCP、环境变量与外观（可从 `AgentTemplate` 安装或手工创建）。
 - **农机（`Runtime`）**：本机安装的编码 agent 程序，由服务端经 oar 探测安装、模型、额度与支持项。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 档案、技能库（`Skill`）与农机设置的持久化（`config.json`）及原子更新事务 | 助手如何使用档案（[助手](docs/subsystems/orchestrator.md)）、`vibevalley` 农机内部实现（[VibeValley 自己的 agent](docs/subsystems/brain.md)） |
+| 档案、技能库（`Skill`）与农机设置的持久化（`config.json`）及原子更新事务 | 助手如何使用档案（[助手](docs/subsystems/orchestrator.md)）、`vibevalley` 农机内部实现与三协议族模型路由（[VibeValley 自己的 agent](docs/subsystems/brain.md)、[AI 服务](docs/subsystems/provider.md)） |
 | 档案模板的读取、安装、按模板更新与本地模板导入（`agent-templates/<id>/`） | 会话如何启动与并发上限（[帮工](docs/subsystems/session.md)） |
 | 农机注册表、后台探测、模型与能力缓存、派活前配置解析（`Agent.resolve`） | 档案记忆的存储与召回（[记性](docs/subsystems/memory.md)） |
 | 档案可派性预检（`agentProblems`：农机缺失、选项不兼容、额度/预算耗尽） | 纸雕偶人场景渲染（[农场的皮](docs/subsystems/farm.md)） |
@@ -77,7 +77,7 @@
 **派活前解析配置（`drive.rs`）**
 
 1. 校验目标农机可用且当次有效选项均受支持，否则拒绝启动。
-2. 选取档案指定的模型（未填取农机默认；若不在农机模型列表中，回退至农机默认模型并发 `Notice` 提醒）。
+2. 选取档案指定的模型（未填时对内置 `vibevalley` / 助手取 `Use::Orchestrator` 场景主选绑定，否则取农机默认；若带 `<前缀>/<模型>`，校验前缀是否匹配已配置连接 ID 或已知适配器，未命中时返回 `server.orchestrator.unknownProvider`；外部农机若不在模型列表中则回退至农机默认模型并发 `Notice` 提醒）。
 3. 合并农机与档案环境变量（档案覆盖农机），交给工单板开会话。
 
 ## 和谁打交道

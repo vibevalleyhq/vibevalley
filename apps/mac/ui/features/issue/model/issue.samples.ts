@@ -1,5 +1,5 @@
 import type { Changes, Issue, IssueStage, IssueStatus, Priority, SessionId, PhaseView, SessionView } from "@vibevalley/protocol";
-import { issueId, sessionId } from "@vibevalley/protocol/schema";
+import { issueId, noteId, sessionId } from "@vibevalley/protocol/schema";
 export const now = Date.now();
 export const min = 60_000;
 
@@ -32,6 +32,7 @@ export const sampleIssue = (number: number, title: string, status: IssueStatus, 
   return {
     id,
     number,
+    bodyNoteId: noteId(`note_i${number}`),
     title,
     priority,
     status,

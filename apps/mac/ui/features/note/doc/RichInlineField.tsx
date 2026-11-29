@@ -1,4 +1,4 @@
-import { computed, cleanup, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, cleanup, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import {
   Bold,
   Code,
@@ -27,16 +27,52 @@ import {
 } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
+import { hasOpenModal } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
 import { Dot } from "../../../design/Tag";
 import { useTimeout } from "../../../infra/base/timer";
-import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
-import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
-import { ISSUE_STATUS_DOT_TONE, resolveIssueRef } from "./docOps";
+import { createContext, useContext } from "../../../infra/solid";
+import { useVdpNode } from "../../../infra/vdpProbe";
+import type { BlockEditorCaretRect, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
+import { computeFormatBarPlacement, ISSUE_STATUS_DOT_TONE, parseMarkdownToBlocks, resolveIssueRef, shouldAutoSplitPasteMarkdown } from "./docOps";
 import { createVvRefNode, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
+
+function FormatBarBox(props: { readonly testId?: string | undefined; readonly children: JSX.Element }) {
+  let barRef: ViewRef | undefined;
+  const tid = untracked(() => props.testId);
+  if (tid !== undefined) {
+    useVdpNode({
+      testId: tid,
+      role: "toolbar",
+      getRef: () => barRef,
+    });
+  }
+  return (
+    <View
+      ref={(el) => {
+        barRef = el;
+      }}
+      testID={props.testId}
+      class="flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 shadow-float"
+    >
+      {props.children}
+    </View>
+  );
+}
+
+export interface RichInlineBlockBridge {
+  readonly getGapFromPrevBlockBottom?: (() => number) | undefined;
+  readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
+  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
+  readonly onUndoFallback?: (() => boolean) | undefined;
+  readonly onRedoFallback?: (() => boolean) | undefined;
+}
+
+export const RichInlineBlockBridgeContext = createContext<RichInlineBlockBridge | undefined>(undefined);
 
 export interface RichInlineCaretContext {
   readonly plainBeforeCaret: string;
@@ -170,6 +206,49 @@ function buildCaretContext(doc: RichNodeJSON | undefined, rawSel: RichEditorSele
   };
 }
 
+function normalizeCaretRect(raw: unknown): BlockEditorCaretRect | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const r = raw as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+  if (typeof r.x !== "number" || typeof r.y !== "number") return undefined;
+  return {
+    x: r.x,
+    y: r.y,
+    width: typeof r.width === "number" ? r.width : 2,
+    height: typeof r.height === "number" ? r.height : 20,
+  };
+}
+
+function sliceParagraphMarkdown(doc: RichNodeJSON | undefined, pmFrom: number, pmTo: number): { readonly before: string; readonly after: string } {
+  const first = doc?.content?.[0];
+  if (!first?.content) return { before: "", after: "" };
+  const beforeNodes: RichNodeJSON[] = [];
+  const afterNodes: RichNodeJSON[] = [];
+  let cursor = 1;
+  for (const child of first.content) {
+    if (child.type === "text") {
+      const txt = child.text ?? "";
+      const start = cursor;
+      const end = cursor + txt.length;
+      if (start < pmFrom) {
+        const takeEnd = Math.min(txt.length, pmFrom - start);
+        if (takeEnd > 0) beforeNodes.push({ ...child, text: txt.slice(0, takeEnd) });
+      }
+      if (end > pmTo) {
+        const takeStart = Math.max(0, pmTo - start);
+        if (takeStart < txt.length) afterNodes.push({ ...child, text: txt.slice(takeStart) });
+      }
+      cursor = end;
+    } else {
+      if (cursor < pmFrom) beforeNodes.push(child);
+      else if (cursor >= pmTo) afterNodes.push(child);
+      cursor += 1;
+    }
+  }
+  const before = richDocToMarkdown({ type: "doc", content: [{ type: "paragraph", content: beforeNodes }] });
+  const after = richDocToMarkdown({ type: "doc", content: [{ type: "paragraph", content: afterNodes }] });
+  return { before, after };
+}
+
 export function RichInlineField(props: {
   readonly testID: string;
   readonly blockId?: string | undefined;
@@ -184,6 +263,7 @@ export function RichInlineField(props: {
   readonly focusRequest?: FocusRequest | undefined;
   readonly popupOpen?: boolean | undefined;
   readonly showBubbleMenu?: boolean | undefined;
+  readonly gapFromPrevBlockBottom?: number | undefined;
   readonly enterBehavior?: "split" | "submit" | undefined;
   readonly lineHeightPx?: number | undefined;
   readonly class?: string | undefined;
@@ -197,6 +277,11 @@ export function RichInlineField(props: {
   readonly onTab?: ((shiftKey: boolean) => boolean) | undefined;
   readonly onMergeBackward?: (() => void) | undefined;
   readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
+  readonly onExtendSelection?: ((dir: "prev" | "next") => void) | undefined;
+  readonly onPasteMarkdownBlocks?: ((blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
+  readonly onUndoFallback?: (() => boolean) | undefined;
+  readonly onRedoFallback?: (() => boolean) | undefined;
+  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
   readonly onCapturedPopupKey?: ((key: string) => void) | undefined;
   readonly onSelectionChange?: ((ctx: RichInlineCaretContext) => void) | undefined;
   readonly onFocus?: (() => void) | undefined;
@@ -205,6 +290,7 @@ export function RichInlineField(props: {
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
+  const bridge = useContext(RichInlineBlockBridgeContext);
   const initialMarkdown = untracked(() => props.value);
   let lastKnownMarkdown = initialMarkdown;
   let handledFocusSeq = 0;
@@ -256,6 +342,49 @@ export function RichInlineField(props: {
   const tabPlugin = new RichEditorPlugin(`vv-tab-${pluginPrefix}`);
   tabPlugin.captureKeys(["Tab", "Shift-Tab"], (key) => {
     props.onTab?.(key === "Shift-Tab");
+  });
+
+  const shiftUpPlugin = new RichEditorPlugin(`vv-sup-${pluginPrefix}`);
+  shiftUpPlugin.captureKeys(["Shift-ArrowUp"], () => {
+    if (props.onExtendSelection) props.onExtendSelection("prev");
+    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
+  });
+
+  const shiftDownPlugin = new RichEditorPlugin(`vv-sdown-${pluginPrefix}`);
+  shiftDownPlugin.captureKeys(["Shift-ArrowDown"], () => {
+    if (props.onExtendSelection) props.onExtendSelection("next");
+    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
+  });
+
+  const undoFallbackPlugin = new RichEditorPlugin(`vv-undo-${pluginPrefix}`);
+  undoFallbackPlugin.captureKeys(["Mod-z"], () => {
+    if (props.onUndoFallback) props.onUndoFallback();
+    else bridge?.onUndoFallback?.();
+  });
+
+  const redoFallbackPlugin = new RichEditorPlugin(`vv-redo-${pluginPrefix}`);
+  redoFallbackPlugin.captureKeys(["Mod-Shift-z"], () => {
+    if (props.onRedoFallback) props.onRedoFallback();
+    else bridge?.onRedoFallback?.();
+  });
+
+  const pastePlugin = new RichEditorPlugin(`vv-paste-${pluginPrefix}`);
+  pastePlugin.handlePaste((_slice, clipboard) => {
+    const pasteHandler =
+      props.onPasteMarkdownBlocks ??
+      (props.blockId && bridge?.onPasteMarkdownBlocks
+        ? (blocks: readonly DocBlock[], beforeText: string, afterText: string) => bridge.onPasteMarkdownBlocks?.(props.blockId!, blocks, beforeText, afterText)
+        : undefined);
+    if (!pasteHandler) return false;
+    const text = clipboard.text ?? "";
+    if (!shouldAutoSplitPasteMarkdown(text)) return false;
+    const parsed = parseMarkdownToBlocks(text);
+    if (parsed.length === 0) return false;
+    if (parsed.length === 1 && parsed[0].type === "prose") return false;
+    const sel = normalizeSelection(editor.selection);
+    const { before, after } = sliceParagraphMarkdown(editor.doc, sel.from, sel.to);
+    pasteHandler(parsed, before, after);
+    return true;
   });
 
   const vvRefExtension = defineExtension({
@@ -354,6 +483,11 @@ export function RichInlineField(props: {
       backspacePlugin,
       upPlugin,
       downPlugin,
+      shiftUpPlugin,
+      shiftDownPlugin,
+      undoFallbackPlugin,
+      redoFallbackPlugin,
+      pastePlugin,
       markdown({ blockRules: false, inlineRules: true, paste: true, copyAsMarkdown: true }),
     ],
   });
@@ -364,25 +498,45 @@ export function RichInlineField(props: {
     editable: untracked(() => props.editable !== false),
   });
 
+  const readCaretRects = (pmPos: number): { readonly local?: BlockEditorCaretRect | undefined; readonly page?: BlockEditorCaretRect | undefined } => {
+    try {
+      const local = normalizeCaretRect(editor.coordsAtPos(pmPos));
+      const page = normalizeCaretRect(editor.pageCoordsAtPos(pmPos));
+      return { local, page };
+    } catch {
+      return {};
+    }
+  };
+
   const emitTelemetry = (ctx: RichInlineCaretContext, valueOverride?: string) => {
     if (!props.onEditorTelemetry || !props.blockId) return;
+    const { local, page } = readCaretRects(ctx.pmTo);
     props.onEditorTelemetry({
       focusedBlockId: props.blockId,
       activeTestId: props.testID,
       value: valueOverride ?? lastKnownMarkdown,
       selection: { start: Math.max(0, ctx.pmFrom - 1), end: Math.max(0, ctx.pmTo - 1) },
+      ...(local !== undefined ? { caretBounds: local } : {}),
+      ...(page !== undefined ? { caretPageBounds: page } : {}),
     });
   };
 
   const syncCaptureFlags = (ctx: RichInlineCaretContext) => {
     const isOpen = props.popupOpen === true;
     const isFocused = untracked(focused);
+    const hasExtend = props.onExtendSelection !== undefined || (props.blockId !== undefined && bridge?.onExtendSelection !== undefined);
+    const hasUndo = props.onUndoFallback !== undefined || bridge?.onUndoFallback !== undefined;
+    const hasRedo = props.onRedoFallback !== undefined || bridge?.onRedoFallback !== undefined;
     popupPlugin.capturing = isFocused && isOpen;
     submitPlugin.capturing = isFocused && !isOpen && props.enterBehavior === "submit";
     tabPlugin.capturing = isFocused && !isOpen && props.onTab !== undefined;
     backspacePlugin.capturing = isFocused && !isOpen && ctx.atStart && props.onMergeBackward !== undefined;
     upPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onFirstLine && props.onFocusAdjacent !== undefined;
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
+    shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
+    shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
+    undoFallbackPlugin.capturing = isFocused && editor.undoDepth === 0 && hasUndo;
+    redoFallbackPlugin.capturing = isFocused && editor.redoDepth === 0 && hasRedo;
   };
 
   effect(() => {
@@ -391,12 +545,19 @@ export function RichInlineField(props: {
     const sel = selState();
     docRevision();
     const ctx = buildCaretContext(editor.doc, sel);
+    const hasExtend = props.onExtendSelection !== undefined || (props.blockId !== undefined && bridge?.onExtendSelection !== undefined);
+    const hasUndo = props.onUndoFallback !== undefined || bridge?.onUndoFallback !== undefined;
+    const hasRedo = props.onRedoFallback !== undefined || bridge?.onRedoFallback !== undefined;
     popupPlugin.capturing = isFocused && isOpen;
     submitPlugin.capturing = isFocused && !isOpen && props.enterBehavior === "submit";
     tabPlugin.capturing = isFocused && !isOpen && props.onTab !== undefined;
     backspacePlugin.capturing = isFocused && !isOpen && ctx.atStart && props.onMergeBackward !== undefined;
     upPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onFirstLine && props.onFocusAdjacent !== undefined;
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
+    shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
+    shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
+    undoFallbackPlugin.capturing = isFocused && editor.undoDepth === 0 && hasUndo;
+    redoFallbackPlugin.capturing = isFocused && editor.redoDepth === 0 && hasRedo;
   });
 
   effect(() => {
@@ -422,6 +583,7 @@ export function RichInlineField(props: {
   const focusWithCaret = (caret?: "start" | "end" | number) => {
     pendingCaretTarget = caret;
     queueMicrotask(() => {
+      if (hasOpenModal()) return;
       focused.set(true);
       editor.focus();
       const targetPos = resolveCaretPmPos(editor.doc, caret);
@@ -431,7 +593,7 @@ export function RichInlineField(props: {
       emitTelemetry(ctx);
     });
     focusRetryTimer(() => {
-      if (editor.isFocused) return;
+      if (hasOpenModal() || editor.isFocused) return;
       pendingCaretTarget = caret;
       focused.set(true);
       editor.focus();
@@ -556,6 +718,21 @@ export function RichInlineField(props: {
 
   props.ref?.(api);
 
+  effect(() => {
+    const bid = props.blockId;
+    const reg = props.onRegisterCaretResolver ?? bridge?.onRegisterCaretResolver;
+    if (!bid || !reg) return;
+    reg(bid, (charOffset: number) => {
+      try {
+        const pmPos = resolveCaretPmPos(editor.doc, charOffset);
+        return normalizeCaretRect(editor.pageCoordsAtPos(pmPos)) ?? normalizeCaretRect(editor.coordsAtPos(pmPos));
+      } catch {
+        return undefined;
+      }
+    });
+    return () => reg(bid, undefined);
+  });
+
   cleanup(() => {
     if (editor.isFocused) {
       editor.blur();
@@ -566,12 +743,34 @@ export function RichInlineField(props: {
     backspacePlugin.dispose();
     upPlugin.dispose();
     downPlugin.dispose();
+    shiftUpPlugin.dispose();
+    shiftDownPlugin.dispose();
+    undoFallbackPlugin.dispose();
+    redoFallbackPlugin.dispose();
+    pastePlugin.dispose();
     editor.dispose();
   });
 
   const showBubble = computed(
     () => (props.showBubbleMenu ?? true) && focused() && props.popupOpen !== true && !selState().empty && selState().to > selState().from,
   );
+
+  const bubblePlacement = computed((): "top" | "bottom" => {
+    if (!showBubble()) return "bottom";
+    const sel = selState();
+    docRevision();
+    let caretLocalY = 0;
+    try {
+      const coords = normalizeCaretRect(editor.coordsAtPos(sel.from));
+      if (coords) caretLocalY = coords.y;
+    } catch {
+      caretLocalY = 0;
+    }
+    return computeFormatBarPlacement({
+      caretLocalY,
+      gapFromPrevBlockBottom: props.gapFromPrevBlockBottom ?? bridge?.getGapFromPrevBlockBottom?.() ?? 0,
+    });
+  });
 
   const isBoldActive = computed(() => {
     selState();
@@ -609,15 +808,11 @@ export function RichInlineField(props: {
         editable={props.editable ?? true}
         placeholder={props.placeholder ?? null}
         showOnlyCurrent={false}
-        bubbleMenuPlacement="top"
+        bubbleMenuPlacement={bubblePlacement()}
         bubbleMenuOffset={6}
         bubbleMenu={
           <If when={showBubble()}>
-            <View
-              testID={props.blockId ? `doc-format-bar-${props.blockId}` : undefined}
-              class="flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 shadow-float"
-            >
-              <If when={props.blockId}>{(bid) => <VdpAnchor testId={`doc-format-bar-${bid()}`} role="toolbar" />}</If>
+            <FormatBarBox testId={props.blockId ? `doc-format-bar-${props.blockId}` : undefined}>
               <View
                 role="button"
                 focusable={false}
@@ -669,7 +864,7 @@ export function RichInlineField(props: {
               >
                 <Text class="font-mono text-2xs font-medium text-accent">{"[["}</Text>
               </View>
-            </View>
+            </FormatBarBox>
           </If>
         }
         classes={{

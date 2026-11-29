@@ -140,7 +140,8 @@
     "stuck": "failed"
    },
    "status": "backlog",
-   "title": "s1060"
+   "title": "s1060",
+   "bodyNoteId": "note_golden_1"
   },
   {
    "assignments": [
@@ -214,7 +215,8 @@
     "state": "draft"
    },
    "status": "backlog",
-   "title": "s1106"
+   "title": "s1106",
+   "bodyNoteId": "note_golden_1"
   }
  ],
  "Assignment": [
@@ -439,7 +441,8 @@
     "stuck": "failed"
    },
    "status": "backlog",
-   "title": "s985"
+   "title": "s985",
+   "bodyNoteId": "note_golden_1"
   },
   {
    "assignments": [
@@ -512,7 +515,8 @@
     "state": "draft"
    },
    "status": "backlog",
-   "title": "s1030"
+   "title": "s1030",
+   "bodyNoteId": "note_golden_1"
   }
  ],
  "IssueAct": [
@@ -764,7 +768,8 @@
      "stuck": "failed"
     },
     "status": "backlog",
-    "title": "s1140"
+    "title": "s1140",
+    "bodyNoteId": "note_golden_1"
    },
    "missingSessions": [
     "s1208"
@@ -772,10 +777,6 @@
    "sessions": [
     {
      "bindings": [
-      {
-       "id": "s1200",
-       "kind": "issue"
-      },
       {
        "id": "s1199",
        "kind": "channel"
@@ -908,7 +909,8 @@
      "state": "draft"
     },
     "status": "backlog",
-    "title": "s1211"
+    "title": "s1211",
+    "bodyNoteId": "note_golden_1"
    },
    "missingSessions": [
     "s1242"
@@ -1541,7 +1543,8 @@
      "stuck": "conflict"
     },
     "status": "todo",
-    "title": "s1335"
+    "title": "s1335",
+    "bodyNoteId": "note_golden_1"
    },
    "kind": "state",
    "omittedSessions": 1401,
@@ -1551,11 +1554,6 @@
    "sessions": [
     {
      "bindings": [
-      {
-       "id": "s1395",
-       "kind": "issue",
-       "refining": true
-      },
       {
        "id": "s1394",
        "kind": "channel"
@@ -1678,7 +1676,8 @@
      "state": "queued"
     },
     "status": "todo",
-    "title": "s1404"
+    "title": "s1404",
+    "bodyNoteId": "note_golden_1"
    },
    "kind": "state",
    "omittedSessions": 1435,

@@ -612,6 +612,14 @@ pub struct VdpLayoutNode {
     pub line_count: Option<u32>,
     #[serde(default)]
     pub focused: Option<bool>,
+    #[serde(default)]
+    pub natural_width: Option<f32>,
+    #[serde(default)]
+    pub natural_height: Option<f32>,
+    #[serde(default)]
+    pub image_error: Option<bool>,
+    #[serde(default)]
+    pub clips_children: Option<bool>,
     pub pressable: bool,
     #[serde(default)]
     pub children: Option<Vec<VdpLayoutNode>>,

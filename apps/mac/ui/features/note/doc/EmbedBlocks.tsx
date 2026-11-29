@@ -1,5 +1,5 @@
 import { computed, effect, Scroll, signal, Text, untracked, View, WebView } from "nsh";
-import { Editor, Input, Popover } from "nsh/base";
+import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -18,9 +18,7 @@ import {
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
-import { Chart } from "../../../design/code/Chart";
-import { Diagram } from "../../../design/code/Diagram";
-import { TextInput } from "../../../design/Field";
+import { SearchField, TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import type { Picture } from "../../../design/Lightbox";
@@ -28,20 +26,22 @@ import { Segmented } from "../../../design/Segmented";
 import { Dot } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
+import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { api, reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
-import { noteBaseQuery } from "../store";
-import { baseCellAsStrings, baseCellAsText, findSelectOption, optionToneLook } from "../views/baseModel";
-import { SANDBOX_CSP } from "../views/noteFiles";
-import { buildChartSpecJson, filterIssuesForList, ISSUE_STATUS_DOT_TONE, resolveIssueRef, updateKpiItem } from "./docOps";
+import { createTypedNote, noteBaseQuery } from "../store";
+import { baseCellAsMediaItems, baseCellAsStrings, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook } from "../views/baseModel";
+import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
+import { buildVisualReviewBaseDocument, filterIssuesForList, ISSUE_STATUS_DOT_TONE, resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
 import { MediaAnnotationStage } from "./MediaAnnotationOverlay";
+import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
+import { VisualReviewLightbox } from "./VisualReviewLightbox";
 
-type KpiBlockData = Extract<DocBlock, { type: "kpi" }>;
-type ChartBlockData = Extract<DocBlock, { type: "chart" }>;
-type DiagramBlockData = Extract<DocBlock, { type: "diagram" }>;
+export { ChartBlockView, DiagramBlockView, KpiBlockView } from "./ChartDiagramBlocks";
+
 type CompareBlockData = Extract<DocBlock, { type: "compare" }>;
 type MediaBlockData = Extract<DocBlock, { type: "media" }>;
 type PreviewBlockData = Extract<DocBlock, { type: "preview" }>;
@@ -56,226 +56,6 @@ function sandboxHtmlForPreview(entry: string, title?: string): string {
 }
 
 const statusLabel = (status: IssueStatus): string => t(`shared.status.${status}`);
-
-function kpiToneLook(tone: string | undefined): { readonly bg: string; readonly text: string } {
-  switch (tone) {
-    case "ok":
-    case "good":
-      return { bg: "bg-ok-soft", text: "text-ok-ink" };
-    case "bad":
-    case "danger":
-      return { bg: "bg-bad-soft", text: "text-berry" };
-    case "warn":
-      return { bg: "bg-warn-soft", text: "text-warn-ink" };
-    case "info":
-      return { bg: "bg-selected", text: "text-accent" };
-    default:
-      return { bg: "bg-page", text: "text-muted" };
-  }
-}
-
-const KPI_TONE_OPTIONS = ["good", "warn", "bad", "neutral"] as const;
-
-export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onUpdate: (next: KpiBlockData) => void }) {
-  const gridClass = () => {
-    const len = props.block.items.length;
-    if (len <= 1) return "grid grid-cols-1 gap-2.5";
-    if (len === 2 || len === 4) return "grid grid-cols-1 gap-2.5 sm:grid-cols-2";
-    return "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3";
-  };
-
-  return (
-    <View testID={`doc-kpi-${props.block.id}`} class="relative min-w-0 py-1">
-      <View class={gridClass()}>
-        <Each of={props.block.items} key={(_, idx) => String(idx)}>
-          {(item, idx) => {
-            const deltaLook = () => kpiToneLook(item().tone);
-            return (
-              <View class="min-w-0 gap-1 overflow-hidden rounded-md border border-line bg-side p-2.5">
-                <Input
-                  value={item().label}
-                  placeholder={t("web.note.doc.titleOptional")}
-                  multiline
-                  scrollbar={false}
-                  submitBehavior="submit"
-                  onChange={(e) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { label: e.value }) })}
-                  class="min-w-0 w-full bg-transparent px-0 py-0 text-2xs font-medium text-muted placeholder:text-faint"
-                />
-                <View class="min-w-0 max-w-full flex-row flex-wrap items-baseline gap-1.5">
-                  <Input
-                    value={item().value}
-                    placeholder="0"
-                    multiline
-                    scrollbar={false}
-                    submitBehavior="submit"
-                    onChange={(e) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { value: e.value }) })}
-                    class="min-w-12 shrink-0 bg-transparent px-0 py-0 text-xl font-semibold text-ink tabular-nums placeholder:text-faint"
-                  />
-                  <Popover
-                    placement="bottom"
-                    align="end"
-                    offset={4}
-                    popupClass="w-56 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
-                    trigger={
-                      <View
-                        role="button"
-                        testID={`doc-kpi-delta-${props.block.id}-${idx()}`}
-                        class={`min-w-0 max-w-full shrink rounded-xs px-1.5 py-0.5 hover:opacity-85 ${deltaLook().bg}`}
-                      >
-                        <Text class={`font-mono text-2xs font-medium tabular-nums ${deltaLook().text}`}>{item().delta || "+0%"}</Text>
-                      </View>
-                    }
-                  >
-                    <TextInput
-                      value={item().delta ?? ""}
-                      placeholder="+0%"
-                      onInput={(v) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { delta: v || undefined }) })}
-                    />
-                    <View class="flex-row flex-wrap gap-1">
-                      <Each of={KPI_TONE_OPTIONS} key={(toneKey) => toneKey}>
-                        {(toneKey) => (
-                          <Button
-                            size="compact"
-                            tone={(item().tone ?? "neutral") === toneKey() ? "primary" : "quiet"}
-                            onPress={() => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { tone: toneKey() }) })}
-                          >
-                            {toneKey()}
-                          </Button>
-                        )}
-                      </Each>
-                    </View>
-                    <If when={props.block.items.length > 1}>
-                      <Button
-                        size="compact"
-                        tone="quiet"
-                        icon="delete"
-                        onPress={() =>
-                          props.onUpdate({
-                            ...props.block,
-                            items: props.block.items.filter((_, i) => i !== idx()),
-                          })
-                        }
-                      >
-                        {t("web.note.page.delete")}
-                      </Button>
-                    </If>
-                  </Popover>
-                </View>
-              </View>
-            );
-          }}
-        </Each>
-      </View>
-    </View>
-  );
-}
-
-export function ChartBlockView(props: { readonly block: ChartBlockData; readonly onUpdate: (next: ChartBlockData) => void }) {
-  const editing = signal(false);
-  const specJson = computed(() => buildChartSpecJson(props.block));
-
-  return (
-    <View testID={`doc-chart-${props.block.id}`} class="group relative min-w-0 py-0.5">
-      <View class="absolute right-2 bottom-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
-          open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupClass="w-72 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View role="button" testID={`doc-chart-edit-${props.block.id}`} class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover">
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
-        >
-          <View class="flex-row items-center gap-1">
-            <Each of={["bar", "line", "area"] as const} key={(kind) => kind}>
-              {(kind) => (
-                <Button
-                  size="compact"
-                  tone={props.block.kind === kind() ? "primary" : "quiet"}
-                  onPress={() => props.onUpdate({ ...props.block, kind: kind() })}
-                >
-                  {kind()}
-                </Button>
-              )}
-            </Each>
-          </View>
-          <TextInput
-            value={props.block.title ?? ""}
-            placeholder={t("web.note.doc.titleOptional")}
-            onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
-          />
-          <TextInput
-            value={props.block.labels.join(", ")}
-            placeholder="W1, W2, W3"
-            onInput={(v) =>
-              props.onUpdate({
-                ...props.block,
-                labels: v
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              })
-            }
-          />
-        </Popover>
-      </View>
-      <Chart spec={specJson()} title={props.block.title} class="my-0" />
-    </View>
-  );
-}
-
-export function DiagramBlockView(props: { readonly block: DiagramBlockData; readonly onUpdate: (next: DiagramBlockData) => void }) {
-  const editing = signal(false);
-  const titleText = computed(() => {
-    const raw = props.block.title?.trim();
-    return raw ? raw : undefined;
-  });
-
-  return (
-    <View testID={`doc-diagram-${props.block.id}`} class="group relative min-w-0 gap-1.5 py-0.5">
-      <If when={titleText()}>{(title) => <Text class="truncate text-xs font-medium text-muted">{title()}</Text>}</If>
-      <View class="absolute right-2 bottom-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
-          open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View role="button" testID={`doc-diagram-edit-${props.block.id}`} class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover">
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
-        >
-          <TextInput
-            value={props.block.title ?? ""}
-            placeholder={t("web.note.doc.titleOptional")}
-            onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
-          />
-          <Editor
-            value={props.block.source}
-            language="markdown"
-            placeholder="flowchart LR..."
-            minRows={3}
-            maxRows={12}
-            lineNumbers={false}
-            folding={false}
-            scrollBeyondLastLine={false}
-            softWrap
-            onChange={(e) => props.onUpdate({ ...props.block, source: e.value })}
-            class="w-full rounded-sm border border-line bg-page"
-          />
-        </Popover>
-      </View>
-      <Diagram source={props.block.source} interactive class="my-0" />
-    </View>
-  );
-}
 
 export function CompareBlockView(props: {
   readonly block: CompareBlockData;
@@ -293,6 +73,8 @@ export function CompareBlockView(props: {
   const allAnnotations = computed(() => props.block.annotations ?? []);
   const beforeAnnotations = computed(() => allAnnotations().filter((a) => a.side === "before"));
   const afterAnnotations = computed(() => allAnnotations().filter((a) => a.side !== "before"));
+  const resolvedBefore = useResolvedNoteMediaSrc(() => props.block.beforeAsset);
+  const resolvedAfter = useResolvedNoteMediaSrc(() => props.block.afterAsset);
 
   const updateSideAnnotations = (side: "before" | "after", nextSide: readonly MediaAnnotation[]) => {
     const tagged = nextSide.map((a) => ({ ...a, side }));
@@ -390,7 +172,11 @@ export function CompareBlockView(props: {
                 onChangeAnnotations={(next) => updateSideAnnotations("before", next)}
                 onOpenLightbox={
                   props.onOpenLightbox
-                    ? () => props.onOpenLightbox?.({ src: props.block.beforeAsset, name: props.block.beforeLabel || props.block.beforeAsset })
+                    ? () =>
+                        props.onOpenLightbox?.({
+                          src: resolvedBefore() ?? props.block.beforeAsset,
+                          name: props.block.beforeLabel || props.block.beforeAsset,
+                        })
                     : undefined
                 }
                 onOpenIssue={props.onOpenIssue}
@@ -415,7 +201,11 @@ export function CompareBlockView(props: {
               onChangeAnnotations={(next) => updateSideAnnotations("after", next)}
               onOpenLightbox={
                 props.onOpenLightbox
-                  ? () => props.onOpenLightbox?.({ src: props.block.afterAsset, name: props.block.afterLabel || props.block.afterAsset })
+                  ? () =>
+                      props.onOpenLightbox?.({
+                        src: resolvedAfter() ?? props.block.afterAsset,
+                        name: props.block.afterLabel || props.block.afterAsset,
+                      })
                   : undefined
               }
               onOpenIssue={props.onOpenIssue}
@@ -444,6 +234,7 @@ export function MediaBlockView(props: {
   const host = useDesignHost();
   const editing = signal(false);
   const annotations = computed(() => props.block.annotations ?? []);
+  const resolvedSrc = useResolvedNoteMediaSrc(() => props.block.src);
 
   return (
     <View testID={`doc-media-${props.block.id}`} class="group relative min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-3">
@@ -516,7 +307,7 @@ export function MediaBlockView(props: {
             onChangeAnnotations={(next) => props.onUpdate({ ...props.block, annotations: [...next] })}
             onOpenLightbox={() => {
               if (props.onOpenMediaLightbox) props.onOpenMediaLightbox(props.block.id);
-              else props.onOpenLightbox?.({ src: props.block.src, name: props.block.caption || props.block.src });
+              else props.onOpenLightbox?.({ src: resolvedSrc() ?? props.block.src, name: props.block.caption || props.block.src });
             }}
             onOpenIssue={props.onOpenIssue}
             onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
@@ -541,14 +332,53 @@ export function PreviewBlockView(props: {
   readonly note?: Note | undefined;
   readonly onUpdate: (next: PreviewBlockData) => void;
 }) {
+  return (
+    <If
+      when={props.note}
+      else={
+        <PreviewBlockFrame
+          block={props.block}
+          html={sandboxHtmlForPreview(props.block.entry, props.block.title)}
+          dirLoading={false}
+          onUpdate={props.onUpdate}
+        />
+      }
+    >
+      {(n) => <PreviewWithDirectory block={props.block} note={n()} onUpdate={props.onUpdate} />}
+    </If>
+  );
+}
+
+function PreviewWithDirectory(props: { readonly block: PreviewBlockData; readonly note: Note; readonly onUpdate: (next: PreviewBlockData) => void }) {
+  const { snapshot } = useNoteDirectory(() => props.note.id);
+  const html = computed(() => {
+    const contents = snapshot().contents;
+    if (!contents.has(props.block.entry)) {
+      return sandboxHtmlForPreview(props.block.entry, props.block.title);
+    }
+    const map = new Map<string, string>();
+    for (const [path, file] of contents) {
+      map.set(path, file.content);
+    }
+    return buildSandboxedHtml(map, props.block.entry);
+  });
+  return <PreviewBlockFrame block={props.block} note={props.note} html={html()} dirLoading={snapshot().loading} onUpdate={props.onUpdate} />;
+}
+
+function PreviewBlockFrame(props: {
+  readonly block: PreviewBlockData;
+  readonly note?: Note | undefined;
+  readonly html: string;
+  readonly dirLoading: boolean;
+  readonly onUpdate: (next: PreviewBlockData) => void;
+}) {
   const queries = useQueryClient();
   const editing = signal(false);
   const frameHeight = () => Math.max(120, Math.min(720, props.block.height ?? 260));
-  const html = computed(() => sandboxHtmlForPreview(props.block.entry, props.block.title));
 
   effect(() => {
     const n = props.note;
-    if (!n) return;
+    if (!n || props.dirLoading) return;
     if (n.cover?.seq === n.seq) return;
     const capture = currentHost().captureWebView;
     if (capture === undefined) return;
@@ -619,7 +449,7 @@ export function PreviewBlockView(props: {
       <WebView
         testID={`doc-preview-webview-${props.block.id}`}
         accessibilityLabel={props.block.title || props.block.entry}
-        html={html()}
+        html={props.html}
         incognito
         class="w-full bg-page"
         style={{ height: frameHeight() }}
@@ -628,19 +458,113 @@ export function PreviewBlockView(props: {
   );
 }
 
+function BaseEmbedMediaThumb(props: {
+  readonly rawSrc: string;
+  readonly extraCount?: number | undefined;
+  readonly baseNoteId: NoteId;
+  readonly rowId: string;
+  readonly colId: string;
+  readonly label: string;
+  readonly onOpen: () => void;
+}) {
+  const resolved = useResolvedNoteMediaSrc(
+    () => props.rawSrc,
+    () => props.baseNoteId,
+  );
+  const src = computed(() => resolved() ?? (props.rawSrc.trim() !== "" ? props.rawSrc.trim() : undefined));
+
+  return (
+    <If when={props.rawSrc.trim() !== ""} else={<Text class="truncate text-2xs text-faint">—</Text>}>
+      <View
+        role="button"
+        testID={`doc-base-embed-media-${props.rowId}-${props.colId}`}
+        accessibilityLabel={props.label}
+        onPress={() => props.onOpen()}
+        class="relative h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90"
+      >
+        <VvResolvedMedia
+          testID={`doc-base-embed-media-img-${props.rowId}-${props.colId}`}
+          src={() => src()}
+          accessibilityLabel={props.label}
+          class="h-8 w-12"
+          imageClass="object-cover"
+          fallback={<Icon name="image" size={14} tone="muted" />}
+        />
+        <If when={(props.extraCount ?? 0) > 0}>
+          <View class="pointer-events-none absolute right-0.5 bottom-0.5 rounded-xs bg-ink/80 px-1">
+            <Text class="font-mono text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount ?? 0}`}</Text>
+          </View>
+        </If>
+      </View>
+    </If>
+  );
+}
+
 function renderBaseEmbedCell(
   col: BaseColumn,
   cell: BaseCellValue | undefined,
   row: BaseRow,
   ctx: {
+    readonly baseNoteId: NoteId;
     readonly notes: readonly Note[];
     readonly issues: readonly Issue[];
     readonly runningKey: string | undefined;
     readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
     readonly onRunAgentRow?: ((colId: string, rowId: string) => void) | undefined;
+    readonly onOpenMediaRow?: ((rowId: string) => void) | undefined;
   },
 ) {
   const raw = baseCellAsText(cell);
+  if (col.kind === "media") {
+    const items = baseCellAsMediaItems(cell);
+    const primarySrc = items[0] ?? "";
+    const extraCount = Math.max(0, items.length - 1);
+    return (
+      <BaseEmbedMediaThumb
+        rawSrc={primarySrc}
+        extraCount={extraCount}
+        baseNoteId={ctx.baseNoteId}
+        rowId={row.id}
+        colId={col.id}
+        label={col.name}
+        onOpen={() => ctx.onOpenMediaRow?.(row.id)}
+      />
+    );
+  }
+  if (col.kind === "rating") {
+    const val = cell?._tag === "number" ? Math.max(0, Math.round(cell.value)) : 0;
+    const max = Math.max(1, Math.min(10, col.constraints?.ratingMax ?? 5));
+    return (
+      <View class="flex-row items-center gap-0.5">
+        <Text class="font-mono text-2xs font-semibold text-warn-ink tabular-nums">{"★".repeat(Math.min(val, max))}</Text>
+        <Text class="font-mono text-2xs text-faint tabular-nums">{`(${val}/${max})`}</Text>
+      </View>
+    );
+  }
+  if (col.kind === "progress") {
+    const pct =
+      cell?._tag === "progress"
+        ? cell.total !== undefined && cell.total > 0
+          ? Math.round((cell.current / cell.total) * 100)
+          : Math.round(cell.current)
+        : cell?._tag === "number"
+          ? Math.round(cell.value)
+          : 0;
+    const clamped = Math.max(0, Math.min(100, pct));
+    return (
+      <View class="flex-row items-center gap-1.5">
+        <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-hover">
+          <View class="h-full rounded-full bg-accent" style={{ width: `${clamped}%` }} />
+        </View>
+        <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{`${clamped}%`}</Text>
+      </View>
+    );
+  }
+  if (col.kind === "url") {
+    const trimmed = raw.trim();
+    const label = trimmed.replace(/^https?:\/\//iu, "").split("/")[0] ?? trimmed;
+    return <Text class="truncate font-mono text-2xs text-accent underline">{label || "—"}</Text>;
+  }
   if (col.kind === "select") {
     const opt = findSelectOption(col, raw);
     const look = optionToneLook(opt?.color);
@@ -746,8 +670,31 @@ export function BaseEmbedBlockView(props: {
     },
   );
   const editing = signal(false);
+  const creatingReview = signal(false);
   const runningKey = signal<string | undefined>(undefined);
+  const filterText = signal("");
+  const sortState = signal<{ readonly colId: string; readonly desc: boolean } | undefined>(undefined);
+  const showAllRows = signal(true);
+  const lightboxRowId = signal<string | undefined>(undefined);
   const snapData = computed(() => ready(liveSnap, undefined));
+
+  const createReviewBaseHere = () => {
+    if (untracked(creatingReview)) return;
+    creatingReview.set(true);
+    const baseDoc = buildVisualReviewBaseDocument();
+    const content = `${JSON.stringify(baseDoc, null, 2)}\n`;
+    void createTypedNote("base", t("web.note.doc.reviewTemplateTitle"), {
+      files: [{ path: "structure/base.json", content, mime: "application/json" }],
+    })
+      .then((made) => {
+        void queries.invalidate({ prefix: ["notes"] });
+        props.onUpdate({ ...props.block, noteId: made.id, sheetId: "sheet_review", viewId: "v_table" });
+      })
+      .catch((e) => toast(reasonOf(e), "bad"))
+      .finally(() => {
+        creatingReview.set(false);
+      });
+  };
 
   const linkedRefOfRow = (row: BaseRow): DocAnnotationRef | undefined => {
     if (row.annotationRef !== undefined) {
@@ -836,140 +783,248 @@ export function BaseEmbedBlockView(props: {
       <If
         when={snapData()}
         else={
-          <If when={target()?.preview?._tag === "base" ? target()?.preview : undefined}>
-            {(preview) => {
-              const basePreview = () => {
-                const p = preview();
-                return p._tag === "base" ? p : undefined;
-              };
-              return (
-                <If when={basePreview()}>
-                  {(bp) => (
-                    <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
-                      <Scroll horizontal scrollbar={false} class="w-full" contentClass="flex-row">
-                        <View class="min-w-full">
-                          <View class="flex-row border-b border-line bg-side px-2.5 py-1.5">
-                            <Each of={bp().columns.slice(0, 6)} key={(col) => col}>
-                              {(col) => (
-                                <View class="w-40 shrink-0 min-w-0 overflow-hidden pr-2">
-                                  <Text class="truncate text-2xs font-semibold text-muted">{col()}</Text>
-                                </View>
-                              )}
-                            </Each>
-                          </View>
-                          <Each of={bp().rows.slice(0, 6)} key={(_, idx) => String(idx)}>
-                            {(row) => (
-                              <View class="flex-row border-t border-line px-2.5 py-1.5">
-                                <Each of={row().slice(0, 6)} key={(_, cIdx) => String(cIdx)}>
-                                  {(cell) => (
+          <If
+            when={props.block.noteId === ""}
+            else={
+              <If when={target()?.preview?._tag === "base" ? target()?.preview : undefined}>
+                {(preview) => {
+                  const basePreview = () => {
+                    const p = preview();
+                    return p._tag === "base" ? p : undefined;
+                  };
+                  return (
+                    <If when={basePreview()}>
+                      {(bp) => (
+                        <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
+                          <Scroll horizontal scrollbar={false} class="w-full" contentClass="flex-row">
+                            <View class="min-w-full">
+                              <View class="flex-row border-b border-line bg-side px-2.5 py-1.5">
+                                <Each of={bp().columns} key={(col) => col}>
+                                  {(col) => (
                                     <View class="w-40 shrink-0 min-w-0 overflow-hidden pr-2">
-                                      <Text class="truncate text-2xs text-ink">{cell() || "—"}</Text>
+                                      <Text class="truncate text-2xs font-semibold text-muted">{col()}</Text>
                                     </View>
                                   )}
                                 </Each>
                               </View>
-                            )}
-                          </Each>
+                              <Each of={bp().rows} key={(_, idx) => String(idx)}>
+                                {(row) => (
+                                  <View class="flex-row border-t border-line px-2.5 py-1.5">
+                                    <Each of={row()} key={(_, cIdx) => String(cIdx)}>
+                                      {(cell) => (
+                                        <View class="w-40 shrink-0 min-w-0 overflow-hidden pr-2">
+                                          <Text class="truncate text-2xs text-ink">{cell() || "—"}</Text>
+                                        </View>
+                                      )}
+                                    </Each>
+                                  </View>
+                                )}
+                              </Each>
+                            </View>
+                          </Scroll>
                         </View>
-                      </Scroll>
-                    </View>
-                  )}
-                </If>
-              );
-            }}
+                      )}
+                    </If>
+                  );
+                }}
+              </If>
+            }
+          >
+            <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-line bg-side px-3 py-2.5">
+              <Text class="text-xs text-muted">{t("web.note.doc.selectBase")}</Text>
+              <Button
+                size="compact"
+                tone="primary"
+                icon="diff"
+                disabled={creatingReview()}
+                testID={`doc-base-embed-create-review-${props.block.id}`}
+                onPress={createReviewBaseHere}
+              >
+                {t("web.note.doc.slash.reviewTable.label")}
+              </Button>
+            </View>
           </If>
         }
       >
         {(snap) => {
-          const visibleCols = () =>
-            snap()
-              .columns.filter((c) => c.kind !== "media")
-              .slice(0, 6);
+          const visibleCols = () => snap().columns;
+          const processedRows = computed(() => {
+            const cols = visibleCols();
+            const q = filterText().trim().toLowerCase();
+            let list = q ? snap().rows.filter((row) => cols.some((col) => baseCellAsText(row.cells[col.id]).toLowerCase().includes(q))) : [...snap().rows];
+            const sort = sortState();
+            if (sort) {
+              list = [...list].toSorted((a, b) => {
+                const cmp = baseCellAsText(a.cells[sort.colId]).localeCompare(baseCellAsText(b.cells[sort.colId]));
+                return sort.desc ? -cmp : cmp;
+              });
+            }
+            return list;
+          });
+          const displayedRows = computed(() => (showAllRows() ? processedRows() : processedRows().slice(0, 6)));
           const hasAnyLinkedPin = () => snap().rows.some((r) => linkedRefOfRow(r) !== undefined);
+          const colWidth = (col: BaseColumn) => Math.max(112, Math.min(240, columnWidthPx(col)));
+          const annotationsByRowId = computed(() => {
+            const map = new Map<string, readonly MediaAnnotation[]>();
+            for (const row of snap().rows) {
+              const ref = linkedRefOfRow(row);
+              if (ref) map.set(row.id, [ref.annotation]);
+            }
+            return map;
+          });
+          const lightboxRowIdx = computed(() => {
+            const targetId = lightboxRowId();
+            if (targetId === undefined) return undefined;
+            const idx = processedRows().findIndex((r) => r.id === targetId);
+            return idx >= 0 ? idx : undefined;
+          });
+          const toggleSort = (colId: string) => {
+            const cur = untracked(sortState);
+            if (!cur || cur.colId !== colId) sortState.set({ colId, desc: false });
+            else if (!cur.desc) sortState.set({ colId, desc: true });
+            else sortState.set(undefined);
+          };
+
           return (
-            <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
-              <Scroll horizontal scrollbar={false} class="w-full" contentClass="flex-row">
-                <View class="min-w-full">
-                  <View class="flex-row items-center gap-2 border-b border-line bg-side px-2.5 py-1.5">
-                    <If when={hasAnyLinkedPin()}>
-                      <View class="w-16 shrink-0">
-                        <Text class="font-mono text-2xs font-semibold text-faint">#</Text>
-                      </View>
-                    </If>
-                    <Each of={visibleCols()} key={(col) => col.id}>
-                      {(col) => (
-                        <View class="w-40 shrink-0 min-w-0 overflow-hidden">
-                          <Text class="truncate text-2xs font-semibold text-muted">{col().name}</Text>
+            <View class="min-w-0 gap-1.5">
+              <View class="flex-row flex-wrap items-center justify-between gap-2">
+                <SearchField
+                  testid={`doc-base-embed-filter-${props.block.id}`}
+                  value={filterText()}
+                  onInput={(v) => filterText.set(v)}
+                  placeholder={t("web.note.base.filterPlaceholder")}
+                  label={t("web.note.base.filterPlaceholder")}
+                  class="w-44"
+                />
+                <View class="flex-row items-center gap-1.5">
+                  <Text class="font-mono text-2xs text-muted tabular-nums">{t("web.note.base.rowsCount", { n: processedRows().length })}</Text>
+                  <If when={processedRows().length > 6}>
+                    <Button
+                      size="compact"
+                      tone="quiet"
+                      testID={`doc-base-embed-rows-toggle-${props.block.id}`}
+                      onPress={() => showAllRows.set(!untracked(showAllRows))}
+                    >
+                      {showAllRows() ? t("web.note.doc.baseRowsLimit", { n: 6 }) : t("web.note.doc.baseRowsAll")}
+                    </Button>
+                  </If>
+                </View>
+              </View>
+              <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
+                <Scroll horizontal scrollbar={false} class="w-full" contentClass="flex-row">
+                  <View class="min-w-full">
+                    <View class="flex-row items-center gap-2 border-b border-line bg-side px-2.5 py-1.5">
+                      <If when={hasAnyLinkedPin()}>
+                        <View class="w-16 shrink-0">
+                          <Text class="font-mono text-2xs font-semibold text-faint">#</Text>
                         </View>
-                      )}
-                    </Each>
-                  </View>
-                  <Each of={snap().rows.slice(0, 6)} key={(row) => row.id}>
-                    {(row) => {
-                      const linked = () => linkedRefOfRow(row());
-                      const isHighlighted = () => props.highlightedRowId === row().id;
-                      const pinVisual = () => {
-                        const ref = linked();
-                        return ref ? severityVisualOf(ref.annotation.severity) : undefined;
-                      };
-                      const pinResolved = () => linked()?.annotation.status === "resolved";
-                      return (
-                        <View
-                          role="button"
-                          testID={`doc-base-embed-row-${props.block.id}-${row().id}`}
-                          accessibilityState={{ selected: isHighlighted() }}
-                          onPress={() => props.onSelectReviewRow?.(row().id, linked())}
-                          class={`relative flex-row items-center gap-2 border-t border-line px-2.5 py-1.5 ${isHighlighted() ? "bg-selected" : "hover:bg-hover"}`}
-                        >
-                          <If when={isHighlighted()}>
-                            <View class="pointer-events-none absolute top-0 bottom-0 left-0 w-0.5 bg-focus" />
-                          </If>
-                          <VdpAnchor
-                            testId={`doc-base-embed-row-${props.block.id}-${row().id}`}
-                            role="button"
-                            onPress={() => props.onSelectReviewRow?.(row().id, linked())}
-                          />
-                          <If when={hasAnyLinkedPin()}>
-                            <View class="w-16 shrink-0 flex-row items-center">
-                              <If when={linked()} else={<Text class="font-mono text-2xs text-faint">—</Text>}>
-                                {(ref) => (
-                                  <View
-                                    testID={`doc-base-embed-pin-${row().id}`}
-                                    class={`h-5 flex-row items-center gap-1 rounded-full px-1.5 ${
-                                      pinResolved() ? "bg-leaf" : (pinVisual()?.badgeBgClass ?? "bg-accent")
-                                    }`}
-                                  >
-                                    <Text
-                                      class={`font-mono text-2xs font-bold tabular-nums ${
-                                        pinResolved() ? "text-paper" : (pinVisual()?.badgeTextClass ?? "text-paper")
-                                      }`}
-                                    >
-                                      {t("web.note.annotation.jumpToPin", { n: ref().annotation.number })}
-                                    </Text>
+                      </If>
+                      <Each of={visibleCols()} key={(col) => col.id}>
+                        {(col) => {
+                          const activeSort = () => (sortState()?.colId === col().id ? sortState() : undefined);
+                          return (
+                            <View
+                              role="button"
+                              testID={`doc-base-embed-col-${props.block.id}-${col().id}`}
+                              onPress={() => toggleSort(col().id)}
+                              class="shrink-0 min-w-0 flex-row items-center gap-1 overflow-hidden rounded-xs py-0.5 hover:bg-hover"
+                              style={{ width: colWidth(col()) }}
+                            >
+                              <Text class="min-w-0 flex-1 truncate text-2xs font-semibold text-muted">{col().name}</Text>
+                              <If when={activeSort()}>{(s) => <Text class="font-mono text-2xs text-accent">{s().desc ? "↓" : "↑"}</Text>}</If>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </View>
+                    <Scroll class="max-h-96" contentClass="min-w-full">
+                      <Each of={displayedRows()} key={(row) => row.id}>
+                        {(row) => {
+                          const linked = () => linkedRefOfRow(row());
+                          const isHighlighted = () => props.highlightedRowId === row().id;
+                          const pinVisual = () => {
+                            const ref = linked();
+                            return ref ? severityVisualOf(ref.annotation.severity) : undefined;
+                          };
+                          const pinResolved = () => linked()?.annotation.status === "resolved";
+                          return (
+                            <View
+                              role="button"
+                              testID={`doc-base-embed-row-${props.block.id}-${row().id}`}
+                              accessibilityState={{ selected: isHighlighted() }}
+                              onPress={() => props.onSelectReviewRow?.(row().id, linked())}
+                              class={`relative flex-row items-center gap-2 border-t border-line px-2.5 py-1.5 ${isHighlighted() ? "bg-selected" : "hover:bg-hover"}`}
+                            >
+                              <If when={isHighlighted()}>
+                                <View class="pointer-events-none absolute top-0 bottom-0 left-0 w-0.5 bg-focus" />
+                              </If>
+                              <VdpAnchor
+                                testId={`doc-base-embed-row-${props.block.id}-${row().id}`}
+                                role="button"
+                                onPress={() => props.onSelectReviewRow?.(row().id, linked())}
+                              />
+                              <If when={hasAnyLinkedPin()}>
+                                <View class="w-16 shrink-0 flex-row items-center">
+                                  <If when={linked()} else={<Text class="font-mono text-2xs text-faint">—</Text>}>
+                                    {(ref) => (
+                                      <View
+                                        testID={`doc-base-embed-pin-${row().id}`}
+                                        class={`h-5 flex-row items-center gap-1 rounded-full px-1.5 ${
+                                          pinResolved() ? "bg-leaf" : (pinVisual()?.badgeBgClass ?? "bg-accent")
+                                        }`}
+                                      >
+                                        <Text
+                                          class={`font-mono text-2xs font-bold tabular-nums ${
+                                            pinResolved() ? "text-paper" : (pinVisual()?.badgeTextClass ?? "text-paper")
+                                          }`}
+                                        >
+                                          {t("web.note.annotation.jumpToPin", { n: ref().annotation.number })}
+                                        </Text>
+                                      </View>
+                                    )}
+                                  </If>
+                                </View>
+                              </If>
+                              <Each of={visibleCols()} key={(col) => col.id}>
+                                {(col) => (
+                                  <View class="shrink-0 min-w-0 overflow-hidden" style={{ width: colWidth(col()) }}>
+                                    {renderBaseEmbedCell(col(), row().cells[col().id], row(), {
+                                      baseNoteId: props.block.noteId,
+                                      notes: props.notes,
+                                      issues: props.issues ?? [],
+                                      runningKey: runningKey(),
+                                      onOpenIssue: props.onOpenIssue,
+                                      onRunAgentRow: runAgentRow,
+                                      onOpenMediaRow: (rId) => lightboxRowId.set(rId),
+                                    })}
                                   </View>
                                 )}
-                              </If>
+                              </Each>
                             </View>
-                          </If>
-                          <Each of={visibleCols()} key={(col) => col.id}>
-                            {(col) => (
-                              <View class="w-40 shrink-0 min-w-0 overflow-hidden">
-                                {renderBaseEmbedCell(col(), row().cells[col().id], row(), {
-                                  notes: props.notes,
-                                  issues: props.issues ?? [],
-                                  runningKey: runningKey(),
-                                  onOpenIssue: props.onOpenIssue,
-                                  onRunAgentRow: runAgentRow,
-                                })}
-                              </View>
-                            )}
-                          </Each>
-                        </View>
-                      );
-                    }}
-                  </Each>
-                </View>
-              </Scroll>
+                          );
+                        }}
+                      </Each>
+                    </Scroll>
+                  </View>
+                </Scroll>
+              </View>
+              <VisualReviewLightbox
+                rows={processedRows()}
+                columns={visibleCols()}
+                rowIndex={lightboxRowIdx()}
+                noteId={props.block.noteId}
+                annotationsByRowId={annotationsByRowId()}
+                issues={props.issues}
+                onRowIndex={(nextIdx) => {
+                  if (nextIdx === undefined) {
+                    lightboxRowId.set(undefined);
+                    return;
+                  }
+                  const targetRow = processedRows().at(nextIdx);
+                  if (targetRow) lightboxRowId.set(targetRow.id);
+                }}
+                onOpenIssue={props.onOpenIssue}
+              />
             </View>
           );
         }}

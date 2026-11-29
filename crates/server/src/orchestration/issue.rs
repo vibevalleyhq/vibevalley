@@ -164,9 +164,9 @@ impl IssueWorkflow {
             return Ok(());
         }
         let stopped = self.runtime.stop_async(session_id).await?;
-        if let Some(issue_id) = stopped.issue_id() {
+        if let Ok(Some(issue)) = self.ctx.service.issue_for_session(&stopped.id).await {
             self.board
-                .mark_human_pause_async(issue_id, HumanPauseSource::UserStop, Some(stopped.id.clone()))
+                .mark_human_pause_async(&issue.id, HumanPauseSource::UserStop, Some(stopped.id.clone()))
                 .await
                 .map_err(ApiError::from)?;
         }

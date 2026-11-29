@@ -3,9 +3,10 @@ import { computed, Scroll, Text, View } from "nsh";
 import { t } from "@vibevalley/i18n";
 
 import { Button } from "../../../../design/Button";
-import { Icon } from "../../../../design/Icon";
+import { LaneSlotArt } from "../../../../design/EmptyArt";
 import { IconButton } from "../../../../design/IconButton";
 import type { IconName } from "../../../../design/icons";
+import { Kbd } from "../../../../design/layout";
 import { motionClass } from "../../../../design/motion";
 import { Bubble } from "../../../../design/Tip";
 import { mix } from "../../../../design/tone";
@@ -269,29 +270,30 @@ export function LaneView(props: {
                   >
                     <View
                       testID="lane-empty"
-                      class={`justify-center rounded-lg border px-3 py-8 ${over() ? "border-dashed border-leaf" : "border-transparent"}`}
+                      class={`mx-0.5 justify-center rounded-xl border border-dashed px-3 py-6 ${over() ? "border-leaf bg-ok-soft" : "border-line bg-page"}`}
                     >
-                      <View testID={`lane-empty-${props.lane}`} class="items-center gap-2">
-                        <View testID={`lane-empty-guide-${props.lane}`} class="size-8 items-center justify-center rounded-full bg-hover">
-                          <Icon name={guide().icon} size={14} tone="faint" />
+                      <View testID={`lane-empty-${props.lane}`} class="items-center gap-2.5">
+                        <View testID={`lane-empty-guide-${props.lane}`} class="items-center justify-center">
+                          <LaneSlotArt lane={p().filtered === true ? "filtered" : props.lane} />
                         </View>
                         <If
                           when={p().filtered === true}
                           else={
-                            <>
-                              <Text class="text-center text-xs font-medium text-muted">{t(guide().titleKey)}</Text>
-                              <Text class="text-center text-2xs leading-relaxed text-faint">{t(guide().bodyKey)}</Text>
-                            </>
+                            <View class="items-center gap-1">
+                              <Text class="text-center text-xs font-semibold text-ink">{t(guide().titleKey)}</Text>
+                              <Text class="text-center text-2xs leading-relaxed text-muted">{t(guide().bodyKey)}</Text>
+                            </View>
                           }
                         >
-                          <Text class="text-center text-2xs leading-relaxed text-faint">{t("web.issue.board.emptyGuide.filtered")}</Text>
+                          <Text class="text-center text-xs leading-relaxed text-muted">{t("web.issue.board.emptyGuide.filtered")}</Text>
                         </If>
                         <If when={isOrderLane(props.lane) || props.showClear}>
-                          <View class="flex-row flex-wrap items-center justify-center gap-1.5 pt-1">
+                          <View class="flex-row flex-wrap items-center justify-center gap-1.5 pt-0.5">
                             <If when={isOrderLane(props.lane)}>
-                              <Button size="compact" icon="add" testID={newButtonTestId()} onPress={() => p().onNew()}>
+                              <Button size="compact" tone="primary" icon="add" testID={newButtonTestId()} onPress={() => p().onNew()}>
                                 {t("web.issue.new.card")}
                               </Button>
+                              <Kbd size="sm">C</Kbd>
                             </If>
                             <If when={props.showClear}>
                               <Button size="compact" tone="plain" icon="close" testID="board-clear-filter" onPress={() => p().onClearFilter?.()}>

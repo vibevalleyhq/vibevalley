@@ -73,8 +73,8 @@ export function TodoBlockView(props: {
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
   return (
-    <View testID={`doc-todo-${props.block.id}`} class="min-w-0 flex-row items-start gap-2 py-px">
-      <View class="shrink-0 pt-0.5">
+    <View testID={`doc-todo-${props.block.id}`} class="min-w-0 flex-row items-start gap-2 py-0">
+      <View class="h-6 shrink-0 flex-row items-center">
         <Checkbox
           checked={props.block.checked}
           label={props.block.text || t("web.note.doc.slash.todo.label")}

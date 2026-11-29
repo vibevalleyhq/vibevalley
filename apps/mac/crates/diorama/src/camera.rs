@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CameraPreset {
+    Village,
+    Town,
     Overview,
     CloseUp,
     Postcard,
@@ -21,6 +23,20 @@ struct CameraPose {
 impl CameraPreset {
     fn pose(self) -> CameraPose {
         match self {
+            CameraPreset::Village => CameraPose {
+                target: Vec3::new(-2.65, 0.42, 0.15),
+                distance: 15.2,
+                pitch_deg: 36.0,
+                yaw_deg: -9.0,
+                fov_deg: 28.0,
+            },
+            CameraPreset::Town => CameraPose {
+                target: Vec3::new(4.15, 0.48, -0.95),
+                distance: 14.4,
+                pitch_deg: 35.0,
+                yaw_deg: 12.0,
+                fov_deg: 28.0,
+            },
             CameraPreset::Overview => CameraPose {
                 target: Vec3::new(0.0, 0.45, 0.20),
                 distance: 18.2,

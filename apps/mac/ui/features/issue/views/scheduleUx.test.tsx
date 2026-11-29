@@ -13,6 +13,7 @@ import { createFrameQueue } from "./IssueTimeline";
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
+    bodyNoteId: `note_${overrides.id}` as Issue["bodyNoteId"],
     description: "Scheduled issue fixture",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",

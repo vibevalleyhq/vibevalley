@@ -23,13 +23,19 @@ use crate::storage::Storage;
 /// and records drafts for recovery.
 pub async fn reopen_sessions_async(ctx: &Arc<Context>, paused_issues: &HashSet<String>) -> Result<Opened> {
     let durable = ctx.service.durable().await?;
-    let stored = ctx.service.session.all().await?;
-    let all_extras = ctx.service.session.extras().await?;
+    let (stored, (session_to_issue, drafting_sessions), all_extras, helper_modes) = tokio::try_join!(
+        ctx.service.session.all(),
+        ctx.service.session_issue_bootstrap(),
+        ctx.service.session.extras(),
+        ctx.service.session.helper_modes(),
+    )?;
+    let is_drafting_session = |s: &Session| helper_modes.get(&s.id).is_some_and(|tag| tag == "drafting") || drafting_sessions.contains(&s.id);
     let mut recoverable_ids = HashSet::new();
     for s in &stored {
+        let issue_paused = session_to_issue.get(&s.id).is_some_and(|id| paused_issues.contains(id));
         if s.phase.is_working()
-            && !s.is_refining()
-            && s.issue_id().is_none_or(|id| !paused_issues.contains(id))
+            && !is_drafting_session(s)
+            && !issue_paused
             && s.runtime == vibevalley_runtime::agent::runtime::ID
             && let Some(extra) = all_extras.get(&s.id)
             && let (Some(run_id), Some(vendor)) = (extra.run.as_deref(), extra.agent_session.as_deref())
@@ -50,10 +56,11 @@ pub async fn reopen_sessions_async(ctx: &Arc<Context>, paused_issues: &HashSet<S
 
     let mut opened = Opened::default();
     for mut session in stored {
-        if session.is_refining() {
+        let drafting = is_drafting_session(&session);
+        if drafting {
             opened.drafts.push(session.id.clone());
         }
-        if session.phase.is_working() && !session.is_refining() && recoverable_ids.contains(&session.id) {
+        if session.phase.is_working() && !drafting && recoverable_ids.contains(&session.id) {
             opened.recoverable.push(session.id.clone());
         } else if session.phase.is_working() {
             let at = now();
@@ -65,14 +72,16 @@ pub async fn reopen_sessions_async(ctx: &Arc<Context>, paused_issues: &HashSet<S
             session.runs += 1;
             let session_svc = ctx.service.session.clone();
             let (updated_session, run) = durable
-                .write_with_async((session_svc, session, at, summary), |tx, state| {
+                .write_with_async((session_svc, session, drafting, at, summary), |tx, state| {
                     let session_svc = state.0.clone();
                     let mut session = state.1.clone();
-                    let at = state.2;
-                    let summary = state.3;
+                    let drafting = state.2;
+                    let at = state.3;
+                    let summary = state.4;
                     Box::pin(async move {
                         let extras = session_svc.extras_in_tx(tx.transaction()).await.map_err(DbError::into_durable_error)?;
-                        let recovery = session::delivery::interrupt_on_reopen(&session_svc, tx, &session, extras.get(&session.id), at, summary).await?;
+                        let recovery =
+                            session::delivery::interrupt_on_reopen(&session_svc, tx, &session, extras.get(&session.id), drafting, at, summary).await?;
                         session.last_run = Some(LastRun {
                             needs_reconciliation: recovery.as_ref().is_some_and(|(_, rec)| *rec),
                             outcome: Outcome::Interrupted,

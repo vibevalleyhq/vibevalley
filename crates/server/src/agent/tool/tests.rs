@@ -3,8 +3,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::json;
 use vibevalley_protocol::{
-    ActorKind, Agent, AgentRole, Build, ContextRef, CronRequest, CronWhen, CronWhenEvery, CronWhenOnce, ExecutionPolicy, Head, Look, MandateStrength,
-    PersonaMode, Session, SessionController, Toolset,
+    ActorKind, Agent, AgentRole, Build, CronRequest, CronWhen, CronWhenEvery, CronWhenOnce, ExecutionPolicy, Head, Look, MandateStrength, PersonaMode, Session,
+    SessionController, Toolset,
 };
 use vibevalley_runtime::oar::Registry;
 use vibevalley_runtime::oar::scripted::ScriptedRuntime;
@@ -239,11 +239,24 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     );
 
     // Tier 2: Helper on an Inferred mandate issue cannot issue_split.
-    let mut inferred_helper = Session::new("w-inf", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 1);
-    inferred_helper.attach_binding(ContextRef::Issue {
-        id: inferred_issue.id.clone(),
-        refining: None,
-    });
+    let inferred_helper = Session::new("w-inf", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 1);
+    tools
+        .ctx
+        .service
+        .link
+        .upsert(&vibevalley_core::CanonicalLink {
+            source: vibevalley_protocol::EntityRef::Issue { id: inferred_issue.id.clone() },
+            kind: vibevalley_protocol::RelationKind::HelperSession,
+            target: vibevalley_protocol::EntityRef::Session {
+                id: inferred_helper.id.clone(),
+            },
+            origin: vibevalley_protocol::LinkOrigin::Explicit,
+            reason: None,
+            created_by: "system".to_owned(),
+            created_at: 1,
+        })
+        .await
+        .unwrap();
     let split_tool = helper().into_iter().find(|t| t.words.name == "issue_split").unwrap();
     let split_err = split_tool
         .run_async(
@@ -363,11 +376,22 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .find(|i| i.title == "User answer")
         .unwrap();
     // Helper on ReadOnlyAnswer cannot issue_split even with Explicit mandate.
-    let mut ro_helper = Session::new("w-ro", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 2);
-    ro_helper.attach_binding(ContextRef::Issue {
-        id: ans_issue.id.clone(),
-        refining: None,
-    });
+    let ro_helper = Session::new("w-ro", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 2);
+    tools
+        .ctx
+        .service
+        .link
+        .upsert(&vibevalley_core::CanonicalLink {
+            source: vibevalley_protocol::EntityRef::Issue { id: ans_issue.id.clone() },
+            kind: vibevalley_protocol::RelationKind::HelperSession,
+            target: vibevalley_protocol::EntityRef::Session { id: ro_helper.id.clone() },
+            origin: vibevalley_protocol::LinkOrigin::Explicit,
+            reason: None,
+            created_by: "system".to_owned(),
+            created_at: 2,
+        })
+        .await
+        .unwrap();
     assert!(
         tools
             .call_helper_async(
@@ -383,6 +407,223 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .await
         .unwrap();
     assert!(done_ok.contains('#'), "{done_ok}");
+
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn entity_link_governance_and_parsed_preservation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = Config::under(tmp.path());
+    let mut reg = Registry::new();
+    reg.register(Arc::new(ScriptedRuntime::demo()));
+    cfg.registry = Some(Arc::new(reg));
+    cfg.probe_runtimes = false;
+    cfg.tick_crons = false;
+    cfg.link_previews = false;
+
+    let app = create_app(cfg).await.unwrap();
+    let intern = app.test_internals();
+    let tools = intern.agent.tool.clone();
+    let board = Arc::clone(intern.board);
+    let maker = crate::note::Maker {
+        from: "ch_general".into(),
+        by: "user:self".into(),
+        run: None,
+    };
+    let i1 = board
+        .create_async(crate::issue::NewIssue {
+            title: "First link issue".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let i2 = board
+        .create_async(crate::issue::NewIssue {
+            title: "Second link issue".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let agent_route = Route {
+        agent: "orchestrator".into(),
+        channel: "ch_general".into(),
+        user: false,
+        ..Default::default()
+    };
+    let orch = Who::Orchestrator(agent_route.clone());
+    let create_tool = orchestrator().into_iter().find(|t| t.words.name == "entity_link_create").unwrap();
+    let list_tool = orchestrator().into_iter().find(|t| t.words.name == "entity_link_list").unwrap();
+    let delete_tool = orchestrator().into_iter().find(|t| t.words.name == "entity_link_delete").unwrap();
+
+    // Rejects empty reason
+    let empty_err = create_tool
+        .run_async(
+            &tools,
+            &orch,
+            &json!({
+                "sourceKind": "issue",
+                "sourceId": i1.id,
+                "kind": "related",
+                "targetKind": "issue",
+                "targetId": i2.id,
+                "reason": "   "
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap_err();
+    assert!(empty_err.contains("reason"), "{empty_err}");
+
+    // Rejects hard blocker names
+    let blocker_err = create_tool
+        .run_async(
+            &tools,
+            &orch,
+            &json!({
+                "sourceKind": "issue",
+                "sourceId": i1.id,
+                "kind": "blocked_by",
+                "targetKind": "issue",
+                "targetId": i2.id,
+                "reason": "must reject hard blocker"
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap_err();
+    assert!(blocker_err.contains("blocked_by"), "{blocker_err}");
+
+    // Rejects system primary slot
+    let slot_err = create_tool
+        .run_async(
+            &tools,
+            &orch,
+            &json!({
+                "sourceKind": "issue",
+                "sourceId": i1.id,
+                "kind": "primary_thread",
+                "targetKind": "channel",
+                "targetId": "ch_general",
+                "reason": "must reject primary slot"
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap_err();
+    assert!(slot_err.contains("PrimaryThread") || slot_err.contains("slot"), "{slot_err}");
+
+    // Accepts valid agent discovery with non-empty reason (trimmed & origin = agent)
+    let created = create_tool
+        .run_async(
+            &tools,
+            &orch,
+            &json!({
+                "sourceKind": "issue",
+                "sourceId": i2.id,
+                "kind": "related",
+                "targetKind": "issue",
+                "targetId": i1.id,
+                "reason": "  touch same parser  "
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap();
+    let created_val: serde_json::Value = serde_json::from_str(&created).unwrap();
+    assert_eq!(created_val["origin"], "agent");
+    assert_eq!(created_val["reason"], "touch same parser");
+
+    // Note edit (same-tx parsed extraction) preserves existing agent links on the note!
+    let note = intern
+        .note
+        .create_async(
+            &maker,
+            &vibevalley_protocol::NoteRequest {
+                title: "Gov Note".into(),
+                note_type: vibevalley_protocol::NoteType::Doc,
+                parent_id: None,
+                sort_order: None,
+                in_tree: Some(true),
+                content: Some(format!(
+                    "{{\"version\":1,\"blocks\":[{{\"id\":\"b1\",\"type\":\"paragraph\",\"text\":\"Ref #{}\"}}]}}",
+                    i1.number
+                )),
+                files: None,
+                announce: None,
+                note: None,
+                channel: None,
+                issue: None,
+            },
+        )
+        .await
+        .unwrap();
+    create_tool
+        .run_async(
+            &tools,
+            &orch,
+            &json!({
+                "sourceKind": "note",
+                "sourceId": note.id,
+                "kind": "related",
+                "targetKind": "issue",
+                "targetId": i2.id,
+                "reason": "agent spotted second issue"
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap();
+    let upd_env = app
+        .router()
+        .call_as_async(
+            vibevalley_protocol::Caller::User,
+            "note.file.write",
+            json!({
+                "id": note.id,
+                "files": [{
+                    "path": "structure/doc.json",
+                    "content": "{\"version\":1,\"blocks\":[{\"id\":\"b1\",\"type\":\"paragraph\",\"text\":\"No links left\"}]}",
+                    "encoding": "utf8"
+                }]
+            }),
+        )
+        .await;
+    assert_eq!(upd_env.biz_code, 0, "note.file.write failed: {}", upd_env.message);
+
+    let listed: vibevalley_protocol::EntityLinkListResult = serde_json::from_str(
+        &list_tool
+            .run_async(&tools, &orch, &json!({ "entityKind": "note", "entityId": note.id }).to_string())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let combined = [listed.outgoing, listed.backlinks].concat();
+    assert!(
+        combined.iter().all(|l| l.origin != vibevalley_protocol::LinkOrigin::Parsed),
+        "parsed links should have been cleared on edit"
+    );
+    assert!(
+        combined
+            .iter()
+            .any(|l| l.origin == vibevalley_protocol::LinkOrigin::Agent && l.reason.as_deref() == Some("agent spotted second issue")),
+        "agent link must survive note edit"
+    );
+
+    delete_tool
+        .run_async(
+            &tools,
+            &orch,
+            &json!({
+                "source": { "kind": "issue", "id": i1.id },
+                "kind": "related",
+                "target": { "kind": "issue", "id": i2.id }
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap();
 
     app.close().await;
 }

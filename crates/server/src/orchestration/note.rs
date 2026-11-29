@@ -7,11 +7,13 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use vibevalley_core::note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
+use vibevalley_core::{CanonicalLink, SliceMask};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    ApiError, AppliedIssue, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BizCode, Caller, Issue, IssueBodyEnsureInput, IssueBodyEnsureResult,
-    IssueUpdateInput, MediaUnderstandingAuthorizationRequest, MediaUnderstandingJob, Note, NoteCard, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,
-    NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, NoteUpdateRequest, NoteVersionRequest, SuggestionChange,
+    ApiError, AppliedIssue, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BizCode, Caller, EntityKind, EntityLink, EntityLinkDeleteRequest,
+    EntityLinkListRequest, EntityLinkListResult, EntityLinkUpsertRequest, EntityRef, IssueUpdateInput, LinkOrigin, MediaUnderstandingAuthorizationRequest,
+    MediaUnderstandingJob, Note, NoteCard, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput,
+    NoteUpdateRequest, NoteVersionRequest, RelationKind, SuggestionChange,
 };
 
 use crate::channel::{ChannelMessageEvent, Chat};
@@ -121,9 +123,9 @@ impl NoteWorkflow {
         if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             resolved.channel = Some(self.channel.place_of_async(&sender, ch).await?);
         }
-        let mut created = self.note.create_for_caller_async(ctx, &resolved).await?;
+        let created = self.note.create_for_caller_async(ctx, &resolved).await?;
         if req.announce != Some(false)
-            && let Some(ch) = created.channel.as_deref()
+            && let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty())
         {
             let say = NoteManager::say_for_note_event("server.note.made", &created.title, req.note.as_deref().unwrap_or(""));
             let card = NoteCard {
@@ -133,71 +135,20 @@ impl NoteWorkflow {
                 version: 1,
                 note: req.note.clone().unwrap_or_default(),
             };
-            if let Ok(msg) = self
+            let _ = self
                 .channel
                 .post_card_async(&sender, ch, &say, card, maker.run.clone(), format!("note:{}:v1", created.id))
-                .await
-            {
-                self.note.record_announced_message_async(&created.id, Some(1), &msg.number.to_string()).await;
-                if let Ok(refreshed) = self.note.get_async(&created.id).await {
-                    created = refreshed;
-                }
-            }
+                .await;
         }
         Ok(created)
     }
 
     pub async fn version_for_caller_async(&self, ctx: &CallerContext, req: &NoteVersionRequest) -> Result<Note, ApiError> {
-        let (maker, _, _) = self.note.caller_meta(ctx);
-        let sender = channel_sender(&maker.from);
-        let mut updated = self.note.version_for_caller_async(ctx, req).await?;
-        if let Some(ch) = updated.channel.as_deref() {
-            let say = NoteManager::say_for_note_event("server.note.versioned", &updated.title, req.note.as_deref().unwrap_or(""));
-            let card = NoteCard {
-                id: updated.id.clone(),
-                title: updated.title.clone(),
-                note_type: updated.note_type,
-                version: updated.version,
-                note: req.note.clone().unwrap_or_default(),
-            };
-            if let Ok(msg) = self
-                .channel
-                .post_card_async(&sender, ch, &say, card, maker.run.clone(), format!("note:{}:v{}", updated.id, updated.version))
-                .await
-            {
-                self.note
-                    .record_announced_message_async(&updated.id, Some(updated.version), &msg.number.to_string())
-                    .await;
-                if let Ok(refreshed) = self.note.get_async(&updated.id).await {
-                    updated = refreshed;
-                }
-            }
-        }
-        Ok(updated)
+        self.note.version_for_caller_async(ctx, req).await
     }
 
     pub async fn write_for_caller_async(&self, ctx: &CallerContext, req: &NoteFileWriteRequest) -> Result<NoteFileWriteResult, ApiError> {
-        let (maker, _, _) = self.note.caller_meta(ctx);
-        let sender = channel_sender(&maker.from);
-        let res = self.note.write_for_caller_async(ctx, req).await?;
-        if req.announce == Some(true)
-            && let Ok(note) = self.note.get_async(&req.id).await
-            && let Some(ch) = note.channel.as_deref()
-        {
-            let say = NoteManager::say_for_note_event("server.note.versioned", &note.title, req.summary.as_deref().unwrap_or(""));
-            let card = NoteCard {
-                id: note.id.clone(),
-                title: note.title.clone(),
-                note_type: note.note_type,
-                version: note.version,
-                note: req.summary.clone().unwrap_or_default(),
-            };
-            let _ = self
-                .channel
-                .post_card_async(&sender, ch, &say, card, maker.run.clone(), format!("note:{}:seq{}", note.id, res.seq))
-                .await;
-        }
-        Ok(res)
+        self.note.write_for_caller_async(ctx, req).await
     }
 
     pub async fn authorize_understanding_async(&self, req: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
@@ -215,76 +166,19 @@ impl NoteWorkflow {
             .await
     }
 
-    async fn ensure_body_note_for_issue(&self, ctx: &CallerContext, issue: &Issue) -> Result<IssueBodyEnsureResult, ApiError> {
-        if let Some(nid) = issue.body_note_id.as_deref()
-            && let Ok(existing) = self.note.get_async(nid).await
-        {
-            let doc_view = self.note.doc_view_async(nid).await?;
-            return Ok(IssueBodyEnsureResult {
-                issue: issue.clone(),
-                note: existing,
-                doc_view,
-            });
-        }
-        let doc_json = serialize_markdown_doc(&issue.description)?;
-        let req = NoteRequest {
-            title: issue.title.clone(),
-            note_type: NoteType::Doc,
-            parent_id: None,
-            sort_order: None,
-            content: None,
-            files: Some(vec![NoteFileWriteItem {
-                path: "structure/doc.json".to_owned(),
-                content: doc_json,
-                encoding: Some(NoteFileEncoding::Utf8),
-                mime: Some("application/json".to_owned()),
-                expected_hash: None,
-            }]),
-            announce: Some(false),
-            note: None,
-            channel: None,
-            issue: Some(issue.id.clone()),
-        };
-        let created = self.note.create_for_caller_async(ctx, &req).await?;
-        let updated = self.board.set_body_note_id_async(&issue.id, created.id.clone()).await?;
-        let doc_view = self.note.doc_view_async(&created.id).await?;
-        Ok(IssueBodyEnsureResult {
-            issue: updated,
-            note: created,
-            doc_view,
-        })
-    }
-
-    pub async fn issue_body_ensure_async(&self, ctx: &CallerContext, r: &IssueBodyEnsureInput) -> Result<IssueBodyEnsureResult, ApiError> {
-        let issue = self.board.get_async(&r.id).await?;
-        self.ensure_body_note_for_issue(ctx, &issue).await
-    }
-
     pub async fn issue_update_async(&self, ctx: &CallerContext, mut r: IssueUpdateInput) -> Result<AppliedIssue, ApiError> {
         let current = self.board.get_async(&r.id).await?;
-        let mut divert_to_note: Option<(String, String)> = None;
-        let mut sync_user_desc = false;
-
         if let Some(ref desc) = r.description
-            && let Some(nid) = current.body_note_id.as_ref()
+            && !matches!(ctx.caller, Caller::User)
         {
-            if !matches!(ctx.caller, Caller::User) {
-                divert_to_note = Some((nid.clone(), desc.clone()));
-                r.description = None;
-            } else {
-                sync_user_desc = true;
-            }
-        }
-
-        if let Some((nid, proposed_md)) = divert_to_note {
-            let existing_note = self.note.get_async(&nid).await?;
-            let proposed_json = serialize_markdown_doc(&proposed_md)?;
+            let existing_note = self.note.get_async(&current.body_note_id).await?;
+            let proposed_json = serialize_markdown_doc(desc)?;
             let _ = self
                 .note
                 .create_suggestion_for_caller_async(
                     ctx,
                     &NoteSuggestionCreateInput {
-                        id: nid,
+                        id: current.body_note_id.clone(),
                         path: "structure/doc.json".to_owned(),
                         base_rev: existing_note.seq,
                         base_hash: None,
@@ -302,75 +196,29 @@ impl NoteWorkflow {
                     },
                 )
                 .await?;
+            r.description = None;
         }
 
         let next_title = r.title.clone();
         let applied = self.board.issue_update_endpoint_async(r).await?;
 
-        if sync_user_desc && let Some(nid) = applied.body_note_id.as_deref() {
-            let doc_json = serialize_markdown_doc(&applied.description)?;
-            let _ = self
-                .note
-                .write_for_caller_async(
-                    ctx,
-                    &NoteFileWriteRequest {
-                        id: nid.to_owned(),
-                        files: vec![NoteFileWriteItem {
-                            path: "structure/doc.json".to_owned(),
-                            content: doc_json,
-                            encoding: Some(NoteFileEncoding::Utf8),
-                            mime: Some("application/json".to_owned()),
-                            expected_hash: None,
-                        }],
-                        origin: None,
-                        summary: Some("Sync issue description".to_owned()),
-                        announce: Some(false),
-                    },
-                )
-                .await;
-        }
-
         if let Some(title) = next_title
             && !title.trim().is_empty()
-            && let Some(nid) = applied.body_note_id.as_deref()
         {
             let _ = self
                 .note
                 .update_async(&NoteUpdateRequest {
-                    id: nid.to_owned(),
+                    id: applied.body_note_id.clone(),
                     title: Some(title),
                     parent_id: None,
                     sort_order: None,
+                    in_tree: None,
                     issue: None,
                 })
                 .await;
         }
 
         Ok(applied)
-    }
-
-    /// Idempotently converts existing issues that already carry non-empty Markdown
-    /// descriptions without a `body_note_id` into collaborative Doc notes on startup.
-    pub async fn backfill_issue_bodies_async(&self) {
-        let Ok(issues) = self.board.issues_without_body_note_async().await else {
-            return;
-        };
-        let local = CallerContext::local();
-        let mut migrated = 0usize;
-        for issue in issues {
-            if issue.description.trim().is_empty() {
-                continue;
-            }
-            match self.ensure_body_note_for_issue(&local, &issue).await {
-                Ok(_) => migrated += 1,
-                Err(err) => {
-                    tracing::warn!(issue_id = %issue.id, error = %err, "issue body backfill skipped");
-                }
-            }
-        }
-        if migrated > 0 {
-            tracing::info!(migrated, "backfilled existing issue bodies into doc notes");
-        }
     }
 
     pub async fn base_run_agent_column_async(&self, ctx: &CallerContext, r: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
@@ -413,6 +261,100 @@ impl NoteWorkflow {
         }
         let (maker, _, _) = self.note.caller_meta(ctx);
         self.note.apply_base_agent_column_outcomes_async(&maker, &plan, &outcomes).await
+    }
+
+    async fn resolve_entity_ref_async(&self, raw: &EntityRef) -> Result<EntityRef, ApiError> {
+        let trimmed = raw.id().trim();
+        if trimmed.is_empty() {
+            return Err(ApiError::new(BizCode::InternalError, "entityId must not be empty"));
+        }
+        if raw.entity_kind() == EntityKind::Issue
+            && let Some(found) = self
+                .board
+                .issue_async(trimmed)
+                .await
+                .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
+        {
+            return Ok(EntityRef::Issue { id: found.id });
+        }
+        Ok(EntityRef::from_parts(raw.entity_kind(), trimmed))
+    }
+
+    pub async fn entity_link_list_async(&self, req: &EntityLinkListRequest) -> Result<EntityLinkListResult, ApiError> {
+        let entity_id = if req.entity_kind == EntityKind::Issue {
+            self.board
+                .issue_async(req.entity_id.trim())
+                .await
+                .ok()
+                .flatten()
+                .map(|i| i.id)
+                .unwrap_or_else(|| req.entity_id.trim().to_owned())
+        } else {
+            req.entity_id.trim().to_owned()
+        };
+        let normalized = EntityLinkListRequest {
+            entity_kind: req.entity_kind,
+            entity_id,
+            kind: req.kind,
+            origin: req.origin,
+        };
+        self.ctx
+            .service
+            .link
+            .list_for_entity(&normalized)
+            .await
+            .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))
+    }
+
+    pub async fn entity_link_upsert_async(&self, ctx: &CallerContext, req: &EntityLinkUpsertRequest) -> Result<EntityLink, ApiError> {
+        let source = self.resolve_entity_ref_async(&req.source).await?;
+        let target = self.resolve_entity_ref_async(&req.target).await?;
+        let origin = match ctx.caller {
+            Caller::Orchestrator | Caller::Session => LinkOrigin::Agent,
+            _ => match req.origin {
+                Some(LinkOrigin::Parsed) => {
+                    return Err(ApiError::new(BizCode::InternalError, "cannot manually upsert parsed origin links"));
+                }
+                Some(explicit_or_agent) => explicit_or_agent,
+                None => LinkOrigin::Explicit,
+            },
+        };
+        let (maker, _, _) = self.note.caller_meta(ctx);
+        let created_by = if maker.by.trim().is_empty() { "user:self".to_owned() } else { maker.by };
+        let canon = CanonicalLink::from_wire(source, req.kind, target, origin, req.reason.clone(), created_by, self.ctx.now())
+            .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
+
+        let link = if canon.kind == RelationKind::PrimaryThread {
+            self.channel.bind_issue_primary_thread_async(canon.source.id(), canon.target.id()).await?;
+            self.ctx
+                .service
+                .link
+                .upsert(&canon)
+                .await
+                .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
+        } else {
+            self.ctx
+                .service
+                .link
+                .upsert(&canon)
+                .await
+                .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
+        };
+        self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
+        Ok(link)
+    }
+
+    pub async fn entity_link_delete_async(&self, _ctx: &CallerContext, req: &EntityLinkDeleteRequest) -> Result<(), ApiError> {
+        let source = self.resolve_entity_ref_async(&req.source).await?;
+        let target = self.resolve_entity_ref_async(&req.target).await?;
+        self.ctx
+            .service
+            .link
+            .delete(&source, req.kind, &target)
+            .await
+            .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
+        self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
+        Ok(())
     }
 
     pub fn ctx(&self) -> &Arc<Context> {

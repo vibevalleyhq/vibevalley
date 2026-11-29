@@ -5,10 +5,17 @@ import type { KeyStatus } from "../common/shapes.gen";
 export const ModelCapabilityValues = ["chat", "asr", "tts", "realtime", "vision", "image"] as const;
 export type ModelCapability = (typeof ModelCapabilityValues)[number];
 
-export type ProviderModel = { id: string, owner: string, capabilities: Array<ModelCapability>, };
+export type ProviderModel = { id: string, owner: string, capabilities: Array<ModelCapability>, contextWindow?: number, inputPriceUsd?: number, outputPriceUsd?: number, };
 
-export const ProviderConnectionAdapterValues = ["deepseek", "minimax", "moss", "openai", "anthropic"] as const;
+export const ProviderConnectionAdapterValues = ["deepseek", "minimax", "moss", "kimi", "openrouter", "qwen", "zhipu", "siliconflow", "doubao", "openai", "anthropic", "gemini", "grok", "custom"] as const;
 export type ProviderConnectionAdapter = (typeof ProviderConnectionAdapterValues)[number];
+
+export const WebSearchEngineValues = ["auto", "tavily", "exa", "brave", "bocha", "searxng"] as const;
+export type WebSearchEngine = (typeof WebSearchEngineValues)[number];
+
+export type WebSearchConfig = { engine: WebSearchEngine, key: KeyStatus, baseUrl?: string, };
+
+export type WebSearchUpdate = { engine: WebSearchEngine, key?: string | null, baseUrl?: string | null, };
 
 export const ProviderVerificationStatusValues = ["unverified", "verified", "failed"] as const;
 export type ProviderVerificationStatus = (typeof ProviderVerificationStatusValues)[number];
@@ -22,9 +29,9 @@ export type ProviderBinding = { connection: string, model: string, };
 export const ProviderSceneValues = ["orchestrator", "polish", "transcription", "speech", "speakers", "voiceDesign", "live", "vision", "image", "understanding"] as const;
 export type ProviderScene = (typeof ProviderSceneValues)[number];
 
-export type ProviderScenePolicy = { scene: ProviderScene, fallbacks: Array<ProviderBinding>, };
+export type ProviderScenePolicy = { scene: ProviderScene, fallbacks: Array<ProviderBinding>, webSearch?: boolean, };
 
-export type ProviderStatus = { revision: number, connections: Array<ProviderConnection>, orchestrator: ProviderBinding | null, polish: ProviderBinding | null, image: ProviderBinding | null, live: ProviderBinding | null, speakers: ProviderBinding | null, voiceDesign: ProviderBinding | null, transcription: ProviderBinding | null, vision: ProviderBinding | null, understanding: ProviderBinding | null, speech: ProviderBinding | null, scenePolicies: Array<ProviderScenePolicy>, };
+export type ProviderStatus = { revision: number, connections: Array<ProviderConnection>, orchestrator: ProviderBinding | null, polish: ProviderBinding | null, image: ProviderBinding | null, live: ProviderBinding | null, speakers: ProviderBinding | null, voiceDesign: ProviderBinding | null, transcription: ProviderBinding | null, vision: ProviderBinding | null, understanding: ProviderBinding | null, speech: ProviderBinding | null, scenePolicies: Array<ProviderScenePolicy>, webSearch?: WebSearchConfig, };
 
 export type ProviderConnectionUpdate = { id: string, name: string, adapter: ProviderConnectionAdapter, enabled: boolean,
 /**
@@ -36,7 +43,7 @@ key?: string | null,
  */
 baseUrl?: string | null, };
 
-export type ProviderUpdate = { revision: number, connections: Array<ProviderConnectionUpdate>, orchestrator: ProviderBinding | null, polish: ProviderBinding | null, speech: ProviderBinding | null, understanding: ProviderBinding | null, image: ProviderBinding | null, live: ProviderBinding | null, speakers: ProviderBinding | null, voiceDesign: ProviderBinding | null, transcription: ProviderBinding | null, vision: ProviderBinding | null, scenePolicies: Array<ProviderScenePolicy>, };
+export type ProviderUpdate = { revision: number, connections: Array<ProviderConnectionUpdate>, orchestrator: ProviderBinding | null, polish: ProviderBinding | null, speech: ProviderBinding | null, understanding: ProviderBinding | null, image: ProviderBinding | null, live: ProviderBinding | null, speakers: ProviderBinding | null, voiceDesign: ProviderBinding | null, transcription: ProviderBinding | null, vision: ProviderBinding | null, scenePolicies: Array<ProviderScenePolicy>, webSearch?: WebSearchUpdate, };
 
 export type ProviderVerifyRequest = { connection: string, revision: number, };
 

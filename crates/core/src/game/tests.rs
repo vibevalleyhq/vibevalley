@@ -168,3 +168,38 @@ fn daily_review_completed_and_delivered_entries_advance_tasks() {
     let empty: BTreeMap<String, super::DayActivity> = BTreeMap::new();
     assert_eq!(super::daily_board_for(&empty, &day).tasks.len(), 3);
 }
+
+#[test]
+fn concurrent_sessions_on_one_repo_receive_distinct_farm_stations() {
+    use vibevalley_protocol::{ExecutionPolicy, Session, SessionController, SessionPermissionMode, SessionPlay};
+
+    let mut plays = BTreeMap::<String, SessionPlay>::new();
+    let mut sessions = Vec::<Session>::new();
+    let mut assigned = Vec::<i64>::new();
+
+    for idx in 0..10 {
+        let mut s = Session::new(
+            format!("s-{idx}"),
+            SessionController::IssueBoard,
+            format!("worker-{idx}"),
+            "scripted",
+            ExecutionPolicy::DirectCwd {
+                repo: Some("demo".into()),
+                permission_mode: SessionPermissionMode::Bypass,
+            },
+            1_795_700_000_000 + idx,
+        );
+        s.runs = 1;
+        let refs: Vec<&Session> = sessions.iter().collect();
+        let st = super::free_station(Some(&plays), &refs, "demo", None);
+        assert_eq!(st, idx, "expected sequential station {idx} for session {idx}");
+        assigned.push(st);
+        let mut play = super::empty_play();
+        play.station = st;
+        plays.insert(s.id.clone(), play);
+        sessions.push(s);
+    }
+
+    assert_eq!(assigned, (0..10).collect::<Vec<_>>());
+    assert_eq!(super::frame::MAX_FARM_STATIONS, 24);
+}

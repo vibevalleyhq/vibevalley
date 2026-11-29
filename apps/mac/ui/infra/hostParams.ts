@@ -34,6 +34,10 @@ export interface FarmFormParams {
   readonly session?: string | undefined;
   readonly issue?: string | undefined;
   readonly kind: string;
+  readonly helperId?: string | undefined;
+  readonly helperName?: string | undefined;
+  readonly helperRole?: string | undefined;
+  readonly agentId?: string | undefined;
 }
 
 export interface FarmCalls {
@@ -89,6 +93,10 @@ const farmFormParamsSchema = z.object({
   session: optString,
   issue: optString,
   kind: z.string().catch(""),
+  helperId: optString,
+  helperName: optString,
+  helperRole: optString,
+  agentId: optString,
 });
 
 const emptyCalls: FarmCalls = { open: false, narrow: false, ringing: null, missed: [], log: [] };

@@ -381,21 +381,15 @@ impl StorageService {
             return Ok(referenced);
         }
 
-        let issue_blobs: Vec<(String, String, Option<String>, Option<String>)> = issue::Entity::find()
+        let issue_blobs: Vec<(String, Option<String>, Option<String>)> = issue::Entity::find()
             .select_only()
-            .columns([
-                issue::Column::Attachments,
-                issue::Column::Description,
-                issue::Column::Answer,
-                issue::Column::DeliveryEvidence,
-            ])
+            .columns([issue::Column::Attachments, issue::Column::Answer, issue::Column::DeliveryEvidence])
             .into_tuple()
             .all(conn)
             .await?;
-        for (attachments, description, answer, delivery_evidence) in issue_blobs {
+        for (attachments, answer, delivery_evidence) in issue_blobs {
             let fields = [
                 attachments.as_str(),
-                description.as_str(),
                 answer.as_deref().unwrap_or(""),
                 delivery_evidence.as_deref().unwrap_or(""),
             ];

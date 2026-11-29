@@ -37,7 +37,7 @@ fn graded_issue(
         "vibevalley__issue_report".into(),
         vibevalley_runtime::agent::extensions::governance::Policy::AlwaysAllow,
     );
-    let server = vibevalley_server::create_app_blocking(config).unwrap();
+    let server = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(config)).unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     server.set_mcp_url(format!("{}/mcp", listener.url()));
     let user = |op: &str, req| via_http(&listener, op, req);
@@ -104,7 +104,7 @@ fn regression_issue_criteria_grade_the_builtin_worker_with_only_its_own_delivery
     assert_eq!(runs.len(), 1);
     let work = std::path::PathBuf::from(crate::support::board_session(s.test_internals().board, &run.session).unwrap().cwd.unwrap());
     assert_eq!(std::fs::read_to_string(work.join("graded.txt")).unwrap(), "required-content");
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn regression_failed_rubric_limit_identifies_what_the_user_must_review() {
     assert_eq!(model.seen.lock().unwrap().len(), 6);
     assert_eq!(run.outcome, Some(vibevalley_protocol::Outcome::Failed), "{run:?}");
     assert!(run.summary.contains("missing receipt"), "{run:?}");
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -147,5 +147,5 @@ fn regression_worker_question_waits_for_user_before_grading() {
             .any(|m| m.role == Role::Tool && m.tool_call_id.as_deref() == Some("ask"))
     );
     drop(requests);
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }

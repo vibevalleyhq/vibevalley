@@ -1,5 +1,6 @@
 pub mod color;
 pub mod error;
+pub mod hit_map;
 pub mod measure;
 pub mod scale;
 pub mod spec;
@@ -15,6 +16,7 @@ use std::sync::Arc;
 
 pub use charts::stats::{HistogramBin, compute_box_stats, compute_histogram_bins};
 pub use error::ChartError;
+pub use hit_map::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTarget, ChartPointHit, ChartSeriesMeta, NormRect, PieSectorGeometry};
 pub use measure::{DefaultTextMeasurer, TextMeasurer, TextMetrics, truncate_text, wrap_text};
 pub use scale::{NumericScale, format_value, nice_number};
 pub use spec::{
@@ -67,12 +69,13 @@ impl RenderOptions {
     }
 }
 
-/// Output of rendering a chart specification into pure `resvg`-safe SVG.
+/// Output of rendering a chart specification into pure `resvg`-safe SVG plus hit-test geometry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedChart {
     pub svg: String,
     pub width: f64,
     pub height: f64,
+    pub hit_map: ChartHitMap,
 }
 
 /// Parses a JSON or JSONC chart specification string and validates all domain invariants.
@@ -107,12 +110,13 @@ pub fn render(spec: &ChartSpec, options: &RenderOptions) -> Result<RenderedChart
         tokens: &tokens,
         measurer: options.measurer.as_ref(),
     };
-    charts::render_kind(spec, ctx, &mut svg);
+    let hit_map = charts::render_kind(spec, ctx, &mut svg);
 
     Ok(RenderedChart {
         svg: svg.finish(),
         width,
         height,
+        hit_map,
     })
 }
 

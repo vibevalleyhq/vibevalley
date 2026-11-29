@@ -1,0 +1,505 @@
+import { computed, signal, Text, untracked, View, type JSX } from "nsh";
+import { Input, Popover } from "nsh/base";
+
+import { t } from "@vibevalley/i18n";
+import {
+  BaseColumnKindValues,
+  type BaseColumn,
+  type BaseColumnConstraints,
+  type BaseColumnKind,
+  type BaseColumnMutateRequest,
+  type BaseSelectOption,
+  type NoteId,
+} from "@vibevalley/protocol";
+
+import { Button } from "../../../design/Button";
+import { Checkbox } from "../../../design/Checkbox";
+import { Icon } from "../../../design/Icon";
+import { columnKindIcon, optionToneLook } from "./baseModel";
+
+const SWATCH_COLORS = ["stone", "water", "leaf", "wheat", "berry"] as const;
+
+function columnKindLabel(kind: BaseColumnKind): string {
+  switch (kind) {
+    case "text":
+      return t("web.note.base.kinds.text");
+    case "number":
+      return t("web.note.base.kinds.number");
+    case "select":
+      return t("web.note.base.kinds.select");
+    case "multiSelect":
+      return t("web.note.base.kinds.multiSelect");
+    case "date":
+      return t("web.note.base.kinds.date");
+    case "checkbox":
+      return t("web.note.base.kinds.checkbox");
+    case "media":
+      return t("web.note.base.kinds.media");
+    case "issueRef":
+      return t("web.note.base.kinds.issueRef");
+    case "agentRef":
+      return t("web.note.base.kinds.agentRef");
+    case "noteRef":
+      return t("web.note.base.kinds.noteRef");
+    case "formula":
+      return t("web.note.base.kinds.formula");
+    case "agentAction":
+      return t("web.note.base.kinds.agentAction");
+    case "rating":
+      return t("web.note.base.kinds.rating");
+    case "progress":
+      return t("web.note.base.kinds.progress");
+    case "url":
+      return t("web.note.base.kinds.url");
+  }
+}
+
+interface ColumnHeaderPopoverProps {
+  readonly noteId: NoteId;
+  readonly sheetId: string;
+  readonly column: BaseColumn;
+  readonly canMutate: boolean;
+  readonly onMutateColumn: (req: BaseColumnMutateRequest) => Promise<void> | void;
+  readonly trigger: JSX.Element;
+}
+
+/** Column header configurator popover: rename, safe kind switch, options/swatches, constraints, formula/agent prompt, freeze, delete. */
+export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
+  const open = signal(false);
+  const name = signal("");
+  const kind = signal<BaseColumnKind>("text");
+  const description = signal("");
+  const formula = signal("");
+  const agentPrompt = signal("");
+  const required = signal(false);
+  const unique = signal(false);
+  const strictOptions = signal(true);
+  const allowCreateOption = signal(false);
+  const frozen = signal(false);
+  const minVal = signal("");
+  const maxVal = signal("");
+  const pattern = signal("");
+  const options = signal<readonly BaseSelectOption[]>([]);
+  const newOptionLabel = signal("");
+  const newOptionColor = signal<string>("water");
+  const saving = signal(false);
+
+  const loadFromColumn = () => {
+    const col = props.column;
+    name.set(col.name);
+    kind.set(col.kind);
+    description.set(col.description ?? "");
+    formula.set(col.formula ?? "");
+    agentPrompt.set(col.agentConfig?.promptTemplate ?? "");
+    required.set(col.constraints?.required === true);
+    unique.set(col.constraints?.unique === true);
+    strictOptions.set(col.constraints?.strictOptions ?? col.constraints?.allowCreateOption !== true);
+    allowCreateOption.set(col.constraints?.allowCreateOption === true);
+    frozen.set(col.frozen === true);
+    minVal.set(col.constraints?.min !== undefined ? String(col.constraints.min) : "");
+    maxVal.set(col.constraints?.max !== undefined ? String(col.constraints.max) : "");
+    pattern.set(col.constraints?.pattern ?? "");
+    options.set([...(col.options ?? [])]);
+    newOptionLabel.set("");
+  };
+
+  const isSelectKind = computed(() => kind() === "select" || kind() === "multiSelect");
+  const isNumberKind = computed(() => kind() === "number" || kind() === "rating" || kind() === "progress");
+  const isTextKind = computed(() => kind() === "text" || kind() === "url");
+
+  const saveChanges = () => {
+    if (!props.canMutate || untracked(saving)) return;
+    const minParsed = Number(untracked(minVal).trim());
+    const maxParsed = Number(untracked(maxVal).trim());
+    const constraints: BaseColumnConstraints = {
+      ...(untracked(required) ? { required: true } : {}),
+      ...(untracked(unique) ? { unique: true } : {}),
+      ...(untracked(isSelectKind)
+        ? {
+            strictOptions: untracked(strictOptions),
+            allowCreateOption: untracked(allowCreateOption),
+          }
+        : {}),
+      ...(untracked(isNumberKind) && untracked(minVal).trim() !== "" && Number.isFinite(minParsed) ? { min: minParsed } : {}),
+      ...(untracked(isNumberKind) && untracked(maxVal).trim() !== "" && Number.isFinite(maxParsed) ? { max: maxParsed } : {}),
+      ...(untracked(isTextKind) && untracked(pattern).trim() !== "" ? { pattern: untracked(pattern).trim() } : {}),
+    };
+    const nextCol: BaseColumn = {
+      ...props.column,
+      name: untracked(name).trim() || props.column.name,
+      kind: untracked(kind),
+      ...(untracked(description).trim() !== "" ? { description: untracked(description).trim() } : {}),
+      frozen: untracked(frozen),
+      constraints,
+      ...(untracked(isSelectKind) ? { options: [...untracked(options)] } : {}),
+      ...(untracked(kind) === "formula" ? { formula: untracked(formula).trim() } : {}),
+      ...(untracked(kind) === "agentAction"
+        ? {
+            agentConfig: {
+              ...props.column.agentConfig,
+              promptTemplate: untracked(agentPrompt).trim(),
+            },
+          }
+        : {}),
+    };
+    saving.set(true);
+    void Promise.resolve(
+      props.onMutateColumn({
+        id: props.noteId,
+        sheetId: props.sheetId,
+        op: "update",
+        columnId: props.column.id,
+        column: nextCol,
+      }),
+    )
+      .then(() => open.set(false))
+      .finally(() => saving.set(false));
+  };
+
+  const addOption = () => {
+    const label = untracked(newOptionLabel).trim();
+    if (!label) return;
+    const slug = label
+      .toLowerCase()
+      .replace(/[^a-z0-9_\u4e00-\u9fa5]+/gu, "_")
+      .replace(/^_|_$/gu, "");
+    const value = slug || label;
+    options.set([...untracked(options), { value, label, color: untracked(newOptionColor) }]);
+    newOptionLabel.set("");
+  };
+
+  const deleteColumn = () => {
+    if (!props.canMutate || props.column.isPrimary === true || untracked(saving)) return;
+    saving.set(true);
+    void Promise.resolve(
+      props.onMutateColumn({
+        id: props.noteId,
+        sheetId: props.sheetId,
+        op: "delete",
+        columnId: props.column.id,
+      }),
+    )
+      .then(() => open.set(false))
+      .finally(() => saving.set(false));
+  };
+
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(e) => {
+        open.set(e.open);
+        if (e.open) loadFromColumn();
+      }}
+      placement="bottom"
+      align="start"
+      offset={4}
+      popupClass="w-80 max-h-96 gap-2.5 overflow-y-auto rounded-lg border border-line bg-elevated p-3 shadow-float"
+      trigger={props.trigger}
+    >
+      <View testID={`base-schema-popover-${props.column.id}`} class="gap-2.5">
+        <View class="gap-1">
+          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnName")}</Text>
+          <Input
+            value={name()}
+            testID={`base-schema-name-${props.column.id}`}
+            onChange={(e) => name.set(e.value)}
+            class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
+          />
+        </View>
+
+        <View class="gap-1">
+          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnKind")}</Text>
+          <View class="flex-row flex-wrap gap-1">
+            <Each of={BaseColumnKindValues} key={(k) => k}>
+              {(k) => {
+                const selected = () => kind() === k();
+                const lockedPrimary = () => props.column.isPrimary === true && k() !== "text";
+                return (
+                  <View
+                    role="button"
+                    testID={`base-schema-kind-${props.column.id}-${k()}`}
+                    onPress={() => {
+                      if (!lockedPrimary()) kind.set(k());
+                    }}
+                    class={`h-6 flex-row items-center gap-1 rounded-sm border px-1.5 ${
+                      selected() ? "border-focus bg-selected" : lockedPrimary() ? "border-line opacity-40" : "border-line bg-page hover:bg-hover"
+                    }`}
+                  >
+                    <Icon name={columnKindIcon(k())} size={11} tone={selected() ? "accent" : "muted"} />
+                    <Text class="text-2xs text-ink">{columnKindLabel(k())}</Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </View>
+
+        <View class="gap-1">
+          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnDesc")}</Text>
+          <Input
+            value={description()}
+            onChange={(e) => description.set(e.value)}
+            class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
+          />
+        </View>
+
+        <If when={kind() === "formula"}>
+          <View class="gap-1">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.kinds.formula")}</Text>
+            <Input
+              value={formula()}
+              placeholder={t("web.note.base.formulaPlaceholder", { Price: "Price", Qty: "Qty" })}
+              onChange={(e) => formula.set(e.value)}
+              class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+            />
+          </View>
+        </If>
+
+        <If when={kind() === "agentAction"}>
+          <View class="gap-1">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.agentPrompt")}</Text>
+            <Input
+              value={agentPrompt()}
+              onChange={(e) => agentPrompt.set(e.value)}
+              class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
+            />
+          </View>
+        </If>
+
+        <If when={isSelectKind()}>
+          <View class="gap-1.5 rounded-md border border-line bg-page p-2">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.optionsList")}</Text>
+            <View class="gap-1">
+              <Each of={options()} key={(opt) => opt.value}>
+                {(opt) => {
+                  const look = () => optionToneLook(opt().color);
+                  return (
+                    <View class="flex-row items-center justify-between gap-1.5">
+                      <View class={`h-5 flex-1 flex-row items-center rounded-sm px-1.5 ${look().bgClass}`}>
+                        <Text class={`truncate text-2xs font-medium ${look().textClass}`}>{opt().label ?? opt().value}</Text>
+                      </View>
+                      <View
+                        role="button"
+                        onPress={() => options.set(untracked(options).filter((o) => o.value !== opt().value))}
+                        class="size-5 items-center justify-center rounded-sm hover:bg-hover"
+                      >
+                        <Icon name="close" size={11} tone="muted" />
+                      </View>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+            <View class="flex-row items-center gap-1">
+              <Input
+                value={newOptionLabel()}
+                onChange={(e) => newOptionLabel.set(e.value)}
+                onSubmit={addOption}
+                class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 text-xs text-ink"
+              />
+              <View class="flex-row items-center gap-0.5">
+                <Each of={SWATCH_COLORS} key={(c) => c}>
+                  {(c) => {
+                    const look = () => optionToneLook(c());
+                    return (
+                      <View
+                        role="button"
+                        onPress={() => newOptionColor.set(c())}
+                        class={`size-4 items-center justify-center rounded-full border ${
+                          newOptionColor() === c() ? "border-focus" : "border-line"
+                        } ${look().bgClass}`}
+                        style={look().mixToken !== undefined ? { backgroundColor: `var(--vv-${look().mixToken ?? "water"})` } : undefined}
+                      >
+                        <If when={newOptionColor() === c()}>
+                          <Icon name="check" size={9} tone="ink" />
+                        </If>
+                      </View>
+                    );
+                  }}
+                </Each>
+              </View>
+              <Button size="compact" tone="plain" icon="add" onPress={addOption}>
+                {t("web.note.base.addColumn")}
+              </Button>
+            </View>
+          </View>
+        </If>
+
+        <View class="gap-1.5 rounded-md border border-line bg-page p-2">
+          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.constraintsTitle")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Checkbox label={t("web.note.base.requiredField")} checked={required()} onChange={(v) => required.set(v)} />
+            <Checkbox label={t("web.note.base.uniqueField")} checked={unique()} onChange={(v) => unique.set(v)} />
+            <Checkbox label={t("web.note.base.freezeColumn")} checked={frozen()} onChange={(v) => frozen.set(v)} />
+          </View>
+          <If when={isSelectKind()}>
+            <View class="flex-row flex-wrap gap-2">
+              <Checkbox
+                label={t("web.note.base.strictOptions")}
+                checked={strictOptions()}
+                onChange={(v) => {
+                  strictOptions.set(v);
+                  if (v) allowCreateOption.set(false);
+                }}
+              />
+              <Checkbox
+                label={t("web.note.base.allowCreateOption")}
+                checked={allowCreateOption()}
+                onChange={(v) => {
+                  allowCreateOption.set(v);
+                  if (v) strictOptions.set(false);
+                }}
+              />
+            </View>
+          </If>
+          <If when={isNumberKind()}>
+            <View class="flex-row items-center gap-1.5">
+              <Input
+                value={minVal()}
+                placeholder={t("web.note.base.minValue")}
+                onChange={(e) => minVal.set(e.value)}
+                class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
+              />
+              <Input
+                value={maxVal()}
+                placeholder={t("web.note.base.maxValue")}
+                onChange={(e) => maxVal.set(e.value)}
+                class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
+              />
+            </View>
+          </If>
+          <If when={isTextKind()}>
+            <Input
+              value={pattern()}
+              placeholder={t("web.note.base.pattern")}
+              onChange={(e) => pattern.set(e.value)}
+              class="h-6 w-full rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
+            />
+          </If>
+        </View>
+
+        <View class="flex-row items-center justify-between gap-2 pt-1">
+          <If when={props.column.isPrimary !== true} else={<View />}>
+            <Button size="compact" tone="quiet" icon="delete" disabled={saving()} testID={`base-schema-delete-${props.column.id}`} onPress={deleteColumn}>
+              {t("web.note.base.deleteColumn")}
+            </Button>
+          </If>
+          <Button size="compact" tone="primary" disabled={saving()} testID={`base-schema-save-${props.column.id}`} onPress={saveChanges}>
+            {t("web.base.form.save")}
+          </Button>
+        </View>
+      </View>
+    </Popover>
+  );
+}
+
+/** `+ Add Column` popover creating a new typed column in `sheetId`. */
+export function AddColumnPopover(props: {
+  readonly noteId: NoteId;
+  readonly sheetId: string;
+  readonly disabled?: boolean | undefined;
+  readonly onMutateColumn: (req: BaseColumnMutateRequest) => Promise<void> | void;
+}) {
+  const open = signal(false);
+  const name = signal("");
+  const kind = signal<BaseColumnKind>("text");
+  const saving = signal(false);
+
+  const createColumn = () => {
+    const trimmed = untracked(name).trim();
+    if (!trimmed || untracked(saving)) return;
+    const id = `c_${
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/gu, "_")
+        .replace(/^_|_$/gu, "") || "col"
+    }_${Date.now().toString(36).slice(-4)}`;
+    const k = untracked(kind);
+    const column: BaseColumn = {
+      id,
+      name: trimmed,
+      kind: k,
+      ...(k === "select" || k === "multiSelect"
+        ? {
+            options: [
+              { value: "option_1", label: "Option 1", color: "water" },
+              { value: "option_2", label: "Option 2", color: "leaf" },
+            ],
+            constraints: { strictOptions: true },
+          }
+        : {}),
+    };
+    saving.set(true);
+    void Promise.resolve(
+      props.onMutateColumn({
+        id: props.noteId,
+        sheetId: props.sheetId,
+        op: "add",
+        column,
+      }),
+    )
+      .then(() => {
+        name.set("");
+        kind.set("text");
+        open.set(false);
+      })
+      .finally(() => saving.set(false));
+  };
+
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(e) => open.set(e.open)}
+      placement="bottom"
+      align="end"
+      offset={4}
+      popupClass="w-72 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
+      trigger={
+        <View
+          role="button"
+          testID="base-add-column"
+          accessibilityLabel={t("web.note.base.addColumn")}
+          class="h-8 shrink-0 flex-row items-center gap-1 border-r border-line px-2.5 hover:bg-hover"
+        >
+          <Icon name="add" size={12} tone="muted" />
+          <Text class="text-xs font-medium text-muted">{t("web.note.base.addColumn")}</Text>
+        </View>
+      }
+    >
+      <View testID="base-add-column-popover" class="gap-2">
+        <Text class="text-xs font-semibold text-ink">{t("web.note.base.addColumn")}</Text>
+        <Input
+          autoFocus
+          value={name()}
+          placeholder={t("web.note.base.columnName")}
+          testID="base-add-column-name"
+          onChange={(e) => name.set(e.value)}
+          onSubmit={createColumn}
+          class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
+        />
+        <View class="flex-row flex-wrap gap-1">
+          <Each of={BaseColumnKindValues} key={(k) => k}>
+            {(k) => (
+              <View
+                role="button"
+                testID={`base-add-column-kind-${k()}`}
+                onPress={() => kind.set(k())}
+                class={`h-6 flex-row items-center gap-1 rounded-sm border px-1.5 ${
+                  kind() === k() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
+                }`}
+              >
+                <Icon name={columnKindIcon(k())} size={11} tone={kind() === k() ? "accent" : "muted"} />
+                <Text class="text-2xs text-ink">{columnKindLabel(k())}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+        <View class="flex-row justify-end">
+          <Button size="compact" tone="primary" disabled={props.disabled === true || saving()} testID="base-add-column-submit" onPress={createColumn}>
+            {t("web.note.base.addColumn")}
+          </Button>
+        </View>
+      </View>
+    </Popover>
+  );
+}

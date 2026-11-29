@@ -140,10 +140,10 @@ fn phase_tag(phase: &Phase) -> &'static str {
 }
 
 fn session_line(session: &Session) -> String {
-    let issue = session.issue_id().map(|i| format!("issue {i}")).unwrap_or_default();
+    let channel = session.channel_id().map(|c| format!("#{c}")).unwrap_or_default();
     let repo = session.repo_name().map(|r| format!("[{r}]")).unwrap_or_default();
     let who = session.profile_id().unwrap_or(&session.runtime);
-    line(&[&session.id, &session.name, &format!("@{who}"), phase_tag(&session.phase), &issue, &repo])
+    line(&[&session.id, &session.name, &format!("@{who}"), phase_tag(&session.phase), &channel, &repo])
 }
 
 fn event_line(event: &SessionEvent) -> String {

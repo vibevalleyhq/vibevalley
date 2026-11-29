@@ -1,16 +1,25 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ProviderBinding, ProviderScene, ProviderScenePolicy, ProviderStatus, ProviderUpdate } from "@vibevalley/protocol";
+import {
+  type ProviderBinding,
+  type ProviderScene,
+  type ProviderScenePolicy,
+  type ProviderStatus,
+  type ProviderUpdate,
+  type WebSearchEngine,
+  WebSearchEngineValues,
+  type WebSearchUpdate,
+} from "@vibevalley/protocol";
 import { same } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../design/Button";
-import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
-import { Select } from "../../design/Field";
+import { KeyRow, SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
+import { Select, TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { SaveBar } from "../../design/KeyField";
-import { Banner, Quiet } from "../../design/layout";
+import { Banner, Quiet, Toggle } from "../../design/layout";
 import { SkeletonLines } from "../../design/Skeleton";
 import { Tag } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
@@ -61,15 +70,11 @@ const SCENE_GROUPS: readonly {
   },
 ];
 
-export function ModelsPage() {
+export function ModelsPage(props: { embedded?: boolean }) {
   useVdpNode({ testId: "settings-models-page", role: "region" });
   const query = useQuery(providerQuery);
-  return (
-    <SettingsPage
-      title={t("web.setting.nav.models")}
-      description={t("web.setting.models.intro")}
-      action={<TextLink href="/settings/providers">{t("web.provider.manageProviders")}</TextLink>}
-    >
+  const body = () => (
+    <View class="gap-5">
       <SettingsReadiness features={["orchestrator", "call"]} selfHref="/settings/models" />
       <If
         when={ready(query, undefined)}
@@ -94,7 +99,23 @@ export function ModelsPage() {
       >
         {(status) => <ModelsPolicyForm initial={untracked(status)} />}
       </If>
-    </SettingsPage>
+    </View>
+  );
+  return (
+    <If
+      when={props.embedded === true}
+      else={
+        <SettingsPage
+          title={t("web.setting.nav.models")}
+          description={t("web.setting.models.intro")}
+          action={<TextLink href="/settings/models/providers">{t("web.provider.manageProviders")}</TextLink>}
+        >
+          {body()}
+        </SettingsPage>
+      }
+    >
+      {body()}
+    </If>
   );
 }
 
@@ -103,12 +124,15 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
   const base = signal(start);
   const draft = signal<ProviderUpdate>(editableProviderUpdate(start));
   const openFallback = signal<Record<string, boolean>>({});
+  const searchBaseUrlOpen = signal(false);
   const error = signal<string | undefined>(undefined);
   const client = useQueryClient();
   const act = createAct((why) => error.set(why));
 
   const dirty = computed(() => !same(draft(), editableProviderUpdate(base())));
   const discoveredTotal = computed(() => totalDiscoveredModelCount(base()));
+  const showSearchKey = () => searchEngine() !== "auto" && searchEngine() !== "searxng";
+  const showSearchBaseUrl = () => searchEngine() === "searxng" || searchBaseUrlOpen() || Boolean(draft().webSearch?.baseUrl ?? base().webSearch?.baseUrl);
 
   const accept = (status: ProviderStatus) => {
     base.set(status);
@@ -117,11 +141,37 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     client.setData(providerQuery(), () => ({ value: status }));
   };
 
+  const upsertScenePolicy = (
+    policies: readonly ProviderScenePolicy[],
+    scene: ProviderScene,
+    patch: { readonly fallbacks?: readonly ProviderBinding[]; readonly webSearch?: boolean | undefined },
+  ): ProviderScenePolicy[] => {
+    const existing = policies.find((p) => p.scene === scene);
+    const fallbacks = patch.fallbacks !== undefined ? [...patch.fallbacks] : [...(existing?.fallbacks ?? [])];
+    const webSearch = "webSearch" in patch ? patch.webSearch : existing?.webSearch;
+    const rest: ProviderScenePolicy[] = policies.filter((p) => p.scene !== scene);
+    if (fallbacks.length > 0 || webSearch === true) {
+      return [...rest, { scene, fallbacks, ...(webSearch === true ? { webSearch: true } : {}) }];
+    }
+    return rest;
+  };
+
   const setSceneBinding = (scene: ProviderScene, raw: string) => {
     const binding = parseBindingValue(raw);
     const current = draft();
-    const nextPolicies = binding ? current.scenePolicies : current.scenePolicies.filter((p) => p.scene !== scene);
+    const nextPolicies = binding ? current.scenePolicies : upsertScenePolicy(current.scenePolicies, scene, { fallbacks: [] });
     draft.set({ ...current, [scene]: binding, scenePolicies: nextPolicies });
+    error.set(undefined);
+  };
+
+  const webSearchFor = (scene: ProviderScene): boolean => draft().scenePolicies.find((p) => p.scene === scene)?.webSearch === true;
+
+  const setSceneWebSearch = (scene: ProviderScene, enabled: boolean) => {
+    const current = draft();
+    draft.set({
+      ...current,
+      scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { webSearch: enabled ? true : undefined }),
+    });
     error.set(undefined);
   };
 
@@ -129,10 +179,74 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
 
   const setFallbacks = (scene: ProviderScene, nextFallbacks: readonly ProviderBinding[]) => {
     const current = draft();
-    const rest: ProviderScenePolicy[] = current.scenePolicies.filter((p) => p.scene !== scene);
-    const nextPolicies = nextFallbacks.length > 0 ? [...rest, { scene, fallbacks: [...nextFallbacks] }] : rest;
-    draft.set({ ...current, scenePolicies: nextPolicies });
+    draft.set({ ...current, scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { fallbacks: nextFallbacks }) });
     error.set(undefined);
+  };
+
+  const searchEngine = (): WebSearchEngine => draft().webSearch?.engine ?? base().webSearch?.engine ?? "auto";
+
+  const commitSearchDraft = (next: WebSearchUpdate) => {
+    const current = draft();
+    const shouldOmit = base().webSearch === undefined && next.engine === "auto" && next.key === undefined && next.baseUrl === undefined;
+    if (shouldOmit) {
+      const { webSearch: _ws, ...rest } = current;
+      draft.set(rest);
+    } else {
+      draft.set({ ...current, webSearch: next });
+    }
+    error.set(undefined);
+  };
+
+  const currentSearchBase = (): WebSearchUpdate => {
+    const existing = draft().webSearch;
+    if (existing !== undefined) return existing;
+    const savedSearch = base().webSearch;
+    if (savedSearch === undefined) return { engine: "auto" };
+    return {
+      engine: savedSearch.engine,
+      ...(savedSearch.baseUrl !== undefined ? { baseUrl: savedSearch.baseUrl } : {}),
+    };
+  };
+
+  const setSearchEngine = (engine: WebSearchEngine) => {
+    const prev = currentSearchBase();
+    const next: WebSearchUpdate = { ...prev, engine };
+    commitSearchDraft(next);
+  };
+
+  const setSearchKey = (raw: string) => {
+    const prev = currentSearchBase();
+    if (raw) {
+      commitSearchDraft({ ...prev, key: raw });
+    } else {
+      const { key: _k, ...rest } = prev;
+      commitSearchDraft(rest);
+    }
+  };
+
+  const setSearchKeyRemoval = (removing: boolean) => {
+    const prev = currentSearchBase();
+    if (removing) {
+      commitSearchDraft({ ...prev, key: null });
+    } else {
+      const { key: _k, ...rest } = prev;
+      commitSearchDraft(rest);
+    }
+  };
+
+  const setSearchBaseUrl = (raw: string) => {
+    const trimmed = raw.trim();
+    const prev = currentSearchBase();
+    if (!trimmed) {
+      if (base().webSearch?.baseUrl !== undefined) {
+        commitSearchDraft({ ...prev, baseUrl: null });
+      } else {
+        const { baseUrl: _b, ...rest } = prev;
+        commitSearchDraft(rest);
+      }
+      return;
+    }
+    commitSearchDraft({ ...prev, baseUrl: trimmed });
   };
 
   const addFallback = (scene: ProviderScene, raw: string) => {
@@ -198,7 +312,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
       <If when={discoveredTotal() === 0}>
         <SettingsGroup testid="models-empty-cta">
           <SettingRow icon="plug" label={t("web.setting.nav.providers")} hint={t("web.provider.empty")} last>
-            <ButtonLink href="/settings/providers" tone="primary" icon="key" testID="models-go-providers">
+            <ButtonLink href="/settings/models/providers" tone="primary" icon="key" testID="models-go-providers">
               {t("web.provider.emptyCta")}
             </ButtonLink>
           </SettingRow>
@@ -233,6 +347,16 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                     <SettingRow label={label()} hint={hintText()} last>
                       <View class="shrink-0 flex-row items-center gap-2">
                         <Tag label={capLabel()} tone="neutral" />
+                        <If when={scene() === "orchestrator"}>
+                          <Toggle
+                            testid="scene-web-search-orchestrator"
+                            label={t("web.provider.webSearchToggle")}
+                            tip={t("web.provider.webSearchHint")}
+                            checked={webSearchFor("orchestrator")}
+                            disabled={act.busy()}
+                            onChange={(on) => setSceneWebSearch("orchestrator", on)}
+                          />
+                        </If>
                         <If when={scene() === "speech"}>
                           <Link
                             href="/library?make=speech"
@@ -333,6 +457,71 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
           </SettingsGroup>
         )}
       </Each>
+
+      <SettingsGroup
+        testid="models-deep-search-group"
+        title={t("web.provider.searchSectionTitle")}
+        note={t("web.provider.searchSectionIntro")}
+        action={
+          <IconButton
+            icon="settings"
+            size={12}
+            testid="deep-search-baseurl-toggle"
+            label={t("web.provider.baseUrlToggle")}
+            pressed={showSearchBaseUrl()}
+            onClick={() => searchBaseUrlOpen.set(!showSearchBaseUrl())}
+          />
+        }
+      >
+        <SettingRow label={t("web.provider.searchEngineLabel")} last={!showSearchKey() && !showSearchBaseUrl()}>
+          <View class="w-64 max-w-full">
+            <Select<WebSearchEngine>
+              testid="deep-search-engine"
+              label={t("web.provider.searchEngineLabel")}
+              value={searchEngine()}
+              disabled={act.busy()}
+              options={WebSearchEngineValues.map((engine) => ({
+                value: engine,
+                label: t(`web.provider.searchEngine.${engine}`),
+              }))}
+              onChange={(engine) => setSearchEngine(engine)}
+            />
+          </View>
+        </SettingRow>
+        <If when={showSearchKey()}>
+          <KeyRow
+            testid="deep-search-key"
+            label="API Key"
+            status={base().webSearch?.key ?? { source: null }}
+            value={typeof draft().webSearch?.key === "string" ? draft().webSearch!.key! : ""}
+            onInput={(val) => setSearchKey(val)}
+            removing={draft().webSearch?.key === null}
+            onRemove={(remove) => setSearchKeyRemoval(remove)}
+            last={!showSearchBaseUrl()}
+          />
+        </If>
+        <If when={showSearchBaseUrl()}>
+          <SettingRow testid="deep-search-baseurl-row" label={t("web.provider.searchBaseUrl")} last>
+            <View class="w-72 max-w-full">
+              <TextInput
+                testID="deep-search-baseurl"
+                accessibilityLabel={t("web.provider.searchBaseUrl")}
+                class="font-mono"
+                placeholder="https://searx.example.com/search"
+                value={
+                  typeof draft().webSearch?.baseUrl === "string"
+                    ? draft().webSearch!.baseUrl!
+                    : draft().webSearch?.baseUrl === null
+                      ? ""
+                      : (base().webSearch?.baseUrl ?? "")
+                }
+                disabled={act.busy()}
+                onInput={(val) => setSearchBaseUrl(val)}
+              />
+            </View>
+          </SettingRow>
+        </If>
+      </SettingsGroup>
 
       <SaveBar
         dirty={dirty()}

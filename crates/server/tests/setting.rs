@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use vibevalley_server::setting::{Setting, SettingConfig};
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 fn config(home: &Path) -> SettingConfig {
     SettingConfig {
@@ -23,7 +23,7 @@ fn file(home: &Path) -> Value {
 }
 
 fn app(home: &Path) -> App {
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         home: home.to_path_buf(),
         work_root: home.join("work"),
         version: "test".into(),
@@ -33,7 +33,7 @@ fn app(home: &Path) -> App {
         link_previews: false,
         tick_crons: false,
         ..Config::under(home)
-    })
+    }))
     .unwrap()
 }
 
@@ -73,7 +73,7 @@ fn a_key_saved_here_wins_over_the_configurations_and_only_its_end_is_shown() {
     // Read again from the file.
     let again = vibevalley_runtime::rt::block_on(Setting::open_async(config(dir.path())));
     assert_eq!(again.status().locale, vibevalley_protocol::Locale::En);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn nothing_is_saved_when_something_cannot_be_right() {
     assert!(!dir.path().join("settings.json").exists());
     let problem = call(&app, "setting.validate", json!({ "voice": { "persona": "  " } }));
     assert!(!problem["data"]["problem"].as_str().unwrap().is_empty());
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn the_voice_keeps_only_what_differs_from_its_defaults() {
     let reset = call(&app, "setting.update", json!({ "voice": before["voiceDefaults"] }))["data"].clone();
     assert_eq!(reset["voice"], reset["voiceDefaults"]);
     assert!(file(dir.path()).get("voice").is_none());
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn user_profile_persists_merges_and_clears_fields() {
     let refused = call(&app, "setting.update", json!({ "profile": { "displayName": too_long } }));
     assert_eq!(refused["bizCode"], 700007);
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
     let debug_cfg = format!("{:?}", cfg.github_token);
     assert!(!debug_cfg.contains("ghp_from_config_0000"), "Secret Debug must mask github_token");
 
-    let app = create_app_blocking(cfg).unwrap();
+    let app = vibevalley_runtime::rt::block_on(create_app(cfg)).unwrap();
     let before = call(&app, "setting.get", Value::Null)["data"].clone();
     assert_eq!(before["githubToken"], json!({ "source": "config", "hint": "…0000" }));
     assert!(!before.to_string().contains("ghp_from_config"));
@@ -258,5 +258,43 @@ fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
     assert_eq!(cleared["githubToken"], json!({ "source": "config", "hint": "…0000" }));
     assert!(file(dir.path()).get("githubToken").is_none());
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
+}
+
+#[test]
+fn non_deepseek_chat_provider_unlocks_orchestrator_readiness_even_unbound() {
+    let dir = tempfile::tempdir().unwrap();
+    vibevalley_runtime::rt::block_on(async {
+        let setting = Setting::open_async(SettingConfig {
+            home: dir.path().to_path_buf(),
+            work_root: dir.path().join("work"),
+            version: "test".into(),
+            ..Default::default()
+        })
+        .await;
+        assert!(!setting.has_any_chat_key());
+        let before = serde_json::to_value(setting.status()).unwrap();
+        assert_eq!(before["readiness"]["orchestrator"], json!({ "ready": false, "missing": "deepseekKey" }));
+
+        setting
+            .update_providers_async(|p| {
+                let mut v = serde_json::to_value(p).unwrap();
+                v["revision"] = 1.into();
+                v["connections"] = json!([{
+                    "id": "anthropic",
+                    "name": "Anthropic",
+                    "adapter": "anthropic",
+                    "enabled": true,
+                    "key": "sk-ant-test-key"
+                }]);
+                Ok(serde_json::from_value(v).unwrap())
+            })
+            .await
+            .unwrap();
+
+        assert!(setting.has_any_chat_key());
+        let after = serde_json::to_value(setting.status()).unwrap();
+        assert_eq!(after["readiness"]["orchestrator"], json!({ "ready": true }));
+        assert_eq!(after["readiness"]["call"], json!({ "ready": false, "missing": "mossAccount" }));
+    });
 }

@@ -160,6 +160,7 @@ fn authenticated_api_routes() -> Router<HttpState> {
         .route("/api/v1/issue/watch/{id}", get(issue_watch).post(command))
         .route("/api/v1/attachment/{id}", get(attachment).post(command))
         .route("/api/v1/note/{id}/cover", get(note_cover).post(command))
+        .route("/api/v1/note/{id}/export.pdf", get(note_export_pdf).post(command))
         .route(
             "/api/v1/media/input/{id}/content",
             get(media::content)
@@ -498,6 +499,59 @@ async fn note_cover(State(state): State<HttpState>, AuthenticatedQuery(ctx): Aut
     match serve_file_range(&headers, spec).await {
         Ok(response) => response,
         Err(FileServeError::Open(_)) => StatusCode::NOT_FOUND.into_response(),
+        Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NoteExportPdfQuery {
+    version: Option<i64>,
+    preset: Option<String>,
+    include_speaker_notes: Option<bool>,
+}
+
+#[derive(serde::Deserialize)]
+struct NoteExportPdfReply {
+    path: String,
+    filename: String,
+}
+
+async fn note_export_pdf(
+    State(state): State<HttpState>,
+    AuthenticatedQuery(ctx): AuthenticatedQuery,
+    Path(id): Path<String>,
+    Query(query): Query<NoteExportPdfQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let mut payload = serde_json::Map::new();
+    payload.insert("id".to_owned(), Value::String(id));
+    if let Some(version) = query.version {
+        payload.insert("version".to_owned(), serde_json::json!(version));
+    }
+    if let Some(preset) = query.preset.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        payload.insert("preset".to_owned(), Value::String(preset.to_owned()));
+    }
+    if let Some(notes) = query.include_speaker_notes {
+        payload.insert("includeSpeakerNotes".to_owned(), Value::Bool(notes));
+    }
+    let envelope = state.server.call_with_async(ctx, "note.export.pdf".into(), Value::Object(payload)).await;
+    if envelope.biz_code != 0 {
+        return reply(envelope);
+    }
+    let Some(exported) = envelope.data.and_then(|d| serde_json::from_value::<NoteExportPdfReply>(d).ok()) else {
+        return refuse(BizCode::InternalError, "note.export.pdf answered no path");
+    };
+    let spec = FileRangeSpec {
+        path: std::path::Path::new(&exported.path),
+        content_type: "application/pdf",
+        filename: &exported.filename,
+        cache_control: "private, no-cache",
+        truncated_msg: "exported pdf truncated",
+    };
+    match serve_file_range(&headers, spec).await {
+        Ok(response) => response,
+        Err(FileServeError::Open(e)) => refuse(BizCode::NotFound, e.to_string()),
         Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
     }
 }

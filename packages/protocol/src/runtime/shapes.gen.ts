@@ -63,31 +63,40 @@ export type RuntimeSettingUpdateInput = { id: string, enabled: boolean, binPath:
 export const McpHostIdValues = ["antigravity", "claude", "codex", "cursor"] as const;
 export type McpHostId = (typeof McpHostIdValues)[number];
 
-export const McpTransportKindValues = ["stdio", "streamableHttp"] as const;
+export const McpTransportKindValues = ["streamableHttp"] as const;
 export type McpTransportKind = (typeof McpTransportKindValues)[number];
+
+/**
+ * Transport kind reported for third-party host inventories and legacy install detection.
+ */
+export const McpServerTransportKindValues = ["stdio", "streamableHttp"] as const;
+/**
+ * Transport kind reported for third-party host inventories and legacy install detection.
+ */
+export type McpServerTransportKind = (typeof McpServerTransportKindValues)[number];
 
 /**
  * Told apart by `kind`.
  */
-export type McpInstallStatus = { "kind": "notInstalled" } | { "kind": "installed", transport: McpTransportKind, } | { "kind": "outdated", current: McpTransportKind, reason: string, } | { "kind": "unsupported", reason: string, };
+export type McpInstallStatus = { "kind": "notInstalled" } | { "kind": "installed", transport: McpServerTransportKind, } | { "kind": "outdated", current: McpServerTransportKind, reason: string, } | { "kind": "unsupported", reason: string, };
 
-export type McpHostInfo = { id: McpHostId, label: string, installed: boolean, configPath?: string, status: McpInstallStatus, supportsStdio: boolean, supportsHttp: boolean, stdioSnippet: string, httpSnippet?: string, };
+export type McpHostInfo = { id: McpHostId, label: string, installed: boolean, configPath?: string, projectRelPath?: string, status: McpInstallStatus, supportsHttp: boolean, httpSnippet?: string, };
 
-export type McpListInput = { transport?: McpTransportKind, };
+export type McpListInput = { repoPath?: string, };
 
-export type McpListResult = { serverName: string, stdioCommand: string, stdioArgs: Array<string>, httpUrl?: string, hosts: Array<McpHostInfo>, };
+export type McpListResult = { serverName: string, httpUrl?: string, repoPath?: string, legacyGlobalHosts?: Array<McpHostId>, hosts: Array<McpHostInfo>, };
 
-export type McpInstallInput = { host: McpHostId, transport?: McpTransportKind, };
+export type McpInstallInput = { host: McpHostId, repoPath?: string, gitExclude?: boolean, };
 
-export type McpUninstallInput = { host: McpHostId, };
+export type McpUninstallInput = { host: McpHostId, repoPath?: string, cleanupLegacyGlobal?: boolean, };
 
-export type McpServerEntry = { host: McpHostId, name: string, transport: McpTransportKind, command?: string, args: Array<string>, env: { [key in string]: string }, url?: string, headers: { [key in string]: string }, enabled: boolean, configPath: string, };
+export type McpServerEntry = { host: McpHostId, name: string, transport: McpServerTransportKind, command?: string, args: Array<string>, env: { [key in string]: string }, url?: string, headers: { [key in string]: string }, enabled: boolean, configPath: string, };
 
 export type McpServerListInput = { host: McpHostId, };
 
 export type McpServerListResult = { host: McpHostId, configPath?: string, servers: Array<McpServerEntry>, };
 
-export type McpServerSaveInput = { host: McpHostId, previousName?: string, name: string, transport: McpTransportKind, command?: string, args: Array<string>, env: { [key in string]: string }, url?: string, headers: { [key in string]: string }, enabled: boolean, };
+export type McpServerSaveInput = { host: McpHostId, previousName?: string, name: string, transport: McpServerTransportKind, command?: string, args: Array<string>, env: { [key in string]: string }, url?: string, headers: { [key in string]: string }, enabled: boolean, };
 
 export type McpServerToggleInput = { host: McpHostId, name: string, enabled: boolean, };
 

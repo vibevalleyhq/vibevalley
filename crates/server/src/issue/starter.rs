@@ -125,7 +125,9 @@ impl Board {
             let number = self.state.next_async("issue", 0).await?;
             let id = format!("i{number}");
             let at = base_at + idx as i64;
+            let (body_note_id, _) = self.create_embedded_body_note_async(spec.title, spec.description, at).await?;
             let mut issue = Issue::new(id, number, spec.title, at);
+            issue.body_note_id = body_note_id;
             issue.description = spec.description.into();
             issue.criteria = spec.criteria.iter().map(|c| (*c).to_string()).collect();
             issue.priority = Priority::Medium;

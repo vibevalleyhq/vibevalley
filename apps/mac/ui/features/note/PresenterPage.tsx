@@ -14,7 +14,10 @@ import { ready, useQuery } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { calloutVisualOf } from "./doc/docOps";
+import { DollyMotionBlockView } from "./doc/DollyMotionBlockView";
 import { InlineRichText } from "./doc/InlineRichText";
+import { RichEmbedBlockView } from "./doc/RichEmbedBlockView";
+import { SvgArtifactBlockView } from "./doc/SvgArtifactBlockView";
 import { noteHref, useNote, useNotes } from "./NoteCard";
 import { elapsedText, presenterOf, stepped } from "./slides";
 import { noteDocQuery } from "./store";
@@ -52,6 +55,16 @@ function summarizeBlock(block: DocBlock): string {
       return block.title ?? "Chart";
     case "math":
       return block.expression;
+    case "typst":
+      return block.title ?? block.source.split("\n")[0] ?? "Typst";
+    case "svgArtifact":
+      return block.title ?? "Interactive SVG";
+    case "embed":
+      return block.meta?.title ?? block.url;
+    case "motionScene":
+      return block.title ?? "Dolly 2D Motion";
+    case "widget":
+      return block.title ?? block.widgetId;
     case "kpi":
       return block.items.map((k) => `${k.label}: ${k.value}`).join(" · ");
     case "pageBreak":
@@ -86,7 +99,10 @@ function PresenterSlideBlock(props: {
       type === "code" ||
       type === "list" ||
       type === "kpi" ||
-      type === "divider"
+      type === "divider" ||
+      type === "svgArtifact" ||
+      type === "embed" ||
+      type === "motionScene"
     );
   };
 
@@ -264,6 +280,30 @@ function PresenterSlideBlock(props: {
 
       <If when={props.block.type === "divider"}>
         <View class="my-1 h-px w-full bg-line" />
+      </If>
+
+      <If when={props.block.type === "svgArtifact" ? props.block : undefined}>
+        {(blk) => (
+          <View testID={`presenter-block-svgArtifact-${blk().id}`}>
+            <SvgArtifactBlockView block={blk()} onUpdate={() => {}} />
+          </View>
+        )}
+      </If>
+
+      <If when={props.block.type === "embed" ? props.block : undefined}>
+        {(blk) => (
+          <View testID={`presenter-block-embed-${blk().id}`}>
+            <RichEmbedBlockView block={blk()} onUpdate={() => {}} />
+          </View>
+        )}
+      </If>
+
+      <If when={props.block.type === "motionScene" ? props.block : undefined}>
+        {(blk) => (
+          <View testID={`presenter-block-motionScene-${blk().id}`}>
+            <DollyMotionBlockView block={blk()} onUpdate={() => {}} />
+          </View>
+        )}
       </If>
 
       <If when={!isSpecial() && summarizeBlock(props.block) !== ""}>

@@ -123,17 +123,21 @@ impl<'a> Run<'a> {
     }
 
     pub(super) fn phase(&self, doing: Option<SessionAction>) {
+        self.phase_with_label(doing.map(|action| (action, String::new())));
+    }
+
+    fn phase_with_label(&self, doing: Option<(SessionAction, String)>) {
         let at = self.o.ctx.now();
         let prev_since = self.o.ctx.live.session(&self.me.id).and_then(|s| match &s.phase {
             Some(Phase::Working(w)) => Some(w.since),
             _ => None,
         });
         let phase = match doing {
-            Some(action) => Phase::Working(PhaseWorking {
+            Some((action, label)) => Phase::Working(PhaseWorking {
                 since: prev_since.unwrap_or(at),
                 quiet_since: None,
                 retry: None,
-                doing: Doing { action, label: String::new() },
+                doing: Doing { action, label },
             }),
             None => Phase::Resting(PhaseResting {}),
         };
@@ -194,6 +198,14 @@ impl<'a> Run<'a> {
                 let input = serde_json::from_str(&arguments).unwrap_or(serde_json::Value::String(arguments));
                 self.agent(K::ToolCallStarted { id, name, input });
             }
+            AgentEvent::ToolUpdate { id, name, text } => {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    let label = format!("{name}: {}", vibevalley_core::text::clip(trimmed, 80));
+                    self.phase_with_label(Some((SessionAction::Other, label)));
+                }
+                tracing::debug!(tool_call_id = %id, tool = %name, "orchestrator tool update");
+            }
             AgentEvent::ToolEnd { id, name: _, output } => {
                 self.agent(K::ToolCallFinished {
                     id,
@@ -211,7 +223,6 @@ impl<'a> Run<'a> {
             }
             AgentEvent::AgentStart
             | AgentEvent::TurnStart { .. }
-            | AgentEvent::ToolUpdate { .. }
             | AgentEvent::PermissionRequested { .. }
             | AgentEvent::SubagentSpawned { .. }
             | AgentEvent::SubagentStatusChanged { .. }

@@ -7,19 +7,19 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_protocol::{BizCode, Caller, Envelope, LibraryAddRequest, MediaJob};
 use vibevalley_server::note::library::AddedBy;
-use vibevalley_server::{App, Config, context::Context, create_app_blocking};
+use vibevalley_server::{App, Config, context::Context, create_app};
 
 fn start(dir: &std::path::Path) -> App {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -138,7 +138,7 @@ fn takes_an_item_out_but_keeps_the_file() {
         call("library.item.delete", json!({ "id": kept["id"] })).biz_code,
         BizCode::LibraryNotFound.code()
     );
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
         assert_eq!(added["attachment"], file);
         ids.push(id);
     }
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
     let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
     crate::support::execute_sql(&mut db, "update media_library_item set last_at = 10");
     drop(db);
@@ -241,7 +241,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
         std::fs::read(vibevalley_runtime::rt::block_on(s.test_internals().storage.file_async(&ids[1])).unwrap().path).unwrap(),
         b"a"
     );
-    s.close_blocking();
+    vibevalley_runtime::rt::block_on(s.close());
 }
 
 #[test]
@@ -282,5 +282,5 @@ fn regression_library_observes_edited_message_attachments() {
     assert_eq!(restored[0]["origin"]["channel"], general.as_str());
     assert_eq!(restored[0]["origin"]["message"], message_id.as_str());
     assert!(restored[0]["lastAt"].as_i64().unwrap() >= first_last_at);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }

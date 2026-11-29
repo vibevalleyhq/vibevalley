@@ -4,8 +4,10 @@ import { t } from "@vibevalley/i18n";
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Empty } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { CountPill } from "../../../design/Tag";
@@ -241,15 +243,36 @@ export function IssueTimeline(props: {
         <If
           when={props.cards.length > 0}
           else={
-            <View testID="timeline-empty" class="items-start gap-2 px-5 py-6">
-              <Text class="text-xs text-muted">{props.filtered === true ? t("web.issue.list.emptyFiltered") : t("web.issue.list.empty")}</Text>
-              <If when={props.filtered === true ? props.onClearFilter : undefined}>
-                {(clear) => (
-                  <Button size="compact" tone="plain" icon="close" testID="timeline-clear-filter" onPress={() => clear()()}>
-                    {t("web.issue.page.clear")}
-                  </Button>
-                )}
-              </If>
+            <View class="min-h-72 flex-1 items-center justify-center p-6">
+              <Empty
+                testid="timeline-empty"
+                icon={props.filtered === true ? "search" : "issues"}
+                variant={props.filtered === true ? "filtered" : "firstRun"}
+                illustration={
+                  <If when={props.filtered === true} else={<IssueBoardArt />}>
+                    <FilterEmptyArt />
+                  </If>
+                }
+                title={props.filtered === true ? t("web.issue.list.emptyFilteredTitle") : t("web.issue.list.emptyTitle")}
+                description={props.filtered === true ? t("web.issue.list.emptyFiltered") : t("web.issue.list.empty")}
+                shortcut={props.filtered === true ? undefined : "C"}
+                action={
+                  <If
+                    when={props.filtered === true ? props.onClearFilter : undefined}
+                    else={
+                      <Button size="compact" tone="primary" icon="add" testID="timeline-empty-new" onPress={() => props.onNew({})}>
+                        {t("web.issue.new.card")}
+                      </Button>
+                    }
+                  >
+                    {(clear) => (
+                      <Button size="compact" icon="close" testID="timeline-clear-filter" onPress={() => clear()()}>
+                        {t("web.issue.page.clear")}
+                      </Button>
+                    )}
+                  </If>
+                }
+              />
             </View>
           }
         >

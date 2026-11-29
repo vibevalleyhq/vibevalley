@@ -53,6 +53,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
   {
     id: ISSUE_1_ID,
     number: 144,
+    bodyNoteId: "note_144" as Issue["bodyNoteId"],
     title: "Interactive MediaAnnotation overlay",
     description: "Non-destructive image annotation pins",
     repo: "vibevalley",
@@ -74,6 +75,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
   {
     id: ISSUE_2_ID,
     number: 145,
+    bodyNoteId: "note_145" as Issue["bodyNoteId"],
     title: "BaseEmbed review checklist linkage",
     description: "Bidirectional highlight",
     repo: "vibevalley",
@@ -99,6 +101,8 @@ const SAMPLE_BASE_SNAP: BaseViewSnapshot = {
   activeSheetId: "sheet_review",
   activeViewId: "v_review_table",
   activeViewKind: "table",
+  activeView: { id: "v_review_table", name: "Review Checklist", kind: "table" },
+  views: [{ id: "v_review_table", name: "Review Checklist", kind: "table" }],
   sheets: [{ id: "sheet_review", name: "Review Checklist", rowCount: 3 }],
   columns: [
     { id: "c_title", name: "Finding", kind: "text", width: 220 },
@@ -128,6 +132,7 @@ const SAMPLE_BASE_SNAP: BaseViewSnapshot = {
   rows: [
     {
       id: "rev_1",
+      noteId: REVIEW_DOC_ID,
       annotationRef: { noteId: REVIEW_DOC_ID, blockId: "m_shot", annotationId: "ann_1", number: 1 },
       cells: {
         c_title: { _tag: "text", value: "Sidebar border contrast" },
@@ -140,6 +145,7 @@ const SAMPLE_BASE_SNAP: BaseViewSnapshot = {
     },
     {
       id: "rev_2",
+      noteId: REVIEW_DOC_ID,
       annotationRef: { noteId: REVIEW_DOC_ID, blockId: "m_shot", annotationId: "ann_2", number: 2 },
       cells: {
         c_title: { _tag: "text", value: "Header button alignment" },
@@ -151,6 +157,7 @@ const SAMPLE_BASE_SNAP: BaseViewSnapshot = {
     },
     {
       id: "rev_3",
+      noteId: REVIEW_DOC_ID,
       annotationRef: { noteId: REVIEW_DOC_ID, blockId: "m_shot", annotationId: "ann_3", number: 3 },
       cells: {
         c_title: { _tag: "text", value: "Card spacing polish" },

@@ -95,11 +95,12 @@ function FormErrorFallback(props: { readonly error: unknown; readonly reset: () 
   );
 }
 
-function Sow(props: { initialWords?: string }) {
+function Sow(props: { initialWords?: string; initialWho?: string }) {
   const { repo, station } = readFarmFormParams();
+  const hasStation = Number.isFinite(station) && station >= 0;
   const agents = useManagedWorkAgents(true);
   const repos = useRepos();
-  const who = signal("");
+  const who = signal(untracked(() => props.initialWho ?? ""));
   const words = signal(untracked(() => props.initialWords ?? ""));
   const busy = signal(false);
   const error = signal("");
@@ -138,7 +139,14 @@ function Sow(props: { initialWords?: string }) {
       } else if (id) {
         if (!message || message.input !== input || message.agent !== agent || message.channel !== id)
           message = { input, agent, channel: id, key: newSendKey() };
-        await api.channel.message.send({ id, repo, station, text: input, sendKey: message.key, ...(agent ? { agent } : {}) });
+        await api.channel.message.send({
+          id,
+          repo,
+          ...(hasStation ? { station } : {}),
+          text: input,
+          sendKey: message.key,
+          ...(agent ? { agent } : {}),
+        });
         message = undefined;
         if (words().trim() === input && who() === agent) close();
         else editsKept.set(true);
@@ -150,7 +158,7 @@ function Sow(props: { initialWords?: string }) {
     }
   };
   return (
-    <Shell title={t("web.farm.panel.sow", { plot: station + 1 })} icon="add">
+    <Shell title={t("web.farm.panel.sow", { plot: hasStation ? station + 1 : 1 })} icon="add">
       <If when={editsKept()}>
         <View class="rounded-lg border border-line bg-warn-soft px-3 py-2">
           <Words>{t("web.issue.new.editsKept")}</Words>
@@ -266,7 +274,7 @@ function Work(props: { kind: string; issue: () => Issue }) {
       busy.set(false);
     }
   };
-  const name = () => slot()?.name ?? "";
+  const name = () => slot()?.name ?? (props.issue().assignments[0]?.agent || `#${props.issue().number}`);
   const actionKeys = () => props.issue().stage.acts.map((a) => a.act);
   return (
     <Shell
@@ -376,7 +384,7 @@ function Work(props: { kind: string; issue: () => Issue }) {
           )}
         </If>
         <Buttons>
-          <Key title={t("web.farm.hud.workbench")} onPress={() => route(`/issues/${encodeURIComponent(props.issue().id)}`)} />
+          <Key id="plot-open-issue" title={t("web.farm.helper.openIssue")} onPress={() => route(`/issues/${encodeURIComponent(props.issue().id)}`)} />
         </Buttons>
       </If>
       <If when={error()}>
@@ -611,10 +619,71 @@ function WorkByIssue(props: { issueId: string | undefined; kind: string }) {
   );
 }
 
+function HelperGuide(props: { onSow: (agentId: string) => void }) {
+  const { helperId, helperName, helperRole, agentId, issue: issueId } = readFarmFormParams();
+  const issue = useIssue(() => issueId);
+  const displayName = helperName ?? helperId ?? "";
+  const roleText = helperRole ?? "";
+  const isOrchestrator = helperId === "orchestrator";
+  const stageHint = (item: Issue) => {
+    if (item.status === "in_review" || item.stage.state === "reviewing") return t("web.farm.helper.reviewReady");
+    if (item.stage.state === "asking") return t("web.farm.helper.askingYou");
+    return t("web.farm.helper.workingOn");
+  };
+  return (
+    <Shell title={t("web.farm.panel.helper", { name: displayName })} icon="agents">
+      <If when={roleText !== ""}>
+        <Words tone="muted">{roleText}</Words>
+      </If>
+      <If
+        when={issue()}
+        else={
+          <View class="gap-3 rounded-lg border border-line bg-side p-3">
+            <If when={isOrchestrator} else={<Words>{t("web.farm.helper.idle", { role: roleText || displayName })}</Words>}>
+              <Words>{t("web.farm.helper.orchestratorIdle")}</Words>
+            </If>
+            <Buttons>
+              <If
+                when={isOrchestrator}
+                else={
+                  <>
+                    <Key id="helper-sow" primary title={t("web.farm.helper.sowWith")} onPress={() => props.onSow(agentId ?? helperId ?? "")} />
+                    <Key id="helper-open-agents" title={t("web.farm.helper.openAgents")} onPress={() => route("/agents")} />
+                  </>
+                }
+              >
+                <Key id="helper-open-chat" primary title={t("web.farm.helper.openChat")} onPress={() => route("/chat")} />
+              </If>
+            </Buttons>
+          </View>
+        }
+      >
+        {(item) => (
+          <View class="gap-3 rounded-lg border border-line bg-side p-3">
+            <Words size={16}>
+              #{item().number} {item().title}
+            </Words>
+            <Words tone="muted">{stageHint(item())}</Words>
+            <Buttons>
+              <Key
+                id="helper-open-issue"
+                primary
+                title={item().status === "in_review" || item().stage.state === "reviewing" ? t("web.farm.helper.goReview") : t("web.farm.helper.openIssue")}
+                onPress={() => route(`/issues/${encodeURIComponent(item().id)}`)}
+              />
+            </Buttons>
+          </View>
+        )}
+      </If>
+    </Shell>
+  );
+}
+
 function Content() {
   const { issue: issueId, kind } = readFarmFormParams();
   const activeKind = signal(kind);
   const seedPrefill = signal("");
+  const whoPrefill = signal("");
   return (
     <View class="flex-1">
       <If when={activeKind() === "shop"}>
@@ -626,9 +695,17 @@ function Content() {
         />
       </If>
       <If when={activeKind() === "sow"}>
-        <Sow initialWords={seedPrefill()} />
+        <Sow initialWords={seedPrefill()} initialWho={whoPrefill()} />
       </If>
-      <If when={activeKind() !== "shop" && activeKind() !== "sow"}>
+      <If when={activeKind() === "helper"}>
+        <HelperGuide
+          onSow={(selectedAgentId) => {
+            whoPrefill.set(selectedAgentId);
+            activeKind.set("sow");
+          }}
+        />
+      </If>
+      <If when={activeKind() !== "shop" && activeKind() !== "sow" && activeKind() !== "helper"}>
         <WorkByIssue issueId={issueId} kind={kind} />
       </If>
     </View>

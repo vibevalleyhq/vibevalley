@@ -200,7 +200,6 @@ mod tests {
             needs_reconciliation: false,
             id: id.to_string(),
             session: "s1".into(),
-            issue: Some("i1".into()),
             subagents: None,
             triggered_by: RunTrigger {
                 kind: trigger,

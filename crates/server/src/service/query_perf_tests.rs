@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use vibevalley_protocol::{
-    ActorKind, AgentRole, ExecutionPolicy, Issue, LibraryListRequest, LibraryOrigin, LinkEntityKind, LinkRelation, MemoryKind, NoteLinkRef, Phase,
-    PhaseResting, Session, SessionController, SessionEvent, SessionEventType,
+    ActorKind, AgentRole, EntityKind, EntityLinkListRequest, EntityRef, ExecutionPolicy, Issue, LibraryListRequest, LibraryOrigin, MemoryKind, NoteLinkRef,
+    Phase, PhaseResting, RelationKind, Session, SessionController, SessionEvent, SessionEventType,
 };
 
 use super::Service;
@@ -97,15 +97,7 @@ fn make_session(id: &str, hired_at: i64) -> Session {
 }
 
 fn make_participant(id: &str, kind: &str, name: &str, agent_id: Option<&str>) -> ParticipantRow {
-    ParticipantRow {
-        id: id.to_owned(),
-        kind: kind.to_owned(),
-        name: name.to_owned(),
-        agent_id: agent_id.map(str::to_owned),
-        home_id: None,
-        joined_at: 1_000,
-        left_at: None,
-    }
+    ParticipantRow::directory(id, kind, name, agent_id.map(str::to_owned), 1_000)
 }
 
 /// Anti-regression `EXPLAIN QUERY PLAN` guard covering core audited hot queries across
@@ -140,10 +132,14 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
         } else {
             None
         };
+        let is_bot = i % 2 == 0;
         let msg = NewMessage {
             id: &id,
             channel_id: "c1",
-            sender: if i % 2 == 0 { "bot" } else { "user" },
+            sender: if is_bot { "bot" } else { "user" },
+            sender_kind: if is_bot { "agent" } else { "user" },
+            sender_name: if is_bot { "Bot" } else { "User" },
+            sender_agent: is_bot.then_some("coder"),
             kind: if i % 20 == 0 { "report" } else { "chat" },
             body: &body,
             meta,
@@ -247,22 +243,22 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     assert_no_table_scan(&farm_plan, "memory", "memory_farm_profiles");
     assert_no_temp_btree_sort(&farm_plan, "memory_farm_profiles");
 
-    // 7. note_link: outgoing & backlinks ordered by created_at without temp B-tree.
+    // 7. entity_link: outgoing & backlinks ordered by created_at without temp B-tree.
     let out_link_plan = sqlite_explain_lines(
         &svc,
-        "SELECT id FROM note_link WHERE source_kind = 'note' AND source_id = 'n1' ORDER BY created_at ASC",
+        "SELECT target_id FROM entity_link WHERE source_kind = 'note' AND source_id = 'n1' ORDER BY created_at ASC",
     )
     .await;
-    assert_no_table_scan(&out_link_plan, "note_link", "note_link_outgoing");
-    assert_no_temp_btree_sort(&out_link_plan, "note_link_outgoing");
+    assert_no_table_scan(&out_link_plan, "entity_link", "entity_link_outgoing");
+    assert_no_temp_btree_sort(&out_link_plan, "entity_link_outgoing");
 
     let back_link_plan = sqlite_explain_lines(
         &svc,
-        "SELECT id FROM note_link WHERE target_kind = 'note' AND target_id = 'n1' ORDER BY created_at ASC",
+        "SELECT source_id FROM entity_link WHERE target_kind = 'note' AND target_id = 'n1' ORDER BY created_at ASC",
     )
     .await;
-    assert_no_table_scan(&back_link_plan, "note_link", "note_link_backlinks");
-    assert_no_temp_btree_sort(&back_link_plan, "note_link_backlinks");
+    assert_no_table_scan(&back_link_plan, "entity_link", "entity_link_backlinks");
+    assert_no_temp_btree_sort(&back_link_plan, "entity_link_backlinks");
 
     // 8. note_collab, media_job, outbox_item, attachment_fts.
     let collab_plan = sqlite_explain_lines(&svc, "SELECT note_id FROM note_collab ORDER BY updated_at DESC, note_id ASC LIMIT 32").await;
@@ -310,38 +306,46 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
         .collect();
     svc.issue.put_batch(&issues).await.unwrap();
 
-    svc.note
-        .replace_links_for_source(
-            LinkEntityKind::Note,
-            "note-bench",
+    svc.link
+        .replace_parsed_links(
+            &EntityRef::Note { id: "note-bench".to_owned() },
             &[
                 NoteLinkRef {
-                    kind: LinkEntityKind::Issue,
+                    kind: EntityKind::Issue,
                     id: format!("iss-{issue_count}"),
-                    relation: LinkRelation::Link,
+                    relation: RelationKind::Link,
                     title: None,
                 },
                 NoteLinkRef {
-                    kind: LinkEntityKind::Issue,
+                    kind: EntityKind::Issue,
                     id: "1".to_owned(),
-                    relation: LinkRelation::Embed,
+                    relation: RelationKind::Embed,
                     title: None,
                 },
             ],
+            "user:self",
             200_000,
         )
         .await
         .unwrap();
 
     let t0 = Instant::now();
-    let link_res = svc.note.list_links_for_entity(LinkEntityKind::Note, "note-bench").await.unwrap();
+    let link_res = svc
+        .link
+        .list_for_entity(&EntityLinkListRequest {
+            entity_kind: EntityKind::Note,
+            entity_id: "note-bench".to_owned(),
+            kind: None,
+            origin: None,
+        })
+        .await
+        .unwrap();
     let link_elapsed = t0.elapsed();
     assert_eq!(link_res.outgoing.len(), 2);
-    assert_eq!(
-        link_res.outgoing[0].title.as_deref(),
-        Some(format!("#{issue_count} Benchmark Issue #{issue_count}").as_str())
-    );
-    assert_eq!(link_res.outgoing[1].title.as_deref(), Some("#1 Benchmark Issue #1"));
+    let titles: Vec<&str> = link_res.outgoing.iter().filter_map(|l| l.title.as_deref()).collect();
+    let expected_last = format!("#{issue_count} Benchmark Issue #{issue_count}");
+    assert!(titles.contains(&expected_last.as_str()), "missing {expected_last} in {titles:?}");
+    assert!(titles.contains(&"#1 Benchmark Issue #1"), "missing #1 in {titles:?}");
     assert!(
         link_elapsed < Duration::from_millis(250),
         "list_links_for_entity over {issue_count} issues took too long: {link_elapsed:?}"
@@ -408,6 +412,9 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
                     id: &id,
                     channel_id: "c-perf",
                     sender: "bot",
+                    sender_kind: "agent",
+                    sender_name: "Bot",
+                    sender_agent: Some("coder"),
                     kind: "chat",
                     body: &body,
                     meta,

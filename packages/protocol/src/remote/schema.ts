@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import * as T from "./shapes.gen";
+import { RemotePlatform } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const RemotePlatform = z.enum(T.RemotePlatformValues) satisfies Codec<T.RemotePlatform>;
+export { RemotePlatform };
 
 export const RemoteDeviceSummary = z.object({
   id: z.string(),

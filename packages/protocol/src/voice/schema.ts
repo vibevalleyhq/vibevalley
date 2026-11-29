@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import * as T from "./shapes";
-
-export const CallState = z.enum(T.CallStateValues) satisfies Codec<T.CallState>;
+export { CallState } from "./schema.gen";
+import type * as T from "./shapes";
 
 export const VoiceSettings = z.object({
   persona: z.string(),

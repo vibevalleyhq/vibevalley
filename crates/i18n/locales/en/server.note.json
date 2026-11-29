@@ -5,11 +5,9 @@
   "missing": "There is no note {id}",
   "noVersion": "\"{title}\" has no version {version}; the latest is {latest}",
   "made": "Made \"{title}\"",
-  "versioned": "\"{title}\" is at version {version}",
   "withNote": "{said}: {note}",
   "preview": {
-    "remove": "Delete \"{title}\" and its {n} versions",
-    "cards": "Its cards stay in the conversation and say it was deleted when opened"
+    "remove": "Delete \"{title}\" and its {n} versions"
   },
   "suggestion": {
     "empty": "The suggestion changes nothing",

@@ -11,10 +11,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use vibevalley_i18n::t;
-use vibevalley_pele::{DiagramType, RenderOptions, ThemeMode};
+use vibevalley_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
 
 use crate::cache::{CacheStats, LruCache, hash_str};
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
+use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
 use crate::highlight::run_offloaded;
 use crate::icon::vv_icon;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palette};
@@ -22,13 +23,14 @@ use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palett
 /// Maximum number of rendered Mermaid SVGs retained in the LRU cache.
 const DIAGRAM_CACHE_CAPACITY: usize = 64;
 
-/// Rendered Mermaid SVG with intrinsic layout dimensions.
+/// Rendered Mermaid SVG with intrinsic layout dimensions and interactive node/edge hit-map.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedDiagram {
     pub diagram_type: DiagramType,
     pub svg: String,
     pub width: f32,
     pub height: f32,
+    pub hit_map: DiagramHitMap,
 }
 
 /// Failure details returned when Mermaid parsing or rendering fails.
@@ -117,6 +119,7 @@ pub(crate) fn render_diagram_arc(source: &str, dark: bool, max_width: Option<f32
                 svg: rendered.svg,
                 width: (rendered.width as f32).max(1.0),
                 height: (rendered.height as f32).max(1.0),
+                hit_map: rendered.hit_map,
             })
         })
         .map_err(|err| DiagramError { message: err.to_string() });
@@ -160,12 +163,26 @@ pub struct VvDiagramPressEvent {
     pub source: SharedString,
 }
 
+/// Payload emitted when an interactive Mermaid diagram node with metadata/links is pressed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, JsObject)]
+pub struct VvDiagramNodePressEvent {
+    pub node_id: SharedString,
+    pub label: SharedString,
+    /// `"issue" | "note" | "url" | ""`
+    pub link_kind: SharedString,
+    pub link_target: SharedString,
+    pub source: SharedString,
+}
+
 /// Events emitted by [`VvDiagram`].
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum VvDiagramEvent {
     /// Fired when an interactive diagram preview or its expand trigger is pressed.
     #[args(event)]
     Press(VvDiagramPressEvent),
+    /// Fired when a node inside an interactive diagram is clicked.
+    #[args(event)]
+    NodePress(VvDiagramNodePressEvent),
 }
 
 /// Props of [`VvDiagram`].
@@ -193,6 +210,8 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
     let async_result: Signal<DiagramAsyncSlot> = signal(None);
     let generation = signal(0u64);
     let latest_gen = Arc::new(AtomicU64::new(0));
+    let hovered_node: Signal<Option<usize>> = signal(None);
+    let layout_size: Signal<Option<(f32, f32)>> = signal(None);
 
     // Offload uncached Mermaid layout/SVG rendering off the UI thread with generation cancellation.
     let effect_latest_gen = Arc::clone(&latest_gen);
@@ -265,6 +284,11 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                     let preview_label = expand_label.clone();
                     let header_source = source.clone();
                     let body_source = source;
+                    let rendered_for_move = Arc::clone(&rendered);
+                    let rendered_for_press = Arc::clone(&rendered);
+                    let rendered_for_overlay = Arc::clone(&rendered);
+                    let w = rendered.width.max(1.0);
+                    let h = rendered.height.max(1.0);
 
                     let header = view()
                         .flex_row()
@@ -296,6 +320,45 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                                 .child(text(expand_label).text_size(px(11.0)).text_color(AdaptiveUi::MUTED)),
                         );
 
+                    let current_layout = layout_size.get().unwrap_or((w, h));
+                    let overlay_el = hovered_node
+                        .get()
+                        .map(|idx| render_diagram_hover_overlay(&rendered_for_overlay.hit_map, idx, current_layout.0, current_layout.1));
+
+                    let mut canvas_wrap = view()
+                        .relative()
+                        .w(px(w))
+                        .max_w(relative(1.0))
+                        .on_layout(move |b: &Bounds<Points>| {
+                            let lw = b.size.width.0;
+                            let lh = b.size.height.0;
+                            if lw > 1.0 && lh > 1.0 {
+                                let prev = layout_size.get_untracked();
+                                if prev.is_none_or(|(pw, ph)| (pw - lw).abs() > 0.5 || (ph - lh).abs() > 0.5) {
+                                    layout_size.set(Some((lw, lh)));
+                                }
+                            }
+                        })
+                        .on_mouse_move(move |e: &MouseEvent| {
+                            let (lw, lh) = layout_size.get_untracked().unwrap_or((w, h));
+                            if lw > 1.0 && lh > 1.0 {
+                                let nx = f64::from(e.position.x.0 / lw);
+                                let ny = f64::from(e.position.y.0 / lh);
+                                let hit = rendered_for_move.hit_map.hit_test_node(nx, ny);
+                                if hovered_node.get_untracked() != hit {
+                                    hovered_node.set(hit);
+                                }
+                            }
+                        })
+                        .on_mouse_leave(move |_: &MouseEvent| {
+                            hovered_node.set(None);
+                        })
+                        .child(img_el);
+
+                    if let Some(overlay) = overlay_el {
+                        canvas_wrap = canvas_wrap.child(overlay);
+                    }
+
                     let preview_body = view()
                         .test_id("diagram-preview")
                         .role(AccessibilityRole::Button)
@@ -304,10 +367,37 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         .overflow_hidden()
                         .cursor_pointer()
                         .hover(|s| s.bg(AdaptiveUi::HOVER))
-                        .on_press(move |_: &PressEvent| {
+                        .on_press(move |ev: &PressEvent| {
+                            let (lw, lh) = layout_size.get_untracked().unwrap_or((w, h));
+                            // Press position is relative to preview_body (10px padding around canvas_wrap).
+                            let hit = hovered_node.get_untracked().or_else(|| {
+                                if lw > 1.0 && lh > 1.0 && ev.position.x.0 > 0.0 && ev.position.y.0 > 0.0 {
+                                    let nx = f64::from((ev.position.x.0 - 10.0) / lw);
+                                    let ny = f64::from((ev.position.y.0 - 10.0) / lh);
+                                    rendered_for_press.hit_map.hit_test_node(nx, ny)
+                                } else {
+                                    None
+                                }
+                            });
+                            if let Some(idx) = hit
+                                && let Some(node) = rendered_for_press.hit_map.nodes.get(idx)
+                            {
+                                let (link_kind, link_target) = extract_node_link_parts(node);
+                                let has_link = node.link_target.is_some();
+                                cx.emit(VvDiagramEvent::NodePress(VvDiagramNodePressEvent {
+                                    node_id: SharedString::from(node.id.clone()),
+                                    label: SharedString::from(node.label.clone()),
+                                    link_kind,
+                                    link_target,
+                                    source: body_source.clone(),
+                                }));
+                                if has_link {
+                                    return;
+                                }
+                            }
                             cx.emit(VvDiagramEvent::Press(VvDiagramPressEvent { source: body_source.clone() }));
                         })
-                        .child(img_el);
+                        .child(canvas_wrap);
 
                     view()
                         .flex_col()

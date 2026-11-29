@@ -1,11 +1,8 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import * as T from "./shapes.gen";
-
-const ConnectorID = z.enum(T.ConnectorIDValues) satisfies Codec<T.ConnectorID>;
-
-const ConnectorState = z.enum(T.ConnectorStateValues) satisfies Codec<T.ConnectorState>;
+import { ConnectorID, ConnectorState } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
 export const ConnectorStatus = z.object({
   id: ConnectorID,

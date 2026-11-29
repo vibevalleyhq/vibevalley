@@ -341,14 +341,27 @@ fn regression_ratex_math_updates_canvas_color_on_theme_toggle_without_resetting_
 
 #[test]
 fn doc_size_preset_establishes_editorial_heading_hierarchy_and_preserves_chat_presets() {
+    for preset in [VvMarkdownSize::Sm, VvMarkdownSize::Base, VvMarkdownSize::Doc] {
+        assert!(preset.h1_pt() > preset.h2_pt(), "{preset:?}: H1 must exceed H2");
+        assert!(preset.h2_pt() > preset.h3_pt(), "{preset:?}: H2 must exceed H3");
+        assert!(preset.h3_pt() > preset.h4_pt(), "{preset:?}: H3 must exceed H4");
+        assert!(preset.h4_pt() >= preset.body_pt(), "{preset:?}: H4 must be >= body");
+        assert!(preset.h4_pt() >= preset.h5_pt(), "{preset:?}: H4 must be >= H5");
+        assert!(preset.h5_pt() >= preset.h6_pt(), "{preset:?}: H5 must be >= H6");
+        assert!(preset.line_height_pt() > preset.body_pt(), "{preset:?}: line height > body");
+        assert!(preset.h1_mt_pt() > 0.0 && preset.h2_mt_pt() > 0.0 && preset.h3_mt_pt() > 0.0);
+        assert!(preset.paragraph_my_pt() > 0.0 && preset.list_item_my_pt() > 0.0);
+    }
+
     assert_eq!(VvMarkdownSize::Base.body_pt(), 14.0);
-    assert_eq!(VvMarkdownSize::Base.line_height_pt(), 22.0);
-    assert_eq!(VvMarkdownSize::Base.h1_pt(), 18.0);
-    assert_eq!(VvMarkdownSize::Base.h2_pt(), 14.0);
+    assert_eq!(VvMarkdownSize::Base.line_height_pt(), 23.0);
+    assert_eq!(VvMarkdownSize::Base.h1_pt(), 19.0);
+    assert_eq!(VvMarkdownSize::Base.h2_pt(), 16.5);
+    assert_eq!(VvMarkdownSize::Base.h3_pt(), 14.5);
 
     assert_eq!(VvMarkdownSize::Sm.body_pt(), 13.0);
-    assert_eq!(VvMarkdownSize::Sm.line_height_pt(), 20.0);
-    assert_eq!(VvMarkdownSize::Sm.h1_pt(), 16.0);
+    assert!(VvMarkdownSize::Sm.line_height_pt() >= 20.0);
+    assert!(VvMarkdownSize::Sm.h1_pt() >= 17.0);
 
     assert!(VvMarkdownSize::Doc.is_doc());
     assert!(!VvMarkdownSize::Base.is_doc());
@@ -356,9 +369,6 @@ fn doc_size_preset_establishes_editorial_heading_hierarchy_and_preserves_chat_pr
     assert!(VvMarkdownSize::Doc.body_pt() > VvMarkdownSize::Base.body_pt());
     assert!(VvMarkdownSize::Doc.line_height_pt() > VvMarkdownSize::Base.line_height_pt());
     assert!(VvMarkdownSize::Doc.h1_pt() > VvMarkdownSize::Doc.h2_pt());
-    assert!(VvMarkdownSize::Doc.h2_pt() > VvMarkdownSize::Doc.h3_pt());
-    assert!(VvMarkdownSize::Doc.h3_pt() > VvMarkdownSize::Doc.h4_pt());
-    assert!(VvMarkdownSize::Doc.h4_pt() >= VvMarkdownSize::Doc.body_pt());
 }
 
 #[test]

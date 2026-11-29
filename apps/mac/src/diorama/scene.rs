@@ -1,6 +1,7 @@
 //! Cross-platform 3D papercraft Jiangnan diorama scene backed by `vibevalley-diorama`
 //! (`wgpu` + WGSL) and painted into GPUI via a double-buffered off-thread frame mailbox.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,12 +11,12 @@ use serde_json::{Value, json};
 use vibevalley_diorama::pick::pick;
 use vibevalley_diorama::world::is_cutaway_building;
 use vibevalley_diorama::{
-    AssetBundle, DecorationSync, DioramaHit, DioramaWorld, DofMode, HelperTaskSync, MetalRenderer, PlotStage, PlotTicketSync, RenderQuality, RenderSceneInput,
-    ScreenAnchor, TimeOfDay, YardSnapshotSync, prepare_scene_input,
+    AssetBundle, CameraPreset, DecorationSync, DioramaHit, DioramaWorld, DofMode, HelperTaskSync, MetalRenderer, PlotStage, PlotTicketSync, RenderQuality,
+    RenderSceneInput, ScreenAnchor, TimeOfDay, YardSnapshotSync, prepare_scene_input,
 };
 use vibevalley_protocol::{
-    Agent, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, InboxSlice, Issue, IssueStage, IssueStageKind, SessionView, SessionsSlice,
-    StuckReason,
+    Agent, AgentRole, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, InboxSlice, Issue, IssueStage, IssueStageKind, IssueStatus, PhaseView,
+    SessionView, SessionsSlice, StuckReason,
 };
 
 use super::frame::{Frame, SessionExt};
@@ -26,33 +27,24 @@ const ACTIVE_PACE_MS: u64 = 16;
 const CAMERA_SETTLE: Duration = Duration::from_millis(300);
 const ACTIVE_WINDOW: Duration = Duration::from_secs(2);
 const ANCHOR_SYNC_INTERVAL: Duration = Duration::from_millis(250);
+pub const MAX_FARM_BEDS: usize = 24;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bed {
+#[derive(Debug, Clone)]
+pub struct BedSlot {
     pub index: usize,
-    pub unlock_level: Option<u32>,
+    pub issue: Option<Issue>,
+    pub session: Option<SessionView>,
 }
 
-pub const BEDS: [Bed; 9] = [
-    Bed { index: 0, unlock_level: None },
-    Bed { index: 1, unlock_level: None },
-    Bed { index: 2, unlock_level: None },
-    Bed { index: 3, unlock_level: None },
-    Bed { index: 4, unlock_level: None },
-    Bed { index: 5, unlock_level: None },
-    Bed {
-        index: 6,
-        unlock_level: Some(5),
-    },
-    Bed {
-        index: 7,
-        unlock_level: Some(8),
-    },
-    Bed {
-        index: 8,
-        unlock_level: Some(12),
-    },
-];
+#[derive(Debug, Clone)]
+pub struct HelperBinding {
+    pub helper_id: String,
+    pub helper_name: String,
+    pub role: String,
+    pub agent_id: Option<String>,
+    pub session: Option<SessionView>,
+    pub issue: Option<Issue>,
+}
 
 pub fn place_of_action(action: &str) -> &'static str {
     match action {
@@ -227,6 +219,8 @@ pub struct DioramaScene {
     pub frame: Frame,
     pub profiles: Vec<Agent>,
     pub repo: Option<String>,
+    pub bed_slots: Vec<BedSlot>,
+    pub helper_bindings: Vec<HelperBinding>,
     pub phone: Phone,
     pub manual_tod: Option<TimeOfDay>,
     pub hovered: Option<DioramaHit>,
@@ -254,6 +248,7 @@ impl DioramaScene {
         let full_bundle = AssetBundle::load(dist_dir)?;
         let meta_bundle = Arc::new(full_bundle.metadata_only());
         let mut world = DioramaWorld::new(&meta_bundle);
+        world.camera.set_preset(CameraPreset::Village, true);
         world.set_show_routes(true);
         world.set_time_of_day(wall_clock_time_of_day(), true);
         let worker = RenderWorker::init(full_bundle).await?;
@@ -264,6 +259,8 @@ impl DioramaScene {
             frame: Frame::default(),
             profiles: Vec::new(),
             repo: None,
+            bed_slots: Vec::new(),
+            helper_bindings: Vec::new(),
             phone: Phone::default(),
             manual_tod: None,
             hovered: None,
@@ -295,7 +292,8 @@ impl DioramaScene {
         let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
         let full = AssetBundle::load(dist).expect("repo diorama assets");
         let meta = Arc::new(full.metadata_only());
-        let world = DioramaWorld::new(&meta);
+        let mut world = DioramaWorld::new(&meta);
+        world.camera.set_preset(CameraPreset::Village, true);
         let now = Instant::now();
         Self {
             bundle: meta,
@@ -303,6 +301,8 @@ impl DioramaScene {
             frame: Frame::default(),
             profiles: Vec::new(),
             repo,
+            bed_slots: Vec::new(),
+            helper_bindings: Vec::new(),
             phone: Phone::default(),
             manual_tod: None,
             hovered: None,
@@ -353,13 +353,17 @@ impl DioramaScene {
         self.touch();
     }
 
-    pub fn reset_camera(&mut self) {
+    pub fn set_camera_preset(&mut self, preset: CameraPreset) {
         self.world.camera.clear_focus();
-        self.world.camera.set_preset(vibevalley_diorama::CameraPreset::Overview, false);
+        self.world.camera.set_preset(preset, false);
         self.world.camera.reset_offsets();
         self.world.set_roof_cutaway(false);
         self.touch();
         self.refresh_anchors(true);
+    }
+
+    pub fn reset_camera(&mut self) {
+        self.set_camera_preset(CameraPreset::Village);
     }
 
     pub fn toggle_cutaway(&mut self) -> bool {
@@ -492,94 +496,238 @@ impl DioramaScene {
         }
     }
 
-    fn session_at_bed(&self, bed_index: usize) -> Option<&SessionView> {
-        self.frame
-            .sessions
-            .iter()
-            .find(|s| s.is_worker() && self.repo.as_deref().is_none_or(|repo| s.repo_name() == Some(repo)) && self.frame.station_of(s) == bed_index as i32)
+    fn is_active_issue(issue: &Issue) -> bool {
+        matches!(issue.status, IssueStatus::InProgress | IssueStatus::InReview)
+            || matches!(
+                issue.stage.state,
+                IssueStageKind::Working | IssueStageKind::Asking | IssueStageKind::Reviewing | IssueStageKind::Stuck | IssueStageKind::Queued
+            )
     }
 
     pub fn sync_from_frame(&mut self) {
-        let level = self.frame.view.level.level;
-        let mut plots = Vec::with_capacity(BEDS.len());
-        for bed in BEDS {
-            if let Some(unlock) = bed.unlock_level {
-                let locked = level < i64::from(unlock);
-                plots.push(PlotTicketSync {
-                    index: bed.index,
-                    stage: PlotStage::Empty,
-                    title: if locked { format!("Lv.{unlock} 解锁") } else { "空闲花坛".into() },
-                    locked: Some(locked),
-                });
-                continue;
-            }
-
-            if let Some(session) = self.session_at_bed(bed.index) {
-                let crop = self.frame.plot_of(session).map(|p| p.crop);
-                let issue = session.issue_id().and_then(|id| self.frame.issues.iter().find(|i| i.id == id));
-                let stage = issue
-                    .map(|i| map_issue_to_plot_stage(&i.stage, crop))
-                    .unwrap_or_else(|| map_crop_fallback(crop));
-                let title = issue.map(|i| format!("#{} {}", i.number, i.title)).unwrap_or_else(|| session.name.clone());
-                plots.push(PlotTicketSync {
-                    index: bed.index,
-                    stage,
-                    title,
-                    locked: Some(false),
-                });
-            } else {
-                plots.push(PlotTicketSync {
-                    index: bed.index,
-                    stage: PlotStage::Empty,
-                    title: format!("{} 号地块", bed.index + 1),
-                    locked: Some(false),
-                });
-            }
-        }
-
-        let puppet_ids: [&str; 6] = ["architect", "coder", "reviewer", "tester", "designer", "orchestrator"];
-        let mut helpers = Vec::new();
         let worker_sessions: Vec<&SessionView> = self
             .frame
             .sessions
             .iter()
-            .filter(|s| s.is_worker() && self.repo.as_deref().is_none_or(|r| s.repo_name() == Some(r)))
+            .filter(|s| s.is_worker() && self.repo.as_deref().is_none_or(|r| s.repo_name() == Some(r)) && !matches!(s.phase, PhaseView::Closed(_)))
             .collect();
 
-        for (slot_idx, session) in worker_sessions.iter().take(5).enumerate() {
-            let station = self.frame.station_of(session);
-            let home_plot = if (0..6).contains(&station) { station as usize } else { slot_idx };
-            let default_spot = match session.doing().map(place_of_action) {
-                Some("library") => "skills",
-                Some("workshop") => "runtimes",
-                Some("mast") => "log",
-                Some("bench") => "manager",
-                _ => "taskBoard",
+        let mut session_by_issue: HashMap<&str, &SessionView> = HashMap::new();
+        for s in &worker_sessions {
+            if let Some(iid) = vibevalley_protocol::session_issue_id(&self.frame.issues, &s.id)
+                && session_by_issue.get(iid).is_none_or(|prev| s.hired_at >= prev.hired_at)
+            {
+                session_by_issue.insert(iid, *s);
+            }
+        }
+
+        let mut entries: Vec<(Option<Issue>, Option<SessionView>)> = Vec::new();
+        let mut seen_issues: BTreeSet<String> = BTreeSet::new();
+
+        for issue in &self.frame.issues {
+            if !self.repo.as_deref().is_none_or(|r| issue.repo.as_deref() == Some(r)) || !Self::is_active_issue(issue) {
+                continue;
+            }
+            let session = session_by_issue.get(issue.id.as_str()).copied().cloned();
+            seen_issues.insert(issue.id.clone());
+            entries.push((Some(issue.clone()), session));
+        }
+
+        for s in &worker_sessions {
+            if let Some(iid) = vibevalley_protocol::session_issue_id(&self.frame.issues, &s.id) {
+                if seen_issues.contains(iid) {
+                    continue;
+                }
+                seen_issues.insert(iid.to_string());
+                let issue = self.frame.issues.iter().find(|i| i.id == iid).cloned();
+                entries.push((issue, Some((*s).clone())));
+            } else {
+                entries.push((None, Some((*s).clone())));
+            }
+        }
+
+        let mut occupied: Vec<Option<(Option<Issue>, Option<SessionView>)>> = vec![None; MAX_FARM_BEDS];
+        let mut overflow = Vec::new();
+        let mut max_used_plus_one = 0usize;
+
+        for entry in entries {
+            let preferred = entry.1.as_ref().map(|s| self.frame.station_of(s)).unwrap_or(-1);
+            if (0..MAX_FARM_BEDS as i32).contains(&preferred) && occupied[preferred as usize].is_none() {
+                let idx = preferred as usize;
+                occupied[idx] = Some(entry);
+                max_used_plus_one = max_used_plus_one.max(idx + 1);
+            } else {
+                overflow.push(entry);
+            }
+        }
+
+        for entry in overflow {
+            let Some(free_idx) = occupied.iter().position(Option::is_none) else {
+                break;
             };
-            let profile_name = session
-                .profile
+            occupied[free_idx] = Some(entry);
+            max_used_plus_one = max_used_plus_one.max(free_idx + 1);
+        }
+
+        let total_beds = max_used_plus_one.next_multiple_of(3).clamp(9, MAX_FARM_BEDS);
+        let grid = DioramaWorld::village_plot_grid(total_beds);
+
+        let mut plots = Vec::with_capacity(total_beds);
+        let mut bed_slots = Vec::with_capacity(total_beds);
+
+        for (idx, (pos, size)) in grid.into_iter().enumerate() {
+            let (issue, session) = occupied[idx].take().unwrap_or((None, None));
+            if issue.is_some() || session.is_some() {
+                let crop = session.as_ref().and_then(|s| self.frame.plot_of(s)).map(|p| p.crop);
+                let stage = issue
+                    .as_ref()
+                    .map(|i| map_issue_to_plot_stage(&i.stage, crop))
+                    .unwrap_or_else(|| map_crop_fallback(crop));
+                let title = issue
+                    .as_ref()
+                    .map(|i| format!("#{} {}", i.number, i.title))
+                    .or_else(|| session.as_ref().map(|s| s.name.clone()))
+                    .unwrap_or_else(|| format!("{} 号地块", idx + 1));
+                plots.push(PlotTicketSync {
+                    index: idx,
+                    stage,
+                    title,
+                    locked: Some(false),
+                    pos: Some(pos),
+                    size: Some(size),
+                });
+            } else {
+                plots.push(PlotTicketSync {
+                    index: idx,
+                    stage: PlotStage::Empty,
+                    title: format!("{} 号地块", idx + 1),
+                    locked: Some(false),
+                    pos: Some(pos),
+                    size: Some(size),
+                });
+            }
+            bed_slots.push(BedSlot { index: idx, issue, session });
+        }
+        self.bed_slots = bed_slots;
+
+        let worker_helper_ids: [&str; 5] = ["architect", "coder", "reviewer", "tester", "designer"];
+        let mut assigned_slots: Vec<Option<usize>> = vec![None; worker_helper_ids.len()];
+        let mut used_bed_indices: BTreeSet<usize> = BTreeSet::new();
+
+        let slot_agent_id = |slot: &BedSlot| -> Option<String> {
+            slot.session
+                .as_ref()
+                .and_then(|s| s.profile.clone())
+                .or_else(|| slot.issue.as_ref().and_then(|i| i.assignments.last().map(|a| a.agent.clone())))
+        };
+
+        for (h_idx, helper_id) in worker_helper_ids.iter().enumerate() {
+            if let Some(slot) = self
+                .bed_slots
+                .iter()
+                .find(|slot| (slot.issue.is_some() || slot.session.is_some()) && slot_agent_id(slot).as_deref() == Some(*helper_id))
+            {
+                assigned_slots[h_idx] = Some(slot.index);
+                used_bed_indices.insert(slot.index);
+            }
+        }
+
+        for (h_idx, assigned) in assigned_slots.iter_mut().enumerate() {
+            if assigned.is_some() {
+                continue;
+            }
+            if let Some(slot) = self
+                .bed_slots
+                .iter()
+                .find(|slot| (slot.issue.is_some() || slot.session.is_some()) && !used_bed_indices.contains(&slot.index))
+            {
+                *assigned = Some(slot.index);
+                used_bed_indices.insert(slot.index);
+            } else {
+                let _ = h_idx;
+            }
+        }
+
+        let mut helpers = Vec::with_capacity(6);
+        let mut helper_bindings = Vec::with_capacity(6);
+
+        for (slot_idx, helper_id) in worker_helper_ids.iter().enumerate() {
+            let bound_slot = assigned_slots[slot_idx].and_then(|idx| self.bed_slots.get(idx));
+            let session = bound_slot.and_then(|s| s.session.clone());
+            let issue = bound_slot.and_then(|s| s.issue.clone());
+            let matched_agent_id = bound_slot.and_then(slot_agent_id);
+            let profile = matched_agent_id
                 .as_deref()
-                .and_then(|pid| self.profiles.iter().find(|a| a.id == pid))
+                .and_then(|aid| self.profiles.iter().find(|a| a.id == aid))
+                .or_else(|| self.profiles.iter().find(|a| a.id == *helper_id));
+            let world_helper = self.world.helpers.iter().find(|h| h.id == *helper_id);
+
+            let helper_name = profile
                 .map(|a| a.name.clone())
-                .unwrap_or_else(|| session.name.clone());
+                .or_else(|| session.as_ref().map(|s| s.name.clone()))
+                .or_else(|| world_helper.map(|h| h.name.clone()))
+                .unwrap_or_else(|| (*helper_id).to_string());
+            let role = profile
+                .map(|a| a.duty.clone())
+                .filter(|d| !d.is_empty())
+                .or_else(|| world_helper.map(|h| h.role.clone()))
+                .unwrap_or_else(|| "帮工".into());
+            let agent_id = matched_agent_id
+                .or_else(|| profile.map(|a| a.id.clone()))
+                .or_else(|| Some((*helper_id).to_string()));
+            let home_plot = bound_slot
+                .map(|s| s.index)
+                .unwrap_or_else(|| world_helper.map(|h| h.home_plot % total_beds).unwrap_or(slot_idx % total_beds));
+            let default_spot = match session.as_ref().and_then(|s| s.doing()).map(place_of_action) {
+                Some("library") => "skills".to_string(),
+                Some("workshop") => "runtimes".to_string(),
+                Some("mast") => "log".to_string(),
+                Some("bench") => "manager".to_string(),
+                Some(_) => "taskBoard".to_string(),
+                None => world_helper.map(|h| h.default_spot.clone()).unwrap_or_else(|| "taskBoard".into()),
+            };
+
             helpers.push(HelperTaskSync {
-                id: puppet_ids[slot_idx].into(),
+                id: (*helper_id).into(),
                 home_plot: Some(home_plot),
-                default_spot: Some(default_spot.into()),
-                name: Some(profile_name),
-                role: Some(session.runtime.clone()),
+                default_spot: Some(default_spot),
+                name: Some(helper_name.clone()),
+                role: Some(role.clone()),
+            });
+            helper_bindings.push(HelperBinding {
+                helper_id: (*helper_id).into(),
+                helper_name,
+                role,
+                agent_id,
+                session,
+                issue,
             });
         }
 
-        if let Some(orc) = self.profiles.iter().find(|a| a.id == "orchestrator") {
-            helpers.push(HelperTaskSync {
-                id: "orchestrator".into(),
-                home_plot: Some(3),
-                default_spot: Some("manager".into()),
-                name: Some(orc.name.clone()),
-                role: Some("主助手".into()),
-            });
-        }
+        let orc_profile = self.profiles.iter().find(|a| a.id == "orchestrator" || a.role == AgentRole::Orchestrator);
+        let orc_world = self.world.helpers.iter().find(|h| h.id == "orchestrator");
+        let orc_name = orc_profile
+            .map(|a| a.name.clone())
+            .or_else(|| orc_world.map(|h| h.name.clone()))
+            .unwrap_or_else(|| "主助手".into());
+        let orc_role = orc_world.map(|h| h.role.clone()).unwrap_or_else(|| "主助手".into());
+        let orc_home = orc_world.map(|h| h.home_plot % total_beds).unwrap_or(3 % total_beds);
+        helpers.push(HelperTaskSync {
+            id: "orchestrator".into(),
+            home_plot: Some(orc_home),
+            default_spot: Some("manager".into()),
+            name: Some(orc_name.clone()),
+            role: Some(orc_role.clone()),
+        });
+        helper_bindings.push(HelperBinding {
+            helper_id: "orchestrator".into(),
+            helper_name: orc_name,
+            role: orc_role,
+            agent_id: orc_profile.map(|a| a.id.clone()).or_else(|| Some("orchestrator".into())),
+            session: None,
+            issue: None,
+        });
+        self.helper_bindings = helper_bindings;
 
         let decorations = self
             .frame
@@ -733,18 +881,7 @@ impl DioramaScene {
                 }
                 self.dispatch_building_opens(&opens)
             }
-            DioramaHit::Helper { id, name, .. } => {
-                if secondary {
-                    return DioramaAction::None;
-                }
-                self.sounds.push("tap");
-                self.show_toast(name);
-                if id == "orchestrator" {
-                    DioramaAction::Route("/chat".into())
-                } else {
-                    DioramaAction::Route("/agents".into())
-                }
-            }
+            DioramaHit::Helper { id, name, .. } => self.handle_helper_click(&id, name, secondary),
             DioramaHit::Prop { label, .. } => {
                 if !secondary {
                     self.sounds.push("tap");
@@ -797,45 +934,72 @@ impl DioramaScene {
         }
     }
 
+    pub fn handle_helper_click(&mut self, id: &str, name: String, secondary: bool) -> DioramaAction {
+        if secondary {
+            return DioramaAction::None;
+        }
+        self.sounds.push("tap");
+        let (display_name, payload) = {
+            let binding = self.helper_bindings.iter().find(|b| b.helper_id == id);
+            let display_name = binding.map(|b| b.helper_name.clone()).filter(|s| !s.is_empty()).unwrap_or(name);
+            let role = binding.map(|b| b.role.as_str()).unwrap_or("");
+            let agent_id = binding.and_then(|b| b.agent_id.as_deref());
+            let session_id = binding.and_then(|b| b.session.as_ref().map(|s| s.id.as_str()));
+            let issue_id = binding.and_then(|b| b.issue.as_ref().map(|i| i.id.as_str()));
+            let payload = json!({
+                "kind": "helper",
+                "repo": self.repo,
+                "helperId": id,
+                "helperName": display_name,
+                "helperRole": role,
+                "agentId": agent_id,
+                "session": session_id,
+                "issue": issue_id,
+            });
+            (display_name, payload)
+        };
+        self.show_toast(display_name);
+        DioramaAction::OpenForm(payload)
+    }
+
     fn handle_plot_click(&mut self, index: usize, stage: PlotStage, secondary: bool) -> DioramaAction {
-        let session = self.session_at_bed(index).cloned();
-        let issue_id = session.as_ref().and_then(|s| s.issue_id().map(String::from));
+        let slot = self.bed_slots.iter().find(|s| s.index == index).cloned();
 
         if secondary {
-            if let Some(s) = session
-                && let Some(cwd) = s.cwd.clone()
+            if let Some(slot) = slot
+                && let Some(s) = slot.session
+                && let Some(cwd) = s.cwd
             {
-                let title = issue_id
-                    .as_deref()
-                    .and_then(|id| self.frame.issues.iter().find(|i| i.id == id))
-                    .map(|i| format!("#{}", i.number))
-                    .unwrap_or_else(|| s.name.clone());
+                let title = slot.issue.map(|i| format!("#{}", i.number)).unwrap_or_else(|| s.name);
                 return DioramaAction::OpenTerminal { cwd, title };
             }
             return DioramaAction::None;
         }
 
-        if let Some(s) = session {
-            let kind = match stage {
-                PlotStage::Reviewing => "harvest",
-                PlotStage::Asking => "water",
-                _ => "inspect",
-            };
-            self.sounds.push(match stage {
-                PlotStage::Reviewing => "harvest",
-                PlotStage::Asking => "water",
-                _ => "open",
-            });
+        if let Some(slot) = slot
+            && (slot.issue.is_some() || slot.session.is_some())
+        {
+            let is_reviewing = stage == PlotStage::Reviewing
+                || slot
+                    .issue
+                    .as_ref()
+                    .is_some_and(|i| i.status == IssueStatus::InReview || i.stage.state == IssueStageKind::Reviewing);
+            if is_reviewing && let Some(issue) = &slot.issue {
+                self.sounds.push("harvest");
+                return DioramaAction::Route(format!("/issues/{}", issue.id));
+            }
+            let kind = if stage == PlotStage::Asking { "water" } else { "inspect" };
+            self.sounds.push(if stage == PlotStage::Asking { "water" } else { "open" });
             return DioramaAction::OpenForm(json!({
                 "kind": kind,
                 "repo": self.repo,
                 "station": index,
-                "session": s.id,
-                "issue": issue_id,
+                "session": slot.session.as_ref().map(|s| s.id.as_str()),
+                "issue": slot.issue.as_ref().map(|i| i.id.as_str()),
             }));
         }
 
-        if index < 6 && !self.world.plots.get(index).is_some_and(|p| p.locked) {
+        if index < self.world.plots.len() {
             self.sounds.push("plant");
             return DioramaAction::OpenForm(json!({
                 "kind": "sow",
@@ -1030,5 +1194,76 @@ mod tests {
                 .any(|p| p.id == "shop_deco_deco_stone_lantern" && p.asset == "p_lantern"),
             "unlocked yard decoration must appear in diorama world props"
         );
+    }
+
+    #[test]
+    fn syncs_ten_active_issues_and_handles_plot_review_and_helper_clicks() {
+        let mut scene = DioramaScene::new_for_test(Some("demo".into()));
+        assert_eq!(scene.world.camera.preset, CameraPreset::Village);
+
+        let mut issues = Vec::new();
+        for idx in 0..10 {
+            let mut issue = Issue::new(format!("i-{idx}"), idx as i64 + 1, format!("Task {idx}"), 1_795_700_000_000 + idx as i64);
+            issue.repo = Some("demo".into());
+            if idx == 0 {
+                issue.status = IssueStatus::InReview;
+                issue.stage.state = IssueStageKind::Reviewing;
+            } else {
+                issue.status = IssueStatus::InProgress;
+                issue.stage.state = IssueStageKind::Working;
+            }
+            issues.push(issue);
+        }
+
+        scene.apply_board(BoardSlice {
+            seq: 1,
+            issues,
+            board_summary: None,
+            commits: None,
+            repo_health: vec![],
+        });
+        assert_eq!(scene.world.plots.len(), 12, "10 active issues must expand 3x3 grid to 12 dry beds");
+        assert!(scene.world.plots.iter().all(|p| !p.locked), "no locked beds");
+        assert_eq!(scene.bed_slots.iter().filter(|s| s.issue.is_some()).count(), 10);
+
+        let review_action = scene.handle_plot_click(0, PlotStage::Reviewing, false);
+        assert_eq!(review_action, DioramaAction::Route("/issues/i-0".into()));
+
+        let inspect_action = scene.handle_plot_click(7, PlotStage::Leafy, false);
+        assert_eq!(
+            inspect_action,
+            DioramaAction::OpenForm(json!({
+                "kind": "inspect",
+                "repo": "demo",
+                "station": 7,
+                "session": Value::Null,
+                "issue": "i-7",
+            }))
+        );
+
+        let sow_action = scene.handle_plot_click(11, PlotStage::Empty, false);
+        assert_eq!(
+            sow_action,
+            DioramaAction::OpenForm(json!({
+                "kind": "sow",
+                "station": 11,
+                "repo": "demo",
+            }))
+        );
+
+        let helper_action = scene.handle_helper_click("coder", "Fox Coder".into(), false);
+        match helper_action {
+            DioramaAction::OpenForm(val) => {
+                assert_eq!(val["kind"], "helper");
+                assert_eq!(val["helperId"], "coder");
+                assert_eq!(val["repo"], "demo");
+            }
+            other => panic!("expected OpenForm(helper), got {other:?}"),
+        }
+
+        scene.set_camera_preset(CameraPreset::Town);
+        assert_eq!(scene.world.camera.preset, CameraPreset::Town);
+        scene.reset_camera();
+        assert_eq!(scene.world.camera.preset, CameraPreset::Village);
     }
 }

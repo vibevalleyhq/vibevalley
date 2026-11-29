@@ -1,3 +1,4 @@
+use crate::engine::chart::hit_map::{ChartColumnHit, ChartDatumHit, ChartHitMap, NormRect, build_column_bands, format_value_and_delta};
 use crate::engine::chart::layout::{
     AnnotationScales, CartesianAxes, ChromeLayout, DATA_LABEL_FONT, DrawCtx, LegendItem, LegendSwatch, Rect, ResolvedLegend, XAxisMapping,
     compute_cartesian_plot, compute_horizontal_plot, draw_annotations_back, draw_annotations_front, draw_category_x_axis, draw_category_y_axis,
@@ -29,7 +30,16 @@ fn build_value_axis_and_scale(base: &AxisSpec, mode: BarMode, data_min: f64, dat
     (axis, scale)
 }
 
-pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) struct BarHitRecord {
+    pub series_idx: usize,
+    pub cat_idx: usize,
+    pub val: f64,
+    pub anchor_x: f64,
+    pub anchor_y: f64,
+    pub rect: Rect,
+}
+
+pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let colors: Vec<String> = bar
         .series
         .iter()
@@ -55,12 +65,19 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
     chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
+    hit_map.categories = bar.categories.clone();
+    for (i, s) in bar.series.iter().enumerate() {
+        hit_map.push_series(i, &s.name, &colors[i]);
+    }
+
     let (data_min, data_max) = bar_value_extent(&bar.series, bar.categories.len(), bar.mode);
     let default_fmt = match bar.mode {
         BarMode::PercentStacked => NumberFormat::Percent,
         BarMode::Grouped | BarMode::Stacked => NumberFormat::Number,
     };
     let radius = bar.corner_radius.unwrap_or(3.0);
+    let mut records = Vec::new();
 
     match bar.orientation {
         BarOrientation::Vertical => {
@@ -76,6 +93,7 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
                 x_scale: None,
             };
             let (plot, x_plan) = compute_cartesian_plot(chrome.content, &axes, ctx.measurer);
+            hit_map.set_plot(plot);
             let ann_scales = AnnotationScales {
                 x_map: XAxisMapping::Categories {
                     categories: &bar.categories,
@@ -106,6 +124,7 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
                 &style,
                 ctx.tokens,
                 BarOrientation::Vertical,
+                Some(&mut records),
             );
 
             if y_scale.domain_min < 0.0 && y_scale.domain_max > 0.0 {
@@ -118,10 +137,13 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
                 draw_category_x_axis(svg, plot, &bar.categories, plan, &spec.x_axis, true, ctx);
             }
             draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
+
+            populate_vertical_bar_hits(&mut hit_map, &bar.categories, &bar.series, &colors, &records, plot, default_fmt, &y_axis);
         }
         BarOrientation::Horizontal => {
             let (x_axis, x_scale) = build_value_axis_and_scale(&spec.x_axis, bar.mode, data_min, data_max, default_fmt);
             let (plot, max_cat_px) = compute_horizontal_plot(chrome.content, &x_axis, &spec.y_axis, &bar.categories, ctx.measurer);
+            hit_map.set_plot(plot);
 
             draw_x_gridlines(svg, plot, &x_scale, &x_axis, true, ctx.tokens);
 
@@ -151,6 +173,7 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
                 &style,
                 ctx.tokens,
                 BarOrientation::Horizontal,
+                Some(&mut records),
             );
 
             if x_scale.domain_min < 0.0 && x_scale.domain_max > 0.0 {
@@ -161,10 +184,98 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
             draw_category_y_axis(svg, plot, chrome.content.x, &bar.categories, max_cat_px, &spec.y_axis, ctx);
             draw_numeric_x_axis(svg, plot, &x_scale, &x_axis, ctx);
             draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
+
+            populate_horizontal_bar_hits(&mut hit_map, &bar.categories, &bar.series, &colors, &records, default_fmt, &x_axis);
         }
     }
 
     chrome.draw_legend(svg, ctx.tokens);
+    hit_map
+}
+
+#[allow(clippy::too_many_arguments)]
+fn populate_vertical_bar_hits(
+    hit_map: &mut ChartHitMap,
+    categories: &[String],
+    series: &[BarSeries],
+    colors: &[String],
+    records: &[BarHitRecord],
+    plot: Rect,
+    default_fmt: NumberFormat,
+    axis: &AxisSpec,
+) {
+    let count = categories.len();
+    if count == 0 {
+        return;
+    }
+    let x_centers: Vec<f64> = (0..count).map(|i| plot.x + (i as f64 + 0.5) * (plot.width / count as f64)).collect();
+    let bands = build_column_bands(&x_centers, plot, hit_map.width);
+    let mut prev_vals: Vec<Option<f64>> = vec![None; series.len()];
+
+    for (c_idx, cat) in categories.iter().enumerate() {
+        let (x_norm, band_x0, band_x1) = bands[c_idx];
+        let mut entries = Vec::with_capacity(series.len());
+        for (s_idx, s) in series.iter().enumerate() {
+            if let Some(rec) = records.iter().find(|r| r.series_idx == s_idx && r.cat_idx == c_idx) {
+                let (formatted_value, delta, formatted_delta) = format_value_and_delta(rec.val, prev_vals[s_idx], default_fmt, axis);
+                prev_vals[s_idx] = Some(rec.val);
+                entries.push(ChartDatumHit {
+                    series_index: s_idx,
+                    series_name: s.name.clone(),
+                    color: colors[s_idx].clone(),
+                    value: Some(rec.val),
+                    formatted_value,
+                    delta,
+                    formatted_delta,
+                    x_norm: hit_map.norm_x(rec.anchor_x),
+                    y_norm: hit_map.norm_y(rec.anchor_y),
+                    rect_norm: Some(NormRect::from_svg(rec.rect, hit_map.width, hit_map.height)),
+                });
+            }
+        }
+        hit_map.columns.push(ChartColumnHit {
+            index: c_idx,
+            label: cat.clone(),
+            x_norm,
+            band_x0,
+            band_x1,
+            entries,
+        });
+    }
+}
+
+fn populate_horizontal_bar_hits(
+    hit_map: &mut ChartHitMap,
+    categories: &[String],
+    series: &[BarSeries],
+    colors: &[String],
+    records: &[BarHitRecord],
+    default_fmt: NumberFormat,
+    axis: &AxisSpec,
+) {
+    let mut prev_vals: Vec<Option<f64>> = vec![None; series.len()];
+    for (c_idx, cat) in categories.iter().enumerate() {
+        for (s_idx, s) in series.iter().enumerate() {
+            if let Some(rec) = records.iter().find(|r| r.series_idx == s_idx && r.cat_idx == c_idx) {
+                let (formatted_value, delta, formatted_delta) = format_value_and_delta(rec.val, prev_vals[s_idx], default_fmt, axis);
+                prev_vals[s_idx] = Some(rec.val);
+                hit_map.points.push(crate::engine::chart::hit_map::ChartPointHit {
+                    series_index: s_idx,
+                    series_name: s.name.clone(),
+                    category: cat.clone(),
+                    color: colors[s_idx].clone(),
+                    value: rec.val,
+                    formatted_value,
+                    delta,
+                    formatted_delta,
+                    x_norm: hit_map.norm_x(rec.anchor_x),
+                    y_norm: hit_map.norm_y(rec.anchor_y),
+                    rect_norm: Some(NormRect::from_svg(rec.rect, hit_map.width, hit_map.height)),
+                    pie_sector: None,
+                });
+            }
+        }
+    }
 }
 
 pub(crate) fn bar_value_extent(series: &[BarSeries], cat_count: usize, mode: BarMode) -> (f64, f64) {
@@ -204,6 +315,7 @@ pub(crate) fn bar_value_extent(series: &[BarSeries], cat_count: usize, mode: Bar
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_vertical_bars(
     svg: &mut SvgBuilder,
     plot: Rect,
@@ -212,8 +324,9 @@ pub(crate) fn draw_vertical_bars(
     y_scale: &NumericScale,
     style: &BarDrawStyle<'_>,
     tokens: &PaintTokens,
+    records: Option<&mut Vec<BarHitRecord>>,
 ) {
-    draw_bars(svg, plot, series, cat_count, y_scale, style, tokens, BarOrientation::Vertical);
+    draw_bars(svg, plot, series, cat_count, y_scale, style, tokens, BarOrientation::Vertical, records);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -226,6 +339,7 @@ fn draw_bars(
     style: &BarDrawStyle<'_>,
     tokens: &PaintTokens,
     orientation: BarOrientation,
+    mut records: Option<&mut Vec<BarHitRecord>>,
 ) {
     if cat_count == 0 || series.is_empty() {
         return;
@@ -305,6 +419,23 @@ fn draw_bars(
                         let d = rounded_bar_path(rx, ry, rw, rh, style.radius, end);
                         svg.path(&d, Paint::fill(&style.colors[s_idx]));
                     }
+                    if let Some(recs) = records.as_deref_mut() {
+                        let (rx, ry, rw, rh) = bar_rect(cross, start_px, bar_thick, len);
+                        let (ax, ay) = bar_center(cross, bar_thick, v_px);
+                        recs.push(BarHitRecord {
+                            series_idx: s_idx,
+                            cat_idx: c_idx,
+                            val: *val,
+                            anchor_x: ax,
+                            anchor_y: ay,
+                            rect: Rect {
+                                x: rx,
+                                y: ry,
+                                width: rw,
+                                height: rh,
+                            },
+                        });
+                    }
                     if style.show_values {
                         let text = format_value(*val, fmt, style.axis.currency_symbol.as_deref(), style.axis.decimals);
                         let (lx, ly) = bar_center(cross, bar_thick, v_px);
@@ -380,6 +511,24 @@ fn draw_bars(
                         let (rx, ry, rw, rh) = bar_rect(cross, start_px, bar_thick, len);
                         let d = rounded_bar_path(rx, ry, rw, rh, style.radius, round_end);
                         svg.path(&d, Paint::fill(&style.colors[s_idx]));
+                    }
+                    if let Some(recs) = records.as_deref_mut() {
+                        let (rx, ry, rw, rh) = bar_rect(cross, start_px, bar_thick, len);
+                        let edge_px = if val >= 0.0 { p1 } else { p0 };
+                        let (ax, ay) = bar_center(cross, bar_thick, edge_px);
+                        recs.push(BarHitRecord {
+                            series_idx: s_idx,
+                            cat_idx: c_idx,
+                            val,
+                            anchor_x: ax,
+                            anchor_y: ay,
+                            rect: Rect {
+                                x: rx,
+                                y: ry,
+                                width: rw,
+                                height: rh,
+                            },
+                        });
                     }
                     if style.show_values && len >= label_min_len {
                         let text = format_value(val, fmt, style.axis.currency_symbol.as_deref(), style.axis.decimals);

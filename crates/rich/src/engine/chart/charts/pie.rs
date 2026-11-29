@@ -1,5 +1,6 @@
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::engine::chart::hit_map::{ChartHitMap, ChartPointHit, PieSectorGeometry};
 use crate::engine::chart::layout::{ChromeLayout, DATA_LABEL_FONT, DrawCtx, LegendItem, LegendSwatch, Rect, ResolvedLegend};
 use crate::engine::chart::measure::truncate_text;
 use crate::engine::chart::scale::format_value;
@@ -14,7 +15,7 @@ struct PieGeometry {
     bounds: Rect,
 }
 
-pub(crate) fn render(spec: &ChartSpec, pie: &PieSpec, is_donut: bool, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render(spec: &ChartSpec, pie: &PieSpec, is_donut: bool, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let colors: Vec<String> = pie
         .slices
         .iter()
@@ -178,6 +179,46 @@ pub(crate) fn render(spec: &ChartSpec, pie: &PieSpec, is_donut: bool, ctx: DrawC
     }
 
     chrome.draw_legend(svg, ctx.tokens);
+
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
+    hit_map.set_plot(geom.bounds);
+    let min_dim = ctx.width.min(ctx.height).max(1.0);
+    let mid_r = if geom.inner_r > 0.0 {
+        (geom.outer_r + geom.inner_r) * 0.5
+    } else {
+        geom.outer_r * 0.58
+    };
+    for sg in &slice_geoms {
+        hit_map.categories.push(sg.label.clone());
+        hit_map.push_series(sg.idx, &sg.label, &sg.color);
+        let val_str = format_value(sg.value, spec.y_axis.format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals);
+        let pct_str = format_value(sg.frac, NumberFormat::Percent, None, None);
+        let anchor_x = geom.cx + mid_r * sg.mid.cos();
+        let anchor_y = geom.cy + mid_r * sg.mid.sin();
+        hit_map.points.push(ChartPointHit {
+            series_index: sg.idx,
+            series_name: sg.label.clone(),
+            category: sg.label.clone(),
+            color: sg.color.clone(),
+            value: sg.value,
+            formatted_value: format!("{val_str} ({pct_str})"),
+            delta: None,
+            formatted_delta: None,
+            x_norm: hit_map.norm_x(anchor_x),
+            y_norm: hit_map.norm_y(anchor_y),
+            rect_norm: None,
+            pie_sector: Some(PieSectorGeometry {
+                cx_norm: hit_map.norm_x(geom.cx),
+                cy_norm: hit_map.norm_y(geom.cy),
+                inner_r_norm: geom.inner_r / min_dim,
+                outer_r_norm: geom.outer_r / min_dim,
+                start_rad: sg.start,
+                end_rad: sg.end,
+                percent: sg.frac * 100.0,
+            }),
+        });
+    }
+    hit_map
 }
 
 struct SliceGeom {

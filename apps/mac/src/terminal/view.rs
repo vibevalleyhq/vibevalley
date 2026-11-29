@@ -28,6 +28,7 @@ pub struct TerminalView {
     desired_hooks: ResolvedTerminalHooks,
     pub(super) focus: FocusHandle,
     pub(crate) marked: Option<String>,
+    blur_sub: Option<gpui::Subscription>,
     pub(crate) geometry: Option<Geometry>,
     pub(crate) row_cache: Rc<RefCell<RowCache>>,
     pub(crate) blink_on: bool,
@@ -114,6 +115,7 @@ impl TerminalView {
             desired_hooks: initial_hooks,
             focus: cx.focus_handle(),
             marked: None,
+            blur_sub: None,
             geometry: None,
             row_cache: Rc::default(),
             blink_on: true,
@@ -601,6 +603,7 @@ impl TerminalView {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.input(Input::Paste(text));
         }
@@ -633,7 +636,17 @@ impl Focusable for TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.blur_sub.is_none() {
+            let focus = self.focus.clone();
+            self.blur_sub = Some(cx.on_blur(&focus, window, |view, _, _| {
+                view.marked = None;
+            }));
+        }
+        let was_focused = self.focused;
         self.focused = self.focus.is_focused(window);
+        if was_focused && !self.focused {
+            self.marked = None;
+        }
         let colors = &Ui::get(cx).colors;
         let message = match &self.state {
             State::Failed(error) => Some(format!("Could not start the shell: {error}")),

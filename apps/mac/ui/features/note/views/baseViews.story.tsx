@@ -4,8 +4,11 @@ import { mount, signal, Text, View } from "nsh";
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import {
+  type BaseColumnMutateRequest,
+  type BaseRowMutateRequest,
   type BaseRunAgentColumnRequest,
   type BaseUpsertRowRequest,
+  type BaseViewMutateRequest,
   type BaseViewSnapshot,
   type Issue,
   type IssueId,
@@ -45,7 +48,7 @@ const baseNote: Note = {
   byName: "You",
   version: 1,
   seq: 3,
-  versions: [{ version: 1, size: 120, note: "Initial", by: "user", byName: "You", at: NOW - 3600_000, channel: "" }],
+  versions: [{ version: 1, size: 120, note: "Initial", by: "user", byName: "You", at: NOW - 3600_000 }],
   at: NOW - 7200_000,
   updated: NOW - 60_000,
 };
@@ -100,6 +103,7 @@ const ISSUES: Issue[] = [
   {
     id: "iss-101" as IssueId,
     number: 101,
+    bodyNoteId: "note_iss-101" as NoteId,
     title: "Harden OAuth refresh",
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 2, autoSubmitPr: false },
@@ -127,8 +131,16 @@ const initialSnapshot: BaseViewSnapshot = {
   activeSheetId: "sheet1",
   activeViewId: "v_table",
   activeViewKind: "table",
+  activeView: { id: "v_table", name: "Table", kind: "table" },
+  decoration: { subtitle: "Roadmap & Shelf Workspace", accent: "wheat" },
+  views: [
+    { id: "v_table", name: "Table", kind: "table" },
+    { id: "board", name: "Board", kind: "board", groupBy: "c_status" },
+    { id: "gallery", name: "Gallery", kind: "gallery", gallery: { aspectRatio: "2:3", fit: "cover" } },
+    { id: "timeline", name: "Timeline", kind: "timeline" },
+  ],
   columns: [
-    { id: "c_title", name: "Title", kind: "text" },
+    { id: "c_title", name: "Title", kind: "text", isPrimary: true, frozen: true, constraints: { required: true } },
     { id: "c_score", name: "Score", kind: "number" },
     {
       id: "c_status",
@@ -152,6 +164,9 @@ const initialSnapshot: BaseViewSnapshot = {
     { id: "c_due", name: "Due", kind: "date" },
     { id: "c_ready", name: "Ready", kind: "checkbox" },
     { id: "c_media", name: "Media", kind: "media" },
+    { id: "c_rating", name: "Rating", kind: "rating", constraints: { ratingMax: 5 } },
+    { id: "c_progress", name: "Progress", kind: "progress" },
+    { id: "c_url", name: "URL", kind: "url" },
     { id: "c_issue", name: "Issue", kind: "issueRef" },
     { id: "c_agent", name: "Agent", kind: "agentRef" },
     { id: "c_note", name: "Spec", kind: "noteRef" },
@@ -166,7 +181,7 @@ const initialSnapshot: BaseViewSnapshot = {
   rows: [
     {
       id: "r1",
-      pageNoteId: "note-page-1" as NoteId,
+      noteId: "note-page-1" as NoteId,
       createdAt: NOW - 86_400_000 * 3,
       updatedAt: NOW - 10_000,
       cells: {
@@ -177,6 +192,9 @@ const initialSnapshot: BaseViewSnapshot = {
         c_due: { _tag: "text", value: "2026-12-01" },
         c_ready: { _tag: "bool", value: true },
         c_media: { _tag: "text", value: "asset/cover.png" },
+        c_rating: { _tag: "number", value: 4 },
+        c_progress: { _tag: "progress", current: 75, total: 100 },
+        c_url: { _tag: "text", value: "https://vibevalley.dev" },
         c_issue: { _tag: "issueRef", issueId: "iss-101" as IssueId },
         c_agent: { _tag: "agentRef", agentId: "agent-arch" },
         c_note: { _tag: "noteRef", noteId: "note-page-1" as NoteId },
@@ -193,6 +211,7 @@ const initialSnapshot: BaseViewSnapshot = {
     },
     {
       id: "r2",
+      noteId: "" as NoteId,
       createdAt: NOW - 86_400_000,
       updatedAt: NOW - 5_000,
       cells: {
@@ -507,9 +526,60 @@ function BaseViewsBench() {
     const existing = req.rowId ? cur.rows.find((r) => r.id === req.rowId) : undefined;
     const nextRows = existing
       ? cur.rows.map((r) => (r.id === req.rowId ? { ...r, cells: req.cells, updatedAt: NOW } : r))
-      : [...cur.rows, { id: `r-${cur.rows.length + 1}`, cells: req.cells, createdAt: NOW, updatedAt: NOW }];
+      : [
+          ...cur.rows,
+          { id: `r-${cur.rows.length + 1}`, noteId: toNoteId(`note-page-r-${cur.rows.length + 1}`), cells: req.cells, createdAt: NOW, updatedAt: NOW },
+        ];
     snap.set({ ...cur, rows: nextRows, totalRows: nextRows.length });
     lastEvent.set(`upsert:${req.rowId ?? "new"}`);
+  };
+
+  const handleMutateColumn = (req: BaseColumnMutateRequest) => {
+    const cur = snap();
+    if (req.op === "add" && req.column) {
+      snap.set({ ...cur, columns: [...cur.columns, req.column] });
+      lastEvent.set(`mutateCol:add:${req.column.id}`);
+    } else if (req.op === "update" && req.column && req.columnId) {
+      snap.set({ ...cur, columns: cur.columns.map((c) => (c.id === req.columnId ? req.column! : c)) });
+      lastEvent.set(`mutateCol:update:${req.columnId}`);
+    } else if (req.op === "delete" && req.columnId) {
+      snap.set({ ...cur, columns: cur.columns.filter((c) => c.id !== req.columnId) });
+      lastEvent.set(`mutateCol:delete:${req.columnId}`);
+    }
+  };
+
+  const handleMutateView = (req: BaseViewMutateRequest) => {
+    const cur = snap();
+    if (req.op === "add" && req.view) {
+      snap.set({ ...cur, views: [...cur.views, req.view], activeViewId: req.view.id, activeView: req.view, activeViewKind: req.view.kind });
+      lastEvent.set(`mutateView:add:${req.view.id}`);
+    } else if (req.op === "update" && req.view) {
+      snap.set({
+        ...cur,
+        activeView: req.view,
+        activeViewKind: req.view.kind,
+        views: cur.views.map((v) => (v.id === req.view!.id ? req.view! : v)),
+      });
+      lastEvent.set(`mutateView:update:${req.view.id}`);
+    }
+  };
+
+  const handleMutateRow = (req: BaseRowMutateRequest) => {
+    const cur = snap();
+    if (req.op === "delete" && req.rowIds) {
+      const drop = new Set(req.rowIds);
+      const nextRows = cur.rows.filter((r) => !drop.has(r.id));
+      snap.set({ ...cur, rows: nextRows, totalRows: nextRows.length });
+      lastEvent.set(`mutateRow:delete:${req.rowIds.join(",")}`);
+    } else if (req.op === "reorder" && req.rowIds) {
+      const byId = new Map(cur.rows.map((r) => [r.id, r]));
+      const nextRows = req.rowIds.flatMap((id) => {
+        const found = byId.get(id);
+        return found ? [found] : [];
+      });
+      snap.set({ ...cur, rows: nextRows });
+      lastEvent.set(`mutateRow:reorder:${req.rowIds.join(",")}`);
+    }
   };
 
   const handleRunAgent = async (req: BaseRunAgentColumnRequest) => {
@@ -573,8 +643,18 @@ function BaseViewsBench() {
                     snapshot={snap()}
                     notes={NOTES}
                     issues={ISSUES}
-                    onSelectView={(sheetId, viewId) => lastEvent.set(`selectView:${sheetId}:${viewId}`)}
+                    onSelectView={(sheetId, viewId) => {
+                      const cur = snap();
+                      const matched = cur.views.find((v) => v.id === viewId || v.kind === viewId);
+                      if (matched) {
+                        snap.set({ ...cur, activeSheetId: sheetId, activeViewId: matched.id, activeViewKind: matched.kind, activeView: matched });
+                      }
+                      lastEvent.set(`selectView:${sheetId}:${viewId}`);
+                    }}
                     onUpsertRow={handleUpsert}
+                    onMutateColumn={handleMutateColumn}
+                    onMutateView={handleMutateView}
+                    onMutateRow={handleMutateRow}
                     onRunAgentColumn={handleRunAgent}
                     onOpenNote={(id) => lastEvent.set(`openNote:${id}`)}
                     onOpenIssue={(id) => lastEvent.set(`openIssue:${id}`)}
@@ -583,7 +663,7 @@ function BaseViewsBench() {
                       const cur = snap();
                       snap.set({
                         ...cur,
-                        rows: cur.rows.map((r) => (r.id === row.id ? { ...r, pageNoteId: createdId } : r)),
+                        rows: cur.rows.map((r) => (r.id === row.id ? { ...r, noteId: createdId } : r)),
                       });
                       lastEvent.set(`createPage:${row.id}:${createdId}`);
                       return createdId;

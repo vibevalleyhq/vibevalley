@@ -5,6 +5,7 @@ import type { Codec } from "../codec";
 import { codePoints, MessageId, SessionId } from "../common/schema";
 import { MediaAudioJob } from "./audio-schema";
 import { MediaAudioMetadata, MediaInputReference, MediaPhase, MediaSource, MediaAudioUsage } from "./common-schema";
+import { JobKind } from "./schema.gen";
 import * as T from "./shapes.gen";
 
 export { MediaAudioMetadata, MediaInputReference, MediaSource, MediaAudioUsage } from "./common-schema";
@@ -178,8 +179,6 @@ export const MediaSummary = z.object({
   activeIds: z.array(z.string()),
 }) satisfies Codec<T.MediaSummary>;
 export const MediaJobRequest = z.object({ id: z.string() }) satisfies Codec<T.MediaJobRequest>;
-
-const JobKind = z.enum(T.JobKindValues) satisfies Codec<T.JobKind>;
 
 export const LibraryOrigin = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("generated"), job: z.string(), jobKind: JobKind }),

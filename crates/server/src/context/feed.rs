@@ -7,8 +7,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use arc_swap::ArcSwap;
 use serde::Serialize;
-use serde_json::Value;
 use tokio::sync::watch;
 use tokio_stream::Stream;
 use vibevalley_core::SliceMask;
@@ -108,18 +108,21 @@ impl From<FeedFrame> for SliceFrame {
     }
 }
 
+type CleanFarmPair = Arc<ArcSwap<(Arc<str>, Arc<str>)>>;
+
 /// Pre-encoded `tokio::sync::watch<Arc<str>>` feed for a single state slice.
 pub struct SliceFeed {
     channel: Arc<FeedChannel>,
-    strip_initial_effects: bool,
+    clean_farm: Option<CleanFarmPair>,
 }
 
 impl SliceFeed {
     fn from_channel(channel: Arc<FeedChannel>, kind: SliceKind) -> Self {
-        Self {
-            channel,
-            strip_initial_effects: kind == SliceKind::Farm,
-        }
+        let clean_farm = (kind == SliceKind::Farm).then(|| {
+            let initial = channel.snapshot();
+            Arc::new(ArcSwap::from_pointee((initial.clone(), initial)))
+        });
+        Self { channel, clean_farm }
     }
 
     fn new(kind: SliceKind, initial_seq: i64, initial_json: impl Into<Arc<str>>) -> Self {
@@ -148,9 +151,32 @@ impl SliceFeed {
         self.channel.watcher_count()
     }
 
+    /// Records the pre-encoded clean initial snapshot paired with a burst `farm` frame
+    /// so initial subscribers resolve in O(1) without per-subscriber JSON reparsing.
+    pub fn record_clean_farm(&self, burst_json: Arc<str>, clean_json: Arc<str>) {
+        if let Some(pair) = &self.clean_farm {
+            pair.store(Arc::new((burst_json, clean_json)));
+        }
+    }
+
     #[cfg(all(test, not(feature = "loom")))]
-    fn publish_if_newer(&self, seq: i64, json: impl Into<Arc<str>>) -> bool {
-        self.channel.publish_if_newer(seq, json)
+    fn publish_farm_if_newer(&self, frame: &FarmFrame) -> bool {
+        let Ok(burst_json) = encode_slice(frame) else {
+            return false;
+        };
+        let clean_json = if frame.effects.is_empty() {
+            burst_json.clone()
+        } else {
+            let clean = FarmFrame {
+                seq: frame.seq,
+                view: frame.view.clone(),
+                progress: frame.progress.clone(),
+                effects: Vec::new(),
+            };
+            encode_slice(&clean).unwrap_or_else(|_| burst_json.clone())
+        };
+        self.record_clean_farm(burst_json.clone(), clean_json);
+        self.channel.publish_if_newer(frame.seq, burst_json)
     }
 
     /// Unconditionally publishes a new frame (e.g. burst `FarmEffect` or locale refresh),
@@ -170,7 +196,7 @@ impl SliceFeed {
     pub fn subscribe(&self) -> SliceSubscription {
         SliceSubscription {
             inner: self.channel.subscribe(),
-            strip_initial_effects: self.strip_initial_effects,
+            clean_farm: self.clean_farm.clone(),
         }
     }
 }
@@ -178,7 +204,7 @@ impl SliceFeed {
 /// Subscription handle for a single [`SliceFeed`] preserving `seq` and SSE `Last-Event-ID` semantics.
 pub struct SliceSubscription {
     inner: FeedSubscription,
-    strip_initial_effects: bool,
+    clean_farm: Option<CleanFarmPair>,
 }
 
 impl SliceSubscription {
@@ -186,11 +212,11 @@ impl SliceSubscription {
         self.inner.topic()
     }
 
-    /// Reads the current snapshot, marks it seen, and strips initial burst effects on `farm` when `is_initial`.
+    /// Reads the current snapshot, marks it seen, and swaps pre-encoded clean `farm` JSON when `is_initial`.
     pub fn borrow_and_update(&mut self, is_initial: bool) -> SliceFrame {
         let mut frame = SliceFrame::from(self.inner.borrow_and_update());
-        if is_initial && self.strip_initial_effects {
-            frame.json = strip_farm_effects(&frame.json);
+        if is_initial && let Some(clean_farm) = &self.clean_farm {
+            frame.json = initial_farm_json(clean_farm, &frame.json);
         }
         frame
     }
@@ -203,26 +229,18 @@ impl SliceSubscription {
     /// Converts this subscription into a `WatchStream`-backed stream of `(seq, json)`
     /// honoring `after_seq` (`Last-Event-ID` / `?after=<seq>`) without per-client serialization.
     pub fn into_json_watch_stream(self, after_seq: Option<i64>) -> Pin<Box<dyn Stream<Item = (i64, Arc<str>)> + Send>> {
-        let strip = self.strip_initial_effects;
-        self.inner
-            .into_watch_stream(after_seq, move |json| if strip { strip_farm_effects(&json) } else { json })
+        let clean_farm = self.clean_farm;
+        self.inner.into_watch_stream(after_seq, move |json| match &clean_farm {
+            Some(pair) => initial_farm_json(pair, &json),
+            None => json,
+        })
     }
 }
 
-fn strip_farm_effects(json: &Arc<str>) -> Arc<str> {
-    if json.contains("\"effects\":[]") {
-        return json.clone();
-    }
-    let Ok(mut val) = serde_json::from_str::<Value>(json) else {
-        return json.clone();
-    };
-    if let Some(arr) = val.get_mut("effects").and_then(Value::as_array_mut)
-        && !arr.is_empty()
-    {
-        arr.clear();
-        if let Ok(clean) = serde_json::to_string(&val) {
-            return Arc::<str>::from(clean);
-        }
+fn initial_farm_json(clean_farm: &ArcSwap<(Arc<str>, Arc<str>)>, json: &Arc<str>) -> Arc<str> {
+    let pair = clean_farm.load();
+    if Arc::ptr_eq(&pair.0, json) || pair.0.as_ref() == json.as_ref() {
+        return pair.1.clone();
     }
     json.clone()
 }
@@ -357,7 +375,7 @@ impl StateFeed {
     pub fn subscribe(&self, kind: SliceKind) -> SliceSubscription {
         SliceSubscription {
             inner: self.hub.subscribe(SliceKey(kind)),
-            strip_initial_effects: kind == SliceKind::Farm,
+            clean_farm: self.feeds.get(kind).clean_farm.clone(),
         }
     }
 
@@ -745,20 +763,30 @@ mod tests {
         let feed = Arc::new(StateFeed::new());
         let farm_feed = &feed.feeds().farm;
 
-        let frame_with_effect = json!({
-            "seq": 5,
-            "view": { "level": {}, "plots": {}, "plays": {} },
-            "progress": null,
-            "effects": [{ "kind": "levelUp", "level": 2 }]
-        })
-        .to_string();
-        farm_feed.publish_if_newer(5, frame_with_effect);
+        let empty_view = FarmView {
+            level: FarmLevel::default(),
+            plots: Default::default(),
+            plays: Default::default(),
+            decorations: Vec::new(),
+        };
+        let frame_with_effect = FarmFrame {
+            seq: 5,
+            view: empty_view.clone(),
+            progress: None,
+            effects: vec![vibevalley_protocol::GameEffect::LevelUp(vibevalley_protocol::GameEffectLevelUp { level: 2 })],
+        };
+        assert!(farm_feed.publish_farm_if_newer(&frame_with_effect));
 
         let mut initial_stream = feed.subscribe(SliceKind::Farm).into_json_watch_stream(None);
         let (seq, json_str) = initial_stream.next().await.unwrap();
         assert_eq!(seq, 5);
-        let parsed: Value = serde_json::from_str(&json_str).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
         assert_eq!(parsed["effects"], json!([]));
+
+        let mut initial_sub = feed.subscribe(SliceKind::Farm);
+        let initial_frame = initial_sub.borrow_and_update(true);
+        let parsed_sub: serde_json::Value = serde_json::from_str(&initial_frame.json).unwrap();
+        assert_eq!(parsed_sub["effects"], json!([]));
 
         let mut resume_stream = feed.subscribe(SliceKind::Farm).into_json_watch_stream(Some(5));
         assert!(
@@ -766,19 +794,19 @@ mod tests {
             "matching Last-Event-ID must skip initial snapshot"
         );
 
-        let next_frame = json!({
-            "seq": 6,
-            "view": { "level": {}, "plots": {}, "plays": {} },
-            "progress": null,
-            "effects": [{ "kind": "levelUp", "level": 3 }]
-        })
-        .to_string();
-        farm_feed.publish_if_newer(6, next_frame);
+        let next_frame = FarmFrame {
+            seq: 6,
+            view: empty_view,
+            progress: None,
+            effects: vec![vibevalley_protocol::GameEffect::LevelUp(vibevalley_protocol::GameEffectLevelUp { level: 3 })],
+        };
+        assert!(farm_feed.publish_farm_if_newer(&next_frame));
 
         let (seq6, json6) = resume_stream.next().await.unwrap();
         assert_eq!(seq6, 6);
-        let parsed6: Value = serde_json::from_str(&json6).unwrap();
-        assert_eq!(parsed6["effects"], json!([{ "kind": "levelUp", "level": 3 }]));
+        let parsed6: serde_json::Value = serde_json::from_str(&json6).unwrap();
+        assert_eq!(parsed6["effects"].as_array().map(Vec::len), Some(1));
+        assert_eq!(parsed6["effects"][0]["level"], 3);
     }
 
     #[tokio::test]

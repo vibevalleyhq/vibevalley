@@ -1025,7 +1025,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
     assert_eq!(discover_body["result"]["stateless"], true);
     assert_eq!(discover_body["result"]["capabilities"]["extensions"][EXT_SKILLS]["directoryRead"], true);
 
-    // 2. SEP-2640 skills/list returns all 4 note type skills.
+    // 2. SEP-2640 skills/list returns all 5 built-in note skills.
     let skills = agent()
         .post(&mcp_url)
         .json(&json!({ "jsonrpc": "2.0", "id": 2, "method": "skills/list", "params": {} }))
@@ -1033,7 +1033,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         .unwrap();
     assert_eq!(skills.status().as_u16(), 200);
     let skills_body: Value = skills.json().unwrap();
-    assert_eq!(skills_body["result"]["skills"].as_array().unwrap().len(), 4);
+    assert_eq!(skills_body["result"]["skills"].as_array().unwrap().len(), 5);
 
     // 3. SEP-2243 Mcp-Name mismatch returns HTTP 400 with -32020.
     let mismatch = agent()

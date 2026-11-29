@@ -204,7 +204,7 @@ export function ThreadPane(props: { thread: Channel; point: number | undefined; 
   const notifies = useIntents(notifySet);
   const now = useNow();
   const sessions = () => sessionsSlice()?.sessions ?? [];
-  const session = () => threadOwnerOf(props.thread, sessions());
+  const session = () => threadOwnerOf(props.thread, sessions(), board()?.issues);
   const status = () => {
     const s = session();
     return s

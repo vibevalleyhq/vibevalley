@@ -34,6 +34,9 @@ pub struct NoteManifest {
     /// Type-specific lightweight metadata (e.g. `viewport`, `diagramKind`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, Value>,
+    /// When `Some(false)`, hides internal backing notes (e.g. BaseRow pages) from the PageTree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_tree: Option<bool>,
 }
 
 /// Constructs a default manifest for a newly created note directory.
@@ -47,6 +50,7 @@ pub fn default_manifest(id: impl Into<String>, note_type: NoteType, title: impl 
         entry: spec.entry_path.to_owned(),
         files: vec![spec.entry_path.to_owned()],
         meta: BTreeMap::new(),
+        in_tree: None,
     }
 }
 

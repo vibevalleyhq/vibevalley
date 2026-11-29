@@ -52,6 +52,18 @@ impl SessionEngine {
     pub async fn drain_passive_context_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
         Ok(self.0.ctx.service.session.drain_passive_context(session_id, now()).await?)
     }
+
+    pub async fn has_pending_issue_comments_async(&self, session_id: &str) -> Result<bool> {
+        Ok(self.0.ctx.service.session.has_pending_issue_comments(session_id).await?)
+    }
+
+    pub async fn claim_pending_issue_comments_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+        Ok(self.0.ctx.service.session.claim_pending_issue_comments(session_id, now()).await?)
+    }
+
+    pub async fn requeue_claimed_mailboxes_async(&self, ids: &[i64]) -> Result<()> {
+        Ok(self.0.ctx.service.session.requeue_claimed_mailboxes(ids, now()).await?)
+    }
 }
 
 #[cfg(test)]

@@ -181,7 +181,7 @@ impl BridgeHub {
             if let Ok(running) = running_rx.await {
                 let close_now = cx.update(|cx| cx.global_mut::<crate::serving::RunningServer>().install(running));
                 if let Some(running) = close_now {
-                    cx.background_executor().spawn(async move { running.shutdown() }).detach();
+                    vibevalley_kit::rt::current_or_global_handle().spawn(async move { running.shutdown_async().await });
                 }
             }
         })
@@ -235,12 +235,12 @@ impl BridgeHub {
                 }
                 Ok(_) => {
                     cx.set_global(ActiveDesktopConnection(Arc::new(connection::Mode::Embedded)));
-                    Arc::new(late::LateServer::spawn(move || {
+                    Arc::new(late::LateServer::spawn_async(async move {
                         let home = server_home();
                         tracing::info!(home = %home.display(), "starting embedded VibeValley server");
                         let mut config: vibevalley_server::Config = crate::serving::config(&home, crate::serving::work_root());
                         config.host_debug = Some(Arc::new(host_debug_for_boot.clone()));
-                        match vibevalley_server::create_app_blocking(config) {
+                        match vibevalley_server::create_app(config).await {
                             Ok(app) => {
                                 let server = app.server();
                                 let preference =
@@ -281,7 +281,7 @@ impl BridgeHub {
                                 });
                                 let running = crate::serving::Running::new(app, listener, announced, Some(wake_observer));
                                 if let Err(running) = running_tx.send(running) {
-                                    running.shutdown();
+                                    running.shutdown_async().await;
                                 }
                                 server
                             }
@@ -326,7 +326,7 @@ impl vibevalley_server::gateway::bridge::Outlet for ChannelOutlet {
 }
 
 /// Handles desktop Control Plane connection inspection and switching without touching `crates/protocol`.
-pub(super) fn handle_desktop_connection_op(
+pub(super) async fn handle_desktop_connection_op_async(
     op: &str,
     payload: Value,
     home: &std::path::Path,
@@ -346,7 +346,7 @@ pub(super) fn handle_desktop_connection_op(
                 Ok(req) => req,
                 Err(err) => return refusal(BizCode::InvalidInput, format!("invalid connection request: {err}")),
             };
-            match connection::configure_remote(home, req) {
+            match connection::configure_remote_async(home, req).await {
                 Ok(_) => reply_snapshot(),
                 Err(err) => refusal(BizCode::InvalidInput, err),
             }

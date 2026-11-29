@@ -206,7 +206,7 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
         ..Vendors::default()
     };
 
-    vibevalley_server::app::create_app_with_overrides_blocking(
+    vibevalley_runtime::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "0.1.0-dual-db-test".into(),
             registry: Some(Arc::new(registry)),
@@ -226,7 +226,7 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
             }),
             ..Default::default()
         },
-    )
+    ))
     .unwrap()
 }
 
@@ -483,13 +483,101 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     .unwrap();
     drop(durable);
 
+    // 14. Batch 2: composite-PK read cursor, DM without peer_id, and pre-hire primary thread words -> hire ingestion
+    ok(&started, "channel.markRead", json!({ "id": eng_id, "number": 2 }));
+    let dm_id = ok(&started, "channel.direct.create", json!({ "agent": reviewer.id }))
+        .as_str()
+        .unwrap()
+        .to_string();
+    ok(
+        &started,
+        "channel.message.send",
+        json!({ "id": dm_id, "text": "dm across dual db", "sendKey": "dual-dm-1" }),
+    );
+    let pre_issue = ok(
+        &started,
+        "issue.create",
+        json!({ "title": "Pre-hire Dual Issue", "description": "Verify primary thread pre-hire queue", "agent": reviewer.id }),
+    );
+    let pre_id = pre_issue["id"].as_str().unwrap().to_string();
+    ok(
+        &started,
+        "issue.comment.create",
+        json!({ "id": pre_id, "text": "pre-hire dual-db note", "sendKey": "dual-pre-1" }),
+    );
+    ok(&started, "issue.status.update", json!({ "id": pre_id, "status": "todo" }));
+    vibevalley_runtime::rt::block_on(async {
+        let pre_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let env = started.router().call_as_async(Caller::User, "issue.run.list", json!({ "id": pre_id })).await;
+            assert_eq!(env.biz_code, 0, "issue.run.list failed: {}", env.message);
+            let has_run = env.data.as_ref().and_then(|d| d.as_array()).is_some_and(|runs| !runs.is_empty());
+            if has_run || tokio::time::Instant::now() >= pre_deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+
+    // 15. Batch 4: canonical entity_link across reopen (related, projects, discusses, agent discovery, parsed mentions)
+    let issue_number = created_issue["number"].as_i64().unwrap();
+    let peer_issue = ok(&started, "issue.create", json!({ "title": "Dual DB Peer Issue", "repo": "acme/dual" }));
+    let peer_id = peer_issue["id"].as_str().unwrap().to_string();
+    ok(
+        &started,
+        "issue.update",
+        json!({
+            "id": issue_id,
+            "repo": "acme/dual",
+            "relations": [{ "kind": "related", "issue": peer_id }]
+        }),
+    );
+    ok(
+        &started,
+        "entity.link.upsert",
+        json!({
+            "source": { "kind": "issue", "id": issue_id },
+            "kind": "in_project",
+            "target": { "kind": "project", "id": "acme/extra" }
+        }),
+    );
+    ok(
+        &started,
+        "entity.link.upsert",
+        json!({
+            "source": { "kind": "channel", "id": eng_id },
+            "kind": "discusses",
+            "target": { "kind": "issue", "id": issue_id }
+        }),
+    );
+    let agent_up = vibevalley_runtime::rt::block_on(started.router().call_as_async(
+        Caller::Orchestrator,
+        "entity.link.upsert",
+        json!({
+            "source": { "kind": "issue", "id": pre_id },
+            "kind": "related",
+            "target": { "kind": "issue", "id": issue_id },
+            "reason": "Cross-repo dual db link"
+        }),
+    ));
+    assert_eq!(agent_up.biz_code, 0, "agent entity.link.upsert failed: {}", agent_up.message);
+    ok(
+        &started,
+        "channel.message.send",
+        json!({
+            "id": eng_id,
+            "text": format!("Tracking #{issue_number} and [[note:{md_note_id}]]"),
+            "sendKey": "dual-mention-1"
+        }),
+    );
+
     // Verify slice feed snapshot works before shutdown.
     vibevalley_runtime::rt::block_on(started.ctx().feed.flush());
     let board_json = started.ctx().feed.snapshot_json(SliceKind::Board);
     assert!(board_json.contains("Dual DB Issue"));
 
     // Clean shutdown and reopen to prove full persistence across restart.
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 
     let reopened = start_server(home, database_url, &wx.base_url);
 
@@ -513,8 +601,39 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
 
     let msgs = ok(&reopened, "channel.message.list", json!({ "id": eng_id }));
     assert!(msgs.to_string().contains("hello from dual db"));
+    let hello_msg = msgs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["text"] == "hello from dual db")
+        .expect("hello message persisted");
+    assert!(hello_msg["from"].as_str().is_some(), "inline sender id persisted: {hello_msg}");
+    assert!(
+        !hello_msg["name"].as_str().unwrap_or_default().is_empty(),
+        "inline sender name persisted: {hello_msg}"
+    );
     let pins = ok(&reopened, "channel.pin.list", json!({ "id": eng_id }));
     assert!(pins.as_array().unwrap().iter().any(|p| p["id"] == msg_id));
+
+    let dm_reopened = ok(&reopened, "channel.direct.create", json!({ "agent": reviewer.id }))
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(dm_reopened, dm_id);
+    let dm_msgs = ok(&reopened, "channel.message.list", json!({ "id": dm_id }));
+    assert!(dm_msgs.to_string().contains("dm across dual db"));
+
+    let pre_thread_id = ok(&reopened, "issue.conversation.get", json!({ "id": pre_id }))
+        .as_str()
+        .expect("primary thread id persisted in entity_link")
+        .to_string();
+    let thread_msgs = ok(&reopened, "channel.message.list", json!({ "id": pre_thread_id }));
+    assert!(thread_msgs.to_string().contains("pre-hire dual-db note"), "{thread_msgs}");
+    let pre_runs = ok(&reopened, "issue.run.list", json!({ "id": pre_id }));
+    assert!(
+        !pre_runs.as_array().unwrap().is_empty(),
+        "hired session runs must resolve via issue executions after reopen"
+    );
 
     vibevalley_runtime::rt::block_on(reopened.ctx().feed.flush());
     let collab: vibevalley_protocol::CollabSlice = serde_json::from_str(&reopened.ctx().feed.snapshot_json(SliceKind::Collab)).unwrap();
@@ -550,6 +669,41 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             .any(|d| d["id"] == device_id && d["name"] == "DualDB CLI")
     );
 
+    let issue_links = ok(&reopened, "entity.link.list", json!({ "entityKind": "issue", "entityId": issue_id }));
+    let backlinks = issue_links["backlinks"].as_array().unwrap();
+    let outgoing = issue_links["outgoing"].as_array().unwrap();
+    assert!(
+        backlinks
+            .iter()
+            .any(|l| l["kind"] == "discusses" && l["sourceKind"] == "channel" && l["sourceId"] == eng_id),
+        "discusses link must persist across reopen: {issue_links}"
+    );
+    assert!(
+        outgoing
+            .iter()
+            .chain(backlinks.iter())
+            .any(|l| l["kind"] == "related" && l["origin"] == "agent" && l["reason"] == "Cross-repo dual db link"),
+        "agent discovery link + reason must persist: {issue_links}"
+    );
+    assert!(
+        backlinks
+            .iter()
+            .any(|l| l["kind"] == "mentions" && l["origin"] == "parsed" && l["sourceKind"] == "message"),
+        "parsed message mention must persist: {issue_links}"
+    );
+    let reopened_primary = issues.as_array().unwrap().iter().find(|i| i["id"] == issue_id).unwrap();
+    let reopened_peer = issues.as_array().unwrap().iter().find(|i| i["id"] == peer_id).unwrap();
+    let projects: Vec<&str> = reopened_primary["projects"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    assert_eq!(projects, vec!["acme/dual", "acme/extra"]);
+    assert!(
+        reopened_peer["relations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["kind"] == "related" && r["issue"] == issue_id),
+        "canonical single-row related must hydrate both peers: {reopened_peer}"
+    );
+
     let durable2 = vibevalley_runtime::rt::block_on(reopened.test_internals().service.durable()).unwrap();
     let doc = vibevalley_runtime::rt::block_on(durable2.read_async(|rd| Box::pin(rd.document_async("dual", "e2e", "state"))))
         .unwrap()
@@ -559,7 +713,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     assert_eq!(entries2.len(), 1);
     drop(durable2);
 
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 
 #[test]
