@@ -3,77 +3,183 @@ import { z } from "zod";
 import type { Codec } from "../codec";
 import { IssueId, MessageId, NoteId, SessionId, SuggestionId } from "../common/schema";
 import {
+  BaseAgentColumnConfig,
   BaseColumnKind,
+  BaseDecoration,
   BaseFilterConjunction,
   BaseFilterOp,
+  BaseFilterRule,
   BaseGalleryAspectRatio,
   BaseGalleryCardSize,
+  BaseGalleryConfig,
   BaseGalleryFit,
   BaseMutateOp,
+  BaseRunAgentColumnRequest,
+  BaseSelectOption,
+  BaseSortRule,
+  BaseSummaryConfig,
   BaseSummaryOp,
+  BaseSummaryResult,
   BaseTemplateKind,
   BaseViewKind,
+  BaseViewRequest,
+  DocChartSeries,
+  DocKpiItem,
   EmbedDisplayMode,
   EmbedKind,
   EntityKind,
+  EntityLink,
+  EntityLinkListRequest,
+  EntityLinkListResult,
   LinkOrigin,
   MediaAnnotationKind,
   MediaAnnotationSeverity,
   MediaAnnotationSide,
   MediaAnnotationStatus,
+  NoteAnnotationDeleteRequest,
+  NoteAnnotationMutationResult,
+  NoteAnnotationUpsertRequest,
+  NoteCard,
+  NoteCollabExportRequest,
+  NoteCollabExportResult,
+  NoteCollabImportRequest,
+  NoteCollabImportResult,
+  NoteContent,
+  NoteDocViewRequest,
+  NoteEmbedUnfurlRequest,
+  NoteFileContent,
+  NoteFileDeleteRequest,
+  NoteFileDeleteResult,
   NoteFileEncoding,
+  NoteFileGetRequest,
+  NoteFileListRequest,
+  NoteFileListResult,
+  NoteFileMeta,
+  NoteFileWriteItem,
+  NoteFileWriteRequest,
+  NoteFileWriteResult,
+  NoteHistoryCompactRequest,
+  NoteHistoryEntry,
+  NoteHistoryForkRequest,
+  NoteHistoryPreviewRequest,
+  NoteHistoryPreviewResult,
+  NoteHistoryRestoreRequest,
+  NoteHistoryUndoOriginRequest,
+  NoteLinkRef,
+  NoteListRequest,
   NotePdfPreset,
+  NotePresenceFollowRequest,
   NotePresenceKind,
+  NotePresenceUpdateRequest,
+  NotePreviewKpi,
+  NotePreviewMinimapShape,
+  NotePreviewSwatch,
+  NoteReadRequest,
+  NoteRequest,
+  NoteReviewSyncRequest,
   NoteType,
+  NoteTypeGuide,
+  NoteTypeInfo,
+  NoteTypeReadRequest,
+  NoteUpdateRequest,
+  NoteVersion,
+  NoteVersionRequest,
   RelationKind,
   ReviewSyncDirection,
+  SuggestionChange,
   SuggestionStatus,
+  SvgNodeAnnotation,
+  ViewportRect,
 } from "./schema.gen";
 import type * as T from "./shapes.gen";
 
 export {
+  BaseAgentColumnConfig,
   BaseColumnKind,
+  BaseDecoration,
   BaseFilterConjunction,
   BaseFilterOp,
+  BaseFilterRule,
   BaseGalleryAspectRatio,
   BaseGalleryCardSize,
+  BaseGalleryConfig,
   BaseGalleryFit,
   BaseMutateOp,
+  BaseRunAgentColumnRequest,
+  BaseSelectOption,
+  BaseSortRule,
+  BaseSummaryConfig,
   BaseSummaryOp,
+  BaseSummaryResult,
   BaseTemplateKind,
   BaseViewKind,
+  BaseViewRequest,
+  DocChartSeries,
+  DocKpiItem,
   EmbedDisplayMode,
   EmbedKind,
   EntityKind,
+  EntityLink,
+  EntityLinkListRequest,
+  EntityLinkListResult,
   LinkOrigin,
   MediaAnnotationKind,
   MediaAnnotationSeverity,
   MediaAnnotationSide,
   MediaAnnotationStatus,
+  NoteAnnotationDeleteRequest,
+  NoteAnnotationMutationResult,
+  NoteAnnotationUpsertRequest,
+  NoteCard,
+  NoteCollabExportRequest,
+  NoteCollabExportResult,
+  NoteCollabImportRequest,
+  NoteCollabImportResult,
+  NoteContent,
+  NoteDocViewRequest,
+  NoteEmbedUnfurlRequest,
+  NoteFileContent,
+  NoteFileDeleteRequest,
+  NoteFileDeleteResult,
   NoteFileEncoding,
+  NoteFileGetRequest,
+  NoteFileListRequest,
+  NoteFileListResult,
+  NoteFileMeta,
+  NoteFileWriteItem,
+  NoteFileWriteRequest,
+  NoteFileWriteResult,
+  NoteHistoryCompactRequest,
+  NoteHistoryEntry,
+  NoteHistoryForkRequest,
+  NoteHistoryPreviewRequest,
+  NoteHistoryPreviewResult,
+  NoteHistoryRestoreRequest,
+  NoteHistoryUndoOriginRequest,
+  NoteLinkRef,
+  NoteListRequest,
   NotePdfPreset,
+  NotePresenceFollowRequest,
   NotePresenceKind,
+  NotePresenceUpdateRequest,
+  NotePreviewKpi,
+  NotePreviewMinimapShape,
+  NotePreviewSwatch,
+  NoteReadRequest,
+  NoteRequest,
+  NoteReviewSyncRequest,
   NoteType,
+  NoteTypeGuide,
+  NoteTypeInfo,
+  NoteTypeReadRequest,
+  NoteUpdateRequest,
+  NoteVersionRequest,
   RelationKind,
   ReviewSyncDirection,
+  SuggestionChange,
+  SvgNodeAnnotation,
+  ViewportRect,
 };
-
-export const NoteCard = z.object({
-  id: NoteId,
-  title: z.string(),
-  noteType: NoteType,
-  version: z.number(),
-  note: z.string(),
-}) satisfies Codec<T.NoteCard>;
-
-const NoteVersion = z.object({
-  version: z.number(),
-  size: z.number(),
-  note: z.string(),
-  by: z.string(),
-  byName: z.string(),
-  at: z.number(),
-}) satisfies Codec<T.NoteVersion>;
 
 export const NoteCover = z.object({
   path: z.string(),
@@ -151,26 +257,6 @@ export const NotePreviewOutlineItem = z.object({
   checked: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.NotePreviewOutlineItem>;
 
-export const NotePreviewSwatch = z.object({
-  name: z.string(),
-  light: z.string(),
-  dark: z.exactOptional(z.string()),
-}) satisfies Codec<T.NotePreviewSwatch>;
-
-export const NotePreviewKpi = z.object({
-  label: z.string(),
-  value: z.string(),
-}) satisfies Codec<T.NotePreviewKpi>;
-
-export const NotePreviewMinimapShape = z.object({
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-  kind: z.string(),
-  label: z.exactOptional(z.string()),
-}) satisfies Codec<T.NotePreviewMinimapShape>;
-
 export const NotePreview = z.discriminatedUnion("_tag", [
   z.object({
     _tag: z.literal("doc"),
@@ -222,93 +308,6 @@ export const Note = z.object({
   cover: z.exactOptional(NoteCover),
 }) satisfies Codec<T.Note>;
 
-export const NoteFileMeta = z.object({
-  path: z.string(),
-  mime: z.string(),
-  size: z.number(),
-  hash: z.string(),
-  updatedAt: z.number(),
-}) satisfies Codec<T.NoteFileMeta>;
-
-export const NoteFileListRequest = z.object({
-  id: NoteId,
-  prefix: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteFileListRequest>;
-
-export const NoteFileListResult = z.object({
-  noteId: NoteId,
-  seq: z.number(),
-  files: z.array(NoteFileMeta),
-}) satisfies Codec<T.NoteFileListResult>;
-
-export const NoteFileGetRequest = z.object({
-  id: NoteId,
-  path: z.string(),
-  version: z.exactOptional(z.number()),
-}) satisfies Codec<T.NoteFileGetRequest>;
-
-export const NoteFileContent = z.object({
-  noteId: NoteId,
-  path: z.string(),
-  mime: z.string(),
-  encoding: NoteFileEncoding,
-  content: z.string(),
-  size: z.number(),
-  hash: z.string(),
-  updatedAt: z.number(),
-}) satisfies Codec<T.NoteFileContent>;
-
-export const NoteFileWriteItem = z.object({
-  path: z.string(),
-  content: z.string(),
-  encoding: z.exactOptional(NoteFileEncoding),
-  mime: z.exactOptional(z.string()),
-  expectedHash: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteFileWriteItem>;
-
-export const NoteFileWriteRequest = z.object({
-  id: NoteId,
-  files: z.array(NoteFileWriteItem),
-  origin: z.exactOptional(z.string()),
-  summary: z.exactOptional(z.string()),
-  announce: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.NoteFileWriteRequest>;
-
-export const NoteFileDeleteRequest = z.object({
-  id: NoteId,
-  path: z.string(),
-  origin: z.exactOptional(z.string()),
-  summary: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteFileDeleteRequest>;
-
-export const NoteFileDeleteResult = z.object({
-  noteId: NoteId,
-  seq: z.number(),
-  path: z.string(),
-  frontiers: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteFileDeleteResult>;
-
-export const NoteTypeInfo = z.object({
-  type: NoteType,
-  title: z.string(),
-  summary: z.string(),
-  entry: z.string(),
-  references: z.array(z.string()),
-}) satisfies Codec<T.NoteTypeInfo>;
-
-export const NoteTypeReadRequest = z.object({
-  type: NoteType,
-  reference: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteTypeReadRequest>;
-
-export const NoteTypeGuide = z.object({
-  type: NoteType,
-  title: z.string(),
-  reference: z.string().nullable(),
-  content: z.string(),
-  references: z.array(z.string()),
-}) satisfies Codec<T.NoteTypeGuide>;
-
 export const NoteViewContext = z.object({
   noteId: NoteId,
   noteType: NoteType,
@@ -326,49 +325,6 @@ export const NoteViewContext = z.object({
   summary: z.exactOptional(z.string().max(2000)),
 }) satisfies Codec<T.NoteViewContext>;
 
-export const NoteRequest = z.object({
-  title: z.string(),
-  noteType: NoteType,
-  parentId: z.exactOptional(NoteId),
-  sortOrder: z.exactOptional(z.number()),
-  inTree: z.exactOptional(z.boolean()),
-  content: z.exactOptional(z.string()),
-  files: z.exactOptional(z.array(NoteFileWriteItem)),
-  announce: z.exactOptional(z.boolean()),
-  note: z.exactOptional(z.string()),
-  channel: z.exactOptional(z.string()),
-  issue: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteRequest>;
-
-export const NoteVersionRequest = z.object({
-  id: NoteId,
-  content: z.exactOptional(z.string()),
-  note: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteVersionRequest>;
-
-export const NoteUpdateRequest = z.object({
-  id: NoteId,
-  title: z.exactOptional(z.string()),
-  parentId: z.exactOptional(z.string()),
-  sortOrder: z.exactOptional(z.number()),
-  inTree: z.exactOptional(z.boolean()),
-  issue: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteUpdateRequest>;
-
-export const NoteListRequest = z.object({
-  channel: z.exactOptional(z.string()),
-  issue: z.exactOptional(z.string()),
-  noteType: z.exactOptional(NoteType),
-  parentId: z.exactOptional(NoteId),
-}) satisfies Codec<T.NoteListRequest>;
-
-export const NoteReadRequest = z.object({
-  id: NoteId,
-  version: z.exactOptional(z.number()),
-}) satisfies Codec<T.NoteReadRequest>;
-
-export const NoteContent = z.object({ version: z.number(), content: z.string() }) satisfies Codec<T.NoteContent>;
-
 export const NoteEvent = z.discriminatedUnion("_tag", [
   z.object({
     _tag: z.literal("Files"),
@@ -380,14 +336,6 @@ export const NoteEvent = z.discriminatedUnion("_tag", [
   }),
   z.object({ _tag: z.literal("Reset") }),
 ]) satisfies Codec<T.NoteEvent>;
-
-export const SuggestionChange = z.object({
-  content: z.exactOptional(z.string()),
-  patch: z.exactOptional(z.string()),
-  target: z.exactOptional(z.string()),
-  delete: z.exactOptional(z.boolean()),
-  summary: z.exactOptional(z.string()),
-}) satisfies Codec<T.SuggestionChange>;
 
 export const Suggestion = z.object({
   id: SuggestionId,
@@ -407,14 +355,6 @@ export const Suggestion = z.object({
   endOffset: z.exactOptional(z.number().int().min(0)),
 }) satisfies Codec<T.Suggestion>;
 
-export const NoteFileWriteResult = z.object({
-  noteId: NoteId,
-  seq: z.number(),
-  files: z.array(NoteFileMeta),
-  frontiers: z.exactOptional(z.string()),
-  suggestions: z.exactOptional(z.array(Suggestion)),
-}) satisfies Codec<T.NoteFileWriteResult>;
-
 export const SuggestionCreate = z.object({
   path: z.string(),
   baseRev: z.number(),
@@ -427,14 +367,6 @@ export const SuggestionCreate = z.object({
 }) satisfies Codec<T.SuggestionCreate>;
 
 export const SuggestionEvent = z.object({ _tag: z.literal("Suggestions"), suggestions: z.array(Suggestion) }) satisfies Codec<T.SuggestionEvent>;
-
-export const ViewportRect = z.object({
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-  zoom: z.exactOptional(z.number()),
-}) satisfies Codec<T.ViewportRect>;
 
 export const NotePresence = z.object({
   id: z.string(),
@@ -457,105 +389,16 @@ export const NotePresence = z.object({
   updatedAt: z.number(),
 }) satisfies Codec<T.NotePresence>;
 
-export const NotePresenceUpdateRequest = z.object({
-  id: NoteId,
-  presence: z.exactOptional(NotePresence),
-  peerId: z.exactOptional(z.string()),
-}) satisfies Codec<T.NotePresenceUpdateRequest>;
-
-export const NotePresenceFollowRequest = z.object({
-  id: NoteId,
-}) satisfies Codec<T.NotePresenceFollowRequest>;
-
 export const NotePresenceEvent = z.discriminatedUnion("_tag", [
   z.object({ _tag: z.literal("Snapshot"), peers: z.array(NotePresence) }),
   z.object({ _tag: z.literal("Upsert"), peer: NotePresence }),
   z.object({ _tag: z.literal("Remove"), peerId: z.string() }),
 ]) satisfies Codec<T.NotePresenceEvent>;
 
-export const NoteHistoryEntry = z.object({
-  frontiers: z.string(),
-  author: z.string(),
-  agent: z.exactOptional(z.string()),
-  sessionId: z.exactOptional(SessionId),
-  turn: z.exactOptional(z.number()),
-  origin: z.string(),
-  summary: z.exactOptional(z.string()),
-  at: z.number(),
-}) satisfies Codec<T.NoteHistoryEntry>;
-
 export const NoteHistoryListRequest = z.object({
   id: NoteId,
   limit: z.exactOptional(z.number().int().min(1)),
 }) satisfies Codec<T.NoteHistoryListRequest>;
-
-export const NoteHistoryPreviewRequest = z.object({
-  id: NoteId,
-  frontiers: z.string(),
-}) satisfies Codec<T.NoteHistoryPreviewRequest>;
-
-export const NoteHistoryPreviewResult = z.object({
-  noteId: NoteId,
-  noteType: NoteType,
-  frontiers: z.string(),
-  entry: z.exactOptional(NoteHistoryEntry),
-  files: z.array(NoteFileContent),
-}) satisfies Codec<T.NoteHistoryPreviewResult>;
-
-export const NoteHistoryRestoreRequest = z.object({
-  id: NoteId,
-  frontiers: z.string(),
-  note: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteHistoryRestoreRequest>;
-
-export const NoteHistoryForkRequest = z.object({
-  id: NoteId,
-  frontiers: z.string(),
-  title: z.exactOptional(z.string()),
-  channel: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteHistoryForkRequest>;
-
-export const NoteHistoryUndoOriginRequest = z.object({
-  id: NoteId,
-  origin: z.string(),
-}) satisfies Codec<T.NoteHistoryUndoOriginRequest>;
-
-export const NoteHistoryCompactRequest = z.object({
-  id: NoteId,
-}) satisfies Codec<T.NoteHistoryCompactRequest>;
-
-export const NoteCollabExportRequest = z.object({
-  id: NoteId,
-  versionVector: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteCollabExportRequest>;
-
-export const NoteCollabExportResult = z.object({
-  noteId: NoteId,
-  seq: z.number(),
-  versionVector: z.string(),
-  frontiers: z.string(),
-  snapshot: z.boolean(),
-  update: z.string(),
-}) satisfies Codec<T.NoteCollabExportResult>;
-
-export const NoteCollabImportRequest = z.object({
-  id: NoteId,
-  update: z.string(),
-  clientVersionVector: z.exactOptional(z.string()),
-  origin: z.exactOptional(z.string()),
-  summary: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteCollabImportRequest>;
-
-export const NoteCollabImportResult = z.object({
-  noteId: NoteId,
-  seq: z.number(),
-  versionVector: z.string(),
-  frontiers: z.string(),
-  files: z.array(NoteFileMeta),
-  deleted: z.array(z.string()),
-  serverUpdate: z.exactOptional(z.string()),
-  serverSnapshot: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.NoteCollabImportResult>;
 
 export const EntityRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("channel"), id: z.string() }),
@@ -567,45 +410,11 @@ export const EntityRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pull"), id: z.string() }),
 ]) satisfies Codec<T.EntityRef>;
 
-export const NoteLinkRef = z.object({
-  kind: EntityKind,
-  id: z.string(),
-  relation: RelationKind,
-  title: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteLinkRef>;
-
 export const NoteTreeMoveRequest = z.object({
   id: NoteId,
   parentId: z.exactOptional(NoteId),
   sortOrder: z.number().int(),
 }) satisfies Codec<T.NoteTreeMoveRequest>;
-
-export const EntityLink = z.object({
-  id: z.string(),
-  sourceKind: EntityKind,
-  sourceId: z.string(),
-  kind: RelationKind,
-  targetKind: EntityKind,
-  targetId: z.string(),
-  origin: LinkOrigin,
-  reason: z.exactOptional(z.string()),
-  createdBy: z.string(),
-  title: z.exactOptional(z.string()),
-  noteType: z.exactOptional(NoteType),
-  createdAt: z.number(),
-}) satisfies Codec<T.EntityLink>;
-
-export const EntityLinkListRequest = z.object({
-  entityKind: EntityKind,
-  entityId: z.string(),
-  kind: z.exactOptional(RelationKind),
-  origin: z.exactOptional(LinkOrigin),
-}) satisfies Codec<T.EntityLinkListRequest>;
-
-export const EntityLinkListResult = z.object({
-  outgoing: z.array(EntityLink),
-  backlinks: z.array(EntityLink),
-}) satisfies Codec<T.EntityLinkListResult>;
 
 export const EntityLinkUpsertRequest = z.object({
   source: EntityRef,
@@ -670,54 +479,6 @@ export const BaseAnnotationRef = z.object({
   number: z.exactOptional(z.number().int().min(0)),
 }) satisfies Codec<T.BaseAnnotationRef>;
 
-export const NoteAnnotationUpsertRequest = z.object({
-  id: NoteId,
-  blockId: z.exactOptional(z.string()),
-  annotation: MediaAnnotation,
-  baseNoteId: z.exactOptional(NoteId),
-  baseSheetId: z.exactOptional(z.string()),
-  origin: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteAnnotationUpsertRequest>;
-
-export const NoteAnnotationDeleteRequest = z.object({
-  id: NoteId,
-  blockId: z.exactOptional(z.string()),
-  annotationId: z.string(),
-  baseNoteId: z.exactOptional(NoteId),
-  baseSheetId: z.exactOptional(z.string()),
-  origin: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteAnnotationDeleteRequest>;
-
-export const NoteAnnotationMutationResult = z.object({
-  noteId: NoteId,
-  blockId: z.exactOptional(z.string()),
-  annotations: z.array(MediaAnnotation),
-  summary: MediaAnnotationSummary,
-  syncedBaseNoteId: z.exactOptional(NoteId),
-  syncedBaseRowId: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteAnnotationMutationResult>;
-
-export const NoteReviewSyncRequest = z.object({
-  id: NoteId,
-  baseNoteId: z.exactOptional(NoteId),
-  sheetId: z.exactOptional(z.string()),
-  spawnIssueRepo: z.exactOptional(z.string()),
-  direction: z.exactOptional(ReviewSyncDirection),
-  origin: z.exactOptional(z.string()),
-}) satisfies Codec<T.NoteReviewSyncRequest>;
-
-export const DocKpiItem = z.object({
-  label: z.string(),
-  value: z.string(),
-  delta: z.exactOptional(z.string()),
-  tone: z.exactOptional(z.string()),
-}) satisfies Codec<T.DocKpiItem>;
-
-export const DocChartSeries = z.object({
-  name: z.string(),
-  data: z.array(z.number()),
-}) satisfies Codec<T.DocChartSeries>;
-
 export const DocColumn: Codec<T.DocColumn> = z.lazy(() =>
   z.object({
     blocks: z.array(DocBlock),
@@ -731,15 +492,6 @@ export const SvgArtifactStep = z.object({
   summary: z.exactOptional(z.string()),
   focusNodes: z.exactOptional(z.array(z.string())),
 }) satisfies Codec<T.SvgArtifactStep>;
-
-export const SvgNodeAnnotation = z.object({
-  nodeId: z.string(),
-  title: z.string(),
-  detail: z.string(),
-  badge: z.exactOptional(z.string()),
-  link: z.exactOptional(z.string()),
-  statePatchJson: z.exactOptional(z.string()),
-}) satisfies Codec<T.SvgNodeAnnotation>;
 
 export const EmbedMeta = z.object({
   provider: EmbedKind,
@@ -760,10 +512,6 @@ export const EmbedMeta = z.object({
   bvid: z.exactOptional(z.string()),
   statsLabel: z.exactOptional(z.string()),
 }) satisfies Codec<T.EmbedMeta>;
-
-export const NoteEmbedUnfurlRequest = z.object({
-  url: z.string(),
-}) satisfies Codec<T.NoteEmbedUnfurlRequest>;
 
 const BlockKind: Codec<T.BlockKind> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("prose"), text: z.string() }),
@@ -891,10 +639,6 @@ export const DocView = z.object({
   annotationSummary: z.exactOptional(MediaAnnotationSummary),
 }) satisfies Codec<T.DocView>;
 
-export const NoteDocViewRequest = z.object({
-  id: NoteId,
-}) satisfies Codec<T.NoteDocViewRequest>;
-
 export const NoteDocAppendBlockRequest = z.object({
   id: NoteId,
   block: DocBlock,
@@ -934,19 +678,6 @@ export const NoteDocApplyOpsRequest = z.object({
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteDocApplyOpsRequest>;
-
-export const BaseSelectOption = z.object({
-  value: z.string(),
-  label: z.exactOptional(z.string()),
-  color: z.exactOptional(z.string()),
-}) satisfies Codec<T.BaseSelectOption>;
-
-export const BaseAgentColumnConfig = z.object({
-  agentId: z.exactOptional(z.string()),
-  promptTemplate: z.string(),
-  targetColumnId: z.exactOptional(z.string()),
-  spawnIssueRepo: z.exactOptional(z.string()),
-}) satisfies Codec<T.BaseAgentColumnConfig>;
 
 export const BaseCellValue = z.discriminatedUnion("_tag", [
   z.object({ _tag: z.literal("text"), value: z.string() }),
@@ -1013,13 +744,6 @@ export const BaseRow = z.object({
   updatedAt: z.number(),
 }) satisfies Codec<T.BaseRow>;
 
-export const BaseFilterRule = z.object({
-  columnId: z.string(),
-  op: BaseFilterOp,
-  value: z.exactOptional(z.string()),
-  values: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<T.BaseFilterRule>;
-
 export const BaseFilterGroup: Codec<T.BaseFilterGroup> = z.lazy(() =>
   z.object({
     conjunction: BaseFilterConjunction,
@@ -1027,33 +751,6 @@ export const BaseFilterGroup: Codec<T.BaseFilterGroup> = z.lazy(() =>
     groups: z.exactOptional(z.array(BaseFilterGroup)),
   }),
 );
-
-export const BaseSortRule = z.object({
-  columnId: z.string(),
-  desc: z.boolean(),
-}) satisfies Codec<T.BaseSortRule>;
-
-export const BaseSummaryConfig = z.object({
-  columnId: z.string(),
-  op: BaseSummaryOp,
-}) satisfies Codec<T.BaseSummaryConfig>;
-
-export const BaseDecoration = z.object({
-  coverAsset: z.exactOptional(z.string()),
-  coverFocalY: z.exactOptional(z.number()),
-  icon: z.exactOptional(z.string()),
-  accent: z.exactOptional(z.string()),
-  subtitle: z.exactOptional(z.string()),
-}) satisfies Codec<T.BaseDecoration>;
-
-export const BaseGalleryConfig = z.object({
-  coverColumnId: z.exactOptional(z.string()),
-  aspectRatio: z.exactOptional(BaseGalleryAspectRatio),
-  fit: z.exactOptional(BaseGalleryFit),
-  cardSize: z.exactOptional(BaseGalleryCardSize),
-  visibleColumns: z.exactOptional(z.array(z.string())),
-  showSubtitle: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.BaseGalleryConfig>;
 
 export const BaseViewConfig = z.object({
   id: z.string(),
@@ -1092,18 +789,6 @@ export const BaseGroupSnapshot = z.object({
   rowIds: z.array(z.string()),
   count: z.number().int().min(0),
 }) satisfies Codec<T.BaseGroupSnapshot>;
-
-export const BaseSummaryResult = z.object({
-  columnId: z.string(),
-  op: BaseSummaryOp,
-  value: z.string(),
-}) satisfies Codec<T.BaseSummaryResult>;
-
-export const BaseViewRequest = z.object({
-  id: NoteId,
-  sheetId: z.exactOptional(z.string()),
-  viewId: z.exactOptional(z.string()),
-}) satisfies Codec<T.BaseViewRequest>;
 
 export const BaseViewSnapshot = z.object({
   noteId: NoteId,
@@ -1182,14 +867,6 @@ export const BaseRowMutateRequest = z.object({
   rowIds: z.exactOptional(z.array(z.string())),
   origin: z.exactOptional(z.string()),
 }) satisfies Codec<T.BaseRowMutateRequest>;
-
-export const BaseRunAgentColumnRequest = z.object({
-  id: NoteId,
-  sheetId: z.exactOptional(z.string()),
-  columnId: z.string(),
-  rowIds: z.exactOptional(z.array(z.string())),
-  origin: z.exactOptional(z.string()),
-}) satisfies Codec<T.BaseRunAgentColumnRequest>;
 
 export const BaseRunAgentColumnResult = z.object({
   noteId: NoteId,

@@ -15,6 +15,9 @@ use std::collections::BTreeMap;
 
 use ts_rs::{Config, TS};
 
+#[path = "typescript_zod.rs"]
+mod zod;
+
 /// One declaration in a module's file, with its doc comment.
 pub struct Decl {
     pub name: String,
@@ -72,6 +75,8 @@ macro_rules! brands {
                 }
             }
         )*
+
+        const BRAND_NAMES: &[&str] = &[$(stringify!($name)),*];
 
         fn brand_decls(cfg: &Config) -> Vec<Decl> {
             vec![$(declare::<$name>(cfg)),*]
@@ -153,6 +158,65 @@ fn note_type_specs_decl() -> Decl {
     }
 }
 
+fn issue_closed_statuses_decl() -> Decl {
+    let names = crate::contract::ISSUE_CLOSED_STATUSES
+        .iter()
+        .map(|s| serde_json::to_string(s.as_str()).expect("serialize issue status"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Decl {
+        name: "ISSUE_CLOSED_STATUSES".to_owned(),
+        text: format!("export const ISSUE_CLOSED_STATUSES = [{names}] as const;"),
+        is_unit_enum: false,
+    }
+}
+
+fn issue_status_order_decl() -> Decl {
+    let names = crate::contract::ISSUE_STATUS_ORDER
+        .iter()
+        .map(|s| serde_json::to_string(s.as_str()).expect("serialize issue status"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Decl {
+        name: "ISSUE_STATUS_ORDER".to_owned(),
+        text: format!("export const ISSUE_STATUS_ORDER = [{names}] as const;"),
+        is_unit_enum: false,
+    }
+}
+
+fn issue_status_tones_decl() -> Decl {
+    let mut text = String::from("export const ISSUE_STATUS_TONES: Readonly<Record<IssueStatus, IssueStatusTone>> = {\n");
+    for spec in crate::contract::all_issue_status_specs() {
+        let key = serde_json::to_string(spec.status.as_str()).expect("serialize issue status");
+        let tone = serde_json::to_string(spec.tone.as_str()).expect("serialize issue status tone");
+        text.push_str(&format!("  {key}: {tone},\n"));
+    }
+    text.push_str("};");
+    Decl {
+        name: "ISSUE_STATUS_TONES".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
+fn issue_status_specs_decl() -> Decl {
+    let mut text = String::from("export const ISSUE_STATUS_SPECS: Readonly<Record<IssueStatus, IssueStatusSpec>> = {\n");
+    for spec in crate::contract::all_issue_status_specs() {
+        let key = serde_json::to_string(spec.status.as_str()).expect("serialize issue status");
+        let tone = serde_json::to_string(spec.tone.as_str()).expect("serialize issue status tone");
+        text.push_str(&format!(
+            "  {key}: {{ status: {key}, closed: {}, order: {}, tone: {tone} }},\n",
+            spec.closed, spec.order
+        ));
+    }
+    text.push_str("};");
+    Decl {
+        name: "ISSUE_STATUS_SPECS".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
 /// The strings of `type X = "a" | "b";`, when that is all it is.
 fn string_union(decl: &str) -> Option<Vec<&str>> {
     let body = decl.split_once(" = ")?.1.strip_suffix(';')?;
@@ -204,6 +268,13 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             let mut decls = brand_decls(&cfg);
             decls.append(&mut m.decls);
             m.decls = decls;
+        }
+        if m.name == "issue" {
+            let specs_pos = m.decls.iter().position(|d| d.name == "IssueStatusSpec").map_or(m.decls.len(), |i| i + 1);
+            m.decls.insert(specs_pos, issue_closed_statuses_decl());
+            m.decls.insert(specs_pos + 1, issue_status_order_decl());
+            m.decls.insert(specs_pos + 2, issue_status_tones_decl());
+            m.decls.insert(specs_pos + 3, issue_status_specs_decl());
         }
         if m.name == "note" {
             let specs_pos = m.decls.iter().position(|d| d.name == "NoteTypeSpec").map_or(m.decls.len(), |i| i + 1);
@@ -263,17 +334,8 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             }
         }
         out_files.push((format!("packages/protocol/src/{}/shapes.gen.ts", m.name), out));
-
-        let enums: Vec<&str> = m.decls.iter().filter(|d| d.is_unit_enum).map(|d| d.name.as_str()).collect();
-        if !enums.is_empty() {
-            let mut schema = String::from(HEADER);
-            schema.push_str("import { z } from \"zod\";\n\nimport type { Codec } from \"../codec\";\nimport * as T from \"./shapes.gen\";\n\n");
-            for name in enums {
-                schema.push_str(&format!("export const {name} = z.enum(T.{name}Values) satisfies Codec<T.{name}>;\n"));
-            }
-            out_files.push((format!("packages/protocol/src/{}/schema.gen.ts", m.name), schema));
-        }
     }
+    out_files.extend(zod::emit_schema_files(&modules, HEADER, BRAND_NAMES));
     out_files
 }
 

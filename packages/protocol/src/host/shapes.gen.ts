@@ -247,6 +247,37 @@ export type HostSpeechAudioState = { phase: HostSpeechAudioPhase, problem: strin
 export type HostPhoneCallLog = { call: InboxItem, answered: boolean, };
 
 /**
+ * The `host.params` every hosted view opens with: which view, in what locale, motion and connection.
+ * The shell fills `locale`, `motion` and `connectionMode` when the caller leaves them out.
+ */
+export type HostViewParams = { view?: string, locale?: Locale, motion?: HostMotionChoice, route?: string, role?: string, assetsDir?: string, globalShell?: boolean, connectionMode?: DesktopConnectionMode, };
+
+/**
+ * The `host.params` of a workspace chat pane (`workspace-chat`).
+ */
+export type HostChatPaneParams = { tabId: number, cwd: string, repo?: string, sessionId: string, runtime: string, title?: string, };
+
+/**
+ * The `host.params` of a farm form the diorama opens: a plot (`station`) or a helper.
+ */
+export type HostFarmFormParams = { repo: string, station?: number, session?: string, issue?: string, kind: string, helperId?: string, helperName?: string, helperRole?: string, agentId?: string, };
+
+/**
+ * The farm phone's calls: the one ringing, the missed ones, and the history.
+ */
+export type HostFarmCalls = { open: boolean, narrow: boolean, ringing: InboxItem | null, missed: Array<InboxItem>, log: Array<HostPhoneCallLog>, };
+
+/**
+ * The `host.params` of the farm phone overlay (`farm-phone`).
+ */
+export type HostFarmPhoneParams = { unfolded: boolean, calls: HostFarmCalls, };
+
+/**
+ * The `host.params` of the devtools view: docked in the window or in its own.
+ */
+export type HostDevToolsParams = { detached: boolean, };
+
+/**
  * Every `host.*` bridge call answered by the native shell, decoded once at the boundary.
  */
 export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.opening", "payload": HostOpeningPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload };

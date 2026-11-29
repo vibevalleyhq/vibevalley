@@ -1,10 +1,11 @@
 // The file tree: nsh's Tree over the frame Rust keeps (directories load as
 // they expand), with git status colors.
 import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
-import { Button, ContextMenu, MenuItem, MenuSeparator, Tree, type TreeItem } from "nsh/base";
-import { z } from "zod";
+import { Button, ContextMenu, MenuItem, MenuSeparator, Tree } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import type { HostFileTreeFrame, HostTreeItem } from "@vibevalley/protocol";
+import { HostFileTreeFrame as HostFileTreeFrameSchema } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import { IconButton } from "../design/IconButton";
@@ -13,8 +14,8 @@ import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { act, hostApi } from "../infra/bridge";
 import { gitToneIconTone, gitToneTextClass, menuItemClass, menuPopupClass, menuSeparatorClass, PanelEmpty, SectionHead, ShellIconButton } from "./chrome";
 
-export type FileItem = TreeItem & { tone?: string; hidden?: boolean; loading?: boolean; children?: FileItem[] };
-export type FilesFrame = { root?: string; name?: string; items: FileItem[]; expanded?: string[]; selected?: string | null; loading?: boolean };
+export type FileItem = HostTreeItem;
+export type FilesFrame = HostFileTreeFrame;
 
 const UNSUPPORTED_PREVIEW_EXTENSIONS = new Set([
   "pdf",
@@ -105,25 +106,7 @@ function isUnsupportedPreviewFile(path: string): boolean {
   return UNSUPPORTED_PREVIEW_EXTENSIONS.has(base.slice(dot + 1).toLowerCase());
 }
 
-const fileItemSchema: z.ZodType<FileItem> = z.lazy(() =>
-  z.object({
-    id: z.string(),
-    label: z.string(),
-    tone: z.exactOptional(z.string()),
-    hidden: z.exactOptional(z.boolean()),
-    loading: z.exactOptional(z.boolean()),
-    children: z.exactOptional(z.array(fileItemSchema)),
-  }),
-);
-
-export const filesFrameSchema: z.ZodType<FilesFrame> = z.object({
-  root: z.exactOptional(z.string()),
-  name: z.exactOptional(z.string()),
-  items: z.array(fileItemSchema),
-  expanded: z.exactOptional(z.array(z.string())),
-  selected: z.exactOptional(z.string().nullable()),
-  loading: z.exactOptional(z.boolean()),
-});
+export const filesFrameSchema = HostFileTreeFrameSchema;
 
 function index(items: FileItem[], into: Map<string, FileItem>) {
   for (const i of items) {

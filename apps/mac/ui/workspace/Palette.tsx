@@ -1,10 +1,10 @@
 import { cleanup, computed, effect, host, signal, Text, View } from "nsh";
-import { Command, type CommandItem } from "nsh/base";
+import { Command } from "nsh/base";
 import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import type { Note as NoteData, Session as SessionData } from "@vibevalley/protocol";
-import { HostPaletteMode as HostPaletteModeSchema, Note as NoteSchema, Session as SessionSchema } from "@vibevalley/protocol/schema";
+import type { HostPaletteFrame, HostPaletteItem, Note as NoteData, Session as SessionData } from "@vibevalley/protocol";
+import { HostPaletteFrame as HostPaletteFrameSchema, Note as NoteSchema, Session as SessionSchema } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import { ICON_PATHS } from "../design/iconPaths.gen";
@@ -14,29 +14,27 @@ import { mix, tone } from "../design/tone";
 import { act, callDecoded, frame, sliceFrame } from "../infra/bridge";
 import { defineStored } from "../infra/state/stored";
 import { startEllipsis } from "./chrome";
-import { buildCommandsPaletteEntries, buildStaticPaletteEntries, MAX_RECENT, paletteTarget, rememberRecent, type RecentPaletteEntry } from "./paletteSearch";
+import {
+  buildCommandsPaletteEntries,
+  buildStaticPaletteEntries,
+  MAX_RECENT,
+  paletteTarget,
+  rememberRecent,
+  type PaletteEntryInput,
+  type RecentPaletteEntry,
+} from "./paletteSearch";
 
-type PaletteMode = z.infer<typeof HostPaletteModeSchema>;
-type Item = CommandItem & { detail?: string };
+type PaletteMode = HostPaletteFrame["mode"];
 
-const paletteItemSchema: z.ZodType<Item> = z.object({
-  id: z.string(),
-  label: z.string(),
-  keywords: z.exactOptional(z.array(z.string())),
-  group: z.exactOptional(z.string()),
-  shortcut: z.exactOptional(z.string()),
-  shortcutLabel: z.exactOptional(z.string()),
-  disabled: z.exactOptional(z.boolean()),
-  detail: z.exactOptional(z.string()),
-});
-
-const paletteFrameSchema = z.object({
-  mode: HostPaletteModeSchema,
-  query: z.string(),
-  items: z.array(paletteItemSchema),
-  loading: z.boolean(),
-  note: z.string().nullable().optional(),
-});
+function toPaletteEntryInput(item: HostPaletteItem): PaletteEntryInput {
+  return {
+    id: item.id,
+    label: item.label,
+    ...(item.detail !== undefined ? { detail: item.detail } : {}),
+    ...("group" in item ? { group: item.group } : {}),
+    ...("shortcut" in item && item.shortcut !== undefined ? { shortcut: item.shortcut } : {}),
+  };
+}
 
 const modeIcons: Record<PaletteMode, IconName> = {
   commands: "command",
@@ -80,7 +78,7 @@ function KeyCap(props: { label: string; surface?: "tile" | "surface"; active?: b
 }
 
 export function Palette() {
-  const f = frame("palette", paletteFrameSchema);
+  const f = frame("palette", HostPaletteFrameSchema);
   const board = sliceFrame("board");
   const sessionsSlice = sliceFrame("sessions");
   const mode = (): PaletteMode => f()?.mode ?? "commands";
@@ -108,7 +106,7 @@ export function Palette() {
   });
 
   const built = computed(() => {
-    const baseItems = f()?.items ?? [];
+    const baseItems = (f()?.items ?? []).map(toPaletteEntryInput);
     if (mode() !== "commands") return buildStaticPaletteEntries(baseItems);
     return buildCommandsPaletteEntries({
       baseItems,

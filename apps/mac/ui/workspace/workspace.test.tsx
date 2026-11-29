@@ -127,7 +127,7 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
   const host = workspaceHost(
     { view: "sidebar" },
     {
-      "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true }],
+      "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true, external: false, maxSessions: 4, pullRequest: { available: true, reason: "" } }],
     },
   );
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
@@ -167,7 +167,6 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
         active: false,
         attention: false,
         terminals: 0,
-        shortcut: null,
         tabs: [],
       },
     ],
@@ -233,7 +232,7 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
   const host = workspaceHost(
     { view: "sidebar" },
     {
-      "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true }],
+      "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true, external: false, maxSessions: 4, pullRequest: { available: true, reason: "" } }],
     },
   );
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
@@ -324,7 +323,14 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
 });
 
 test("regression: sidebar and GitPanel parse detached-HEAD worktrees with omitted branch/upstream fields and display shortened home path", async () => {
-  const host = workspaceHost({ view: "sidebar" }, { "repo.list": [{ name: "vibevalley", path: "/Users/lucas/orca/vibevalley", git: true }] });
+  const host = workspaceHost(
+    { view: "sidebar" },
+    {
+      "repo.list": [
+        { name: "vibevalley", path: "/Users/lucas/orca/vibevalley", git: true, external: false, maxSessions: 4, pullRequest: { available: true, reason: "" } },
+      ],
+    },
+  );
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
@@ -395,6 +401,7 @@ test("workspace sidebar right-click opens standalone RepoDetailPanel for managed
           name: "vibevalley",
           path: "/work/vibevalley",
           git: true,
+          external: false,
           maxSessions: 4,
           pullRequest: { available: true, reason: "gh authenticated" },
         },
@@ -519,7 +526,6 @@ test("workspace inspector FileTree expands, collapses, opens files, and handles 
     root: "/work/app",
     name: "app",
     expanded: [],
-    selected: null,
     items: [
       { id: "/work/app/src", label: "src", tone: "dirty", children: [{ id: "/work/app/src/__loading", label: "…", tone: "placeholder" }] },
       { id: "/work/app/README.md", label: "README.md", tone: "modified" },
@@ -574,7 +580,6 @@ test("workspace inspector FileTree expands, collapses, opens files, and handles 
     root: "/work/app",
     name: "app",
     expanded: [],
-    selected: null,
     items: [
       { id: "/work/app/README.md", label: "README.md", tone: "modified" },
       { id: "/work/app/guide.pdf", label: "guide.pdf", tone: "clean" },
@@ -604,6 +609,7 @@ test("workspace inspector GitPanel drives changes, staging/commit, branches, and
 
   const gitFrame: GitFrame = {
     repo: true,
+    busy: false,
     branch: "main",
     ahead: 1,
     behind: 0,
@@ -612,7 +618,7 @@ test("workspace inspector GitPanel drives changes, staging/commit, branches, and
     changes: [{ path: "src/dirty.rs", code: "M", tone: "modified" }],
     branches: [
       { name: "main", head: true, upstream: "origin/main" },
-      { name: "feat/tests", head: false, upstream: null },
+      { name: "feat/tests", head: false },
     ],
     log: [{ id: "abc1234567", short: "abc1234", summary: "Fix sidebar panel", author: "Lucas", time: Math.floor(Date.now() / 1000) - 30 }],
   };
@@ -656,8 +662,8 @@ test("workspace Palette handles commands filter/select/close and remote search/f
     query: "",
     loading: false,
     items: [
-      { id: "cmd-issue", label: "New issue", section: "Actions" },
-      { id: "cmd-farm", label: "Open farm", section: "Navigation", detail: "Switch view" },
+      { id: "cmd-issue", label: "New issue", group: "Actions" },
+      { id: "cmd-farm", label: "Open farm", group: "Navigation", detail: "Switch view" },
     ],
   });
   expect(app.count("id:palette-root")).toBe(1);
@@ -679,8 +685,7 @@ test("workspace Palette handles commands filter/select/close and remote search/f
     mode: "files",
     query: "",
     loading: true,
-    note: null,
-    items: [{ id: "f1", label: "App.tsx", detail: "apps/mac/ui" }],
+    items: [{ id: "f1", label: "App.tsx", detail: "apps/mac/ui", indices: [] }],
   });
   expect(app.texts()).toContain(t("web.shell.palette.searching"));
   await app.type("id:palette-root", "Sidebar");
@@ -820,7 +825,6 @@ test("workspace Palette searches global commands, issues (#N/title), notes (titl
     mode: "commands",
     query: "",
     loading: false,
-    note: null,
     items: [
       { id: "nav.dashboard", label: "前往总览仪表盘", detail: "/dashboard", group: "导航" },
       { id: "nav.dashboard.runs", label: "前往运行轨迹", detail: "/dashboard/runs", group: "导航" },
@@ -1439,7 +1443,7 @@ test("workspace skeletons: 150ms anti-flash gate suppresses fast loads and rende
   const palClock = pal.clock;
   if (!palClock) throw new Error("palette skeleton test requires a manual virtual clock");
   await palHost.pump(pal);
-  await palHost.pushFrame(pal, "palette", { mode: "search", query: "foo", loading: true, note: null, items: [] });
+  await palHost.pushFrame(pal, "palette", { mode: "search", query: "foo", loading: true, items: [] });
   expect(pal.count("id:palette-skeleton")).toBe(0);
   expect(pal.texts()).not.toContain(t("web.shell.palette.empty.search"));
   await palClock.fastForward(160);
@@ -1449,8 +1453,7 @@ test("workspace skeletons: 150ms anti-flash gate suppresses fast loads and rende
     mode: "search",
     query: "foo",
     loading: false,
-    note: null,
-    items: [{ id: "m1", label: "foo.ts", detail: "src" }],
+    items: [{ id: "m1", label: "foo.ts", detail: "src", ranges: [] }],
   });
   expect(pal.count("id:palette-skeleton")).toBe(0);
 });
@@ -2271,7 +2274,12 @@ test("Sidebar distinguishes mounted external repos from managed repos and refres
 });
 
 test("regression: Sidebar renders active session worktree and issue label while RepoDetailPanel is closed", async () => {
-  const host = workspaceHost({ view: "sidebar" }, { "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true }] });
+  const host = workspaceHost(
+    { view: "sidebar" },
+    {
+      "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true, external: false, maxSessions: 4, pullRequest: { available: true, reason: "" } }],
+    },
+  );
   const app = await open("../ShellApp.story.tsx", {
     width: 280,
     height: 760,

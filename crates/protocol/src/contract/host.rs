@@ -1337,6 +1337,86 @@ pub struct HostPhoneCallLog {
     pub answered: bool,
 }
 
+/// The `host.params` every hosted view opens with: which view, in what locale, motion and connection.
+/// The shell fills `locale`, `motion` and `connectionMode` when the caller leaves them out.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostViewParams {
+    pub view: Option<String>,
+    pub locale: Option<super::Locale>,
+    pub motion: Option<HostMotionChoice>,
+    pub route: Option<String>,
+    pub role: Option<String>,
+    pub assets_dir: Option<String>,
+    pub global_shell: Option<bool>,
+    pub connection_mode: Option<DesktopConnectionMode>,
+}
+
+/// The `host.params` of a workspace chat pane (`workspace-chat`).
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostChatPaneParams {
+    pub tab_id: u64,
+    pub cwd: String,
+    pub repo: Option<String>,
+    pub session_id: String,
+    pub runtime: String,
+    pub title: Option<String>,
+}
+
+/// The `host.params` of a farm form the diorama opens: a plot (`station`) or a helper.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFarmFormParams {
+    pub repo: String,
+    pub station: Option<u32>,
+    pub session: Option<String>,
+    pub issue: Option<String>,
+    pub kind: String,
+    pub helper_id: Option<String>,
+    pub helper_name: Option<String>,
+    pub helper_role: Option<String>,
+    pub agent_id: Option<String>,
+}
+
+/// The farm phone's calls: the one ringing, the missed ones, and the history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFarmCalls {
+    pub open: bool,
+    pub narrow: bool,
+    pub ringing: Option<super::inbox::InboxItem>,
+    pub missed: Vec<super::inbox::InboxItem>,
+    pub log: Vec<HostPhoneCallLog>,
+}
+
+/// The `host.params` of the farm phone overlay (`farm-phone`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFarmPhoneParams {
+    pub unfolded: bool,
+    pub calls: HostFarmCalls,
+}
+
+/// The `host.params` of the devtools view: docked in the window or in its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostDevToolsParams {
+    pub detached: bool,
+}
+
 /// Every `host.*` bridge call answered by the native shell, decoded once at the boundary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1725,6 +1805,12 @@ crate::typescript::module! {
     HostSpeechAudioPhase,
     HostSpeechAudioState,
     HostPhoneCallLog,
+    HostViewParams,
+    HostChatPaneParams,
+    HostFarmFormParams,
+    HostFarmCalls,
+    HostFarmPhoneParams,
+    HostDevToolsParams,
     HostOp];
     aliases: [];
 }
@@ -2149,5 +2235,54 @@ mod tests {
                 agent_policies: Some(policies),
             })
         );
+    }
+
+    #[test]
+    fn host_params_decode_what_the_shell_and_diorama_send() {
+        let view: HostViewParams = serde_json::from_value(json!({
+            "view": "workbench",
+            "locale": "en",
+            "motion": "system",
+            "connectionMode": "remote",
+            "globalShell": true,
+            "route": "/issues",
+            "assetsDir": "/assets",
+            "randomSeed": "ab12",
+            "vdpEnabled": true
+        }))
+        .unwrap();
+        assert_eq!(view.locale, Some(super::super::Locale::En));
+        assert_eq!(view.motion, Some(HostMotionChoice::System));
+        assert_eq!(view.connection_mode, Some(DesktopConnectionMode::Remote));
+        assert_eq!(view.global_shell, Some(true));
+        assert_eq!(serde_json::to_value(HostViewParams::default()).unwrap(), json!({}));
+
+        let chat: HostChatPaneParams = serde_json::from_value(json!({
+            "tabId": 42, "sessionId": "s1", "runtime": "antigravity", "cwd": "/work/vv", "repo": "vv"
+        }))
+        .unwrap();
+        assert_eq!(chat.tab_id, 42);
+        assert_eq!(chat.title, None);
+
+        let helper: HostFarmFormParams = serde_json::from_value(json!({
+            "kind": "helper", "repo": "demo", "helperId": "h1", "helperName": "Fox", "helperRole": "",
+            "agentId": null, "session": null, "issue": null
+        }))
+        .unwrap();
+        assert_eq!(helper.station, None);
+        assert_eq!(helper.agent_id, None);
+        let sow: HostFarmFormParams = serde_json::from_value(json!({ "kind": "sow", "repo": "demo", "station": 3 })).unwrap();
+        assert_eq!(sow.station, Some(3));
+
+        let phone: HostFarmPhoneParams = serde_json::from_value(json!({
+            "unfolded": true,
+            "calls": { "open": false, "narrow": true, "ringing": null, "missed": [], "log": [] }
+        }))
+        .unwrap();
+        assert!(phone.unfolded);
+        assert!(phone.calls.ringing.is_none());
+
+        let devtools: HostDevToolsParams = serde_json::from_value(json!({ "detached": true })).unwrap();
+        assert!(devtools.detached);
     }
 }

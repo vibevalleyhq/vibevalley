@@ -1,68 +1,55 @@
 import { host } from "nsh";
 import { z } from "zod";
 
-import type { InboxItem as InboxItemType } from "@vibevalley/protocol";
-import { MotionChoice, type MotionChoice as MotionChoiceType } from "@vibevalley/protocol/host";
-import { InboxItem } from "@vibevalley/protocol/schema";
+import type {
+  DesktopConnectionMode,
+  HostChatPaneParams,
+  HostDevToolsParams,
+  HostFarmCalls,
+  HostFarmFormParams,
+  HostFarmPhoneParams,
+  HostViewParams,
+  Locale,
+} from "@vibevalley/protocol";
+import { type MotionChoice as MotionChoiceType } from "@vibevalley/protocol/host";
+import {
+  DesktopConnectionMode as DesktopConnectionModeSchema,
+  HostChatPaneParams as HostChatPaneParamsSchema,
+  HostDevToolsParams as HostDevToolsParamsSchema,
+  HostFarmCalls as HostFarmCallsSchema,
+  HostFarmFormParams as HostFarmFormParamsSchema,
+  HostFarmPhoneParams as HostFarmPhoneParamsSchema,
+  HostMotionChoice as HostMotionChoiceSchema,
+  HostPhoneCallLog as HostPhoneCallLogSchema,
+  HostViewParams as HostViewParamsSchema,
+  InboxItem,
+  Locale as LocaleSchema,
+} from "@vibevalley/protocol/schema";
 
-export type HostLocale = "en" | "zh";
-export type HostConnectionMode = "embedded" | "remote";
+export type HostLocale = Locale;
+export type HostConnectionMode = DesktopConnectionMode;
 
-export interface HostParams {
-  readonly view?: string | undefined;
+export interface HostParams extends Omit<HostViewParams, "locale" | "globalShell"> {
   readonly locale: HostLocale;
-  readonly motion?: MotionChoiceType | undefined;
-  readonly route?: string | undefined;
-  readonly role?: string | undefined;
-  readonly assetsDir?: string | undefined;
   readonly globalShell: boolean;
-  readonly connectionMode?: HostConnectionMode | undefined;
 }
 
-export interface ChatPaneParams {
-  readonly tabId: number;
-  readonly cwd: string;
-  readonly repo?: string | undefined;
-  readonly sessionId: string;
-  readonly runtime: string;
-  readonly title?: string | undefined;
-}
+export type ChatPaneParams = HostChatPaneParams;
 
-export interface FarmFormParams {
-  readonly repo: string;
+export interface FarmFormParams extends Omit<HostFarmFormParams, "station"> {
   readonly station: number;
-  readonly session?: string | undefined;
-  readonly issue?: string | undefined;
-  readonly kind: string;
-  readonly helperId?: string | undefined;
-  readonly helperName?: string | undefined;
-  readonly helperRole?: string | undefined;
-  readonly agentId?: string | undefined;
 }
 
-export interface FarmCalls {
-  readonly open: boolean;
-  readonly narrow: boolean;
-  readonly ringing: InboxItemType | null;
-  readonly missed: InboxItemType[];
-  readonly log: { readonly call: InboxItemType; readonly answered: boolean }[];
-}
-
-export interface FarmPhoneParams {
-  readonly unfolded: boolean;
-  readonly calls: FarmCalls;
-}
-
-export interface DevToolsParams {
-  readonly detached: boolean;
-}
+export type FarmCalls = HostFarmCalls;
+export type FarmPhoneParams = HostFarmPhoneParams;
+export type DevToolsParams = HostDevToolsParams;
 
 const optString = z.string().optional().catch(undefined);
-const localeSchema = z.enum(["en", "zh"]).catch("zh");
-const motionSchema = MotionChoice.optional().catch(undefined);
-const connectionModeSchema = z.enum(["embedded", "remote"]).optional().catch(undefined);
+const localeSchema = LocaleSchema.catch("zh");
+const motionSchema = HostMotionChoiceSchema.optional().catch(undefined);
+const connectionModeSchema = DesktopConnectionModeSchema.optional().catch(undefined);
 
-const hostParamsSchema = z.object({
+const hostParamsSchema = HostViewParamsSchema.extend({
   view: optString,
   locale: localeSchema,
   motion: motionSchema,
@@ -73,7 +60,7 @@ const hostParamsSchema = z.object({
   connectionMode: connectionModeSchema,
 });
 
-const chatPaneParamsSchema = z.object({
+const chatPaneParamsSchema = HostChatPaneParamsSchema.extend({
   tabId: z.number().catch(0),
   cwd: z.string().catch(""),
   repo: optString,
@@ -87,7 +74,7 @@ const chatPaneParamsSchema = z.object({
     .catch(undefined),
 });
 
-const farmFormParamsSchema = z.object({
+const farmFormParamsSchema = HostFarmFormParamsSchema.extend({
   repo: z.string().catch(""),
   station: z.union([z.number(), z.string()]).transform(Number).catch(Number.NaN),
   session: optString,
@@ -100,11 +87,6 @@ const farmFormParamsSchema = z.object({
 });
 
 const emptyCalls: FarmCalls = { open: false, narrow: false, ringing: null, missed: [], log: [] };
-
-const callLogEntrySchema = z.object({
-  call: InboxItem,
-  answered: z.boolean(),
-});
 
 const resilientInboxItem = z
   .unknown()
@@ -129,12 +111,12 @@ const resilientCallLogArray = z
   .catch([])
   .transform((items) =>
     items.flatMap((item) => {
-      const parsed = callLogEntrySchema.safeParse(item);
+      const parsed = HostPhoneCallLogSchema.safeParse(item);
       return parsed.success ? [parsed.data] : [];
     }),
   );
 
-export const farmCallsSchema = z.object({
+export const farmCallsSchema = HostFarmCallsSchema.extend({
   open: z.boolean().catch(false),
   narrow: z.boolean().catch(false),
   ringing: resilientInboxItem,
@@ -142,12 +124,12 @@ export const farmCallsSchema = z.object({
   log: resilientCallLogArray,
 });
 
-const farmPhoneParamsSchema = z.object({
+const farmPhoneParamsSchema = HostFarmPhoneParamsSchema.extend({
   unfolded: z.boolean().catch(false),
   calls: farmCallsSchema.catch(emptyCalls),
 });
 
-const devToolsParamsSchema = z.object({
+const devToolsParamsSchema = HostDevToolsParamsSchema.extend({
   detached: z.boolean().catch(false),
 });
 

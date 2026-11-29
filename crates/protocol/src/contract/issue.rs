@@ -192,6 +192,120 @@ impl IssueStatus {
             IssueStatus::Canceled => "canceled",
         }
     }
+
+    /// Canonical display/behavior metadata for this status.
+    pub const fn spec(self) -> &'static IssueStatusSpec {
+        match self {
+            IssueStatus::Backlog => &ISSUE_STATUS_SPECS[0],
+            IssueStatus::Todo => &ISSUE_STATUS_SPECS[1],
+            IssueStatus::InProgress => &ISSUE_STATUS_SPECS[2],
+            IssueStatus::InReview => &ISSUE_STATUS_SPECS[3],
+            IssueStatus::Done => &ISSUE_STATUS_SPECS[4],
+            IssueStatus::Canceled => &ISSUE_STATUS_SPECS[5],
+        }
+    }
+}
+
+/// Semantic surface tone token for an [`IssueStatus`], shared across desktop and mobile UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum IssueStatusTone {
+    Faint,
+    Muted,
+    Water,
+    Wheat,
+    Leaf,
+}
+
+impl IssueStatusTone {
+    pub const ALL: [IssueStatusTone; 5] = [
+        IssueStatusTone::Faint,
+        IssueStatusTone::Muted,
+        IssueStatusTone::Water,
+        IssueStatusTone::Wheat,
+        IssueStatusTone::Leaf,
+    ];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IssueStatusTone::Faint => "faint",
+            IssueStatusTone::Muted => "muted",
+            IssueStatusTone::Water => "water",
+            IssueStatusTone::Wheat => "wheat",
+            IssueStatusTone::Leaf => "leaf",
+        }
+    }
+}
+
+/// Canonical metadata for one [`IssueStatus`]: closed state, triage rank, and semantic tone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueStatusSpec {
+    pub status: IssueStatus,
+    pub closed: bool,
+    /// Display priority rank (0 = active work first, 5 = canceled last).
+    pub order: u32,
+    pub tone: IssueStatusTone,
+}
+
+const ISSUE_STATUS_SPECS: [IssueStatusSpec; 6] = [
+    IssueStatusSpec {
+        status: IssueStatus::Backlog,
+        closed: false,
+        order: 3,
+        tone: IssueStatusTone::Faint,
+    },
+    IssueStatusSpec {
+        status: IssueStatus::Todo,
+        closed: false,
+        order: 2,
+        tone: IssueStatusTone::Muted,
+    },
+    IssueStatusSpec {
+        status: IssueStatus::InProgress,
+        closed: false,
+        order: 0,
+        tone: IssueStatusTone::Water,
+    },
+    IssueStatusSpec {
+        status: IssueStatus::InReview,
+        closed: false,
+        order: 1,
+        tone: IssueStatusTone::Wheat,
+    },
+    IssueStatusSpec {
+        status: IssueStatus::Done,
+        closed: true,
+        order: 4,
+        tone: IssueStatusTone::Leaf,
+    },
+    IssueStatusSpec {
+        status: IssueStatus::Canceled,
+        closed: true,
+        order: 5,
+        tone: IssueStatusTone::Faint,
+    },
+];
+
+/// Closed issue statuses in canonical order.
+pub const ISSUE_CLOSED_STATUSES: [IssueStatus; 2] = [IssueStatus::Done, IssueStatus::Canceled];
+
+/// Issue statuses in canonical triage display order (active work first, closed last).
+pub const ISSUE_STATUS_ORDER: [IssueStatus; 6] = [
+    IssueStatus::InProgress,
+    IssueStatus::InReview,
+    IssueStatus::Todo,
+    IssueStatus::Backlog,
+    IssueStatus::Done,
+    IssueStatus::Canceled,
+];
+
+/// Canonical metadata table for all [`IssueStatus`] values (exported to TypeScript).
+pub const fn all_issue_status_specs() -> &'static [IssueStatusSpec] {
+    &ISSUE_STATUS_SPECS
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1814,6 +1928,8 @@ crate::typescript::module! {
     IssueCanceled,
     Priority,
     IssueStatus,
+    IssueStatusTone,
+    IssueStatusSpec,
     IssueLane,
     IssueCardKind,
     IssuePromptKind,
@@ -1895,4 +2011,24 @@ crate::typescript::module! {
     BacklogTriageConfirmInput,
     BacklogTriageDismissInput];
     aliases: [];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn issue_status_specs_agree_with_closed_and_order() {
+        let specs = all_issue_status_specs();
+        assert_eq!(specs.len(), IssueStatus::ALL.len());
+        for status in IssueStatus::ALL {
+            let spec = status.spec();
+            assert_eq!(spec.status, status);
+            assert_eq!(spec.closed, status.is_closed());
+            assert_eq!(spec.closed, ISSUE_CLOSED_STATUSES.contains(&status));
+        }
+        let mut ordered = IssueStatus::ALL;
+        ordered.sort_by_key(|s| s.spec().order);
+        assert_eq!(ordered, ISSUE_STATUS_ORDER);
+    }
 }

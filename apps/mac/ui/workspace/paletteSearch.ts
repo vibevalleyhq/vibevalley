@@ -2,7 +2,7 @@ import type { CommandItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue, Note, NoteType, Session, SessionView } from "@vibevalley/protocol";
-import { oneLine, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, oneLine, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import type { IconName } from "../design/icons";
 import { matches, spelled } from "../infra/base/search";
@@ -270,8 +270,8 @@ export function buildCommandsPaletteEntries(input: {
       const aExact = qLower === `#${a.number}` || qLower === String(a.number) ? 0 : 1;
       const bExact = qLower === `#${b.number}` || qLower === String(b.number) ? 0 : 1;
       if (aExact !== bExact) return aExact - bExact;
-      const aClosed = a.status === "done" || a.status === "canceled" ? 1 : 0;
-      const bClosed = b.status === "done" || b.status === "canceled" ? 1 : 0;
+      const aClosed = isClosedIssueStatus(a.status) ? 1 : 0;
+      const bClosed = isClosedIssueStatus(b.status) ? 1 : 0;
       if (aClosed !== bClosed) return aClosed - bClosed;
       return b.number - a.number;
     })

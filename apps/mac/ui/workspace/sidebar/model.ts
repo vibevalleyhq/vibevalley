@@ -1,108 +1,18 @@
-import { z } from "zod";
-
 import { t } from "@vibevalley/i18n";
-import type { SliceMap } from "@vibevalley/protocol";
+import type { HostRailProject, HostRailRunningState, HostRailTab, RepoSummary, SliceMap } from "@vibevalley/protocol";
 import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionRepo } from "@vibevalley/protocol/rules";
-import { HostRailRunningState as HostRailRunningStateSchema } from "@vibevalley/protocol/schema";
+import { HostRailFrame as HostRailFrameSchema, RepoSummary as RepoSummarySchema } from "@vibevalley/protocol/schema";
 
 import type { GitWorktree } from "../GitPanel";
 import type { RepoDetailTarget } from "../RepoDetailPanel";
 
-export type RailRunningState = z.infer<typeof HostRailRunningStateSchema>;
+export type RailRunningState = HostRailRunningState;
+export type RailTab = HostRailTab;
+type RailProject = HostRailProject;
+export type VvRepo = RepoSummary;
 
-export type RailTab = {
-  id: number;
-  title: string;
-  active: boolean;
-  kind: string;
-  running?: boolean;
-  runningState?: RailRunningState;
-  runningAgent?: string | null;
-  runningLabel?: string | null;
-  attention?: boolean;
-};
-
-type RailWorktree = {
-  path: string;
-  branch?: string | null;
-  main: boolean;
-};
-
-type RailProject = {
-  id: number;
-  name: string;
-  path: string;
-  initials: string;
-  active: boolean;
-  attention: boolean;
-  terminals: number;
-  shortcut?: string | null;
-  branch?: string | null;
-  mainRoot?: string | null;
-  worktrees?: RailWorktree[];
-  tabs?: RailTab[];
-};
-
-type RailFrame = { projects: RailProject[]; panel: string; inspectorOpen?: boolean };
-
-export type VvRepo = {
-  name: string;
-  path: string;
-  git?: boolean;
-  external?: boolean;
-  last?: number;
-  maxSessions?: number;
-  pullRequest?: { available: boolean; reason: string };
-};
-
-const railTabSchema: z.ZodType<RailTab> = z.object({
-  id: z.number(),
-  title: z.string(),
-  active: z.boolean(),
-  kind: z.string(),
-  running: z.exactOptional(z.boolean()),
-  runningState: z.exactOptional(HostRailRunningStateSchema),
-  runningAgent: z.exactOptional(z.string().nullable()),
-  runningLabel: z.exactOptional(z.string().nullable()),
-  attention: z.exactOptional(z.boolean()),
-});
-
-const railWorktreeSchema: z.ZodType<RailWorktree> = z.object({
-  path: z.string(),
-  branch: z.exactOptional(z.string().nullable()),
-  main: z.boolean(),
-});
-
-const railProjectSchema: z.ZodType<RailProject> = z.object({
-  id: z.number(),
-  name: z.string(),
-  path: z.string(),
-  initials: z.string(),
-  active: z.boolean(),
-  attention: z.boolean(),
-  terminals: z.number(),
-  shortcut: z.exactOptional(z.string().nullable()),
-  branch: z.exactOptional(z.string().nullable()),
-  mainRoot: z.exactOptional(z.string().nullable()),
-  worktrees: z.exactOptional(z.array(railWorktreeSchema)),
-  tabs: z.exactOptional(z.array(railTabSchema)),
-});
-
-export const railFrameSchema: z.ZodType<RailFrame> = z.object({
-  projects: z.array(railProjectSchema),
-  panel: z.string(),
-  inspectorOpen: z.exactOptional(z.boolean()),
-});
-
-export const vvRepoSchema: z.ZodType<VvRepo> = z.object({
-  name: z.string(),
-  path: z.string(),
-  git: z.exactOptional(z.boolean()),
-  external: z.exactOptional(z.boolean()),
-  last: z.exactOptional(z.number()),
-  maxSessions: z.exactOptional(z.number()),
-  pullRequest: z.exactOptional(z.object({ available: z.boolean(), reason: z.string() })),
-});
+export const railFrameSchema = HostRailFrameSchema;
+export const vvRepoSchema = RepoSummarySchema;
 
 export type WorktreeGroup = {
   id: string;

@@ -735,7 +735,8 @@ fn compare_rows(a: &BaseRow, b: &BaseRow, sorts: &[BaseSortRule]) -> Ordering {
     a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id))
 }
 
-fn build_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&str>, hide_empty: bool) -> Vec<BaseGroupSnapshot> {
+/// Groups `rows` into canonical Kanban / board buckets ordered by column select options then encounter order.
+pub fn build_base_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&str>, hide_empty: bool) -> Vec<BaseGroupSnapshot> {
     let Some(col_id) = group_col_id else {
         return Vec::new();
     };
@@ -786,7 +787,8 @@ fn build_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&
         .collect()
 }
 
-fn compute_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig]) -> Vec<BaseSummaryResult> {
+/// Computes canonical column summary aggregations (`count`, `count_empty`, `count_filled`, `percent_filled`, `unique`, `sum`, `avg`, `min`, `max`).
+pub fn compute_base_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig]) -> Vec<BaseSummaryResult> {
     summaries
         .iter()
         .map(|cfg| {
@@ -843,6 +845,190 @@ fn compute_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig]) -> Vec<B
             }
         })
         .collect()
+}
+
+pub const BASE_TIMELINE_DAY_MS: i64 = 86_400_000;
+const BASE_TIMELINE_FALLBACK_START_MS: i64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+
+/// Scale granularity for canonical Base timeline span projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseTimelineScale {
+    Week,
+    Month,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineTick {
+    pub key: String,
+    pub label: String,
+    pub left_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineBar {
+    pub row_id: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub left_pct: f64,
+    pub width_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineSpan {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date_column_id: Option<String>,
+    pub min_ms: i64,
+    pub max_ms: i64,
+    pub ticks: Vec<BaseTimelineTick>,
+    pub bars: Vec<BaseTimelineBar>,
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
+/// Parses a leading `YYYY-MM-DD` token into UTC midnight milliseconds (matching JS `Date.UTC`).
+pub fn parse_iso_day_ms(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.len() < 10 || !s.is_char_boundary(10) {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: i64 = s[5..7].parse().ok()?;
+    let day: i64 = s[8..10].parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * BASE_TIMELINE_DAY_MS)
+}
+
+fn format_short_utc_date(ms: i64) -> String {
+    let (_, month, day) = civil_from_days(ms.div_euclid(BASE_TIMELINE_DAY_MS));
+    format!("{month}/{day}")
+}
+
+fn date_range_separator_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)\s*(?:->|to|/|\.\.)\s*").expect("valid date range regex"))
+}
+
+/// Projects `rows` into canonical timeline span ticks and percentage bar positions.
+pub fn project_base_timeline(rows: &[BaseRow], columns: &[BaseColumn], scale: BaseTimelineScale) -> BaseTimelineSpan {
+    let date_col = columns.iter().find(|c| c.kind == BaseColumnKind::Date);
+    let date_column_id = date_col.map(|c| c.id.clone());
+
+    if rows.is_empty() {
+        return BaseTimelineSpan {
+            date_column_id,
+            min_ms: 0,
+            max_ms: BASE_TIMELINE_DAY_MS * 7,
+            ticks: Vec::new(),
+            bars: Vec::new(),
+        };
+    }
+
+    let sep = date_range_separator_regex();
+    let mut raw_spans: Vec<(&str, i64, i64)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let raw_date = date_col
+            .and_then(|c| row.cells.get(&c.id))
+            .map(cell_as_text)
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        let (start_ms, end_ms) = if raw_date.is_empty() {
+            (None, None)
+        } else {
+            let mut parts = sep.split(&raw_date);
+            let first = parts.next().unwrap_or(&raw_date);
+            let s = parse_iso_day_ms(first);
+            let e = match parts.next() {
+                Some(second) if !second.is_empty() => parse_iso_day_ms(second),
+                _ => s,
+            };
+            (s, e)
+        };
+        let fallback_start = if row.created_at > 0 {
+            row.created_at
+        } else {
+            BASE_TIMELINE_FALLBACK_START_MS
+        };
+        let s = start_ms.unwrap_or(fallback_start);
+        let e = (s + BASE_TIMELINE_DAY_MS).max(end_ms.unwrap_or(s) + BASE_TIMELINE_DAY_MS);
+        raw_spans.push((row.id.as_str(), s, e));
+    }
+
+    let min_ms = raw_spans.iter().map(|(_, s, _)| *s).min().unwrap_or(0);
+    let raw_max = raw_spans.iter().map(|(_, _, e)| *e).max().unwrap_or(min_ms);
+    let min_window = match scale {
+        BaseTimelineScale::Week => BASE_TIMELINE_DAY_MS * 7,
+        BaseTimelineScale::Month => BASE_TIMELINE_DAY_MS * 28,
+    };
+    let span_ms = min_window.max(raw_max - min_ms);
+    let max_ms = min_ms + span_ms;
+
+    let tick_count: usize = match scale {
+        BaseTimelineScale::Week => 7,
+        BaseTimelineScale::Month => 4,
+    };
+    let ticks = (0..tick_count)
+        .map(|i| {
+            let t_ms = min_ms + (((span_ms as f64) * (i as f64)) / (tick_count as f64)) as i64;
+            BaseTimelineTick {
+                key: format!("tick-{i}"),
+                label: format_short_utc_date(t_ms),
+                left_pct: ((i as f64) / (tick_count as f64)) * 100.0,
+            }
+        })
+        .collect();
+
+    let bars = raw_spans
+        .into_iter()
+        .map(|(row_id, s, e)| {
+            let left_pct = (((s - min_ms) as f64 / span_ms as f64) * 100.0).clamp(0.0, 96.0);
+            let width_pct = (((e - s) as f64 / span_ms as f64) * 100.0).clamp(4.0, 100.0 - left_pct);
+            BaseTimelineBar {
+                row_id: row_id.to_owned(),
+                start_ms: s,
+                end_ms: e,
+                left_pct,
+                width_pct,
+            }
+        })
+        .collect();
+
+    BaseTimelineSpan {
+        date_column_id,
+        min_ms,
+        max_ms,
+        ticks,
+        bars,
+    }
 }
 
 fn parse_view_kind(raw: &str) -> Option<BaseViewKind> {
@@ -950,8 +1136,8 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         rows.sort_by(|a, b| compare_rows(a, b, sorts));
     }
 
-    let groups = build_groups(&sheet.columns, &rows, view.group_by.as_deref(), view.hide_empty_groups.unwrap_or(false));
-    let summaries = compute_summaries(&rows, view.summaries.as_deref().unwrap_or(&[]));
+    let groups = build_base_groups(&sheet.columns, &rows, view.group_by.as_deref(), view.hide_empty_groups.unwrap_or(false));
+    let summaries = compute_base_summaries(&rows, view.summaries.as_deref().unwrap_or(&[]));
     let total_rows = rows.len() as u32;
 
     Ok(BaseViewSnapshot {
@@ -2391,5 +2577,60 @@ mod tests {
         .unwrap();
         assert_eq!(empty_view.active_view_id, "v_table");
         assert_eq!(empty_view.rows.len(), 1);
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct BaseGoldenFixture {
+        columns: Vec<BaseColumn>,
+        rows: Vec<BaseRow>,
+        groups_keep_empty: Vec<BaseGroupSnapshot>,
+        groups_hide_empty: Vec<BaseGroupSnapshot>,
+        summary_configs: Vec<BaseSummaryConfig>,
+        summaries: Vec<BaseSummaryResult>,
+        timeline_week: BaseTimelineSpan,
+        timeline_month: BaseTimelineSpan,
+    }
+
+    #[test]
+    fn multi_view_rules_match_shared_rust_ts_golden_fixture() {
+        let raw = include_str!("../../../../packages/protocol/src/rules/base.golden.json");
+        let fixture: BaseGoldenFixture = serde_json::from_str(raw).expect("parse base.golden.json");
+
+        assert_eq!(
+            build_base_groups(&fixture.columns, &fixture.rows, Some("status"), false),
+            fixture.groups_keep_empty
+        );
+        assert_eq!(
+            build_base_groups(&fixture.columns, &fixture.rows, Some("status"), true),
+            fixture.groups_hide_empty
+        );
+        assert!(build_base_groups(&fixture.columns, &fixture.rows, None, false).is_empty());
+
+        assert_eq!(compute_base_summaries(&fixture.rows, &fixture.summary_configs), fixture.summaries);
+
+        for (scale, expected) in [
+            (BaseTimelineScale::Week, &fixture.timeline_week),
+            (BaseTimelineScale::Month, &fixture.timeline_month),
+        ] {
+            let actual = project_base_timeline(&fixture.rows, &fixture.columns, scale);
+            assert_eq!(actual.date_column_id, expected.date_column_id);
+            assert_eq!(actual.min_ms, expected.min_ms);
+            assert_eq!(actual.max_ms, expected.max_ms);
+            assert_eq!(actual.ticks.len(), expected.ticks.len());
+            for (a, e) in actual.ticks.iter().zip(&expected.ticks) {
+                assert_eq!(a.key, e.key);
+                assert_eq!(a.label, e.label);
+                assert!((a.left_pct - e.left_pct).abs() < 1e-6);
+            }
+            assert_eq!(actual.bars.len(), expected.bars.len());
+            for (a, e) in actual.bars.iter().zip(&expected.bars) {
+                assert_eq!(a.row_id, e.row_id);
+                assert_eq!(a.start_ms, e.start_ms);
+                assert_eq!(a.end_ms, e.end_ms);
+                assert!((a.left_pct - e.left_pct).abs() < 1e-6);
+                assert!((a.width_pct - e.width_pct).abs() < 1e-6);
+            }
+        }
     }
 }

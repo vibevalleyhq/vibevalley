@@ -1,22 +1,51 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import { ActorKind, AgentRole, CompareAnnotationSide, CompareAnnotationTone, KeySource, Locale, Outcome } from "./schema.gen";
+import {
+  ActorKind,
+  AgentRole,
+  Applied,
+  CompareAnnotation,
+  CompareAnnotationSide,
+  CompareAnnotationTone,
+  CompareImage,
+  CompareSpec,
+  IssueId,
+  KeyStatus,
+  Locale,
+  MessageId,
+  NoteId,
+  Outcome,
+  Preview,
+  Retry,
+  SessionId,
+  Spent,
+  SuggestionId,
+  Validation,
+} from "./schema.gen";
 import type * as T from "./shapes";
 
-export { ActorKind, CompareAnnotationSide, CompareAnnotationTone, Locale, Outcome };
-
-/** A string read as one kind of id. The only place a plain string becomes a branded one without a check of its own:
- * the kind is what the field says. */
-const branded = <B extends T.Branded<string>>(): z.ZodType<B, string> =>
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a brand is a promise about where the string came from, not a shape to check
-  z.string().transform((s) => s as B);
-
-export const IssueId = branded<T.IssueId>();
-export const SessionId = branded<T.SessionId>();
-export const NoteId = branded<T.NoteId>();
-export const SuggestionId = branded<T.SuggestionId>();
-export const MessageId = branded<T.MessageId>();
+export {
+  ActorKind,
+  Applied,
+  CompareAnnotation,
+  CompareAnnotationSide,
+  CompareAnnotationTone,
+  CompareImage,
+  CompareSpec,
+  IssueId,
+  KeyStatus,
+  Locale,
+  MessageId,
+  NoteId,
+  Outcome,
+  Preview,
+  Retry,
+  SessionId,
+  Spent,
+  SuggestionId,
+  Validation,
+};
 
 const isParticipantId = (s: string): s is T.ParticipantId =>
   (s.startsWith("user:") && s.length > 5) || (s.startsWith("agent:") && s.length > 6) || (s.startsWith("session:") && s.length > 8);
@@ -49,10 +78,6 @@ export const jsonString = <A, I>(x: z.ZodType<A, I>): z.ZodType<A, string> =>
     })
     .pipe(x);
 
-export const Validation = z.object({
-  problem: z.string(),
-}) satisfies Codec<T.Validation>;
-
 export const Actor = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("user"),
@@ -72,49 +97,6 @@ export const Actor = z.discriminatedUnion("kind", [
     name: z.exactOptional(z.string()),
   }),
 ]) satisfies Codec<T.Actor>;
-
-export const Spent = z.object({
-  tokens: z.number(),
-  cny: z.exactOptional(z.number()),
-}) satisfies Codec<T.Spent>;
-
-export const Retry = z.object({
-  attempt: z.number(),
-  of: z.exactOptional(z.number()),
-}) satisfies Codec<T.Retry>;
-
-export const Preview = z.object({
-  does: z.array(z.string()),
-}) satisfies Codec<T.Preview>;
-
-export const Applied = z.object({ seq: z.number() }) satisfies Codec<T.Applied>;
-
-export const KeyStatus = z.object({
-  source: KeySource.nullable(),
-  hint: z.exactOptional(z.string()),
-}) satisfies Codec<T.KeyStatus>;
-
-export const CompareImage = z.object({
-  attachment: z.exactOptional(z.string()),
-  url: z.exactOptional(z.string()),
-  label: z.exactOptional(z.string()),
-}) satisfies Codec<T.CompareImage>;
-
-export const CompareAnnotation = z.object({
-  n: z.number(),
-  side: z.exactOptional(CompareAnnotationSide),
-  rect: z.tuple([z.number(), z.number(), z.number(), z.number()]),
-  tone: z.exactOptional(CompareAnnotationTone),
-  note: z.string(),
-}) satisfies Codec<T.CompareAnnotation>;
-
-export const CompareSpec = z.object({
-  title: z.exactOptional(z.string()),
-  before: z.exactOptional(CompareImage),
-  after: z.exactOptional(CompareImage),
-  image: z.exactOptional(CompareImage),
-  annotations: z.exactOptional(z.array(CompareAnnotation)),
-}) satisfies Codec<T.CompareSpec>;
 
 export const CompareMarkdownSegment = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("markdown"), text: z.string() }),

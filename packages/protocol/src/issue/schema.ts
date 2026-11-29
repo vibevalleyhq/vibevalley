@@ -2,38 +2,82 @@ import { z } from "zod";
 
 import { Attachment } from "../attachment/schema";
 import type { Codec } from "../codec";
-import { ActorKind, IssueId, NoteId, Outcome, SessionId, Spent } from "../common/schema";
+import { IssueId, NoteId, Outcome, SessionId } from "../common/schema";
 import { Conflict, RepoHealth, ReviewRevision } from "../repo/schema";
 import { IssueAnswer, Session } from "../session/schema";
 import {
   ActWords,
-  CheckResult,
+  BacklogTriageConfirmInput,
+  BacklogTriageDismissInput,
+  BacklogTriageSuggestInput,
+  BacklogTriageSuggestion,
+  BoardCardPreview,
+  BoardIssueSummary,
+  BoardLaneCounts,
+  BoardSchedule,
+  BoardScheduleEntry,
+  CommentRequest,
+  CriterionCheck,
   Deliverable,
-  HumanPauseSource,
+  DigestIssueRef,
+  DigestProgressSummary,
+  Finding,
+  HumanPause,
   IssueAct,
   IssueCanceled,
-  IssueCardKind,
+  IssueConstraints,
+  IssueDigestGetInput,
+  IssueFilter,
   IssueLane,
   IssuePromptKind,
+  IssueRefining,
+  IssueRelation,
   IssueRelationKind,
+  IssueScheduleSpan,
+  IssueSplitRequest,
   IssueStageKind,
   IssueStatus,
+  IssueTimeline,
   Landing,
   MandateStrength,
-  MilestoneKind,
   Priority,
-  PullRequestState,
-  ResumeCondition,
+  PullRequest,
+  Question,
   StuckReason,
+  TriagePatch,
 } from "./schema.gen";
 import * as T from "./shapes.gen";
 
-export { IssueLane, IssuePromptKind, IssueRelationKind, IssueStageKind, IssueStatus };
-
-export const IssueRelation = z.object({
-  kind: IssueRelationKind,
-  issue: IssueId,
-}) satisfies Codec<T.IssueRelation>;
+export {
+  BacklogTriageConfirmInput,
+  BacklogTriageDismissInput,
+  BacklogTriageSuggestInput,
+  BacklogTriageSuggestion,
+  BoardCardPreview,
+  BoardIssueSummary,
+  BoardLaneCounts,
+  BoardSchedule,
+  BoardScheduleEntry,
+  CommentRequest,
+  CriterionCheck,
+  DigestIssueRef,
+  DigestProgressSummary,
+  Finding,
+  IssueConstraints,
+  IssueDigestGetInput,
+  IssueFilter,
+  IssueLane,
+  IssuePromptKind,
+  IssueRelation,
+  IssueRelationKind,
+  IssueScheduleSpan,
+  IssueSplitRequest,
+  IssueStageKind,
+  IssueStatus,
+  IssueTimeline,
+  Question,
+  TriagePatch,
+};
 
 export const ActorRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user"), id: z.string() }),
@@ -66,55 +110,6 @@ export const DeliveryReceipt = z.discriminatedUnion("kind", [
   }),
 ]) satisfies Codec<T.DeliveryReceipt>;
 
-export const BoardLaneCounts = z.object({
-  backlog: z.number(),
-  todo: z.number(),
-  inProgress: z.number(),
-  inReview: z.number(),
-  done: z.number(),
-  canceled: z.number(),
-}) satisfies Codec<T.BoardLaneCounts>;
-
-export const BoardCardPreview = z.object({
-  attachmentId: z.exactOptional(z.string()),
-  url: z.exactOptional(z.string()),
-  isCompare: z.boolean(),
-}) satisfies Codec<T.BoardCardPreview>;
-
-export const IssueScheduleSpan = z.object({
-  startMs: z.number(),
-  endMs: z.number(),
-  durationDays: z.number(),
-  hasExplicitStart: z.boolean(),
-  hasExplicitDue: z.boolean(),
-  rolledUp: z.boolean(),
-  overdue: z.boolean(),
-}) satisfies Codec<T.IssueScheduleSpan>;
-
-export const BoardScheduleEntry = z.object({
-  issueId: IssueId,
-  span: IssueScheduleSpan,
-  depth: z.number(),
-  isParent: z.boolean(),
-  childCount: z.number(),
-}) satisfies Codec<T.BoardScheduleEntry>;
-
-export const BoardSchedule = z.object({
-  todayDayMs: z.number(),
-  scheduled: z.array(BoardScheduleEntry),
-  unscheduledIds: z.array(IssueId),
-}) satisfies Codec<T.BoardSchedule>;
-
-export const BoardIssueSummary = z.object({
-  lane: IssueLane,
-  cardKind: IssueCardKind,
-  familyDone: z.number(),
-  familyTotal: z.number(),
-  prompt: z.exactOptional(IssuePromptKind),
-  preview: z.exactOptional(BoardCardPreview),
-  schedule: z.exactOptional(IssueScheduleSpan),
-}) satisfies Codec<T.BoardIssueSummary>;
-
 export const BoardSummary = z.object({
   laneCounts: BoardLaneCounts,
   runningSlots: z.number(),
@@ -122,35 +117,6 @@ export const BoardSummary = z.object({
   byIssue: z.record(z.string(), BoardIssueSummary),
   schedule: z.exactOptional(BoardSchedule),
 }) satisfies Codec<T.BoardSummary>;
-
-const PullRequest = z.object({
-  url: z.string(),
-  number: z.number(),
-  state: PullRequestState,
-}) satisfies Codec<T.PullRequest>;
-
-export const Finding = z.object({
-  id: z.string(),
-  text: z.string(),
-  at: z.number(),
-  resolved: z.boolean(),
-}) satisfies Codec<T.Finding>;
-
-const IssueRefining = z.object({
-  session: SessionId,
-  name: z.string(),
-}) satisfies Codec<T.IssueRefining>;
-
-export const Question = z.object({
-  question: z.string(),
-  options: z.array(z.string()),
-}) satisfies Codec<T.Question>;
-
-export const CriterionCheck = z.object({
-  criterion: z.number(),
-  result: CheckResult,
-  proof: z.string(),
-}) satisfies Codec<T.CriterionCheck>;
 
 const IssueAction = z.discriminatedUnion("does", [
   z.object({ act: IssueAct, does: z.literal("move"), status: IssueStatus, words: ActWords }),
@@ -166,20 +132,6 @@ const IssueStage = z.object({
   acts: z.array(IssueAction),
 }) satisfies Codec<T.IssueStage>;
 
-const Milestone = z.object({
-  at: z.number(),
-  kind: MilestoneKind,
-  who: z.exactOptional(z.string()),
-  text: z.string(),
-  said: z.exactOptional(z.string()),
-  run: z.exactOptional(z.string()),
-}) satisfies Codec<T.Milestone>;
-
-export const IssueTimeline = z.object({
-  milestones: z.array(Milestone),
-  spent: z.exactOptional(Spent),
-}) satisfies Codec<T.IssueTimeline>;
-
 const Assignment = z.object({
   id: z.string(),
   issue: IssueId,
@@ -194,14 +146,6 @@ const Assignment = z.object({
   ),
 }) satisfies Codec<T.Assignment>;
 
-const HumanPause = z.object({
-  source: HumanPauseSource,
-  clearCondition: ResumeCondition,
-  pausedAt: z.number(),
-  sessionId: z.exactOptional(z.string()),
-  note: z.exactOptional(z.string()),
-}) satisfies Codec<T.HumanPause>;
-
 const IssueMandate = z.object({
   originTriggerId: z.exactOptional(z.string()),
   strength: MandateStrength,
@@ -209,12 +153,6 @@ const IssueMandate = z.object({
   autoSubmitPr: z.boolean(),
   pause: z.exactOptional(HumanPause),
 }) satisfies Codec<T.IssueMandate>;
-
-export const IssueConstraints = z.object({
-  check: z.exactOptional(z.string()),
-  scope: z.array(z.string()),
-  acceptance: z.boolean(),
-}) satisfies Codec<T.IssueConstraints>;
 
 const issueFields = {
   constraints: z.exactOptional(IssueConstraints),
@@ -344,42 +282,12 @@ export const IssueRequest = z.object({
   requestKey: z.exactOptional(z.string()),
 }) satisfies Codec<T.IssueRequest>;
 
-export const CommentRequest = z.object({
-  text: z.string(),
-  sendKey: z.exactOptional(z.string()),
-}) satisfies Codec<T.CommentRequest>;
-
 export const IssueReviewRequest = z.object({
   revision: z.exactOptional(ReviewRevision),
   pass: z.boolean(),
   findings: z.exactOptional(z.array(z.string())),
   text: z.exactOptional(z.string()),
 }) satisfies Codec<T.IssueReviewRequest>;
-
-export const IssueFilter = z.object({
-  status: z.exactOptional(IssueStatus),
-  text: z.exactOptional(z.string()),
-  repo: z.exactOptional(z.string()),
-  limit: z.exactOptional(z.number()),
-  closed: z.exactOptional(z.boolean()),
-  wantsUser: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.IssueFilter>;
-
-const IssueChildDraft = z.object({
-  id: z.string(),
-  title: z.exactOptional(z.string()),
-  brief: z.string(),
-  needs: z.exactOptional(z.array(z.string())),
-  agent: z.exactOptional(z.string()),
-  check: z.exactOptional(z.string()),
-  scope: z.exactOptional(z.array(z.string())),
-  acceptance: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.IssueChildDraft>;
-
-export const IssueSplitRequest = z.object({
-  title: z.exactOptional(z.string()),
-  tasks: z.array(IssueChildDraft),
-}) satisfies Codec<T.IssueSplitRequest>;
 
 export const IssueStatusRequest = z.object({
   revision: z.exactOptional(ReviewRevision),
@@ -391,49 +299,6 @@ export const IssueStatusRequest = z.object({
   requestKey: z.exactOptional(z.string()),
 }) satisfies Codec<T.IssueStatusRequest>;
 
-export const TriagePatch = z.object({
-  priority: z.exactOptional(Priority),
-  repo: z.exactOptional(z.string()),
-  agent: z.exactOptional(z.string()),
-  tags: z.exactOptional(z.array(z.string())),
-  status: z.exactOptional(IssueStatus),
-  relations: z.exactOptional(z.array(IssueRelation)),
-  dueAt: z.exactOptional(z.number()),
-}) satisfies Codec<T.TriagePatch>;
-
-export const BacklogTriageSuggestion = z.object({
-  id: z.string(),
-  issueId: IssueId,
-  issueNumber: z.number(),
-  issueTitle: z.string(),
-  reason: z.string(),
-  summary: z.string(),
-  source: ActorKind,
-  patch: TriagePatch,
-  createdAt: z.number(),
-}) satisfies Codec<T.BacklogTriageSuggestion>;
-
-export const DigestIssueRef = z.object({
-  id: IssueId,
-  number: z.number(),
-  title: z.string(),
-  detail: z.string(),
-  stuck: z.exactOptional(StuckReason),
-}) satisfies Codec<T.DigestIssueRef>;
-
-export const DigestProgressSummary = z.object({
-  asking: z.array(DigestIssueRef),
-  reviewing: z.array(DigestIssueRef),
-  stuck: z.array(DigestIssueRef),
-  working: z.array(DigestIssueRef),
-  completedRecent: z.array(DigestIssueRef),
-  runsTotal: z.number(),
-  runsCompleted: z.number(),
-  runsFailed: z.number(),
-  runsInterrupted: z.number(),
-  tokensSpent: z.number(),
-}) satisfies Codec<T.DigestProgressSummary>;
-
 export const MorningDigest = z.object({
   generatedAt: z.number(),
   windowStart: z.number(),
@@ -442,22 +307,3 @@ export const MorningDigest = z.object({
   repoHealth: z.array(RepoHealth),
   triage: z.array(BacklogTriageSuggestion),
 }) satisfies Codec<T.MorningDigest>;
-
-export const IssueDigestGetInput = z.object({
-  windowHours: z.exactOptional(z.number()),
-}) satisfies Codec<T.IssueDigestGetInput>;
-
-export const BacklogTriageSuggestInput = z.object({
-  issueId: z.string(),
-  reason: z.string(),
-  summary: z.exactOptional(z.string()),
-  patch: TriagePatch,
-}) satisfies Codec<T.BacklogTriageSuggestInput>;
-
-export const BacklogTriageConfirmInput = z.object({
-  id: z.string(),
-}) satisfies Codec<T.BacklogTriageConfirmInput>;
-
-export const BacklogTriageDismissInput = z.object({
-  id: z.string(),
-}) satisfies Codec<T.BacklogTriageDismissInput>;

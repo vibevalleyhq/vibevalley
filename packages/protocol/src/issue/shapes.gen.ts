@@ -41,6 +41,46 @@ export type Priority = (typeof PriorityValues)[number];
 export const IssueStatusValues = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] as const;
 export type IssueStatus = (typeof IssueStatusValues)[number];
 
+/**
+ * Semantic surface tone token for an [`IssueStatus`], shared across desktop and mobile UI.
+ */
+export const IssueStatusToneValues = ["faint", "muted", "water", "wheat", "leaf"] as const;
+/**
+ * Semantic surface tone token for an [`IssueStatus`], shared across desktop and mobile UI.
+ */
+export type IssueStatusTone = (typeof IssueStatusToneValues)[number];
+
+/**
+ * Canonical metadata for one [`IssueStatus`]: closed state, triage rank, and semantic tone.
+ */
+export type IssueStatusSpec = { status: IssueStatus, closed: boolean,
+/**
+ * Display priority rank (0 = active work first, 5 = canceled last).
+ */
+order: number, tone: IssueStatusTone, };
+
+export const ISSUE_CLOSED_STATUSES = ["done", "canceled"] as const;
+
+export const ISSUE_STATUS_ORDER = ["in_progress", "in_review", "todo", "backlog", "done", "canceled"] as const;
+
+export const ISSUE_STATUS_TONES: Readonly<Record<IssueStatus, IssueStatusTone>> = {
+  "backlog": "faint",
+  "todo": "muted",
+  "in_progress": "water",
+  "in_review": "wheat",
+  "done": "leaf",
+  "canceled": "faint",
+};
+
+export const ISSUE_STATUS_SPECS: Readonly<Record<IssueStatus, IssueStatusSpec>> = {
+  "backlog": { status: "backlog", closed: false, order: 3, tone: "faint" },
+  "todo": { status: "todo", closed: false, order: 2, tone: "muted" },
+  "in_progress": { status: "in_progress", closed: false, order: 0, tone: "water" },
+  "in_review": { status: "in_review", closed: false, order: 1, tone: "wheat" },
+  "done": { status: "done", closed: true, order: 4, tone: "leaf" },
+  "canceled": { status: "canceled", closed: true, order: 5, tone: "faint" },
+};
+
 export const IssueLaneValues = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] as const;
 export type IssueLane = (typeof IssueLaneValues)[number];
 
