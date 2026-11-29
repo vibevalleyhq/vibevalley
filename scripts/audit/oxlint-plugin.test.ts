@@ -616,3 +616,22 @@ describe("what a rule says", () => {
     expect(catalogOf("/repo/apps/site/src/sections/Hero.tsx")).toBe("shared");
   });
 });
+
+tester.run("tooltip-repeats-label", rule("tooltip-repeats-label"), {
+  valid: [
+    { code: "const v = <IconButton icon='x' tooltip={<Bubble text={t('a.close')} />} />;", filename: "a.tsx" },
+    { code: "const v = <View tooltip={<Bubble text={t('a.full')} />}><Text>{t('a.short')}</Text></View>;", filename: "a.tsx" },
+  ],
+  invalid: [
+    {
+      code: "const v = <View tooltip={<Bubble text={t('a.filter')} />}><Icon /><Text class='x'>{t('a.filter')}</Text></View>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "repeats" }],
+    },
+    {
+      code: "const v = <Button tooltip={<Bubble text={t('a.hang')} />}>{t('a.hang')}</Button>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "repeats" }],
+    },
+  ],
+});

@@ -650,7 +650,6 @@ export function Composer(props: { channel: Channel | undefined; placeholder: str
                   role="button"
                   testID="composer-dictate-revert"
                   accessibilityLabel={t("web.channel.composer.dictateRevertRaw")}
-                  tooltip={<Bubble text={t("web.channel.composer.dictateRevertRaw")} />}
                   onPress={() => revertDictatedRaw(revert())}
                   class="h-6 flex-row items-center gap-1 rounded-full bg-hover px-2 hover:bg-selected active:translate-y-px"
                 >

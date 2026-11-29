@@ -181,14 +181,7 @@ export function NativeCall() {
           >
             {state().muted ? t("web.voice.moss.unmute") : t("web.voice.moss.mute")}
           </Button>
-          <Button
-            tone="danger"
-            icon="stop"
-            testID="native-call-stop"
-            tooltip={<Bubble text={t("web.voice.moss.hangUp")} />}
-            disabled={!active()}
-            onPress={() => void act.run(() => command("host.voiceStop"))}
-          >
+          <Button tone="danger" icon="stop" testID="native-call-stop" disabled={!active()} onPress={() => void act.run(() => command("host.voiceStop"))}>
             {t("web.voice.moss.hangUp")}
           </Button>
         </View>

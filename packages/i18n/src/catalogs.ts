@@ -1743,7 +1743,17 @@ export const catalogs = {
         sendHint: "↵ 发送 · ⇧↵ 换行",
         postComment: "发表评论",
       },
-      activity: { title: "动态记录", empty: "需求讨论、进展节点与执行步骤会汇总在这里" },
+      activity: {
+        today: "今天",
+        yesterday: "昨天",
+        date: "{m} 月 {d} 日",
+        dateYear: "{y} 年 {m} 月 {d} 日",
+        filterAll: "全部",
+        filterComments: "评论",
+        folded: "{n} 条状态与系统事件 · 展开",
+        title: "动态记录",
+        empty: "需求讨论、进展节点与执行步骤会汇总在这里",
+      },
       attachments: {
         title: "附件",
         attachFile: "添加附件",
@@ -2709,8 +2719,9 @@ export const catalogs = {
         columnsRemoveCol: "删除此栏",
         columnsResetRatio: "均分栏宽",
         columnsDropHere: "拖入此处分栏",
-        suggestionAccept: "接受 (Tab)",
-        suggestionReject: "拒绝 (Esc)",
+        suggestionSameText: "仅格式或空白变化",
+        suggestionAccept: "接受 ⌥↵",
+        suggestionReject: "拒绝 ⌥⌫",
         suggestionDiffLabel: "协同建议",
         calloutTones: { info: "信息", tip: "提示", warn: "注意", danger: "危险", note: "备注" },
         slashCat: { basic: "基础块", structure: "结构与富文本", data: "数据与协作" },
@@ -6251,7 +6262,17 @@ export const catalogs = {
         sendHint: "↵ send · ⇧↵ new line",
         postComment: "Comment",
       },
-      activity: { title: "Activity", empty: "Discussion, milestones, and run steps appear here" },
+      activity: {
+        today: "Today",
+        yesterday: "Yesterday",
+        date: "{m}/{d}",
+        dateYear: "{y}/{m}/{d}",
+        filterAll: "All",
+        filterComments: "Comments",
+        folded: "{n} status and system events · Show",
+        title: "Activity",
+        empty: "Discussion, milestones, and run steps appear here",
+      },
       attachments: {
         title: "Attachments",
         attachFile: "Attach file",
@@ -7253,8 +7274,9 @@ export const catalogs = {
         columnsRemoveCol: "Remove column",
         columnsResetRatio: "Equalize columns",
         columnsDropHere: "Drop to split column",
-        suggestionAccept: "Accept (Tab)",
-        suggestionReject: "Dismiss (Esc)",
+        suggestionSameText: "Formatting or whitespace only",
+        suggestionAccept: "Accept ⌥↵",
+        suggestionReject: "Reject ⌥⌫",
         suggestionDiffLabel: "Suggested Edit",
         calloutTones: { info: "Info", tip: "Tip", warn: "Warn", danger: "Danger", note: "Note" },
         slashCat: { basic: "Basic", structure: "Structure & Rich Writing", data: "Data & VibeValley" },
@@ -10373,8 +10395,15 @@ export interface Messages {
   "web.inbox.tray.off": undefined;
   "web.inbox.tray.unread": { readonly n: string | number };
   "web.inbox.tray.working": { readonly n: number };
+  "web.issue.activity.date": { readonly d: string | number; readonly m: string | number };
+  "web.issue.activity.dateYear": { readonly d: string | number; readonly m: string | number; readonly y: string | number };
   "web.issue.activity.empty": undefined;
+  "web.issue.activity.filterAll": undefined;
+  "web.issue.activity.filterComments": undefined;
+  "web.issue.activity.folded": { readonly n: string | number };
   "web.issue.activity.title": undefined;
+  "web.issue.activity.today": undefined;
+  "web.issue.activity.yesterday": undefined;
   "web.issue.acts.carry": undefined;
   "web.issue.acts.goesOn": { readonly helper: string | number };
   "web.issue.acts.moving": undefined;
@@ -12034,6 +12063,7 @@ export interface Messages {
   "web.note.doc.suggestionAccept": undefined;
   "web.note.doc.suggestionDiffLabel": undefined;
   "web.note.doc.suggestionReject": undefined;
+  "web.note.doc.suggestionSameText": undefined;
   "web.note.doc.tableAlign": undefined;
   "web.note.doc.tableDeleteCol": undefined;
   "web.note.doc.tableDeleteRow": undefined;

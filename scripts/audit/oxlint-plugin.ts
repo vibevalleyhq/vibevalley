@@ -1421,6 +1421,67 @@ const nshNoViewTextClass = defineRule({
   },
 });
 
+/** The `t("…")` key a `<Bubble text={t("…")} />` tooltip shows, if that is all it shows. */
+function bubbleKeyOf(attr: ESTree.JSXAttribute): string | undefined {
+  const v = attr.value;
+  if (v?.type !== "JSXExpressionContainer" || v.expression.type !== "JSXElement") return undefined;
+  const bubble = v.expression.openingElement;
+  if (jsxOpeningTagName(bubble) !== "Bubble") return undefined;
+  for (const a of bubble.attributes) {
+    if (a.type !== "JSXAttribute" || jsxAttrNameOf(a) !== "text" || a.value?.type !== "JSXExpressionContainer") continue;
+    const e = a.value.expression;
+    if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === "t" && e.arguments[0]?.type === "Literal") {
+      const key = e.arguments[0].value;
+      return typeof key === "string" ? key : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** True when the element's own children print `{t(key)}` (through nested elements, not into other attributes). */
+function childrenPrintKey(children: readonly ESTree.JSXElement["children"][number][], key: string): boolean {
+  for (const c of children) {
+    if (c.type === "JSXExpressionContainer") {
+      const e = c.expression;
+      if (
+        e.type === "CallExpression" &&
+        e.callee.type === "Identifier" &&
+        e.callee.name === "t" &&
+        e.arguments[0]?.type === "Literal" &&
+        e.arguments[0].value === key
+      ) {
+        return true;
+      }
+    } else if (c.type === "JSXElement" && childrenPrintKey(c.children, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const tooltipRepeatsLabel = defineRule({
+  meta: {
+    messages: {
+      repeats: says(
+        "the tooltip repeats `{{key}}`, which the control already shows as its label",
+        "drop the tooltip; keep tooltips for icon-only controls or for information the label lacks (a shortcut, a full value)",
+        "docs/design/08-agent-ui-guide.md",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXElement(node) {
+        for (const attr of node.openingElement.attributes) {
+          if (attr.type !== "JSXAttribute" || jsxAttrNameOf(attr) !== "tooltip") continue;
+          const key = bubbleKeyOf(attr);
+          if (key !== undefined && childrenPrintKey(node.children, key)) context.report({ node: attr, messageId: "repeats", data: { key } });
+        }
+      },
+    };
+  },
+});
+
 const nshScrollHorizontalFlexRow = defineRule({
   meta: {
     messages: {
@@ -1492,5 +1553,6 @@ export default definePlugin({
     "nsh-scroll-horizontal-flex-row": nshScrollHorizontalFlexRow,
     "nsh-no-direct-storage-in-event": nshNoDirectStorageInEvent,
     "nsh-keymap-no-text-signal": nshKeymapNoTextSignal,
+    "tooltip-repeats-label": tooltipRepeatsLabel,
   },
 });

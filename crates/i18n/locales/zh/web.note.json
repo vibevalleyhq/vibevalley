@@ -165,8 +165,9 @@
     "columnsRemoveCol": "删除此栏",
     "columnsResetRatio": "均分栏宽",
     "columnsDropHere": "拖入此处分栏",
-    "suggestionAccept": "接受 (Tab)",
-    "suggestionReject": "拒绝 (Esc)",
+    "suggestionSameText": "仅格式或空白变化",
+    "suggestionAccept": "接受 ⌥↵",
+    "suggestionReject": "拒绝 ⌥⌫",
     "suggestionDiffLabel": "协同建议",
     "calloutTones": {
       "info": "信息",

@@ -536,6 +536,13 @@
     "postComment": "发表评论"
   },
   "activity": {
+    "today": "今天",
+    "yesterday": "昨天",
+    "date": "{m} 月 {d} 日",
+    "dateYear": "{y} 年 {m} 月 {d} 日",
+    "filterAll": "全部",
+    "filterComments": "评论",
+    "folded": "{n} 条状态与系统事件 · 展开",
     "title": "动态记录",
     "empty": "需求讨论、进展节点与执行步骤会汇总在这里"
   },

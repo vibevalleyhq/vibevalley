@@ -37,7 +37,6 @@ export function Markable(props: { step: number; send: MarkWrong; file?: string |
         <View
           role="button"
           testID="mark-wrong"
-          tooltip={<Bubble text={t("web.session.trajectory.wrong")} />}
           onPress={() => writing.set(true)}
           class={`absolute top-1 right-2 flex-row items-center gap-1 rounded-md border border-line bg-page px-2 py-0.5 shadow-raise ${motionClass("transition-transform duration-120 ease-out")} focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover active:translate-y-px`}
           style={{ opacity: over() ? 1 : 0 }}

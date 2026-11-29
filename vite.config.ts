@@ -352,6 +352,7 @@ export default defineConfig({
           "vibevalley/nsh-scroll-horizontal-flex-row": "error",
           "vibevalley/nsh-no-direct-storage-in-event": "error",
           "vibevalley/nsh-keymap-no-text-signal": "error",
+          "vibevalley/tooltip-repeats-label": "error",
         },
       },
       {

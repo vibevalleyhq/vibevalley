@@ -5,7 +5,7 @@ import { t } from "@vibevalley/i18n";
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import { Dot } from "../../../design/Tag";
-import { Bubble, Tip } from "../../../design/Tip";
+import { Tip } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
@@ -70,7 +70,6 @@ function MossVerifyView(props: { busy: boolean; result?: MossVerifyResult | unde
         size="compact"
         testID="moss-verify"
         accessibilityLabel={t("web.voice.voice.moss.verify")}
-        tooltip={<Bubble text={t("web.voice.voice.moss.verify")} />}
         disabled={props.busy}
         onPress={() => props.onCheck()}
       >

@@ -198,7 +198,11 @@ export function IssueSheet(props: { heading: JSX.Element; main: JSX.Element; sid
 }
 
 /** A label and its value, the label in a narrow muted column. */
-export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; children: JSX.Element }) {
+/**
+ * One label/value row. Every row ends in a 28px slot so value controls line up: rows whose control already
+ * ends in a clear/add button (`trailing`) fill it themselves, the rest get an empty spacer.
+ */
+export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; trailing?: boolean; children: JSX.Element }) {
   const start = () => props.align === "start";
   return (
     <View class={`min-h-8 flex-row gap-2 py-0.5 ${start() ? "items-start" : "items-center"}`}>
@@ -213,6 +217,9 @@ export function Property(props: { label: string; icon?: JSX.Element; align?: "ce
           <Say>{props.children}</Say>
         </View>
       </View>
+      <If when={props.trailing !== true}>
+        <View class="w-6 shrink-0" />
+      </If>
     </View>
   );
 }

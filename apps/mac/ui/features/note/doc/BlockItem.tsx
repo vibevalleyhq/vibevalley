@@ -9,8 +9,11 @@ import { Icon } from "../../../design/Icon";
 import type { Picture } from "../../../design/Lightbox";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
+import { ready, useAgents } from "../../../infra/query";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
+import { suggestionAuthorName } from "../suggestionAuthor";
+import { splitSuggestionDiff } from "../suggestionDiff";
 import { type BlockEditorCaretRect, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
 import {
   addTableColumn,
@@ -709,6 +712,8 @@ function gutterTopClass(block: DocBlock, compact: boolean): string {
 }
 
 export function BlockItem(props: BlockItemProps) {
+  const agentsQuery = useAgents();
+  const diffOf = (sug: { beforeText: string; afterText: string }) => splitSuggestionDiff(sug.beforeText, sug.afterText);
   const rootEmbedded = () => props.embedded === true && (props.depth ?? 0) === 0;
   const compact = () => (props.depth ?? 0) > 0 || props.compactGutter === true;
   const compactLine = () => props.block.type === "todo" || props.block.type === "list";
@@ -1292,7 +1297,7 @@ export function BlockItem(props: BlockItemProps) {
                 <View class="min-w-0 flex-row items-center gap-1.5">
                   <Icon name="diff" size={12} tone="warn-ink" />
                   <Text class="text-2xs font-semibold text-warn-ink">{t("web.note.doc.suggestionDiffLabel")}</Text>
-                  <Text class="truncate text-2xs text-muted">{sug().suggestion.author}</Text>
+                  <Text class="truncate text-2xs text-muted">{suggestionAuthorName(sug().suggestion.author, ready(agentsQuery, []))}</Text>
                 </View>
                 <View class="shrink-0 flex-row items-center gap-1">
                   <Button
@@ -1313,15 +1318,29 @@ export function BlockItem(props: BlockItemProps) {
                   </Button>
                 </View>
               </View>
-              <If when={sug().beforeText !== ""}>
-                <View testID={`doc-suggestion-del-${sug().suggestion.id}`} class="rounded-xs bg-bad-soft px-2 py-0.5">
-                  <Text class="text-xs text-berry line-through">{sug().beforeText}</Text>
-                </View>
-              </If>
-              <If when={!sug().isDelete && sug().afterText !== ""}>
-                <View testID={`doc-suggestion-add-${sug().suggestion.id}`} class="rounded-xs bg-ok-soft px-2 py-0.5">
-                  <Text class="text-xs text-ok-ink">{sug().afterText}</Text>
-                </View>
+              {/* Highlight only the changed middle; identical text means a formatting or whitespace change. */}
+              <If
+                when={sug().isDelete || sug().beforeText !== sug().afterText}
+                else={<Text class="text-2xs text-muted">{t("web.note.doc.suggestionSameText")}</Text>}
+              >
+                <If when={sug().beforeText !== ""}>
+                  <View testID={`doc-suggestion-del-${sug().suggestion.id}`} class="rounded-xs bg-bad-soft px-2 py-0.5">
+                    <Text class="text-xs text-berry">
+                      {diffOf(sug()).pre}
+                      <Text class="bg-bad-soft font-semibold line-through">{sug().isDelete ? "" : diffOf(sug()).del}</Text>
+                      {sug().isDelete ? sug().beforeText.slice(diffOf(sug()).pre.length) : diffOf(sug()).suf}
+                    </Text>
+                  </View>
+                </If>
+                <If when={!sug().isDelete && sug().afterText !== ""}>
+                  <View testID={`doc-suggestion-add-${sug().suggestion.id}`} class="rounded-xs bg-ok-soft px-2 py-0.5">
+                    <Text class="text-xs text-ok-ink">
+                      {diffOf(sug()).pre}
+                      <Text class="font-semibold underline">{diffOf(sug()).ins}</Text>
+                      {diffOf(sug()).suf}
+                    </Text>
+                  </View>
+                </If>
               </If>
             </View>
           )}

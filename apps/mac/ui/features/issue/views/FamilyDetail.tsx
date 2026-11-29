@@ -480,7 +480,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
       <Property label={t("web.issue.family.children")} icon={<Icon name="issues" size={13} tone="muted" />}>
         <Text class="text-sm text-ink tabular-nums">{String(children().length)}</Text>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset trailing>
         <OwnerPicker
           owner={live().owner}
           allIssues={allIssues()}
@@ -490,7 +490,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           onChange={(owner) => setLabel({ owner: owner ?? { kind: "user", id: "" } })}
         />
       </Property>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
         <ParentPicker
           issueId={live().id}
           parentId={live().parent ?? ""}
@@ -526,7 +526,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         <TagEditor tags={live().tags ?? []} disabled={!open()} onChange={(tags) => setLabel({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={live().startAt}
@@ -536,7 +536,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           onCommit={(startAt) => setLabel({ startAt })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={live().dueAt}

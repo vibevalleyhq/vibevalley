@@ -132,3 +132,58 @@ export function mergeIssueActivity(milestones: readonly Milestone[], messages: r
     )
     .map((entry) => entry.item);
 }
+
+/** Milestones that only record routine progress; they render as one quiet line and fold when consecutive. */
+const QUIET_MILESTONES = new Set<Milestone["kind"]>(["opened", "refined", "started", "accepted", "closed", "stopped"]);
+
+/** True for a routine milestone with nothing extra to show (no run summary, no attached run steps). */
+export function isQuietMilestone(item: ActivityItem): boolean {
+  return item.kind === "milestone" && QUIET_MILESTONES.has(item.milestone.kind) && !item.milestone.said && !item.attachRunSteps;
+}
+
+export type ActivityRow =
+  | { readonly kind: "day"; readonly key: string; readonly at: number }
+  | { readonly kind: "item"; readonly key: string; readonly item: ActivityItem; readonly quiet: boolean }
+  | { readonly kind: "fold"; readonly key: string; readonly items: readonly ActivityItem[] };
+
+const dayKeyOf = (at: number) => {
+  const d = new Date(Math.round(at));
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+
+/**
+ * Lays the merged activity out for reading: a day header whenever the date changes, `comments` keeps
+ * only messages, and runs of three or more quiet milestones collapse into one fold unless expanded.
+ */
+export function arrangeActivity(
+  items: readonly ActivityItem[],
+  opts: { readonly filter: "all" | "comments"; readonly expanded: ReadonlySet<string> },
+): readonly ActivityRow[] {
+  const shown = opts.filter === "comments" ? items.filter((i) => i.kind === "message") : items;
+  const rows: ActivityRow[] = [];
+  let day = "";
+  let run: ActivityItem[] = [];
+  const flush = () => {
+    if (run.length === 0) return;
+    const foldKey = `fold:${run[0].key}`;
+    if (run.length >= 3 && !opts.expanded.has(foldKey)) rows.push({ kind: "fold", key: foldKey, items: run });
+    else for (const it of run) rows.push({ kind: "item", key: it.key, item: it, quiet: true });
+    run = [];
+  };
+  for (const it of shown) {
+    const k = dayKeyOf(it.at);
+    if (k !== day) {
+      flush();
+      day = k;
+      rows.push({ kind: "day", key: `day:${k}`, at: it.at });
+    }
+    if (isQuietMilestone(it)) {
+      run.push(it);
+      continue;
+    }
+    flush();
+    rows.push({ kind: "item", key: it.key, item: it, quiet: false });
+  }
+  flush();
+  return rows;
+}

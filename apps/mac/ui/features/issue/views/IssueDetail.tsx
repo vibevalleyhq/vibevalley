@@ -640,7 +640,7 @@ export function IssueDetail(props: {
       >
         {s().whoLine}
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset trailing>
         <OwnerPicker
           owner={live().owner}
           allIssues={issues()}
@@ -657,7 +657,7 @@ export function IssueDetail(props: {
           </Property>
         )}
       </If>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
         <ParentPicker
           issueId={props.issue.id}
           parentId={live().parent ?? ""}
@@ -693,7 +693,7 @@ export function IssueDetail(props: {
         <TagEditor tags={live().tags ?? []} disabled={busy() || !s().open} onChange={(tags) => setLabel({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={live().startAt}
@@ -703,7 +703,7 @@ export function IssueDetail(props: {
           onCommit={(startAt) => setLabel({ startAt })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={live().dueAt}

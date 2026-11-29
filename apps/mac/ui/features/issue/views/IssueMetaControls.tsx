@@ -227,7 +227,7 @@ export function ParentPicker(props: {
           onChange={props.onChange}
         />
       </View>
-      <If when={props.parentId !== "" && props.disabled !== true}>
+      <If when={props.parentId !== "" && props.disabled !== true} else={<View class="size-7 shrink-0" />}>
         <IconButton testid={clearTestid()} icon="close" size={12} label={t("web.issue.family.clearParent")} onClick={() => props.onChange("")} />
       </If>
     </View>
@@ -478,22 +478,30 @@ export function DatePropertyEditor(props: {
   onCommit: (ms: number) => void;
 }) {
   return (
-    <EpochDatePicker
-      label={props.label}
-      value={props.value}
-      disabled={props.disabled}
-      testid={props.testid}
-      placeholder={props.placeholder}
-      size="control"
-      quiet={props.quiet ?? true}
-      showIcon={props.showIcon ?? props.quiet === false}
-      minMs={props.minMs}
-      maxMs={props.maxMs}
-      onChange={(ms) => {
-        const current = props.value ?? 0;
-        if (ms !== current) props.onCommit(ms);
-      }}
-    />
+    <View class="min-w-0 flex-row items-center">
+      <View class="min-w-0 flex-1">
+        <EpochDatePicker
+          label={props.label}
+          value={props.value}
+          disabled={props.disabled}
+          testid={props.testid}
+          placeholder={props.placeholder}
+          size="control"
+          quiet={props.quiet ?? true}
+          showIcon={props.showIcon ?? props.quiet === false}
+          minMs={props.minMs}
+          maxMs={props.maxMs}
+          onChange={(ms) => {
+            const current = props.value ?? 0;
+            if (ms !== current) props.onCommit(ms);
+          }}
+        />
+      </View>
+      {/* The picker only draws its clear button for a set date; hold the slot so rows stay aligned. */}
+      <If when={props.value === undefined || props.value === 0}>
+        <View class="size-7 shrink-0" />
+      </If>
+    </View>
   );
 }
 
@@ -741,7 +749,10 @@ export function OwnerPicker(props: {
           </View>
         </If>
       </View>
-      <If when={props.clearable !== false && props.owner !== undefined && props.disabled !== true}>
+      <If
+        when={props.clearable !== false && props.owner !== undefined && props.disabled !== true}
+        else={<If when={props.clearable !== false}>{<View class="size-7 shrink-0" />}</If>}
+      >
         <IconButton testid={clearTestid()} icon="close" size={12} label={t("web.issue.owner.clear")} onClick={() => props.onChange(undefined)} />
       </If>
     </View>

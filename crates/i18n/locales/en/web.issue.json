@@ -536,6 +536,13 @@
     "postComment": "Comment"
   },
   "activity": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "date": "{m}/{d}",
+    "dateYear": "{y}/{m}/{d}",
+    "filterAll": "All",
+    "filterComments": "Comments",
+    "folded": "{n} status and system events · Show",
     "title": "Activity",
     "empty": "Discussion, milestones, and run steps appear here"
   },

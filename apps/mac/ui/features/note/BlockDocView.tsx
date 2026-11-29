@@ -517,8 +517,10 @@ export function BlockDocView(props: BlockDocViewProps) {
     if (firstSug === undefined) return;
     return keymap.bind(
       {
-        tab: () => handleAcceptSuggestion(firstSug.suggestion.id),
-        escape: () => handleRejectSuggestion(firstSug.suggestion.id),
+        // Not bare Tab/Escape: Escape also dismisses menus and leaves editing, and this would
+        // silently reject the doc's first suggestion, which may not even be on screen.
+        "alt+enter": () => handleAcceptSuggestion(firstSug.suggestion.id),
+        "alt+backspace": () => handleRejectSuggestion(firstSug.suggestion.id),
       },
       { when: "notEditing" },
     );

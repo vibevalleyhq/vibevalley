@@ -165,8 +165,9 @@
     "columnsRemoveCol": "Remove column",
     "columnsResetRatio": "Equalize columns",
     "columnsDropHere": "Drop to split column",
-    "suggestionAccept": "Accept (Tab)",
-    "suggestionReject": "Dismiss (Esc)",
+    "suggestionSameText": "Formatting or whitespace only",
+    "suggestionAccept": "Accept ⌥↵",
+    "suggestionReject": "Reject ⌥⌫",
     "suggestionDiffLabel": "Suggested Edit",
     "calloutTones": {
       "info": "Info",
