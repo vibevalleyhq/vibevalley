@@ -1308,3 +1308,253 @@ fn regression_remote_delta_refits_untouched_camera_and_selection_region_dedups_c
         .count();
     assert_eq!(suppressed_count, 0, "hide_label: true must suppress canvas text chip");
 }
+
+#[test]
+fn split_text_runs_lifts_upright_text_out_of_the_frame_and_keeps_the_rest() {
+    use nsh_core::canvas::{CanvasOp, CanvasTextAlign, CanvasTextBaseline};
+    use nsh_core::prelude::{Bounds, Painter, point, px, radians, rgb, size};
+    use vibevalley_rich::engine::whiteboard::{TextRunAlign, split_text_runs};
+
+    let ink = rgb(0x112233).to_hsla();
+    let drawing = Painter::new()
+        .save()
+        .translate(100.0, 50.0)
+        .scale(2.0, 2.0)
+        .fill_color(ink)
+        .font("600 12px 'PingFang SC', system-ui, sans-serif")
+        .text_align(CanvasTextAlign::Center)
+        .text_baseline(CanvasTextBaseline::Top)
+        .fill_text("标题", 10.0, 20.0)
+        .global_alpha(0.5)
+        .fill_text("faded", 10.0, 40.0)
+        .global_alpha(1.0)
+        .fill_text("   ", 10.0, 60.0)
+        .fill_text("far away", 10_000.0, 20.0)
+        .save()
+        .rotate(radians(0.5))
+        .fill_text("rotated", 0.0, 0.0)
+        .restore()
+        .fill_text_max_width("squeezed", 0.0, 0.0, px(20.0))
+        .stroke_text("outlined", 0.0, 0.0)
+        .restore()
+        .text_align(CanvasTextAlign::Right)
+        .fill_text("after restore", 300.0, 200.0)
+        .begin_path()
+        .rect(Bounds::new(point(px(0.0), px(0.0)), size(px(4.0), px(4.0))))
+        .fill()
+        .finish();
+    let total_ops = drawing.ops.len();
+
+    let split = split_text_runs(drawing, (800.0, 600.0));
+
+    let texts: Vec<&str> = split.runs.iter().map(|r| r.text.as_ref()).collect();
+    assert_eq!(
+        texts,
+        ["标题", "faded", "after restore"],
+        "blank and off-screen runs are dropped, canvas-only text stays"
+    );
+
+    let title = &split.runs[0];
+    assert_eq!((title.x, title.y), (120.0, 90.0), "anchor goes through translate then scale");
+    assert_eq!(title.scale, 2.0);
+    assert_eq!(title.font_size(), 24.0);
+    assert_eq!(title.font.weight, 600);
+    assert_eq!(title.align, TextRunAlign::Center);
+    assert_eq!(title.baseline, CanvasTextBaseline::Top);
+    assert_eq!(title.color.0, 0x1122_33ff);
+
+    assert_eq!(split.runs[1].color.0 & 0xff, 128, "global alpha folds into the run's color");
+
+    let after = &split.runs[2];
+    assert_eq!((after.x, after.y, after.scale), (300.0, 200.0, 1.0), "restore drops the saved transform");
+    assert_eq!(after.align, TextRunAlign::End);
+    assert_eq!(
+        (after.font.weight, after.font_size()),
+        (400, 10.0),
+        "restore brings back the font from before the matching save"
+    );
+    assert_eq!(after.color.0, 0x0000_00ff, "and its fill color");
+
+    let kept_text: Vec<&str> = split
+        .drawing
+        .ops
+        .iter()
+        .filter_map(|op| {
+            if let CanvasOp::FillText { text, .. } | CanvasOp::StrokeText { text, .. } = op {
+                Some(text.as_ref())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(kept_text, ["rotated", "squeezed", "outlined"]);
+    assert_eq!(
+        split.drawing.ops.len(),
+        total_ops - 5,
+        "only the five lifted or dropped fillText ops leave the drawing"
+    );
+}
+
+#[test]
+fn split_text_runs_records_opaque_shapes_painted_over_earlier_text() {
+    use nsh_core::canvas::CanvasTextBaseline;
+    use nsh_core::prelude::{Bounds, Painter, point, px, rgb, size};
+    use vibevalley_rich::engine::whiteboard::{ScreenRect, split_text_runs};
+
+    let paper = rgb(0xffffff).to_hsla();
+    let ink = rgb(0x000000).to_hsla();
+    let card = |x: f32| Bounds::new(point(px(x), px(0.0)), size(px(100.0), px(60.0)));
+    let drawing = Painter::new()
+        .scale(2.0, 2.0)
+        // The run's own card is under it.
+        .begin_path()
+        .fill_color(paper)
+        .rect(card(0.0))
+        .fill()
+        .fill_color(ink)
+        .font("400 10px system-ui")
+        .text_baseline(CanvasTextBaseline::Top)
+        .fill_text("under", 10.0, 10.0)
+        // A translucent fill hides nothing.
+        .save()
+        .global_alpha(0.4)
+        .begin_path()
+        .fill_color(paper)
+        .rect(card(0.0))
+        .fill()
+        .restore()
+        // An opaque card dragged over the text.
+        .begin_path()
+        .fill_color(paper)
+        .rect(card(20.0))
+        .fill()
+        // An opaque card elsewhere.
+        .begin_path()
+        .rect(card(300.0))
+        .fill()
+        .fill_color(ink)
+        .fill_text("on top", 30.0, 10.0)
+        .finish();
+
+    let split = split_text_runs(drawing, (800.0, 600.0));
+
+    assert_eq!(split.runs.len(), 2);
+    assert_eq!(
+        split.runs[0].covers,
+        [ScreenRect::new(40.0, 0.0, 200.0, 120.0)],
+        "only the later opaque overlapping card covers the run"
+    );
+    assert!(split.runs[1].covers.is_empty(), "nothing is painted after the last run");
+}
+
+#[test]
+fn text_run_line_box_and_visible_pieces_follow_canvas_placement() {
+    use nsh_core::canvas::{CanvasFont, CanvasTextBaseline};
+    use nsh_core::{Color, prelude::px};
+    use std::sync::Arc;
+    use vibevalley_rich::engine::whiteboard::{ScreenRect, TextRun, TextRunAlign, TextRunMetrics, visible_pieces};
+
+    let metrics = TextRunMetrics {
+        width: 40.0,
+        ascent: 8.0,
+        descent: 2.0,
+    };
+    let run = |align: TextRunAlign, baseline: CanvasTextBaseline| TextRun {
+        text: Arc::from("label"),
+        x: 100.0,
+        y: 50.0,
+        scale: 2.0,
+        font: CanvasFont {
+            size: px(10.0),
+            ..CanvasFont::default()
+        },
+        color: Color::BLACK,
+        align,
+        baseline,
+        covers: Vec::new(),
+    };
+
+    assert_eq!(
+        run(TextRunAlign::Start, CanvasTextBaseline::Top).line_box(metrics),
+        ScreenRect::new(100.0, 50.0, 80.0, 20.0),
+        "top baseline puts the ascent line on y"
+    );
+    assert_eq!(
+        run(TextRunAlign::Center, CanvasTextBaseline::Alphabetic).line_box(metrics),
+        ScreenRect::new(60.0, 34.0, 80.0, 20.0)
+    );
+    assert_eq!(
+        run(TextRunAlign::End, CanvasTextBaseline::Bottom).line_box(metrics),
+        ScreenRect::new(20.0, 30.0, 80.0, 20.0)
+    );
+    assert_eq!(
+        run(TextRunAlign::Start, CanvasTextBaseline::Middle).line_box(metrics),
+        ScreenRect::new(100.0, 40.0, 80.0, 20.0),
+        "middle centers ascent and descent on y: 50 + (16 - 4) / 2 - 16"
+    );
+
+    let line = ScreenRect::new(0.0, 0.0, 100.0, 20.0);
+    assert_eq!(visible_pieces(line, &[]), [line]);
+    assert_eq!(
+        visible_pieces(line, &[ScreenRect::new(200.0, 0.0, 50.0, 50.0)]),
+        [line],
+        "a cover elsewhere leaves the line whole"
+    );
+    assert_eq!(
+        visible_pieces(line, &[ScreenRect::new(60.0, -10.0, 100.0, 100.0)]),
+        [ScreenRect::new(0.0, 0.0, 60.0, 20.0)],
+        "a card over the right end leaves the left end"
+    );
+    assert_eq!(
+        visible_pieces(line, &[ScreenRect::new(40.0, -10.0, 20.0, 100.0)]),
+        [ScreenRect::new(0.0, 0.0, 40.0, 20.0), ScreenRect::new(60.0, 0.0, 40.0, 20.0)],
+        "a card across the middle splits the line"
+    );
+    assert!(
+        visible_pieces(line, &[ScreenRect::new(-5.0, -5.0, 200.0, 200.0)]).is_empty(),
+        "a card over all of it hides it"
+    );
+}
+
+#[test]
+fn split_text_runs_of_a_board_frame_leaves_no_fill_text_for_unrotated_elements() {
+    use nsh_core::canvas::CanvasOp;
+    use std::collections::BTreeSet;
+    use vibevalley_rich::engine::whiteboard::{FramePaintInput, paint_board_frame, split_text_runs};
+
+    let doc = build_template_doc(TemplateKind::Timeline, &TemplateCopy::zh());
+    let mut ctrl = WhiteboardController::new(doc);
+    ctrl.set_viewport_size(1200.0, 800.0);
+    let hidden = BTreeSet::new();
+    let dismissed = BTreeSet::new();
+    let frame = paint_board_frame(&FramePaintInput {
+        controller: &ctrl,
+        viewport_size: (1200.0, 800.0),
+        editing_id: None,
+        editing_milestone: None,
+        dark: false,
+        anim_hidden_ids: &hidden,
+        dismissed_notes: &dismissed,
+        fast_shadows: false,
+    });
+    let painted_text = frame.ops.iter().filter(|op| matches!(op, CanvasOp::FillText { .. })).count();
+    assert!(painted_text > 0, "the timeline template paints labels");
+    let nodes = frame.nodes.len();
+
+    let split = split_text_runs(frame, (1200.0, 800.0));
+
+    let rotated = ctrl.doc.elements.iter().any(|el| el.rotation_deg.abs() > f64::EPSILON);
+    if !rotated {
+        let left = split.drawing.ops.iter().filter(|op| matches!(op, CanvasOp::FillText { .. })).count();
+        assert_eq!(left, 0, "no text op stays on the canvas, so it never reads a font file");
+    }
+    assert!(!split.runs.is_empty());
+    assert!(split.runs.len() <= painted_text);
+    assert_eq!(split.drawing.nodes.len(), nodes, "accessibility nodes stay with the canvas");
+    let zoom = ctrl.camera.zoom as f32;
+    assert!(split.runs.iter().all(|r| r.scale > 0.0 && r.font_size() > 0.0));
+    assert!(
+        split.runs.iter().any(|r| (r.scale - zoom).abs() < 1e-3),
+        "board labels scale with the camera zoom"
+    );
+}

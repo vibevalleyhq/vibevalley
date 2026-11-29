@@ -472,7 +472,6 @@ describe("@vibevalley/vdp layout stability assertions", () => {
     };
     expect(() => assertSurfaceContrast(lowFgContrast)).toThrow(/low contrast/u);
 
-    // Dumps without style/backgroundColor fields pass cleanly.
     expect(() => assertSurfaceContrast(makeDump())).not.toThrow();
   });
 });

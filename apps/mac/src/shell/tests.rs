@@ -1,4 +1,4 @@
-use super::{should_mount_inspector, should_raise_workbench_overlay, visible_pane_tabs};
+use super::{should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, visible_pane_tabs};
 use vibevalley_workspace::{Axis, Layout, PaneKind};
 
 #[test]
@@ -46,4 +46,12 @@ fn only_active_tabs_of_a_shown_workspace_count_as_visible() {
         "an overlay or another surface hides every pane"
     );
     assert!(visible_pane_tabs(None, true).is_empty());
+}
+
+#[test]
+fn sidebar_engine_starts_only_when_the_workspace_shows_the_sidebar() {
+    assert!(!should_start_sidebar(false, false));
+    assert!(!should_start_sidebar(false, true), "the workbench pages never show the workspace sidebar");
+    assert!(!should_start_sidebar(true, false), "a hidden sidebar needs no engine");
+    assert!(should_start_sidebar(true, true));
 }

@@ -122,6 +122,11 @@ pub(super) fn should_mount_inspector(native_workspace: bool, inspector_open: boo
     native_workspace && inspector_open && viewport_width >= INSPECTOR_MIN_VIEWPORT_WIDTH
 }
 
+/// The workspace sidebar's engine starts the first time the sidebar is on screen; it then stays up.
+pub(super) fn should_start_sidebar(native_workspace: bool, sidebar_visible: bool) -> bool {
+    native_workspace && sidebar_visible
+}
+
 /// The panes drawn this frame: the active tab of every group in the active project, and only while the workspace layer is on screen.
 pub(super) fn visible_pane_tabs(
     layout: Option<&vibevalley_workspace::Layout>,

@@ -38,6 +38,8 @@ pub struct HostedView {
     /// Last rev the view reported applied, per topic.
     applied: HashMap<String, u64>,
     ready: bool,
+    /// The view's engine (its QuickJS VM) runs; `false` only for a [`HostedView::deferred`] view before [`HostedView::start`].
+    started: bool,
     errors: Vec<String>,
     _bridge: Option<std::sync::Arc<vibevalley_server::gateway::bridge::Client>>,
 }
@@ -52,6 +54,39 @@ impl HostedView {
     /// `view` selects the surface in `ui/App.tsx`; `params` reach it as
     /// `host.params`.
     pub fn new(view: &str, params: Map<String, Value>, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(view, params, dark, true, window, cx)
+    }
+
+    /// As [`HostedView::new`], without the engine: no bundle is loaded and no QuickJS VM exists
+    /// until [`HostedView::start`]. Events sent before then wait in the host channel.
+    pub fn deferred(view: &str, params: Map<String, Value>, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(view, params, dark, false, window, cx)
+    }
+
+    /// Starts a [`HostedView::deferred`] view's engine; its `Ready` event follows once the script ran.
+    pub fn start(&mut self, cx: &mut Context<Self>) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
+        let view = self.view.clone();
+        self.app.update(cx, |app, cx| {
+            // The launch params were taken at construction; the locale and motion may have changed since.
+            let host = app.host();
+            let mut params = host.params();
+            params.insert("locale".into(), json!(vibevalley_i18n::locale()));
+            params.insert("motion".into(), json!(motion.as_str()));
+            host.set_params(params);
+            load(app, &view, cx);
+        });
+    }
+
+    pub fn is_started(&self) -> bool {
+        self.started
+    }
+
+    fn build(view: &str, params: Map<String, Value>, dark: bool, start: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         ensure_ui_sets();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<EngineMessage>();
         let (err_tx, mut err_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -180,7 +215,9 @@ impl HostedView {
                 crate::vdp_bus::emit_ui_error(&label, message);
                 let _ = err_tx.send(message.to_string());
             });
-            load(&app, &name, cx);
+            if start {
+                load(&app, &name, cx);
+            }
             app
         });
         cx.spawn(async move |this, cx| {
@@ -206,6 +243,7 @@ impl HostedView {
             outbox: Outbox::default(),
             applied: HashMap::new(),
             ready: false,
+            started: start,
             errors: Vec::new(),
             _bridge: client,
         }
@@ -285,6 +323,10 @@ impl HostedView {
     }
 
     pub fn notify_repos_changed(&self, cx: &App) {
+        // A view that has not started reads the repos when it does; queueing the event would only replay it.
+        if !self.started {
+            return;
+        }
         let _ = self.app.read(cx).host().send("repos-changed", json!(null));
     }
 
@@ -322,6 +364,7 @@ impl HostedView {
         json!({
             "view": self.view,
             "ready": self.ready,
+            "started": self.started,
             "applied": topics.iter().map(|t| json!({ "topic": t, "rev": self.applied[*t], "sent": self.outbox.rev(t) })).collect::<Vec<_>>(),
             "errors": self.errors,
         })

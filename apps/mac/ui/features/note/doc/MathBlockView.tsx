@@ -36,13 +36,11 @@ function getRichMathNative(): RichMathNative | undefined {
   return cachedMathNative;
 }
 
-/** Wraps a LaTeX expression in the Markdown math delimiters the native `ratex` renderer typesets. */
 export function mathMarkdown(expression: string, display: boolean): string {
   const tex = expression.trim();
   return display ? `$$\n${tex}\n$$` : `$${tex}$`;
 }
 
-/** Why the native renderer cannot typeset `expression`; undefined when it renders or no checker is loaded. */
 export function mathRenderError(expression: string, display: boolean, check?: MathCheck): string | undefined {
   const fn = check ?? getRichMathNative()?.checkMath;
   if (!fn) return undefined;

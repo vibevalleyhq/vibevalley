@@ -65,7 +65,6 @@ test("ChartBlockView and DiagramBlockView interactive quick-bars, split editor, 
     platform: "macos",
   });
 
-  // ChartBlockView keeps the hover bar to expand + edit; the kind switch lives in the edit panel.
   expect(app.count("id:doc-chart-b_chart")).toBe(1);
   expect(app.count("id:doc-chart-title-b_chart")).toBe(1);
   expect(app.count("id:doc-chart-kind-b_chart-line")).toBe(0);

@@ -1,15 +1,6 @@
-/**
- * Callbacks handed to a rich editor's plugins (`captureKeys`, `handlePaste`) and node views (`addNodeView`)
- * stay rooted in nsh's native hook table for as long as any copy of the editor's session lives, and the
- * mounted `<RichEditor>` view holds one until it is dropped. A callback that closes over a component's
- * props reaches the parent's scope and its elements, so the view is never dropped and every visit of a
- * page leaks its editors and views. `wrap` hands the editor a forwarder that forgets the real function
- * on `release()` (call it in the field's `cleanup`), which breaks that cycle.
- */
+/** A callback that closes over a component's props keeps its view mounted and leaks it on every visit; `wrap` hands the editor a forwarder that `release()` empties, to be called in the field's cleanup. */
 export interface EditorCallbackRelease {
-  /** A forwarder to `fn` that returns `idle` once released. */
   wrap<A extends unknown[], R>(fn: (...args: A) => R, idle: R): (...args: A) => R;
-  /** Forgets every wrapped function. */
   release(): void;
 }
 

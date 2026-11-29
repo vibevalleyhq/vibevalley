@@ -77,6 +77,7 @@ import {
 } from "./docOps";
 import { groupInlineDisplayRuns } from "./InlineRichText";
 import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
+import { caretOffsetAtPoint, richInlineReadSegments } from "./RichInlineRead";
 
 const ALL_24_BLOCK_TYPES: readonly DocBlock["type"][] = [
   "prose",
@@ -468,7 +469,6 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-presenter-btn");
     await app.waitFor("text:openPresenter");
 
-    // References are drawn natively as text (no JS node view, which leaked the editor); a press on one opens it.
     await app.press("text:Design Guild Notes");
     await app.waitFor("text:openNote:note-ref-2");
     await app.press("text:#42 Ship 24-block Doc editor");
@@ -501,6 +501,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(app.texts()).toContain("saves:0");
 
     // 1. Markdown rule: typing "# " into empty prose block b_prose_edit converts it to a heading!
+    await app.press("id:doc-block-input-b_prose_edit");
     await app.type("id:doc-block-input-b_prose_edit", "# ");
     await app.waitFor("id:doc-heading-b_prose_edit");
     await app.type("id:doc-block-input-b_prose_edit", "Instant Heading");
@@ -545,6 +546,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.waitFor("text:createIssue:b_prose_edit:Instant Heading");
 
     // 6. Slash Menu with '/', fuzzy filter, Enter keyboard selection, and conversion.
+    await app.press("id:doc-block-input-b_prose_slash");
     await app.type("id:doc-block-input-b_prose_slash", "/call");
     await app.waitFor("id:doc-slash-menu-b_prose_slash");
     await app.waitFor("id:doc-slash-item-callout");
@@ -552,6 +554,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.waitFor("id:doc-callout-b_prose_slash");
 
     // 7. Wikilink Menu with '[[', filter, and insert note link pill.
+    await app.press("id:doc-block-input-b_prose_wiki");
     await app.type("id:doc-block-input-b_prose_wiki", "Check [[Guild");
     await app.waitFor("id:doc-wikilink-menu-b_prose_wiki");
     await app.waitFor("id:doc-wikilink-item-note:note-ref-2");
@@ -810,23 +813,18 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
   });
 
   test("table full-width distribution, column/row resize persistence, and backtick/Markdown pipe parsing", () => {
-    // 1. Unset columnWidths distributes across containerWidth cleanly.
     expect(computeTableColumnWidths(3, undefined, 720)).toEqual([240, 240, 240]);
     const uneven = computeTableColumnWidths(3, undefined, 700);
     expect(uneven).toEqual([234, 233, 233]);
     expect(uneven.reduce((a, b) => a + b, 0)).toBe(700);
 
-    // 2. Smaller explicit widths scale proportionally to fill 100% of containerWidth.
     expect(computeTableColumnWidths(2, [240, 120], 720)).toEqual([480, 240]);
 
-    // 3. Explicit widths exceeding containerWidth are preserved for horizontal scroll.
     expect(computeTableColumnWidths(3, [400, 400, 300], 720)).toEqual([400, 400, 300]);
 
-    // 4. Dragging column border redistributes neighbor width inside container and overflows past minColWidth.
     expect(computeTableDraggedColumnWidths([240, 240, 240], 0, -60, 720)).toEqual([180, 300, 240]);
     expect(computeTableDraggedColumnWidths([240, 240, 240], 0, 200, 720)).toEqual([440, 96, 240]);
 
-    // 5. Row height persistence follows add/insert/move/remove row operations.
     let tbl: Extract<DocBlock, { type: "table" }> = {
       id: "t_heights",
       type: "table",
@@ -846,7 +844,6 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     tbl = removeTableRow(tbl, 1);
     expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 52, DEFAULT_TABLE_ROW_HEIGHT]);
 
-    // 6. Markdown table parsing & serialization preserves backtick pipes, escaped pipes, bold+code, and links.
     const md = [
       "| **Step** | `Pipe \\| Code` | **Details** |",
       "| :--- | :---: | ---: |",
@@ -941,29 +938,24 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
 
     await fake.pumpUntil(app, () => app.count("id:doc-table-b_md_table") === 1);
 
-    // 1. No '+ +' duplicate label anywhere and no permanent add-row/col clutter.
     expect(app.texts().some((txt) => txt.includes("+ +"))).toBe(false);
     expect(app.count("id:doc-table-add-row-b_md_table")).toBe(0);
     expect(app.count("id:doc-table-add-col-b_md_table")).toBe(0);
 
-    // 2. Table fills >= 90% of its block container width.
     const blockLayout = app.layout("id:doc-block-b_md_table");
     const tableLayout = app.layout("id:doc-table-b_md_table");
     expect(blockLayout).not.toBeNull();
     expect(tableLayout).not.toBeNull();
     expect(tableLayout!.width / blockLayout!.width).toBeGreaterThanOrEqual(0.9);
 
-    // 3. Backtick + bold + link cell renders non-empty (bounds height > 0) and survives editing.
     const backtickCellLayout = app.layout("id:doc-table-cell-input-b_md_table-1-2");
     expect(backtickCellLayout).not.toBeNull();
     expect(backtickCellLayout!.height).toBeGreaterThan(0);
 
-    // 4. Drag column right border and row bottom border -> persists columnWidths and rowHeights.
     const initialRowLayout = app.layout("id:doc-table-cell-b_md_table-1-0");
     await app.drag("id:doc-table-resize-b_md_table-0", { x: 48, y: 0 });
     await app.drag("id:doc-table-row-resize-b_md_table-2", { x: 0, y: 40 });
 
-    // 5. Hover edge controls add row & add column cleanly.
     await app.hover("id:doc-table-b_md_table");
     await app.press("id:doc-table-add-row-edge-b_md_table");
     await app.waitFor("id:doc-table-cell-b_md_table-2-0");
@@ -971,10 +963,9 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-table-add-col-edge-b_md_table");
     await app.waitFor("id:doc-table-header-b_md_table-3");
 
-    // 6. Edit a table cell with inline Markdown + backticks and confirm content persists.
+    await app.press("id:doc-table-cell-input-b_md_table-2-0");
     await app.type("id:doc-table-cell-input-b_md_table-2-0", "Added `inline` **cell**");
 
-    // Advance manual clock for debounced save and verify persisted table properties.
     await app.clock?.runFor(700);
     await fake.pumpUntil(app, () => lastReplacedBlocks !== undefined);
     const savedTable = lastReplacedBlocks?.find((b) => b.type === "table");
@@ -1006,6 +997,7 @@ describe("BlockDocView UI: undo inside a focused text field", () => {
     // `app.value` keeps the last typed input; the rendered texts follow the doc after an undo.
     const shows = (text: string) => app.texts().includes(text);
 
+    await app.press(field);
     await app.type(field, "ab ");
     await app.clock?.runFor(1000);
     await app.keyboard.press("/");
@@ -1019,7 +1011,6 @@ describe("BlockDocView UI: undo inside a focused text field", () => {
     await app.keyboard.press("mod+z");
     await app.waitUntil(() => !shows("ab ") && !shows("ab /"));
 
-    // Nothing left to undo in this block: another mod+z must not bring the undone text back.
     await app.keyboard.press("mod+z");
     await app.wait(50);
     expect(shows("ab ") || shows("ab /")).toBe(false);
@@ -1038,6 +1029,7 @@ describe("BlockDocView UI: undo inside a focused text field", () => {
     });
     const field = "id:doc-block-input-b_prose_edit";
 
+    await app.press(field);
     await app.type(field, "dr");
     await app.type(field, "aft");
     expect(app.value(field)).toBe("draft");
@@ -1057,6 +1049,7 @@ describe("BlockDocView UI: format bar turn into", () => {
       platform: "macos",
     });
 
+    await app.press("id:doc-block-input-b_prose_edit");
     await app.type("id:doc-block-input-b_prose_edit", "Shipping notes");
     await app.keyboard.press("shift+home");
     await app.waitFor("id:doc-format-bar-b_prose_edit");
@@ -1068,5 +1061,117 @@ describe("BlockDocView UI: format bar turn into", () => {
     await app.press("id:doc-fmt-turn-into-heading-2-b_prose_edit");
     await app.waitFor("id:doc-heading-b_prose_edit");
     expect(app.texts()).toContain("Shipping notes");
+  });
+});
+
+describe("BlockDocView UI: text blocks read until they are edited", () => {
+  const EDITORS = "id:doc-rich-editor";
+  const openDoc = async () => {
+    setLocale("en");
+    return open("./doc.story.tsx", { width: 1100, height: 860, colorScheme: "light", platform: "macos" });
+  };
+
+  test("read segments carry the editor's marks and references, and a press maps to the editor's caret offset", () => {
+    const segments = richInlineReadSegments("See **bold** [[note:n1|Guide]] `x`\nnext", (attrs) => `<${attrs.label ?? ""}>`);
+    expect(segments.map((s) => s.text)).toEqual(["See ", "bold", " ", "<Guide>", " ", "x", "\n", "next"]);
+    expect(segments[1]?.class).toBe("font-bold");
+    expect(segments[3]?.ref?.id).toBe("n1");
+    expect(segments[5]?.class).toContain("font-mono");
+    expect(richInlineReadSegments("plain text", () => "")).toEqual([{ text: "plain text", class: "" }]);
+
+    const line = (text: string, y: number) => ({
+      text,
+      bounds: { origin: { x: 0, y }, size: { width: 400, height: 24 } },
+      ascender: 18,
+      descender: 6,
+      capHeight: 10,
+      xHeight: 7,
+    });
+    // The layout marks a reference span with U+FFFC on both sides.
+    const lines = [line("See bold \uFFFC<Guide>\uFFFC x", 0), line("next", 24)];
+    expect(caretOffsetAtPoint(segments, [], { x: 10, y: 10 })).toBeUndefined();
+    expect(caretOffsetAtPoint(segments, lines, { x: 0, y: 10 })).toBe(0);
+    // "See" is 3.25 x-heights wide: a press past its last letter lands after it.
+    expect(caretOffsetAtPoint(segments, lines, { x: 23, y: 10 })).toBe(3);
+    expect(caretOffsetAtPoint(segments, lines, { x: 390, y: 10 })).toBe(12);
+    expect(caretOffsetAtPoint(segments, lines, { x: 0, y: 30 })).toBe(13);
+    expect(caretOffsetAtPoint(segments, lines, { x: 390, y: 300 })).toBe(17);
+  });
+
+  test("a freshly opened doc mounts no editor; a press mounts the block's editor at the same place and typing works", async () => {
+    const app = await openDoc();
+    expect(app.count(EDITORS)).toBeLessThanOrEqual(2);
+    expect(app.count(EDITORS)).toBe(0);
+
+    const fields = [
+      "id:doc-block-input-b_h1",
+      "id:doc-block-input-b_prose",
+      "id:doc-block-input-b_todo",
+      "id:doc-list-item-b_list-0",
+      "id:doc-quote-text-b_quote",
+      "id:doc-toggle-title-b_toggle",
+    ];
+    for (const field of fields) {
+      expect(app.value(field)).toBeNull();
+      const read = app.layout(field);
+      await app.press(field);
+      await app.waitUntil(() => app.value(field) !== null);
+      expect(app.layout(field)).toEqual(read);
+      expect(app.count(EDITORS)).toBeLessThanOrEqual(2);
+    }
+
+    const prose = "id:doc-block-input-b_prose_edit";
+    await app.press(prose);
+    await app.type(prose, "typed in place");
+    expect(app.texts()).toContain("typed in place");
+
+    await app.type("id:doc-title-input", "!");
+    await app.waitUntil(() => app.count(EDITORS) === 0);
+    expect(app.texts()).toContain("typed in place");
+
+    await app.keyboard.press("enter");
+    await app.waitFor("text:renamed:Architecture Spec!");
+  });
+
+  test("arrow keys walk across read blocks, mounting only the editor they land on", async () => {
+    const app = await openDoc();
+    const h3 = "id:doc-block-input-b_h3";
+    const prose = "id:doc-block-input-b_prose";
+    const next = "id:doc-block-input-b_prose_edit";
+
+    await app.press(h3);
+    await app.waitUntil(() => app.value(h3) !== null);
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.value(prose) !== null);
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.value(next) !== null);
+    await app.keyboard.press("w");
+    await app.waitUntil(() => app.texts().includes("w"));
+
+    await app.keyboard.press("up");
+    await app.waitUntil(() => app.value(prose) !== null && app.value(h3) === null);
+    await app.waitUntil(() => app.count(EDITORS) === 1);
+  });
+
+  test("read and edit draw the same typography: text, placeholder, heading, quote and reference chip", async () => {
+    const app = await openDoc();
+    const spans: readonly (readonly [field: string, text: string])[] = [
+      ["id:doc-block-input-b_h1", "Overview"],
+      ["id:doc-block-input-b_prose", "See"],
+      ["id:doc-block-input-b_prose", "Design Guild Notes"],
+      ["id:doc-block-input-b_prose_edit", "Start writing"],
+      ["id:doc-block-input-b_todo", "Verify"],
+      ["id:doc-quote-text-b_quote", "Clarity"],
+    ];
+    const read = spans.map(([field, text]) => app.spanStyle(`${field} >> text:${text}`));
+    expect(app.spanStyle("id:doc-inline-note-note-ref-2")).toEqual(read[2]);
+
+    for (const [index, [field, text]] of spans.entries()) {
+      if (app.value(field) === null) {
+        await app.press(field, { position: { x: 2, y: 4 } });
+        await app.waitUntil(() => app.value(field) !== null);
+      }
+      expect(app.spanStyle(`${field} >> text:${text}`)).toEqual(read[index]);
+    }
   });
 });

@@ -30,7 +30,7 @@ import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
-import type { BlockEditorCaretRect } from "./doc/blockEditorShared";
+import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
 import { BlockItem, type BlockEditorProbeSnapshot, type BlockEditorTelemetryPatch, type FocusRequest } from "./doc/BlockItem";
 import { DocCoverBanner } from "./doc/DocCoverBanner";
 import {
@@ -199,6 +199,8 @@ export function BlockDocView(props: BlockDocViewProps) {
   const entranceTimers = new Set<ReturnType<typeof setTimeout>>();
   const undoStack = new LocalDocUndoStack();
   const caretResolvers = new Map<string, (charOffset: number) => BlockEditorCaretRect | undefined>();
+  // A block registers its resolver when its editor mounts, which can be after a collaborator's caret arrived.
+  const caretResolversRevision = signal(0);
   const ownedSuggestions = untracked(() => props.suggestions === undefined) && host.available() ? useNoteSuggestions(() => props.note.id) : undefined;
 
   cleanup(() => {
@@ -528,12 +530,14 @@ export function BlockDocView(props: BlockDocViewProps) {
     );
   });
 
-  const handleRegisterCaretResolver = (blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => {
-    if (resolver) {
-      caretResolvers.set(blockId, resolver);
-    } else {
+  const handleRegisterCaretResolver: RegisterCaretResolver = (blockId, resolver) => {
+    caretResolvers.set(blockId, resolver);
+    caretResolversRevision.set(untracked(caretResolversRevision) + 1);
+    return () => {
+      if (caretResolvers.get(blockId) !== resolver) return;
       caretResolvers.delete(blockId);
-    }
+      caretResolversRevision.set(untracked(caretResolversRevision) + 1);
+    };
   };
 
   const getGapFromPrevBlockBottom = (blockId: string): number => {
@@ -1333,6 +1337,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                 const resolvedPlacement = computed(() => {
                   const targetId = p().nodeId ?? p().selector ?? "";
                   const box = blockLayouts().get(targetId) ?? nestedBlockLayouts().get(targetId);
+                  caretResolversRevision();
                   const resolver = caretResolvers.get(targetId);
                   const glyphRect = resolver?.(p().offset ?? 0);
                   const listOrigin = listPageOrigin();

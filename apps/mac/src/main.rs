@@ -146,11 +146,6 @@ fn main() {
         applet::set_open_note_handler(cx, open_note_in_host);
         applet::AppletHost::install(cx);
         update::install(cx);
-        cx.background_executor()
-            .spawn(async move {
-                let _ = host::mono_fonts();
-            })
-            .detach();
         if !background {
             ensure_main_window(cx);
             cx.activate(true);

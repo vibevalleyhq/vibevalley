@@ -14,7 +14,7 @@ import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
 import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
 import { suggestionDiffLines } from "../suggestionDiff";
-import { type BlockEditorCaretRect, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
+import { type RegisterCaretResolver, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
 import {
   addTableColumn,
   addTableRow,
@@ -105,7 +105,7 @@ interface BlockItemProps {
   readonly onDuplicateBlock: (id: string) => void;
   readonly onDeleteBlock: (id: string) => void;
   readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
-  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
   readonly onStartDragBlock?: ((blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => void) | undefined;
@@ -234,7 +234,6 @@ function pruneMediaColumns(blocks: readonly DocBlock[]): DocBlock[] {
   return out;
 }
 
-/** Arranges a dragged `media` block side-by-side next to another `media` block or appends it into an existing `columns` row. */
 export function arrangeMediaBlocksSideBySide(blocks: readonly DocBlock[], draggedId: string, targetId: string, side: "left" | "right"): DocBlock[] {
   if (draggedId === targetId) return [...blocks];
   const draggedBlock = findBlockById(blocks, draggedId);
@@ -796,10 +795,12 @@ export function BlockItem(props: BlockItemProps) {
     applyMediaDropCommit(draggedId, targetBlock, side);
   };
 
+  const hasRemoteCaret = computed(() => blockPresences().length > 0);
   const inlineBridge: RichInlineBlockBridge = {
     getGapFromPrevBlockBottom: () => props.getGapFromPrevBlockBottom?.(props.block.id) ?? 0,
     onPasteMarkdownBlocks: (blockId, pastedBlocks, beforeText, afterText) => props.onPasteMarkdownBlocks?.(blockId, pastedBlocks, beforeText, afterText),
-    onRegisterCaretResolver: (blockId, resolver) => props.onRegisterCaretResolver?.(blockId, resolver),
+    onRegisterCaretResolver: (blockId, resolver) => props.onRegisterCaretResolver?.(blockId, resolver) ?? (() => {}),
+    hasRemoteCaret: () => hasRemoteCaret(),
     onExtendSelection: (blockId, dir) => props.onExtendSelection?.(blockId, dir),
     onUndoFallback: () => props.onUndoFallback?.() ?? false,
     onRedoFallback: () => props.onRedoFallback?.() ?? false,
@@ -1294,7 +1295,6 @@ export function BlockItem(props: BlockItemProps) {
               class="mt-1 gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-2 shadow-float"
             >
               <View class="flex-row items-center justify-between gap-2">
-                {/* Your own pending edit reads as yours, not as a collaborator's suggestion. */}
                 <If
                   when={!isOwnSuggestionAuthor(sug().suggestion.author)}
                   else={

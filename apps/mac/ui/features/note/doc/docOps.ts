@@ -982,7 +982,7 @@ const FORMAT_BAR_TURN_INTO_KEYS: ReadonlySet<string> = new Set([
   "callout",
 ]);
 
-/** The text blocks the inline format bar converts between; code, math and toggles stay in the gutter menu. */
+/** Code, math and toggles stay in the gutter menu. */
 export const FORMAT_BAR_TURN_INTO_OPTIONS: readonly TurnIntoOption[] = TURN_INTO_OPTIONS.filter((opt) => FORMAT_BAR_TURN_INTO_KEYS.has(opt.key));
 
 function extractBlockText(block: DocBlock): string {
@@ -1569,7 +1569,6 @@ function distributeProportionalWidths(weights: readonly number[], targetTotal: n
     return weights.map((_, idx) => base + (idx < rem ? 1 : 0));
   }
 
-  // Iteratively lock columns that would fall below effectiveMin so remaining columns share remaining budget proportionally.
   const locked: (number | undefined)[] = Array.from({ length: count }, () => undefined);
   let remainingBudget = targetTotal;
   let unlockedWeightSum = rawSum;
@@ -1627,7 +1626,7 @@ function distributeProportionalWidths(weights: readonly number[], targetTotal: n
   return out;
 }
 
-/** Computes rendered table column widths: fills containerWidth proportionally when unset/smaller, preserving horizontal scroll when explicit widths exceed container. */
+/** Explicit widths wider than the container keep the horizontal scroll instead of shrinking. */
 export function computeTableColumnWidths(
   colCount: number,
   explicitWidths: readonly number[] | undefined,
@@ -1658,7 +1657,6 @@ export function computeTableColumnWidths(
   return distributeProportionalWidths(weights, avail, minColWidth);
 }
 
-/** Computes updated persisted columnWidths while dragging column `colIdx` right border by `deltaX`. */
 export function computeTableDraggedColumnWidths(
   displayedWidths: readonly number[],
   colIdx: number,
@@ -2546,9 +2544,7 @@ export function computeFormatBarPlacement(opts: {
   readonly barHeight?: number;
   readonly safeGap?: number;
 }): "top" | "bottom" {
-  // Below the selection the bar covers the very next line, which is what the reader is looking at;
-  // overlapping the whitespace and tail of the previous block is the smaller cost, so only a cramped
-  // first line (less than half a bar of room) flips it below.
+  // Below, the bar covers the next line the reader is on; overlapping the previous block's whitespace costs less, so only a cramped first line (under half a bar) puts it below.
   const barHeight = opts.barHeight ?? 34;
   const availableAbove = opts.gapFromPrevBlockBottom + opts.caretLocalY;
   return availableAbove >= Math.ceil(barHeight / 2) - 1 ? "top" : "bottom";
@@ -3501,7 +3497,7 @@ interface UndoEntry {
   readonly afterFocus?: BlockFocusTarget | undefined;
 }
 
-/** Typing within this window of the previous keystroke in the same block undoes as one step, as ProseMirror's history groups it. */
+/** Typing this soon (ms) after the previous keystroke in the same block undoes as one step. */
 const UNDO_TYPING_GROUP_MS = 500;
 
 function typingBlockIdOf(ops: readonly DocMutationOp[]): string | undefined {

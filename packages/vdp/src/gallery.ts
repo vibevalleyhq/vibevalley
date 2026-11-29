@@ -63,6 +63,30 @@ export function renderScenarioGalleryHtml(manifest: ScenarioManifest): string {
     .map((s) => `<div class="banner-err"><strong>${escapeHtml(s.id)}</strong>: ${escapeHtml(s.error ?? "")}</div>`)
     .join("\n");
 
+  const memoryKpi =
+    manifest.memory === undefined
+      ? ""
+      : `<div class="kpi"><div class="label">App Memory (end / peak / budget)</div><div class="val${manifest.memory.overBudget ? " fail" : ""}">${manifest.memory.endMB} / ${manifest.memory.peakMB} / ${manifest.memory.budgetMB} MB</div></div>`;
+  const memoryRows = manifest.scenarios
+    .filter((s) => s.memoryEndMB !== undefined)
+    .map((s) => `<tr><td><code>${escapeHtml(s.id)}</code></td><td>${s.memoryEndMB ?? 0} MB</td></tr>`)
+    .join("");
+  const leakRows = manifest.scenarios
+    .flatMap((s) => s.leaks ?? [])
+    .map(
+      (l) =>
+        `<tr><td><code>${escapeHtml(l.name)}</code></td><td><code>${escapeHtml(l.route)}</code></td><td>${l.mbPerVisit.toFixed(2)} MB/visit</td><td>${l.startHeapMB} → ${l.endHeapMB} MB / ${l.visits} visits</td><td><span class="badge ${l.passed ? "ok" : "fail"}">${l.passed ? "OK" : `> ${l.thresholdMB}`}</span></td></tr>`,
+    )
+    .join("");
+  const memorySection =
+    memoryRows === "" && leakRows === ""
+      ? ""
+      : `<section class="memory"><h2>Memory</h2>${memoryRows === "" ? "" : `<table><thead><tr><th>After scenario</th><th>Footprint</th></tr></thead><tbody>${memoryRows}</tbody></table>`}${
+          leakRows === ""
+            ? ""
+            : `<table><thead><tr><th>Page</th><th>Route</th><th>Heap growth</th><th>Heap</th><th></th></tr></thead><tbody>${leakRows}</tbody></table>`
+        }</section>`;
+
   const totalMb = (manifest.summary.totalBytes / (1024 * 1024)).toFixed(2);
   const totalSec = (manifest.durationMs / 1000).toFixed(1);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -97,6 +121,10 @@ export function renderScenarioGalleryHtml(manifest: ScenarioManifest): string {
     .shot-route code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; background: rgba(127, 127, 127, 0.12); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
     .shot-meta { display: flex; flex-wrap: wrap; gap: 10px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; font-variant-numeric: tabular-nums; }
     .shot-errors { background: var(--fail-bg); color: var(--fail-ink); padding: 6px 8px; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+    .kpi .val.fail { color: var(--fail-ink); }
+    .memory table { border-collapse: collapse; margin-bottom: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .memory th, .memory td { text-align: left; padding: 5px 14px; border-bottom: 1px solid var(--border); }
+    .memory th { color: var(--muted); font-weight: 600; }
     .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; text-transform: uppercase; }
     .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
     .badge.fail { background: var(--fail-bg); color: var(--fail-ink); }
@@ -112,7 +140,9 @@ export function renderScenarioGalleryHtml(manifest: ScenarioManifest): string {
       <div class="kpi"><div class="label">Recordings</div><div class="val">${recordings.length}</div></div>
       <div class="kpi"><div class="label">Shell Errors</div><div class="val">${manifest.summary.totalErrors}</div></div>
       <div class="kpi"><div class="label">Total PNG Size</div><div class="val">${totalMb} MB</div></div>
+      ${memoryKpi}
     </section>
+    ${memorySection}
     ${recordingSection}
     <div class="toolbar" id="filter-bar">${themeButtons}<span class="count" id="filter-count">Showing ${shots.length} / ${shots.length}</span></div>
     <section class="gallery" id="gallery">${cards}</section>

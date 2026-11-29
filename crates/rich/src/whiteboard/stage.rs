@@ -1,13 +1,15 @@
 use nsh_core::prelude::*;
 
 use crate::engine::whiteboard::{
-    FramePaintInput, InteractionMode, Point2, PointerButton as WbPointerButton, PointerInput, Tool, measure_text_span, paint_board_frame_painter,
+    FramePaintInput, InteractionMode, Point2, PointerButton as WbPointerButton, PointerInput, Tool, measure_text_span, paint_board_frame, split_text_runs,
 };
 
 use super::state::{WbState, animations_disabled, map_mods, map_mouse_btn};
+use super::text_layer::build_text_layer;
 
 pub(super) fn build_stage(st: &WbState) -> View {
-    // Single atomic canvas painting background, grid, world elements, selection chrome, and presences in one pass.
+    // One paint pass per frame: shapes, selection chrome and presences go to the canvas, and the
+    // text that pass placed is drawn above it as native text, so the canvas never outlines glyphs.
     let st_paint = st.clone();
     let st_layout = st.clone();
     let board_canvas = dynamic(move || {
@@ -17,9 +19,9 @@ pub(super) fn build_stage(st: &WbState) -> View {
         let is_dark = dark();
         let vw_vh = st_paint.viewport_size.get();
         let fast_shadows = !animations_disabled() && st_paint.navigating.get();
-        let drawing = {
+        let frame = {
             let ctrl = st_paint.controller.borrow();
-            paint_board_frame_painter(&FramePaintInput {
+            paint_board_frame(&FramePaintInput {
                 controller: &ctrl,
                 viewport_size: vw_vh,
                 editing_id: active_edit.as_ref().map(|e| &e.id),
@@ -30,7 +32,11 @@ pub(super) fn build_stage(st: &WbState) -> View {
                 fast_shadows,
             })
         };
-        canvas(drawing).test_id("wb-canvas").absolute().inset(px(0.0)).into_element()
+        let split = split_text_runs(frame, vw_vh);
+        [
+            canvas(split.drawing).test_id("wb-canvas").absolute().inset(px(0.0)).into_element(),
+            build_text_layer(&split.runs, vw_vh),
+        ]
     });
 
     let st_down = st.clone();

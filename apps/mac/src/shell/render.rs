@@ -15,6 +15,7 @@ impl Render for Shell {
         let vdp_on = crate::vdp_bus::vdp_enabled();
         let frame_start = (self.overlays.devtools.state.enabled || vdp_on).then(std::time::Instant::now);
         self.ensure_panes(window, cx);
+        self.sync_sidebar(cx);
         self.sync_inspector(window, cx);
         self.ensure_devtools_overlay(window, cx);
         let colors = Ui::get(cx).colors.clone();

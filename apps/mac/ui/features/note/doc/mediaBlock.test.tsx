@@ -54,25 +54,21 @@ describe("arrangeMediaBlocksSideBySide", () => {
     if (colsBlock?.type !== "columns") throw new Error("expected columns block");
     expect(colsBlock.columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m1"], ["m2"]]);
 
-    // Dragging m3 onto the left edge of the existing columns block prepends a 3rd column.
     const threeCols = arrangeMediaBlocksSideBySide(twoCols, "m3", colsBlock.id, "left");
     const cols3 = threeCols.find((b) => b.type === "columns");
     expect(cols3?.type).toBe("columns");
     if (cols3?.type !== "columns") throw new Error("expected 3-col block");
     expect(cols3.columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m3"], ["m1"], ["m2"]]);
 
-    // Dragging m4 onto inner m1 (right) inserts a 4th column side-by-side.
     const fourCols = arrangeMediaBlocksSideBySide(threeCols, "m4", "m1", "right");
     const cols4 = fourCols.find((b) => b.type === "columns");
     expect(cols4?.type).toBe("columns");
     if (cols4?.type !== "columns") throw new Error("expected 4-col block");
     expect(cols4.columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m3"], ["m1"], ["m4"], ["m2"]]);
 
-    // Refuses adding a 5th column onto a 4-column row.
     const capped = arrangeMediaBlocksSideBySide(fourCols, "m5", cols4.id, "right");
     expect(capped).toEqual(fourCols);
 
-    // Moving m2 out of the 2-column row onto m3 unwraps the leftover 1-column container back to top-level m1.
     const regrouped = arrangeMediaBlocksSideBySide(twoCols, "m2", "m3", "left");
     expect(regrouped[0]?.id).toBe("m1");
     expect(regrouped[1]?.type).toBe("columns");
@@ -94,7 +90,6 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
 
     await fake.pumpUntil(app, () => app.count("id:doc-media-m1") === 1);
 
-    // 1. Minimal shell: no outer card fill, no persistent "image" label row, responsive aspect stage.
     const mediaStyle = app.viewStyle("id:doc-media-m1");
     expect(mediaStyle?.backgroundColor).toBeUndefined();
     expect(app.texts()).not.toContain("image");
@@ -102,18 +97,16 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
     const stageLayout = app.layout("id:media-annot-stage-m1");
     expect(stageLayout).not.toBeNull();
     expect(stageLayout!.width).toBeGreaterThan(400);
-    // Stage height scales responsively with width (either decoded 2:1 natural aspect or 16:9 fallback), not fixed h-64 (256px).
+    // Height follows width at the decoded 2:1 aspect, or 16:9 when undecoded: hence 1.7–2.1, not a fixed 256px.
     const fullRatio = stageLayout!.width / stageLayout!.height;
     expect(fullRatio).toBeGreaterThan(1.7);
     expect(fullRatio).toBeLessThan(2.1);
 
-    // Edit trigger exists and opens popover on press.
     await app.press("id:doc-media-edit-m1");
     await app.waitFor("text:Video");
     await app.keyboard.press("escape");
     await app.waitFor("text:Video", { state: "gone" });
 
-    // 2. Empty caption renders nothing (zero height); populated caption renders and edits inline.
     expect(app.count("id:doc-media-caption-m1")).toBe(0);
     expect(app.count("id:doc-media-caption-input-m1")).toBe(0);
     expect(app.count("id:doc-media-caption-m2")).toBe(1);
@@ -126,7 +119,6 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
     await app.waitFor("id:doc-media-caption-m1");
     expect(app.texts()).toContain("Hero overview");
 
-    // Clicking populated caption enters inline edit; clearing & submitting empty collapses back to zero height.
     await app.press("id:doc-media-caption-m1");
     await app.waitFor("id:doc-media-caption-input-m1");
     await app.clear("id:doc-media-caption-input-m1");
@@ -134,7 +126,6 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
     await app.waitFor("id:doc-media-caption-m1", { state: "gone" });
     expect(app.count("id:doc-media-caption-m1")).toBe(0);
 
-    // 3. Drag m2 onto right edge of m1 to create a side-by-side 2-column image row.
     const h2 = app.layout("id:doc-drag-handle-m2")!;
     const b1 = app.layout("id:doc-block-m1")!;
     expect(h2).not.toBeNull();
@@ -162,7 +153,6 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
     expect(rowM1.width).toBeLessThan(stageLayout!.width);
     expect(rowM1.height).toBeLessThan(stageLayout!.height);
 
-    // 4. Drag m3 onto right edge of the columns row (or m2) to expand to 3 side-by-side images.
     const h3 = app.layout("id:doc-drag-handle-m3")!;
     const m2Box = app.layout("id:doc-block-m2")!;
     await app.dragAndHold("id:doc-drag-handle-m3", {

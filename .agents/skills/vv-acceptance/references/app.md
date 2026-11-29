@@ -27,9 +27,31 @@ vp run vdp --list                                     # 查看全部内置场景
 vp run vdp note --ui-only --out /tmp/vv-vdp-note      # 纯改 apps/mac/ui（仅跑 ~3s nsh build，免编 Rust）
 vp run vdp all --skip-build --out /tmp/vv-vdp-all     # 一次起 App 连续扫完 note/issues/chat/library/dashboard/settings
 vp run vdp note --attach /tmp/vv-sandbox --out /tmp/r # 复连已启动的隔离沙箱
+vp run vdp leaks --skip-build --out /tmp/vv-vdp-leaks # 13 个页面逐页量每次访问的堆增长（约 5 分钟）
+vp run vdp note --skip-build --memory-trace           # 每个 DSL 步骤后采一次内存，找出哪一步涨
 ```
 
 内置场景位于 `scripts/vdp/scenarios/`（`note` / `issues` / `chat` / `library` / `dashboard` / `settings`），产出全套 Light/Dark PNG、`manifest.json`（零 Error 硬断言 + 每步耗时/节点数）与可交互对比画廊 `index.html`。新功能或高频页面需要回归时，在 `scripts/vdp/scenarios/` 新增模块并在 `scripts/vdp/scenarios/index.ts` 注册即可。
+
+### 内存与泄漏检查
+
+沙箱模式下脚本用 macOS `footprint <pid>` 读应用进程的内存，写进 `manifest.json`；`--attach` 模式拿不到进程号，这些字段不写。数字都来自调试构建。
+
+| 字段 | 含义 |
+|---|---|
+| `memory.startMB` / `endMB` / `peakMB` | 工作台就绪时、最后一个场景结束时的物理内存，和进程的历史峰值 |
+| `memory.budgetMB` / `overBudget` | `--memory-budget <MB>`（默认见 `scripts/vdp/run.ts` 的 `DEFAULT_MEMORY_BUDGET_MB`）；`endMB` 超过它时终端打印 `OVER BUDGET`，不改退出码 |
+| `scenarios[].memoryEndMB` | 每个场景结束时的物理内存；`vp run vdp all` 里相邻两个场景的差就是这个场景留下的内存 |
+| `scenarios[].leaks[]` | 只有 `leaks` 场景写：每个页面的 `route`、`visits`、`startHeapMB`、`endHeapMB`、`mbPerVisit`、`thresholdMB`、`passed` |
+| `scenarios[].memoryTrace[]` | 只有带 `--memory-trace` 时写：每个 DSL 步骤（`nav:`、`wait:`、`press:`、`shot:`、`rpc:`、`frame:` 等）之后的 `footprintMB` 和 `heapMB` |
+
+`leaks` 场景造和其它场景相同的样例数据，对 13 个页面（dashboard、chat、issues 看板、issue 详情、library、普通 Doc、showcase Doc、Base、Canvas、runtimes、workspace、settings、farm）各做一遍：进这个页面再回 `/agents` 算一次访问，先访问 2 次预热，读一次堆（`footprint` 的 `MALLOC_SMALL` + `MALLOC_LARGE` 脏页），再访问 10 次，等 1.5 秒后再读一次，差值除以 10 就是每次访问的增长。
+
+- 每个页面记一条检查 `leak-<页面>`；增长超过 `--leak-threshold <MB>`（默认每次访问 2 MB）时这条检查失败，场景失败，终端打印 `LEAKING`。
+- `leaks` 只测量、不截图，要跑约 5 分钟，所以 `all` 不含它，要点名跑（`make vdp-leaks`）。
+- `--attach` 模式下它只记一条通过的 `leaks-skipped` 检查，终端打印 `leaks SKIPPED`；这不代表页面没有泄漏。
+- 改了页面的挂载、卸载、订阅或缓存，跑一次 `leaks`，汇报里附每页的 `mbPerVisit`。
+- 某个场景的 `memoryEndMB` 涨了，加 `--memory-trace` 单独跑它，终端按涨幅列出最大的 12 步。
 
 ## 一键验收画廊（静态场景矩阵）
 

@@ -28,7 +28,6 @@ import {
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
-import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { hasOpenModal } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
@@ -36,19 +35,27 @@ import { Bubble } from "../../../design/Tip";
 import { useTimeout } from "../../../infra/base/timer";
 import { createContext, useContext } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import type { BlockEditorCaretRect, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
+import type { BlockEditorCaretRect, BlockEditorTelemetryPatch, FocusRequest, RegisterCaretResolver } from "./blockEditorShared";
 import {
   computeFormatBarPlacement,
   FORMAT_BAR_TURN_INTO_OPTIONS,
   isTurnIntoActive,
   parseMarkdownToBlocks,
-  resolveIssueRef,
   shouldAutoSplitPasteMarkdown,
   slashCommandLabel,
   turnBlockInto,
 } from "./docOps";
 import { createEditorCallbackRelease } from "./editorCallbacks";
 import { createVvRefNode, labelVvRefs, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
+import {
+  openVvRef,
+  RICH_INLINE_CONTENT_CLASS,
+  RICH_INLINE_MARK_CLASSES,
+  RICH_INLINE_REF_CLASS,
+  RICH_INLINE_TEXT_CLASS,
+  RichInlineRead,
+  vvRefDisplay,
+} from "./RichInlineRead";
 
 function FormatBarBox(props: { readonly testId?: string | undefined; readonly column?: boolean | undefined; readonly children: JSX.Element }) {
   let barRef: ViewRef | undefined;
@@ -76,7 +83,9 @@ function FormatBarBox(props: { readonly testId?: string | undefined; readonly co
 export interface RichInlineBlockBridge {
   readonly getGapFromPrevBlockBottom?: (() => number) | undefined;
   readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
-  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
+  /** A collaborator's caret is in the block: its read-only fields keep an unseen editor, which is what places that caret. */
+  readonly hasRemoteCaret?: (() => boolean) | undefined;
   readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
@@ -259,7 +268,7 @@ function sliceParagraphMarkdown(doc: RichNodeJSON | undefined, pmFrom: number, p
   return { before, after };
 }
 
-export function RichInlineField(props: {
+export interface RichInlineFieldProps {
   readonly testID: string;
   readonly blockId?: string | undefined;
   readonly accessibilityLabel?: string | undefined;
@@ -294,7 +303,7 @@ export function RichInlineField(props: {
   readonly onPasteMarkdownBlocks?: ((blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
-  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
   readonly onCapturedPopupKey?: ((key: string) => void) | undefined;
   readonly onSelectionChange?: ((ctx: RichInlineCaretContext) => void) | undefined;
   readonly onFocus?: (() => void) | undefined;
@@ -302,17 +311,31 @@ export function RichInlineField(props: {
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
-}) {
+}
+
+/** How long a field keeps its editor after losing the focus: a press that moves the focus back within it (a menu, the format bar) finds the editor still there. */
+const EDITOR_RELEASE_MS = 120;
+/** How long a new editor may wait for the focus it was mounted for (a busy main thread delivers it late) before it is given up. */
+const EDITOR_FOCUS_WAIT_MS = 1000;
+
+/** On every mounted editor, so a test can count the editors alive. */
+const RICH_INLINE_EDITOR_TEST_ID = "doc-rich-editor";
+
+type CaretTarget = "start" | "end" | number;
+
+interface RichInlineEditorProps extends Omit<RichInlineFieldProps, "focused" | "autoFocus" | "focusRequest" | "ref"> {
+  readonly takeFocus: boolean;
+  readonly initialCaret?: CaretTarget | undefined;
+  readonly hostRef: (el: ViewRef) => void;
+  readonly ref: (api: RichInlineFieldRef) => void;
+}
+
+function RichInlineEditor(props: RichInlineEditorProps) {
   const bridge = useContext(RichInlineBlockBridgeContext);
   const initialMarkdown = untracked(() => props.value);
   let lastKnownMarkdown = initialMarkdown;
-  let handledFocusSeq = 0;
-  let pendingCaretTarget: "start" | "end" | number | undefined = untracked(() =>
-    props.focusRequest !== undefined && props.focusRequest.blockId === props.blockId ? props.focusRequest.caret : undefined,
-  );
-  const autoFocusOnMount = untracked(
-    () => props.autoFocus === true || (props.focusRequest !== undefined && props.blockId !== undefined && props.focusRequest.blockId === props.blockId),
-  );
+  const takeFocusOnMount = untracked(() => props.takeFocus);
+  let pendingCaretTarget: CaretTarget | undefined = untracked(() => (props.takeFocus ? props.initialCaret : undefined));
   const focusRetryTimer = useTimeout();
 
   const focused = signal(false);
@@ -325,6 +348,7 @@ export function RichInlineField(props: {
     empty: true,
   });
   const docRevision = signal(0);
+  const laidOut = signal(0);
 
   const callbacks = createEditorCallbackRelease();
   const pluginPrefix = untracked(() => props.testID);
@@ -436,29 +460,9 @@ export function RichInlineField(props: {
     }, false),
   );
 
-  // What a reference shows. Drawn natively as styled text: a JS node view keeps its whole editor alive after
-  // unmount (nsh's node-view state and the editor session hold each other), which leaked every visited doc.
-  const refDisplay = (attrs: Partial<VvRefAttrs>): string => {
-    const refId = attrs.id ?? "";
-    const customLabel = typeof attrs.label === "string" && attrs.label.length > 0 ? attrs.label : undefined;
-    const prefix = attrs.embed === true ? "! " : "";
-    if (attrs.kind === "note") {
-      const note = (props.notes ?? []).find((n) => n.id === refId);
-      return `${prefix}${note?.title ?? customLabel ?? refId}`;
-    }
-    const issue = resolveIssueRef(props.issues ?? [], refId);
-    return issue ? `${prefix}#${issue.number} ${issue.title}` : `${prefix}${customLabel ?? `#${refId}`}`;
-  };
-  const openRef = (attrs: Partial<VvRefAttrs>) => {
-    const refId = attrs.id ?? "";
-    if (attrs.kind === "note") {
-      props.onOpenNote?.(noteId(refId));
-      return;
-    }
-    const issue = resolveIssueRef(props.issues ?? [], refId);
-    if (issue) props.onOpenIssue?.(issue.id);
-    else if (attrs.kind === "issue") props.onOpenIssue?.(issueId(refId));
-  };
+  // Native styled text, not a JS node view: a JS node view keeps its whole editor alive after unmount, leaking every visited doc.
+  const refDisplay = (attrs: Partial<VvRefAttrs>): string => vvRefDisplay(attrs, props.notes ?? [], props.issues ?? []);
+  const openRef = (attrs: Partial<VvRefAttrs>) => openVvRef(attrs, props.issues ?? [], props.onOpenNote, props.onOpenIssue);
 
   const vvRefExtension = defineExtension({
     name: "vvRef",
@@ -616,7 +620,7 @@ export function RichInlineField(props: {
     }
   });
 
-  const focusWithCaret = (caret?: "start" | "end" | number) => {
+  const focusWithCaret = (caret?: CaretTarget) => {
     pendingCaretTarget = caret;
     queueMicrotask(() => {
       if (hasOpenModal()) return;
@@ -641,12 +645,7 @@ export function RichInlineField(props: {
     }, 16);
   };
 
-  effect(() => {
-    const req = props.focusRequest;
-    if (!req || !props.blockId || req.blockId !== props.blockId || req.seq === handledFocusSeq) return;
-    handledFocusSeq = req.seq;
-    focusWithCaret(req.caret);
-  });
+  if (takeFocusOnMount) focusWithCaret(pendingCaretTarget);
 
   const handleDocChange = () => {
     const doc = editor.doc;
@@ -729,36 +728,15 @@ export function RichInlineField(props: {
     },
   };
 
-  let wrapRef: ViewRef | undefined;
-  const lineHeightPx = () => props.lineHeightPx ?? 24;
-  const vdpTestId = untracked(() => props.testID);
-  if (vdpTestId !== undefined) {
-    useVdpNode({
-      testId: vdpTestId,
-      role: "textbox",
-      text: () => props.value,
-      getRef: () => wrapRef,
-      getFocused: () => focused(),
-      getLineCount: (bounds) => {
-        if (bounds !== undefined && bounds.height > 0) {
-          return Math.max(1, Math.round(bounds.height / lineHeightPx()));
-        }
-        return Math.max(1, props.value.split("\n").length);
-      },
-      onPress: () => {
-        props.onFocus?.();
-        api.focus("end");
-      },
-    });
-  }
-
-  props.ref?.(api);
+  props.ref(api);
 
   effect(() => {
     const bid = props.blockId;
     const reg = props.onRegisterCaretResolver ?? bridge?.onRegisterCaretResolver;
     if (!bid || !reg) return;
-    reg(bid, (charOffset: number) => {
+    // Registering again after a layout tells the doc that the caret's place changed (or is known at last).
+    laidOut();
+    return reg(bid, (charOffset: number) => {
       try {
         const pmPos = resolveCaretPmPos(editor.doc, charOffset);
         return normalizeCaretRect(editor.pageCoordsAtPos(pmPos)) ?? normalizeCaretRect(editor.coordsAtPos(pmPos));
@@ -766,7 +744,6 @@ export function RichInlineField(props: {
         return undefined;
       }
     });
-    return () => reg(bid, undefined);
   });
 
   cleanup(() => {
@@ -837,17 +814,12 @@ export function RichInlineField(props: {
   });
 
   return (
-    <View
-      ref={(el) => {
-        wrapRef = el;
-      }}
-      class={props.class ?? "w-full min-w-0"}
-    >
+    <View ref={(el) => props.hostRef(el)} testID={RICH_INLINE_EDITOR_TEST_ID} class={props.class ?? "w-full min-w-0"}>
       <RichEditor
         testID={props.testID}
         accessibilityLabel={props.accessibilityLabel ?? props.placeholder ?? undefined}
         editor={editor}
-        autoFocus={autoFocusOnMount}
+        autoFocus={takeFocusOnMount}
         editable={props.editable ?? true}
         placeholder={props.placeholder ?? null}
         showOnlyCurrent={false}
@@ -975,22 +947,19 @@ export function RichInlineField(props: {
         }
         classes={{
           root: "w-full min-w-0",
-          content: props.contentClass ?? "px-0 py-0",
+          content: props.contentClass ?? RICH_INLINE_CONTENT_CLASS,
           placeholder: "text-faint",
           caret: "bg-accent",
           selection: "bg-water/15",
           nodes: {
-            paragraph: props.textClass ?? "w-full min-w-0 text-sm leading-6 text-ink",
-            vvRef: "rounded-sm bg-side px-1 text-xs font-medium text-ink underline",
+            paragraph: props.textClass ?? RICH_INLINE_TEXT_CLASS,
+            vvRef: RICH_INLINE_REF_CLASS,
           },
-          marks: {
-            bold: "font-bold",
-            italic: "italic",
-            strike: "line-through",
-            code: "rounded-xs border border-line/70 bg-side px-1 py-px font-mono text-xs text-ink",
-            link: "text-accent underline",
-          },
+          marks: RICH_INLINE_MARK_CLASSES,
         }}
+        onContentSizeChange={callbacks.wrap(() => {
+          laidOut.set(untracked(laidOut) + 1);
+        }, undefined)}
         onChange={callbacks.wrap(() => {
           handleDocChange();
         }, undefined)}
@@ -1033,5 +1002,192 @@ export function RichInlineField(props: {
         }, undefined)}
       />
     </View>
+  );
+}
+
+/** An editor costs a native session, so a doc keeps only the ones in use. */
+export function RichInlineField(props: RichInlineFieldProps) {
+  const bridge = useContext(RichInlineBlockBridgeContext);
+  const editing = signal(untracked(() => props.autoFocus === true));
+  const nativeFocused = signal(false);
+  let initialCaret: CaretTarget | undefined;
+  let editorApi: RichInlineFieldRef | undefined;
+  let hostRef: ViewRef | undefined;
+  let handledFocusSeq = 0;
+  let hadFocus = false;
+
+  const focusAt = (caret?: CaretTarget) => {
+    if (editorApi !== undefined) {
+      editing.set(true);
+      editorApi.focus(caret);
+      return;
+    }
+    initialCaret = caret;
+    editing.set(true);
+  };
+
+  effect(() => {
+    const req = props.focusRequest;
+    if (!req || !props.blockId || req.blockId !== props.blockId || req.seq === handledFocusSeq) return;
+    handledFocusSeq = req.seq;
+    focusAt(req.caret);
+  });
+
+  const unused = computed(() => editing() && !nativeFocused() && props.popupOpen !== true);
+  effect(() => {
+    if (!unused()) return;
+    const timer = setTimeout(
+      () => {
+        hadFocus = false;
+        editing.set(false);
+      },
+      hadFocus ? EDITOR_RELEASE_MS : EDITOR_FOCUS_WAIT_MS,
+    );
+    return () => clearTimeout(timer);
+  });
+
+  effect(() => {
+    if (!editing()) editorApi = undefined;
+  });
+  const remoteCaret = computed(() => bridge?.hasRemoteCaret?.() === true);
+  // A view ref that outlives its view keeps the dropped editor's native view alive, and that view goes on
+  // taking keys (Enter never reaches the field focused next).
+  cleanup(() => {
+    editorApi = undefined;
+    hostRef = undefined;
+  });
+
+  const api: RichInlineFieldRef = {
+    focus: focusAt,
+    blur: () => editorApi?.blur(),
+    applyMark: (mark) => editorApi?.applyMark(mark),
+    insertText: (text) => editorApi?.insertText(text),
+    insertVvRef: (attrs, trailingSpace) => editorApi?.insertVvRef(attrs, trailingSpace),
+    replaceRangeWithVvRef: (pmFrom, pmTo, attrs, trailingSpace) => editorApi?.replaceRangeWithVvRef(pmFrom, pmTo, attrs, trailingSpace),
+    deleteRangeAndSync: (pmFrom, pmTo) => (editorApi !== undefined ? editorApi.deleteRangeAndSync(pmFrom, pmTo) : props.value),
+  };
+  props.ref?.(api);
+
+  const lineHeightPx = () => props.lineHeightPx ?? 24;
+  useVdpNode({
+    testId: untracked(() => props.testID),
+    role: "textbox",
+    text: () => props.value,
+    getRef: () => hostRef,
+    getFocused: () => nativeFocused(),
+    getLineCount: (bounds) => {
+      if (bounds !== undefined && bounds.height > 0) {
+        return Math.max(1, Math.round(bounds.height / lineHeightPx()));
+      }
+      return Math.max(1, props.value.split("\n").length);
+    },
+    onPress: () => {
+      props.onFocus?.();
+      focusAt("end");
+    },
+  });
+
+  return (
+    <If
+      when={editing()}
+      else={
+        <RichInlineRead
+          testID={props.testID}
+          accessibilityLabel={props.accessibilityLabel}
+          value={props.value}
+          placeholder={props.placeholder}
+          notes={props.notes}
+          issues={props.issues}
+          class={props.class}
+          contentClass={props.contentClass}
+          textClass={props.textClass}
+          hostRef={(el) => {
+            hostRef = el;
+          }}
+          overlay={
+            // Only an editor knows where a caret offset sits. It lies unseen over the text and takes no
+            // press: swapping the pressable view when a collaborator's caret arrives loses the user's
+            // press or key in flight.
+            <If when={remoteCaret()}>
+              <RichInlineEditor
+                ref={() => {}}
+                hostRef={() => {}}
+                takeFocus={false}
+                editable={false}
+                showBubbleMenu={false}
+                testID={`${props.testID}-caret-probe`}
+                blockId={props.blockId}
+                value={props.value}
+                notes={props.notes}
+                issues={props.issues}
+                class="pointer-events-none absolute inset-0 opacity-0"
+                contentClass={props.contentClass}
+                textClass={props.textClass}
+                onUpdate={() => {}}
+                onRegisterCaretResolver={props.onRegisterCaretResolver}
+              />
+            </If>
+          }
+          onPressText={focusAt}
+          onOpenNote={props.onOpenNote}
+          onOpenIssue={props.onOpenIssue}
+        />
+      }
+    >
+      <RichInlineEditor
+        ref={(editor) => {
+          editorApi = editor;
+        }}
+        hostRef={(el) => {
+          hostRef = el;
+        }}
+        takeFocus={untracked(editing)}
+        initialCaret={initialCaret}
+        testID={props.testID}
+        blockId={props.blockId}
+        accessibilityLabel={props.accessibilityLabel}
+        value={props.value}
+        placeholder={props.placeholder}
+        editable={props.editable}
+        notes={props.notes}
+        issues={props.issues}
+        popupOpen={props.popupOpen}
+        showBubbleMenu={props.showBubbleMenu}
+        turnIntoBlock={props.turnIntoBlock}
+        onTurnInto={props.onTurnInto}
+        gapFromPrevBlockBottom={props.gapFromPrevBlockBottom}
+        enterBehavior={props.enterBehavior}
+        lineHeightPx={props.lineHeightPx}
+        class={props.class}
+        contentClass={props.contentClass}
+        textClass={props.textClass}
+        onUpdate={props.onUpdate}
+        onSplit={props.onSplit}
+        onEnter={props.onEnter}
+        onSubmit={props.onSubmit}
+        onTab={props.onTab}
+        onMergeBackward={props.onMergeBackward}
+        onFocusAdjacent={props.onFocusAdjacent}
+        onExtendSelection={props.onExtendSelection}
+        onPasteMarkdownBlocks={props.onPasteMarkdownBlocks}
+        onUndoFallback={props.onUndoFallback}
+        onRedoFallback={props.onRedoFallback}
+        onRegisterCaretResolver={props.onRegisterCaretResolver}
+        onCapturedPopupKey={props.onCapturedPopupKey}
+        onSelectionChange={props.onSelectionChange}
+        onFocus={() => {
+          hadFocus = true;
+          nativeFocused.set(true);
+          props.onFocus?.();
+        }}
+        onBlur={() => {
+          nativeFocused.set(false);
+          props.onBlur?.();
+        }}
+        onOpenNote={props.onOpenNote}
+        onOpenIssue={props.onOpenIssue}
+        onEditorTelemetry={props.onEditorTelemetry}
+      />
+    </If>
   );
 }

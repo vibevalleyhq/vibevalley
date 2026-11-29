@@ -120,57 +120,72 @@ pub(super) fn build_embedded_bundle(bytecode: &[u8], js: &str, caps_json: &str) 
     (b, "js")
 }
 
-fn load_bundle_slot(workbench: bool, bytecode: &[u8], js: &str, fallback_caps: &str) -> (Bundle, &'static str) {
+/// One bundle's on-disk `nsh build` output and its capabilities, resolved once per process.
+struct DiskBundle {
+    dir: std::path::PathBuf,
+    caps_json: String,
+}
+
+fn resolve_disk_bundle(workbench: bool, fallback_caps: &str) -> Option<DiskBundle> {
     let override_dir = std::env::var_os("VIBEVALLEY_UI_BUNDLE").map(std::path::PathBuf::from);
     let ui_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-    if let Some(dir) = resolve_bundle_dir_from(override_dir.as_deref(), &ui_root, workbench) {
-        let raw_caps = std::fs::read_to_string(dir.join("capabilities.json")).unwrap_or_else(|_| fallback_caps.to_string());
-        let caps_json = capabilities_from(&raw_caps);
-        let nshc = dir.join("bundle.nshc");
-        if nshc.is_file()
-            && let Ok(bytes) = std::fs::read(&nshc)
-            && !bytes.is_empty()
-        {
-            // SAFETY: local `nsh build` output under the workspace's own `ui/build*`.
-            let b = unsafe { Bundle::bytecode(bytes) };
-            if let Ok(b) = b.with_app_id(Some("dev.vibevalley.ui")).with_capabilities_json(Some(&caps_json)) {
-                return (b, "nshc");
-            }
-        }
-        match std::fs::read_to_string(dir.join("bundle.js")) {
-            Ok(source) if !source.is_empty() => {
-                if let Ok(b) = Bundle::source(source)
-                    .with_app_id(Some("dev.vibevalley.ui"))
-                    .with_capabilities_json(Some(&caps_json))
-                {
-                    return (b, "js");
-                }
-            }
-            Ok(_) => {}
-            Err(e) => eprintln!("ui bundle at {}: {e}; using the embedded bundle", dir.display()),
+    let dir = resolve_bundle_dir_from(override_dir.as_deref(), &ui_root, workbench)?;
+    let raw_caps = std::fs::read_to_string(dir.join("capabilities.json")).unwrap_or_else(|_| fallback_caps.to_string());
+    Some(DiskBundle {
+        caps_json: capabilities_from(&raw_caps),
+        dir,
+    })
+}
+
+fn read_disk_bundle(disk: &DiskBundle) -> Option<(Bundle, &'static str)> {
+    let nshc = disk.dir.join("bundle.nshc");
+    if nshc.is_file()
+        && let Ok(bytes) = std::fs::read(&nshc)
+        && !bytes.is_empty()
+    {
+        // SAFETY: local `nsh build` output under the workspace's own `ui/build*`.
+        let b = unsafe { Bundle::bytecode(bytes) };
+        if let Ok(b) = b.with_app_id(Some("dev.vibevalley.ui")).with_capabilities_json(Some(&disk.caps_json)) {
+            return Some((b, "nshc"));
         }
     }
-    let caps_json = capabilities_from(fallback_caps);
-    build_embedded_bundle(bytecode, js, &caps_json)
+    match std::fs::read_to_string(disk.dir.join("bundle.js")) {
+        Ok(source) if !source.is_empty() => Bundle::source(source)
+            .with_app_id(Some("dev.vibevalley.ui"))
+            .with_capabilities_json(Some(&disk.caps_json))
+            .ok()
+            .map(|b| (b, "js")),
+        Ok(_) => None,
+        Err(e) => {
+            eprintln!("ui bundle at {}: {e}; using the embedded bundle", disk.dir.display());
+            None
+        }
+    }
+}
+
+fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_caps: &str) -> (Bundle, &'static str) {
+    if let Some(loaded) = disk.and_then(read_disk_bundle) {
+        return loaded;
+    }
+    build_embedded_bundle(bytecode, js, &capabilities_from(fallback_caps))
 }
 
 /// Full workbench bundle for `"vv"`/`"vibevalley"` and diorama overlays, lightweight shell
-/// bundle for all other hosted surfaces (including `"devtools"`), cached process-wide so views
-/// share one load.
+/// bundle for all other hosted surfaces (including `"devtools"`).
+///
+/// Built anew for every view and moved into its engine: nsh owns the code as a `Vec<u8>`/`String`
+/// (`Bundle::clone` deep-copies it) and frees it once the VM has evaluated it, so a process-wide
+/// cached `Bundle` would pin a second copy of every bundle for the life of the app.
 pub(super) fn bundle_for(view: &str) -> Bundle {
     if is_workbench_view(view) {
-        static WORKBENCH: OnceLock<Bundle> = OnceLock::new();
-        WORKBENCH
-            .get_or_init(|| {
-                let (bundle, mode) = load_bundle_slot(true, BUNDLE_NSHC, BUNDLE_JS, CAPABILITIES);
-                let _ = WORKBENCH_BUNDLE_MODE.set(mode);
-                bundle
-            })
-            .clone()
+        static DISK: OnceLock<Option<DiskBundle>> = OnceLock::new();
+        let disk = DISK.get_or_init(|| resolve_disk_bundle(true, CAPABILITIES));
+        let (bundle, mode) = load_bundle(disk.as_ref(), BUNDLE_NSHC, BUNDLE_JS, CAPABILITIES);
+        let _ = WORKBENCH_BUNDLE_MODE.set(mode);
+        bundle
     } else {
-        static SHELL: OnceLock<Bundle> = OnceLock::new();
-        SHELL
-            .get_or_init(|| load_bundle_slot(false, SHELL_BUNDLE_NSHC, SHELL_BUNDLE_JS, SHELL_CAPABILITIES).0)
-            .clone()
+        static DISK: OnceLock<Option<DiskBundle>> = OnceLock::new();
+        let disk = DISK.get_or_init(|| resolve_disk_bundle(false, SHELL_CAPABILITIES));
+        load_bundle(disk.as_ref(), SHELL_BUNDLE_NSHC, SHELL_BUNDLE_JS, SHELL_CAPABILITIES).0
     }
 }

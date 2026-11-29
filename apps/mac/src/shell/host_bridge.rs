@@ -8,7 +8,7 @@ use crate::host::percent_decode;
 use crate::hosted::{Action, HostedEvent, HostedView};
 use crate::theme::{MotionChoice, ThemeChoice, Ui};
 
-use super::{InspectorSlot, Shell, should_mount_inspector, update_menus};
+use super::{InspectorSlot, Shell, should_mount_inspector, should_start_sidebar, update_menus};
 
 impl Shell {
     pub fn on_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -783,6 +783,14 @@ impl Shell {
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => view.read(cx).push_update_state(crate::update::state(), cx),
         })
+    }
+
+    /// Starts the sidebar's engine once it is first shown; its `Ready` then pushes the rail, files and git frames.
+    pub(super) fn sync_sidebar(&mut self, cx: &mut Context<Self>) {
+        if !should_start_sidebar(self.chrome.native_workspace, self.chrome.sidebar_visible) || self.chrome.sidebar.read(cx).is_started() {
+            return;
+        }
+        self.chrome.sidebar.update(cx, |view, cx| view.start(cx));
     }
 
     /// Lazily spawns the inspector QuickJS view only when the workspace inspector is visible

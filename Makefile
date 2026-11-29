@@ -3,7 +3,7 @@ PKG ?=
 SCENE ?= all
 VDP_OUT ?= /tmp/vv-vdp
 
-.PHONY: help fmt i18n gen rust rust-clippy rust-test rust-changed rust-fast rust-audit rust-loom protocol protocol-write goldens ts mac mobile site docs check verify verify-fast pr-check vdp vdp-ui vdp-fast dev-server dev-mac package-alpha package-alpha-dmg deadcode patrol comment-review bump build-alpha build-beta build-release
+.PHONY: help fmt i18n gen rust rust-clippy rust-test rust-changed rust-fast rust-audit rust-loom protocol protocol-write goldens ts mac mobile site docs check verify verify-fast pr-check vdp vdp-ui vdp-fast vdp-leaks dev-server dev-mac package-alpha package-alpha-dmg deadcode patrol comment-review bump build-alpha build-beta build-release
 
 help:
 	@printf '%s\n' \
@@ -32,6 +32,7 @@ help:
 		'  vdp              vp run vdp $(SCENE) --out $(VDP_OUT)' \
 		'  vdp-ui           vp run vdp $(SCENE) --ui-only --out $(VDP_OUT)' \
 		'  vdp-fast         vp run vdp $(SCENE) --skip-build --out $(VDP_OUT)' \
+		'  vdp-leaks        vp run vdp leaks --skip-build --out $(VDP_OUT)' \
 		'  dev-server       cargo run -p vibevalley-server' \
 		'  dev-mac          cargo run -p vibevalley-mac' \
 		'  package-alpha    vp run package:mac:alpha' \
@@ -94,6 +95,8 @@ vdp-ui:
 	vp run vdp $(SCENE) --ui-only --out $(VDP_OUT)
 vdp-fast:
 	vp run vdp $(SCENE) --skip-build --out $(VDP_OUT)
+vdp-leaks:
+	vp run vdp leaks --skip-build --out $(VDP_OUT)
 dev-server:
 	cargo run -p vibevalley-server
 dev-mac:
