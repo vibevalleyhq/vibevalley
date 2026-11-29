@@ -742,6 +742,8 @@ export async function withVdpWsSandbox<T>(
     readonly appEnv: Record<string, string>;
     readonly client: VdpWsClient;
     readonly driver: VdpDriver;
+    /** The sandboxed app process, for out-of-band measurements such as memory footprint. */
+    readonly pid: number | undefined;
   }) => Promise<T>,
 ): Promise<T> {
   if (!existsSync(options.paths.macBin)) {
@@ -801,7 +803,7 @@ export async function withVdpWsSandbox<T>(
     });
 
     const driver = createWsVdpDriver(client);
-    const result = await fn({ homeDir, workDir, payloadDir, appEnv, client, driver });
+    const result = await fn({ homeDir, workDir, payloadDir, appEnv, client, driver, pid: child.pid });
 
     try {
       await client.call("Shell.quit", {}, { timeoutMs: 2_000 });

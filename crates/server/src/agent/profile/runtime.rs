@@ -64,6 +64,14 @@ impl Assessment {
     }
 }
 
+/// Why a runtime is probed. Background probes (boot, listing, the usage poll) must not start an
+/// agent that could ask the user to sign in; explicit ones (a refresh, saved settings) may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProbeIntent {
+    Background,
+    Explicit,
+}
+
 #[derive(Clone)]
 struct Observation {
     info: RuntimeInfo,
@@ -292,7 +300,7 @@ impl RuntimeFleet {
                 if let Some(_permit) = permit
                     && !fleet.cancel.is_cancelled()
                 {
-                    fleet.lookup_async(&id).await;
+                    fleet.lookup_async(&id, ProbeIntent::Background).await;
                 }
                 fleet.state.lock().probing.remove(&id);
             });
@@ -379,6 +387,10 @@ impl RuntimeFleet {
         for id in ids {
             if fleet.cancel.is_cancelled() {
                 break;
+            }
+            // The poll is a background probe: agents that sign in to read usage refresh only after a session ran.
+            if fleet.runtime(&id).is_some_and(|r| r.probes_start_agent()) {
+                continue;
             }
             let fleet = fleet.clone();
             let sem = sem.clone();
@@ -468,7 +480,7 @@ impl RuntimeFleet {
     }
 
     /// One probe of the machine (async; probes models and account usage in parallel).
-    async fn probe_async(&self, id: &str) -> RuntimeInfo {
+    async fn probe_async(&self, id: &str, intent: ProbeIntent) -> RuntimeInfo {
         let mut info = self.placeholder(id, self.ctx.now());
         Self::use_binary(id, &info.settings.bin_path);
         let Some(runtime) = self.runtime(id) else {
@@ -510,6 +522,18 @@ impl RuntimeFleet {
             }
         };
         if !matches!(info.installation, Installation::Available(_)) {
+            return info;
+        }
+        if intent == ProbeIntent::Background && runtime.probes_start_agent() {
+            // Keep what an explicit probe already read; only installation is re-checked here.
+            if let Some(held) = self.held(id) {
+                info.models = held.info.models;
+                info.usage = held.info.usage;
+            }
+            info.mcp_servers = match probe_with_timeout(&self.cancel, runtime.list_mcp_servers()).await {
+                Some(Ok(Some(servers))) => Some(servers.into_iter().map(inventory_entry_from_host_mcp).collect()),
+                _ => None,
+            };
             return info;
         }
         let (models_res, usage_res, mcp_res) = tokio::join!(
@@ -565,9 +589,9 @@ impl RuntimeFleet {
     }
 
     /// A new lookup, kept and told on the live stream.
-    async fn lookup_async(&self, id: &str) -> RuntimeInfo {
+    async fn lookup_async(&self, id: &str, intent: ProbeIntent) -> RuntimeInfo {
         let read = self.reads.fetch_add(1, Ordering::Relaxed) + 1;
-        let info = self.shown(self.probe_async(id).await);
+        let info = self.shown(self.probe_async(id, intent).await);
         {
             let mut state = self.state.lock();
             // A slower older lookup does not overwrite a newer one.
@@ -593,7 +617,7 @@ impl RuntimeFleet {
         let fleet = self.clone();
         let id = id.to_string();
         self.ctx.spawn("agent.fleet.probe_one", async move {
-            fleet.lookup_async(&id).await;
+            fleet.lookup_async(&id, ProbeIntent::Background).await;
             fleet.state.lock().probing.remove(&id);
         });
     }
@@ -658,7 +682,7 @@ impl RuntimeFleet {
         if !self.known(id) || self.cancel.is_cancelled() {
             return None;
         }
-        Some(self.lookup_async(id).await)
+        Some(self.lookup_async(id, ProbeIntent::Explicit).await)
     }
 
     /// What is kept in the farm's language, else a new probe.
@@ -1114,6 +1138,99 @@ mod usage_tests {
         let after = fleet.refresh_async("scripted").await.unwrap();
         assert!((after.spent_today.map(JsNumber::get).unwrap_or(0.0) - 5.5).abs() < 1e-6);
         assert!(!after.stop.is_empty(), "daily budget stop should trigger at 5.5 >= 5.0");
+        fleet.close();
+        service.close().await;
+    }
+
+    /// regression: the Antigravity CLI asked the user to sign in again on every app launch, because boot,
+    /// runtime listing and the usage poll opened `agy` sessions just to read models and usage.
+    #[tokio::test]
+    async fn background_probes_never_start_an_agent_that_may_ask_to_sign_in() {
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+        struct SignInAgent {
+            started: Arc<AtomicUsize>,
+        }
+        impl Runtime for SignInAgent {
+            fn id(&self) -> &str {
+                "acp:antigravity"
+            }
+            fn display_name(&self) -> &str {
+                "Antigravity"
+            }
+            fn capabilities(&self) -> vibevalley_runtime::oar::Capabilities {
+                vibevalley_runtime::oar::Capabilities::default()
+            }
+            fn installation(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Installation> {
+                Box::pin(async {
+                    vibevalley_runtime::oar::Installation::Available {
+                        version: Some("1.5.0".into()),
+                        path: std::path::PathBuf::from("/usr/local/bin/agy"),
+                    }
+                })
+            }
+            fn probes_start_agent(&self) -> bool {
+                true
+            }
+            fn list_models(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<vibevalley_runtime::oar::ModelInfo>>> {
+                self.started.fetch_add(1, AtomicOrdering::SeqCst);
+                Box::pin(async {
+                    Ok(vec![vibevalley_runtime::oar::ModelInfo {
+                        id: "gemini-3-pro".into(),
+                        display_name: "Gemini 3 Pro".into(),
+                        effort_levels: Vec::new(),
+                        default_effort: None,
+                        is_default: true,
+                    }])
+                })
+            }
+            fn account_usage(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::AccountUsage>> {
+                self.started.fetch_add(1, AtomicOrdering::SeqCst);
+                Box::pin(async {
+                    Ok(vibevalley_runtime::oar::AccountUsage::Unsupported {
+                        reason: "stub".into(),
+                    })
+                })
+            }
+            fn open(
+                &self,
+                _opts: vibevalley_runtime::oar::SessionOptions,
+            ) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn vibevalley_runtime::oar::Session>>> {
+                Box::pin(async { Err(vibevalley_runtime::oar::AgentError::NotAvailable("stub".into())) })
+            }
+        }
+
+        let home = tempfile::tempdir().unwrap();
+        let service = Service::open(home.path()).await.unwrap();
+        let outbox = Arc::new(Outbox::new(service.clone()));
+        let ctx = Arc::new(Context::new(
+            service.clone(),
+            TaskGroup::new(),
+            Arc::new(LiveState::new()),
+            outbox,
+            Arc::new(StateFeed::new()),
+            vibevalley_core::system_clock(),
+            Arc::new(Http),
+            Arc::new(PublicDownload),
+        ));
+        let started = Arc::new(AtomicUsize::new(0));
+        let mut registry = Registry::new();
+        registry.register(Arc::new(SignInAgent { started: started.clone() }));
+        let profiles = ProfileStore::open_async(home.path(), &[]).await.unwrap();
+        let fleet = RuntimeFleet::new(Arc::new(registry), profiles, ctx.clone(), false);
+
+        let listed = fleet.lookup_async("antigravity", ProbeIntent::Background).await;
+        assert!(matches!(listed.installation, Installation::Available(_)), "installation is still checked");
+        assert_eq!(started.load(AtomicOrdering::SeqCst), 0, "a background probe must not start the agent");
+        fleet.refresh_all_usage_async().await;
+        assert_eq!(started.load(AtomicOrdering::SeqCst), 0, "the usage poll must not start the agent");
+
+        let refreshed = fleet.refresh_async("antigravity").await.unwrap();
+        assert_eq!(started.load(AtomicOrdering::SeqCst), 2, "an explicit refresh reads models and usage");
+        assert_eq!(refreshed.models.as_ref().map(Vec::len), Some(1));
+
+        let relisted = fleet.lookup_async("antigravity", ProbeIntent::Background).await;
+        assert_eq!(started.load(AtomicOrdering::SeqCst), 2);
+        assert_eq!(relisted.models.as_ref().map(Vec::len), Some(1), "a later background probe keeps the models already read");
         fleet.close();
         service.close().await;
     }

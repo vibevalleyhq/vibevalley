@@ -127,6 +127,12 @@ pub trait Runtime: Send + Sync {
     }
     /// Probes the local machine asynchronously.
     fn installation(&self) -> BoxFuture<'_, Installation>;
+    /// Whether `list_models` / `account_usage` start the agent itself (a throwaway session or a
+    /// print-mode run). Such probes can sign the user in or prompt them to, so a host must not
+    /// run them in the background; it waits for an explicit refresh or a session that already ran.
+    fn probes_start_agent(&self) -> bool {
+        false
+    }
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<ModelInfo>>>;
     /// Resolves once the session is ready to accept a prompt.
     fn open(&self, opts: SessionOptions) -> BoxFuture<'_, Result<Arc<dyn Session>>>;

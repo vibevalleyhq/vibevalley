@@ -22,6 +22,7 @@ import {
   toggleMark,
   typographyRules,
   type RichEditorSelection,
+  type RichNodeViewProps,
   type RichNodeJSON,
   type RichSelectionJSON,
 } from "nsh/base";
@@ -49,6 +50,7 @@ import {
   slashCommandLabel,
   turnBlockInto,
 } from "./docOps";
+import { createEditorCallbackRelease } from "./editorCallbacks";
 import { createVvRefNode, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
 
 function FormatBarBox(props: { readonly testId?: string | undefined; readonly column?: boolean | undefined; readonly children: JSX.Element }) {
@@ -327,81 +329,184 @@ export function RichInlineField(props: {
   });
   const docRevision = signal(0);
 
+  const callbacks = createEditorCallbackRelease();
   const pluginPrefix = untracked(() => props.testID);
   const popupPlugin = new RichEditorPlugin(`vv-popup-${pluginPrefix}`);
-  popupPlugin.captureKeys(["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"], (key) => {
-    props.onCapturedPopupKey?.(key);
-  });
+  popupPlugin.captureKeys(
+    ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"],
+    callbacks.wrap((key) => {
+      props.onCapturedPopupKey?.(key);
+    }, undefined),
+  );
 
   const backspacePlugin = new RichEditorPlugin(`vv-bs-${pluginPrefix}`);
-  backspacePlugin.captureKeys(["Backspace"], () => {
-    props.onMergeBackward?.();
-  });
+  backspacePlugin.captureKeys(
+    ["Backspace"],
+    callbacks.wrap(() => {
+      props.onMergeBackward?.();
+    }, undefined),
+  );
 
   const upPlugin = new RichEditorPlugin(`vv-up-${pluginPrefix}`);
-  upPlugin.captureKeys(["ArrowUp"], () => {
-    props.onFocusAdjacent?.("prev");
-  });
+  upPlugin.captureKeys(
+    ["ArrowUp"],
+    callbacks.wrap(() => {
+      props.onFocusAdjacent?.("prev");
+    }, undefined),
+  );
 
   const downPlugin = new RichEditorPlugin(`vv-down-${pluginPrefix}`);
-  downPlugin.captureKeys(["ArrowDown"], () => {
-    props.onFocusAdjacent?.("next");
-  });
+  downPlugin.captureKeys(
+    ["ArrowDown"],
+    callbacks.wrap(() => {
+      props.onFocusAdjacent?.("next");
+    }, undefined),
+  );
 
   const submitPlugin = new RichEditorPlugin(`vv-submit-${pluginPrefix}`);
-  submitPlugin.captureKeys(["Enter"], () => {
-    props.onSubmit?.();
-  });
+  submitPlugin.captureKeys(
+    ["Enter"],
+    callbacks.wrap(() => {
+      props.onSubmit?.();
+    }, undefined),
+  );
 
   const tabPlugin = new RichEditorPlugin(`vv-tab-${pluginPrefix}`);
-  tabPlugin.captureKeys(["Tab", "Shift-Tab"], (key) => {
-    props.onTab?.(key === "Shift-Tab");
-  });
+  tabPlugin.captureKeys(
+    ["Tab", "Shift-Tab"],
+    callbacks.wrap((key) => {
+      props.onTab?.(key === "Shift-Tab");
+    }, undefined),
+  );
 
   const shiftUpPlugin = new RichEditorPlugin(`vv-sup-${pluginPrefix}`);
-  shiftUpPlugin.captureKeys(["Shift-ArrowUp"], () => {
-    if (props.onExtendSelection) props.onExtendSelection("prev");
-    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
-  });
+  shiftUpPlugin.captureKeys(
+    ["Shift-ArrowUp"],
+    callbacks.wrap(() => {
+      if (props.onExtendSelection) props.onExtendSelection("prev");
+      else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
+    }, undefined),
+  );
 
   const shiftDownPlugin = new RichEditorPlugin(`vv-sdown-${pluginPrefix}`);
-  shiftDownPlugin.captureKeys(["Shift-ArrowDown"], () => {
-    if (props.onExtendSelection) props.onExtendSelection("next");
-    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
-  });
+  shiftDownPlugin.captureKeys(
+    ["Shift-ArrowDown"],
+    callbacks.wrap(() => {
+      if (props.onExtendSelection) props.onExtendSelection("next");
+      else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
+    }, undefined),
+  );
 
   // With a doc-level history, Mod-z always goes there: the editor's own History would undo
   // first, and its undo would reach the doc as a fresh edit that the next Mod-z re-applies.
   const undoFallbackPlugin = new RichEditorPlugin(`vv-undo-${pluginPrefix}`);
-  undoFallbackPlugin.captureKeys(["Mod-z"], () => {
-    if (props.onUndoFallback) props.onUndoFallback();
-    else bridge?.onUndoFallback?.();
-  });
+  undoFallbackPlugin.captureKeys(
+    ["Mod-z"],
+    callbacks.wrap(() => {
+      if (props.onUndoFallback) props.onUndoFallback();
+      else bridge?.onUndoFallback?.();
+    }, undefined),
+  );
 
   const redoFallbackPlugin = new RichEditorPlugin(`vv-redo-${pluginPrefix}`);
-  redoFallbackPlugin.captureKeys(["Mod-Shift-z"], () => {
-    if (props.onRedoFallback) props.onRedoFallback();
-    else bridge?.onRedoFallback?.();
-  });
+  redoFallbackPlugin.captureKeys(
+    ["Mod-Shift-z"],
+    callbacks.wrap(() => {
+      if (props.onRedoFallback) props.onRedoFallback();
+      else bridge?.onRedoFallback?.();
+    }, undefined),
+  );
 
   const pastePlugin = new RichEditorPlugin(`vv-paste-${pluginPrefix}`);
-  pastePlugin.handlePaste((_slice, clipboard) => {
-    const pasteHandler =
-      props.onPasteMarkdownBlocks ??
-      (props.blockId && bridge?.onPasteMarkdownBlocks
-        ? (blocks: readonly DocBlock[], beforeText: string, afterText: string) => bridge.onPasteMarkdownBlocks?.(props.blockId!, blocks, beforeText, afterText)
-        : undefined);
-    if (!pasteHandler) return false;
-    const text = clipboard.text ?? "";
-    if (!shouldAutoSplitPasteMarkdown(text)) return false;
-    const parsed = parseMarkdownToBlocks(text);
-    if (parsed.length === 0) return false;
-    if (parsed.length === 1 && parsed[0].type === "prose") return false;
-    const sel = normalizeSelection(editor.selection);
-    const { before, after } = sliceParagraphMarkdown(editor.doc, sel.from, sel.to);
-    pasteHandler(parsed, before, after);
-    return true;
-  });
+  pastePlugin.handlePaste(
+    callbacks.wrap((_slice, clipboard) => {
+      const pasteHandler =
+        props.onPasteMarkdownBlocks ??
+        (props.blockId && bridge?.onPasteMarkdownBlocks
+          ? (blocks: readonly DocBlock[], beforeText: string, afterText: string) =>
+              bridge.onPasteMarkdownBlocks?.(props.blockId!, blocks, beforeText, afterText)
+          : undefined);
+      if (!pasteHandler) return false;
+      const text = clipboard.text ?? "";
+      if (!shouldAutoSplitPasteMarkdown(text)) return false;
+      const parsed = parseMarkdownToBlocks(text);
+      if (parsed.length === 0) return false;
+      if (parsed.length === 1 && parsed[0].type === "prose") return false;
+      const sel = normalizeSelection(editor.selection);
+      const { before, after } = sliceParagraphMarkdown(editor.doc, sel.from, sel.to);
+      pasteHandler(parsed, before, after);
+      return true;
+    }, false),
+  );
+
+  const vvRefNodeView = callbacks.wrap((nodeProps: RichNodeViewProps): JSX.Element => {
+    const attrs = computed(() => nodeProps.node.attrs as Partial<VvRefAttrs>);
+    const kind = computed(() => attrs().kind ?? "issueNumber");
+    const refId = computed(() => attrs().id ?? "");
+    const isEmbed = computed(() => Boolean(attrs().embed));
+    const resolvedNote = computed(() => {
+      if (kind() !== "note") return undefined;
+      return (props.notes ?? []).find((n) => n.id === refId());
+    });
+    const resolvedIssue = computed(() => {
+      if (kind() === "note") return undefined;
+      return resolveIssueRef(props.issues ?? [], refId());
+    });
+    const pillTestId = computed(() => {
+      if (kind() === "note") return `doc-inline-note-${refId()}`;
+      const iss = resolvedIssue();
+      if (kind() === "issue" && iss) return `doc-inline-issue-${iss.number}`;
+      return `doc-inline-issue-${refId()}`;
+    });
+    const displayLabel = computed(() => {
+      const attrLabel = attrs().label;
+      const customLabel = typeof attrLabel === "string" && attrLabel.length > 0 ? attrLabel : undefined;
+      if (kind() === "note") {
+        const note = resolvedNote();
+        const title = note?.title ?? customLabel ?? refId();
+        return isEmbed() ? `! ${title}` : title;
+      }
+      const iss = resolvedIssue();
+      if (iss) {
+        return `${isEmbed() ? "! " : ""}#${iss.number} ${iss.title}`;
+      }
+      const fallback = customLabel ?? `#${refId()}`;
+      return isEmbed() ? `! ${fallback}` : fallback;
+    });
+    return (
+      <View
+        role="button"
+        testID={pillTestId()}
+        onPress={() => {
+          if (kind() === "note") {
+            props.onOpenNote?.(noteId(refId()));
+            return;
+          }
+          const iss = resolvedIssue();
+          if (iss) {
+            props.onOpenIssue?.(iss.id);
+          } else if (kind() === "issue") {
+            props.onOpenIssue?.(issueId(refId()));
+          }
+        }}
+        class={`mx-0.5 max-w-64 flex-row items-center gap-1 overflow-hidden rounded-sm border px-1.5 py-px align-middle ${
+          nodeProps.selected ? "border-accent bg-selected" : "border-line bg-side hover:border-faint hover:bg-hover"
+        }`}
+      >
+        <If
+          when={kind() === "note"}
+          else={
+            <If when={resolvedIssue()} else={<Icon name="issues" size={11} tone="accent" />}>
+              {(found) => <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={8} ring={false} />}
+            </If>
+          }
+        >
+          <Icon name="notes" size={11} tone="accent" />
+        </If>
+        <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{displayLabel()}</Text>
+      </View>
+    );
+  }, null);
 
   const vvRefExtension = defineExtension({
     name: "vvRef",
@@ -418,74 +523,7 @@ export function RichInlineField(props: {
         raw: { default: "" },
       },
     },
-    addNodeView: () => (nodeProps) => {
-      const attrs = computed(() => nodeProps.node.attrs as Partial<VvRefAttrs>);
-      const kind = computed(() => attrs().kind ?? "issueNumber");
-      const refId = computed(() => attrs().id ?? "");
-      const isEmbed = computed(() => Boolean(attrs().embed));
-      const resolvedNote = computed(() => {
-        if (kind() !== "note") return undefined;
-        return (props.notes ?? []).find((n) => n.id === refId());
-      });
-      const resolvedIssue = computed(() => {
-        if (kind() === "note") return undefined;
-        return resolveIssueRef(props.issues ?? [], refId());
-      });
-      const pillTestId = computed(() => {
-        if (kind() === "note") return `doc-inline-note-${refId()}`;
-        const iss = resolvedIssue();
-        if (kind() === "issue" && iss) return `doc-inline-issue-${iss.number}`;
-        return `doc-inline-issue-${refId()}`;
-      });
-      const displayLabel = computed(() => {
-        const attrLabel = attrs().label;
-        const customLabel = typeof attrLabel === "string" && attrLabel.length > 0 ? attrLabel : undefined;
-        if (kind() === "note") {
-          const note = resolvedNote();
-          const title = note?.title ?? customLabel ?? refId();
-          return isEmbed() ? `! ${title}` : title;
-        }
-        const iss = resolvedIssue();
-        if (iss) {
-          return `${isEmbed() ? "! " : ""}#${iss.number} ${iss.title}`;
-        }
-        const fallback = customLabel ?? `#${refId()}`;
-        return isEmbed() ? `! ${fallback}` : fallback;
-      });
-      return (
-        <View
-          role="button"
-          testID={pillTestId()}
-          onPress={() => {
-            if (kind() === "note") {
-              props.onOpenNote?.(noteId(refId()));
-              return;
-            }
-            const iss = resolvedIssue();
-            if (iss) {
-              props.onOpenIssue?.(iss.id);
-            } else if (kind() === "issue") {
-              props.onOpenIssue?.(issueId(refId()));
-            }
-          }}
-          class={`mx-0.5 max-w-64 flex-row items-center gap-1 overflow-hidden rounded-sm border px-1.5 py-px align-middle ${
-            nodeProps.selected ? "border-accent bg-selected" : "border-line bg-side hover:border-faint hover:bg-hover"
-          }`}
-        >
-          <If
-            when={kind() === "note"}
-            else={
-              <If when={resolvedIssue()} else={<Icon name="issues" size={11} tone="accent" />}>
-                {(found) => <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={8} ring={false} />}
-              </If>
-            }
-          >
-            <Icon name="notes" size={11} tone="accent" />
-          </If>
-          <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{displayLabel()}</Text>
-        </View>
-      );
-    },
+    addNodeView: () => vvRefNodeView,
   });
 
   const vvKeyPluginsExtension = defineExtension({
@@ -791,6 +829,7 @@ export function RichInlineField(props: {
     redoFallbackPlugin.dispose();
     pastePlugin.dispose();
     editor.dispose();
+    callbacks.release();
   });
 
   const showBubble = computed(
@@ -995,10 +1034,10 @@ export function RichInlineField(props: {
             link: "text-accent underline",
           },
         }}
-        onChange={() => {
+        onChange={callbacks.wrap(() => {
           handleDocChange();
-        }}
-        onSelectionChange={(ev) => {
+        }, undefined)}
+        onSelectionChange={callbacks.wrap((ev: { readonly selection: RichEditorSelection }) => {
           selState.set(ev.selection);
           const ctx = buildCaretContext(editor.doc, ev.selection);
           syncCaptureFlags(ctx);
@@ -1006,8 +1045,8 @@ export function RichInlineField(props: {
           if (untracked(focused)) {
             emitTelemetry(ctx);
           }
-        }}
-        onFocus={() => {
+        }, undefined)}
+        onFocus={callbacks.wrap(() => {
           focused.set(true);
           if (pendingCaretTarget !== undefined) {
             const target = pendingCaretTarget;
@@ -1019,13 +1058,13 @@ export function RichInlineField(props: {
           syncCaptureFlags(ctx);
           props.onFocus?.();
           emitTelemetry(ctx);
-        }}
-        onBlur={() => {
+        }, undefined)}
+        onBlur={callbacks.wrap(() => {
           focused.set(false);
           const ctx = buildCaretContext(editor.doc, editor.selection);
           syncCaptureFlags(ctx);
           props.onBlur?.();
-        }}
+        }, undefined)}
       />
     </View>
   );

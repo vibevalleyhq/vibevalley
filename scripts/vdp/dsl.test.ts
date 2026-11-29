@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import type { VdpDriver } from "../release/vdp-client.ts";
 import { defineScenario, renderScenarioGalleryHtml, runScenarios, type VdpRpcTransport, type VdpScenarioContext, writeScenarioArtifacts } from "./dsl.ts";
-import { parseVdpRunArgs } from "./run.ts";
+import { parseVdpRunArgs, summarizeRunMemory } from "./run.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 
 interface RecordedRpcCall {
@@ -220,5 +220,22 @@ describe("vdp TS embedded DSL", () => {
     for (const id of ids) {
       expect(SCENARIOS[id]?.id).toBe(id);
     }
+  });
+});
+
+describe("summarizeRunMemory", () => {
+  it("rounds samples, keeps the higher peak and flags an end footprint over budget", () => {
+    expect(summarizeRunMemory({ currentMB: 610.4, peakMB: 640 }, { currentMB: 950.6, peakMB: 1012.2 }, 900)).toEqual({
+      startMB: 610,
+      endMB: 951,
+      peakMB: 1012,
+      budgetMB: 900,
+      overBudget: true,
+    });
+    expect(summarizeRunMemory({ currentMB: 600, peakMB: 600 }, { currentMB: 700, peakMB: 720 }, 900)?.overBudget).toBe(false);
+  });
+
+  it("records nothing when a sample is missing", () => {
+    expect(summarizeRunMemory(undefined, { currentMB: 700, peakMB: 720 }, 900)).toBeUndefined();
   });
 });

@@ -189,7 +189,7 @@ test("NotePage header tags suggestion mode only while your own edits wait as ope
   expect(own.app.count(`id:note-suggest-mode >> text:${t("web.note.page.suggestMode")}`)).toBe(1);
 });
 
-test("PageTree puts the expand toggle left of the page icon and toggles children", async () => {
+test("PageTree shows the expand toggle over the page icon, indents children one step and toggles them", async () => {
   setLocale("en");
   const base = {
     noteType: "doc" as const,
@@ -209,9 +209,12 @@ test("PageTree puts the expand toggle left of the page icon and toggles children
   });
   await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 1);
 
+  // No reserved disclosure column: the toggle sits on the icon, so pages line up with the sidebar's other rows.
   const toggle = app.layout("id:page-tree-toggle-tree-parent")!;
   const item = app.layout("id:page-tree-item-tree-parent")!;
-  expect(toggle.x + toggle.width).toBeLessThanOrEqual(item.x);
+  const childItem = app.layout("id:page-tree-item-tree-child")!;
+  expect(Math.abs(toggle.x - item.x)).toBeLessThanOrEqual(1);
+  expect(Math.round(childItem.x - item.x)).toBe(12);
 
   await app.press("id:page-tree-toggle-tree-parent");
   await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 0);

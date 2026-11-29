@@ -57,6 +57,10 @@ function isDescendant(byId: ReadonlyMap<string, Note>, candidateId: string, ance
 }
 
 /** Collapsible hierarchical PageTree with search, 3+1 root/subpage creation, and cycle-safe `note.tree.move`. */
+/** Same inset as the sidebar's other rows (`px-2`), so tree icons line up with "All recent". */
+const TREE_INSET = 8;
+const TREE_STEP = 12;
+
 export function PageTree(props: PageTreeProps) {
   const queries = useQueryClient();
   const act = createAct((msg) => toast(msg, "bad"));
@@ -368,9 +372,9 @@ function PageTreeRow(props: {
     <View
       testID={`page-tree-row-${props.row.note.id}`}
       class={`group relative h-7 flex-row items-center gap-1 rounded-md pr-7 ${props.active ? "bg-selected" : "hover:bg-hover"}`}
-      style={{ paddingLeft: 22 + props.row.depth * 14 }}
+      style={{ paddingLeft: TREE_INSET + props.row.depth * TREE_STEP }}
     >
-      {/* The disclosure sits left of the icon, as in the issue tree, and shows on hover. */}
+      {/* Rows line up with the sidebar's other items; on a parent the disclosure takes the icon's place on hover instead of reserving a column. */}
       <If when={props.row.hasChildren}>
         <View
           role="button"
@@ -379,8 +383,10 @@ function PageTreeRow(props: {
           tooltip={<Bubble text={props.row.note.title} />}
           accessibilityState={{ expanded: props.row.expanded }}
           onPress={() => props.onToggleExpand(props.row.note.id)}
-          class="absolute top-1.5 size-4 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-selected"
-          style={{ left: 4 + props.row.depth * 14 }}
+          class={`absolute top-1.5 z-10 size-4 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 ${
+            props.active ? "bg-selected" : "bg-hover"
+          }`}
+          style={{ left: TREE_INSET + props.row.depth * TREE_STEP }}
         >
           <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="muted" />
         </View>

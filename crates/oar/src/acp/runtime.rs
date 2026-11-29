@@ -368,6 +368,12 @@ impl Runtime for AcpRuntime {
         }
     }
 
+    /// ACP has no other way to list models than opening a session, and Antigravity reads usage
+    /// with a print-mode run; both may make the agent ask the user to sign in.
+    fn probes_start_agent(&self) -> bool {
+        true
+    }
+
     fn installation(&self) -> BoxFuture<'_, Installation> {
         Box::pin(async move {
             let Some(path) = find_binary(&self.spec.command) else {

@@ -90,6 +90,17 @@ export const ScenarioResultSchema = z.object({
 
 export type ScenarioResult = z.infer<typeof ScenarioResultSchema>;
 
+/** App memory measured with macOS `footprint`: once after the workbench is ready and once after the last scenario. */
+export const RunMemorySchema = z.object({
+  startMB: z.number().nonnegative(),
+  endMB: z.number().nonnegative(),
+  peakMB: z.number().nonnegative(),
+  budgetMB: z.number().positive(),
+  overBudget: z.boolean(),
+});
+
+export type RunMemory = z.infer<typeof RunMemorySchema>;
+
 export const ScenarioManifestSchema = z.object({
   generatedAt: z.string(),
   outDir: z.string(),
@@ -112,6 +123,7 @@ export const ScenarioManifestSchema = z.object({
     totalBytes: z.number().int().nonnegative(),
     allPassed: z.boolean(),
   }),
+  memory: RunMemorySchema.optional(),
 });
 
 export type ScenarioManifest = z.infer<typeof ScenarioManifestSchema>;

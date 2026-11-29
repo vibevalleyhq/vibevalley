@@ -19,7 +19,7 @@ export {
   type ReviewTheme,
   type VdpDriver,
 } from "./client.ts";
-export { defineScenario, runScenarios, VdpScenarioContext, writeScenarioArtifacts, type VdpRpcTransport, type VdpScenario } from "./dsl.ts";
+export { defineScenario, runScenarios, VdpScenarioContext, writeScenarioArtifacts, type RunMemory, type VdpRpcTransport, type VdpScenario } from "./dsl.ts";
 export { renderScenarioGalleryHtml } from "./gallery.ts";
 export { flattenLayoutDump, type VdpUiBounds } from "./layout.ts";
 export { playAgentCanvasSession, playAgentDocSession } from "./play.ts";

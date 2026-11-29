@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { RunMemory } from "@vibevalley/vdp";
+
 import {
   createWsVdpDriver,
   discoverVdpEndpoint,
@@ -17,9 +19,26 @@ import {
   withVdpWsSandbox,
 } from "../release/vdp-client.ts";
 import { runScenarios, type VdpScenario, writeScenarioArtifacts } from "./dsl.ts";
+import { readProcessFootprint, type ProcessFootprint } from "./memory.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 
 export type VdpBuildMode = "full" | "ui-only" | "skip-build";
+
+/** Debug build footprint after `vdp all`; see issue #234 for the release target. */
+export const DEFAULT_MEMORY_BUDGET_MB = 900;
+
+/** Memory of one sandbox run from two footprint samples; undefined when either sample failed. */
+export function summarizeRunMemory(start: ProcessFootprint | undefined, end: ProcessFootprint | undefined, budgetMB: number): RunMemory | undefined {
+  if (start === undefined || end === undefined) return undefined;
+  const round = (mb: number) => Math.round(mb);
+  return {
+    startMB: round(start.currentMB),
+    endMB: round(end.currentMB),
+    peakMB: round(Math.max(start.peakMB, end.peakMB)),
+    budgetMB,
+    overBudget: end.currentMB > budgetMB,
+  };
+}
 
 export interface VdpRunOptions {
   readonly scenarioIds: readonly string[];
@@ -31,6 +50,8 @@ export interface VdpRunOptions {
   readonly attach?: string | undefined;
   readonly keepSandbox: boolean;
   readonly keepGoing: boolean;
+  /** Warn when the app's footprint after the run exceeds this many MB. */
+  readonly memoryBudgetMB: number;
   readonly open: boolean;
   readonly list: boolean;
   readonly help: boolean;
@@ -64,6 +85,7 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
   let attach: string | undefined;
   let keepSandbox = false;
   let keepGoing = false;
+  let memoryBudgetMB = DEFAULT_MEMORY_BUDGET_MB;
   let open = false;
   let list = false;
   let help = false;
@@ -83,6 +105,8 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
       keepSandbox = true;
     } else if (arg === "--keep-going") {
       keepGoing = true;
+    } else if (arg === "--memory-budget") {
+      memoryBudgetMB = parsePositiveInt("--memory-budget", argv[++i] ?? "");
     } else if (arg === "--open") {
       open = true;
     } else if (arg === "--out") {
@@ -136,6 +160,7 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
     ...(attach !== undefined ? { attach } : {}),
     keepSandbox,
     keepGoing,
+    memoryBudgetMB,
     open,
     list,
     help,
@@ -180,6 +205,7 @@ Options:
   --attach <target>    Attach to an existing sandbox home dir or ws:// URL instead of booting a new app
   --keep-sandbox       Preserve temporary sandbox directory after completion
   --keep-going         Continue remaining scenarios if one fails
+  --memory-budget <MB> Warn when the app footprint after the run exceeds this (default: ${DEFAULT_MEMORY_BUDGET_MB})
   --open               Open index.html in the default viewer/Finder after capture
   --list               Print registered scenarios and exit
   -h, --help           Show this help message`);
@@ -254,8 +280,9 @@ async function main(argv: readonly string[]): Promise<void> {
             keepSandbox: opts.keepSandbox,
             requireWorkbenchReady: true,
           },
-          async ({ client, driver }) =>
-            runScenarios(scenarios, {
+          async ({ client, driver, pid }) => {
+            const start = pid === undefined ? undefined : readProcessFootprint(pid);
+            const result = await runScenarios(scenarios, {
               transport: client,
               driver,
               outDir: opts.outDir,
@@ -263,7 +290,11 @@ async function main(argv: readonly string[]): Promise<void> {
               themes: opts.themes,
               viewport,
               keepGoing: opts.keepGoing,
-            }),
+            });
+            const end = pid === undefined ? undefined : readProcessFootprint(pid);
+            const memory = summarizeRunMemory(start, end, opts.memoryBudgetMB);
+            return memory === undefined ? result : { ...result, memory };
+          },
         );
 
   const { manifestPath, htmlPath } = writeScenarioArtifacts(opts.outDir, manifest);
@@ -272,6 +303,12 @@ async function main(argv: readonly string[]): Promise<void> {
     `vdp: ${manifest.summary.passedScenarios}/${manifest.summary.totalScenarios} scenario(s) passed, ` +
       `${manifest.summary.totalShots} shots, ${manifest.summary.totalErrors} shell errors in ${sec}s`,
   );
+  if (manifest.memory !== undefined) {
+    const m = manifest.memory;
+    const line = `vdp: memory ${m.startMB} MB at start -> ${m.endMB} MB at end (peak ${m.peakMB} MB, budget ${m.budgetMB} MB)`;
+    if (m.overBudget) console.warn(`${line} — OVER BUDGET`);
+    else console.log(line);
+  }
   console.log(`vdp: manifest -> ${manifestPath}`);
   console.log(`vdp: gallery  -> ${htmlPath}`);
 
