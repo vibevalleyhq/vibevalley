@@ -101,10 +101,12 @@ split-debuginfo = "unpacked"
 [profile.dev.package."*"]
 opt-level = 1
 debug = false
+strip = "none"
 
 [profile.dev.build-override]
 opt-level = 0
 debug = false
+strip = "none"
 
 [profile.dev.package.gpui-fast]
 opt-level = 2

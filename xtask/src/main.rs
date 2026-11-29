@@ -39,10 +39,11 @@ Usage: cargo xtask <command> [options]
 
 Commands:
   check                                Run fmt --check, clippy -D warnings, and nextest/test
-  changed [--base <ref>] [--fast] [--dry-run]   Check affected Rust crates and transitive reverse dependents
+  changed [--base <ref>] [--fast] [--dry-run] [--skip-fmt]
+                                       Check affected Rust crates and transitive reverse dependents
   loom                                 Run loom concurrency tests (runtime & server)
   goldens [--check]                    Run vibevalley-core note golden tests
-  protocol [--write]                   Check (or with --write, regenerate) TS contract & goldens
+  protocol [--write] [--skip-goldens]  Check (or with --write, regenerate) TS contract & goldens
   audit [--boundaries] [--ratchets] [--arch] [--uml] [--deps] [--ssot]
                                        Run module-boundary, ratchet, arch, UML strict, UI deps, and SSOT audits
   arch-audit [--report-locks] [--json] Run flat server architecture audit (14 rules) & lock report
@@ -152,16 +153,18 @@ fn cmd_goldens(root: &Path, args: &[String]) -> Result<i32, String> {
 
 fn cmd_protocol(root: &Path, args: &[String]) -> Result<i32, String> {
     let mut write = false;
+    let mut skip_goldens = false;
     for arg in args {
         match arg.as_str() {
             "--write" => write = true,
             "--check" => write = false,
+            "--skip-goldens" => skip_goldens = true,
             "--help" | "-h" => {
-                println!("Usage: cargo xtask protocol [--write]");
+                println!("Usage: cargo xtask protocol [--write] [--skip-goldens]");
                 return Ok(0);
             }
             other => {
-                eprintln!("Usage: cargo xtask protocol [--write] (unknown option {other})");
+                eprintln!("Usage: cargo xtask protocol [--write] [--skip-goldens] (unknown option {other})");
                 return Ok(2);
             }
         }
@@ -180,7 +183,7 @@ fn cmd_protocol(root: &Path, args: &[String]) -> Result<i32, String> {
         &["test", "-p", "vibevalley-protocol", "--features", "ts-gen", "--test", "typescript"],
         &[],
     )?;
-    if proto != 0 {
+    if proto != 0 || skip_goldens {
         return Ok(proto);
     }
     cmd_goldens(root, &["--check".to_owned()])
