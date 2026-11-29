@@ -122,6 +122,46 @@ pub(super) fn should_mount_inspector(native_workspace: bool, inspector_open: boo
     native_workspace && inspector_open && viewport_width >= INSPECTOR_MIN_VIEWPORT_WIDTH
 }
 
+/// The panes drawn this frame: the active tab of every group in the active project, and only while the workspace layer is on screen.
+pub(super) fn visible_pane_tabs(
+    layout: Option<&vibevalley_workspace::Layout>,
+    workspace_shown: bool,
+) -> std::collections::HashSet<vibevalley_workspace::TabId> {
+    let mut out = std::collections::HashSet::new();
+    if !workspace_shown {
+        return out;
+    }
+    if let Some(layout) = layout {
+        for group in layout.groups() {
+            if let Some(tab) = group.tabs.get(group.active) {
+                out.insert(tab.id);
+            }
+        }
+    }
+    out
+}
+
+impl Shell {
+    /// Native web views in HTML previews ignore GPUI's draw order, so every file viewer that is not drawn this frame is told to hide.
+    pub(super) fn sync_file_viewer_occlusion(&self, workspace_shown: bool, cx: &mut gpui::Context<Self>) {
+        let active = self.workspace.ws.active();
+        let active_pid = active.map(|p| p.id());
+        let visible = visible_pane_tabs(active.map(|p| &p.layout), workspace_shown);
+        let viewers: Vec<_> = self
+            .workspace
+            .panes
+            .iter()
+            .filter_map(|((pid, tab), slot)| match &slot.entity {
+                crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
+                _ => None,
+            })
+            .collect();
+        for (viewer, shown) in viewers {
+            viewer.update(cx, |v, cx| v.set_occluded(!shown, cx));
+        }
+    }
+}
+
 pub(super) fn should_raise_workbench_overlay(modal_overlay: bool, native_workspace: bool, has_diorama: bool) -> bool {
     modal_overlay && (native_workspace || has_diorama)
 }

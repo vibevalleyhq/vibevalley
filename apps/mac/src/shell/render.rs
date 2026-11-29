@@ -52,13 +52,15 @@ impl Render for Shell {
         // Until the workbench page commits its first frame the window would show a bare page colour; when no launch scene covers it
         // (VDP and later windows), paint the rail and page so the hand-off has no blank flash.
         let boot_placeholder = (launch.is_none() && !self.workspace.workbench_ready).then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .flex_row()
-                .bg(colors.bg)
-                .child(div().w(px(self.chrome.global_rail_width)).h_full().flex_none().bg(colors.surface).border_r_1().border_color(colors.border))
+            div().absolute().inset_0().flex().flex_row().bg(colors.bg).child(
+                div()
+                    .w(px(self.chrome.global_rail_width))
+                    .h_full()
+                    .flex_none()
+                    .bg(colors.surface)
+                    .border_r_1()
+                    .border_color(colors.border),
+            )
         });
         let startup_pill = self.render_slow_startup_pill(cx);
         let startup_diagnostics = self.render_startup_diagnostics(cx);
@@ -72,6 +74,7 @@ impl Render for Shell {
         );
         let inspector_view = show_inspector.then(|| self.chrome.inspector.as_ref().map(|slot| slot.view.clone())).flatten();
         let raise_workbench = should_raise_workbench_overlay(self.chrome.modal_overlay, self.chrome.native_workspace, self.chrome.native_diorama.is_some());
+        self.sync_file_viewer_occlusion(launch.is_none() && self.chrome.native_workspace && !raise_workbench, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
         let native_workspace_layer = self.chrome.native_workspace.then(|| {
             let inspector_w: Pixels = px(self.chrome.inspector_width);
