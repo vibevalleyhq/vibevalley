@@ -488,7 +488,11 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   expect(app.count("id:issue-start-at")).toBe(1);
   expect(app.count("id:issue-due-at")).toBe(1);
   expect(app.count("id:todo-mark-ready")).toBe(1);
-  expect(app.count("id:issue-remove")).toBe(1);
+  expect(app.count("id:issue-remove")).toBe(0);
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-remove") === 1);
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-remove") === 0);
   expect(app.count("id:todo-mark-done")).toBe(0);
   expect(app.count("id:todo-mark-canceled")).toBe(0);
   expect(app.count("id:todo-stage-pill")).toBe(0);
@@ -522,7 +526,7 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   await app.press("id:todo-status-trigger");
   await fake.pumpUntil(app, () => app.count(`text:${t("shared.status.done")}`) >= 1);
   await app.press(`text:${t("shared.status.done")}`);
-  await fake.pumpUntil(app, () => app.count("id:todo-revive") === 1);
+  await fake.pumpUntil(app, () => app.count("id:todo-closed-note") === 1);
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.status.update"));
   const statusCall = fake.calls.find((c) => c.op === "issue.status.update");
   expect((statusCall?.payload as { status?: string } | undefined)?.status).toBe("done");
@@ -584,6 +588,17 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
     const p = payload as { id: string; text?: string };
     return makeIssueFixture({ id: p.id, number: 104, title: p.text ?? "Created child", status: "backlog", stage: { state: "draft", acts: [] } });
   });
+  fake.respond("issue.update", (payload: unknown) => {
+    const p = payload as { id: string; priority?: Issue["priority"] };
+    return makeIssueFixture({
+      id: p.id,
+      number: 104,
+      title: "Created child",
+      status: "backlog",
+      priority: p.priority ?? "medium",
+      stage: { state: "draft", acts: [] },
+    });
+  });
 
   const app = await open("../../../app/main.tsx", {
     width: 1280,
@@ -633,9 +648,19 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
   await app.press("text:+3d");
   await fake.pumpUntil(app, () => app.count("id:issue-new-dates") === 1);
 
+  expect(app.shows(`id:issue-new-status >> text:${t("shared.status.backlog")}`)).toBe(true);
+  await app.press("id:issue-new-priority-trigger");
+  await fake.pumpUntil(app, () => app.count(`text:${t("shared.priority.high")}`) >= 1);
+  await app.press(`text:${t("shared.priority.high")}`);
+  await fake.pumpUntil(app, () => app.shows(`id:issue-new-priority >> text:${t("shared.priority.high")}`));
+  expect(app.shows(`id:issue-new-keep >> text:${t("web.base.verb.create")}`)).toBe(true);
+  expect(app.shows(`id:issue-new-dialog-never >> text:${t("web.base.verb.cancel")}`)).toBe(true);
+
   await app.type("id:issue-new-text", "Child task from NewIssue");
   await app.press("id:issue-new-keep");
   await fake.pumpUntil(app, () => app.count("id:issue-new-dialog") === 0);
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.update"));
+  expect(fake.calls.findLast((c) => c.op === "issue.update")?.payload).toMatchObject({ id: "i-created-child", priority: "high" });
   const createdCall = fake.calls.findLast((c) => c.op === "issue.create");
   expect(createdCall?.payload).toMatchObject({
     title: "Child task from NewIssue",
@@ -800,6 +825,15 @@ test("Searchable OwnerPicker sets owner on NewIssue, TodoDetail, and IssueDetail
     id: runningIssue.id,
     owner: { kind: "agent", id: "xiaolin" },
   });
+
+  await fake.pumpUntil(app, () => app.count("id:toast-undo") >= 1);
+  const updatesBeforeUndo = fake.calls.filter((c) => c.op === "issue.update").length;
+  await app.press(`id:toast-undo >> nth=${app.count("id:toast-undo") - 1}`);
+  await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "issue.update").length > updatesBeforeUndo);
+  expect((fake.calls.findLast((c) => c.op === "issue.update")?.payload as { owner?: unknown } | undefined)?.owner).not.toEqual({
+    kind: "agent",
+    id: "xiaolin",
+  });
 });
 
 test("Group By renders collapsible groups across Kanban & List, and hierarchy modes fold children into clickable parent card rows", async () => {
@@ -876,6 +910,7 @@ test("Group By renders collapsible groups across Kanban & List, and hierarchy mo
 
   await app.press("id:display");
   await fake.pumpUntil(app, () => app.count("id:display-menu") === 1);
+  expect(app.shows(`id:display-keys >> text:${t("web.issue.display.keyMove")}`)).toBe(true);
   await pickGroupBy("owner");
   await fake.pumpUntil(app, () => app.count("id:issue-group-user:self") === 1);
   expect(app.count("id:issue-group-user:alice")).toBe(1);
@@ -1051,7 +1086,7 @@ test("BlockedByPicker edits blockedBy with cycle-safe options and clickable Bloc
   await fake.pumpUntil(app, () => app.count("id:card-blocked-by-i-dep-a") === 1);
 
   // 1. Kanban Board renders clickable "Blocked by #401" chip; clicking it peeks #401 (not #402).
-  expect(app.shows("id:card-blocked-by-i-dep-a >> text:Blocked by #401")).toBe(true);
+  expect(app.shows("id:card-blocked-by-i-dep-a >> text:#401")).toBe(true);
   await app.press("id:card-blocked-by-i-dep-a");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1);
   expect(app.texts()).toContain("Core API contract");
@@ -1311,9 +1346,8 @@ test("Quick-Peek header status badge matches TodoDetail inspector status label o
 
   await app.press("id:issue-card");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1 && app.count("id:todo-status") === 1);
-  expect(app.shows(`id:issue-peek-status >> text:${t("web.issue.todo.draftStatus")}`)).toBe(true);
-  expect(app.shows(`id:issue-peek-status >> text:${t("shared.status.backlog")}`)).toBe(false);
-  expect(app.shows(`id:todo-status >> text:${t("web.issue.todo.draftStatus")}`)).toBe(true);
+  expect(app.shows(`id:issue-peek-status >> text:${t("shared.status.backlog")}`)).toBe(true);
+  expect(app.shows(`id:todo-status >> text:${t("shared.status.backlog")}`)).toBe(true);
 });
 
 test("Unified DisplayMenu toggles density, field visibility, persistence, and reset across Board, List, Timeline, and Calendar", async () => {
@@ -1457,7 +1491,7 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
   expect(app.count("id:card-tags")).toBe(0);
   expect(app.count("id:card-date")).toBe(0);
   expect(app.count("id:card-owner")).toBe(0);
-  expect(app.texts()).not.toContain("#701");
+  expect(app.texts().filter((text) => text === "#701")).toHaveLength(1);
 
   const compactCardBox = app.layout("id:issue-card >> nth=0")!;
   expect(compactCardBox.height).toBeLessThan(comfortableCardBox.height);
@@ -1562,16 +1596,14 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   });
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
 
-  // Kanban card owner displays teammate code + name.
-  expect(app.shows("id:card-owner >> text:W-04")).toBe(true);
-  expect(app.shows("id:card-owner >> text:Antigravity")).toBe(true);
+  expect(app.shows("id:card-owner >> text:W-04")).toBe(false);
+  expect(app.shows("id:card-owner >> text:Antigravity")).toBe(false);
 
-  // List row owner displays teammate code + name + External mode badge.
   await app.press("id:issue-view-list");
   await fake.pumpUntil(app, () => app.count("id:issue-list") === 1);
   expect(app.shows("id:row-owner >> text:W-04")).toBe(true);
-  expect(app.shows("id:row-owner >> text:Antigravity")).toBe(true);
-  expect(app.shows("id:row-owner >> text:外部接入")).toBe(true);
+  expect(app.shows("id:row-owner >> text:Antigravity")).toBe(false);
+  expect(app.shows("id:row-owner >> text:外部接入")).toBe(false);
 
   // NewIssue OAR helper selector excludes External teammates, while OwnerPicker searches by code/runtime.
   await app.press("id:issue-toolbar-new");
@@ -1587,7 +1619,7 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   await fake.pumpUntil(app, () => app.count("id:issue-new-owner-search") === 1);
   await app.type("id:issue-new-owner-search", "W-04");
   await fake.pumpUntil(app, () => app.count("id:issue-new-owner-option-agent:antigravity-ide") === 1);
-  expect(app.texts()).toContain("外部接入");
+  expect(app.shows("id:issue-new-owner-option-agent:antigravity-ide >> text:Antigravity")).toBe(true);
   await app.press("id:issue-new-owner-option-agent:antigravity-ide");
   await fake.pumpUntil(app, () => app.count("id:issue-new-owner-search") === 0);
 
@@ -1684,4 +1716,37 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
     id: issue.id,
     criteria: ["[x] Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
   });
+});
+
+test("IssueDetail keeps close in the top bar's more menu, shows the parent in the top bar breadcrumb, and marks read-only rows", async () => {
+  setLocale("zh");
+  const mount = async (route: string) => {
+    const fake = fakeHost(scenarios.typical, { route, locale: "zh" });
+    const app = await open("../../../app/main.tsx", {
+      width: 1440,
+      height: 900,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+    await fake.pumpUntil(app, () => app.count("id:issue-title") === 1);
+    return { app, fake };
+  };
+
+  const working = await mount("/issues/i18");
+  expect(working.app.count("id:issue-side-actions >> id:act-close")).toBe(0);
+  expect(working.app.count("id:issue-inspector >> id:readonly-value")).toBeGreaterThan(0);
+  await working.app.press("id:issue-more-menu");
+  await working.fake.pumpUntil(working.app, () => working.app.count("id:issue-discard") === 1);
+  expect(working.app.shows("id:issue-discard >> text:废弃工单")).toBe(true);
+  await working.app.press("id:issue-discard");
+  await working.fake.pumpUntil(working.app, () => working.app.count("id:act-close") === 1);
+
+  const child = await mount("/issues/i42");
+  await child.fake.pumpUntil(child.app, () => child.app.count("id:issue-topbar >> id:parent-issue") === 1);
+  expect(child.app.shows("id:parent-issue >> text:#40")).toBe(true);
+  const crumb = child.app.layout("id:parent-issue")!;
+  const number = child.app.layout("id:issue-copy-id")!;
+  expect(crumb.x + crumb.width).toBeLessThanOrEqual(number.x);
 });

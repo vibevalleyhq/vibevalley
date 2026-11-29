@@ -26,13 +26,38 @@ import { useLatest } from "../../../infra/state/atom";
 import { useIntents } from "../../../infra/state/intent";
 import { NoteCard } from "../../note";
 import { RunSteps } from "../../session";
-import { chatSay, editingId, pendingLines, setEditingId } from "../model/composing";
+import { chatSay, editingId, pendingLines, prefillComposer, setEditingId } from "../model/composing";
 import { useMarkedFollowed, useMarkRead } from "../model/marks";
 import { feedOf, orchestratorTyping, workbenchClock, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
 import { Attachments, EditBox, Embeds, handleChannelGenUiAction, LinkedMessages, MessageBody, MessageTools, Reactions, ReplyQuote } from "./MessageParts";
 import { Dot, PhaseGlyph, SenderFace, ThinkingDots, phaseDot, phaseText, dutyShort, runtimeLabel } from "./presence";
 
 type FeedItem = ReturnType<typeof feedOf>[number];
+
+const starterKeys = ["web.channel.starterReview", "web.channel.starterFix", "web.channel.starterWeekly"] as const;
+
+function Starters(props: { channel: string }) {
+  return (
+    <View testID="chat-starters" accessibilityLabel={t("web.channel.starterTitle")} class="-mt-4 items-center gap-2 pb-8">
+      <Text class="text-xs text-faint">{t("web.channel.starterTitle")}</Text>
+      <View class="flex-row flex-wrap justify-center gap-2 px-4">
+        <Each of={starterKeys} key={(k) => k}>
+          {(k) => (
+            <View
+              role="button"
+              testID={`chat-starter-${k().split(".").at(-1) ?? ""}`}
+              onPress={() => prefillComposer(props.channel, t(k()))}
+              class={`h-7 flex-row items-center gap-1.5 rounded-full border border-line px-3 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
+            >
+              <Icon name="chat" size={12} tone="muted" />
+              <Text class="text-xs text-ink">{t(k())}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
+}
 
 const outcomeTag: Record<Outcome, { label: string; tone: TagTone; icon: IconName }> = {
   completed: { label: t("shared.outcome.completed"), tone: "ok", icon: "check" },
@@ -41,7 +66,14 @@ const outcomeTag: Record<Outcome, { label: string; tone: TagTone; icon: IconName
 };
 
 /** A channel's messages, newest at the bottom; filter keeps those containing it. */
-export function MessageList(props: { channel: Channel | undefined; filter?: string | undefined; point?: number | undefined; emptyText: string }) {
+export function MessageList(props: {
+  channel: Channel | undefined;
+  filter?: string | undefined;
+  point?: number | undefined;
+  emptyText: string;
+  /** A few first things to say, offered in an empty channel. */
+  starters?: boolean | undefined;
+}) {
   const collab = useCollabSlice();
   const sessions = useSessionsSlice();
   const router = useRouter();
@@ -181,6 +213,7 @@ export function MessageList(props: { channel: Channel | undefined; filter?: stri
         <Text testID="messages-empty" class="py-8 text-center text-sm text-muted">
           {searching() ? t("web.channel.messages.notFound") : props.emptyText}
         </Text>
+        <If when={!searching() && props.starters === true ? id() : undefined}>{(channel) => <Starters channel={channel()} />}</If>
       </If>
     </View>
   );
@@ -447,7 +480,7 @@ function Dispatch(props: { m: ChatMessage }) {
                 <View class="min-w-0 flex-row items-baseline gap-1.5">
                   <Text class="shrink-0 text-base text-ink">{t("web.channel.messages.sentTo", { who: sent()?.name ?? "" })}</Text>
                   <A href={`/issues/${i().id}`} testID="dispatch-issue" class="min-w-0 shrink">
-                    <Text class="truncate text-base font-medium text-water">{`#${i().number} ${i().title}`}</Text>
+                    <Text class="truncate text-base font-medium text-ink underline">{`#${i().number} ${i().title}`}</Text>
                   </A>
                   <If when={i().repo}>{(p) => <Text class="shrink-0 text-xs text-muted">{p()}</Text>}</If>
                 </View>

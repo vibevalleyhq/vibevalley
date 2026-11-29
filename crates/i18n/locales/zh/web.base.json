@@ -85,6 +85,8 @@
         "byAgent": "按角色分布",
         "empty": "当前窗口内暂无分布数据。",
         "bucketMeta": "{done} 完成 · {rework} 返工 · {overdue} 逾期",
+        "showAll": "展开全部 {n} 项",
+        "showLess": "收起",
         "medianShort": "中位 {median}",
         "noRepo": "未关联仓库",
         "untagged": "无标签",
@@ -168,9 +170,20 @@
     "name": "变量名",
     "value": "变量的值",
     "valueHint": "值",
+    "nameFirst": "先填变量名",
     "add": "添加"
   },
   "toasts": "提示",
+  "verb": {
+    "create": "创建",
+    "save": "保存",
+    "delete": "删除",
+    "cancel": "取消",
+    "dismiss": "忽略"
+  },
+  "confirm": {
+    "final": "这一步撤不回来。"
+  },
   "runtime": "运行工具：{name}",
   "user": "你",
   "orchestrator": "主助手",
@@ -196,7 +209,7 @@
     "keepEmpty": "不改就空着",
     "save": "保存",
     "reset": "恢复默认",
-    "never": "算了",
+    "never": "取消",
     "remove": "删除",
     "from": {
       "settings": "存在设置里",
@@ -302,6 +315,11 @@
       "desktop": "桌面版（系统全局）"
     },
     "say": {
+      "undo": "撤销刚才的修改（提示还在时）",
+      "issueNext": "选下一张工单",
+      "issuePrev": "选上一张工单",
+      "issuePeek": "预览选中的工单",
+      "issueOpen": "打开选中的工单",
       "switcher": "跳到频道、话题、私聊",
       "sheet": "打开这张表",
       "close": "关掉对话框、菜单、浮层",

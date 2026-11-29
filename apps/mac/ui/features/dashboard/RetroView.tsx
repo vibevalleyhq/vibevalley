@@ -4,8 +4,6 @@ import { t } from "@vibevalley/i18n";
 import { type IssueRetroReport, type IssueStatus, type RetroBreakdownBucket, type RetroWindow, RetroWindowValues } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
-import { Icon } from "../../design/Icon";
-import type { IconName } from "../../design/icons";
 import { Banner, Empty, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Tag, type TagTone } from "../../design/Tag";
@@ -16,6 +14,7 @@ import { useBoardSlice } from "../../infra/frame";
 import { defineQuery, ready, retryRead, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { createEffect } from "../../infra/solid";
+import { KpiCard } from "./Kpi";
 import { formatRetroMarkdown, retroDurationText, retroRateText, retroWindowLabel } from "./retroMarkdown";
 
 const issueRetroQuery = defineQuery({
@@ -40,39 +39,7 @@ function statusTagTone(status: IssueStatus): TagTone {
   }
 }
 
-function RetroKpiCard(props: {
-  testid: string;
-  icon: IconName;
-  label: string;
-  value: string;
-  sub: string;
-  extra?: string | undefined;
-  tone?: "default" | "bad" | "water" | undefined;
-}) {
-  const numClass = () => {
-    switch (props.tone) {
-      case "bad":
-        return "text-berry";
-      case "water":
-        return "text-water";
-      default:
-        return "text-ink";
-    }
-  };
-  return (
-    <View testID={props.testid} class="min-w-44 flex-1 rounded-xl border border-line bg-elevated px-3.5 py-3">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="truncate text-xs font-medium text-muted">{props.label}</Text>
-        <Icon name={props.icon} size={14} tone="muted" />
-      </View>
-      <View class="mt-1.5 flex-row items-baseline justify-between gap-2">
-        <Text class={`font-mono text-xl font-semibold tabular-nums ${numClass()}`}>{props.value}</Text>
-        <If when={props.extra}>{(extra) => <Text class="truncate text-2xs font-medium text-muted tabular-nums">{extra()}</Text>}</If>
-      </View>
-      <Text class="mt-1 truncate text-xs text-muted">{props.sub}</Text>
-    </View>
-  );
-}
+const BREAKDOWN_PREVIEW = 8;
 
 function BreakdownCard(props: {
   testid: string;
@@ -81,7 +48,10 @@ function BreakdownCard(props: {
   buckets: readonly RetroBreakdownBucket[];
   agentName: (id: string) => string;
 }) {
+  const expanded = signal(false);
   const maxTotal = computed(() => Math.max(1, ...props.buckets.map((b) => b.totalCount)));
+  const overflow = computed(() => props.buckets.length > BREAKDOWN_PREVIEW);
+  const shown = computed(() => (expanded() || !overflow() ? props.buckets : props.buckets.slice(0, BREAKDOWN_PREVIEW)));
   const labelOf = (key: string) => {
     if (key !== "") return props.kind === "agent" ? props.agentName(key) : key;
     switch (props.kind) {
@@ -108,44 +78,61 @@ function BreakdownCard(props: {
           </View>
         }
       >
-        <View class="gap-3 px-4 py-3">
-          <Each of={props.buckets} key={(b) => b.key}>
-            {(bucket) => {
-              const total = () => bucket().totalCount;
-              const remainder = () => Math.max(0, maxTotal() - total());
-              const meta = () =>
-                t("web.base.dashboard.retro.breakdown.bucketMeta", {
-                  done: bucket().completedCount,
-                  rework: bucket().reworkCount,
-                  overdue: bucket().overdueCount,
-                });
-              return (
-                <View class="gap-1">
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{labelOf(bucket().key)}</Text>
-                    <Text class="shrink-0 font-mono text-xs font-semibold text-ink tabular-nums">{String(total())}</Text>
+        <>
+          <View class="flex-1 gap-3 px-4 py-3">
+            <Each of={shown()} key={(b) => b.key}>
+              {(bucket) => {
+                const total = () => bucket().totalCount;
+                const remainder = () => Math.max(0, maxTotal() - total());
+                const meta = () =>
+                  t("web.base.dashboard.retro.breakdown.bucketMeta", {
+                    done: bucket().completedCount,
+                    rework: bucket().reworkCount,
+                    overdue: bucket().overdueCount,
+                  });
+                return (
+                  <View class="gap-1">
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{labelOf(bucket().key)}</Text>
+                      <Text class="shrink-0 text-xs font-semibold text-ink tabular-nums">{String(total())}</Text>
+                    </View>
+                    <View class="h-1.5 flex-row overflow-hidden rounded-full bg-hover">
+                      <If when={total() > 0}>
+                        <View class="h-full rounded-full bg-accent" style={{ flexGrow: total(), flexBasis: 0 }} />
+                      </If>
+                      <If when={remainder() > 0}>
+                        <View style={{ flexGrow: remainder(), flexBasis: 0 }} />
+                      </If>
+                    </View>
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class="min-w-0 flex-1 truncate text-2xs text-faint">{meta()}</Text>
+                      <If when={bucket().medianCycleMs !== undefined}>
+                        <Text class="shrink-0 text-2xs text-faint tabular-nums">
+                          {t("web.base.dashboard.retro.breakdown.medianShort", {
+                            median: retroDurationText(bucket().medianCycleMs),
+                          })}
+                        </Text>
+                      </If>
+                    </View>
                   </View>
-                  <View class="h-1.5 flex-row overflow-hidden rounded-full bg-hover">
-                    <If when={total() > 0}>
-                      <View class="h-full rounded-full bg-accent" style={{ flexGrow: total(), flexBasis: 0 }} />
-                    </If>
-                    <If when={remainder() > 0}>
-                      <View style={{ flexGrow: remainder(), flexBasis: 0 }} />
-                    </If>
-                  </View>
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="min-w-0 flex-1 truncate text-2xs text-faint">{meta()}</Text>
-                    <If when={bucket().medianCycleMs !== undefined}>
-                      <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">
-                        {t("web.base.dashboard.retro.breakdown.medianShort", { median: retroDurationText(bucket().medianCycleMs) })}
-                      </Text>
-                    </If>
-                  </View>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
+                );
+              }}
+            </Each>
+          </View>
+          <If when={overflow()}>
+            <View class="border-t border-line px-2 py-1.5">
+              <Button
+                size="compact"
+                tone="quiet"
+                testID={`${props.testid}-toggle`}
+                icon={expanded() ? "collapseAll" : "expandAll"}
+                onPress={() => expanded.set(!expanded())}
+              >
+                {expanded() ? t("web.base.dashboard.retro.breakdown.showLess") : t("web.base.dashboard.retro.breakdown.showAll", { n: props.buckets.length })}
+              </Button>
+            </View>
+          </If>
+        </>
       </If>
     </View>
   );
@@ -239,20 +226,25 @@ export function RetroView() {
         {(r) => (
           <>
             <View testID="retro-kpis" class="flex-row flex-wrap gap-3">
-              <RetroKpiCard
+              <KpiCard
                 testid="retro-kpi-throughput"
                 icon="issues"
                 label={t("web.base.dashboard.retro.kpi.throughput")}
                 value={String(r().completedCount)}
-                extra={r().completionRatePct !== undefined ? t("web.base.dashboard.retro.kpi.completionRate", { pct: r().completionRatePct ?? 0 }) : undefined}
+                extra={
+                  r().completionRatePct !== undefined
+                    ? t("web.base.dashboard.retro.kpi.completionRate", {
+                        pct: r().completionRatePct ?? 0,
+                      })
+                    : undefined
+                }
                 sub={t("web.base.dashboard.retro.kpi.throughputSub", {
                   done: r().completedCount,
                   canceled: r().canceledCount,
                   open: r().openCount,
                 })}
-                tone={r().completedCount > 0 ? "water" : "default"}
               />
-              <RetroKpiCard
+              <KpiCard
                 testid="retro-kpi-cycle"
                 icon="clock"
                 label={t("web.base.dashboard.retro.kpi.cycleTime")}
@@ -263,7 +255,7 @@ export function RetroView() {
                   p90: retroDurationText(r().cycleTime.p90Ms),
                 })}
               />
-              <RetroKpiCard
+              <KpiCard
                 testid="retro-kpi-review"
                 icon="log"
                 label={t("web.base.dashboard.retro.kpi.reviewWait")}
@@ -274,7 +266,7 @@ export function RetroView() {
                   p90: retroDurationText(r().reviewWait.p90Ms),
                 })}
               />
-              <RetroKpiCard
+              <KpiCard
                 testid="retro-kpi-due"
                 icon="calendar"
                 label={t("web.base.dashboard.retro.kpi.dueSla")}
@@ -284,9 +276,9 @@ export function RetroView() {
                   overdue: r().overdueCount,
                   noDue: r().withoutDueCount,
                 })}
-                tone={r().overdueCount > 0 ? "bad" : "default"}
+                alert={r().overdueCount > 0}
               />
-              <RetroKpiCard
+              <KpiCard
                 testid="retro-kpi-rework"
                 icon="retry"
                 label={t("web.base.dashboard.retro.kpi.rework")}
@@ -296,7 +288,7 @@ export function RetroView() {
                   findings: r().totalFindingsCount,
                   unresolved: r().unresolvedFindingsCount,
                 })}
-                tone={r().unresolvedFindingsCount > 0 ? "bad" : "default"}
+                alert={r().unresolvedFindingsCount > 0}
               />
             </View>
 
@@ -309,7 +301,7 @@ export function RetroView() {
               }
             >
               <>
-                <View testID="retro-breakdowns" class="flex-row flex-wrap items-start gap-4">
+                <View testID="retro-breakdowns" class="flex-row flex-wrap items-stretch gap-4">
                   <BreakdownCard
                     testid="retro-breakdown-repo"
                     title={t("web.base.dashboard.retro.breakdown.byRepo")}
@@ -364,14 +356,14 @@ export function RetroView() {
                                 class="flex-row items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-hover"
                               >
                                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                                  <Text class="shrink-0 font-mono text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
+                                  <Text class="shrink-0 text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
                                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item().title}</Text>
                                 </View>
                                 <View class="w-24 shrink-0">
                                   <Tag label={t(`shared.status.${item().status}`)} tone={statusTagTone(item().status)} />
                                 </View>
                                 <Text class="w-36 shrink-0 truncate text-xs text-muted">{owner()}</Text>
-                                <Text class="w-24 shrink-0 text-right font-mono text-xs font-medium text-berry tabular-nums">
+                                <Text class="w-24 shrink-0 text-right text-xs font-medium text-berry tabular-nums">
                                   {`+${retroDurationText(item().overdueMs)}`}
                                 </Text>
                               </A>
@@ -416,7 +408,7 @@ export function RetroView() {
                                 class="flex-row items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-hover"
                               >
                                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                                  <Text class="shrink-0 font-mono text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
+                                  <Text class="shrink-0 text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
                                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item().title}</Text>
                                 </View>
                                 <View class="w-24 shrink-0">

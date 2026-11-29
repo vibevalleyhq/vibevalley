@@ -108,7 +108,7 @@ export function SettingsReadiness(props: { features: readonly Feature[]; selfHre
                     <Text class="text-sm text-ink">{row().text}</Text>
                     <If when={fixHref()}>
                       {(href) => (
-                        <TextLink href={href()} testid="readiness-fix">
+                        <TextLink href={href()} testid="readiness-fix" size="sm">
                           {t("web.setting.readiness.fix")}
                         </TextLink>
                       )}

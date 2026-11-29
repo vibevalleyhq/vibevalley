@@ -238,8 +238,8 @@ function RunFold(props: {
           onPress={() => toggled.set(true)}
           class="flex-row items-center gap-1.5 bg-side px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover"
         >
-          <Icon name="expand" size={10} tone="water" />
-          <Text class="text-xs font-medium text-water tabular-nums">{t("web.session.log.see", { n: props.run.steps.length })}</Text>
+          <Icon name="expand" size={10} tone="muted" />
+          <Text class="text-xs text-muted underline tabular-nums">{t("web.session.log.see", { n: props.run.steps.length })}</Text>
         </View>
       </If>
     </View>
@@ -288,7 +288,7 @@ function Folded(props: { text: string; lines: number; markdown?: boolean; muted?
           onPress={() => open.set(!open())}
           class="mt-1 flex-row items-center gap-1 rounded-sm px-1.5 py-0.5 focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover"
         >
-          <Text class="text-xs font-medium text-water">{open() ? t("web.session.log.less") : t("web.session.log.all")}</Text>
+          <Text class="text-xs text-muted underline">{open() ? t("web.session.log.less") : t("web.session.log.all")}</Text>
         </View>
       </If>
     </View>

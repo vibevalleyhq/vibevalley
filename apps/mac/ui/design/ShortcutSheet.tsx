@@ -6,8 +6,13 @@ import { Dialog } from "./Dialog";
 import { Kbd } from "./layout";
 import { keyCap, shortcutPlaces, shortcuts } from "./shortcuts";
 
+const open = signal(false);
+
+export function openShortcutSheet() {
+  open.set(true);
+}
+
 export function ShortcutSheet() {
-  const open = signal(false);
   keymap.bind("shift+/", () => open.set(true), { when: "notEditing" });
   return (
     <Dialog open={open()} onClose={() => open.set(false)} title={t("web.base.shortcuts.title")} testid="shortcuts">

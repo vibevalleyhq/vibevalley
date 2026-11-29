@@ -1,7 +1,7 @@
 import "../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
-import { setLocale } from "@vibevalley/i18n";
+import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { localUserParticipant, type Note, type NoteId } from "@vibevalley/protocol";
 
@@ -43,6 +43,35 @@ test("NotePage opens directory files mode and history panel via header controls"
   await fake.pumpUntil(app, () => app.count("id:note-view-mode") === 1);
   await app.press("id:note-view-mode");
   await fake.pumpUntil(app, () => app.count("id:note-directory-view") === 1);
+});
+
+test("Note header keeps history, chat and more; pin, presenter, applet and delete live in the more menu", async () => {
+  setLocale("en");
+  const nid = "art-login" as NoteId;
+  const { app, fake } = await mountNoteRoute(`/notes/${nid}`);
+
+  expect(app.count("id:collab-toggle-history")).toBe(1);
+  expect(app.count("id:note-rail-toggle")).toBe(1);
+  expect(app.count("id:note-header-pin")).toBe(0);
+  expect(app.count("id:note-header-presenter")).toBe(0);
+  expect(app.count("id:note-install-applet")).toBe(0);
+
+  await app.press("id:note-more");
+  await fake.pumpUntil(app, () => app.count("id:note-pin") === 1);
+  await app.press("id:note-delete");
+  await fake.pumpUntil(app, () => app.count("id:note-delete-dialog") === 1);
+  expect(app.texts()).toContain(t("web.note.page.deleteDetail"));
+  await app.press(`id:note-delete-dialog >> text:${t("web.base.verb.cancel")}`);
+  await fake.pumpUntil(app, () => app.count("id:note-delete-dialog") === 0);
+  expect(fake.calls.some((c) => c.op === "note.delete")).toBe(false);
+
+  await app.press("id:note-more");
+  await fake.pumpUntil(app, () => app.count("id:note-delete") === 1);
+  await app.press("id:note-delete");
+  await fake.pumpUntil(app, () => app.count("id:note-delete-sure") === 1);
+  await app.press("id:note-delete-sure");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "note.delete"));
+  expect(fake.calls.find((c) => c.op === "note.delete")?.payload).toEqual({ id: nid });
 });
 
 test("PageTree lists hierarchy and triggers note.create for root notes", async () => {
@@ -131,4 +160,61 @@ test("PresenterPage renders styled callout, quote, todo, toggle, and code blocks
   expect(texts).toContain("Key Win");
   expect(texts).toContain("— Dijkstra");
   expect(texts).toContain("fn main() {}");
+});
+
+test("NotePage header tags suggestion mode only while your own edits wait as open suggestions", async () => {
+  setLocale("en");
+  const nid = "art-login" as NoteId;
+  const sug = (id: string, author: string) => ({
+    id,
+    noteId: nid,
+    path: "structure/doc.json",
+    author,
+    baseRev: 1,
+    change: { content: "x" },
+    status: "open",
+    createdAt: SCENARIO_NOW,
+  });
+
+  const peerOnly = await mountNoteRoute(`/notes/${nid}`, (fake) => {
+    fake.respond("note.suggestion.list", () => [sug("sug-peer", "agent:frontend")]);
+  });
+  await peerOnly.fake.pump(peerOnly.app);
+  expect(peerOnly.app.count("id:note-suggest-mode")).toBe(0);
+
+  const own = await mountNoteRoute(`/notes/${nid}`, (fake) => {
+    fake.respond("note.suggestion.list", () => [sug("sug-own", localUserParticipant), sug("sug-peer", "agent:frontend")]);
+  });
+  await own.fake.pumpUntil(own.app, () => own.app.count("id:note-suggest-mode") === 1);
+  expect(own.app.count(`id:note-suggest-mode >> text:${t("web.note.page.suggestMode")}`)).toBe(1);
+});
+
+test("PageTree shows the expand toggle over the page icon, indents children one step and toggles them", async () => {
+  setLocale("en");
+  const base = {
+    noteType: "doc" as const,
+    by: localUserParticipant,
+    byName: "You",
+    version: 0,
+    seq: 1,
+    versions: [],
+    at: SCENARIO_NOW - 60_000,
+    updated: SCENARIO_NOW - 60_000,
+  };
+  const parent: Note = { ...base, id: "tree-parent" as NoteId, title: "Parent Page", sortOrder: 1 };
+  const child: Note = { ...base, id: "tree-child" as NoteId, title: "Child Page", sortOrder: 1, parentId: parent.id };
+  const { app, fake } = await mountNoteRoute(`/notes/${parent.id}`, (f) => {
+    f.respond("note.get", () => parent);
+    f.respond("note.list", () => [parent, child]);
+  });
+  await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 1);
+
+  const toggle = app.layout("id:page-tree-toggle-tree-parent")!;
+  const item = app.layout("id:page-tree-item-tree-parent")!;
+  const childItem = app.layout("id:page-tree-item-tree-child")!;
+  expect(Math.abs(toggle.x - item.x)).toBeLessThanOrEqual(1);
+  expect(Math.round(childItem.x - item.x)).toBe(12);
+
+  await app.press("id:page-tree-toggle-tree-parent");
+  await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 0);
 });

@@ -24,15 +24,51 @@ export const noteScenario = defineScenario({
     await v.wait("doc-prose-rich-b2");
     await v.wait("doc-cover-strip");
     await v.assertClean(`doc-top-${primaryTheme}`);
-    await v.assertImagesLoaded(`doc-cover-images-${primaryTheme}`);
+    await v.assertLayoutChecks(`doc-top-${primaryTheme}`, {
+      tableFillsContainer: true,
+      noBlankFixtureCells: "doc-table-cell-input-b7-",
+    });
     await v.shot(`01-doc-top-${primaryTheme}`, { label: `Engineering & People Ops Handbook (${primaryTheme})`, settleMs: 80 });
+
+    await v.nav(`/notes/${ids.showcaseDocId}`);
+    await v.waitRoute(`/notes/${ids.showcaseDocId}`);
+    await v.wait("note-block-doc-view");
+    await v.wait("doc-block-sc_callout");
+    await v.wait("doc-block-sc_table");
+    await v.wait("doc-block-sc_code");
+    await v.wait("doc-block-sc_media");
+    await v.assertClean(`doc-showcase-${primaryTheme}`);
+    await v.assertLayoutChecks(`doc-showcase-${primaryTheme}`, {
+      tableFillsContainer: true,
+      noBlankFixtureCells: "doc-table-cell-input-sc_table-",
+      surfaceContrast: true,
+    });
+    await v.shot(`01b-doc-showcase-${primaryTheme}`, {
+      label: `Doc Showcase (Table, Callout, CodeBlock, Image+Caption) (${primaryTheme})`,
+      settleMs: 80,
+    });
+
+    if (includeDarkSample) {
+      await v.theme("dark");
+      await v.assertClean("doc-showcase-dark");
+      await v.assertLayoutChecks("doc-showcase-dark", {
+        tableFillsContainer: true,
+        noBlankFixtureCells: "doc-table-cell-input-sc_table-",
+        surfaceContrast: true,
+      });
+      await v.shot("01b-doc-showcase-dark", {
+        label: "Doc Showcase (Table, Callout, CodeBlock, Image+Caption) (dark)",
+        settleMs: 90,
+      });
+      await v.theme(primaryTheme);
+    }
 
     await v.nav(`/notes/${ids.hrBaseId}`);
     await v.waitRoute(`/notes/${ids.hrBaseId}`);
     await v.wait("note-base-view");
     await v.wait("base-table-view");
     await v.assertClean(`hr-recruiting-base-${primaryTheme}`);
-    await v.assertNoClippingOverflow(`hr-base-clipping-${primaryTheme}`);
+    await v.assertLayoutChecks(`hr-recruiting-base-${primaryTheme}`);
     await v.shot(`05-hr-recruiting-base-${primaryTheme}`, { label: `2026 Autumn Recruiting & Offer Pipeline Base (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/notes/${ids.baseId}`);
@@ -40,26 +76,28 @@ export const noteScenario = defineScenario({
     await v.wait("note-base-view");
     await v.wait("base-table-view");
     await v.assertClean(`base-table-${primaryTheme}`);
-    await v.assertNoClippingOverflow(`base-table-clipping-${primaryTheme}`);
-    await v.assertImagesLoaded(`base-table-images-${primaryTheme}`);
+    await v.assertLayoutChecks(`base-table-${primaryTheme}`);
     await v.shot(`06-base-table-${primaryTheme}`, { label: `R&D and HR Delivery Base Table (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/notes/${ids.canvasId}`);
     await v.waitRoute(`/notes/${ids.canvasId}`);
     await v.wait("note-canvas-view");
     await v.assertClean(`canvas-${primaryTheme}`);
+    await v.assertLayoutChecks(`canvas-${primaryTheme}`);
     await v.shot(`09-canvas-${primaryTheme}`, { label: `Gateway High-Availability Architecture Whiteboard (${primaryTheme})`, settleMs: 180 });
 
     await v.nav(`/notes/${ids.hrCanvasId}`);
     await v.waitRoute(`/notes/${ids.hrCanvasId}`);
     await v.wait("note-canvas-view");
     await v.assertClean(`hr-onboarding-canvas-${primaryTheme}`);
+    await v.assertLayoutChecks(`hr-onboarding-canvas-${primaryTheme}`);
     await v.shot(`09b-hr-onboarding-canvas-${primaryTheme}`, { label: `Recruiting Offer & Onboarding Flow Whiteboard (${primaryTheme})`, settleMs: 180 });
 
     await v.nav(`/notes/${ids.mediaId}`);
     await v.waitRoute(`/notes/${ids.mediaId}`);
     await v.wait("note-media-view");
     await v.assertClean(`media-${primaryTheme}`);
+    await v.assertLayoutChecks(`media-${primaryTheme}`);
     await v.shot(`10-media-${primaryTheme}`, { label: `Weekly Cross-Team Sync Media & Transcript (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/notes/${ids.reviewDocId}`);
@@ -68,6 +106,10 @@ export const noteScenario = defineScenario({
     await v.press("media-annot-pin-ann_1");
     await v.wait("media-annot-popover-ann_1");
     await v.assertClean(`review-annotations-${primaryTheme}`);
+    await v.assertLayoutChecks(`review-annotations-${primaryTheme}`, {
+      tableFillsContainer: true,
+      noBlankFixtureCells: "doc-table-cell-input-rev_table-",
+    });
     await v.shot(`13-review-annotations-${primaryTheme}`, {
       label: `Console Review Mockup Annotations & Checklist (${primaryTheme})`,
       settleMs: 90,
@@ -81,6 +123,10 @@ export const noteScenario = defineScenario({
       await v.wait("doc-prose-rich-b2");
       await v.wait("doc-cover-strip");
       await v.assertClean("doc-top-dark");
+      await v.assertLayoutChecks("doc-top-dark", {
+        tableFillsContainer: true,
+        noBlankFixtureCells: "doc-table-cell-input-b7-",
+      });
       await v.shot("01-doc-top-dark", { label: "Block Doc Editorial View (dark)", settleMs: 90 });
       await v.theme(primaryTheme);
     }
@@ -108,6 +154,7 @@ export const noteScenario = defineScenario({
     await v.wait("doc-embed-b_embed_bili");
     await v.wait("doc-dolly-block-b_dolly");
     await v.wait("doc-dolly-play-b_dolly");
+    await v.assertLayoutChecks(`doc-embeds-backlinks-${primaryTheme}`);
     await v.shot(`02-doc-embeds-backlinks-${primaryTheme}`, { label: "Doc Embeds & Backlinks", settleMs: 120 });
 
     await v.press("doc-svg-step-b_svg_stage-2");
@@ -157,29 +204,32 @@ export const noteScenario = defineScenario({
     await v.wait("base-view-switcher-board");
     await v.press("base-view-switcher-board");
     await v.wait("base-board-view");
+    await v.assertLayoutChecks(`base-board-${primaryTheme}`);
     await v.shot(`07-base-board-${primaryTheme}`, { label: "Base Kanban Board View", settleMs: 70 });
 
     await v.press("base-view-switcher-gallery");
     await v.wait("base-gallery-view");
     await v.assertClean(`base-gallery-${primaryTheme}`);
-    await v.assertImagesLoaded(`base-gallery-images-${primaryTheme}`);
-    await v.assertNoClippingOverflow(`base-gallery-clipping-${primaryTheme}`);
+    await v.assertLayoutChecks(`base-gallery-${primaryTheme}`);
     await v.shot(`07b-base-gallery-${primaryTheme}`, { label: "Base Gallery Cards View", settleMs: 90 });
 
     await v.press("base-view-switcher-timeline");
     await v.wait("base-timeline-view");
+    await v.assertLayoutChecks(`base-timeline-${primaryTheme}`);
     await v.shot(`07c-base-timeline-${primaryTheme}`, { label: "Base Timeline View", settleMs: 70 });
 
     await v.press("base-view-switcher-table");
     await v.wait("base-row-open-r1");
     await v.press("base-row-open-r1");
     await v.wait("base-row-drawer-title");
+    await v.assertLayoutChecks(`base-row-drawer-${primaryTheme}`);
     await v.shot(`08-base-row-drawer-${primaryTheme}`, { label: "Base Row = Page Drawer", settleMs: 70 });
 
     await v.nav(`/present?note=${encodeURIComponent(ids.docId)}`);
     await v.waitRoute("/present");
     await v.wait("presenter-page");
     await v.assertClean(`presenter-${primaryTheme}`);
+    await v.assertLayoutChecks(`presenter-${primaryTheme}`);
     await v.shot(`12-presenter-${primaryTheme}`, { label: "Doc Presenter Mode & Speaker Notes", settleMs: 70 });
 
     await v.nav(`/notes/${ids.reviewDocId}`);
@@ -188,6 +238,7 @@ export const noteScenario = defineScenario({
     await v.press("doc-base-embed-row-rev_base-rev_2");
     await v.wait("media-annot-popover-ann_2");
     await v.assertClean(`review-bidirectional-${primaryTheme}`);
+    await v.assertLayoutChecks(`review-bidirectional-${primaryTheme}`);
     await v.shot(`14-review-bidirectional-${primaryTheme}`, {
       label: "BaseEmbed Row -> MediaAnnotation Bidirectional Jump & Table",
       settleMs: 90,
@@ -197,6 +248,7 @@ export const noteScenario = defineScenario({
     await v.waitRoute(`/issues/${ids.issueIds[1]}`);
     await v.wait("issue-notes");
     await v.assertClean(`issue-notes-${primaryTheme}`);
+    await v.assertLayoutChecks(`issue-notes-${primaryTheme}`);
     await v.shot(`11-issue-notes-${primaryTheme}`, { label: "Issue Linked Notes Panel", settleMs: 70 });
   },
 });

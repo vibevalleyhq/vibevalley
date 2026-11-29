@@ -110,11 +110,33 @@ fn synthesizes_and_caches_all_29_ui_sounds_as_valid_32khz_wavs() {
 fn pcm16_rms_level_measures_silence_speech_and_clipping() {
     assert_eq!(pcm16_rms_level(&[]), 0.0);
     assert_eq!(pcm16_rms_level(&[0, 0, 0, 0]), 0.0);
-    let mid = 4_096_i16.to_le_bytes();
-    let level = pcm16_rms_level(&[mid[0], mid[1], mid[0], mid[1]]);
-    assert!((level - 0.5).abs() < 1e-6, "got {level}");
+
+    // Quiet room noise at or below the -54 dBFS floor stays gated at 0, and faint hum stays near 0.
+    let quiet = 64_i16.to_le_bytes();
+    assert_eq!(pcm16_rms_level(&[quiet[0], quiet[1], quiet[0], quiet[1]]), 0.0);
+    let hum = 82_i16.to_le_bytes();
+    let hum_level = pcm16_rms_level(&[hum[0], hum[1], hum[0], hum[1]]);
+    assert!(hum_level < 0.12, "faint room hum should stay near 0, got {hum_level}");
+
+    // Typical microphone speech RMS (0.005..=0.05) maps prominently across 0.25..=0.95 and increases monotonically.
+    let soft = 164_i16.to_le_bytes(); // ~0.005 RMS
+    let medium = 655_i16.to_le_bytes(); // ~0.020 RMS
+    let strong = 1_638_i16.to_le_bytes(); // ~0.050 RMS
+    let mid = 4_096_i16.to_le_bytes(); // 0.125 RMS
+    let soft_level = pcm16_rms_level(&[soft[0], soft[1], soft[0], soft[1]]);
+    let medium_level = pcm16_rms_level(&[medium[0], medium[1], medium[0], medium[1]]);
+    let strong_level = pcm16_rms_level(&[strong[0], strong[1], strong[0], strong[1]]);
+    let mid_level = pcm16_rms_level(&[mid[0], mid[1], mid[0], mid[1]]);
+    assert!((0.25..=0.95).contains(&soft_level), "soft speech got {soft_level}");
+    assert!((0.25..=0.95).contains(&medium_level), "medium speech got {medium_level}");
+    assert!((0.25..=0.95).contains(&strong_level), "strong speech got {strong_level}");
+    assert!(soft_level < medium_level && medium_level < strong_level && strong_level < mid_level);
+    assert!(mid_level > 0.85 && mid_level < 0.98, "mid speech got {mid_level}");
+
     let peak = i16::MAX.to_le_bytes();
     assert_eq!(pcm16_rms_level(&[peak[0], peak[1]]), 1.0);
+    let neg_peak = i16::MIN.to_le_bytes();
+    assert_eq!(pcm16_rms_level(&[neg_peak[0], neg_peak[1]]), 1.0);
 }
 
 #[test]

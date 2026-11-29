@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, signal, Text, untracked, View } from "nsh";
+import { Clipboard, computed, effect, ErrorBoundary, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
 import { z } from "zod";
 
@@ -55,14 +55,47 @@ function modeLabel(mode: WidgetMode): string {
   }
 }
 
-export function WidgetBlockView(props: {
+export interface WidgetBlockViewProps {
   readonly block: WidgetBlockData;
   readonly onUpdate: (next: WidgetBlockData) => void;
   readonly initialMode?: WidgetMode | undefined;
   readonly initialState?: Record<string, unknown> | undefined;
   readonly onWidgetAction?: ((event: DesignWidgetActionEvent) => void) | undefined;
   readonly onStateSync?: ((stateKey: string, state: Record<string, unknown>, patchJson: string) => void) | undefined;
-}) {
+}
+
+function WidgetErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
+  const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
+  return (
+    <View testID={`doc-widget-error-${props.blockId}`} class="min-w-0 gap-2 rounded-lg border border-berry bg-bad-soft p-3">
+      <View class="flex-row items-center gap-2">
+        <View class="size-2 shrink-0 rounded-full bg-berry" />
+        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.widget.faultTitle")}</Text>
+        <Button size="compact" tone="primary" testID={`doc-widget-retry-${props.blockId}`} onPress={props.reset}>
+          {t("web.note.fallback.retry")}
+        </Button>
+      </View>
+      <Text class="font-mono text-2xs text-berry">{detail()}</Text>
+    </View>
+  );
+}
+
+export function WidgetBlockView(props: WidgetBlockViewProps) {
+  return (
+    <ErrorBoundary fallback={(err, reset) => <WidgetErrorFallback blockId={props.block.id} error={err} reset={reset} />}>
+      <WidgetBlockBody
+        block={props.block}
+        onUpdate={props.onUpdate}
+        initialMode={props.initialMode}
+        initialState={props.initialState}
+        onWidgetAction={props.onWidgetAction}
+        onStateSync={props.onStateSync}
+      />
+    </ErrorBoundary>
+  );
+}
+
+function WidgetBlockBody(props: WidgetBlockViewProps) {
   const host = useDesignHost();
   const mode = signal<WidgetMode>(untracked(() => props.initialMode ?? "preview"));
   const draftTitle = signal(untracked(() => props.block.title ?? ""));

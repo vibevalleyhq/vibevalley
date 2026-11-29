@@ -11,6 +11,7 @@ import {
   eligibleParentOptions,
   formatIsoDate,
   normalizeTagList,
+  tagSuggestions,
   parseIsoDateInput,
   parseStatusFilter,
   scopeMatches,
@@ -105,4 +106,19 @@ test("parseStatusFilter and statusMatches handle single and multi-status deep-li
   expect(statusMatches("todo,in_progress", { status: "todo" })).toBe(true);
   expect(statusMatches("todo,in_progress", { status: "in_progress" })).toBe(true);
   expect(statusMatches("todo,in_progress", { status: "in_review" })).toBe(false);
+});
+
+test("tagSuggestions ranks tags in use by count, then by the newest issue, and narrows by a typed query", () => {
+  const issues = [
+    { tags: ["Postgres", "HR"], createdAt: 1 },
+    { tags: ["Postgres", " Onboarding "], createdAt: 3 },
+    { tags: ["HR"], createdAt: 2 },
+    { tags: ["Onboarding"], createdAt: 4 },
+    { tags: [""], createdAt: 5 },
+    { createdAt: 6 },
+  ];
+  expect(tagSuggestions(issues)).toEqual(["Onboarding", "Postgres", "HR"]);
+  expect(tagSuggestions(issues, "", 2)).toEqual(["Onboarding", "Postgres"]);
+  expect(tagSuggestions(issues, "post")).toEqual(["Postgres"]);
+  expect(tagSuggestions([])).toEqual([]);
 });

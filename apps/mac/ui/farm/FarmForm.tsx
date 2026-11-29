@@ -8,6 +8,7 @@ import { TextArea } from "../design/Field";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { SkeletonLines } from "../design/Skeleton";
+import { Bubble } from "../design/Tip";
 import { useManagedWorkAgents } from "../infra/agents";
 import { api, newSendKey, reasonOf } from "../infra/api";
 import { useBoardSlice, useCollabSlice, useFarmSlice, useIssue, useSession } from "../infra/frame";
@@ -66,6 +67,7 @@ function Shell(props: { title: string; icon: IconName; children: JSX.Element }) 
           role="button"
           testID="farm-close"
           accessibilityLabel={t("web.farm.native.close")}
+          tooltip={<Bubble text={t("web.farm.native.close")} />}
           onPress={close}
           class="size-7 items-center justify-center rounded-md hover:bg-hover"
         >

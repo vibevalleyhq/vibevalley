@@ -217,7 +217,7 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
           </If>
         </View>
         <If when={countsText() !== ""}>
-          <Text class="shrink-0 text-right font-mono text-2xs text-faint tabular-nums">{countsText()}</Text>
+          <Text class="shrink-0 text-right text-2xs text-faint tabular-nums">{countsText()}</Text>
         </If>
       </View>
     </View>
@@ -272,7 +272,7 @@ function BasePreview(props: { readonly data: PreviewByTag<"base">; readonly note
         <View class="shrink-0 flex-row items-center justify-between gap-2 px-0.5">
           <Text class="min-w-0 flex-1 truncate text-2xs text-muted">{sheetLabel()}</Text>
           <If when={hasCounts()}>
-            <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`${props.data.totalRows}×${props.data.totalCols}`}</Text>
+            <Text class="shrink-0 text-2xs text-faint tabular-nums">{`${props.data.totalRows}×${props.data.totalCols}`}</Text>
           </If>
         </View>
       </If>
@@ -286,7 +286,8 @@ function CanvasPreview(props: {
   readonly height: number;
   readonly ctx?: PreviewTextContext | undefined;
 }) {
-  const shapes = computed(() => props.data.shapes.slice(0, 24));
+  // A text shape is only its words: an empty one, or one drawn as a grey bar, reads as a loading skeleton.
+  const shapes = computed(() => props.data.shapes.filter((s) => s.kind !== "text" || cleanPreviewText(s.label ?? "", props.ctx) !== "").slice(0, 24));
   const innerW = computed(() => Math.max(40, props.width - 24));
   const innerH = computed(() => Math.max(30, props.height - 24));
   const bounds = computed(() => {
@@ -323,7 +324,7 @@ function CanvasPreview(props: {
             const boxClass = () => {
               if (kind() === "sticky") return "rounded-xs border border-line bg-warn-soft";
               if (kind() === "container") return "rounded-sm border border-dashed border-line-strong";
-              if (kind() === "text") return "rounded-xs bg-hover";
+              if (kind() === "text") return "";
               return "rounded-xs border border-line bg-page";
             };
             const label = () => cleanPreviewText(shape().label ?? "", props.ctx);
@@ -343,7 +344,7 @@ function CanvasPreview(props: {
       </View>
       <If when={props.data.nodeCount > 0}>
         <View class="absolute right-2.5 bottom-1.5 rounded-xs bg-side px-1">
-          <Text class="font-mono text-2xs text-faint tabular-nums">{t("web.note.whiteboard.elements", { n: props.data.nodeCount })}</Text>
+          <Text class="text-2xs text-faint tabular-nums">{t("web.note.whiteboard.elements", { n: props.data.nodeCount })}</Text>
         </View>
       </If>
     </View>
@@ -383,7 +384,7 @@ function MediaPreview(props: {
           <View class="flex-row items-center justify-between gap-2">
             <Text class="text-2xs text-faint">{localizedMediaKind(props.data.mediaKind)}</Text>
             <If when={props.data.durationSec !== undefined && props.data.durationSec > 0}>
-              <Text class="font-mono text-2xs text-faint tabular-nums">{`${(props.data.durationSec ?? 0).toFixed(1)}s`}</Text>
+              <Text class="text-2xs text-faint tabular-nums">{`${(props.data.durationSec ?? 0).toFixed(1)}s`}</Text>
             </If>
           </View>
         </View>

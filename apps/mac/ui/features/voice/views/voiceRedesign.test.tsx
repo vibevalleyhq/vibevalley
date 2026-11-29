@@ -80,10 +80,14 @@ test("Voice Stage renders Orb, Waveform, MOSS Live stage, and read-only binding 
     await fake.pumpUntil(app, () => app.count("id:native-call-heard") === 1);
     expect(app.texts()).toContain("How many issues?");
     expect(app.texts()).toContain("Two issues are in progress.");
+    expect(app.count("id:native-call-waveform-bar-0")).toBe(1);
+    expect(app.count("id:native-call-waveform-bar-17")).toBe(1);
+    expect(app.layout("id:native-call-waveform-bar-17")!.height).toBeGreaterThan(6);
 
     await app.press("id:native-call-mute");
     await fake.pump(app);
     expect(fake.calls.some((c) => c.op === "host.voiceMute")).toBe(true);
+    expect(app.layout("id:native-call-waveform-bar-17")!.height).toBe(4);
 
     await app.press("id:native-call-stop");
     await fake.pump(app);
@@ -124,6 +128,12 @@ test("Voice Stage respects reduceMotion off, previews voice catalog, and navigat
   expect(app.texts()).toContain("MOSS · moss-tts-1.5-flash");
   expect(app.texts()).toContain("MOSS · moss-transcribe-1.0");
   expect(app.texts()).toContain("Cedar");
+
+  await app.press("id:native-call-start");
+  await fake.pumpUntil(app, () => app.count("id:native-call-heard") === 1);
+  const centerHeight = app.layout("id:native-call-waveform-bar-9")!.height;
+  const edgeHeight = app.layout("id:native-call-waveform-bar-0")!.height;
+  expect(centerHeight).toBeGreaterThan(edgeHeight);
 
   await app.press("id:voice-go-models");
   await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1);

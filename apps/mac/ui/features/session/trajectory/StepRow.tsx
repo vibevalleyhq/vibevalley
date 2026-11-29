@@ -18,7 +18,15 @@ import { createEffect, createMemo } from "../../../infra/solid";
 import { collapsedStepSummary, farmToolText, localizeCollapsedSummary, readableInput, secondsText } from "../runs";
 import { compactTokenBadge, type RowSpec, stepTextOf, tagToneOf } from "./model";
 
-export function Row(props: { spec: RowSpec; open: boolean; marked: boolean; refTo: (el: ViewRef) => void; onToggle: () => void }) {
+export function Row(props: {
+  spec: RowSpec;
+  open: boolean;
+  marked: boolean;
+  /** Width a floating control left of the timestamp needs; the summary ellipsizes before it. */
+  reserveRight?: number;
+  refTo: (el: ViewRef) => void;
+  onToggle: () => void;
+}) {
   const step = () => props.spec.step;
   const tagTone = createMemo(() => tagToneOf(step()));
   const tool = () => step().type === "tool/call";
@@ -81,8 +89,8 @@ export function Row(props: { spec: RowSpec; open: boolean; marked: boolean; refT
           <If when={props.open}>
             <Text class="text-2xs text-faint">{t("web.session.trajectory.hideDetail")}</Text>
           </If>
-          <If when={durationLabel()}>{(dur) => <Text class="whitespace-nowrap font-mono text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
-          <If when={tokenLabel()}>{(tok) => <Text class="whitespace-nowrap font-mono text-2xs text-faint tabular-nums">{tok()}</Text>}</If>
+          <If when={durationLabel()}>{(dur) => <Text class="whitespace-nowrap text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
+          <If when={tokenLabel()}>{(tok) => <Text class="whitespace-nowrap text-2xs text-faint tabular-nums">{tok()}</Text>}</If>
           <If when={failed()}>
             <Icon name="cross" size={12} />
           </If>
@@ -96,6 +104,9 @@ export function Row(props: { spec: RowSpec; open: boolean; marked: boolean; refT
             <Icon name="warn" size={12} />
           </If>
         </View>
+        <If when={(props.reserveRight ?? 0) > 0}>
+          <View class="shrink-0" style={{ width: props.reserveRight ?? 0 }} />
+        </If>
         <Text testID={`step-when-${String(step().seq)}`} class="min-w-16 shrink-0 whitespace-nowrap text-right text-2xs text-faint tabular-nums">
           {props.spec.when}
         </Text>
@@ -203,7 +214,7 @@ function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined;
         </View>
         <If when={durationLabel()}>
           {(dur) => (
-            <Text testID="tool-duration" class="font-mono text-2xs text-muted tabular-nums">
+            <Text testID="tool-duration" class="text-2xs text-muted tabular-nums">
               {dur()}
             </Text>
           )}
@@ -311,7 +322,7 @@ function BodyDetail(props: { step: SessionEvent; tag: string; body: string; dura
       <View class="flex-row items-center justify-between gap-2">
         <View class="flex-row items-center gap-2">
           <Text class="text-2xs font-medium text-muted">{props.tag}</Text>
-          <If when={durationLabel()}>{(dur) => <Text class="font-mono text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
+          <If when={durationLabel()}>{(dur) => <Text class="text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
         </View>
         <If when={props.body.length > 0}>
           <CopyStepButton testID="step-copy-body" copied={copied()} onCopy={copyBody} />

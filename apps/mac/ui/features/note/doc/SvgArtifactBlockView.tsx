@@ -1,4 +1,4 @@
-import { computed, Image, signal, Text, untracked, View } from "nsh";
+import { computed, ErrorBoundary, Image, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
 import { z } from "zod";
 
@@ -59,11 +59,37 @@ function LinkedGenUiWidget(props: {
   return <GenUi spec={props.fallbackSpec} onAction={props.onAction} />;
 }
 
-export function SvgArtifactBlockView(props: {
+export interface SvgArtifactBlockViewProps {
   readonly block: SvgArtifactBlockData;
   readonly onUpdate: (next: SvgArtifactBlockData) => void;
   readonly initialEditing?: boolean;
-}) {
+}
+
+function SvgArtifactErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
+  const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
+  return (
+    <View testID={`doc-svg-error-${props.blockId}`} class="min-w-0 gap-2 rounded-lg border border-berry bg-bad-soft p-3">
+      <View class="flex-row items-center gap-2">
+        <View class="size-2 shrink-0 rounded-full bg-berry" />
+        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.fallback.title")}</Text>
+        <Button size="compact" tone="primary" testID={`doc-svg-retry-${props.blockId}`} onPress={props.reset}>
+          {t("web.note.fallback.retry")}
+        </Button>
+      </View>
+      <Text class="font-mono text-2xs text-berry">{detail()}</Text>
+    </View>
+  );
+}
+
+export function SvgArtifactBlockView(props: SvgArtifactBlockViewProps) {
+  return (
+    <ErrorBoundary fallback={(err, reset) => <SvgArtifactErrorFallback blockId={props.block.id} error={err} reset={reset} />}>
+      <SvgArtifactBlockBody block={props.block} onUpdate={props.onUpdate} initialEditing={props.initialEditing} />
+    </ErrorBoundary>
+  );
+}
+
+function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
   const host = useDesignHost();
   const activeStep = signal(0);
   const selectedNodeId = signal<string | undefined>(undefined);
@@ -276,8 +302,8 @@ export function SvgArtifactBlockView(props: {
                       onPress={() => followDesignHref(host, link())}
                       class="flex-row items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover"
                     >
-                      <Icon name="open" size={11} tone="water" />
-                      <Text class="font-mono text-2xs text-water">{link()}</Text>
+                      <Icon name="open" size={11} tone="muted" />
+                      <Text class="text-2xs text-muted underline">{link()}</Text>
                     </View>
                   )}
                 </If>

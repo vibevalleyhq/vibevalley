@@ -1,4 +1,4 @@
-import { computed, effect, keymap, signal, Text, View, type JSX } from "nsh";
+import { computed, effect, signal, Text, View, type JSX } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -6,21 +6,24 @@ import { type DocBlock, type IssueId, type Note, NOTE_TYPES, type NoteId, type N
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
-import { Dialog } from "../../design/Dialog";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { NoteStudioArt } from "../../design/EmptyArt";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
-import { Banner, Empty } from "../../design/layout";
+import { Banner, Empty, PageHeader } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";
+import { Tag } from "../../design/Tag";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
+import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { api, newSendKey, reasonOf } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
 import { currentHost } from "../../infra/host";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter, useSearch } from "../../infra/router";
 import { activeNoteType, contentSidebarOpen, isPinned, openTemplatePicker, togglePinned } from "../../infra/state/contentNav";
 import { BlockDocView } from "./BlockDocView";
@@ -42,6 +45,7 @@ import {
   useNoteSuggestions,
   useReportViewContext,
 } from "./store";
+import { isOwnSuggestionAuthor, suggestionAuthorName } from "./suggestionAuthor";
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
@@ -106,7 +110,7 @@ export function NotePage(props: { rest: string; chat: NoteChat }) {
           when={selectedId()}
           else={
             <View class="min-h-0 flex-1">
-              <View desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center gap-2 border-b border-line bg-page px-3">
+              <PageHeader class="bg-page">
                 <If when={!contentSidebarOpen.get()}>
                   <IconButton
                     icon="sidebar"
@@ -116,8 +120,10 @@ export function NotePage(props: { rest: string; chat: NoteChat }) {
                     onClick={() => contentSidebarOpen.set(true)}
                   />
                 </If>
-                <Text class="text-sm font-semibold text-ink">{t("web.note.page.all")}</Text>
-              </View>
+                <Text role="header" class="text-sm font-semibold text-ink">
+                  {t("web.note.page.all")}
+                </Text>
+              </PageHeader>
               <View class="flex-1 items-center justify-center p-8">
                 <Empty
                   icon="notes"
@@ -212,6 +218,7 @@ function NoteDetailSlot(props: { id: NoteId; versionParam: number | undefined; n
 }
 
 function NoteDetailView(props: { note: Note; versionParam: number | undefined; notes: readonly Note[]; chat: NoteChat }) {
+  const agentsQuery = useAgents();
   const queries = useQueryClient();
   const router = useRouter();
   const board = useBoardSlice();
@@ -244,19 +251,10 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const installedApplet = useInstalledNoteApplet(() => props.note.id);
   const suggestions = useNoteSuggestions(() => props.note.id);
   const presence = useNotePresence(() => props.note.id, { enabled: () => !isHistorical() });
-  const topSuggestion = computed((): Suggestion | undefined => (!isHistorical() ? suggestions.open()[0] : undefined));
-
-  effect(() => {
-    const sug = topSuggestion();
-    if (!sug) return;
-    return keymap.bind(
-      {
-        tab: () => void suggestions.accept(sug.id),
-        escape: () => void suggestions.reject(sug.id),
-      },
-      { when: "notEditing" },
-    );
-  });
+  // Your own open suggestions are edits not yet in the doc; the header says so, not only each block card.
+  const suggestingOwnEdits = computed(() => !isHistorical() && suggestions.open().some((s) => isOwnSuggestionAuthor(s.author)));
+  // Docs review suggestions inline on each block; the strip is for note types without inline cards. No Tab/Esc shortcuts: a habitual key must not resolve someone else's suggestion.
+  const topSuggestion = computed((): Suggestion | undefined => (!isHistorical() && props.note.noteType !== "doc" ? suggestions.open()[0] : undefined));
 
   useReportViewContext(
     () => props.note.id,
@@ -398,214 +396,214 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
 
   return (
     <View class="h-full min-h-0 min-w-0 flex-1 bg-page">
-      <View testID="note-header" desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center gap-2 border-b border-line bg-page px-3">
-        <If when={!contentSidebarOpen.get()}>
-          <IconButton
-            icon="sidebar"
-            size={16}
-            label={t("web.library.content.sidebarToggle")}
-            testid="content-sidebar-toggle"
-            onClick={() => contentSidebarOpen.set(true)}
-          />
-        </If>
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
-          <View class="size-5 shrink-0 items-center justify-center rounded-sm bg-side">
-            <Icon name={noteIcon(props.note)} size={12} tone="muted" />
-          </View>
-          <Each of={breadcrumbs()} key={(anc) => anc.id}>
-            {(anc) => (
-              <>
+      <PageHeader
+        testid="note-header"
+        class="bg-page"
+        right={
+          <>
+            <View testID="note-version-badge" class="h-6 shrink-0 items-center justify-center rounded-sm px-1.5">
+              <Text class="text-2xs font-medium text-faint tabular-nums">
+                {displayVersion() > 0 ? t("web.note.card.version", { version: displayVersion() }) : t("web.note.page.liveVersion")}
+              </Text>
+            </View>
+            <If when={isHistorical()}>
+              <Button testID="note-version-back-live" size="control" onPress={() => router.navigate(noteHref(props.note.id))}>
+                {t("web.note.timeline.backToLive")}
+              </Button>
+            </If>
+
+            <CollabToolbar
+              note={props.note}
+              peers={presence.peers()}
+              suggestions={suggestions.open()}
+              historyOpen={historyOpen()}
+              filesOpen={showFiles()}
+              onAcceptSuggestion={(sid: SuggestionId) => void suggestions.accept(sid)}
+              onRejectSuggestion={(sid: SuggestionId) => void suggestions.reject(sid)}
+              onToggleHistory={() => historyOpen.set(!historyOpen())}
+            />
+
+            <If when={installedApplet()}>
+              {(info) => (
+                <Button testID="note-open-applet" size="control" icon="play" onPress={() => openStandaloneApplet()}>
+                  {info().appName}
+                </Button>
+              )}
+            </If>
+
+            <IconButton
+              icon="chat"
+              size={16}
+              label={railOpen() ? t("web.note.page.railHide") : t("web.note.page.railShow")}
+              testid="note-rail-toggle"
+              pressed={railOpen()}
+              onClick={() => railOpen.set(!railOpen())}
+            />
+
+            <Menu
+              open={menuOpen()}
+              onOpenChange={(e) => menuOpen.set(e.open)}
+              placement="bottom"
+              align="end"
+              offset={4}
+              popupClass={menuPopupClass}
+              popupStartingClass={popupTransition("opacity-0")}
+              popupEndingClass={popupTransition("opacity-0")}
+              trigger={
                 <View
                   role="button"
-                  testID={`note-breadcrumb-${anc().id}`}
-                  onPress={() => router.navigate(noteHref(anc().id))}
-                  class="min-w-0 shrink rounded-sm px-1 py-0.5 hover:bg-hover"
+                  testID="note-more"
+                  accessibilityLabel={t("web.note.page.more")}
+                  tooltip={<Bubble text={t("web.note.page.more")} />}
+                  class="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover aria-expanded:bg-selected"
                 >
-                  <Text class="max-w-32 truncate text-xs text-muted hover:text-ink">{anc().title}</Text>
+                  <Icon name="more" size={16} tone="muted" />
                 </View>
-                <Text class="shrink-0 text-xs text-faint">/</Text>
-              </>
-            )}
-          </Each>
-          <Text testID="note-title" class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-            {props.note.title}
-          </Text>
-        </View>
-
-        <View class="shrink-0 flex-row items-center gap-1.5">
-          <View testID="note-version-badge" class="h-6 shrink-0 items-center justify-center rounded-sm px-1.5">
-            <Text class="font-mono text-2xs font-medium text-faint tabular-nums">
-              {displayVersion() > 0 ? t("web.note.card.version", { version: displayVersion() }) : t("web.note.page.liveVersion")}
-            </Text>
-          </View>
-          <If when={isHistorical()}>
-            <Button testID="note-version-back-live" size="control" onPress={() => router.navigate(noteHref(props.note.id))}>
-              {t("web.note.timeline.backToLive")}
-            </Button>
-          </If>
-
-          <CollabToolbar
-            note={props.note}
-            peers={presence.peers()}
-            suggestions={suggestions.open()}
-            historyOpen={historyOpen()}
-            filesOpen={showFiles()}
-            onAcceptSuggestion={(sid: SuggestionId) => void suggestions.accept(sid)}
-            onRejectSuggestion={(sid: SuggestionId) => void suggestions.reject(sid)}
-            onToggleHistory={() => historyOpen.set(!historyOpen())}
-          />
-
-          <If when={props.note.noteType === "doc" && (ready(docView, undefined)?.slideCount ?? 0) > 1}>
-            <IconButton
-              icon="present"
-              size={16}
-              label={t("web.note.doc.presenter")}
-              testid="note-header-presenter"
-              onClick={() => router.navigate(presenterHref({ id: props.note.id, version: effectiveVersion() }))}
-            />
-          </If>
-
-          <IconButton
-            icon="pin"
-            size={16}
-            label={pinned() ? t("web.library.content.unpin") : t("web.library.content.pin")}
-            testid="note-header-pin"
-            pressed={pinned()}
-            onClick={() => togglePinned(`note:${props.note.id}`)}
-          />
-
-          <If when={installedApplet()}>
-            {(info) => (
-              <Button testID="note-open-applet" size="control" icon="play" onPress={() => openStandaloneApplet()}>
-                {info().appName}
-              </Button>
-            )}
-          </If>
-          <If when={currentHost().applet !== undefined && !installedApplet()}>
-            <IconButton icon="devices" size={16} label={t("web.note.applet.button")} testid="note-install-applet" onClick={() => appletOpen.set(true)} />
-          </If>
-
-          <IconButton
-            icon="chat"
-            size={16}
-            label={railOpen() ? t("web.note.page.railHide") : t("web.note.page.railShow")}
-            testid="note-rail-toggle"
-            pressed={railOpen()}
-            onClick={() => railOpen.set(!railOpen())}
-          />
-
-          <Menu
-            open={menuOpen()}
-            onOpenChange={(e) => menuOpen.set(e.open)}
-            placement="bottom"
-            align="end"
-            offset={4}
-            popupClass={menuPopupClass}
-            popupStartingClass={popupTransition("opacity-0")}
-            popupEndingClass={popupTransition("opacity-0")}
-            trigger={
-              <View
-                role="button"
-                testID="note-more"
-                accessibilityLabel={t("web.note.page.more")}
-                class="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover aria-expanded:bg-selected"
-              >
-                <Icon name="more" size={16} tone="muted" />
-              </View>
-            }
-          >
-            <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuItemClass}>
-              <Icon name={showFiles() ? "show" : "folder"} size={14} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-sm text-ink">{showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
-            </MenuItem>
-            <If when={props.note.noteType === "doc"}>
-              <MenuItem
-                testID="note-open-presenter"
-                onSelect={() => router.navigate(presenterHref({ id: props.note.id, version: effectiveVersion() }))}
-                class={menuItemClass}
-              >
-                <Icon name="present" size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.doc.slidesCount", { n: ready(docView, undefined)?.slideCount ?? 0 })}</Text>
+              }
+            >
+              <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuItemClass}>
+                <Icon name={showFiles() ? "show" : "folder"} size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
               </MenuItem>
-            </If>
-            <MenuItem testID="note-save-version" onSelect={() => saveVersion()} class={menuItemClass}>
-              <Icon name="check" size={14} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.edit.save")}</Text>
-            </MenuItem>
-            <MenuItem testID="note-pin" onSelect={() => togglePinned(`note:${props.note.id}`)} class={menuItemClass}>
-              <Icon name="pin" size={14} tone={pinned() ? "wheat" : "muted"} />
-              <Text class="min-w-0 flex-1 truncate text-sm text-ink">{pinned() ? t("web.library.content.unpin") : t("web.library.content.pin")}</Text>
-            </MenuItem>
-            <If
-              when={props.note.noteType === "doc"}
-              else={
+              <If when={props.note.noteType === "doc"}>
+                <MenuItem
+                  testID="note-open-presenter"
+                  onSelect={() => router.navigate(presenterHref({ id: props.note.id, version: effectiveVersion() }))}
+                  class={menuItemClass}
+                >
+                  <Icon name="present" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">
+                    {t("web.note.doc.slidesCount", { n: ready(docView, undefined)?.slideCount ?? 0 })}
+                  </Text>
+                </MenuItem>
+              </If>
+              <MenuItem testID="note-save-version" onSelect={() => saveVersion()} class={menuItemClass}>
+                <Icon name="check" size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.edit.save")}</Text>
+              </MenuItem>
+              <MenuItem testID="note-pin" onSelect={() => togglePinned(`note:${props.note.id}`)} class={menuItemClass}>
+                <Icon name="pin" size={14} tone={pinned() ? "wheat" : "muted"} />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{pinned() ? t("web.library.content.unpin") : t("web.library.content.pin")}</Text>
+              </MenuItem>
+              <If
+                when={props.note.noteType === "doc"}
+                else={
+                  <MenuItem
+                    testID="note-export"
+                    onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
+                    class={menuItemClass}
+                  >
+                    <Icon name="download" size={14} tone="muted" />
+                    <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.exportArtifact")}</Text>
+                  </MenuItem>
+                }
+              >
+                <MenuItem
+                  testID="note-export-pdf-doc"
+                  onSelect={() => void exportNotePdf(props.note, "doc", { version: effectiveVersion() }).catch((e) => toast(reasonOf(e), "bad"))}
+                  class={menuItemClass}
+                >
+                  <Icon name="pdf" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfDoc")}</Text>
+                </MenuItem>
+                <MenuItem
+                  testID="note-export-pdf-slides"
+                  onSelect={() =>
+                    void exportNotePdf(props.note, "slides", { version: effectiveVersion(), includeSpeakerNotes: true }).catch((e) => toast(reasonOf(e), "bad"))
+                  }
+                  class={menuItemClass}
+                >
+                  <Icon name="presenter" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfSlides")}</Text>
+                </MenuItem>
                 <MenuItem
                   testID="note-export"
                   onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
                   class={menuItemClass}
                 >
                   <Icon name="download" size={14} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.exportArtifact")}</Text>
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.markdown")}</Text>
                 </MenuItem>
-              }
-            >
-              <MenuItem
-                testID="note-export-pdf-doc"
-                onSelect={() => void exportNotePdf(props.note, "doc", { version: effectiveVersion() }).catch((e) => toast(reasonOf(e), "bad"))}
-                class={menuItemClass}
-              >
-                <Icon name="pdf" size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfDoc")}</Text>
+                <MenuItem
+                  testID="note-export-png"
+                  onSelect={() => void exportNoteLongPng(props.note).catch((e) => toast(reasonOf(e), "bad"))}
+                  class={menuItemClass}
+                >
+                  <Icon name="image" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.longPng")}</Text>
+                </MenuItem>
+              </If>
+              <MenuItem testID="note-issue" onSelect={() => createLinkedIssue()} class={menuItemClass}>
+                <Icon name="issues" size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.turnIntoIssue")}</Text>
               </MenuItem>
+              <If when={currentHost().applet !== undefined}>
+                <MenuItem testID="note-manage-applet" onSelect={() => appletOpen.set(true)} class={menuItemClass}>
+                  <Icon name="devices" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">
+                    {installedApplet() ? t("web.note.applet.manageApp") : t("web.note.applet.button")}
+                  </Text>
+                </MenuItem>
+              </If>
+              <MenuSeparator class={menuSeparatorClass} />
               <MenuItem
-                testID="note-export-pdf-slides"
-                onSelect={() =>
-                  void exportNotePdf(props.note, "slides", { version: effectiveVersion(), includeSpeakerNotes: true }).catch((e) => toast(reasonOf(e), "bad"))
-                }
-                class={menuItemClass}
+                testID="note-delete"
+                onSelect={() => deleteOpen.set(true)}
+                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
               >
-                <Icon name="presenter" size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfSlides")}</Text>
+                <Icon name="delete" size={14} tone="berry" />
+                <Text class="min-w-0 flex-1 truncate text-sm text-berry">{verb("delete")}</Text>
               </MenuItem>
-              <MenuItem
-                testID="note-export"
-                onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
-                class={menuItemClass}
+            </Menu>
+          </>
+        }
+      >
+        <>
+          <If when={!contentSidebarOpen.get()}>
+            <IconButton
+              icon="sidebar"
+              size={16}
+              label={t("web.library.content.sidebarToggle")}
+              testid="content-sidebar-toggle"
+              onClick={() => contentSidebarOpen.set(true)}
+            />
+          </If>
+          <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
+            <View class="size-5 shrink-0 items-center justify-center rounded-sm bg-side">
+              <Icon name={noteIcon(props.note)} size={12} tone="muted" />
+            </View>
+            <Each of={breadcrumbs()} key={(anc) => anc.id}>
+              {(anc) => (
+                <>
+                  <View
+                    role="button"
+                    testID={`note-breadcrumb-${anc().id}`}
+                    onPress={() => router.navigate(noteHref(anc().id))}
+                    class="min-w-0 shrink rounded-sm px-1 py-0.5 hover:bg-hover"
+                  >
+                    <Text class="max-w-32 truncate text-xs text-muted hover:text-ink">{anc().title}</Text>
+                  </View>
+                  <Text class="shrink-0 text-xs text-faint">/</Text>
+                </>
+              )}
+            </Each>
+            <Text testID="note-title" class="min-w-0 shrink truncate text-sm font-semibold text-ink">
+              {props.note.title}
+            </Text>
+            <If when={suggestingOwnEdits()}>
+              <View
+                testID="note-suggest-mode"
+                focusable
+                accessibilityLabel={t("web.note.page.suggestModeHint")}
+                tooltip={<Bubble text={t("web.note.page.suggestModeHint")} />}
+                class="shrink-0"
               >
-                <Icon name="download" size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.markdown")}</Text>
-              </MenuItem>
-              <MenuItem
-                testID="note-export-png"
-                onSelect={() => void exportNoteLongPng(props.note).catch((e) => toast(reasonOf(e), "bad"))}
-                class={menuItemClass}
-              >
-                <Icon name="image" size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.longPng")}</Text>
-              </MenuItem>
+                <Tag icon="diff" label={t("web.note.page.suggestMode")} tone="neutral" />
+              </View>
             </If>
-            <MenuItem testID="note-issue" onSelect={() => createLinkedIssue()} class={menuItemClass}>
-              <Icon name="issues" size={14} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.turnIntoIssue")}</Text>
-            </MenuItem>
-            <If when={currentHost().applet !== undefined}>
-              <MenuItem testID="note-manage-applet" onSelect={() => appletOpen.set(true)} class={menuItemClass}>
-                <Icon name="devices" size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-sm text-ink">{installedApplet() ? t("web.note.applet.manageApp") : t("web.note.applet.button")}</Text>
-              </MenuItem>
-            </If>
-            <MenuSeparator class={menuSeparatorClass} />
-            <MenuItem
-              testID="note-delete"
-              onSelect={() => deleteOpen.set(true)}
-              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-            >
-              <Icon name="delete" size={14} tone="berry" />
-              <Text class="min-w-0 flex-1 truncate text-sm text-berry">{t("web.note.page.delete")}</Text>
-            </MenuItem>
-          </Menu>
-        </View>
-      </View>
+          </View>
+        </>
+      </PageHeader>
 
       <If when={isHistorical()}>
         <Banner testID="note-version-banner" icon="clock">
@@ -618,15 +616,19 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
           <View testID="note-inline-suggestion" class="shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-warn-soft px-3 py-1.5">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <Icon name="edit" size={13} tone="warn-ink" />
-              <Text class="shrink-0 text-xs font-semibold text-warn-ink">{t("web.note.suggestions.by", { name: sug().author })}</Text>
-              <Text class="shrink-0 font-mono text-2xs text-muted">{sug().path}</Text>
+              <If when={suggestions.open().length > 1}>
+                <Text testID="note-inline-suggestion-count" class="shrink-0 text-2xs text-warn-ink tabular-nums">{`1/${suggestions.open().length}`}</Text>
+              </If>
+              <Text class="shrink-0 text-xs font-semibold text-warn-ink">
+                {t("web.note.suggestions.by", { name: suggestionAuthorName(sug().author, ready(agentsQuery, [])) })}
+              </Text>
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">
                 {sug().change.summary ?? (sug().change.delete === true ? t("web.note.suggestions.delete") : (sug().change.content ?? sug().change.patch ?? ""))}
               </Text>
             </View>
             <View class="shrink-0 flex-row items-center gap-1.5">
               <Button size="compact" tone="quiet" testID="inline-suggestion-reject" onPress={() => void suggestions.reject(sug().id)}>
-                {t("web.note.suggestions.reject")}
+                {verb("dismiss")}
               </Button>
               <Button size="compact" tone="primary" testID="inline-suggestion-accept" onPress={() => void suggestions.accept(sug().id)}>
                 {t("web.note.suggestions.accept")}
@@ -719,19 +721,16 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
 
       <InstallAppletModal open={appletOpen()} note={props.note} onClose={() => appletOpen.set(false)} />
 
-      <Dialog open={deleteOpen()} onClose={() => deleteOpen.set(false)} title={t("web.note.page.delete")} testid="note-delete-dialog">
-        <View class="gap-4">
-          <Text class="text-sm text-ink">{t("web.note.page.deleteAsk", { title: props.note.title })}</Text>
-          <View class="flex-row justify-end gap-2">
-            <Button size="compact" onPress={() => deleteOpen.set(false)}>
-              {t("web.note.page.discard")}
-            </Button>
-            <Button testID="note-delete-sure" tone="danger" size="compact" disabled={act.busy()} onPress={() => confirmDelete()}>
-              {t("web.note.page.delete")}
-            </Button>
-          </View>
-        </View>
-      </Dialog>
+      <ConfirmDialog
+        open={deleteOpen()}
+        onClose={() => deleteOpen.set(false)}
+        question={t("web.note.page.deleteAsk", { title: props.note.title })}
+        consequences={[t("web.note.page.deleteDetail")]}
+        confirm={verb("delete")}
+        busy={act.busy()}
+        testid="note-delete"
+        onConfirm={confirmDelete}
+      />
     </View>
   );
 }

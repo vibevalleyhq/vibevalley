@@ -17,7 +17,8 @@ impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let main_window = window.window_handle();
         let dark = Ui::get(cx).colors.dark;
-        let sidebar = cx.new(|cx| HostedView::new("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
+        // Its engine starts the first time the native workspace shows it (`sync_sidebar`).
+        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
         let sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
@@ -39,6 +40,7 @@ impl Shell {
                 this.workspace.workbench_ready = true;
                 this.chrome.workbench.read(cx).push_update_state(crate::update::state(), cx);
                 this.finish_opening(true, cx);
+                cx.notify();
             }
         });
         let mut update_rx = crate::update::subscribe();

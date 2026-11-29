@@ -162,7 +162,7 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
                           {(found) => (
                             <>
                               <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={9} ring={false} />
-                              <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{`#${found().number}`}</Text>
+                              <Text class="shrink-0 text-2xs text-muted tabular-nums">{`#${found().number}`}</Text>
                               <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{found().title}</Text>
                             </>
                           )}
@@ -175,7 +175,7 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
                             <Icon name={noteTypeIcon[found().noteType]} size={12} tone="muted" />
                           </View>
                           <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{found().title}</Text>
-                          <Text class="shrink-0 font-mono text-2xs text-faint">{noteTypeLabel(found().noteType)}</Text>
+                          <Text class="shrink-0 text-2xs text-faint">{noteTypeLabel(found().noteType)}</Text>
                         </>
                       )}
                     </If>

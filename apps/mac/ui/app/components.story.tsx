@@ -21,6 +21,8 @@ import { ListCard, ListRow, PageBody, Toggle } from "../design/layout";
 import { Markdown } from "../design/Markdown";
 import { MoreMenu } from "../design/MoreMenu";
 import { Segmented } from "../design/Segmented";
+import { labelWithKeys } from "../design/shortcuts";
+import { openShortcutSheet, ShortcutSheet } from "../design/ShortcutSheet";
 import { Slider } from "../design/Slider";
 import { Tabs } from "../design/Tabs";
 import { Tag } from "../design/Tag";
@@ -158,6 +160,8 @@ function ComponentBench() {
   const clicks = signal(0);
   const confirmed = signal(0);
   const escConfirmed = signal(0);
+  const undoneStatus = signal("todo");
+  const deleted = signal(0);
   const checked = signal(false);
   const toggleOn = signal(false);
   const bareToggleOn = signal(true);
@@ -202,6 +206,15 @@ function ComponentBench() {
           <Text testID="confirm-count">{`confirmed:${confirmed()}`}</Text>
           <ConfirmButton testid="confirm-esc" label="撤销测试" question="确认撤销？" onConfirm={() => escConfirmed.set(escConfirmed() + 1)} />
           <Text testID="confirm-esc-count">{`escConfirmed:${escConfirmed()}`}</Text>
+          <ConfirmButton
+            testid="confirm-delete"
+            tone="danger"
+            label="删除"
+            question="删除 #5？"
+            consequences={["3 个子工单将解除父子关系", "1 个附件一并删除"]}
+            onConfirm={() => deleted.set(deleted() + 1)}
+          />
+          <Text testID="confirm-delete-count">{`deleted:${deleted()}`}</Text>
         </View>
 
         <View class="flex-row flex-wrap items-center gap-3">
@@ -293,6 +306,19 @@ function ComponentBench() {
           <Button testID="fire-toast" onPress={() => toast("保存组件配置成功")}>
             弹出轻提示
           </Button>
+          <Button
+            testID="fire-undo-toast"
+            onPress={() => {
+              undoneStatus.set("done");
+              toast("已改为 已完成", "info", { undo: () => undoneStatus.set("todo") });
+            }}
+          >
+            改为已完成
+          </Button>
+          <Text testID="undo-status">{`status:${undoneStatus()}`}</Text>
+          <Button testID="open-shortcuts" onPress={openShortcutSheet}>
+            {labelWithKeys("快捷键", ["?"])}
+          </Button>
         </View>
         <Dialog open={dialogOpen()} onClose={() => dialogOpen.set(false)} title="组件弹窗" testid="comp-dialog">
           <View class="gap-2">
@@ -357,8 +383,11 @@ function ComponentBench() {
 mount(() => (
   <Root>
     <WorkbenchDesignHost>
-      <ComponentBench />
-      <ToastHost />
+      <View class="flex-1">
+        <ComponentBench />
+        <ToastHost />
+        <ShortcutSheet />
+      </View>
     </WorkbenchDesignHost>
   </Root>
 ));

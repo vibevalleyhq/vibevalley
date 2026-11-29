@@ -134,6 +134,7 @@ fn exports_full_multiblock_doc_to_vector_pdf_doc_and_slides() {
                 rows: table_rows,
                 alignments: Some(vec!["left".into(), "left".into(), "right".into()]),
                 column_widths: None,
+                row_heights: None,
             },
         ),
         block(

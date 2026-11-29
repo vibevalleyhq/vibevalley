@@ -50,7 +50,7 @@ export const capabilityLabel: Record<RuntimeCapability, string> = {
 };
 
 /** Quota progress bar rendered as crisp segmented cells matching Linear's usage meters. */
-function Stamina(props: { quota: Quota; cells?: number; width?: number; height: number }) {
+function Stamina(props: { quota: Quota; cells?: number; height: number }) {
   const cells = () => props.cells ?? 10;
   const lit = () => Math.round(props.quota.fill * cells());
   return (
@@ -58,8 +58,8 @@ function Stamina(props: { quota: Quota; cells?: number; width?: number; height: 
       role="progressbar"
       accessibilityLabel={props.quota.text}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(props.quota.fill * 100) }}
-      class={`flex-row gap-0.5 rounded-full bg-hover p-0.5 ${props.width === undefined ? "w-full max-w-64" : ""}`}
-      style={{ ...(props.width !== undefined ? { width: props.width } : {}), height: props.height }}
+      class="min-w-0 flex-1 flex-row gap-0.5 rounded-full bg-hover p-0.5"
+      style={{ height: props.height }}
     >
       <Each of={Array.from({ length: cells() }, (_, i) => i)} key={(i) => i}>
         {(i) => <View class={`flex-1 rounded-full ${i() < lit() ? staminaTone[props.quota.level] : "bg-side"}`} />}
@@ -122,7 +122,7 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                         </Text>
                       </View>
                       <View class="shrink-0 rounded-md border border-line bg-side px-2.5 py-1">
-                        <Text class="font-mono text-sm font-semibold text-ink tabular-nums">{quota().short || "—"}</Text>
+                        <Text class="text-sm font-semibold text-ink tabular-nums">{quota().short || "—"}</Text>
                       </View>
                     </View>
                   )}
@@ -134,7 +134,7 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                         <View class={`flex-row items-center justify-between gap-4 px-4 py-3 ${u().windows.length > 0 ? "border-b border-line" : ""}`}>
                           <Text class="text-xs font-medium text-muted">{t("web.runtime.subscription", { tier: u().subscription ?? "" })}</Text>
                           <View class="rounded-full bg-ok-soft px-2 py-0.5">
-                            <Text class="font-mono text-2xs font-medium text-ok-ink tabular-nums">{quota().short || "—"}</Text>
+                            <Text class="text-2xs font-medium text-ok-ink tabular-nums">{quota().short || "—"}</Text>
                           </View>
                         </View>
                       </If>
@@ -166,24 +166,25 @@ function Window(props: { window: UsageWindow; last: boolean }) {
   const label = () => windowLabel(props.window.label);
   return (
     <View class={`gap-2 px-4 py-3 ${props.last ? "" : "border-b border-line"}`}>
-      <View class="flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-baseline gap-2">
-          <Text class="truncate text-sm font-medium text-ink">{label()}</Text>
-          <If when={props.window.resetsAt}>
-            {(at) => <Text class="shrink-0 text-xs text-faint tabular-nums">{t("web.runtime.resets", { moment: momentText(at()) })}</Text>}
-          </If>
-        </View>
-        <Text class="shrink-0 font-mono text-xs font-medium text-ink tabular-nums">{t("web.runtime.left", { pct: pct(left()) })}</Text>
+      <View class="min-w-0 flex-row items-baseline gap-2">
+        <Text class="truncate text-sm font-medium text-ink">{label()}</Text>
+        <If when={props.window.resetsAt}>
+          {(at) => <Text class="shrink-0 text-xs text-faint tabular-nums">{t("web.runtime.resets", { moment: momentText(at()) })}</Text>}
+        </If>
       </View>
-      <Stamina
-        quota={{
-          level: quotaLevel(left()),
-          fill: left() / 100,
-          short: `${pct(left())}%`,
-          text: t("web.runtime.windowLeft", { label: label(), pct: pct(left()) }),
-        }}
-        height={8}
-      />
+      {/* The bar runs up to its value so the number reads as this bar's. */}
+      <View testID={`runtime-quota-row-${props.window.label}`} class="flex-row items-center gap-3">
+        <Stamina
+          quota={{
+            level: quotaLevel(left()),
+            fill: left() / 100,
+            short: `${pct(left())}%`,
+            text: t("web.runtime.windowLeft", { label: label(), pct: pct(left()) }),
+          }}
+          height={8}
+        />
+        <Text class="w-16 shrink-0 text-right text-xs font-medium text-ink tabular-nums">{t("web.runtime.left", { pct: pct(left()) })}</Text>
+      </View>
     </View>
   );
 }

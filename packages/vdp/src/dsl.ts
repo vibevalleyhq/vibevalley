@@ -20,12 +20,18 @@ import { renderScenarioGalleryHtml } from "./gallery.ts";
 import {
   assertImagesLoaded,
   assertInlineLayoutStable,
+  assertNoBlankFixtureCells,
   assertNoClippingOverflow,
+  assertNoDuplicateGlyphPrefix,
+  assertSurfaceContrast,
+  assertTableFillsContainer,
   findBrokenImages,
   type InlineStabilityOptions,
   type LayoutDiffResult,
+  type SurfaceContrastOptions,
+  type TableFillOptions,
 } from "./layout.ts";
-import { type ScenarioRecordingRecord, ScenarioRecordingRecordSchema, VdpRecorder } from "./recorder.ts";
+import { type RecordingDriver, type ScenarioRecordingRecord, ScenarioRecordingRecordSchema, VdpRecorder } from "./recorder.ts";
 
 export interface VdpRpcTransport {
   call(method: string, params?: Record<string, unknown>, options?: { readonly sessionId?: string; readonly timeoutMs?: number }): Promise<unknown>;
@@ -71,6 +77,29 @@ export const ScenarioShotRecordSchema = z.object({
 
 export type ScenarioShotRecord = z.infer<typeof ScenarioShotRecordSchema>;
 
+/** Heap growth of one route over repeated visits, measured by the `leaks` scenario. */
+export const LeakRouteRecordSchema = z.object({
+  name: z.string(),
+  route: z.string(),
+  visits: z.number().int().positive(),
+  startHeapMB: z.number().nonnegative(),
+  endHeapMB: z.number().nonnegative(),
+  mbPerVisit: z.number(),
+  thresholdMB: z.number().positive(),
+  passed: z.boolean(),
+});
+
+export type LeakRouteRecord = z.infer<typeof LeakRouteRecordSchema>;
+
+/** One `--memory-trace` sample, taken right after the named DSL step. */
+export const MemoryTracePointSchema = z.object({
+  step: z.string(),
+  footprintMB: z.number().nonnegative(),
+  heapMB: z.number().nonnegative(),
+});
+
+export type MemoryTracePoint = z.infer<typeof MemoryTracePointSchema>;
+
 export const ScenarioResultSchema = z.object({
   id: z.string(),
   description: z.string(),
@@ -80,9 +109,24 @@ export const ScenarioResultSchema = z.object({
   shots: z.array(ScenarioShotRecordSchema),
   checks: z.array(ScenarioCheckRecordSchema),
   recordings: z.array(ScenarioRecordingRecordSchema).default([]),
+  /** App footprint right after this scenario; absent without a memory probe (attached mode). */
+  memoryEndMB: z.number().nonnegative().optional(),
+  leaks: z.array(LeakRouteRecordSchema).optional(),
+  memoryTrace: z.array(MemoryTracePointSchema).optional(),
 });
 
 export type ScenarioResult = z.infer<typeof ScenarioResultSchema>;
+
+/** App memory measured with macOS `footprint`: once after the workbench is ready and once after the last scenario. */
+export const RunMemorySchema = z.object({
+  startMB: z.number().nonnegative(),
+  endMB: z.number().nonnegative(),
+  peakMB: z.number().nonnegative(),
+  budgetMB: z.number().positive(),
+  overBudget: z.boolean(),
+});
+
+export type RunMemory = z.infer<typeof RunMemorySchema>;
 
 export const ScenarioManifestSchema = z.object({
   generatedAt: z.string(),
@@ -106,9 +150,20 @@ export const ScenarioManifestSchema = z.object({
     totalBytes: z.number().int().nonnegative(),
     allPassed: z.boolean(),
   }),
+  memory: RunMemorySchema.optional(),
 });
 
 export type ScenarioManifest = z.infer<typeof ScenarioManifestSchema>;
+
+export interface VdpMemorySample {
+  /** Physical footprint of the app process. */
+  readonly footprintMB: number;
+  /** Dirty malloc heap (small + large zones): what a leaked page tree grows. */
+  readonly heapMB: number;
+}
+
+/** Reads the app's memory; returns undefined when the sample failed. Supplied by the runner, which owns process spawning. */
+export type VdpMemoryProbe = () => VdpMemorySample | undefined;
 
 export type VdpUiTarget =
   | string
@@ -129,6 +184,9 @@ export interface VdpScenarioContextOptions {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly initialTheme?: ReviewTheme;
   readonly initialRoute?: string;
+  readonly memory?: VdpMemoryProbe | undefined;
+  /** Sample `memory` after every DSL step and keep the samples for the manifest. */
+  readonly memoryTrace?: boolean | undefined;
 }
 
 const DEFAULT_SHOT_SETTLE_MS = 140;
@@ -160,7 +218,12 @@ export class VdpScenarioContext {
   readonly outDir: string;
   readonly defaultThemes: readonly ReviewTheme[];
   readonly viewport: { readonly width: number; readonly height: number };
+  /** Undefined when the runner cannot see the app process (attached mode). */
+  readonly memory: VdpMemoryProbe | undefined;
 
+  private readonly traceEnabled: boolean;
+  private readonly tracePoints: MemoryTracePoint[] = [];
+  private readonly leakRecords: LeakRouteRecord[] = [];
   private activeTheme: ReviewTheme;
   private activeRoute: string;
   private readonly capturedShots: ScenarioShotRecord[] = [];
@@ -174,6 +237,8 @@ export class VdpScenarioContext {
     this.outDir = opts.outDir;
     this.defaultThemes = opts.themes;
     this.viewport = { ...opts.viewport };
+    this.memory = opts.memory;
+    this.traceEnabled = opts.memoryTrace === true && opts.memory !== undefined;
     this.activeTheme = opts.initialTheme ?? opts.themes[0] ?? "light";
     this.activeRoute = opts.initialRoute ?? "/";
   }
@@ -198,6 +263,30 @@ export class VdpScenarioContext {
     return this.recordedVideos;
   }
 
+  get leaks(): readonly LeakRouteRecord[] {
+    return this.leakRecords;
+  }
+
+  get memoryTrace(): readonly MemoryTracePoint[] {
+    return this.tracePoints;
+  }
+
+  /** Records a check without throwing, so a scenario can report every measurement before it fails. */
+  check(name: string, passed: boolean, detail: string): void {
+    this.recordedChecks.push({ name, passed, detail });
+  }
+
+  recordLeak(record: LeakRouteRecord): void {
+    this.leakRecords.push(record);
+  }
+
+  private trace(step: string): void {
+    if (!this.traceEnabled) return;
+    const sample = this.memory?.();
+    if (sample === undefined) return;
+    this.tracePoints.push({ step, footprintMB: Math.round(sample.footprintMB), heapMB: Math.round(sample.heapMB) });
+  }
+
   async rpc(method: string, params?: Record<string, unknown>): Promise<unknown>;
   async rpc<T>(method: string, params: Record<string, unknown> | undefined, schema: z.ZodType<T>): Promise<T>;
   async rpc<T>(method: string, params?: Record<string, unknown>, schema?: z.ZodType<T>): Promise<unknown> {
@@ -212,6 +301,7 @@ export class VdpScenarioContext {
     if (parsed.data.bizCode !== 0) {
       throw new Error(`Server RPC ${method} failed (bizCode=${parsed.data.bizCode}): ${parsed.data.message}`);
     }
+    this.trace(`rpc:${method}`);
     if (schema !== undefined) {
       const decoded = schema.safeParse(parsed.data.data);
       if (!decoded.success) {
@@ -225,16 +315,19 @@ export class VdpScenarioContext {
 
   async resize(width: number, height: number): Promise<void> {
     await this.driver.resize(width, height);
+    this.trace(`resize:${width}x${height}`);
   }
 
   async theme(next: ReviewTheme): Promise<void> {
     await this.driver.setTheme(next);
     this.activeTheme = next;
+    this.trace(`theme:${next}`);
   }
 
   async nav(route: string): Promise<void> {
     await this.driver.navigate(route);
     this.activeRoute = route;
+    this.trace(`nav:${route}`);
   }
 
   async settle(ms: number): Promise<void> {
@@ -262,7 +355,9 @@ export class VdpScenarioContext {
     if (this.driver.uiDumpLayout === undefined) {
       throw new Error("active VdpDriver does not implement uiDumpLayout");
     }
-    return this.driver.uiDumpLayout(view, maxDepth);
+    const dump = await this.driver.uiDumpLayout(view, maxDepth);
+    this.trace("dump-layout");
+    return dump;
   }
 
   async expectInlineStable(checkName: string, opts: InlineStabilityOptions, action: () => Promise<void>): Promise<LayoutDiffResult> {
@@ -285,7 +380,7 @@ export class VdpScenarioContext {
     }
   }
 
-  async assertImagesLoaded(label = "images-loaded", view?: string): Promise<void> {
+  private async dumpLayoutWaitingImages(view?: string): Promise<VdpLayoutDump> {
     const deadline = Date.now() + 800;
     let dump = await this.dumpLayout(view);
     while (Date.now() < deadline) {
@@ -296,9 +391,13 @@ export class VdpScenarioContext {
       await this.settle(50);
       dump = await this.dumpLayout(view);
     }
+    return dump;
+  }
+
+  private recordAssertion(label: string, fn: () => void, successDetail?: string): void {
     try {
-      assertImagesLoaded(dump);
-      this.recordedChecks.push({ name: label, passed: true, detail: `route=${this.activeRoute}` });
+      fn();
+      this.recordedChecks.push({ name: label, passed: true, detail: successDetail ?? `route=${this.activeRoute}` });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.recordedChecks.push({ name: label, passed: false, detail: msg });
@@ -306,18 +405,68 @@ export class VdpScenarioContext {
     }
   }
 
+  async assertImagesLoaded(label = "images-loaded", view?: string): Promise<void> {
+    const dump = await this.dumpLayoutWaitingImages(view);
+    this.recordAssertion(label, () => assertImagesLoaded(dump));
+  }
+
   async assertNoClippingOverflow(
     label = "no-clipping-overflow",
     opts?: { readonly view?: string; readonly tolerancePx?: number; readonly ignoreIdPrefixes?: readonly string[] },
   ): Promise<void> {
     const dump = await this.dumpLayout(opts?.view);
-    try {
-      assertNoClippingOverflow(dump, opts);
-      this.recordedChecks.push({ name: label, passed: true, detail: `route=${this.activeRoute}` });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.recordedChecks.push({ name: label, passed: false, detail: msg });
-      throw err;
+    this.recordAssertion(label, () => assertNoClippingOverflow(dump, opts));
+  }
+
+  async assertNoDuplicateGlyphPrefix(
+    label = "no-duplicate-glyph-prefix",
+    opts?: { readonly view?: string; readonly ignoreIdPrefixes?: readonly string[] },
+  ): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertNoDuplicateGlyphPrefix(dump, opts));
+  }
+
+  async assertTableFillsContainer(label = "table-fills-container", opts?: TableFillOptions & { readonly view?: string }): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertTableFillsContainer(dump, opts));
+  }
+
+  async assertNoBlankFixtureCells(label = "no-blank-fixture-cells", opts?: { readonly view?: string; readonly testIdPrefix?: string }): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertNoBlankFixtureCells(dump, opts?.testIdPrefix));
+  }
+
+  async assertSurfaceContrast(label = "surface-contrast", opts?: SurfaceContrastOptions & { readonly view?: string }): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertSurfaceContrast(dump, opts));
+  }
+
+  async assertLayoutChecks(
+    label: string,
+    opts?: {
+      readonly view?: string;
+      readonly tolerancePx?: number;
+      readonly ignoreIdPrefixes?: readonly string[];
+      readonly tableFillsContainer?: boolean | TableFillOptions;
+      readonly noBlankFixtureCells?: boolean | string;
+      readonly surfaceContrast?: boolean | SurfaceContrastOptions;
+    },
+  ): Promise<void> {
+    const dump = await this.dumpLayoutWaitingImages(opts?.view);
+    this.recordAssertion(`${label}-images`, () => assertImagesLoaded(dump));
+    this.recordAssertion(`${label}-clipping`, () => assertNoClippingOverflow(dump, opts));
+    this.recordAssertion(`${label}-glyphs`, () => assertNoDuplicateGlyphPrefix(dump, opts));
+    if (opts?.surfaceContrast !== false) {
+      const contrastOpts = typeof opts?.surfaceContrast === "object" ? opts.surfaceContrast : undefined;
+      this.recordAssertion(`${label}-contrast`, () => assertSurfaceContrast(dump, contrastOpts));
+    }
+    if (opts?.tableFillsContainer !== undefined && opts.tableFillsContainer !== false) {
+      const tableOpts = typeof opts.tableFillsContainer === "object" ? opts.tableFillsContainer : undefined;
+      this.recordAssertion(`${label}-table-width`, () => assertTableFillsContainer(dump, tableOpts));
+    }
+    if (opts?.noBlankFixtureCells !== undefined && opts.noBlankFixtureCells !== false) {
+      const cellPrefix = typeof opts.noBlankFixtureCells === "string" ? opts.noBlankFixtureCells : undefined;
+      this.recordAssertion(`${label}-table-cells`, () => assertNoBlankFixtureCells(dump, cellPrefix));
     }
   }
 
@@ -331,13 +480,27 @@ export class VdpScenarioContext {
       label: opts.label,
       scenario: this.scenarioId,
       outDir: this.outDir,
-      driver: this.driver,
+      driver: this.traceEnabled ? this.tracedRecordingDriver(id) : this.driver,
       fps: opts.fps,
     });
     await fn(recorder);
     const rec = recorder.finalize();
     this.recordedVideos.push(rec);
+    this.trace(`record-end:${id}`);
     return rec;
+  }
+
+  private tracedRecordingDriver(recordingId: string): RecordingDriver {
+    let frame = 0;
+    return {
+      captureScreenshot: async (outPath, target) => {
+        const saved = await this.driver.captureScreenshot(outPath, target);
+        frame += 1;
+        this.trace(`frame:${recordingId}#${frame}`);
+        return saved;
+      },
+      settle: (ms) => this.driver.settle(ms),
+    };
   }
 
   async wait(target: VdpUiTarget): Promise<VdpUiNode> {
@@ -352,6 +515,7 @@ export class VdpScenarioContext {
     if (!res.found || res.node === undefined || res.node === null) {
       throw new Error(`UI.waitFor timed out waiting for (${formatUiTarget(target)}) on route "${this.activeRoute}"`);
     }
+    this.trace(`wait:${formatUiTarget(target)}`);
     return res.node;
   }
 
@@ -379,6 +543,7 @@ export class VdpScenarioContext {
     if (!res.pressed) {
       throw new Error(`UI.press("${testId}") returned pressed=false on route "${this.activeRoute}"`);
     }
+    this.trace(`press:${testId}`);
   }
 
   async click(x: number, y: number, opts?: { readonly right?: boolean }): Promise<void> {
@@ -433,10 +598,12 @@ export class VdpScenarioContext {
 
   async key(keys: string): Promise<void> {
     await this.transport.call("Input.dispatchKey", { keys });
+    this.trace(`key:${keys}`);
   }
 
   async type(text: string): Promise<void> {
     await this.transport.call("Input.typeText", { text });
+    this.trace("type");
   }
 
   async assertClean(label = "shell-clean"): Promise<void> {
@@ -520,6 +687,7 @@ export class VdpScenarioContext {
       shellErrors,
     };
     this.capturedShots.push(record);
+    this.trace(`shot:${record.id}`);
     return record;
   }
 }
@@ -544,6 +712,8 @@ export async function runScenarios(
     readonly themes: readonly ReviewTheme[];
     readonly viewport: { readonly width: number; readonly height: number };
     readonly keepGoing?: boolean;
+    readonly memory?: VdpMemoryProbe | undefined;
+    readonly memoryTrace?: boolean | undefined;
   },
 ): Promise<ScenarioManifest> {
   const suiteStart = Date.now();
@@ -559,6 +729,8 @@ export async function runScenarios(
       outDir: opts.outDir,
       themes: opts.themes,
       viewport: opts.viewport,
+      memory: opts.memory,
+      memoryTrace: opts.memoryTrace,
     });
     let errorMsg: string | null = null;
     try {
@@ -569,6 +741,7 @@ export async function runScenarios(
     const shotErrorCount = ctx.shots.reduce((sum, s) => sum + s.shellErrors.length, 0);
     const failedCheckCount = ctx.checks.filter((c) => !c.passed).length;
     const passed = errorMsg === null && shotErrorCount === 0 && failedCheckCount === 0;
+    const endSample = opts.memory?.();
     results.push({
       id: scenario.id,
       description: scenario.description,
@@ -578,6 +751,9 @@ export async function runScenarios(
       shots: [...ctx.shots],
       checks: [...ctx.checks],
       recordings: [...ctx.recordings],
+      ...(endSample !== undefined ? { memoryEndMB: Math.round(endSample.footprintMB) } : {}),
+      ...(ctx.leaks.length > 0 ? { leaks: [...ctx.leaks] } : {}),
+      ...(ctx.memoryTrace.length > 0 ? { memoryTrace: [...ctx.memoryTrace] } : {}),
     });
     if (!passed && opts.keepGoing !== true) {
       break;

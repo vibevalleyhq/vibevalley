@@ -37,6 +37,7 @@ pub struct RustChangedOptions {
     pub base: String,
     pub fast: bool,
     pub dry_run: bool,
+    pub skip_fmt: bool,
     pub help: bool,
 }
 
@@ -168,6 +169,7 @@ pub fn parse_changed_args(argv: &[String]) -> Result<RustChangedOptions, String>
     let mut base = "origin/main".to_owned();
     let mut fast = false;
     let mut dry_run = false;
+    let mut skip_fmt = false;
     let mut help = false;
 
     let mut i = 0usize;
@@ -177,6 +179,8 @@ pub fn parse_changed_args(argv: &[String]) -> Result<RustChangedOptions, String>
             fast = true;
         } else if arg == "--dry-run" {
             dry_run = true;
+        } else if arg == "--skip-fmt" {
+            skip_fmt = true;
         } else if arg == "--help" || arg == "-h" {
             help = true;
         } else if arg == "--base" {
@@ -196,7 +200,13 @@ pub fn parse_changed_args(argv: &[String]) -> Result<RustChangedOptions, String>
         i += 1;
     }
 
-    Ok(RustChangedOptions { base, fast, dry_run, help })
+    Ok(RustChangedOptions {
+        base,
+        fast,
+        dry_run,
+        skip_fmt,
+        help,
+    })
 }
 
 fn run_capture(cmd: &str, args: &[&str], cwd: &Path) -> Result<String, String> {
@@ -259,7 +269,7 @@ pub fn has_nextest() -> bool {
 pub fn run(root: &Path, argv: &[String]) -> Result<i32, String> {
     let options = parse_changed_args(argv)?;
     if options.help {
-        println!("usage: cargo xtask changed [--base <ref>] [--fast] [--dry-run]");
+        println!("usage: cargo xtask changed [--base <ref>] [--fast] [--dry-run] [--skip-fmt]");
         return Ok(0);
     }
 
@@ -297,10 +307,12 @@ pub fn run(root: &Path, argv: &[String]) -> Result<i32, String> {
     };
     println!("rust:changed: checking {scope_desc} ({})", result.packages.join(", "));
 
-    let fmt_args = vec!["fmt".to_owned(), "--all".to_owned(), "--check".to_owned()];
-    let fmt_code = run_step("cargo", &fmt_args, root)?;
-    if fmt_code != 0 {
-        return Ok(fmt_code);
+    if !options.skip_fmt {
+        let fmt_args = vec!["fmt".to_owned(), "--all".to_owned(), "--check".to_owned()];
+        let fmt_code = run_step("cargo", &fmt_args, root)?;
+        if fmt_code != 0 {
+            return Ok(fmt_code);
+        }
     }
 
     let mut clippy_args = vec!["clippy".to_owned()];
@@ -473,15 +485,17 @@ mod tests {
                 base: "origin/main".to_owned(),
                 fast: false,
                 dry_run: false,
+                skip_fmt: false,
                 help: false,
             }
         );
         assert_eq!(
-            parse_changed_args(&s(&["--base", "main", "--fast", "--dry-run"])).unwrap(),
+            parse_changed_args(&s(&["--base", "main", "--fast", "--dry-run", "--skip-fmt"])).unwrap(),
             RustChangedOptions {
                 base: "main".to_owned(),
                 fast: true,
                 dry_run: true,
+                skip_fmt: true,
                 help: false,
             }
         );
@@ -491,6 +505,7 @@ mod tests {
                 base: "HEAD~2".to_owned(),
                 fast: false,
                 dry_run: false,
+                skip_fmt: false,
                 help: false,
             }
         );
@@ -500,6 +515,7 @@ mod tests {
                 base: "origin/main".to_owned(),
                 fast: false,
                 dry_run: false,
+                skip_fmt: false,
                 help: true,
             }
         );

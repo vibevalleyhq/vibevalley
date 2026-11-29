@@ -5,16 +5,19 @@ import type { Agent, BaseCellValue, BaseColumn, BaseRow, DocBlock, Issue, IssueI
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Dialog } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
+import { verb } from "../../../design/verbs";
 import { api } from "../../../infra/api";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockDocView } from "../BlockDocView";
 import { noteDocQuery } from "../store";
 import { BaseCellControl } from "./BaseCell";
-import { cleanWikilinkText, columnKindIcon, rowTitleOf } from "./baseModel";
+import { columnKindIcon, rowTitleOf } from "./baseModel";
 
 export type BaseRowDrawerMode = "side" | "modal" | "full";
 
@@ -42,14 +45,15 @@ interface BaseRowDrawerProps {
   readonly onDeleteRow?: ((rowId: string) => Promise<void> | void) | undefined;
 }
 
-function docExcerptOf(page: Note): string | undefined {
-  return page.preview?._tag === "doc" ? page.preview.excerpt : undefined;
-}
-
 /** 3-mode Row=Page inspector (side peek / centered modal / full-width) with schema hints, tree toggle, delete row, and live BlockDocView. */
 export function BaseRowDrawer(props: BaseRowDrawerProps) {
   const queries = useQueryClient();
   const mode = signal<BaseRowDrawerMode>("side");
+  const MODE_ORDER: readonly BaseRowDrawerMode[] = ["side", "modal", "full"];
+  const nextMode = () => MODE_ORDER[(MODE_ORDER.indexOf(mode()) + 1) % MODE_ORDER.length] ?? "side";
+  const modeLabel = (m: BaseRowDrawerMode) =>
+    m === "side" ? t("web.note.base.drawerSide") : m === "modal" ? t("web.note.base.drawerModal") : t("web.note.base.drawerFull");
+  const deleteOpen = signal(false);
   const creatingPage = signal(false);
 
   const title = computed(() => (props.row ? rowTitleOf(props.row, props.columns) : ""));
@@ -57,6 +61,30 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
     const pageId = props.row?.noteId;
     return pageId ? props.notesById.get(pageId) : undefined;
   });
+
+  const moreItems = computed((): readonly MoreItem[] => {
+    const items: MoreItem[] = [];
+    const page = linkedNote();
+    if (page !== undefined && props.onSetRowInTree !== undefined) {
+      const hidden = page.inTree === false;
+      items.push({
+        key: "row-tree",
+        icon: hidden ? "show" : "hide",
+        label: hidden ? t("web.note.base.promoteToTree") : t("web.note.base.hideFromTree"),
+        onSelect: () => void props.onSetRowInTree?.(page.id, hidden),
+      });
+    }
+    if (props.onDeleteRow !== undefined) {
+      items.push({ key: "row-delete", icon: "delete", label: t("web.note.base.deleteRow"), danger: true, onSelect: () => deleteOpen.set(true) });
+    }
+    return items;
+  });
+
+  const confirmDeleteRow = () => {
+    const rid = props.row?.id;
+    if (rid === undefined) return;
+    void Promise.resolve(props.onDeleteRow?.(rid)).then(() => props.onClose());
+  };
 
   const rowDocQuery = useQuery(() => noteDocQuery(String(linkedNote()?.id ?? "")), {
     enabled: () => linkedNote() !== undefined,
@@ -92,60 +120,23 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
           </Text>
         </View>
         <View class="shrink-0 flex-row items-center gap-1">
-          <Each
-            of={
-              [
-                { id: "side", label: t("web.note.base.drawerSide") },
-                { id: "modal", label: t("web.note.base.drawerModal") },
-                { id: "full", label: t("web.note.base.drawerFull") },
-              ] as const
-            }
-            key={(m) => m.id}
-          >
-            {(m) => (
-              <View
-                role="button"
-                testID={`base-row-mode-${m().id}`}
-                onPress={() => mode.set(m().id)}
-                class={`h-6 items-center justify-center rounded-sm border px-1.5 ${
-                  mode() === m().id ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-                }`}
-              >
-                <Text class="text-2xs text-ink">{m().label}</Text>
-              </View>
-            )}
-          </Each>
           <If when={row().noteId !== ""}>
-            <Button size="compact" tone="primary" icon="open" testID="base-row-open-page" onPress={() => props.onOpenNote(toNoteId(row().noteId))}>
+            <Button size="compact" tone="plain" icon="open" testID="base-row-open-page" onPress={() => props.onOpenNote(toNoteId(row().noteId))}>
               {t("web.note.canvas.openPage")}
             </Button>
           </If>
-          <If when={linkedNote() !== undefined && props.onSetRowInTree !== undefined}>
-            <Button
-              size="compact"
-              tone="quiet"
-              testID="base-row-toggle-tree"
-              onPress={() => {
-                const page = linkedNote();
-                if (!page) return;
-                void props.onSetRowInTree?.(page.id, page.inTree === false);
-              }}
-            >
-              {linkedNote()?.inTree === false ? t("web.note.base.promoteToTree") : t("web.note.base.hideFromTree")}
-            </Button>
+          {/* Layout modes are a low-frequency preference: one cycling icon instead of three always-on buttons. */}
+          <IconButton
+            icon="enlarge"
+            size={14}
+            label={t("web.note.base.drawerLayout", { mode: modeLabel(nextMode()) })}
+            testid="base-row-mode-cycle"
+            onClick={() => mode.set(nextMode())}
+          />
+          <If when={moreItems().length > 0}>
+            <MoreMenu label={t("web.note.page.more")} testid="base-row-more" items={moreItems()} />
           </If>
-          <If when={props.onDeleteRow !== undefined}>
-            <IconButton
-              icon="delete"
-              size={14}
-              label={t("web.note.base.deleteRow")}
-              testid="base-row-delete"
-              onClick={() => {
-                const rid = row().id;
-                void Promise.resolve(props.onDeleteRow?.(rid)).then(() => props.onClose());
-              }}
-            />
-          </If>
+          <View class="mx-0.5 h-4 w-px bg-line" />
           <IconButton icon="close" size={14} label={t("web.note.canvas.close")} testid="base-row-drawer-close" onClick={props.onClose} />
         </View>
       </View>
@@ -217,12 +208,6 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
               <If when={linkedNote()} else={<Text class="text-xs text-muted">{title()}</Text>}>
                 {(page) => (
                   <View class="min-h-48 gap-2">
-                    <If when={docExcerptOf(page())}>
-                      {(excerpt) => {
-                        const cleaned = () => cleanWikilinkText(excerpt(), props.notesById);
-                        return <If when={cleaned()}>{(txt) => <Text class="line-clamp-2 text-xs text-muted">{txt()}</Text>}</If>;
-                      }}
-                    </If>
                     <BlockDocView
                       embedded
                       note={page()}
@@ -274,6 +259,16 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
               {renderDrawerInner(row)}
             </View>
           </If>
+          <ConfirmDialog
+            open={deleteOpen()}
+            onClose={() => deleteOpen.set(false)}
+            question={t("web.note.base.deleteRowAsk", { title: title() })}
+            consequences={[row().noteId !== "" ? t("web.note.base.deleteRowConfirm") : t("web.note.base.deleteRowPlain")]}
+            confirm={verb("delete")}
+            busy={props.busy}
+            testid="base-row-delete"
+            onConfirm={confirmDeleteRow}
+          />
         </>
       )}
     </If>

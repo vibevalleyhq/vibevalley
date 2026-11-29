@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
+import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 import { Input, Menu, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -22,15 +22,15 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
-import { Empty } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
+import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
-import type { BlockEditorCaretRect } from "./doc/blockEditorShared";
+import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
 import { BlockItem, type BlockEditorProbeSnapshot, type BlockEditorTelemetryPatch, type FocusRequest } from "./doc/BlockItem";
 import { DocCoverBanner } from "./doc/DocCoverBanner";
 import {
@@ -73,7 +73,7 @@ import {
 import { buildDocAnnotationIndex, type DocAnnotationRef } from "./doc/mediaAnnotationModel";
 import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
-import { CollaboratorCaretLine, CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
+import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
 import { createTypedNote, useNoteSuggestions } from "./store";
 
 interface BlockBoxLayout {
@@ -199,6 +199,8 @@ export function BlockDocView(props: BlockDocViewProps) {
   const entranceTimers = new Set<ReturnType<typeof setTimeout>>();
   const undoStack = new LocalDocUndoStack();
   const caretResolvers = new Map<string, (charOffset: number) => BlockEditorCaretRect | undefined>();
+  // A block registers its resolver when its editor mounts, which can be after a collaborator's caret arrived.
+  const caretResolversRevision = signal(0);
   const ownedSuggestions = untracked(() => props.suggestions === undefined) && host.available() ? useNoteSuggestions(() => props.note.id) : undefined;
 
   cleanup(() => {
@@ -361,7 +363,9 @@ export function BlockDocView(props: BlockDocViewProps) {
   const slideIndices = computed(() => computeSlideIndices(blocks()));
   const annotationIndex = computed(() => buildDocAnnotationIndex(blocks()));
   const outlineEntries = computed(() => extractTocEntries(visibleBlocks(), 3));
-  const showOutlineRail = computed(() => outlineEntries().length >= 2 && windowSize().width >= 1100);
+  const docAreaWidth = signal(0);
+  // The rail floats over the right margin so the body column stays centred whether or not it shows. It may overlap the column's 48px right padding, never its text: 768 + 2 × (176 − 48).
+  const showOutlineRail = computed(() => outlineEntries().length >= 2 && docAreaWidth() >= 1024);
   const activeSuggestions = computed(() => props.suggestions ?? ownedSuggestions?.suggestions() ?? []);
   const blockSuggestions = computed(() => extractBlockSuggestions(blocks(), activeSuggestions()));
   const suggestionByBlockId = computed(() => {
@@ -517,19 +521,23 @@ export function BlockDocView(props: BlockDocViewProps) {
     if (firstSug === undefined) return;
     return keymap.bind(
       {
-        tab: () => handleAcceptSuggestion(firstSug.suggestion.id),
-        escape: () => handleRejectSuggestion(firstSug.suggestion.id),
+        // Not bare Tab/Escape: Escape also dismisses menus and leaves editing, and this would
+        // silently reject the doc's first suggestion, which may not even be on screen.
+        "alt+enter": () => handleAcceptSuggestion(firstSug.suggestion.id),
+        "alt+backspace": () => handleRejectSuggestion(firstSug.suggestion.id),
       },
       { when: "notEditing" },
     );
   });
 
-  const handleRegisterCaretResolver = (blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => {
-    if (resolver) {
-      caretResolvers.set(blockId, resolver);
-    } else {
+  const handleRegisterCaretResolver: RegisterCaretResolver = (blockId, resolver) => {
+    caretResolvers.set(blockId, resolver);
+    caretResolversRevision.set(untracked(caretResolversRevision) + 1);
+    return () => {
+      if (caretResolvers.get(blockId) !== resolver) return;
       caretResolvers.delete(blockId);
-    }
+      caretResolversRevision.set(untracked(caretResolversRevision) + 1);
+    };
   };
 
   const getGapFromPrevBlockBottom = (blockId: string): number => {
@@ -596,16 +604,25 @@ export function BlockDocView(props: BlockDocViewProps) {
   const handleBatchDelete = () => {
     const sel = untracked(selectedBlockIds);
     if (sel.size === 0) return;
-    const next = deleteSelectedBlocks(untracked(blocks), sel);
+    const before = untracked(blocks);
+    const next = deleteSelectedBlocks(before, sel);
     selectedBlockIds.set(new Set());
     selectionAnchorId.set(undefined);
+    let after: readonly DocBlock[];
     if (next.length === 0) {
       const fresh: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
       requestFocus({ blockId: fresh.id, caret: 0 });
-      commitBlocks([fresh]);
-      return;
+      after = [fresh];
+    } else {
+      after = next;
     }
-    commitBlocks(next);
+    commitBlocks(after);
+    // Undo only while nothing else has changed the doc; a later edit makes the toast's snapshot stale.
+    toast(t("web.note.doc.batchDeleted", { n: sel.size }), "info", {
+      undo: () => {
+        if (untracked(blocks) === after) commitBlocks(before);
+      },
+    });
   };
 
   const handleBatchTurnInto = (type: Parameters<typeof turnSelectedBlocksInto>[2], opts?: Parameters<typeof turnSelectedBlocksInto>[3]) => {
@@ -981,8 +998,8 @@ export function BlockDocView(props: BlockDocViewProps) {
           />
           <View class="shrink-0 flex-row items-center gap-2">
             <If when={dirty() || saving()}>
-              <Text testID="doc-save-status" class="text-2xs text-warn-ink">
-                {saving() ? t("web.base.reading") : t("web.note.page.unsaved")}
+              <Text testID="doc-save-status" class="text-2xs text-faint">
+                {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
               </Text>
             </If>
             <If when={stats().slideCount > 1 && props.onOpenPresenter !== undefined}>
@@ -1091,18 +1108,18 @@ export function BlockDocView(props: BlockDocViewProps) {
       <If
         when={visibleBlocks().length > 0}
         else={
-          <View class={`py-6 ${contentInsetClass()}`}>
-            <Empty
-              icon="notes"
-              action={
-                <Button size="control" tone="primary" icon="add" testID="doc-empty-add-btn" onPress={handleAppendTail}>
-                  {t("web.note.doc.addBlock")}
-                </Button>
-              }
+          // Until the structure loads an empty list means "not here yet", not "empty"; an add button here would insert into a full doc.
+          <If when={props.docView !== undefined} else={<SkeletonLines testID="doc-loading" rows={4} gap="md" class={`py-4 ${contentInsetClass()}`} />}>
+            <View
+              role="button"
+              testID="doc-empty-add-btn"
+              accessibilityLabel={t("web.note.doc.addBlock")}
+              onPress={handleAppendTail}
+              class={`py-2 ${contentInsetClass()}`}
             >
-              {t("web.note.doc.empty")}
-            </Empty>
-          </View>
+              <Text class="text-base text-faint">{t("web.note.doc.emptyHint")}</Text>
+            </View>
+          </If>
         }
       >
         <View
@@ -1320,6 +1337,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                 const resolvedPlacement = computed(() => {
                   const targetId = p().nodeId ?? p().selector ?? "";
                   const box = blockLayouts().get(targetId) ?? nestedBlockLayouts().get(targetId);
+                  caretResolversRevision();
                   const resolver = caretResolvers.get(targetId);
                   const glyphRect = resolver?.(p().offset ?? 0);
                   const listOrigin = listPageOrigin();
@@ -1340,6 +1358,9 @@ export function BlockDocView(props: BlockDocViewProps) {
 
                   return { caretTop, caretLeft, caretHeight };
                 });
+                const labelPlacement = computed(() =>
+                  caretLabelPlacement({ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft, height: resolvedPlacement().caretHeight }),
+                );
                 return (
                   <>
                     <CollaboratorCaretLine
@@ -1349,12 +1370,12 @@ export function BlockDocView(props: BlockDocViewProps) {
                       class="pointer-events-none absolute"
                       style={{ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft }}
                     />
-                    <CollaboratorCursor
+                    <CollaboratorCaretLabel
                       peer={p()}
                       testIdPrefix="doc-presence-badge"
-                      variant="margin-pill"
-                      class="pointer-events-none absolute"
-                      style={{ top: Math.max(0, resolvedPlacement().caretTop - 2), right: 4 }}
+                      motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
+                      below={labelPlacement().below}
+                      style={{ top: labelPlacement().top, left: labelPlacement().left }}
                     />
                   </>
                 );
@@ -1378,8 +1399,8 @@ export function BlockDocView(props: BlockDocViewProps) {
           </View>
         </View>
         <If when={embedded() && (dirty() || saving())}>
-          <Text testID="doc-save-status" class="shrink-0 text-2xs text-warn-ink">
-            {saving() ? t("web.base.reading") : t("web.note.page.unsaved")}
+          <Text testID="doc-save-status" class="shrink-0 text-2xs text-faint">
+            {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
           </Text>
         </If>
       </View>
@@ -1447,7 +1468,11 @@ export function BlockDocView(props: BlockDocViewProps) {
             : undefined
         }
         testID="note-block-doc-view"
-        class={embedded() ? "w-full min-w-0" : "min-h-0 flex-1 flex-row bg-page"}
+        onLayout={(e) => {
+          const w = Math.floor(e.bounds.size.width);
+          if (w !== untracked(docAreaWidth)) docAreaWidth.set(w);
+        }}
+        class={embedded() ? "w-full min-w-0" : "relative min-h-0 flex-1 flex-row bg-page"}
       >
         <If
           when={embedded()}
@@ -1467,7 +1492,7 @@ export function BlockDocView(props: BlockDocViewProps) {
         </If>
 
         <If when={!embedded() && showOutlineRail()}>
-          <View testID="doc-outline-rail" class="hidden w-44 shrink-0 pt-10 pr-4 lg:flex">
+          <View testID="doc-outline-rail" class="absolute top-0 right-0 w-44 pt-10 pr-4">
             <View class="w-full min-w-0 gap-1 border-l border-line pl-3">
               <Text class="mb-1 text-2xs font-semibold text-faint">{t("web.note.doc.outline")}</Text>
               <Each of={outlineEntries()} key={(entry) => entry.blockId}>

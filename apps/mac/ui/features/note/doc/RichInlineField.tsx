@@ -1,4 +1,4 @@
-import { computed, cleanup, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { computed, cleanup, effect, keymap, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import {
   Bold,
   Code,
@@ -28,19 +28,36 @@ import {
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
-import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { hasOpenModal } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
-import { Dot } from "../../../design/Tag";
+import { Bubble } from "../../../design/Tip";
 import { useTimeout } from "../../../infra/base/timer";
 import { createContext, useContext } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import type { BlockEditorCaretRect, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
-import { computeFormatBarPlacement, ISSUE_STATUS_DOT_TONE, parseMarkdownToBlocks, resolveIssueRef, shouldAutoSplitPasteMarkdown } from "./docOps";
-import { createVvRefNode, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
+import type { BlockEditorCaretRect, BlockEditorTelemetryPatch, FocusRequest, RegisterCaretResolver } from "./blockEditorShared";
+import {
+  computeFormatBarPlacement,
+  FORMAT_BAR_TURN_INTO_OPTIONS,
+  isTurnIntoActive,
+  parseMarkdownToBlocks,
+  shouldAutoSplitPasteMarkdown,
+  slashCommandLabel,
+  turnBlockInto,
+} from "./docOps";
+import { createEditorCallbackRelease } from "./editorCallbacks";
+import { createVvRefNode, labelVvRefs, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
+import {
+  openVvRef,
+  RICH_INLINE_CONTENT_CLASS,
+  RICH_INLINE_MARK_CLASSES,
+  RICH_INLINE_REF_CLASS,
+  RICH_INLINE_TEXT_CLASS,
+  RichInlineRead,
+  vvRefDisplay,
+} from "./RichInlineRead";
 
-function FormatBarBox(props: { readonly testId?: string | undefined; readonly children: JSX.Element }) {
+function FormatBarBox(props: { readonly testId?: string | undefined; readonly column?: boolean | undefined; readonly children: JSX.Element }) {
   let barRef: ViewRef | undefined;
   const tid = untracked(() => props.testId);
   if (tid !== undefined) {
@@ -56,7 +73,7 @@ function FormatBarBox(props: { readonly testId?: string | undefined; readonly ch
         barRef = el;
       }}
       testID={props.testId}
-      class="flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 shadow-float"
+      class={`rounded-md border border-line bg-elevated shadow-float ${props.column === true ? "w-44 gap-px p-1" : "flex-row items-center gap-0.5 px-1 py-0.5"}`}
     >
       {props.children}
     </View>
@@ -66,7 +83,9 @@ function FormatBarBox(props: { readonly testId?: string | undefined; readonly ch
 export interface RichInlineBlockBridge {
   readonly getGapFromPrevBlockBottom?: (() => number) | undefined;
   readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
-  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
+  /** A collaborator's caret is in the block: its read-only fields keep an unseen editor, which is what places that caret. */
+  readonly hasRemoteCaret?: (() => boolean) | undefined;
   readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
@@ -249,7 +268,7 @@ function sliceParagraphMarkdown(doc: RichNodeJSON | undefined, pmFrom: number, p
   return { before, after };
 }
 
-export function RichInlineField(props: {
+export interface RichInlineFieldProps {
   readonly testID: string;
   readonly blockId?: string | undefined;
   readonly accessibilityLabel?: string | undefined;
@@ -263,6 +282,9 @@ export function RichInlineField(props: {
   readonly focusRequest?: FocusRequest | undefined;
   readonly popupOpen?: boolean | undefined;
   readonly showBubbleMenu?: boolean | undefined;
+  /** The block the format bar's "turn into" converts; without it the bar has marks only. */
+  readonly turnIntoBlock?: DocBlock | undefined;
+  readonly onTurnInto?: ((next: DocBlock) => void) | undefined;
   readonly gapFromPrevBlockBottom?: number | undefined;
   readonly enterBehavior?: "split" | "submit" | undefined;
   readonly lineHeightPx?: number | undefined;
@@ -281,7 +303,7 @@ export function RichInlineField(props: {
   readonly onPasteMarkdownBlocks?: ((blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
-  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
   readonly onCapturedPopupKey?: ((key: string) => void) | undefined;
   readonly onSelectionChange?: ((ctx: RichInlineCaretContext) => void) | undefined;
   readonly onFocus?: (() => void) | undefined;
@@ -289,17 +311,31 @@ export function RichInlineField(props: {
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
-}) {
+}
+
+/** How long a field keeps its editor after losing the focus: a press that moves the focus back within it (a menu, the format bar) finds the editor still there. */
+const EDITOR_RELEASE_MS = 120;
+/** How long a new editor may wait for the focus it was mounted for (a busy main thread delivers it late) before it is given up. */
+const EDITOR_FOCUS_WAIT_MS = 1000;
+
+/** On every mounted editor, so a test can count the editors alive. */
+const RICH_INLINE_EDITOR_TEST_ID = "doc-rich-editor";
+
+type CaretTarget = "start" | "end" | number;
+
+interface RichInlineEditorProps extends Omit<RichInlineFieldProps, "focused" | "autoFocus" | "focusRequest" | "ref"> {
+  readonly takeFocus: boolean;
+  readonly initialCaret?: CaretTarget | undefined;
+  readonly hostRef: (el: ViewRef) => void;
+  readonly ref: (api: RichInlineFieldRef) => void;
+}
+
+function RichInlineEditor(props: RichInlineEditorProps) {
   const bridge = useContext(RichInlineBlockBridgeContext);
   const initialMarkdown = untracked(() => props.value);
   let lastKnownMarkdown = initialMarkdown;
-  let handledFocusSeq = 0;
-  let pendingCaretTarget: "start" | "end" | number | undefined = untracked(() =>
-    props.focusRequest !== undefined && props.focusRequest.blockId === props.blockId ? props.focusRequest.caret : undefined,
-  );
-  const autoFocusOnMount = untracked(
-    () => props.autoFocus === true || (props.focusRequest !== undefined && props.blockId !== undefined && props.focusRequest.blockId === props.blockId),
-  );
+  const takeFocusOnMount = untracked(() => props.takeFocus);
+  let pendingCaretTarget: CaretTarget | undefined = untracked(() => (props.takeFocus ? props.initialCaret : undefined));
   const focusRetryTimer = useTimeout();
 
   const focused = signal(false);
@@ -312,80 +348,121 @@ export function RichInlineField(props: {
     empty: true,
   });
   const docRevision = signal(0);
+  const laidOut = signal(0);
 
+  const callbacks = createEditorCallbackRelease();
   const pluginPrefix = untracked(() => props.testID);
   const popupPlugin = new RichEditorPlugin(`vv-popup-${pluginPrefix}`);
-  popupPlugin.captureKeys(["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"], (key) => {
-    props.onCapturedPopupKey?.(key);
-  });
+  popupPlugin.captureKeys(
+    ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"],
+    callbacks.wrap((key) => {
+      props.onCapturedPopupKey?.(key);
+    }, undefined),
+  );
 
   const backspacePlugin = new RichEditorPlugin(`vv-bs-${pluginPrefix}`);
-  backspacePlugin.captureKeys(["Backspace"], () => {
-    props.onMergeBackward?.();
-  });
+  backspacePlugin.captureKeys(
+    ["Backspace"],
+    callbacks.wrap(() => {
+      props.onMergeBackward?.();
+    }, undefined),
+  );
 
   const upPlugin = new RichEditorPlugin(`vv-up-${pluginPrefix}`);
-  upPlugin.captureKeys(["ArrowUp"], () => {
-    props.onFocusAdjacent?.("prev");
-  });
+  upPlugin.captureKeys(
+    ["ArrowUp"],
+    callbacks.wrap(() => {
+      props.onFocusAdjacent?.("prev");
+    }, undefined),
+  );
 
   const downPlugin = new RichEditorPlugin(`vv-down-${pluginPrefix}`);
-  downPlugin.captureKeys(["ArrowDown"], () => {
-    props.onFocusAdjacent?.("next");
-  });
+  downPlugin.captureKeys(
+    ["ArrowDown"],
+    callbacks.wrap(() => {
+      props.onFocusAdjacent?.("next");
+    }, undefined),
+  );
 
   const submitPlugin = new RichEditorPlugin(`vv-submit-${pluginPrefix}`);
-  submitPlugin.captureKeys(["Enter"], () => {
-    props.onSubmit?.();
-  });
+  submitPlugin.captureKeys(
+    ["Enter"],
+    callbacks.wrap(() => {
+      props.onSubmit?.();
+    }, undefined),
+  );
 
   const tabPlugin = new RichEditorPlugin(`vv-tab-${pluginPrefix}`);
-  tabPlugin.captureKeys(["Tab", "Shift-Tab"], (key) => {
-    props.onTab?.(key === "Shift-Tab");
-  });
+  tabPlugin.captureKeys(
+    ["Tab", "Shift-Tab"],
+    callbacks.wrap((key) => {
+      props.onTab?.(key === "Shift-Tab");
+    }, undefined),
+  );
 
   const shiftUpPlugin = new RichEditorPlugin(`vv-sup-${pluginPrefix}`);
-  shiftUpPlugin.captureKeys(["Shift-ArrowUp"], () => {
-    if (props.onExtendSelection) props.onExtendSelection("prev");
-    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
-  });
+  shiftUpPlugin.captureKeys(
+    ["Shift-ArrowUp"],
+    callbacks.wrap(() => {
+      if (props.onExtendSelection) props.onExtendSelection("prev");
+      else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "prev");
+    }, undefined),
+  );
 
   const shiftDownPlugin = new RichEditorPlugin(`vv-sdown-${pluginPrefix}`);
-  shiftDownPlugin.captureKeys(["Shift-ArrowDown"], () => {
-    if (props.onExtendSelection) props.onExtendSelection("next");
-    else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
-  });
+  shiftDownPlugin.captureKeys(
+    ["Shift-ArrowDown"],
+    callbacks.wrap(() => {
+      if (props.onExtendSelection) props.onExtendSelection("next");
+      else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
+    }, undefined),
+  );
 
+  // With a doc-level history, Mod-z always goes there: the editor's own History would undo
+  // first, and its undo would reach the doc as a fresh edit that the next Mod-z re-applies.
   const undoFallbackPlugin = new RichEditorPlugin(`vv-undo-${pluginPrefix}`);
-  undoFallbackPlugin.captureKeys(["Mod-z"], () => {
-    if (props.onUndoFallback) props.onUndoFallback();
-    else bridge?.onUndoFallback?.();
-  });
+  undoFallbackPlugin.captureKeys(
+    ["Mod-z"],
+    callbacks.wrap(() => {
+      if (props.onUndoFallback) props.onUndoFallback();
+      else bridge?.onUndoFallback?.();
+    }, undefined),
+  );
 
   const redoFallbackPlugin = new RichEditorPlugin(`vv-redo-${pluginPrefix}`);
-  redoFallbackPlugin.captureKeys(["Mod-Shift-z"], () => {
-    if (props.onRedoFallback) props.onRedoFallback();
-    else bridge?.onRedoFallback?.();
-  });
+  redoFallbackPlugin.captureKeys(
+    ["Mod-Shift-z"],
+    callbacks.wrap(() => {
+      if (props.onRedoFallback) props.onRedoFallback();
+      else bridge?.onRedoFallback?.();
+    }, undefined),
+  );
 
   const pastePlugin = new RichEditorPlugin(`vv-paste-${pluginPrefix}`);
-  pastePlugin.handlePaste((_slice, clipboard) => {
-    const pasteHandler =
-      props.onPasteMarkdownBlocks ??
-      (props.blockId && bridge?.onPasteMarkdownBlocks
-        ? (blocks: readonly DocBlock[], beforeText: string, afterText: string) => bridge.onPasteMarkdownBlocks?.(props.blockId!, blocks, beforeText, afterText)
-        : undefined);
-    if (!pasteHandler) return false;
-    const text = clipboard.text ?? "";
-    if (!shouldAutoSplitPasteMarkdown(text)) return false;
-    const parsed = parseMarkdownToBlocks(text);
-    if (parsed.length === 0) return false;
-    if (parsed.length === 1 && parsed[0].type === "prose") return false;
-    const sel = normalizeSelection(editor.selection);
-    const { before, after } = sliceParagraphMarkdown(editor.doc, sel.from, sel.to);
-    pasteHandler(parsed, before, after);
-    return true;
-  });
+  pastePlugin.handlePaste(
+    callbacks.wrap((_slice, clipboard) => {
+      const pasteHandler =
+        props.onPasteMarkdownBlocks ??
+        (props.blockId && bridge?.onPasteMarkdownBlocks
+          ? (blocks: readonly DocBlock[], beforeText: string, afterText: string) =>
+              bridge.onPasteMarkdownBlocks?.(props.blockId!, blocks, beforeText, afterText)
+          : undefined);
+      if (!pasteHandler) return false;
+      const text = clipboard.text ?? "";
+      if (!shouldAutoSplitPasteMarkdown(text)) return false;
+      const parsed = parseMarkdownToBlocks(text);
+      if (parsed.length === 0) return false;
+      if (parsed.length === 1 && parsed[0].type === "prose") return false;
+      const sel = normalizeSelection(editor.selection);
+      const { before, after } = sliceParagraphMarkdown(editor.doc, sel.from, sel.to);
+      pasteHandler(parsed, before, after);
+      return true;
+    }, false),
+  );
+
+  // Native styled text, not a JS node view: a JS node view keeps its whole editor alive after unmount, leaking every visited doc.
+  const refDisplay = (attrs: Partial<VvRefAttrs>): string => vvRefDisplay(attrs, props.notes ?? [], props.issues ?? []);
+  const openRef = (attrs: Partial<VvRefAttrs>) => openVvRef(attrs, props.issues ?? [], props.onOpenNote, props.onOpenIssue);
 
   const vvRefExtension = defineExtension({
     name: "vvRef",
@@ -400,75 +477,9 @@ export function RichInlineField(props: {
         label: { default: "" },
         embed: { default: false },
         raw: { default: "" },
+        display: { default: "" },
       },
-    },
-    addNodeView: () => (nodeProps) => {
-      const attrs = computed(() => nodeProps.node.attrs as Partial<VvRefAttrs>);
-      const kind = computed(() => attrs().kind ?? "issueNumber");
-      const refId = computed(() => attrs().id ?? "");
-      const isEmbed = computed(() => Boolean(attrs().embed));
-      const resolvedNote = computed(() => {
-        if (kind() !== "note") return undefined;
-        return (props.notes ?? []).find((n) => n.id === refId());
-      });
-      const resolvedIssue = computed(() => {
-        if (kind() === "note") return undefined;
-        return resolveIssueRef(props.issues ?? [], refId());
-      });
-      const pillTestId = computed(() => {
-        if (kind() === "note") return `doc-inline-note-${refId()}`;
-        const iss = resolvedIssue();
-        if (kind() === "issue" && iss) return `doc-inline-issue-${iss.number}`;
-        return `doc-inline-issue-${refId()}`;
-      });
-      const displayLabel = computed(() => {
-        const attrLabel = attrs().label;
-        const customLabel = typeof attrLabel === "string" && attrLabel.length > 0 ? attrLabel : undefined;
-        if (kind() === "note") {
-          const note = resolvedNote();
-          const title = note?.title ?? customLabel ?? refId();
-          return isEmbed() ? `! ${title}` : title;
-        }
-        const iss = resolvedIssue();
-        if (iss) {
-          return `${isEmbed() ? "! " : ""}#${iss.number} ${iss.title}`;
-        }
-        const fallback = customLabel ?? `#${refId()}`;
-        return isEmbed() ? `! ${fallback}` : fallback;
-      });
-      return (
-        <View
-          role="button"
-          testID={pillTestId()}
-          onPress={() => {
-            if (kind() === "note") {
-              props.onOpenNote?.(noteId(refId()));
-              return;
-            }
-            const iss = resolvedIssue();
-            if (iss) {
-              props.onOpenIssue?.(iss.id);
-            } else if (kind() === "issue") {
-              props.onOpenIssue?.(issueId(refId()));
-            }
-          }}
-          class={`mx-0.5 max-w-64 flex-row items-center gap-1 overflow-hidden rounded-sm border px-1.5 py-px align-middle ${
-            nodeProps.selected ? "border-accent bg-selected" : "border-line bg-side hover:border-faint hover:bg-hover"
-          }`}
-        >
-          <If
-            when={kind() === "note"}
-            else={
-              <If when={resolvedIssue()} else={<Icon name="issues" size={11} tone="accent" />}>
-                {(found) => <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={8} ring={false} />}
-              </If>
-            }
-          >
-            <Icon name="notes" size={11} tone="accent" />
-          </If>
-          <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{displayLabel()}</Text>
-        </View>
-      );
+      renderText: "{display}",
     },
   });
 
@@ -492,9 +503,38 @@ export function RichInlineField(props: {
     ],
   });
 
+  const inlineCodeExtension = Code.extend({ mark: { excludes: "" } });
+
+  const createSafeDoc = (rawMarkdown: string): RichNodeJSON => {
+    try {
+      return labelVvRefs(
+        markdownToRichDoc(rawMarkdown),
+        untracked(() => refDisplay),
+      );
+    } catch {
+      return {
+        type: "doc",
+        content: [rawMarkdown ? { type: "paragraph", content: [{ type: "text", text: rawMarkdown }] } : { type: "paragraph" }],
+      };
+    }
+  };
+
   const editor = createRichEditor({
-    extensions: [vvKeyPluginsExtension, Document, Paragraph, richExtension("text"), HardBreak, Bold, Italic, Code, Strike, RichLink, History, vvRefExtension],
-    doc: markdownToRichDoc(initialMarkdown),
+    extensions: [
+      vvKeyPluginsExtension,
+      Document,
+      Paragraph,
+      richExtension("text"),
+      HardBreak,
+      Bold,
+      Italic,
+      inlineCodeExtension,
+      Strike,
+      RichLink,
+      History,
+      vvRefExtension,
+    ],
+    doc: createSafeDoc(initialMarkdown),
     editable: untracked(() => props.editable !== false),
   });
 
@@ -535,8 +575,8 @@ export function RichInlineField(props: {
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
     shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
     shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
-    undoFallbackPlugin.capturing = isFocused && editor.undoDepth === 0 && hasUndo;
-    redoFallbackPlugin.capturing = isFocused && editor.redoDepth === 0 && hasRedo;
+    undoFallbackPlugin.capturing = isFocused && hasUndo;
+    redoFallbackPlugin.capturing = isFocused && hasRedo;
   };
 
   effect(() => {
@@ -556,8 +596,8 @@ export function RichInlineField(props: {
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
     shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
     shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
-    undoFallbackPlugin.capturing = isFocused && editor.undoDepth === 0 && hasUndo;
-    redoFallbackPlugin.capturing = isFocused && editor.redoDepth === 0 && hasRedo;
+    undoFallbackPlugin.capturing = isFocused && hasUndo;
+    redoFallbackPlugin.capturing = isFocused && hasRedo;
   });
 
   effect(() => {
@@ -572,7 +612,7 @@ export function RichInlineField(props: {
     if (external === lastKnownMarkdown) return;
     lastKnownMarkdown = external;
     const wasFocused = editor.isFocused;
-    editor.setContent(markdownToRichDoc(external), "json");
+    editor.setContent(createSafeDoc(external), "json");
     docRevision.set(untracked(docRevision) + 1);
     if (wasFocused || pendingCaretTarget !== undefined) {
       const targetPos = pendingCaretTarget !== undefined ? resolveCaretPmPos(editor.doc, pendingCaretTarget) : paragraphEndPos(editor.doc);
@@ -580,7 +620,7 @@ export function RichInlineField(props: {
     }
   });
 
-  const focusWithCaret = (caret?: "start" | "end" | number) => {
+  const focusWithCaret = (caret?: CaretTarget) => {
     pendingCaretTarget = caret;
     queueMicrotask(() => {
       if (hasOpenModal()) return;
@@ -605,12 +645,7 @@ export function RichInlineField(props: {
     }, 16);
   };
 
-  effect(() => {
-    const req = props.focusRequest;
-    if (!req || !props.blockId || req.blockId !== props.blockId || req.seq === handledFocusSeq) return;
-    handledFocusSeq = req.seq;
-    focusWithCaret(req.caret);
-  });
+  if (takeFocusOnMount) focusWithCaret(pendingCaretTarget);
 
   const handleDocChange = () => {
     const doc = editor.doc;
@@ -625,7 +660,7 @@ export function RichInlineField(props: {
       const afterMd = parts.slice(1).join("\n");
       lastKnownMarkdown = beforeMd;
       if (props.enterBehavior === "submit") {
-        editor.setContent(markdownToRichDoc(beforeMd), "json");
+        editor.setContent(createSafeDoc(beforeMd), "json");
         props.onUpdate(beforeMd, buildCaretContext(editor.doc, editor.selection));
         props.onSubmit?.();
         return;
@@ -634,7 +669,7 @@ export function RichInlineField(props: {
         focused.set(false);
         editor.blur();
       }
-      editor.setContent(markdownToRichDoc(beforeMd), "json");
+      editor.setContent(createSafeDoc(beforeMd), "json");
       if (props.onSplit) {
         props.onSplit(beforeMd, afterMd);
       } else if (props.onEnter) {
@@ -671,14 +706,14 @@ export function RichInlineField(props: {
       handleDocChange();
     },
     insertVvRef: (attrs, trailingSpace = true) => {
-      const content: RichNodeJSON[] = [createVvRefNode(attrs)];
+      const content: RichNodeJSON[] = [labelVvRefs(createVvRefNode(attrs), refDisplay)];
       if (trailingSpace) content.push({ type: "text", text: " " });
       editor.focus();
       editor.run(insertContentAt(normalizeSelection(editor.selection).to, content, { updateSelection: true }));
       handleDocChange();
     },
     replaceRangeWithVvRef: (pmFrom, pmTo, attrs, trailingSpace = true) => {
-      const content: RichNodeJSON[] = [createVvRefNode(attrs)];
+      const content: RichNodeJSON[] = [labelVvRefs(createVvRefNode(attrs), refDisplay)];
       if (trailingSpace) content.push({ type: "text", text: " " });
       editor.focus();
       editor.run(insertContentAt({ from: pmFrom, to: pmTo }, content, { updateSelection: true }));
@@ -693,36 +728,15 @@ export function RichInlineField(props: {
     },
   };
 
-  let wrapRef: ViewRef | undefined;
-  const lineHeightPx = () => props.lineHeightPx ?? 24;
-  const vdpTestId = untracked(() => props.testID);
-  if (vdpTestId !== undefined) {
-    useVdpNode({
-      testId: vdpTestId,
-      role: "textbox",
-      text: () => props.value,
-      getRef: () => wrapRef,
-      getFocused: () => focused(),
-      getLineCount: (bounds) => {
-        if (bounds !== undefined && bounds.height > 0) {
-          return Math.max(1, Math.round(bounds.height / lineHeightPx()));
-        }
-        return Math.max(1, props.value.split("\n").length);
-      },
-      onPress: () => {
-        props.onFocus?.();
-        api.focus("end");
-      },
-    });
-  }
-
-  props.ref?.(api);
+  props.ref(api);
 
   effect(() => {
     const bid = props.blockId;
     const reg = props.onRegisterCaretResolver ?? bridge?.onRegisterCaretResolver;
     if (!bid || !reg) return;
-    reg(bid, (charOffset: number) => {
+    // Registering again after a layout tells the doc that the caret's place changed (or is known at last).
+    laidOut();
+    return reg(bid, (charOffset: number) => {
       try {
         const pmPos = resolveCaretPmPos(editor.doc, charOffset);
         return normalizeCaretRect(editor.pageCoordsAtPos(pmPos)) ?? normalizeCaretRect(editor.coordsAtPos(pmPos));
@@ -730,7 +744,6 @@ export function RichInlineField(props: {
         return undefined;
       }
     });
-    return () => reg(bid, undefined);
   });
 
   cleanup(() => {
@@ -749,11 +762,18 @@ export function RichInlineField(props: {
     redoFallbackPlugin.dispose();
     pastePlugin.dispose();
     editor.dispose();
+    callbacks.release();
   });
 
   const showBubble = computed(
     () => (props.showBubbleMenu ?? true) && focused() && props.popupOpen !== true && !selState().empty && selState().to > selState().from,
   );
+
+  const canTurnInto = computed(() => props.turnIntoBlock !== undefined && props.onTurnInto !== undefined);
+  const turnIntoOpen = signal(false);
+  effect(() => {
+    if (!showBubble()) turnIntoOpen.set(false);
+  });
 
   const bubblePlacement = computed((): "top" | "bottom" => {
     if (!showBubble()) return "bottom";
@@ -794,17 +814,12 @@ export function RichInlineField(props: {
   });
 
   return (
-    <View
-      ref={(el) => {
-        wrapRef = el;
-      }}
-      class={props.class ?? "w-full min-w-0"}
-    >
+    <View ref={(el) => props.hostRef(el)} testID={RICH_INLINE_EDITOR_TEST_ID} class={props.class ?? "w-full min-w-0"}>
       <RichEditor
         testID={props.testID}
         accessibilityLabel={props.accessibilityLabel ?? props.placeholder ?? undefined}
         editor={editor}
-        autoFocus={autoFocusOnMount}
+        autoFocus={takeFocusOnMount}
         editable={props.editable ?? true}
         placeholder={props.placeholder ?? null}
         showOnlyCurrent={false}
@@ -812,91 +827,161 @@ export function RichInlineField(props: {
         bubbleMenuOffset={6}
         bubbleMenu={
           <If when={showBubble()}>
-            <FormatBarBox testId={props.blockId ? `doc-format-bar-${props.blockId}` : undefined}>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-bold-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.bold")}
-                onPress={() => api.applyMark("bold")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isBoldActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`text-xs font-bold ${isBoldActive() ? "text-accent" : "text-ink"}`}>B</Text>
-              </View>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-italic-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.italic")}
-                onPress={() => api.applyMark("italic")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isItalicActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`text-xs italic ${isItalicActive() ? "text-accent" : "text-ink"}`}>I</Text>
-              </View>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-code-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.inlineCode")}
-                onPress={() => api.applyMark("code")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isCodeActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`font-mono text-2xs ${isCodeActive() ? "text-accent" : "text-ink"}`}>{"<>"}</Text>
-              </View>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-strike-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.strike")}
-                onPress={() => api.applyMark("strike")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isStrikeActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`text-xs line-through ${isStrikeActive() ? "text-accent" : "text-ink"}`}>S</Text>
-              </View>
-              <View class="mx-0.5 h-3.5 w-px bg-line" />
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-link-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.link")}
-                onPress={() => api.insertText("[[")}
-                class="h-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover"
-              >
-                <Text class="font-mono text-2xs font-medium text-accent">{"[["}</Text>
-              </View>
-            </FormatBarBox>
+            <If
+              when={turnIntoOpen() ? props.turnIntoBlock : undefined}
+              else={
+                <FormatBarBox testId={props.blockId ? `doc-format-bar-${props.blockId}` : undefined}>
+                  <If when={canTurnInto()}>
+                    <View
+                      role="button"
+                      focusable={false}
+                      testID={props.blockId ? `doc-fmt-turn-into-${props.blockId}` : undefined}
+                      onPress={() => turnIntoOpen.set(true)}
+                      class="h-6 flex-row items-center gap-1 rounded-xs px-1.5 hover:bg-hover"
+                    >
+                      <Text class="text-xs text-ink">{t("web.note.doc.turnInto")}</Text>
+                      <Icon name="choose" size={10} tone="muted" />
+                    </View>
+                    <View class="mx-0.5 h-3.5 w-px bg-line" />
+                  </If>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-bold-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.bold")}
+                    tooltip={<Bubble text={`${t("web.note.doc.bold")} (${keymap.label("mod+b")})`} />}
+                    onPress={() => api.applyMark("bold")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isBoldActive() ? "bg-selected" : ""}`}
+                  >
+                    <Text class={`text-xs font-bold ${isBoldActive() ? "text-accent" : "text-ink"}`}>B</Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-italic-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.italic")}
+                    tooltip={<Bubble text={`${t("web.note.doc.italic")} (${keymap.label("mod+i")})`} />}
+                    onPress={() => api.applyMark("italic")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isItalicActive() ? "bg-selected" : ""}`}
+                  >
+                    <Text class={`text-xs italic ${isItalicActive() ? "text-accent" : "text-ink"}`}>I</Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-strike-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.strike")}
+                    tooltip={<Bubble text={`${t("web.note.doc.strike")} (${keymap.label("mod+shift+s")})`} />}
+                    onPress={() => api.applyMark("strike")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isStrikeActive() ? "bg-selected" : ""}`}
+                  >
+                    <Text class={`text-xs line-through ${isStrikeActive() ? "text-accent" : "text-ink"}`}>S</Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-code-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.inlineCode")}
+                    tooltip={<Bubble text={`${t("web.note.doc.inlineCode")} (${keymap.label("mod+e")})`} />}
+                    onPress={() => api.applyMark("code")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isCodeActive() ? "bg-selected" : ""}`}
+                  >
+                    <Icon name="terminal" size={13} tone={isCodeActive() ? "accent" : "ink"} />
+                  </View>
+                  <View class="mx-0.5 h-3.5 w-px bg-line" />
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-link-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.link")}
+                    tooltip={<Bubble text={t("web.note.doc.link")} />}
+                    onPress={() => api.insertText("[[")}
+                    class="h-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover"
+                  >
+                    <Icon name="link" size={13} tone="accent" />
+                  </View>
+                </FormatBarBox>
+              }
+            >
+              {(block) => (
+                <FormatBarBox column testId={props.blockId ? `doc-fmt-turn-into-menu-${props.blockId}` : undefined}>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-turn-into-back-${props.blockId}` : undefined}
+                    onPress={() => turnIntoOpen.set(false)}
+                    class="h-6 flex-row items-center gap-1.5 rounded-xs px-1.5 hover:bg-hover"
+                  >
+                    <Icon name="back" size={11} tone="muted" />
+                    <Text class="text-2xs font-semibold text-faint">{t("web.note.doc.turnInto")}</Text>
+                  </View>
+                  <Each of={FORMAT_BAR_TURN_INTO_OPTIONS} key={(opt) => opt.key}>
+                    {(opt) => {
+                      const active = computed(() => isTurnIntoActive(block(), opt()));
+                      return (
+                        <View
+                          role="button"
+                          focusable={false}
+                          testID={props.blockId ? `doc-fmt-turn-into-${opt().key}-${props.blockId}` : undefined}
+                          accessibilityState={{ selected: active() }}
+                          onPress={() => {
+                            turnIntoOpen.set(false);
+                            if (active()) return;
+                            props.onTurnInto?.(turnBlockInto(block(), opt().type, { headingLevel: opt().headingLevel, listOrdered: opt().listOrdered }));
+                          }}
+                          class={`h-7 flex-row items-center gap-2 rounded-xs px-1.5 hover:bg-hover ${active() ? "bg-selected" : ""}`}
+                        >
+                          <Icon name={opt().icon} size={13} tone={active() ? "accent" : "muted"} />
+                          <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
+                          <If when={active()}>
+                            <Icon name="check" size={12} tone="accent" />
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </FormatBarBox>
+              )}
+            </If>
           </If>
         }
         classes={{
           root: "w-full min-w-0",
-          content: props.contentClass ?? "px-0 py-0",
+          content: props.contentClass ?? RICH_INLINE_CONTENT_CLASS,
           placeholder: "text-faint",
           caret: "bg-accent",
           selection: "bg-water/15",
           nodes: {
-            paragraph: props.textClass ?? "w-full min-w-0 text-sm leading-6 text-ink",
+            paragraph: props.textClass ?? RICH_INLINE_TEXT_CLASS,
+            vvRef: RICH_INLINE_REF_CLASS,
           },
-          marks: {
-            bold: "font-bold",
-            italic: "italic",
-            strike: "line-through",
-            code: "rounded-xs border border-line/70 bg-side px-1 py-px font-mono text-xs text-ink",
-            link: "text-accent underline",
-          },
+          marks: RICH_INLINE_MARK_CLASSES,
         }}
-        onChange={() => {
+        onContentSizeChange={callbacks.wrap(() => {
+          laidOut.set(untracked(laidOut) + 1);
+        }, undefined)}
+        onChange={callbacks.wrap(() => {
           handleDocChange();
-        }}
-        onSelectionChange={(ev) => {
+        }, undefined)}
+        onSelectionChange={callbacks.wrap((ev: { readonly selection: RichEditorSelection }) => {
           selState.set(ev.selection);
+          // Only a press on a reference selects it as a node; arrow keys move past it as text.
+          if (ev.selection.kind === "node") {
+            const pressed = editor.nodeAt(ev.selection.from);
+            if (pressed?.type === "vvRef") {
+              editor.run(setTextSelection(ev.selection.to));
+              openRef(pressed.attrs ?? {});
+              return;
+            }
+          }
           const ctx = buildCaretContext(editor.doc, ev.selection);
           syncCaptureFlags(ctx);
           props.onSelectionChange?.(ctx);
           if (untracked(focused)) {
             emitTelemetry(ctx);
           }
-        }}
-        onFocus={() => {
+        }, undefined)}
+        onFocus={callbacks.wrap(() => {
           focused.set(true);
           if (pendingCaretTarget !== undefined) {
             const target = pendingCaretTarget;
@@ -908,14 +993,201 @@ export function RichInlineField(props: {
           syncCaptureFlags(ctx);
           props.onFocus?.();
           emitTelemetry(ctx);
-        }}
-        onBlur={() => {
+        }, undefined)}
+        onBlur={callbacks.wrap(() => {
           focused.set(false);
           const ctx = buildCaretContext(editor.doc, editor.selection);
           syncCaptureFlags(ctx);
           props.onBlur?.();
-        }}
+        }, undefined)}
       />
     </View>
+  );
+}
+
+/** An editor costs a native session, so a doc keeps only the ones in use. */
+export function RichInlineField(props: RichInlineFieldProps) {
+  const bridge = useContext(RichInlineBlockBridgeContext);
+  const editing = signal(untracked(() => props.autoFocus === true));
+  const nativeFocused = signal(false);
+  let initialCaret: CaretTarget | undefined;
+  let editorApi: RichInlineFieldRef | undefined;
+  let hostRef: ViewRef | undefined;
+  let handledFocusSeq = 0;
+  let hadFocus = false;
+
+  const focusAt = (caret?: CaretTarget) => {
+    if (editorApi !== undefined) {
+      editing.set(true);
+      editorApi.focus(caret);
+      return;
+    }
+    initialCaret = caret;
+    editing.set(true);
+  };
+
+  effect(() => {
+    const req = props.focusRequest;
+    if (!req || !props.blockId || req.blockId !== props.blockId || req.seq === handledFocusSeq) return;
+    handledFocusSeq = req.seq;
+    focusAt(req.caret);
+  });
+
+  const unused = computed(() => editing() && !nativeFocused() && props.popupOpen !== true);
+  effect(() => {
+    if (!unused()) return;
+    const timer = setTimeout(
+      () => {
+        hadFocus = false;
+        editing.set(false);
+      },
+      hadFocus ? EDITOR_RELEASE_MS : EDITOR_FOCUS_WAIT_MS,
+    );
+    return () => clearTimeout(timer);
+  });
+
+  effect(() => {
+    if (!editing()) editorApi = undefined;
+  });
+  const remoteCaret = computed(() => bridge?.hasRemoteCaret?.() === true);
+  // A view ref that outlives its view keeps the dropped editor's native view alive, and that view goes on
+  // taking keys (Enter never reaches the field focused next).
+  cleanup(() => {
+    editorApi = undefined;
+    hostRef = undefined;
+  });
+
+  const api: RichInlineFieldRef = {
+    focus: focusAt,
+    blur: () => editorApi?.blur(),
+    applyMark: (mark) => editorApi?.applyMark(mark),
+    insertText: (text) => editorApi?.insertText(text),
+    insertVvRef: (attrs, trailingSpace) => editorApi?.insertVvRef(attrs, trailingSpace),
+    replaceRangeWithVvRef: (pmFrom, pmTo, attrs, trailingSpace) => editorApi?.replaceRangeWithVvRef(pmFrom, pmTo, attrs, trailingSpace),
+    deleteRangeAndSync: (pmFrom, pmTo) => (editorApi !== undefined ? editorApi.deleteRangeAndSync(pmFrom, pmTo) : props.value),
+  };
+  props.ref?.(api);
+
+  const lineHeightPx = () => props.lineHeightPx ?? 24;
+  useVdpNode({
+    testId: untracked(() => props.testID),
+    role: "textbox",
+    text: () => props.value,
+    getRef: () => hostRef,
+    getFocused: () => nativeFocused(),
+    getLineCount: (bounds) => {
+      if (bounds !== undefined && bounds.height > 0) {
+        return Math.max(1, Math.round(bounds.height / lineHeightPx()));
+      }
+      return Math.max(1, props.value.split("\n").length);
+    },
+    onPress: () => {
+      props.onFocus?.();
+      focusAt("end");
+    },
+  });
+
+  return (
+    <If
+      when={editing()}
+      else={
+        <RichInlineRead
+          testID={props.testID}
+          accessibilityLabel={props.accessibilityLabel}
+          value={props.value}
+          placeholder={props.placeholder}
+          notes={props.notes}
+          issues={props.issues}
+          class={props.class}
+          contentClass={props.contentClass}
+          textClass={props.textClass}
+          hostRef={(el) => {
+            hostRef = el;
+          }}
+          overlay={
+            // Only an editor knows where a caret offset sits. It lies unseen over the text and takes no
+            // press: swapping the pressable view when a collaborator's caret arrives loses the user's
+            // press or key in flight.
+            <If when={remoteCaret()}>
+              <RichInlineEditor
+                ref={() => {}}
+                hostRef={() => {}}
+                takeFocus={false}
+                editable={false}
+                showBubbleMenu={false}
+                testID={`${props.testID}-caret-probe`}
+                blockId={props.blockId}
+                value={props.value}
+                notes={props.notes}
+                issues={props.issues}
+                class="pointer-events-none absolute inset-0 opacity-0"
+                contentClass={props.contentClass}
+                textClass={props.textClass}
+                onUpdate={() => {}}
+                onRegisterCaretResolver={props.onRegisterCaretResolver}
+              />
+            </If>
+          }
+          onPressText={focusAt}
+          onOpenNote={props.onOpenNote}
+          onOpenIssue={props.onOpenIssue}
+        />
+      }
+    >
+      <RichInlineEditor
+        ref={(editor) => {
+          editorApi = editor;
+        }}
+        hostRef={(el) => {
+          hostRef = el;
+        }}
+        takeFocus={untracked(editing)}
+        initialCaret={initialCaret}
+        testID={props.testID}
+        blockId={props.blockId}
+        accessibilityLabel={props.accessibilityLabel}
+        value={props.value}
+        placeholder={props.placeholder}
+        editable={props.editable}
+        notes={props.notes}
+        issues={props.issues}
+        popupOpen={props.popupOpen}
+        showBubbleMenu={props.showBubbleMenu}
+        turnIntoBlock={props.turnIntoBlock}
+        onTurnInto={props.onTurnInto}
+        gapFromPrevBlockBottom={props.gapFromPrevBlockBottom}
+        enterBehavior={props.enterBehavior}
+        lineHeightPx={props.lineHeightPx}
+        class={props.class}
+        contentClass={props.contentClass}
+        textClass={props.textClass}
+        onUpdate={props.onUpdate}
+        onSplit={props.onSplit}
+        onEnter={props.onEnter}
+        onSubmit={props.onSubmit}
+        onTab={props.onTab}
+        onMergeBackward={props.onMergeBackward}
+        onFocusAdjacent={props.onFocusAdjacent}
+        onExtendSelection={props.onExtendSelection}
+        onPasteMarkdownBlocks={props.onPasteMarkdownBlocks}
+        onUndoFallback={props.onUndoFallback}
+        onRedoFallback={props.onRedoFallback}
+        onRegisterCaretResolver={props.onRegisterCaretResolver}
+        onCapturedPopupKey={props.onCapturedPopupKey}
+        onSelectionChange={props.onSelectionChange}
+        onFocus={() => {
+          hadFocus = true;
+          nativeFocused.set(true);
+          props.onFocus?.();
+        }}
+        onBlur={() => {
+          nativeFocused.set(false);
+          props.onBlur?.();
+        }}
+        onOpenNote={props.onOpenNote}
+        onOpenIssue={props.onOpenIssue}
+        onEditorTelemetry={props.onEditorTelemetry}
+      />
+    </If>
   );
 }

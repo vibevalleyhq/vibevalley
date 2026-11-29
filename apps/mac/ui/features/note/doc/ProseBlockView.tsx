@@ -265,6 +265,8 @@ export function ProseBlockView(props: {
           focused={props.focused}
           focusRequest={props.focusRequest}
           popupOpen={popupOpen()}
+          turnIntoBlock={props.block}
+          onTurnInto={props.onUpdate}
           textClass="w-full min-w-0 text-base leading-7 text-ink"
           lineHeightPx={28}
           onFocus={() => {

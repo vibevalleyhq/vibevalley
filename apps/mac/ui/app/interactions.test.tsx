@@ -306,7 +306,7 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   fake.clearCalls();
   await app.press("id:content-nav-note-doc");
   await fake.pump(app);
-  expect(app.count("id:content-nav-templates")).toBe(1);
+  expect(app.count("id:content-nav-templates")).toBe(0);
   await app.press("id:content-new-btn");
   await fake.pumpUntil(app, () => app.count("id:content-new-from-template") === 1);
   expect(app.count("id:content-new-doc")).toBe(1);
@@ -323,7 +323,9 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   expect(createCall?.payload).toMatchObject({ noteType: "doc" });
   expect(app.texts()).toContain(created[0]?.title);
 
-  await app.press("id:content-nav-templates");
+  await app.press("id:content-new-btn");
+  await fake.pumpUntil(app, () => app.count("id:content-new-from-template") === 1);
+  await app.press("id:content-new-from-template");
   await fake.pumpUntil(app, () => app.count("id:content-template-modal") === 1);
   await app.keyboard.press("escape");
   await fake.pumpUntil(app, () => app.count("id:content-template-modal") === 0);
@@ -362,7 +364,7 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   expect(app.count("id:note-header")).toBe(1);
 });
 
-test("presence & file suggestions: NoteDirectoryView renders live peer pills and accepts/rejects via Tab/Esc", async () => {
+test("presence & file suggestions: NoteDirectoryView renders live peer faces and accepts/rejects from the suggestion strip", async () => {
   const nid = "art-mine" as NoteId;
   let resolved: { op: string; id: string } | undefined;
   const openSuggestion: Suggestion = {
@@ -414,7 +416,8 @@ test("presence & file suggestions: NoteDirectoryView renders live peer pills and
   });
   await fake.pump(app);
   expect(app.count("id:note-presence-pill")).toBe(1);
-  expect(app.texts().some((s) => s.includes("老周"))).toBe(true);
+  expect(app.count("id:collab-peer-session:w1")).toBe(1);
+  expect(app.texts()).toContain("老");
 
   await fake.emit(app, "note.presence.follow", { _tag: "Remove", peerId: "session:w1" });
   await fake.pump(app);
@@ -427,7 +430,7 @@ test("presence & file suggestions: NoteDirectoryView renders live peer pills and
   await fake.pumpUntil(app, () => app.count("id:note-inline-suggestion") === 1);
   expect(app.enabled("id:inline-suggestion-accept")).toBe(true);
 
-  await app.keyboard.press("tab");
+  await app.press("id:inline-suggestion-accept");
   await fake.pumpUntil(app, () => resolved?.op === "accept");
   expect(resolved).toEqual({ op: "accept", id: "sug-durable-1" });
 
@@ -438,7 +441,7 @@ test("presence & file suggestions: NoteDirectoryView renders live peer pills and
     suggestions: [secondSuggestion],
   });
   await fake.pumpUntil(app, () => app.count("id:note-inline-suggestion") === 1);
-  await app.keyboard.press("escape");
+  await app.press("id:inline-suggestion-reject");
   await fake.pumpUntil(app, () => resolved?.op === "reject");
   expect(resolved).toEqual({ op: "reject", id: "sug-durable-2" });
 });
@@ -611,6 +614,8 @@ test("settings: general settings route renders controls and persists updates", a
   expect(fake.calls.find((c) => c.op === "setting.update")?.payload).toMatchObject({ locale: "en" });
   expect(fake.calls.find((c) => c.op === "host.locale")?.payload).toBe("en");
 
+  await app.press("id:settings-section-appearance");
+  await app.waitFor("id:theme-dark");
   await app.press("id:theme-dark");
   expect(fake.calls.find((c) => c.op === "host.theme")?.payload).toBe("dark");
 });
@@ -797,6 +802,8 @@ test("regression: defineStored preferences persist through nsh Storage and survi
   });
 
   await first.app.press("id:start-farm");
+  await first.app.press("id:settings-section-appearance");
+  await first.app.waitFor("id:theme-dark");
   await first.app.press("id:theme-dark");
   await first.app.press("id:scale-110");
   await first.app.waitUntil(() => {
@@ -817,6 +824,7 @@ test("regression: defineStored preferences persist through nsh Storage and survi
   await reloaded.app.waitUntil(() => reloaded.app.viewStyle("id:start-farm")?.backgroundColor !== undefined);
   expect(reloaded.app.viewStyle("id:start-workbench")?.backgroundColor).toBeUndefined();
 
+  await reloaded.app.press("id:settings-section-appearance");
   await reloaded.app.waitUntil(
     () => reloaded.app.viewStyle("id:theme-dark")?.backgroundColor !== undefined && reloaded.app.viewStyle("id:scale-110")?.backgroundColor !== undefined,
   );

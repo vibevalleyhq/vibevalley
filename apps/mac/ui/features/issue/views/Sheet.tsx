@@ -1,9 +1,10 @@
 import { Clipboard, context, effect, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
-import { Menu, MenuItem } from "nsh/base";
+import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
 
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -17,6 +18,23 @@ import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import type { Tone } from "../model/cards";
 
+export interface IssueDangerAction {
+  readonly label: string;
+  readonly testid: string;
+  /** Asked in a dialog first; left out when the act opens a dialog of its own. */
+  readonly question?: string | undefined;
+  readonly consequences?: readonly string[] | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly run: () => unknown;
+}
+
+export interface IssueParentCrumb {
+  readonly id: string;
+  readonly number?: number | undefined;
+  readonly title?: string | undefined;
+  readonly open: (id: string) => void;
+}
+
 export interface IssueChrome {
   readonly hasSheet: () => boolean;
   readonly wide: () => boolean;
@@ -25,6 +43,8 @@ export interface IssueChrome {
   readonly inspectorVisible: () => boolean;
   readonly bodyNoteHref: () => string | undefined;
   readonly trajectoryHref: () => string | undefined;
+  readonly danger: () => IssueDangerAction | undefined;
+  readonly parentCrumb: () => IssueParentCrumb | undefined;
   readonly mountSheet: () => void;
   readonly unmountSheet: () => void;
   readonly setWide: (on: boolean) => void;
@@ -32,6 +52,8 @@ export interface IssueChrome {
   readonly closeDrawer: () => void;
   readonly setBodyNoteHref: (href: string | undefined) => void;
   readonly setTrajectoryHref: (href: string | undefined) => void;
+  readonly setDanger: (action: IssueDangerAction | undefined) => void;
+  readonly setParentCrumb: (crumb: IssueParentCrumb | undefined) => void;
 }
 
 export const IssueChromeContext = context<IssueChrome | undefined>(undefined);
@@ -44,6 +66,8 @@ export function createIssueChrome(): IssueChrome {
   const drawerOpen = signal(false);
   const bodyNoteHref = signal<string | undefined>(undefined);
   const trajectoryHref = signal<string | undefined>(undefined);
+  const danger = signal<IssueDangerAction | undefined>(undefined);
+  const parentCrumb = signal<IssueParentCrumb | undefined>(undefined);
   return {
     hasSheet: () => sheetCount() > 0,
     wide,
@@ -52,6 +76,8 @@ export function createIssueChrome(): IssueChrome {
     inspectorVisible: () => (wide() ? desktopOpen() : drawerOpen()),
     bodyNoteHref,
     trajectoryHref,
+    danger,
+    parentCrumb,
     mountSheet: () => sheetCount.set(untracked(sheetCount) + 1),
     unmountSheet: () => sheetCount.set(Math.max(0, untracked(sheetCount) - 1)),
     setWide: (on) => {
@@ -67,7 +93,18 @@ export function createIssueChrome(): IssueChrome {
     },
     setBodyNoteHref: (href) => bodyNoteHref.set(href),
     setTrajectoryHref: (href) => trajectoryHref.set(href),
+    setDanger: (action) => danger.set(action),
+    setParentCrumb: (crumb) => parentCrumb.set(crumb),
   };
+}
+
+export function useIssueDanger(action: () => IssueDangerAction | undefined) {
+  const chrome = IssueChromeContext();
+  effect(() => {
+    if (!chrome) return;
+    chrome.setDanger(action());
+    return () => chrome.setDanger(undefined);
+  });
 }
 
 const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
@@ -77,7 +114,18 @@ const issueMoreItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hove
 export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
   const chrome = IssueChromeContext();
   const router = useRouter();
-  const hasAny = () => chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || props.issueNumber !== undefined;
+  const hasAny = () =>
+    chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || chrome?.danger() !== undefined || props.issueNumber !== undefined;
+  const asking = signal<IssueDangerAction | undefined>(undefined);
+  let confirming: IssueDangerAction | undefined;
+  const pickDanger = (action: IssueDangerAction) => {
+    if (action.disabled === true) return;
+    if (action.question === undefined) void action.run();
+    else {
+      confirming = action;
+      asking.set(action);
+    }
+  };
   return (
     <If when={hasAny()}>
       <Menu
@@ -130,7 +178,35 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
             </MenuItem>
           )}
         </If>
+        <If when={chrome?.danger()}>
+          {(action) => (
+            <>
+              <MenuSeparator class="my-1 h-px bg-line" />
+              <MenuItem
+                testID={action().testid}
+                onSelect={() => pickDanger(action())}
+                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
+              >
+                <Icon name="delete" size={13} tone="berry" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-berry">{action().label}</Text>
+              </MenuItem>
+            </>
+          )}
+        </If>
       </Menu>
+      <ConfirmDialog
+        open={asking() !== undefined}
+        onClose={() => asking.set(undefined)}
+        question={asking()?.question ?? asking()?.label ?? ""}
+        consequences={asking()?.consequences}
+        confirm={asking()?.label ?? ""}
+        testid={asking()?.testid ?? "issue-danger"}
+        onConfirm={() => {
+          // The dialog closes (clearing `asking`) before it confirms, so the act was kept aside when it was asked.
+          if (confirming) void confirming.run();
+          confirming = undefined;
+        }}
+      />
     </If>
   );
 }
@@ -197,8 +273,8 @@ export function IssueSheet(props: { heading: JSX.Element; main: JSX.Element; sid
   );
 }
 
-/** A label and its value, the label in a narrow muted column. */
-export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; children: JSX.Element }) {
+/** Every row ends in a 28px slot so value controls line up: rows whose control already ends in a clear/add button (`trailing`) fill it themselves, the rest get an empty spacer. */
+export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; trailing?: boolean; children: JSX.Element }) {
   const start = () => props.align === "start";
   return (
     <View class={`min-h-8 flex-row gap-2 py-0.5 ${start() ? "items-start" : "items-center"}`}>
@@ -213,6 +289,9 @@ export function Property(props: { label: string; icon?: JSX.Element; align?: "ce
           <Say>{props.children}</Say>
         </View>
       </View>
+      <If when={props.trailing !== true}>
+        <View class="w-6 shrink-0" />
+      </If>
     </View>
   );
 }
@@ -350,8 +429,12 @@ export function Pick<V extends string>(props: {
   searchable?: boolean | undefined;
   searchPlaceholder?: string | undefined;
   emptyText?: string | undefined;
+  /** The same mark the board shows for the value. */
+  optionMark?: ((value: V) => JSX.Element) | undefined;
 }) {
   const shown = () => props.options.find((o) => o.value === props.value)?.label ?? props.placeholder ?? "";
+  const known = (v: string): v is V => props.options.some((o) => o.value === v);
+  const markOf = (v: string) => (known(v) ? props.optionMark?.(v) : undefined);
   return (
     <If
       when={props.disabled === true}
@@ -369,13 +452,32 @@ export function Pick<V extends string>(props: {
           searchable={props.searchable}
           searchPlaceholder={props.searchPlaceholder}
           emptyText={props.emptyText}
+          renderOption={
+            props.optionMark === undefined
+              ? undefined
+              : (entry) => (
+                  <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                    <View class="w-4 shrink-0 items-center justify-center">{markOf(entry.value)}</View>
+                    <Text class="min-w-0 flex-1 truncate text-sm text-ink group-selected:font-medium">{entry.title}</Text>
+                  </View>
+                )
+          }
         />
       }
     >
-      <View testID={props.testid} accessibilityLabel={props.label} class="min-h-7 flex-row items-center px-2">
-        <Text class={`min-w-0 truncate text-sm ${props.value === "" ? "text-faint" : "text-ink"}`}>{shown()}</Text>
+      <View testID={props.testid} accessibilityLabel={props.label} class="min-h-7 min-w-0 flex-row items-center px-2">
+        <ReadOnlyValue empty={props.value === ""}>{shown()}</ReadOnlyValue>
       </View>
     </If>
+  );
+}
+
+export function ReadOnlyValue(props: { children: string; empty?: boolean | undefined }) {
+  return (
+    <View testID="readonly-value" class="min-h-7 min-w-0 flex-1 flex-row items-center gap-1">
+      <Text class={`min-w-0 flex-1 truncate text-sm ${props.empty === true ? "text-faint" : "text-muted"}`}>{props.children}</Text>
+      <Icon name="lock" size={11} tone="faint" />
+    </View>
   );
 }
 
@@ -407,35 +509,51 @@ export function IssueNumberPill(props: { number: number }) {
       onPress={copy}
       class="h-6 shrink-0 flex-row items-center gap-1 rounded-md border border-line bg-side px-2 hover:border-line-strong hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus"
     >
-      <Text class={`font-mono text-xs tabular-nums ${copied() ? "text-leaf" : "text-muted"}`}>{`#${props.number}`}</Text>
+      <Text class={`text-xs tabular-nums ${copied() ? "text-leaf" : "text-muted"}`}>{`#${props.number}`}</Text>
       <Icon name={copied() ? "check" : "copy"} size={12} tone={copied() ? "leaf" : "muted"} />
     </View>
   );
 }
 
-/** Parent issue link shown above the issue title when nested under a parent issue. */
+export function IssueParentCrumbView() {
+  const chrome = IssueChromeContext();
+  return (
+    <If when={chrome?.parentCrumb()}>
+      {(crumb) => {
+        const full = () => (crumb().number !== undefined ? `#${crumb().number} ${crumb().title ?? ""}`.trim() : t("web.issue.family.parent"));
+        return (
+          <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="shrink-0 flex-row items-center gap-2">
+            <View
+              role="button"
+              testID="parent-issue"
+              accessibilityLabel={full()}
+              tooltip={<Bubble text={full()} />}
+              onPress={() => crumb().open(crumb().id)}
+              class="h-6 shrink-0 flex-row items-center rounded-md px-1.5 hover:bg-hover"
+            >
+              <Text class="text-sm font-medium text-muted tabular-nums">{crumb().number !== undefined ? `#${crumb().number}` : full()}</Text>
+            </View>
+            <Icon name="next" size={10} tone="faint" />
+          </View>
+        );
+      }}
+    </If>
+  );
+}
+
 export function IssueTrail(props: {
   parentId?: string | undefined;
   parent?: Pick<Issue, "number" | "title"> | undefined;
   onOpenParent?: ((id: string) => void) | undefined;
 }) {
-  return (
-    <If when={props.parentId}>
-      {(parentId) => (
-        <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="mb-2.5 min-w-0 flex-row flex-wrap items-center gap-1.5">
-          <View
-            role="button"
-            testID="parent-issue"
-            onPress={() => props.onOpenParent?.(parentId())}
-            class="h-6 min-w-0 max-w-64 shrink flex-row items-center gap-1 overflow-hidden rounded-md border border-line bg-side px-2 hover:border-line-strong hover:bg-hover"
-          >
-            <Icon name="indent" size={12} tone="water" />
-            <Text class="min-w-0 flex-1 truncate text-xs text-water">
-              {props.parent ? `#${props.parent.number} ${props.parent.title}` : t("web.issue.family.parent")}
-            </Text>
-          </View>
-        </View>
-      )}
-    </If>
-  );
+  const chrome = IssueChromeContext();
+  effect(() => {
+    if (!chrome) return;
+    const id = props.parentId;
+    chrome.setParentCrumb(
+      id === undefined ? undefined : { id, number: props.parent?.number, title: props.parent?.title, open: (target) => props.onOpenParent?.(target) },
+    );
+    return () => chrome.setParentCrumb(undefined);
+  });
+  return <></>;
 }

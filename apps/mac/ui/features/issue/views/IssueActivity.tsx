@@ -6,15 +6,16 @@ import type { ChatMessage, Issue, IssueTimeline, Milestone, Note, Run } from "@v
 import { channelOf, plainText } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
+import { UserAvatar } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { Banner } from "../../../design/layout";
 import { Markdown } from "../../../design/Markdown";
-import { CountPill, Dot } from "../../../design/Tag";
+import { Dot } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
+import { api, newSendKey } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
 import { useCollabSlice } from "../../../infra/frame";
@@ -22,9 +23,10 @@ import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../.
 import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
 import { NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
-import { type ActivityItem, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
+import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
 import { useIssueRuns, useIssueTimeline } from "../model/history";
 import { localizeIssueError } from "../model/issueError";
+import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
 const conversationQuery = defineQuery({
@@ -110,43 +112,71 @@ function MilestoneRow(props: {
   );
 }
 
-function authorInitial(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "?";
-  return trimmed.slice(0, 1).toUpperCase();
-}
-
 function MessageRow(props: { message: ChatMessage; notes: readonly Note[]; now: number }) {
   const resolved = computed(() => resolveDescriptionNoteLinks(props.message.text, props.notes));
-  const isAgent = () => props.message.actor?.kind === "agent";
+  const agentId = () => (props.message.actor?.kind === "agent" ? props.message.actor.id : undefined);
+  // Same timeline as milestones: an avatar in the rail column, no card border around each comment.
   return (
-    <View testID="issue-message" class="min-w-0 rounded-xl border border-line bg-page px-4 py-3">
-      <View class="mb-2 flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          <View class="size-5 shrink-0 items-center justify-center rounded-full border border-line bg-side">
-            <If when={isAgent()} else={<Text class="text-2xs font-semibold text-muted">{authorInitial(props.message.name)}</Text>}>
-              <Icon name="agents" size={11} tone="muted" />
-            </If>
-          </View>
-          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.message.name}</Text>
-        </View>
-        <View tooltip={<Bubble text={momentText(props.message.at)} />} class="shrink-0">
-          <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.message.at, props.now)}</Text>
-        </View>
+    <View testID="issue-message" class="min-w-0 flex-row items-start gap-3 py-1">
+      <View class="w-5 shrink-0 items-center pt-0.5">
+        <If when={agentId()} else={<UserAvatar size={20} rounded="full" />}>
+          {(id) => <AgentFaceOf agent={id()} size={20} />}
+        </If>
       </View>
-      <If when={props.message.text.trim() !== "" || props.message.attachments.length === 0}>
-        <View testID="issue-message-body" class="min-w-0">
-          <Markdown size="sm" text={resolved().markdown} />
-          <NoteLinkPills links={resolved().links} />
+      <View class="min-w-0 flex-1 gap-1">
+        <View class="flex-row items-baseline gap-2">
+          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.message.name}</Text>
+          <View tooltip={<Bubble text={momentText(props.message.at)} />} class="shrink-0">
+            <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.message.at, props.now)}</Text>
+          </View>
         </View>
-      </If>
-      <If when={remainingMessageAttachments(props.message)}>{(files) => <Attachments files={files()} />}</If>
+        <If when={props.message.text.trim() !== "" || props.message.attachments.length === 0}>
+          <View testID="issue-message-body" class="min-w-0">
+            <Markdown size="sm" text={resolved().markdown} />
+            <NoteLinkPills links={resolved().links} />
+          </View>
+        </If>
+        <If when={remainingMessageAttachments(props.message)}>{(files) => <Attachments files={files()} />}</If>
+      </View>
     </View>
   );
 }
 
+function QuietMilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }>; now: number }) {
+  const m = () => props.item.milestone;
+  return (
+    <View testID="milestone" class="flex-row items-center gap-3 py-0.5">
+      <View class="w-5 shrink-0 items-center">
+        <Dot tone={milestoneTone(m().kind)} size={5} ring={false} />
+      </View>
+      <Text class="min-w-0 shrink truncate text-xs text-muted">
+        {m().who ? `${m().who} · ` : ""}
+        {localizeIssueError(plainText(m().text)).text}
+      </Text>
+      <View tooltip={<Bubble text={momentText(m().at)} />} class="shrink-0">
+        <Text class="text-2xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>
+      </View>
+    </View>
+  );
+}
+
+function dayLabel(at: number, now: number): string {
+  const d = new Date(Math.round(at));
+  const n = new Date(Math.round(now));
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(n) - midnight(d)) / 86_400_000);
+  if (days === 0) return t("web.issue.activity.today");
+  if (days === 1) return t("web.issue.activity.yesterday");
+  return d.getFullYear() === n.getFullYear()
+    ? t("web.issue.activity.date", { m: d.getMonth() + 1, d: d.getDate() })
+    : t("web.issue.activity.dateYear", { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() });
+}
+
 const asMilestone = (entry: ActivityItem) => (entry.kind === "milestone" ? entry : undefined);
 const asMessage = (entry: ActivityItem) => (entry.kind === "message" ? entry : undefined);
+const asItemRow = (row: ActivityRow) => (row.kind === "item" ? row : undefined);
+const asFoldRow = (row: ActivityRow) => (row.kind === "fold" ? row : undefined);
+const asDayRow = (row: ActivityRow) => (row.kind === "day" ? row : undefined);
 
 /** Unified chronological activity stream merging milestones, discussion comments, and expandable per-run steps. */
 export function IssueActivity(props: {
@@ -164,6 +194,8 @@ export function IssueActivity(props: {
   const notesQuery = useNotes(() => ({}));
   const allNotes = computed(() => ready(notesQuery, []));
   const commentDraft = signal("");
+  // The server refuses comments on closed issues; say so up front instead of after the user typed one.
+  const closedForComments = () => props.issue.status === "done" || props.issue.status === "canceled";
 
   const ownTimelineQuery = useIssueTimeline(
     () => props.issue,
@@ -183,6 +215,10 @@ export function IssueActivity(props: {
   const feed = useFollowed(thread);
 
   const items = computed(() => mergeIssueActivity(timeline()?.milestones ?? [], feed().messages, runs()));
+  const filter = signal<"all" | "comments">("all");
+  const expandedFolds = signal<ReadonlySet<string>>(new Set());
+  const rows = computed(() => arrangeActivity(items(), { filter: filter(), expanded: expandedFolds() }));
+  const commentCount = computed(() => items().filter((i) => i.kind === "message").length);
   const timelineLoading = computed(() => (props.timeline === undefined ? ownTimelineQuery.status() === "pending" : props.timelinePending === true));
   const chrome = IssueChromeContext();
 
@@ -192,20 +228,28 @@ export function IssueActivity(props: {
     return () => chrome?.setTrajectoryHref(undefined);
   });
 
+  // act.busy() only flips after the first await, so one keystroke reaching both onSubmit and the button
+  // could post twice; the synchronous flag plus a per-draft sendKey lets the server drop the duplicate.
+  let sending = false;
   const sendComment = () => {
     const raw = untracked(commentDraft);
     const text = raw.trim();
-    if (!text || act.busy()) return;
+    if (!text || sending || act.busy() || untracked(closedForComments)) return;
+    sending = true;
+    const sendKey = newSendKey();
     commentDraft.set("");
     void act
       .run(async () => {
-        await api.issue.comment.create({ id: props.issue.id, text });
+        await api.issue.comment.create({ id: props.issue.id, text, sendKey });
         await queries.invalidate({ prefix: ["issues", "conversation", props.issue.id] });
         await queries.invalidate({ prefix: ["issues", "timeline", props.issue.id] });
         return true;
       })
       .then((ok) => {
         if (ok !== true && untracked(commentDraft) === "") commentDraft.set(raw);
+      })
+      .finally(() => {
+        sending = false;
       });
   };
 
@@ -213,9 +257,23 @@ export function IssueActivity(props: {
     <View testID="issue-activity" accessibilityLabel={t("web.issue.activity.title")} class="mt-7 border-t border-line pt-5">
       <View class="mb-3 min-h-6 flex-row items-center gap-2">
         <Text class="text-xs font-semibold text-muted">{t("web.issue.activity.title")}</Text>
-        <If when={items().length > 0}>
-          <CountPill count={items().length} />
-        </If>
+        <View class="ml-auto flex-row items-center gap-0.5">
+          <Each of={["all", "comments"] as const} key={(f) => f}>
+            {(f) => (
+              <View
+                role="button"
+                testID={`issue-activity-filter-${f()}`}
+                onPress={() => filter.set(f())}
+                class={`h-6 flex-row items-center gap-1 rounded-md px-2 ${filter() === f() ? "bg-selected" : "hover:bg-hover"}`}
+              >
+                <Text class={`text-2xs ${filter() === f() ? "font-medium text-ink" : "text-muted"}`}>
+                  {f() === "all" ? t("web.issue.activity.filterAll") : t("web.issue.activity.filterComments")}
+                </Text>
+                <Text class="text-2xs text-faint tabular-nums">{f() === "all" ? items().length : commentCount()}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
       </View>
       <If when={feed().error}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
       <If when={thread() && feed().ready && !feed().complete}>
@@ -241,21 +299,43 @@ export function IssueActivity(props: {
           </View>
         }
       >
-        <View class="gap-2.5">
-          <Each of={items()} key={(entry) => entry.key}>
-            {(entry, i) => (
+        <View class="gap-1.5">
+          <Each of={rows()} key={(row) => row.key}>
+            {(row) => (
               <If
-                when={asMilestone(entry())}
-                else={<If when={asMessage(entry())}>{(msg) => <MessageRow message={msg().message} notes={allNotes()} now={now()} />}</If>}
+                when={asItemRow(row())}
+                else={
+                  <If
+                    when={asFoldRow(row())}
+                    else={<If when={asDayRow(row())}>{(d) => <Text class="pt-2 pb-0.5 text-2xs font-semibold text-faint">{dayLabel(d().at, now())}</Text>}</If>}
+                  >
+                    {(f) => (
+                      <View
+                        role="button"
+                        testID="issue-activity-fold"
+                        onPress={() => expandedFolds.set(new Set([...untracked(expandedFolds), f().key]))}
+                        class="flex-row items-center gap-3 rounded-md py-0.5 hover:bg-hover"
+                      >
+                        <View class="w-5 shrink-0 items-center">
+                          <Icon name="more" size={12} tone="faint" />
+                        </View>
+                        <Text class="text-xs text-faint">{t("web.issue.activity.folded", { n: f().items.length })}</Text>
+                      </View>
+                    )}
+                  </If>
+                }
               >
-                {(ms) => (
-                  <MilestoneRow
-                    item={ms()}
-                    nextIsMilestone={items()[i() + 1]?.kind === "milestone"}
-                    isLast={i() === items().length - 1}
-                    headSessionId={props.headSessionId}
-                    now={now()}
-                  />
+                {(r) => (
+                  <If
+                    when={asMilestone(r().item)}
+                    else={<If when={asMessage(r().item)}>{(msg) => <MessageRow message={msg().message} notes={allNotes()} now={now()} />}</If>}
+                  >
+                    {(ms) => (
+                      <If when={!r().quiet} else={<QuietMilestoneRow item={ms()} now={now()} />}>
+                        <MilestoneRow item={ms()} nextIsMilestone={false} isLast headSessionId={props.headSessionId} now={now()} />
+                      </If>
+                    )}
+                  </If>
                 )}
               </If>
             )}
@@ -267,22 +347,22 @@ export function IssueActivity(props: {
           multiline
           testID="issue-comment-input"
           accessibilityLabel={t("web.issue.conversation.placeholder")}
-          placeholder={t("web.issue.conversation.placeholder")}
+          placeholder={closedForComments() ? t("web.issue.conversation.closedPlaceholder") : t("web.issue.conversation.placeholder")}
           value={commentDraft()}
-          readonly={act.busy()}
+          readonly={act.busy() || closedForComments()}
           submitBehavior="submit"
           onChange={(e) => commentDraft.set(e.value)}
           onSubmit={sendComment}
           class="min-h-17 max-h-40 w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm leading-relaxed text-ink placeholder:text-faint"
         />
         <View class="flex-row items-center justify-between border-t border-line bg-side px-3 py-2">
-          <Text class="text-2xs text-faint">Enter</Text>
+          <Text class="text-2xs text-faint">{closedForComments() ? t("web.issue.conversation.closedHint") : t("web.issue.conversation.sendHint")}</Text>
           <Button
             size="compact"
             tone="primary"
             icon="send"
             testID="issue-comment-send"
-            disabled={act.busy() || commentDraft().trim() === ""}
+            disabled={act.busy() || closedForComments() || commentDraft().trim() === ""}
             onPress={sendComment}
           >
             {t("web.issue.conversation.postComment")}

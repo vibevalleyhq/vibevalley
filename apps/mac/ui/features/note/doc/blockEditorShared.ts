@@ -14,6 +14,9 @@ export interface BlockEditorCaretRect {
   readonly height: number;
 }
 
+/** Unregistering leaves a newer registration for the same block alone: a block's fields come and go in no fixed order. */
+export type RegisterCaretResolver = (blockId: string, resolver: (charOffset: number) => BlockEditorCaretRect | undefined) => () => void;
+
 export interface BlockEditorProbeSnapshot {
   readonly focusedBlockId: string | null;
   readonly activeTestId: string | null;

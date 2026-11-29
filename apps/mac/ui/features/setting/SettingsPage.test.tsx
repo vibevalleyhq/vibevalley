@@ -23,40 +23,34 @@ async function mountSettings(route: string, locale: "en" | "zh", configure?: (fa
   return { app, fake };
 }
 
-test("SettingsPage renders 5 orthogonal nav sections and switches Memory/Skills via capabilities subtab (en)", async () => {
+test("SettingsPage lays out two levels: grouped nav entries, one page each, no in-page tabs; legacy nested routes redirect (en)", async () => {
   const { app, fake } = await mountSettings("/settings/capabilities/skills", "en");
   expect(app.count("id:settings-nav")).toBe(1);
-  expect(app.count("id:settings-section-general")).toBe(1);
-  expect(app.count("id:settings-section-models")).toBe(1);
-  expect(app.count("id:settings-section-capabilities")).toBe(1);
-  expect(app.count("id:settings-section-integrations")).toBe(1);
-  expect(app.count("id:settings-section-about")).toBe(1);
-  expect(app.count("id:settings-section-profile")).toBe(0);
-  expect(app.count("id:settings-section-appearance")).toBe(0);
-  expect(app.count("id:settings-section-providers")).toBe(0);
-  expect(app.count("id:settings-section-voice")).toBe(0);
-  expect(app.count("id:settings-section-memory")).toBe(0);
-  expect(app.count("id:settings-section-skills")).toBe(0);
-  expect(app.count("id:settings-section-mcp")).toBe(0);
-  expect(app.count("id:settings-section-github")).toBe(0);
-  expect(app.count("id:settings-section-chat")).toBe(0);
-  expect(app.count("id:settings-section-remote")).toBe(0);
-  expect(app.count("id:settings-section-data")).toBe(0);
+  for (const id of ["profile", "general", "appearance", "providers", "models", "voice", "memory", "skills", "mcp", "github", "chat", "remote", "about"]) {
+    expect(app.count(`id:settings-section-${id}`)).toBe(1);
+  }
+  for (const gone of ["capabilities", "integrations", "data"]) expect(app.count(`id:settings-section-${gone}`)).toBe(0);
+  expect(app.texts()).not.toContain("Personal");
+  expect(app.texts()).not.toContain("System");
+  expect(app.texts()).toContain("Preferences");
+  expect(app.texts()).toContain("Connections");
 
-  expect(app.count("id:settings-capabilities")).toBe(1);
   expect(app.count("id:settings-skills")).toBe(1);
   expect(app.count("id:skills-book")).toBe(1);
-  expect(app.count("id:capabilities-go-runtimes")).toBe(1);
-  expect(app.count("id:capabilities-go-agents")).toBe(1);
+  expect(app.count("id:capabilities-subtab-memory")).toBe(0);
+  expect(app.count("id:capabilities-go-runtimes")).toBe(0);
 
-  await app.press("id:capabilities-subtab-memory");
+  await app.press("id:settings-section-memory");
   await fake.pumpUntil(app, () => app.count("id:memory-form") === 1);
   expect(app.count("id:settings-memory")).toBe(1);
-  expect(app.count("id:memory-form")).toBe(1);
+
+  await app.press("id:settings-section-voice");
+  await fake.pumpUntil(app, () => app.count("id:settings-voice") === 1);
+  expect(app.count("id:models-subtab")).toBe(0);
 });
 
 test("SettingsPage row-level instant search finds hits, jumps on click/Enter without clearing query, and highlights matching rows (en & zh)", async () => {
-  const { app, fake } = await mountSettings("/settings/general", "en", (f) => {
+  const { app, fake } = await mountSettings("/settings/profile", "en", (f) => {
     f.respond("remote.status", () => ({
       enabled: false,
       listening: false,
@@ -71,6 +65,7 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   expect(app.count("id:settings-search-results")).toBe(1);
   expect(app.count("id:settings-search-hit-memory-sources")).toBe(1);
   expect(app.count("id:settings-section-general")).toBe(0);
+  expect(app.count("id:settings-section-memory")).toBe(1);
 
   await app.press("id:settings-search-hit-memory-sources");
   await fake.pumpUntil(app, () => app.count("id:memory-form") === 1);
@@ -85,6 +80,20 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   await app.keyboard.press("enter");
   await fake.pumpUntil(app, () => app.count("id:appearance-specimen") === 1);
   expect(app.value("id:settings-search")).toBe("Theme");
+
+  await app.press("id:settings-search-clear");
+  await app.type("id:settings-search", "font");
+  const hitIds = () => ["mono-font", "terminal-font-size"].filter((id) => app.count(`id:settings-search-hit-${id}`) === 1);
+  expect(hitIds().length).toBe(2);
+  expect(app.count("id:settings-section-appearance")).toBe(1);
+  await app.keyboard.press("Escape");
+  expect(app.value("id:settings-search")).toBe("");
+  expect(app.count("id:settings-section-general")).toBe(1);
+
+  await app.type("id:settings-search", "font");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("enter");
+  await fake.pumpUntil(app, () => app.count("id:appearance-specimen") === 1);
 
   // Non-matching query displays empty state.
   await app.press("id:settings-search-clear");
@@ -103,45 +112,52 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   expect(zhApp.app.count("id:settings-search-hit-skills-catalog")).toBe(0);
 });
 
-test("SettingsPage merges General & Appearance (+ Profile) and Data & About cleanly (zh & en)", async () => {
-  const zh = await mountSettings("/settings/general", "zh");
+test("SettingsPage splits Profile, General and Appearance into their own pages under clear group names (zh & en)", async () => {
+  const zh = await mountSettings("/settings/profile", "zh");
   await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:profile-settings-page") === 1);
   expect(zh.app.count("id:desk")).toBe(0);
   const zhTexts = zh.app.texts();
-  expect(zhTexts).toContain("工作台与能力");
-  expect(zhTexts).toContain("连接与集成");
-  expect(zhTexts).toContain("数据与关于");
-  expect(zhTexts).toContain("通用与外观");
-  expect(zhTexts).toContain("模型与语音");
-  expect(zhTexts).toContain("记忆与能力");
-  expect(zhTexts).toContain("对整个 VibeValley");
-  expect(zhTexts).toContain("只对这台设备");
-  // Profile, General, and Appearance all render together on /settings/general.
-  expect(zh.app.count("id:profile-settings-page")).toBe(1);
-  expect(zh.app.count("id:start-workbench")).toBe(1);
-  expect(zh.app.count("id:theme-dark")).toBe(1);
+  for (const label of ["偏好", "模型", "能力", "连接", "个人资料", "通用", "外观", "模型商", "模型分配", "语音", "记忆", "技能", "数据与关于"]) {
+    expect(zhTexts).toContain(label);
+  }
+  expect(zh.app.count("id:start-workbench")).toBe(0);
+  expect(zh.app.count("id:theme-dark")).toBe(0);
+
+  await zh.app.press("id:settings-section-general");
+  await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:start-workbench") === 1);
+  expect(zh.app.texts()).toContain("对整个 VibeValley");
+  expect(zh.app.texts()).toContain("只对这台设备");
+  expect(zh.app.count("id:theme-dark")).toBe(0);
+
+  await zh.app.press("id:settings-section-appearance");
+  await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:theme-dark") === 1 && zh.app.count("id:appearance-specimen") === 1);
   expect(zh.app.count("id:motion-off")).toBe(1);
-  expect(zh.app.count("id:appearance-specimen")).toBe(1);
 
   await zh.app.press("id:settings-section-about");
   await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:about-version") === 1 && zh.app.count("id:data-storage-backend") === 1);
 
   const en = await mountSettings("/settings/general", "en");
-  await en.fake.pumpUntil(en.app, () => en.app.count("id:profile-settings-page") === 1);
+  await en.fake.pumpUntil(en.app, () => en.app.count("id:start-workbench") === 1);
   const enTexts = en.app.texts();
-  expect(enTexts).toContain("Workbench & Capabilities");
-  expect(enTexts).toContain("Connections & Integrations");
-  expect(enTexts).toContain("Data & About");
-  expect(enTexts).toContain("General & Appearance");
-  expect(enTexts).toContain("Models & Voice");
-  expect(enTexts).toContain("Memory & Capabilities");
-  expect(enTexts).toContain("For all of VibeValley");
-  expect(enTexts).toContain("This device only");
-  expect(en.app.count("id:theme-dark")).toBe(1);
-  expect(en.app.count("id:motion-off")).toBe(1);
+  for (const label of [
+    "Preferences",
+    "Models",
+    "Capabilities",
+    "Connections",
+    "Profile",
+    "General",
+    "Appearance",
+    "Model routing",
+    "Voice",
+    "Memory",
+    "Skills",
+    "Data & About",
+  ]) {
+    expect(enTexts).toContain(label);
+  }
 });
 
-test("SettingsPage redirects all 11 legacy routes cleanly", async () => {
+test("SettingsPage opens every flat page route and redirects the old nested ones", async () => {
   const cases: readonly { readonly route: string; readonly readyTestId: string }[] = [
     { route: "/settings/profile", readyTestId: "profile-settings-page" },
     { route: "/settings/appearance", readyTestId: "appearance-specimen" },
@@ -155,6 +171,11 @@ test("SettingsPage redirects all 11 legacy routes cleanly", async () => {
     { route: "/settings/chat/feishu", readyTestId: "connector-feishu" },
     { route: "/settings/remote", readyTestId: "remote-access-page" },
     { route: "/settings/data", readyTestId: "data-storage-backend" },
+    { route: "/settings/models/providers", readyTestId: "model-providers-form" },
+    { route: "/settings/models/voice", readyTestId: "voice-config" },
+    { route: "/settings/capabilities/memory", readyTestId: "memory-form" },
+    { route: "/settings/integrations/github", readyTestId: "github-token-form" },
+    { route: "/settings/integrations/chat/feishu", readyTestId: "connector-feishu" },
   ];
 
   const { app, fake } = await mountSettings("/settings/general", "en", (f) => {
@@ -172,69 +193,18 @@ test("SettingsPage redirects all 11 legacy routes cleanly", async () => {
   }
 });
 
-test("SettingsPage Integrations overview renders 4 live cards and navigates to sub-pages with back button", async () => {
+test("SettingsPage connection entries open their pages directly; the old overview route lands on MCP", async () => {
   const { app, fake } = await mountSettings("/settings/integrations", "en", (f) => {
-    f.respond("runtime.mcp.list", () => ({
-      serverName: "vibevalley",
-      stdioCommand: "vibevalley",
-      stdioArgs: ["mcp"],
-      httpUrl: "http://127.0.0.1:8790/mcp",
-      hosts: [
-        {
-          id: "claude",
-          label: "Claude Code",
-          installed: true,
-          configPath: "/Users/test/.claude.json",
-          status: { kind: "installed", transport: "stdio" },
-          supportsStdio: true,
-          supportsHttp: true,
-          stdioSnippet: "{}",
-        },
-        {
-          id: "codex",
-          label: "Codex",
-          installed: false,
-          configPath: "/Users/test/.codex/config.toml",
-          status: { kind: "notInstalled" },
-          supportsStdio: true,
-          supportsHttp: true,
-          stdioSnippet: "{}",
-        },
-      ],
-    }));
-    f.respond("github.get", () => ({
-      installed: false,
-      version: null,
-      loggedIn: true,
-      account: "octocat",
-      authMode: "token",
-      reason: "",
-      checkedAt: SCENARIO_NOW,
-    }));
-    f.respond("remote.status", () => ({
-      enabled: true,
-      listening: true,
-      port: 8791,
-      tailscaleOnline: false,
-      devices: [{ id: "d1", name: "iPhone", platform: "ios", scope: "remote", createdAt: SCENARIO_NOW }],
-    }));
+    f.respond("remote.status", () => ({ enabled: false, listening: false, port: 8791, tailscaleOnline: false, devices: [] }));
   });
-
-  await fake.pumpUntil(app, () => app.count("id:integrations-overview") === 1 && app.texts().includes("1/2 installed"));
-  expect(app.count("id:integration-card-mcp")).toBe(1);
-  expect(app.count("id:integration-card-github")).toBe(1);
-  expect(app.count("id:integration-card-chat")).toBe(1);
-  expect(app.count("id:integration-card-remote")).toBe(1);
-  expect(app.texts()).toContain("Connected via Token");
-  expect(app.texts()).toContain("Enabled · 1 devices");
-
-  await app.press("id:integration-open-mcp");
   await fake.pumpUntil(app, () => app.count("id:mcp-settings-page") === 1);
-  expect(app.count("id:integrations-back")).toBe(1);
-  expect(app.count("id:integrations-subtab")).toBe(1);
+  expect(app.count("id:integrations-overview")).toBe(0);
+  expect(app.count("id:integrations-back")).toBe(0);
 
-  await app.press("id:integrations-back");
-  await fake.pumpUntil(app, () => app.count("id:integrations-overview") === 1);
+  await app.press("id:settings-section-github");
+  await fake.pumpUntil(app, () => app.count("id:github-token-form") === 1);
+  await app.press("id:settings-section-remote");
+  await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
 });
 
 test("SettingsPage omits unlabelled lone file icon on /settings/models and /settings/capabilities/memory", async () => {
@@ -330,12 +300,10 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
   });
   await fake.pumpUntil(app, () => app.count("id:readiness") === 1);
 
-  // /settings/models/voice collapses the 3 identical MOSS account warnings into a single concise row.
   expect(app.count("id:readiness-row-lacking")).toBe(1);
   expect(app.count("id:readiness-fix")).toBe(1);
   expect(app.texts()).toContain("MOSS Live、实时视觉、通话：还没有 MOSS 账号");
 
-  // Navigating to /settings/providers redirects to /settings/models/providers and omits the redundant self-pointing 去设置 link.
   await app.press("id:readiness-fix");
   await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1);
   expect(app.count("id:readiness-row-ready")).toBe(1);
@@ -343,7 +311,6 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
   expect(app.count("id:readiness-fix")).toBe(0);
   expect(app.texts()).toContain("通话：还没有 MOSS 账号");
 
-  // Switching away from Models & Voice keeps only the target section selected.
   await app.press("id:settings-section-general");
   await fake.pumpUntil(app, () => app.count("id:settings-general") === 1);
   expect(app.count("id:model-providers-form")).toBe(0);
@@ -522,20 +489,19 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:models-empty-cta") === 1);
-  expect(app.count("id:models-subtab")).toBe(1);
+  expect(app.count("id:models-scene-summary")).toBe(1);
+  expect(app.count("id:scene-select-orchestrator-trigger")).toBe(0);
+  expect(app.count("id:models-subtab")).toBe(0);
   expect(app.count("id:settings-section-models")).toBe(1);
+  expect(app.count("id:settings-section-providers")).toBe(1);
 
-  // Clicking CTA on empty Scene Policy navigates to /settings/models/providers.
   await app.press("id:models-go-providers");
-  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-card-deepseek") === 1);
-  expect(app.count("id:provider-card-moss")).toBe(1);
-  expect(app.count("id:provider-card-minimax")).toBe(1);
-  expect(app.count("id:provider-card-kimi")).toBe(1);
-  expect(app.count("id:provider-card-openrouter")).toBe(1);
-  expect(app.count("id:provider-card-openai")).toBe(1);
-  expect(app.count("id:provider-card-anthropic")).toBe(1);
-  expect(app.count("id:provider-card-gemini")).toBe(1);
-  expect(app.count("id:provider-card-custom")).toBe(1);
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-row-deepseek") === 1);
+  for (const id of ["moss", "minimax", "kimi", "openrouter", "openai", "anthropic", "gemini", "custom"]) {
+    expect(app.count(`id:provider-row-${id}`)).toBe(1);
+  }
+  await app.press("id:provider-connect-deepseek");
+  await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek") === 1);
 
   // Enter DeepSeek API key and click Save & Verify -> auto-fetches models with capability tags.
   await app.type("id:provider-key-deepseek >> id:secret", "sk-deepseek-9999");
@@ -547,7 +513,7 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
   expect(app.texts()).toContain("Chat 对话");
 
   // Switch back to Scene Policy; empty CTA disappears and DeepSeek models are selectable for Chat scenes.
-  await app.press("id:models-subtab-policy");
+  await app.press("id:settings-section-models");
   await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1 && app.count("id:models-empty-cta") === 0);
   await app.press("id:scene-select-orchestrator-trigger");
   await fake.pumpUntil(app, () => app.count("text:deepseek-chat") >= 1);
@@ -642,4 +608,23 @@ test("SettingsPage general renders Dynamic Island toggle, granular controls, and
 
   await app.press("id:setting-island-agent-badge-laozhou");
   await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.showRuntimeBadge === false);
+});
+
+test("SettingsPage centres its reading column on a wide window instead of leaving the right quarter empty", async () => {
+  setLocale("en");
+  const fake = fakeHost(scenarios.typical, { route: "/settings/profile", locale: "en" });
+  const app = await open("../../app/main.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:profile-settings-page") === 1);
+  const pane = app.layout("id:settings-profile")!;
+  const column = app.layout("id:profile-settings-page")!;
+  const left = column.x - pane.x;
+  const right = pane.x + pane.width - (column.x + column.width);
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(24);
 });

@@ -86,7 +86,7 @@ export function TelemetryPopover(props: {
                 <View class={(quotaPct() ?? 100) <= 15 ? "h-full bg-wheat" : "h-full bg-accent"} style={{ width: `${quotaPct() ?? 0}%` }} />
               </View>
             </If>
-            <Text class={`font-mono text-2xs tabular-nums ${telemetryWarn() ? "text-warn-ink" : "text-muted"}`}>
+            <Text class={`text-2xs tabular-nums ${telemetryWarn() ? "text-warn-ink" : "text-muted"}`}>
               {`${showQuotaPill() ? (quotaPct() ?? 0) : props.telemetry.contextPct}%`}
             </Text>
           </View>
@@ -98,7 +98,7 @@ export function TelemetryPopover(props: {
               <View class="flex-row items-center justify-between gap-2">
                 <Text class="min-w-0 truncate text-xs font-medium text-muted">{t("web.shell.chat.telemetryQuotaTitle")}</Text>
                 <If when={quotaPct() !== undefined}>
-                  <Text class={`shrink-0 font-mono text-xs tabular-nums ${(quotaPct() ?? 100) <= 15 ? "font-semibold text-warn-ink" : "text-ink"}`}>
+                  <Text class={`shrink-0 text-xs tabular-nums ${(quotaPct() ?? 100) <= 15 ? "font-semibold text-warn-ink" : "text-ink"}`}>
                     {t("web.shell.chat.telemetryQuota", { pct: quotaPct() ?? 0 })}
                   </Text>
                 </If>
@@ -117,7 +117,7 @@ export function TelemetryPopover(props: {
               <View class="gap-1.5 rounded-lg border border-line bg-side p-2.5">
                 <View class="flex-row items-center justify-between gap-2">
                   <Text class="min-w-0 truncate text-xs font-medium text-muted">{t("web.shell.chat.telemetryContextTitle")}</Text>
-                  <Text class="shrink-0 font-mono text-xs text-ink tabular-nums">
+                  <Text class="shrink-0 text-xs text-ink tabular-nums">
                     {`${props.telemetry.contextPct}% · ${formatTokens(props.telemetry.contextUsed)}/${formatTokens(props.telemetry.contextWindow)}`}
                   </Text>
                 </View>
@@ -135,11 +135,11 @@ export function TelemetryPopover(props: {
               <View class="flex-row items-center justify-between gap-2 rounded-lg border border-line bg-side px-2.5 py-2">
                 <View class="min-w-0 gap-0.5">
                   <Text class="truncate text-xs font-medium text-muted">{t("web.shell.chat.telemetryCacheTitle")}</Text>
-                  <Text class="font-mono text-xs font-semibold text-ink tabular-nums">
+                  <Text class="text-xs font-semibold text-ink tabular-nums">
                     {t("web.shell.chat.telemetryTurns", { turns: props.telemetry.turns, tools: props.telemetry.toolCount })}
                   </Text>
                 </View>
-                <Text class="shrink-0 font-mono text-xs font-semibold text-ok-ink tabular-nums">
+                <Text class="shrink-0 text-xs font-semibold text-ok-ink tabular-nums">
                   {t("web.shell.chat.telemetryCache", { pct: props.telemetry.cacheHitPct })}
                 </Text>
               </View>

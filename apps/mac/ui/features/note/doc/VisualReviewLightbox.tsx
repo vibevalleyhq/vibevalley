@@ -398,7 +398,7 @@ export function VisualReviewLightbox(props: {
               <View class="shrink-0 flex-row flex-wrap items-start justify-between gap-3 border-b border-line bg-side px-4 py-3">
                 <View class="min-w-0 flex-1 gap-1">
                   <View class="flex-row flex-wrap items-center gap-2">
-                    <Text testID="visual-review-counter" class="font-mono text-xs font-medium text-muted tabular-nums">
+                    <Text testID="visual-review-counter" class="text-xs font-medium text-muted tabular-nums">
                       {`${(safeIndex() ?? 0) + 1} / ${props.rows.length}`}
                     </Text>
                     <If when={data().moduleText !== ""}>

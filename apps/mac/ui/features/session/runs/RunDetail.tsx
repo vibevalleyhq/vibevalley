@@ -7,13 +7,13 @@ import { oneLine, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules
 import { Button, ButtonLink } from "../../../design/Button";
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
+import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { spentText } from "../../../infra/base/format";
-import { useTimeout } from "../../../infra/base/timer";
 import { hostApi } from "../../../infra/bridge";
 import { useQueryClient } from "../../../infra/query";
 import { formatTokens } from "../../../infra/sessionRuns";
@@ -35,10 +35,8 @@ export function RunDetail(props: {
   approvals?: RunApprovals;
 }) {
   const client = useQueryClient();
-  const copiedId = signal(false);
   const rerunOpen = signal(false);
   const codeModeOpen = signal(false);
-  const resetCopy = useTimeout();
   const resumeAct = createAct((msg) => toast(msg));
   const compactAct = createAct((msg) => toast(msg));
   const proj = createSessionProjection(
@@ -49,7 +47,6 @@ export function RunDetail(props: {
   createEffect(
     () => props.entry.id,
     () => {
-      copiedId.set(false);
       rerunOpen.set(false);
       codeModeOpen.set(false);
     },
@@ -59,8 +56,6 @@ export function RunDetail(props: {
     const id = props.entry.id;
     void Clipboard.writeText(id).then(
       () => {
-        copiedId.set(true);
-        resetCopy(() => copiedId.set(false), 1500);
         toast(t("web.base.rich.copied"));
       },
       () => undefined,
@@ -89,6 +84,22 @@ export function RunDetail(props: {
       toast(res.compacted ? t("web.session.hub.compact.compacted") : (res.reason ?? t("web.session.hub.compact.skipped")));
     });
   };
+  const moreItems = computed<MoreItem[]>(() => [
+    ...(canCompact()
+      ? [
+          {
+            key: "compact-context",
+            label: t("web.session.hub.compact.button"),
+            icon: "collapse" as const,
+            onSelect: compactContext,
+          },
+        ]
+      : []),
+    ...(canRunCode()
+      ? [{ key: "codemode-open", label: t("web.session.hub.codemode.button"), icon: "bolt" as const, onSelect: () => codeModeOpen.set(true) }]
+      : []),
+    { key: "copy-id", label: t("web.session.hub.copyId"), icon: "copy", onSelect: copyRunId },
+  ]);
   const terminalCwd = () => {
     if (props.entry.kind !== "worker") return undefined;
     const s = props.entry.live ?? props.entry.session;
@@ -181,25 +192,6 @@ export function RunDetail(props: {
             </If>
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">
-            <If when={canCompact()}>
-              <Button size="compact" icon="collapse" testID="run-compact-context" disabled={compactAct.busy()} onPress={compactContext}>
-                {t("web.session.hub.compact.button")}
-              </Button>
-            </If>
-            <If when={canRunCode()}>
-              <Button size="compact" icon="bolt" testID="run-codemode-open" onPress={() => codeModeOpen.set(true)}>
-                {t("web.session.hub.codemode.button")}
-              </Button>
-            </If>
-            <Button
-              size="compact"
-              testID="run-copy-id"
-              icon={copiedId() ? "check" : "copy"}
-              tooltip={<Bubble text={copiedId() ? t("web.base.rich.copied") : t("web.base.rich.copy")} />}
-              onPress={copyRunId}
-            >
-              {copiedId() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
-            </Button>
             <If when={workerIssueId()}>
               {(issueId) => (
                 <ButtonLink size="compact" href={`/issues/${encodeURIComponent(issueId())}`} icon="issues" testID="run-open-issue">
@@ -210,6 +202,7 @@ export function RunDetail(props: {
             <ButtonLink size="compact" href={`/agents/${encodeURIComponent(profileId())}`} icon="agents" testID="run-open-profile">
               {t("web.session.hub.openProfile")}
             </ButtonLink>
+            <MoreMenu label={t("web.session.hub.more")} testid="run-detail-more" items={moreItems()} />
           </View>
         </View>
         <If when={hasTelemetryBar()}>
@@ -227,7 +220,7 @@ export function RunDetail(props: {
                     class="h-5 flex-row items-center gap-1 rounded-sm border border-line bg-page px-1.5"
                   >
                     <Icon name="spend" size={11} tone="muted" />
-                    <Text class="whitespace-nowrap font-mono text-2xs font-medium text-ink tabular-nums">{spentText(s())}</Text>
+                    <Text class="whitespace-nowrap text-2xs font-medium text-ink tabular-nums">{spentText(s())}</Text>
                   </View>
                 )}
               </If>
@@ -237,7 +230,7 @@ export function RunDetail(props: {
               <If when={rollup().llmRetries > 0}>
                 <View testID="run-detail-retry-badge" class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5">
                   <Icon name="retry" size={11} tone="warn-ink" />
-                  <Text class="whitespace-nowrap font-mono text-2xs font-medium text-warn-ink tabular-nums">
+                  <Text class="whitespace-nowrap text-2xs font-medium text-warn-ink tabular-nums">
                     {t("web.session.hub.telemetry.retries", { n: rollup().llmRetries })}
                   </Text>
                 </View>
@@ -245,7 +238,7 @@ export function RunDetail(props: {
               <If when={rollup().runErrors > 0}>
                 <View testID="run-detail-error-badge" class="h-5 flex-row items-center gap-1 rounded-sm bg-bad-soft px-1.5">
                   <Icon name="cross" size={11} tone="berry" />
-                  <Text class="whitespace-nowrap font-mono text-2xs font-medium text-berry tabular-nums">
+                  <Text class="whitespace-nowrap text-2xs font-medium text-berry tabular-nums">
                     {t("web.session.hub.telemetry.errors", { n: rollup().runErrors })}
                   </Text>
                 </View>

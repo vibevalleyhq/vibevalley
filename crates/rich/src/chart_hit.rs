@@ -334,7 +334,7 @@ pub(crate) fn render_chart_legend(
         .flex_wrap()
         .items_center()
         .gap(px(6.0))
-        .mt(px(4.0))
+        .mb(px(4.0))
         .px(px(2.0));
 
     for item in series {
@@ -373,19 +373,24 @@ pub(crate) fn render_chart_legend(
         if is_hidden {
             label_el = label_el.line_through();
         }
-        pill = pill.child(label_el);
+        pill = pill.child(label_el).tooltip(render_legend_hint(solo_hint.clone()));
         container = container.child(pill);
     }
 
-    container = container.child(
-        text(solo_hint)
-            .font_family(DIAGRAM_FONT_SANS)
-            .text_size(px(10.0))
-            .text_color(AdaptiveUi::MUTED)
-            .ml(px(4.0)),
-    );
-
     container.into_element()
+}
+
+/// The legend's click/Alt+click hint as a hover bubble (ink pill, page text), matching the workbench `Bubble`.
+fn render_legend_hint(hint: SharedString) -> AnyElement {
+    view()
+        .test_id("chart-legend-hint")
+        .max_w(px(288.0))
+        .rounded_md()
+        .bg(AdaptiveUi::INK)
+        .px(px(10.0))
+        .py(px(6.0))
+        .child(text(hint).font_family(DIAGRAM_FONT_SANS).text_size(px(11.0)).text_color(AdaptiveUi::PAGE))
+        .into_element()
 }
 
 /// Applies an interactive legend toggle (`alt_solo = true` solos/un-solos; otherwise toggles `idx`).
@@ -583,6 +588,14 @@ impl VvRichExport {
     /// Compiles a standalone Typst snippet to SVG + retina PNG preview and structured diagnostics.
     pub fn render_typst_svg(source: String, note_dir: Option<String>, dark: bool, max_width: Option<f64>) -> String {
         crate::typst::render_typst_svg_json(&source, note_dir.as_deref(), dark, max_width)
+    }
+
+    /// Typesets a LaTeX formula and returns `{ ok }` or `{ ok: false, error }` so editors can show why it stays source.
+    pub fn check_math(source: String, display: bool) -> String {
+        match crate::math::math_render_error(&source, display) {
+            None => serde_json::json!({ "ok": true }).to_string(),
+            Some(error) => serde_json::json!({ "ok": false, "error": error }).to_string(),
+        }
     }
 
     /// Instruments an interactive SVG stage with theme tokens, `state_json`, and `active_step`

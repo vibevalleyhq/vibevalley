@@ -344,9 +344,10 @@ export function useCommandLine() {
 }
 
 export function CommandLineRow(props: { state: Accessor<CommandLineState | undefined>; onInstall: () => void; onRemove: () => void; last?: boolean }) {
+  const reveal = currentHost().reveal;
   const hint = (s: CommandLineState) =>
     s.taken
-      ? t("web.setting.about.cliTaken", { link: s.link })
+      ? undefined
       : !s.installed
         ? t("web.setting.about.cliHint", { command: s.command })
         : s.onPath
@@ -355,7 +356,31 @@ export function CommandLineRow(props: { state: Accessor<CommandLineState | undef
   return (
     <If when={props.state()}>
       {(s) => (
-        <SettingRow label={t("web.setting.about.cli")} hint={hint(s())} last={props.last}>
+        <SettingRow
+          label={t("web.setting.about.cli")}
+          hint={hint(s())}
+          last={props.last}
+          below={
+            // A file already at the link is a problem to clear, not a description.
+            <If when={s().taken}>
+              <>
+                <View testID="cli-taken" role="alert" class="min-w-0 flex-1 flex-row items-start gap-1.5">
+                  <View class="mt-0.5 shrink-0">
+                    <Icon name="warn" size={12} tone="wheat" />
+                  </View>
+                  <Text class="min-w-0 flex-1 text-xs leading-snug font-medium text-warn-ink">{t("web.setting.about.cliTaken", { link: s().link })}</Text>
+                </View>
+                <If when={reveal}>
+                  {(r) => (
+                    <Button size="compact" icon="open" testID="cli-reveal" onPress={() => r()(s().link)}>
+                      {t("web.setting.about.reveal")}
+                    </Button>
+                  )}
+                </If>
+              </>
+            </If>
+          }
+        >
           <Text testID="cli-state" class="font-mono text-xs text-muted">
             {s().command}
           </Text>

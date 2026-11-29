@@ -1,7 +1,7 @@
 import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
-import { setLocale } from "@vibevalley/i18n";
+import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { BaseColumnKindValues, type BaseColumn, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
@@ -78,7 +78,8 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
 
   await app.waitFor("id:note-base-view");
   expect(app.count("id:base-table-view")).toBe(1);
-  expect(app.count("id:base-decoration-banner")).toBe(1);
+  expect(app.count("id:base-decoration-banner")).toBe(0);
+  expect(app.count("id:base-decoration-subtitle")).toBe(1);
   expect(app.count("id:base-table-summary")).toBe(1);
   expect(app.count("id:base-summary-strip")).toBe(0);
   expect(app.texts()).toContain("Sum: 30");
@@ -131,14 +132,14 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-view-switcher-table");
   await app.waitFor("id:base-table-view");
 
-  // Row = Page drawer: 3 display modes, linked row opens existing page; unlinked row creates page.
   await app.press("id:base-row-peek-r1");
   await app.waitFor("id:base-row-drawer");
-  expect(app.count("id:base-row-mode-modal")).toBe(1);
-  expect(app.count("id:base-row-mode-full")).toBe(1);
-  await app.press("id:base-row-mode-modal");
-  await app.waitFor("id:base-row-mode-side");
-  await app.press("id:base-row-mode-side");
+  expect(app.count("id:base-row-mode-cycle")).toBe(1);
+  expect(app.count("id:base-row-drawer-close")).toBe(1);
+  for (let i = 0; i < 3; i++) {
+    await app.press("id:base-row-mode-cycle");
+    await app.waitFor("id:base-row-mode-cycle");
+  }
   expect(app.count("id:base-row-open-page")).toBe(1);
   await app.press("id:base-row-open-page");
   await app.waitFor("text:openNote:note-page-1");
@@ -211,4 +212,53 @@ test("regression: baseCellAsMediaItems preserves data:image URIs intact without 
   expect(baseCellAsMediaItems({ _tag: "text", value: dataUri })).toEqual([dataUri]);
   expect(baseCellAsMediaItems({ _tag: "text", value: "asset/a.png, asset/b.png" })).toEqual(["asset/a.png", "asset/b.png"]);
   expect(baseCellAsMediaItems({ _tag: "strings", items: [dataUri, ""] })).toEqual([dataUri]);
+});
+
+test("Base grid selects before editing, column headers open a quick menu, kind changes confirm, and a new row opens its title", async () => {
+  setLocale("en");
+  const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
+  await app.waitFor("id:note-base-view");
+
+  await app.press("id:base-cell-select-r1-c_status");
+  expect(app.count("id:base-cell-select-opt-r1-c_status-todo")).toBe(0);
+  await app.press("id:base-cell-select-r1-c_status");
+  await app.waitFor("id:base-cell-select-opt-r1-c_status-todo");
+  expect(app.count("id:base-cell-select-clear-r1-c_status")).toBe(1);
+  await app.press("id:base-cell-select-opt-r1-c_status-done");
+
+  await app.press("id:base-col-header-c_score");
+  await app.waitFor("id:base-col-menu-c_score");
+  await app.press("id:base-col-menu-desc-c_score");
+  await app.waitFor("text:Sort: Score descending");
+
+  await app.press("id:base-col-header-c_score");
+  await app.press("id:base-col-menu-edit-c_score");
+  await app.waitFor("id:base-schema-popover-c_score");
+  expect(app.count("id:base-schema-kind-warning-c_score")).toBe(0);
+
+  await app.press("id:base-col-header-c_url");
+  await app.press("id:base-col-menu-delete-c_url");
+  await app.waitFor("id:base-col-delete-c_url-dialog");
+  expect(app.texts()).toContain(t("web.note.base.deleteColumnDetail"));
+  await app.press(`id:base-col-delete-c_url-dialog >> text:${t("web.base.verb.cancel")}`);
+  expect(app.count("id:base-col-delete-c_url-dialog")).toBe(0);
+
+  await app.press("id:base-add-row-inline");
+  await app.waitFor("text:upsert:new");
+  await app.waitFor("id:base-cell-input-r-3-c_title");
+
+  await app.press("id:base-col-header-c_url");
+  await app.press("id:base-col-menu-delete-c_url");
+  await app.press("id:base-col-delete-c_url-sure");
+  await app.waitFor("text:mutateCol:delete:c_url");
+
+  await app.press("id:base-row-peek-r1");
+  await app.waitFor("id:base-row-drawer");
+  expect(app.count("id:base-row-delete")).toBe(0);
+  await app.press("id:base-row-more");
+  await app.press("id:more-row-delete");
+  await app.waitFor("id:base-row-delete-dialog");
+  expect(app.texts()).toContain(t("web.note.base.deleteRowConfirm"));
+  await app.press("id:base-row-delete-sure");
+  await app.waitFor("text:mutateRow:delete:r1");
 });

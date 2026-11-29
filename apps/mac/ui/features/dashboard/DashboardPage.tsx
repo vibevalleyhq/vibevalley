@@ -6,7 +6,7 @@ import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionProfil
 import { AgentFace, OrchestratorFace } from "../../design/domain/Face";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
-import { Quiet } from "../../design/layout";
+import { PageHeader, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Dot, type DotTone } from "../../design/Tag";
 import { useOrchestrators } from "../../infra/agents";
@@ -18,6 +18,7 @@ import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { waitingOnUser } from "../inbox";
 import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, type RunStatusBadge, runStatusOf } from "../session";
+import { KpiCard } from "./Kpi";
 import { MorningDigestPanel } from "./MorningDigestPanel";
 import { RetroView } from "./RetroView";
 
@@ -58,32 +59,6 @@ function entryTitle(entry: RunEntry): string {
     case "worker":
       return entry.live?.name ?? entry.session.name;
   }
-}
-
-function StatCard(props: { href: string; testid: string; icon: IconName; label: string; count: number; tone?: "default" | "bad" | "water" }) {
-  const numClass = () => {
-    switch (props.tone) {
-      case "bad":
-        return "text-berry";
-      case "water":
-        return "text-water";
-      default:
-        return "text-ink";
-    }
-  };
-  return (
-    <A
-      href={props.href}
-      testID={props.testid}
-      class="min-w-36 flex-1 rounded-xl border border-line bg-elevated px-3.5 py-3 hover:border-faint hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-    >
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="truncate text-xs font-medium text-muted">{props.label}</Text>
-        <Icon name={props.icon} size={14} tone="muted" />
-      </View>
-      <Text class={`mt-1.5 font-mono text-xl font-semibold tabular-nums ${numClass()}`}>{String(props.count)}</Text>
-    </A>
-  );
 }
 
 function QuickLinkCard(props: { href: string; testid: string; icon: IconName; label: string; hint: string }) {
@@ -133,35 +108,34 @@ function DashboardOverview() {
   return (
     <Scroll testID="dashboard-overview" class="min-h-0 flex-1 bg-page" contentClass="mx-auto w-full max-w-5xl gap-5 p-6">
       <View class="flex-row flex-wrap gap-3">
-        <StatCard
+        <KpiCard
           href="/dashboard/runs?scope=active"
           testid="dashboard-stat-working"
           icon="log"
           label={t("web.base.dashboard.stats.working")}
-          count={workingSessions().length}
-          tone={workingSessions().length > 0 ? "water" : "default"}
+          value={String(workingSessions().length)}
         />
-        <StatCard
+        <KpiCard
           href="/chat"
           testid="dashboard-stat-waiting"
           icon="chat"
           label={t("web.base.dashboard.stats.waiting")}
-          count={waitingCount()}
-          tone={waitingCount() > 0 ? "bad" : "default"}
+          value={String(waitingCount())}
+          alert={waitingCount() > 0}
         />
-        <StatCard
+        <KpiCard
           href="/issues?status=todo,in_progress"
           testid="dashboard-stat-issues"
           icon="issues"
           label={t("web.base.dashboard.stats.issues")}
-          count={openIssueCount()}
+          value={String(openIssueCount())}
         />
-        <StatCard
+        <KpiCard
           href="/issues?status=in_review"
           testid="dashboard-stat-review"
           icon="check"
           label={t("web.base.dashboard.stats.review")}
-          count={reviewIssueCount()}
+          value={String(reviewIssueCount())}
         />
       </View>
 
@@ -175,7 +149,7 @@ function DashboardOverview() {
                 <Text class="text-2xs text-faint">{t("web.base.dashboard.pulse.active", { n: workingSessions().length })}</Text>
               </If>
             </View>
-            <A href="/dashboard/runs" testID="dashboard-open-runs" class="text-xs font-medium text-water hover:underline">
+            <A href="/dashboard/runs" testID="dashboard-open-runs" class="text-xs text-muted underline hover:text-ink">
               {t("web.base.dashboard.pulse.openRuns")}
             </A>
           </View>
@@ -220,7 +194,7 @@ function DashboardOverview() {
         <View testID="dashboard-pending" class="min-w-64 flex-1 rounded-xl border border-line bg-elevated">
           <View class="flex-row items-center justify-between gap-2 border-b border-line px-4 py-2.5">
             <Text class="text-xs font-semibold text-muted">{t("web.base.dashboard.pending.title")}</Text>
-            <A href="/issues" testID="dashboard-open-issues" class="text-xs font-medium text-water hover:underline">
+            <A href="/issues" testID="dashboard-open-issues" class="text-xs text-muted underline hover:text-ink">
               {t("web.base.dashboard.pending.openIssues")}
             </A>
           </View>
@@ -273,7 +247,7 @@ function DashboardOverview() {
       <View testID="dashboard-recent-runs" class="rounded-xl border border-line bg-elevated">
         <View class="flex-row items-center justify-between gap-2 border-b border-line px-4 py-2.5">
           <Text class="text-xs font-semibold text-muted">{t("web.base.dashboard.recent.title")}</Text>
-          <A href="/dashboard/runs" class="text-xs font-medium text-water hover:underline">
+          <A href="/dashboard/runs" class="text-xs text-muted underline hover:text-ink">
             {t("web.base.dashboard.pulse.openRuns")}
           </A>
         </View>
@@ -301,7 +275,7 @@ function DashboardOverview() {
                       <Text class="truncate text-xs text-muted">{t(`web.session.hub.status.${badge()}`)}</Text>
                     </View>
                     <If when={at() > 0}>
-                      <Text class="shrink-0 font-mono text-xs text-faint tabular-nums">{ago(at(), now())}</Text>
+                      <Text class="shrink-0 text-xs text-faint tabular-nums">{ago(at(), now())}</Text>
                     </If>
                   </A>
                 );
@@ -338,33 +312,28 @@ export function DashboardPage(props: { tab?: DashboardTab | undefined; approvals
   const activeCount = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => !isFreeUserSession(s) && s.phase._tag === "working").length);
   return (
     <View testID="dashboard-page" class="h-full min-h-0 flex-1 bg-page">
-      <View
-        testID="dashboard-header"
-        desktop={{ windowDrag: true }}
-        class="h-11 shrink-0 flex-row items-center justify-between gap-3 border-b border-line bg-page px-4"
-      >
-        <View class="min-w-0 flex-row items-center gap-2">
-          <Text role="header" class="truncate text-sm font-semibold text-ink">
-            {t("web.base.dashboard.title")}
-          </Text>
-        </View>
-        <Segmented
-          label={t("web.base.dashboard.tabsLabel")}
-          testid="dashboard-tabs"
-          value={tab()}
-          options={[
-            { value: "overview", label: t("web.base.dashboard.tab.overview") },
-            { value: "retro", label: t("web.base.dashboard.tab.retro") },
-            {
-              value: "runs",
-              label: t("web.base.dashboard.tab.runs"),
-              count: activeCount() > 0 ? activeCount() : undefined,
-              countTone: "water",
-            },
-          ]}
-          onChange={(next) => router.navigate(tabPath(next))}
-        />
-      </View>
+      <PageHeader
+        testid="dashboard-header"
+        title={t("web.base.dashboard.title")}
+        right={
+          <Segmented
+            label={t("web.base.dashboard.tabsLabel")}
+            testid="dashboard-tabs"
+            value={tab()}
+            options={[
+              { value: "overview", label: t("web.base.dashboard.tab.overview") },
+              { value: "retro", label: t("web.base.dashboard.tab.retro") },
+              {
+                value: "runs",
+                label: t("web.base.dashboard.tab.runs"),
+                count: activeCount() > 0 ? activeCount() : undefined,
+                countTone: "water",
+              },
+            ]}
+            onChange={(next) => router.navigate(tabPath(next))}
+          />
+        }
+      />
       <If when={tab() === "overview"}>
         <DashboardOverview />
       </If>

@@ -71,13 +71,13 @@ function WorktreeRow(props: {
                   <If when={(w().ahead ?? 0) > 0}>
                     <View class="flex-row items-center gap-0.5">
                       <Icon name="moveUp" size={10} tone="leaf" />
-                      <Text class="font-mono text-2xs font-medium text-leaf">{w().ahead}</Text>
+                      <Text class="tabular-nums text-2xs font-medium text-leaf">{w().ahead}</Text>
                     </View>
                   </If>
                   <If when={(w().behind ?? 0) > 0}>
                     <View class="flex-row items-center gap-0.5">
                       <Icon name="moveDown" size={10} tone="warn-ink" />
-                      <Text class="font-mono text-2xs font-medium text-warn-ink">{w().behind}</Text>
+                      <Text class="tabular-nums text-2xs font-medium text-warn-ink">{w().behind}</Text>
                     </View>
                   </If>
                   <If

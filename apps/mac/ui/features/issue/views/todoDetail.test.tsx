@@ -1,6 +1,8 @@
 import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
+import { setLocale, t } from "@vibevalley/i18n";
+import "@vibevalley/i18n/catalogs";
 import type { Attachment, DocView, Issue, Note } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -224,13 +226,14 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
   await app.press("id:issue-edit-criteria-done");
   await fake.pumpUntil(app, () => app.count("id:issue-criteria-preview") === 1 && app.count("id:todo-criterion") === 3);
 
-  // Inspector TagEditor collapses 8 preset tags behind click-to-edit toggle in resting state (#143).
   expect(app.count("id:issue-tag-toggle")).toBe(1);
-  expect(app.count("id:tag-preset-UX")).toBe(0);
+  expect(app.count("id:issue-tag-input")).toBe(0);
   await app.press("id:issue-tag-toggle");
-  await fake.pumpUntil(app, () => app.count("id:tag-preset-UX") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-tag-input") === 1);
+  await app.type("id:issue-tag-input", "brand-new-tag");
+  await fake.pumpUntil(app, () => app.count("id:tag-create") === 1);
   await app.press("id:issue-tag-toggle");
-  await fake.pumpUntil(app, () => app.count("id:tag-preset-UX") === 0);
+  await fake.pumpUntil(app, () => app.count("id:issue-tag-input") === 0);
 
   // Clicking Save triggers lightweight saved status feedback (#136).
   await app.press("id:issue-save");
@@ -269,7 +272,7 @@ test("TodoDetail displays agent.validate readiness diagnostics and can mount a l
   expect(fake.calls.some((c) => c.op === "repo.mount")).toBe(true);
 });
 
-test("TodoDetail inspector scrolls smoothly at 900x720 so bottom delete button is never clipped", async () => {
+test("TodoDetail keeps delete out of the inspector: the top bar's more menu asks before it deletes", async () => {
   const baseTodo =
     scenarios.typical.state.board.issues.find((i) => i.status === "backlog") ?? scenarios.typical.state.board.issues.find((i) => i.status === "todo");
   if (!baseTodo) throw new Error("typical scenario must include a backlog or todo issue");
@@ -301,15 +304,17 @@ test("TodoDetail inspector scrolls smoothly at 900x720 so bottom delete button i
     await app.press("id:issue-inspector-toggle");
     await fake.pumpUntil(app, () => app.count("id:issue-inspector-scroll") === 1);
   }
+  expect(app.count("id:issue-remove")).toBe(0);
+
+  await app.press("id:issue-more-menu");
   await fake.pumpUntil(app, () => app.count("id:issue-remove") === 1);
-  await app.press("id:sheet-more");
-  await fake.pump(app);
-  await app.scroll("id:issue-inspector-scroll", 600);
-  await fake.pump(app);
-  const removeBox = app.layout("id:issue-remove");
-  expect(removeBox).toBeDefined();
-  expect(removeBox!.clipped).toBe(false);
-  expect(removeBox!.y + removeBox!.height).toBeLessThanOrEqual(720);
+  await app.press("id:issue-remove");
+  await fake.pumpUntil(app, () => app.count("id:issue-remove-dialog") === 1);
+  setLocale("zh");
+  expect(app.texts()).toContain(t("web.issue.todo.removeBody"));
+  expect(fake.calls.some((c) => c.op === "issue.delete")).toBe(false);
+  await app.press("id:issue-remove-sure");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.delete"));
 });
 
 test("TodoDetail truncates long parent trail pill without colliding with #N and omits duplicate calendar icon in DatePropertyEditor", async () => {

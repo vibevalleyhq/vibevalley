@@ -34,13 +34,9 @@
     "copyPath": "Copy path",
     "removeWorktree": "Delete worktree",
     "files": "Files",
-    "filesTip": "Project files",
     "gitChanges": "Changes",
-    "gitChangesTip": "Project changes & staged",
     "gitBranches": "Branches",
-    "gitBranchesTip": "Local branches & worktrees",
-    "gitCommits": "Commits",
-    "gitCommitsTip": "Commit history"
+    "gitCommits": "Commits"
   },
   "fileTree": {
     "title": "Files",
@@ -132,6 +128,7 @@
       "search": "Search"
     },
     "groups": {
+      "recent": "Recent",
       "issues": "Issues",
       "artifacts": "Notes",
       "runs": "Trajectory Runs"

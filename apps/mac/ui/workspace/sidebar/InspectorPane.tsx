@@ -4,7 +4,6 @@ import { Button } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 
 import { motionClass } from "../../design/motion";
-import { Bubble } from "../../design/Tip";
 import { act, frame } from "../../infra/bridge";
 import { FileTree, filesFrameSchema } from "../FileTree";
 import { GitPanel, gitFrameSchema, type GitTab } from "../GitPanel";
@@ -23,12 +22,11 @@ export function InspectorPane() {
   const gitCount = computed(() => (git()?.staged?.length ?? 0) + (git()?.changes?.length ?? 0) + conflictCount());
   const currentView = computed(() => (panel() === "git" ? `git:${gitTab()}` : panel()));
 
-  const inspectorTabs: { id: string; label: string; tip: string; badge?: () => number; danger?: () => boolean; onSelect: () => void }[] = [
-    { id: "files", label: t("web.shell.sidebar.files"), tip: t("web.shell.sidebar.filesTip"), onSelect: () => act({ type: "show_panel", panel: "files" }) },
+  const inspectorTabs: { id: string; label: string; badge?: () => number; danger?: () => boolean; onSelect: () => void }[] = [
+    { id: "files", label: t("web.shell.sidebar.files"), onSelect: () => act({ type: "show_panel", panel: "files" }) },
     {
       id: "git:changes",
       label: t("web.shell.sidebar.gitChanges"),
-      tip: t("web.shell.sidebar.gitChangesTip"),
       badge: gitCount,
       danger: () => conflictCount() > 0,
       onSelect: () => {
@@ -39,7 +37,6 @@ export function InspectorPane() {
     {
       id: "git:branches",
       label: t("web.shell.sidebar.gitBranches"),
-      tip: t("web.shell.sidebar.gitBranchesTip"),
       onSelect: () => {
         gitTab.set("branches");
         if (panel() !== "git") act({ type: "show_panel", panel: "git" });
@@ -48,7 +45,6 @@ export function InspectorPane() {
     {
       id: "git:commits",
       label: t("web.shell.sidebar.gitCommits"),
-      tip: t("web.shell.sidebar.gitCommitsTip"),
       onSelect: () => {
         gitTab.set("commits");
         if (panel() !== "git") act({ type: "show_panel", panel: "git" });
@@ -69,7 +65,6 @@ export function InspectorPane() {
                 onPress={() => item().onSelect()}
                 selected={isCur()}
                 accessibilityLabel={count() > 0 ? `${item().label} (${count()})` : item().label}
-                tooltip={<Bubble text={item().tip} />}
                 class={`h-6 flex-row items-center justify-center gap-1 rounded-md px-2 ${motionClass("transition-opacity duration-120 ease-out")} active:opacity-80 focus-visible:outline-2 focus-visible:outline-focus ${
                   isCur() ? "bg-selected" : "bg-transparent hover:bg-hover"
                 }`}

@@ -91,7 +91,7 @@ function mountProviderHost(route: string, locale: "en" | "zh", initial?: Provide
   return { fake, getCurrent: () => current };
 }
 
-test("ModelProvidersPage renders all 14 providers and allows adding and persisting a second connection on deepseek", async () => {
+test("ModelProvidersPage lists unconfigured providers compactly, connects deepseek, and persists a second connection", async () => {
   const { fake, getCurrent } = mountProviderHost("/settings/models/providers", "en");
 
   const app = await open("../../app/main.tsx", {
@@ -102,13 +102,14 @@ test("ModelProvidersPage renders all 14 providers and allows adding and persisti
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-card-deepseek") === 1);
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-row-deepseek") === 1);
 
   for (const adapter of ProviderConnectionAdapterValues) {
-    expect(app.count(`id:provider-card-${adapter}`)).toBe(1);
-    expect(app.count(`id:provider-logo-${adapter}`)).toBe(1);
+    expect(app.count(`id:provider-card-${adapter}`) + app.count(`id:provider-row-${adapter}`)).toBe(1);
   }
 
+  await app.press("id:provider-connect-deepseek");
+  await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek") === 1 && app.count("id:provider-logo-deepseek") === 1);
   await app.type("id:provider-key-deepseek >> id:secret", "sk-primary-1111");
   await app.press("id:provider-add-deepseek");
   await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek-2") === 1);
@@ -171,4 +172,69 @@ test("ModelsPage toggles native webSearch on orchestrator and saves deep search 
   expect(getCurrent().scenePolicies.find((p) => p.scene === "orchestrator")?.webSearch).toBe(true);
   expect(getCurrent().webSearch?.engine).toBe("tavily");
   expect(getCurrent().webSearch?.key.hint).toBe("…8888");
+});
+
+test("ModelsPage scene rows: capability in the group heading, switch under the hint, add-provider action where nothing can serve", async () => {
+  const initial: ProviderStatus = {
+    ...emptyProviderStatus(),
+    revision: 1,
+    connections: [
+      {
+        id: "kimi",
+        name: "Kimi",
+        adapter: "kimi",
+        enabled: true,
+        key: { source: "settings", hint: "…1234" },
+        models: [{ id: "kimi-k2-0905-preview", owner: "moonshot", capabilities: ["chat"] }],
+        verification: { status: "verified", checkedAt: SCENARIO_NOW },
+      },
+    ],
+  };
+  const { fake } = mountProviderHost("/settings/models", "en", initial);
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1);
+
+  expect(app.shows("id:scene-group-groupChat >> text:Chat & Text · Chat")).toBe(true);
+  expect(app.shows("id:scene-group-groupVoice >> text:Voice & Dictation · ASR / TTS")).toBe(true);
+
+  expect(app.count("id:scene-select-orchestrator-trigger")).toBe(1);
+  expect(app.count("id:scene-select-speech-trigger")).toBe(0);
+  expect(app.count("id:scene-add-provider-speech")).toBe(1);
+
+  const toggle = app.layout("id:scene-web-search-orchestrator")!;
+  const picker = app.layout("id:scene-select-orchestrator-trigger")!;
+  expect(toggle.x + toggle.width).toBeLessThan(picker.x);
+  const link = app.layout("id:provider-speech-open")!;
+  const addProvider = app.layout("id:scene-add-provider-speech")!;
+  expect(link.x + link.width).toBeLessThan(addProvider.x);
+
+  await app.press("id:scene-add-provider-speech");
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1);
+});
+
+test("ModelProvidersPage card says its key state once, in the heading", async () => {
+  const initial: ProviderStatus = {
+    ...emptyProviderStatus(),
+    revision: 1,
+    connections: [{ id: "deepseek", name: "DeepSeek", adapter: "deepseek", enabled: true, key: { source: null }, models: [] }],
+  };
+  const { fake } = mountProviderHost("/settings/providers", "en", initial);
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek") === 1);
+  expect(app.count("id:provider-status-deepseek")).toBe(1);
+  expect(app.count("id:provider-card-deepseek >> id:key-mark-unset")).toBe(0);
 });

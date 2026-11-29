@@ -57,7 +57,7 @@
     "generalAppearance": "General & Appearance",
     "appearance": "Appearance",
     "providers": "Model Providers",
-    "models": "Models & Model Policy",
+    "models": "Model routing",
     "modelsVoice": "Models & Voice",
     "capabilities": "Memory & Capabilities",
     "mcp": "MCP Integrations",
@@ -66,38 +66,27 @@
     "chat": "Chat Channels",
     "integrations": "Connections & Integrations",
     "width": "Navigation width (drag; double-click for the default)",
-    "groupWorkspace": "Workbench & Capabilities",
-    "groupConnect": "Connections & Integrations",
-    "groupAbout": "Data & About"
-  },
-  "generalAppearance": {
-    "intro": "Customize your profile card, language, startup screen, theme, animations, and terminal typography."
-  },
-  "modelsVoice": {
-    "intro": "Manage provider API keys, per-scene primary and fallback model policies, and the MOSS Live voice stage in one place.",
-    "tabPolicy": "Scene Policy",
-    "tabProviders": "Provider Keys",
-    "tabVoice": "Voice Stage"
+    "groupConnect": "Connections",
+    "profile": "Profile",
+    "general": "General",
+    "voice": "Voice",
+    "memory": "Memory",
+    "skills": "Skills",
+    "groupPersonal": "Personal",
+    "groupGeneral": "Preferences",
+    "groupModels": "Models",
+    "groupAgent": "Capabilities",
+    "groupSystem": "System"
   },
   "capabilitiesSection": {
-    "intro": "Configure external memory sources and browse built-in or installed skills.",
     "tabMemory": "External Memory",
-    "tabSkills": "Skills",
-    "jumpRuntimes": "Open Runtimes",
-    "jumpAgents": "Open Agents"
+    "tabSkills": "Skills"
   },
   "integrations": {
-    "intro": "Review and configure MCP host integrations, GitHub delivery credentials, chat channels, and remote pairing.",
-    "back": "All Integrations",
-    "configure": "Configure",
     "mcpHint": "Install VibeValley MCP into local coding tools or copy snippets",
     "githubHint": "Token and local gh CLI authentication for pushing PRs and checks",
     "chatHint": "WeChat, Feishu/Lark, and QQ messaging bridges",
-    "remoteHint": "Pair mobile apps and remote clients via LAN or Tailscale",
-    "readyCount": "{installed}/{total} installed",
-    "chatReady": "Bridges",
-    "remoteEnabled": "Enabled · {n} devices",
-    "remoteDisabled": "Off"
+    "remoteHint": "Pair mobile apps and remote clients via LAN or Tailscale"
   },
   "dataAboutSection": {
     "intro": "Inspect version, desktop auto-updates, CLI installation, local paths, and active storage backend."
@@ -237,7 +226,8 @@
     "legacyGlobalTitle": "Legacy global MCP config detected",
     "legacyGlobalBody": "Found legacy vibevalley entries in $HOME global host configs; clean up to avoid port conflicts",
     "cleanupLegacyGlobal": "Clean legacy global",
-    "cleanedLegacyToast": "Removed {count} legacy global MCP config(s)"
+    "cleanedLegacyToast": "Removed {count} legacy global MCP config(s)",
+    "params": "Connection"
   },
   "data": {
     "storageTitle": "Storage Backend",
@@ -340,5 +330,15 @@
   "remote": {
     "toggleLabel": "Mobile & client listener",
     "toggleHint": "Allow paired devices to connect to this Mac over local Wi-Fi LAN or Tailscale."
+  },
+  "pages": {
+    "profile": "Your display name, bio and avatar, shown on the dashboard and in channels.",
+    "general": "Interface language, the page to open at launch, and the island.",
+    "appearance": "Theme, motion, interface scale and terminal font.",
+    "providers": "Connections and API keys for each model provider; once verified they can be picked in Model routing.",
+    "models": "Choose the model for chat, polishing, voice, images and deep search.",
+    "voice": "Realtime voice calls and the test bench.",
+    "memory": "External memory sources the orchestrator and sessions can read and write once enabled.",
+    "skills": "Built-in and extension skill catalog."
   }
 }

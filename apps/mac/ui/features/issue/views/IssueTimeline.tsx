@@ -31,13 +31,52 @@ import {
   utcDayStart,
 } from "../model/schedule";
 import { EmptyNote } from "./Board";
-import { BlockedByChips, OwnerMark } from "./IssueMetaControls";
+import { OwnerMark } from "./IssueMetaControls";
 import { CardFace, PriorityMark, StatusMark } from "./Marks";
 import type { NewIssueAt } from "./NewIssue";
 
 const HEADER_HEIGHT = 42;
 const MONTH_LABEL_RESERVE = 104;
 const DRAG_ACTIVATION_PX = 4;
+/** Keeps the horizontal scrollbar off the last lane. */
+const GRID_BOTTOM_GUTTER = 14;
+/** A bar at least this wide keeps a truncated title inside instead of moving it to the right. */
+const BAR_TITLE_INSIDE_MIN = 160;
+const BAR_INNER_PADDING = 16;
+const BAR_INNER_GAP = 6;
+const TODAY_CHIP_HALF = 20;
+
+/** Day-tick label step per scale, so labels stay evenly spaced; month starts and today get their own markers. */
+const tickLabelStep: Record<TimelineScale, number> = { week: 1, month: 2, quarter: 7 };
+const tickLabelHalfWidth: Record<TimelineScale, number> = { week: 22, month: 8, quarter: 8 };
+
+/** Rough `text-2xs` (11px) advance width; only decides whether a bar title fits inside its bar. */
+export function estimateLabelWidth(text: string): number {
+  let w = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    w += code >= 0x2e80 ? 11 : 6.6;
+  }
+  return Math.ceil(w);
+}
+
+/** Rows arrive in depth-first order with `depth` set. */
+export function visibleTreeRows<R extends { readonly issue: { readonly id: string }; readonly depth: number; readonly isParent: boolean }>(
+  rows: readonly R[],
+  collapsed: ReadonlySet<string>,
+): R[] {
+  const out: R[] = [];
+  let hideBelow: number | undefined;
+  for (const row of rows) {
+    if (hideBelow !== undefined) {
+      if (row.depth > hideBelow) continue;
+      hideBelow = undefined;
+    }
+    out.push(row);
+    if (row.isParent && collapsed.has(row.issue.id)) hideBelow = row.depth;
+  }
+  return out;
+}
 
 const weekdayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
@@ -149,6 +188,7 @@ export function IssueTimeline(props: {
   useVdpNode({ testId: "issue-timeline", role: "region" });
   const scale = signal<TimelineScale>("month");
   const showUnscheduled = signal(false);
+  const collapsedParents = signal<ReadonlySet<string>>(new Set());
   const gridViewportWidth = signal(0);
   const scrollX = signal(0);
   const activeDrag = signal<ActiveDragState | undefined>(undefined);
@@ -167,6 +207,20 @@ export function IssueTimeline(props: {
   const totalGridWidth = computed(() => timeline().totalDays * dayWidth());
   const todayIndex = computed(() => utcDayDiff(timeline().rangeStartMs, timeline().todayDayMs));
   const todayX = computed(() => todayIndex() * dayWidth());
+  const rows = computed(() => visibleTreeRows(timeline().rows, collapsedParents()));
+  const toggleCollapsed = (id: string) => {
+    const next = new Set(collapsedParents());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    collapsedParents.set(next);
+  };
+  /** `centerX` is in grid coordinates; `half` is half the label's width. */
+  const labelInView = (centerX: number, half: number) => {
+    const vw = gridViewportWidth();
+    if (vw <= 0) return true;
+    return centerX - half >= scrollX() && centerX + half <= scrollX() + vw;
+  };
+  const todayCenterX = computed(() => todayX() + dayWidth() / 2);
 
   const scrollToToday = (animated = true) => {
     if (disposed || !timelineScroll) return;
@@ -217,27 +271,25 @@ export function IssueTimeline(props: {
               {t("web.issue.timeline.today")}
             </Button>
           </View>
-          <View class="flex-row items-center gap-2">
-            <Text testID="timeline-scheduled-count" class="text-xs text-faint tabular-nums">
-              {t("web.issue.timeline.scheduledCount", { n: timeline().rows.length })}
-            </Text>
-            <If when={timeline().unscheduled.length > 0}>
-              <View
-                role="button"
-                testID="timeline-unscheduled-toggle"
-                accessibilityState={{ selected: unscheduledVisible() }}
-                onPress={() => showUnscheduled.set(!showUnscheduled())}
-                class={`h-7 flex-row items-center gap-1.5 rounded-md border px-2.5 ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px ${
-                  unscheduledVisible() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
-                }`}
-              >
-                <Icon name="clock" size={12} tone={unscheduledVisible() ? "ink" : "muted"} />
-                <Text class={`text-xs font-medium tabular-nums ${unscheduledVisible() ? "text-ink" : "text-muted"}`}>
-                  {t("web.issue.timeline.unscheduled", { n: timeline().unscheduled.length })}
-                </Text>
-              </View>
-            </If>
-          </View>
+          <If
+            when={timeline().unscheduled.length > 0}
+            else={
+              <Text testID="timeline-scheduled-count" class="text-xs text-faint tabular-nums">
+                {t("web.issue.timeline.scheduledCount", { n: timeline().rows.length })}
+              </Text>
+            }
+          >
+            <Segmented
+              label={t("web.issue.timeline.scheduleFilter")}
+              testid="timeline-schedule-filter"
+              value={unscheduledVisible() ? "unscheduled" : "scheduled"}
+              onChange={(next) => showUnscheduled.set(next === "unscheduled")}
+              options={[
+                { value: "scheduled", label: t("web.issue.timeline.scheduled"), count: timeline().rows.length },
+                { value: "unscheduled", label: t("web.issue.timeline.unscheduled"), count: timeline().unscheduled.length },
+              ]}
+            />
+          </If>
         </View>
 
         <If
@@ -294,10 +346,12 @@ export function IssueTimeline(props: {
                       <Text class="text-xs font-semibold text-muted">{t("web.issue.timeline.issuesColumn")}</Text>
                       <CountPill count={timeline().rows.length} />
                     </View>
-                    <Each of={timeline().rows} key={(r) => r.card.id}>
+                    <Each of={rows()} key={(r) => r.card.id}>
                       {(r) => {
                         const selected = () => props.selected === r().card.id;
                         const blockers = computed(() => blockerIssuesOf(r().issue, props.allIssues));
+                        const activeBlockers = computed(() => blockers().filter((b) => b.status !== "done" && b.status !== "canceled"));
+                        const collapsed = () => collapsedParents().has(r().issue.id);
                         const showAgent = computed(() => fields().agent && (Boolean(cardAgent(r().card)) || r().card.kind === "orchestrator"));
                         const showOwner = computed(() => {
                           const owner = r().issue.owner;
@@ -321,15 +375,48 @@ export function IssueTimeline(props: {
                               borderColor: mix("line", 0.55),
                             }}
                           >
-                            <If when={r().depth > 0}>
-                              <Icon name="indent" size={11} tone="faint" />
-                            </If>
+                            <View class="size-3.5 shrink-0 items-center justify-center">
+                              <If when={r().isParent}>
+                                <View
+                                  role="button"
+                                  testID="timeline-row-toggle"
+                                  accessibilityLabel={collapsed() ? t("web.issue.timeline.expandChildren") : t("web.issue.timeline.collapseChildren")}
+                                  tooltip={<Bubble text={collapsed() ? t("web.issue.timeline.expandChildren") : t("web.issue.timeline.collapseChildren")} />}
+                                  accessibilityState={{ expanded: !collapsed() }}
+                                  onPress={() => toggleCollapsed(r().issue.id)}
+                                  class="size-3.5 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                                >
+                                  <Icon name={collapsed() ? "next" : "choose"} size={11} tone="muted" />
+                                </View>
+                              </If>
+                            </View>
                             <StatusMark status={r().issue.status} size={13} />
                             <If when={fields().number}>
-                              <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
+                              <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
                             </If>
                             <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{r().issue.title}</Text>
-                            <BlockedByChips blockers={blockers()} max={1} compact onOpen={props.onOpen} testid="timeline-blocked-by" />
+                            <If when={blockers()[0]}>
+                              {(first) => (
+                                <View
+                                  role="button"
+                                  testID={`timeline-blocked-by-${first().id}`}
+                                  accessibilityLabel={blockers()
+                                    .map((b) => t("web.issue.deps.blockedByChip", { n: b.number }))
+                                    .join(", ")}
+                                  tooltip={
+                                    <Bubble
+                                      text={blockers()
+                                        .map((b) => `${t("web.issue.deps.blockedByChip", { n: b.number })} · ${b.title}`)
+                                        .join("\n")}
+                                    />
+                                  }
+                                  onPress={() => props.onOpen(first().id)}
+                                  class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                                >
+                                  <Icon name="lock" size={11} tone={activeBlockers().length > 0 ? "warn-ink" : "faint"} />
+                                </View>
+                              )}
+                            </If>
                             <If when={r().span.overdue}>
                               <View class="size-1.5 shrink-0 rounded-full bg-berry" />
                             </If>
@@ -366,7 +453,7 @@ export function IssueTimeline(props: {
                       timelineScroll = r;
                     }}
                   >
-                    <View class="relative" style={{ width: totalGridWidth() }}>
+                    <View class="relative" style={{ width: totalGridWidth(), paddingBottom: GRID_BOTTOM_GUTTER }}>
                       {/* Time axis header */}
                       <View class="border-b border-line bg-side" style={{ height: HEADER_HEIGHT, width: totalGridWidth() }}>
                         {/* Top month band with sticky-clamped labels */}
@@ -403,12 +490,13 @@ export function IssueTimeline(props: {
                         <View class="relative flex-1 flex-row items-center">
                           <Each of={timeline().ticks} key={(tk) => tk.dateKey}>
                             {(tk, idx) => {
-                              const showTickLabel = () =>
-                                scale() === "week"
-                                  ? true
-                                  : scale() === "month"
-                                    ? tk().isToday || tk().isMonday || tk().isFirstOfMonth || idx() % 2 === 0
-                                    : tk().isToday || tk().isMonday || tk().isFirstOfMonth;
+                              const centerX = () => idx() * dayWidth() + dayWidth() / 2;
+                              const onStep = () =>
+                                scale() === "quarter"
+                                  ? tk().isMonday
+                                  : (((idx() - todayIndex()) % tickLabelStep[scale()]) + tickLabelStep[scale()]) % tickLabelStep[scale()] === 0;
+                              const clearOfToday = () => Math.abs(centerX() - todayCenterX()) >= TODAY_CHIP_HALF + tickLabelHalfWidth[scale()] + 2;
+                              const showTickLabel = () => !tk().isToday && onStep() && clearOfToday() && labelInView(centerX(), tickLabelHalfWidth[scale()]);
                               const labelText = () =>
                                 scale() === "week"
                                   ? `${t(`web.issue.timeline.weekday.${weekdayKeys[tk().weekdayIndex] ?? "mon"}`)} ${tk().dayOfMonth}`
@@ -420,27 +508,32 @@ export function IssueTimeline(props: {
                                     left: idx() * dayWidth(),
                                     width: dayWidth(),
                                     borderColor: mix("line", 0.45),
-                                    backgroundColor: tk().isToday ? mix("water", 0.14) : tk().isWeekend ? mix("line", 0.18) : undefined,
+                                    backgroundColor: tk().isWeekend ? mix("line", 0.18) : undefined,
                                   }}
                                 >
                                   <If when={showTickLabel()}>
-                                    <Text
-                                      class={`text-2xs tabular-nums ${
-                                        tk().isToday ? "font-semibold text-water" : tk().isWeekend ? "text-faint" : "text-muted"
-                                      }`}
-                                    >
-                                      {labelText()}
-                                    </Text>
+                                    <Text class={`text-2xs tabular-nums ${tk().isWeekend ? "text-faint" : "text-muted"}`}>{labelText()}</Text>
                                   </If>
                                 </View>
                               );
                             }}
                           </Each>
+                          <If when={labelInView(todayCenterX(), TODAY_CHIP_HALF)}>
+                            <View
+                              testID="timeline-today-chip"
+                              class="pointer-events-none absolute top-0 bottom-0 z-10 items-center justify-center"
+                              style={{ left: todayCenterX() - TODAY_CHIP_HALF, width: TODAY_CHIP_HALF * 2 }}
+                            >
+                              <View class="rounded-sm bg-accent px-1">
+                                <Text class="text-2xs font-semibold text-page">{t("web.issue.timeline.today")}</Text>
+                              </View>
+                            </View>
+                          </If>
                         </View>
                       </View>
 
                       {/* Grid body + vertical Today marker + schedule bars */}
-                      <View class="relative" style={{ height: timeline().rows.length * rowHeight(), width: totalGridWidth() }}>
+                      <View class="relative" style={{ height: rows().length * rowHeight(), width: totalGridWidth() }}>
                         {/* Day/week vertical lines */}
                         <Each of={timeline().ticks} key={(tk) => tk.dateKey}>
                           {(tk, idx) => (
@@ -461,12 +554,12 @@ export function IssueTimeline(props: {
                         {/* Today vertical marker line (strictly behind schedule bars so it never cuts across bar text) */}
                         <View
                           testID="timeline-today-line"
-                          class="pointer-events-none absolute top-0 bottom-0 z-0 w-0.5 bg-water"
+                          class="pointer-events-none absolute top-0 bottom-0 z-0 w-0.5 bg-accent"
                           style={{ left: todayX() + Math.floor(dayWidth() / 2) }}
                         />
 
                         {/* Schedule rows */}
-                        <Each of={timeline().rows} key={(r) => r.card.id}>
+                        <Each of={rows()} key={(r) => r.card.id}>
                           {(r, rowIdx) => {
                             let suppressNextPress = false;
                             let dragOrigin: ScheduledCardRow | undefined;
@@ -536,7 +629,11 @@ export function IssueTimeline(props: {
                             const barTone = () => barToneOf(r());
                             const selected = () => props.selected === r().card.id || preview() !== undefined;
                             const showCompactNumber = () => barWidth() >= 36;
-                            const showFullTitle = () => barWidth() >= 92;
+                            const titleFitsInside = () => {
+                              const numberW = fields().number ? estimateLabelWidth(`#${r().issue.number}`) + BAR_INNER_GAP : 0;
+                              return BAR_INNER_PADDING + numberW + estimateLabelWidth(r().issue.title) <= barWidth();
+                            };
+                            const showFullTitle = () => barWidth() >= BAR_TITLE_INSIDE_MIN || titleFitsInside();
 
                             const barTop = () => Math.floor((rowHeight() - barHeight()) / 2);
 
@@ -588,7 +685,7 @@ export function IssueTimeline(props: {
                                   </View>
 
                                   <If when={showCompactNumber() && fields().number}>
-                                    <Text class="shrink-0 font-mono text-2xs font-medium text-ink tabular-nums">{`#${r().issue.number}`}</Text>
+                                    <Text class="shrink-0 text-2xs font-medium text-ink tabular-nums">{`#${r().issue.number}`}</Text>
                                   </If>
                                   <If when={showFullTitle()}>
                                     <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
@@ -623,7 +720,7 @@ export function IssueTimeline(props: {
                                     }}
                                   >
                                     <If when={!showCompactNumber() && fields().number}>
-                                      <Text class="shrink-0 font-mono text-2xs font-medium text-faint tabular-nums">{`#${r().issue.number}`}</Text>
+                                      <Text class="shrink-0 text-2xs font-medium text-faint tabular-nums">{`#${r().issue.number}`}</Text>
                                     </If>
                                     <Text class="min-w-0 shrink truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
                                   </View>
@@ -636,7 +733,7 @@ export function IssueTimeline(props: {
                                       class="pointer-events-none absolute z-20 rounded-md border border-accent bg-elevated px-1.5 py-0.5 shadow-float"
                                       style={{ left: barLeft() + barWidth() + 6 }}
                                     >
-                                      <Text class="font-mono text-2xs font-medium text-ink tabular-nums">{formatDateSpan(p().startMs, p().endMs)}</Text>
+                                      <Text class="text-2xs font-medium text-ink tabular-nums">{formatDateSpan(p().startMs, p().endMs)}</Text>
                                     </View>
                                   )}
                                 </If>
@@ -676,7 +773,7 @@ export function IssueTimeline(props: {
                         <View testID="timeline-unscheduled-item" class="flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
                           <View role="button" onPress={() => props.onOpen(c().id)} class="min-w-0 flex-1 flex-row items-center gap-2">
                             <StatusMark status={c().issue.status} size={13} />
-                            <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${c().issue.number}`}</Text>
+                            <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${c().issue.number}`}</Text>
                             <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{c().issue.title}</Text>
                           </View>
                           <Button

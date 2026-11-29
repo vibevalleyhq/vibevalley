@@ -1813,4 +1813,19 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn zero_trust_canary_negative_and_empty_scan() {
+        let empty = TempDir::new("vv-bound-canary-empty");
+        let empty_res = audit_workspace(&empty.0).unwrap();
+        assert_eq!(empty_res.files_scanned, 0);
+
+        let dirty = TempDir::new("vv-bound-canary-dirty");
+        dirty.write("crates/server/src/context/leak.rs", "use crate::issue::Board;\n");
+        let dirty_res = audit_workspace(&dirty.0).unwrap();
+        assert_eq!(dirty_res.files_scanned, 1);
+        assert_eq!(dirty_res.violations.len(), 1);
+        assert_eq!(dirty_res.violations[0].rule, BoundaryRule::SpineNoModuleImport);
+        assert_eq!(run(&dirty.0), Ok(1));
+    }
 }

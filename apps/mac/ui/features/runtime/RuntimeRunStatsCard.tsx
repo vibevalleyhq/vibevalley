@@ -92,7 +92,7 @@ export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[] })
         }
       >
         <SettingRow label={t("web.runtime.stats.runs")}>
-          <Text testID="runtime-stats-runs" class="font-mono text-xs font-medium text-ink">
+          <Text testID="runtime-stats-runs" class="tabular-nums text-xs font-medium text-ink">
             {String(summary().recentRunsCount)}
           </Text>
         </SettingRow>
@@ -102,7 +102,7 @@ export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[] })
         >
           <Text
             testID="runtime-stats-failure-rate"
-            class={summary().failedCount > 0 ? "font-mono text-xs font-medium text-berry" : "font-mono text-xs text-ink"}
+            class={summary().failedCount > 0 ? "tabular-nums text-xs font-medium text-berry" : "tabular-nums text-xs text-ink"}
           >
             {`${summary().failureRatePct}%`}
           </Text>
@@ -113,7 +113,7 @@ export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[] })
         >
           <Text
             testID="runtime-stats-retry-rate"
-            class={summary().retriedCount > 0 ? "font-mono text-xs font-medium text-warn-ink" : "font-mono text-xs text-ink"}
+            class={summary().retriedCount > 0 ? "tabular-nums text-xs font-medium text-warn-ink" : "tabular-nums text-xs text-ink"}
           >
             {`${summary().retryRatePct}%`}
           </Text>
@@ -121,13 +121,13 @@ export function RuntimeRunStatsCard(props: { sessions: readonly SessionView[] })
         <SettingRow label={t("web.runtime.stats.cumulativeSpend")} last>
           <View testID="runtime-stats-usage" class="flex-row items-center gap-2">
             <If when={summary().totalTokens > 0}>
-              <Text class="font-mono text-xs text-ink">{`${formatTokens(summary().totalTokens)} tok`}</Text>
+              <Text class="tabular-nums text-xs text-ink">{`${formatTokens(summary().totalTokens)} tok`}</Text>
             </If>
             <If when={summary().hasCost}>
-              <Text class="font-mono text-xs font-medium text-ink">{yuan(summary().totalCny)}</Text>
+              <Text class="tabular-nums text-xs font-medium text-ink">{yuan(summary().totalCny)}</Text>
             </If>
             <If when={summary().totalTokens === 0 && !summary().hasCost}>
-              <Text class="font-mono text-xs text-muted">—</Text>
+              <Text class="tabular-nums text-xs text-muted">—</Text>
             </If>
           </View>
         </SettingRow>

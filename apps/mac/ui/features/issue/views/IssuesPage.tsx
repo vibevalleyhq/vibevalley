@@ -376,6 +376,8 @@ export function IssuesPage(props: { rest: string }) {
       }),
     );
     if (!made) return false;
+    // writeIssue (infra) does not take a priority yet; a priority other than the default is set right after.
+    if (where.priority) await act.run(() => api.issue.update({ id: made.issue.id, priority: where.priority }));
     if (where.originChannelId) {
       await api.entity.link.upsert({
         source: { kind: "channel", id: where.originChannelId },

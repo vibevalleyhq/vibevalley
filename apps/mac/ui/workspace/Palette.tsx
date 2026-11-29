@@ -7,11 +7,14 @@ import type { Note as NoteData, Session as SessionData } from "@vibevalley/proto
 import { HostPaletteMode as HostPaletteModeSchema, Note as NoteSchema, Session as SessionSchema } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
+import { ICON_PATHS } from "../design/iconPaths.gen";
 import type { IconName } from "../design/icons";
 import { SkeletonLines, useDelayedBusy } from "../design/Skeleton";
+import { mix, tone } from "../design/tone";
 import { act, callDecoded, frame, sliceFrame } from "../infra/bridge";
+import { defineStored } from "../infra/state/stored";
 import { startEllipsis } from "./chrome";
-import { buildCommandsPaletteEntries, buildStaticPaletteEntries } from "./paletteSearch";
+import { buildCommandsPaletteEntries, buildStaticPaletteEntries, MAX_RECENT, paletteTarget, rememberRecent, type RecentPaletteEntry } from "./paletteSearch";
 
 type PaletteMode = z.infer<typeof HostPaletteModeSchema>;
 type Item = CommandItem & { detail?: string };
@@ -47,8 +50,22 @@ const modeKeys: readonly { mode: PaletteMode; keys: string }[] = [
   { mode: "search", keys: "⇧⌘F" },
 ];
 
+const recentSchema = z
+  .array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), route: z.string().optional() }))
+  .max(MAX_RECENT * 2)
+  .catch([]);
+// Survives launches: it may name icons this version no longer has.
+const recentPalette = defineStored("palette.recent", recentSchema, []);
+
 const noteListSchema = z.array(NoteSchema);
 const sessionListSchema = z.array(SessionSchema);
+
+const isIconName = (name: string): name is IconName => Object.hasOwn(ICON_PATHS, name);
+const knownIcon = (name: string | undefined): IconName | undefined => (name !== undefined && isIconName(name) ? name : undefined);
+
+function fromStored(e: { id: string; label: string; icon?: string | undefined; route?: string | undefined }): RecentPaletteEntry {
+  return { id: e.id, label: e.label, icon: knownIcon(e.icon), route: e.route };
+}
 
 function KeyCap(props: { label: string; surface?: "tile" | "surface"; active?: boolean }) {
   return (
@@ -100,13 +117,32 @@ export function Palette() {
       notes: notes(),
       sessions: sessions(),
       liveSessions: sessionsSlice()?.sessions ?? [],
+      recent: recentPalette.get().map(fromStored),
     });
   });
 
-  const isLoading = () => (mode() === "commands" ? false : (f()?.loading ?? false));
-  const showEmptySkeleton = useDelayedBusy(() => isLoading() && built().items.length === 0);
+  // Before the host's first frame there is nothing to list: rows of skeleton stand in that same frame instead of an empty box.
+  const awaitingFrame = () => f() === undefined;
+  const isLoading = () => (mode() === "commands" ? awaitingFrame() : (f()?.loading ?? false));
+  const delayedSkeleton = useDelayedBusy(() => isLoading() && built().items.length === 0);
+  const showEmptySkeleton = () => (awaitingFrame() && built().items.length === 0) || delayedSkeleton();
 
   const metaFor = (id: string) => built().metaById.get(id);
+
+  const remember = (id: string) => {
+    if (mode() !== "commands") return;
+    const target = paletteTarget(id, metaFor(id));
+    const meta = metaFor(id);
+    const label = built().items.find((item) => item.id === id)?.label;
+    if (label === undefined) return;
+    const stored = (e: RecentPaletteEntry) => ({
+      id: e.id,
+      label: e.label,
+      ...(e.icon ? { icon: e.icon } : {}),
+      ...(e.route !== undefined ? { route: e.route } : {}),
+    });
+    recentPalette.update((list) => rememberRecent(list.map(fromStored), { id: target, label, icon: meta?.icon, route: meta?.route }).map(stored));
+  };
 
   return (
     <View testID="palette-root" class="flex-1 overflow-hidden rounded-xl border border-line bg-elevated">
@@ -128,12 +164,14 @@ export function Palette() {
           }}
           onSelect={({ id }) => {
             const route = metaFor(id)?.route;
+            const target = paletteTarget(id, metaFor(id));
+            remember(id);
             if (route !== undefined) {
               act({ type: "open_route", path: route });
               act({ type: "palette_close" });
               return;
             }
-            act({ type: "palette_select", id });
+            act({ type: "palette_select", id: target });
           }}
           onCancel={() => act({ type: "palette_close" })}
           class="flex-1"
@@ -160,7 +198,7 @@ export function Palette() {
           separatorClass="mx-2 my-1 h-px bg-line"
           itemClass="group h-9 w-full flex-row items-center rounded-md px-2.5 hover:bg-hover focus:bg-selected"
           empty={
-            <View class="items-center justify-center gap-2 px-5 py-9">
+            <View class={`items-center justify-center gap-2 px-5 py-9 ${awaitingFrame() ? "opacity-0" : ""}`}>
               <Icon name={modeIcons[mode()]} size={20} tone="faint" />
               <Text class="text-center text-sm text-muted">{f()?.note ?? t(`web.shell.palette.empty.${mode()}`)}</Text>
             </View>
@@ -188,6 +226,10 @@ export function Palette() {
               </View>
             );
           }}
+        />
+        <View
+          class="pointer-events-none absolute right-0 bottom-0 left-0 h-6"
+          style={{ backgroundImage: `linear-gradient(to bottom, ${mix("elevated", 0)}, ${tone("elevated")})` }}
         />
         <If when={showEmptySkeleton()}>
           <View class="pointer-events-none absolute top-12 right-0 bottom-0 left-0 px-4 py-3">

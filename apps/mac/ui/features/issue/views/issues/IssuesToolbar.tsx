@@ -7,15 +7,16 @@ import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
 import { Button } from "../../../../design/Button";
 import { SearchField, Select } from "../../../../design/Field";
 import { Icon } from "../../../../design/Icon";
+import { PageHeader } from "../../../../design/layout";
 import { motionClass } from "../../../../design/motion";
 import { Segmented } from "../../../../design/Segmented";
 import { CountPill } from "../../../../design/Tag";
 import { Bubble } from "../../../../design/Tip";
 import { createMemo } from "../../../../infra/solid";
-import { type BoardCard, type BoardFilter, cardAgent, cardRepo, cardTags, filterAny, noFilter } from "../../model/cards";
+import { type BoardCard, type BoardFilter, cardAgent, cardRepo, filterAny, noFilter } from "../../model/cards";
 import { type BoardLook, boardViews, viewLabel } from "../../model/display";
 import { useNameOf } from "../../model/history";
-import { issueScopes, issueTagPresets } from "../../model/meta";
+import { issueScopes, tagSuggestions } from "../../model/meta";
 import { DisplayMenu } from "../DisplayMenu";
 
 export function IssuesToolbar(props: {
@@ -34,13 +35,10 @@ export function IssuesToolbar(props: {
   const agents = createMemo(() =>
     [...new Set(props.cards.map(cardAgent).filter((a): a is string => !!a))].toSorted((a, b) => nameOf()(a).localeCompare(nameOf()(b))),
   );
-  const tags = createMemo(() => {
-    const present = props.cards.flatMap(cardTags);
-    return [...new Set([...issueTagPresets(), ...present])];
-  });
+  const tags = createMemo(() => tagSuggestions(props.cards.map((c) => c.issue)));
   const repoOptions = createMemo(() => repos().map((p) => ({ value: p, label: p })));
   const agentOptions = createMemo(() => agents().map((a) => ({ value: a, label: nameOf()(a) })));
-  const tagOptions = createMemo(() => tags().map((tag) => ({ value: tag, label: tag })));
+  const tagOptions = createMemo(() => [...new Set([...tags(), ...(props.filter.tag ? [props.filter.tag] : [])])].map((tag) => ({ value: tag, label: tag })));
   const statusOptions = createMemo(() => {
     const base: { value: string; label: string }[] = IssueStatusSchema.options.map((s) => ({ value: s, label: t(`shared.status.${s}`) }));
     if (props.filter.status === "todo,in_progress") {
@@ -74,7 +72,6 @@ export function IssuesToolbar(props: {
           testID="issue-filter-popover"
           role="button"
           accessibilityLabel={t("web.issue.page.filter")}
-          tooltip={<Bubble text={t("web.issue.page.filter")} />}
           class={`h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-line px-2.5 ${
             popoverFilterCount() > 0 ? "bg-selected" : "bg-page hover:bg-hover"
           } ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px`}
@@ -187,15 +184,15 @@ export function IssuesToolbar(props: {
       accessibilityState={{ busy: props.refreshing }}
       tooltip={<Bubble text={props.refreshing ? t("web.issue.page.refreshing") : t("web.issue.page.refresh")} />}
       onPress={() => props.onRefresh()}
-      class={`h-7 shrink-0 flex-row items-center justify-center gap-1 rounded-md ${
-        props.refreshing ? "bg-selected px-2" : "w-7 hover:bg-hover"
+      class={`h-7 shrink-0 flex-row items-center justify-center gap-1 rounded-md border border-line ${
+        props.refreshing ? "bg-selected px-2" : "w-7 bg-page hover:bg-hover"
       } ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
     >
       <View class={props.refreshing ? motionClass("animate-spin") : ""}>
         <Icon name="refresh" size={14} tone={props.refreshing ? "water" : "muted"} />
       </View>
       <If when={props.refreshing}>
-        <Text testID="issue-syncing" class="whitespace-nowrap text-xs font-medium text-water">
+        <Text testID="issue-syncing" class="whitespace-nowrap text-xs font-medium text-muted">
           {t("web.issue.page.refreshing")}
         </Text>
       </If>
@@ -218,7 +215,7 @@ export function IssuesToolbar(props: {
         onPress={() => props.onFilter(noFilter)}
         class={`h-7 shrink-0 flex-row items-center rounded-md px-2 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
       >
-        <Text class="whitespace-nowrap text-xs font-medium text-water">{t("web.issue.page.clear")}</Text>
+        <Text class="whitespace-nowrap text-xs font-medium text-muted underline">{t("web.issue.page.clear")}</Text>
       </View>
     </If>
   );
@@ -227,7 +224,7 @@ export function IssuesToolbar(props: {
     <If
       when={!narrowToolbar()}
       else={
-        <View testID="issues-toolbar" desktop={{ windowDrag: true }} class="shrink-0 flex-col border-b border-line bg-page px-3">
+        <View testID="issues-toolbar" desktop={{ windowDrag: true }} class="shrink-0 flex-col border-b border-line bg-page px-4">
           <View class="h-10 flex-row items-center gap-1.5">
             <SearchField
               testid="issue-search"
@@ -252,41 +249,44 @@ export function IssuesToolbar(props: {
         </View>
       }
     >
-      <View testID="issues-toolbar" desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center gap-2 border-b border-line bg-page px-4">
-        <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          <If when={wideScope()}>
-            <Segmented
-              label={t("web.issue.scope.label")}
-              testid="issue-scope"
-              value={props.filter.scope}
-              onChange={(scope) => props.onFilter({ ...props.filter, scope })}
-              options={scopeOptions()}
-            />
-          </If>
-          <SearchField
-            testid="issue-search"
-            clearTestid="issue-search-clear"
-            value={props.filter.query}
-            onInput={(query) => props.onFilter({ ...props.filter, query })}
-            placeholder={t("web.issue.page.find")}
-            label={t("web.issue.page.findLabel")}
-            class="min-w-20 max-w-44 flex-1"
+      <PageHeader
+        testid="issues-toolbar"
+        class="bg-page"
+        right={
+          <>
+            {viewSwitcher()}
+            <DisplayMenu look={props.look} onChange={props.onLook} />
+            {refreshButton()}
+            {newButton()}
+          </>
+        }
+      >
+        <If when={wideScope()}>
+          <Segmented
+            label={t("web.issue.scope.label")}
+            testid="issue-scope"
+            value={props.filter.scope}
+            onChange={(scope) => props.onFilter({ ...props.filter, scope })}
+            options={scopeOptions()}
           />
-          {filterPopover()}
-          <If when={wideScope() && isFiltered()}>
-            <Text class="shrink-0 whitespace-nowrap text-xs text-muted tabular-nums">
-              {t("web.issue.page.shown", { shown: props.shown, of: props.cards.length })}
-            </Text>
-          </If>
-          {clearButton()}
-        </View>
-        <View class="ml-auto shrink-0 flex-row items-center gap-1.5">
-          {viewSwitcher()}
-          <DisplayMenu look={props.look} onChange={props.onLook} />
-          {refreshButton()}
-          {newButton()}
-        </View>
-      </View>
+        </If>
+        <SearchField
+          testid="issue-search"
+          clearTestid="issue-search-clear"
+          value={props.filter.query}
+          onInput={(query) => props.onFilter({ ...props.filter, query })}
+          placeholder={t("web.issue.page.find")}
+          label={t("web.issue.page.findLabel")}
+          class="min-w-20 max-w-44 flex-1"
+        />
+        {filterPopover()}
+        <If when={wideScope() && isFiltered()}>
+          <Text class="shrink-0 whitespace-nowrap text-xs text-muted tabular-nums">
+            {t("web.issue.page.shown", { shown: props.shown, of: props.cards.length })}
+          </Text>
+        </If>
+        {clearButton()}
+      </PageHeader>
     </If>
   );
 }

@@ -98,14 +98,14 @@ export function Lightbox(props: { pictures: readonly Picture[]; at: number | und
             <View class="flex-row items-center gap-1 rounded-lg border border-line bg-elevated px-2.5 py-1.5 shadow-float">
               <If when={count() > 1}>
                 <IconButton icon="previous" size={14} label={t("web.base.lightbox.prev")} onClick={() => go(-1)} testid="lightbox-prev" />
-                <Text class="min-w-10 px-1 text-center font-mono text-xs font-medium text-muted tabular-nums">{`${(props.at ?? 0) + 1} / ${count()}`}</Text>
+                <Text class="min-w-10 px-1 text-center text-xs font-medium text-muted tabular-nums">{`${(props.at ?? 0) + 1} / ${count()}`}</Text>
                 <IconButton icon="next" size={14} label={t("web.base.lightbox.next")} onClick={() => go(1)} testid="lightbox-next" />
                 <View class="mx-1 h-4 w-px bg-line" />
               </If>
               <Text testID="lightbox-name" class="max-w-72 truncate px-1.5 text-sm font-medium text-ink">
                 {p().name}
               </Text>
-              <If when={dims()}>{(size) => <Text class="shrink-0 pr-1 font-mono text-2xs text-faint tabular-nums">{size()}</Text>}</If>
+              <If when={dims()}>{(size) => <Text class="shrink-0 pr-1 text-2xs text-faint tabular-nums">{size()}</Text>}</If>
               <View class="mx-1 h-4 w-px bg-line" />
               <If when={p().path}>
                 {(path) => (

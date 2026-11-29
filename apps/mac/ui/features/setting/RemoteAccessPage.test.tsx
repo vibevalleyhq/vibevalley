@@ -130,16 +130,11 @@ test("RemoteAccessPage: disabled -> enable -> pair/QR/copy -> revoke device -> d
   if (!clock) throw new Error("virtual clock required");
 
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
-  expect(app.count("id:settings-section-general")).toBe(1);
-  expect(app.count("id:settings-section-models")).toBe(1);
-  expect(app.count("id:settings-section-capabilities")).toBe(1);
-  expect(app.count("id:settings-section-integrations")).toBe(1);
-  expect(app.count("id:settings-section-about")).toBe(1);
-  expect(app.count("id:integrations-subtab-mcp")).toBe(1);
-  expect(app.count("id:integrations-subtab-chat")).toBe(1);
-  expect(app.count("id:integrations-subtab-github")).toBe(1);
-  expect(app.count("id:integrations-subtab-remote")).toBe(1);
-  expect(app.texts()).toContain(t("web.setting.nav.integrations"));
+  for (const id of ["profile", "general", "appearance", "providers", "models", "voice", "memory", "skills", "mcp", "github", "chat", "remote", "about"]) {
+    expect(app.count(`id:settings-section-${id}`)).toBe(1);
+  }
+  expect(app.count("id:integrations-subtab-mcp")).toBe(0);
+  expect(app.texts()).toContain(t("web.setting.nav.remote"));
   expect(app.texts()).toContain(t("web.setting.remote.toggleLabel"));
   expect(app.texts()).toContain(t("web.remote.toggle.disabled"));
   expect(app.texts()).toContain(t("web.remote.tailscale.offline"));
@@ -217,7 +212,7 @@ test("RemoteAccessPage: disabled -> enable -> pair/QR/copy -> revoke device -> d
   expect(app.count("id:remote-url-row")).toBe(0);
 });
 
-test("SettingsPage: /settings/integrations/remote, search words, sub-tab navigation, and action error banner", async () => {
+test("SettingsPage: legacy /settings/integrations/remote redirects, search words, nav entries, and action error banner", async () => {
   setLocale("en");
   const { app, fake } = await mountSettings("/settings/integrations/remote", (f) => {
     f.respond("remote.status", () => ({
@@ -231,8 +226,8 @@ test("SettingsPage: /settings/integrations/remote, search words, sub-tab navigat
   });
 
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
-  expect(app.count("id:settings-section-integrations")).toBe(1);
-  expect(app.count("id:integrations-back")).toBe(1);
+  expect(app.count("id:settings-section-remote")).toBe(1);
+  expect(app.count("id:integrations-back")).toBe(0);
 
   await app.press("id:remote-enable");
   await fake.pumpUntil(app, () => app.count("id:remote-error") === 1);
@@ -246,9 +241,9 @@ test("SettingsPage: /settings/integrations/remote, search words, sub-tab navigat
 
   await app.press("id:settings-search-clear");
   expect(app.count("id:settings-section-general")).toBe(1);
-  await app.press("id:integrations-subtab-github");
+  await app.press("id:settings-section-github");
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 0);
-  await app.press("id:integrations-subtab-remote");
+  await app.press("id:settings-section-remote");
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
 });
 

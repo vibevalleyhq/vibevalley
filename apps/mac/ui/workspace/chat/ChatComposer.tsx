@@ -87,6 +87,7 @@ export function ChatComposer(props: {
                     role="button"
                     testID={`chat-attachment-remove-${file().name}`}
                     accessibilityLabel={t("web.shell.chat.removeFile", { name: file().name })}
+                    tooltip={<Bubble text={t("web.shell.chat.removeFile", { name: file().name })} />}
                     onPress={() => props.onRemoveAttachment(file().path)}
                     class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                   >
@@ -239,7 +240,7 @@ export function ChatComposer(props: {
                   }`}
                 >
                   <Dot tone={sw().workingCount > 0 ? "leaf" : "idle"} size={6} ring={false} />
-                  <Text class="font-mono text-2xs font-medium text-ink tabular-nums">
+                  <Text class="text-2xs font-medium text-ink tabular-nums">
                     {t("web.shell.swarm.pill", { working: sw().workingCount, active: sw().activeCount })}
                   </Text>
                 </View>

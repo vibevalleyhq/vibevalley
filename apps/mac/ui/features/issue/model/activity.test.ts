@@ -3,7 +3,7 @@ import { expect, test } from "nsh/test";
 
 import type { ChatMessage, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
 
-import { mergeIssueActivity, remainingMessageAttachments } from "./activity";
+import { arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "./activity";
 
 function makeMessage(overrides: Partial<Omit<ChatMessage, "id">> & { id: string; at: number; number: number; text: string }): ChatMessage {
   return {
@@ -111,4 +111,29 @@ test("remainingMessageAttachments deduplicates inline markdown attachment images
   const att2 = { id: "att-2", name: "two.pdf", type: "application/pdf", size: 200 };
   expect(remainingMessageAttachments({ text: "![img](/api/v1/attachment/att-1)", attachments: [att1, att2] })).toEqual([att2]);
   expect(remainingMessageAttachments({ text: "![img](/api/v1/attachment/att-1)", attachments: [att1] })).toBeUndefined();
+});
+
+test("arrangeActivity adds day headers, folds 3+ quiet milestones, and filters to comments", () => {
+  const day1 = new Date(2026, 10, 26, 9, 0).getTime();
+  const day2 = new Date(2026, 10, 27, 9, 0).getTime();
+  const ms = (at: number, kind: Milestone["kind"], text: string = kind): Milestone => ({ at, kind, text });
+  const items = mergeIssueActivity(
+    [ms(day1, "opened"), ms(day1 + 60_000, "started"), ms(day1 + 120_000, "accepted"), ms(day1 + 180_000, "asked", "Which repo?"), ms(day2, "closed")],
+    [makeMessage({ id: "m1", at: day2 + 60_000, number: 1, text: "ship it" })],
+  );
+
+  const rows = arrangeActivity(items, { filter: "all", expanded: new Set() });
+  expect(rows.map((r) => r.kind)).toEqual(["day", "fold", "item", "day", "item", "item"]);
+  const fold = rows[1];
+  expect(fold?.kind === "fold" ? fold.items.length : -1).toBe(3);
+  const asked = rows[2];
+  expect(asked?.kind === "item" ? asked.quiet : true).toBe(false);
+  const closed = rows[4];
+  expect(closed?.kind === "item" ? closed.quiet : false).toBe(true);
+
+  const expanded = arrangeActivity(items, { filter: "all", expanded: new Set([fold?.key ?? ""]) });
+  expect(expanded.filter((r) => r.kind === "item" && r.quiet).length).toBe(4);
+
+  const comments = arrangeActivity(items, { filter: "comments", expanded: new Set() });
+  expect(comments.map((r) => r.kind)).toEqual(["day", "item"]);
 });

@@ -21,13 +21,11 @@ import { IconButton } from "../../design/IconButton";
 import { SaveBar } from "../../design/KeyField";
 import { Banner, Quiet, Toggle } from "../../design/layout";
 import { SkeletonLines } from "../../design/Skeleton";
-import { Tag } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { providerQuery, ready, settingsQuery, useQuery, useQueryClient } from "../../infra/query";
-import { Link } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
   discoveredModelsForCapability,
@@ -40,7 +38,17 @@ import {
 } from "../provider";
 import { SettingsReadiness } from "./SettingsReadiness";
 
-type SceneHint = "orchestratorHint" | "polishHint" | "transcriptionHint" | "speechNotice" | "liveHint" | "understandingNotice" | "imageNotice";
+type SceneHint =
+  | "orchestratorHint"
+  | "polishHint"
+  | "transcriptionHint"
+  | "speechNotice"
+  | "speakersHint"
+  | "voiceDesignHint"
+  | "liveHint"
+  | "visionHint"
+  | "understandingNotice"
+  | "imageNotice";
 
 const SCENE_GROUPS: readonly {
   readonly title: "groupChat" | "groupVoice" | "groupLive" | "groupImage";
@@ -55,11 +63,19 @@ const SCENE_GROUPS: readonly {
   },
   {
     title: "groupVoice",
-    scenes: [{ scene: "transcription", hint: "transcriptionHint" }, { scene: "speech", hint: "speechNotice" }, { scene: "speakers" }, { scene: "voiceDesign" }],
+    scenes: [
+      { scene: "transcription", hint: "transcriptionHint" },
+      { scene: "speech", hint: "speechNotice" },
+      { scene: "speakers", hint: "speakersHint" },
+      { scene: "voiceDesign", hint: "voiceDesignHint" },
+    ],
   },
   {
     title: "groupLive",
-    scenes: [{ scene: "live", hint: "liveHint" }, { scene: "vision" }],
+    scenes: [
+      { scene: "live", hint: "liveHint" },
+      { scene: "vision", hint: "visionHint" },
+    ],
   },
   {
     title: "groupImage",
@@ -69,6 +85,15 @@ const SCENE_GROUPS: readonly {
     ],
   },
 ];
+
+/** <group> · <capabilities>, the capabilities every scene in the group needs. */
+function sceneGroupTitle(group: (typeof SCENE_GROUPS)[number]): string {
+  const caps = [...new Set(group.scenes.map((x) => requiredCapabilityForScene(x.scene)))];
+  return t("web.provider.sceneGroupTitle", {
+    group: t(`web.provider.${group.title}`),
+    capabilities: caps.map((c) => t(`web.provider.capability.${c}`)).join(" / "),
+  });
+}
 
 export function ModelsPage(props: { embedded?: boolean }) {
   useVdpNode({ testId: "settings-models-page", role: "region" });
@@ -108,7 +133,7 @@ export function ModelsPage(props: { embedded?: boolean }) {
         <SettingsPage
           title={t("web.setting.nav.models")}
           description={t("web.setting.models.intro")}
-          action={<TextLink href="/settings/models/providers">{t("web.provider.manageProviders")}</TextLink>}
+          action={<TextLink href="/settings/providers">{t("web.provider.manageProviders")}</TextLink>}
         >
           {body()}
         </SettingsPage>
@@ -312,156 +337,177 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
       <If when={discoveredTotal() === 0}>
         <SettingsGroup testid="models-empty-cta">
           <SettingRow icon="plug" label={t("web.setting.nav.providers")} hint={t("web.provider.empty")} last>
-            <ButtonLink href="/settings/models/providers" tone="primary" icon="key" testID="models-go-providers">
+            <ButtonLink href="/settings/providers" tone="primary" icon="key" testID="models-go-providers">
               {t("web.provider.emptyCta")}
             </ButtonLink>
           </SettingRow>
         </SettingsGroup>
       </If>
 
-      <Each of={SCENE_GROUPS} key={(g) => g.title}>
-        {(group) => (
-          <SettingsGroup title={t(`web.provider.${group().title}`)}>
-            <Each of={group().scenes} key={(entry) => entry.scene}>
-              {(entry, idx) => {
-                const scene = () => entry().scene;
-                const label = () => t(`web.provider.use.${scene()}`);
-                const hintText = () => {
-                  const h = entry().hint;
-                  return h ? t(`web.provider.${h}`) : undefined;
-                };
-                const cap = () => requiredCapabilityForScene(scene());
-                const capLabel = () => t(`web.provider.capability.${cap()}`);
-                const sceneOptions = () => optionsForScene(scene());
-                const selected = () => encodeBindingValue(draft()[scene()] ?? undefined);
-                const fbs = () => fallbacksFor(scene());
-                const fbExpanded = () => (openFallback()[scene()] ?? false) || fbs().length > 0;
-                const remainingFallbacks = () =>
-                  discoveredModelsForCapability(base(), cap())
-                    .filter((opt) => opt.value !== selected() && !fbs().some((f) => encodeBindingValue(f) === opt.value))
-                    .map((opt) => ({ value: opt.value, label: opt.model, group: opt.providerName }));
-                const isLastRow = () => idx() === group().scenes.length - 1;
+      {/* With no verified model every scene picker would be disabled; list what can be routed instead of ten dead rows. */}
+      <If
+        when={discoveredTotal() > 0}
+        else={
+          <SettingsGroup testid="models-scene-summary" title={t("web.provider.scenesLater")}>
+            <Text class="px-4 py-3 text-xs leading-relaxed text-muted">
+              {SCENE_GROUPS.flatMap((g) => g.scenes.map((x) => t(`web.provider.use.${x.scene}`))).join(t("web.provider.listSeparator"))}
+            </Text>
+          </SettingsGroup>
+        }
+      >
+        <Each of={SCENE_GROUPS} key={(g) => g.title}>
+          {(group) => (
+            <SettingsGroup title={sceneGroupTitle(group())} testid={`scene-group-${group().title}`}>
+              <Each of={group().scenes} key={(entry) => entry.scene}>
+                {(entry, idx) => {
+                  const scene = () => entry().scene;
+                  const label = () => t(`web.provider.use.${scene()}`);
+                  const hintText = () => {
+                    const h = entry().hint;
+                    return h ? t(`web.provider.${h}`) : undefined;
+                  };
+                  const cap = () => requiredCapabilityForScene(scene());
+                  const sceneOptions = () => optionsForScene(scene());
+                  const selected = () => encodeBindingValue(draft()[scene()] ?? undefined);
+                  const fbs = () => fallbacksFor(scene());
+                  const fbExpanded = () => (openFallback()[scene()] ?? false) || fbs().length > 0;
+                  const remainingFallbacks = () =>
+                    discoveredModelsForCapability(base(), cap())
+                      .filter((opt) => opt.value !== selected() && !fbs().some((f) => encodeBindingValue(f) === opt.value))
+                      .map((opt) => ({ value: opt.value, label: opt.model, group: opt.providerName }));
+                  const isLastRow = () => idx() === group().scenes.length - 1;
 
-                return (
-                  <View testID={`scene-row-${scene()}`} class={isLastRow() ? "" : "border-b border-line"}>
-                    <SettingRow label={label()} hint={hintText()} last>
-                      <View class="shrink-0 flex-row items-center gap-2">
-                        <Tag label={capLabel()} tone="neutral" />
-                        <If when={scene() === "orchestrator"}>
-                          <Toggle
-                            testid="scene-web-search-orchestrator"
-                            label={t("web.provider.webSearchToggle")}
-                            tip={t("web.provider.webSearchHint")}
-                            checked={webSearchFor("orchestrator")}
-                            disabled={act.busy()}
-                            onChange={(on) => setSceneWebSearch("orchestrator", on)}
-                          />
-                        </If>
-                        <If when={scene() === "speech"}>
-                          <Link
-                            href="/library?make=speech"
-                            testID="provider-speech-open"
-                            class="shrink-0 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                          >
-                            <Text class="text-xs font-medium text-water underline">{t("web.provider.openSpeechShort")}</Text>
-                          </Link>
-                        </If>
-                      </View>
-                      <View class="w-56 max-w-full">
-                        <Select
-                          testid={`scene-select-${scene()}`}
-                          label={t("web.provider.modelFor", { use: label() })}
-                          placeholder={sceneOptions().length === 0 ? t("web.provider.emptyScene", { capability: capLabel() }) : t("web.provider.unbound")}
-                          disabled={act.busy() || (sceneOptions().length === 0 && !selected())}
-                          value={selected()}
-                          options={sceneOptions()}
-                          onChange={(val) => setSceneBinding(scene(), val)}
-                        />
-                      </View>
-                      <If when={Boolean(selected())}>
-                        <Button
-                          size="compact"
-                          tone="quiet"
-                          testID={`scene-fallback-toggle-${scene()}`}
-                          onPress={() => openFallback.set({ ...openFallback(), [scene()]: !fbExpanded() })}
-                        >
-                          {fbs().length > 0 ? `${t("web.provider.fallbackTitle")} (${fbs().length})` : t("web.provider.addFallback")}
-                        </Button>
-                      </If>
-                    </SettingRow>
-
-                    <If when={Boolean(selected()) && fbExpanded()}>
-                      <View testID={`scene-fallbacks-${scene()}`} class="gap-2 border-t border-line bg-side px-4 py-2.5">
-                        <View class="flex-row items-center justify-between gap-2">
-                          <Text class="text-xs font-medium text-muted">{t("web.provider.fallbackTitle")}</Text>
-                          <If when={remainingFallbacks().length > 0}>
-                            <View class="w-56 max-w-full">
-                              <Select
-                                size="control"
-                                text="xs"
-                                testid={`scene-fallback-add-${scene()}`}
-                                label={t("web.provider.addFallback")}
-                                placeholder={t("web.provider.fallbackSelect")}
+                  return (
+                    <View testID={`scene-row-${scene()}`} class={isLastRow() ? "" : "border-b border-line"}>
+                      <SettingRow
+                        label={label()}
+                        hint={hintText()}
+                        last
+                        below={
+                          <>
+                            <If when={scene() === "orchestrator"}>
+                              <Toggle
+                                testid="scene-web-search-orchestrator"
+                                label={t("web.provider.webSearchToggle")}
+                                tip={t("web.provider.webSearchHint")}
+                                checked={webSearchFor("orchestrator")}
                                 disabled={act.busy()}
-                                value=""
-                                options={remainingFallbacks()}
-                                onChange={(val) => addFallback(scene(), val)}
+                                onChange={(on) => setSceneWebSearch("orchestrator", on)}
                               />
+                            </If>
+                            <If when={scene() === "speech"}>
+                              <TextLink href="/library?make=speech" testid="provider-speech-open">
+                                {t("web.provider.openSpeechShort")}
+                              </TextLink>
+                            </If>
+                          </>
+                        }
+                      >
+                        <If
+                          when={sceneOptions().length > 0 || Boolean(selected())}
+                          else={
+                            // Nothing can serve this scene yet: say what to do next instead of a disabled, truncated picker.
+                            <ButtonLink href="/settings/providers" size="compact" icon="key" testID={`scene-add-provider-${scene()}`}>
+                              {t("web.provider.addProviderFirst")}
+                            </ButtonLink>
+                          }
+                        >
+                          <View class="w-56 max-w-full">
+                            <Select
+                              testid={`scene-select-${scene()}`}
+                              label={t("web.provider.modelFor", { use: label() })}
+                              placeholder={t("web.provider.unbound")}
+                              disabled={act.busy()}
+                              value={selected()}
+                              options={sceneOptions()}
+                              onChange={(val) => setSceneBinding(scene(), val)}
+                            />
+                          </View>
+                        </If>
+                        <If when={Boolean(selected())}>
+                          <Button
+                            size="compact"
+                            tone="quiet"
+                            testID={`scene-fallback-toggle-${scene()}`}
+                            onPress={() => openFallback.set({ ...openFallback(), [scene()]: !fbExpanded() })}
+                          >
+                            {fbs().length > 0 ? `${t("web.provider.fallbackTitle")} (${fbs().length})` : t("web.provider.addFallback")}
+                          </Button>
+                        </If>
+                      </SettingRow>
+
+                      <If when={Boolean(selected()) && fbExpanded()}>
+                        <View testID={`scene-fallbacks-${scene()}`} class="gap-2 border-t border-line bg-side px-4 py-2.5">
+                          <View class="flex-row items-center justify-between gap-2">
+                            <Text class="text-xs font-medium text-muted">{t("web.provider.fallbackTitle")}</Text>
+                            <If when={remainingFallbacks().length > 0}>
+                              <View class="w-56 max-w-full">
+                                <Select
+                                  size="control"
+                                  text="xs"
+                                  testid={`scene-fallback-add-${scene()}`}
+                                  label={t("web.provider.addFallback")}
+                                  placeholder={t("web.provider.fallbackSelect")}
+                                  disabled={act.busy()}
+                                  value=""
+                                  options={remainingFallbacks()}
+                                  onChange={(val) => addFallback(scene(), val)}
+                                />
+                              </View>
+                            </If>
+                          </View>
+                          <If when={fbs().length > 0} else={<Quiet>{t("web.provider.fallbackEmpty")}</Quiet>}>
+                            <View class="gap-1">
+                              <Each of={fbs()} key={(f) => encodeBindingValue(f)}>
+                                {(fb, fbIdx) => (
+                                  <View
+                                    testID={`scene-fallback-item-${scene()}-${fbIdx()}`}
+                                    class="flex-row items-center justify-between gap-2 rounded-md bg-page px-2.5 py-1.5"
+                                  >
+                                    <Text class="font-mono text-xs text-ink">{`${fbIdx() + 1}. ${fb().model} · ${fb().connection}`}</Text>
+                                    <View class="flex-row items-center gap-1">
+                                      <IconButton
+                                        icon="moveUp"
+                                        size={12}
+                                        label={t("web.provider.moveFallbackUp")}
+                                        disabled={act.busy() || fbIdx() === 0}
+                                        onClick={() => moveFallback(scene(), fbIdx(), -1)}
+                                      />
+                                      <IconButton
+                                        icon="moveDown"
+                                        size={12}
+                                        label={t("web.provider.moveFallbackDown")}
+                                        disabled={act.busy() || fbIdx() === fbs().length - 1}
+                                        onClick={() => moveFallback(scene(), fbIdx(), 1)}
+                                      />
+                                      <IconButton
+                                        icon="delete"
+                                        size={12}
+                                        tone="danger"
+                                        label={t("web.provider.removeFallback")}
+                                        disabled={act.busy()}
+                                        onClick={() => removeFallback(scene(), fbIdx())}
+                                      />
+                                    </View>
+                                  </View>
+                                )}
+                              </Each>
                             </View>
                           </If>
                         </View>
-                        <If when={fbs().length > 0} else={<Quiet>{t("web.provider.fallbackEmpty")}</Quiet>}>
-                          <View class="gap-1">
-                            <Each of={fbs()} key={(f) => encodeBindingValue(f)}>
-                              {(fb, fbIdx) => (
-                                <View
-                                  testID={`scene-fallback-item-${scene()}-${fbIdx()}`}
-                                  class="flex-row items-center justify-between gap-2 rounded-md bg-page px-2.5 py-1.5"
-                                >
-                                  <Text class="font-mono text-xs text-ink">{`${fbIdx() + 1}. ${fb().model} · ${fb().connection}`}</Text>
-                                  <View class="flex-row items-center gap-1">
-                                    <IconButton
-                                      icon="moveUp"
-                                      size={12}
-                                      label={t("web.provider.moveFallbackUp")}
-                                      disabled={act.busy() || fbIdx() === 0}
-                                      onClick={() => moveFallback(scene(), fbIdx(), -1)}
-                                    />
-                                    <IconButton
-                                      icon="moveDown"
-                                      size={12}
-                                      label={t("web.provider.moveFallbackDown")}
-                                      disabled={act.busy() || fbIdx() === fbs().length - 1}
-                                      onClick={() => moveFallback(scene(), fbIdx(), 1)}
-                                    />
-                                    <IconButton
-                                      icon="delete"
-                                      size={12}
-                                      tone="danger"
-                                      label={t("web.provider.removeFallback")}
-                                      disabled={act.busy()}
-                                      onClick={() => removeFallback(scene(), fbIdx())}
-                                    />
-                                  </View>
-                                </View>
-                              )}
-                            </Each>
-                          </View>
-                        </If>
-                      </View>
-                    </If>
-                  </View>
-                );
-              }}
-            </Each>
-          </SettingsGroup>
-        )}
-      </Each>
+                      </If>
+                    </View>
+                  );
+                }}
+              </Each>
+            </SettingsGroup>
+          )}
+        </Each>
+      </If>
 
       <SettingsGroup
         testid="models-deep-search-group"
         title={t("web.provider.searchSectionTitle")}
-        note={t("web.provider.searchSectionIntro")}
         action={
           <IconButton
             icon="settings"
@@ -473,7 +519,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
           />
         }
       >
-        <SettingRow label={t("web.provider.searchEngineLabel")} last={!showSearchKey() && !showSearchBaseUrl()}>
+        <SettingRow label={t("web.provider.searchEngineLabel")} hint={t("web.provider.searchSectionIntro")} last={!showSearchKey() && !showSearchBaseUrl()}>
           <View class="w-64 max-w-full">
             <Select<WebSearchEngine>
               testid="deep-search-engine"

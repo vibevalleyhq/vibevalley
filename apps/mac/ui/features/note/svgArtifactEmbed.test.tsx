@@ -239,6 +239,7 @@ test("RichEmbedBlockView renders Twitter zero-WebView card, click-to-load facade
   await fake.pumpUntil(app, () => app.count("id:doc-embed-b_bm") === 1);
 
   // Type standalone URL into prose block -> quick-convert action strip appears -> convert to embed player.
+  await app.press("id:doc-block-input-b_url");
   await app.type("id:doc-block-input-b_url", "https://www.youtube.com/watch?v=abc123XYZ_-");
   await fake.pumpUntil(app, () => app.count("id:doc-prose-embed-strip-b_url") === 1);
   await app.press("id:doc-prose-embed-player-b_url");

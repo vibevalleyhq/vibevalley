@@ -1,5 +1,5 @@
 import { computed, signal, Text, View } from "nsh";
-import { Popover } from "nsh/base";
+import { Menu, MenuItem, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -18,7 +18,6 @@ import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
-import { ConfirmButton } from "../../../design/ConfirmButton";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
@@ -38,12 +37,12 @@ import { createEffect, createSignal, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { rememberPick } from "../../../infra/state/prefs";
 import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
-import { todoStatusLabel } from "../model/cards";
 import { useIssues } from "../model/history";
 import { isRefined } from "../model/issue";
 import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
 import { issueMove, issueMoveOf, movedIssue, sendMove } from "../model/moves";
 import { ActLines } from "./ActLines";
+import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
 import {
@@ -59,7 +58,7 @@ import {
   TagEditor,
 } from "./IssueMetaControls";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel } from "./Sheet";
+import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, useIssueDanger } from "./Sheet";
 import { criteriaList, NewRepoPopoverBody, TodoCriteriaSection, TodoTitle, toggleCriterionLine } from "./TodoSections";
 
 interface Draft {
@@ -205,7 +204,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const backlog = () => liveStatus() === "backlog";
   const closed = () => liveStatus() === "done" || liveStatus() === "canceled";
   const statusOptions = computed(() =>
-    IssueLaneSchema.options.filter((s) => s === liveStatus() || props.item.moves.includes(s)).map((s) => ({ value: s, label: todoStatusLabel(s) })),
+    IssueLaneSchema.options.filter((s) => s === liveStatus() || props.item.moves.includes(s)).map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
   );
   const drafting = () => props.item.refining;
   const refined = () => isRefined(props.item);
@@ -255,6 +254,13 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       ...(pendingEdit ? { edit: pendingEdit } : {}),
     }).done.then((done) => {
       if (done?.replied && pendingEdit) saved(done.replied.reply);
+      return done?.replied !== undefined;
+    });
+  };
+  const markStatusUndoable = (status: IssueStatus) => {
+    const before = liveStatus();
+    void markStatus(status).then((took) => {
+      if (took) changedToast(t("web.issue.todo.status"), t(`shared.status.${status}`), () => markStatus(before));
     });
   };
   const changeStatus = (next: IssueStatus) => {
@@ -267,8 +273,10 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       void start();
       return;
     }
-    void markStatus(next);
+    markStatusUndoable(next);
   };
+  // Reopening goes on with the work (to do) first; the backlog is there for a rethink.
+  const reopenTargets = computed(() => (["todo", "backlog"] as const).filter((s) => props.item.moves.includes(s)));
   const toggleCriterion = async (index: number) => {
     if (closed() || busy()) return;
     const current = criteria();
@@ -294,6 +302,22 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       done(undefined);
     });
   };
+  useIssueDanger(() => {
+    const children = allIssues().filter((i) => i.parent === props.item.id).length;
+    const files = props.item.attachments?.length ?? 0;
+    return {
+      label: t("web.issue.detail.deleteIssue"),
+      testid: "issue-remove",
+      question: t("web.issue.todo.removeQuestion", { n: props.item.number }),
+      consequences: [
+        ...(children > 0 ? [t("web.issue.todo.removeChildren", { n: children })] : []),
+        ...(files > 0 ? [t("web.issue.todo.removeAttachments", { n: files })] : []),
+        t("web.issue.todo.removeBody"),
+      ],
+      disabled: busy(),
+      run: remove,
+    };
+  });
 
   const mountLocalRepo = async () => {
     const picked = await hostApi.pickFolder();
@@ -443,6 +467,17 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
 
   const side = (
     <>
+      <If when={closed()}>
+        <View testID="todo-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover py-1 pr-1 pl-3">
+          <Icon name="lock" size={12} tone="muted" />
+          <Text class="min-w-0 flex-1 truncate text-xs text-muted">
+            {liveStatus() === "canceled" ? t("web.issue.todo.closedCanceled") : t("web.issue.todo.closedDone")}
+          </Text>
+          <If when={reopenTargets().length > 0}>
+            <ReopenControl targets={reopenTargets()} busy={busy()} onReopen={(status) => markStatusUndoable(status)} />
+          </If>
+        </View>
+      </If>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.todo.status")} icon={<StatusMark status={liveStatus()} size={13} />} inset>
         <Pick
@@ -452,6 +487,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           disabled={busy() || statusOptions().length <= 1}
           onChange={(v) => changeStatus(v)}
           options={statusOptions()}
+          optionMark={(status) => <StatusMark status={status} size={13} />}
         />
       </Property>
       <Property
@@ -482,10 +518,10 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           </If>
         </View>
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={d().owner} size={15} />} inset>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={d().owner} size={15} />} inset trailing>
         <OwnerPicker owner={d().owner} allIssues={allIssues()} disabled={closed()} testid="issue-owner" onChange={(owner) => edit({ owner })} />
       </Property>
-      <Property align="start" label={t("web.issue.task.repo")} icon={<Icon name="folder" size={13} tone="muted" />} inset>
+      <Property align="start" label={t("web.issue.task.repo")} icon={<Icon name="folder" size={13} tone="muted" />} inset trailing>
         <View class="gap-1">
           <View class="flex-row items-center gap-1">
             <View class="min-w-0 flex-1">
@@ -498,7 +534,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 options={repoOptions()}
               />
             </View>
-            <If when={!closed() && d().repo !== ""}>
+            <If when={!closed() && d().repo !== ""} else={<View class="size-7 shrink-0" />}>
               <Popover
                 open={repoActions()}
                 onOpenChange={(e) => {
@@ -535,7 +571,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                         onPress={() => repoActionCreate.set(true)}
                         class="flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
                       >
-                        <Icon name="add" size={12} tone="water" />
+                        <Icon name="add" size={12} tone="muted" />
                         <Text class="text-xs text-ink">{t("web.issue.todo.newRepoLink")}</Text>
                       </View>
                       <View
@@ -547,7 +583,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                         }}
                         class="flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
                       >
-                        <Icon name="folder" size={12} tone="water" />
+                        <Icon name="folder" size={12} tone="muted" />
                         <Text class="text-xs text-ink">{t("web.issue.todo.mountLocalLink")}</Text>
                       </View>
                     </View>
@@ -584,8 +620,8 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                     onPress={() => newRepo.set(true)}
                     class="flex-row items-center gap-1 self-start rounded-sm px-2 py-0.5 hover:bg-hover"
                   >
-                    <Icon name="add" size={12} tone="water" />
-                    <Text class="text-xs text-water">
+                    <Icon name="add" size={12} tone="muted" />
+                    <Text class="text-xs text-muted underline">
                       {repos().length === 0 && !d().repo ? t("web.issue.todo.firstRepo") : t("web.issue.todo.newRepoLink")}
                     </Text>
                   </View>
@@ -607,8 +643,8 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 onPress={() => void mountLocalRepo()}
                 class="flex-row items-center gap-1 self-start rounded-sm px-2 py-0.5 hover:bg-hover"
               >
-                <Icon name="folder" size={12} tone="water" />
-                <Text class="text-xs text-water">{t("web.issue.todo.mountLocalLink")}</Text>
+                <Icon name="folder" size={12} tone="muted" />
+                <Text class="text-xs text-muted underline">{t("web.issue.todo.mountLocalLink")}</Text>
               </View>
             </View>
           </If>
@@ -621,6 +657,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           value={d().priority}
           onChange={(v) => edit({ priority: v })}
           options={priorityOptions()}
+          optionMark={(priority) => <PriorityMark priority={priority} size={13} />}
         />
       </Property>
       <Property label={t("web.issue.detail.deliver")} icon={<Icon name={d().deliver === "answer" ? "chat" : "diff"} size={13} tone="muted" />} inset>
@@ -633,7 +670,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           options={deliverOptions()}
         />
       </Property>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
         <ParentPicker issueId={props.item.id} parentId={d().parent} allIssues={allIssues()} disabled={closed()} onChange={(parent) => edit({ parent })} />
       </Property>
       <Property align="start" label={t("web.issue.deps.blockedBy")} icon={<Icon name="lock" size={13} tone="muted" />} inset>
@@ -660,7 +697,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
         <TagEditor tags={d().tags} disabled={closed()} onChange={(tags) => edit({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={d().startAt}
@@ -670,7 +707,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           onCommit={(ms) => edit({ startAt: ms > 0 ? ms : undefined })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={d().dueAt}
@@ -698,7 +735,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       <View class="mt-4">
         <ActLines issue={props.item.id} />
       </View>
-      <View class="mt-2 gap-2 border-t border-line pt-4">
+      <View class={edited() || saveState() !== "idle" || backlog() ? "mt-2 gap-2 border-t border-line pt-4" : ""}>
         <If when={edited() || saveState() !== "idle"}>
           <View class="min-h-7 flex-row items-center gap-2">
             <If when={edited()}>
@@ -739,17 +776,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
             </If>
           </View>
         </If>
-        <If
-          when={!closed()}
-          else={
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Button testID="todo-revive" tone="plain" disabled={busy()} onPress={() => void markStatus("backlog")}>
-                {t("web.issue.todo.revive")}
-              </Button>
-              <ConfirmButton testid="issue-remove" tone="danger" label={t("web.issue.todo.remove")} disabled={busy()} onConfirm={remove} />
-            </View>
-          }
-        >
+        <If when={!closed()}>
           <View testID="todo-triage-actions" class="flex-row flex-wrap items-center gap-2">
             <If when={backlog()}>
               <Button
@@ -767,11 +794,50 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 </Button>
               </If>
             </If>
-            <ConfirmButton testid="issue-remove" tone="danger" label={t("web.issue.todo.remove")} disabled={busy()} onConfirm={remove} />
           </View>
         </If>
       </View>
     </>
   );
   return <IssueSheet heading={heading} main={main} side={side} />;
+}
+
+function ReopenControl(props: { targets: readonly IssueStatus[]; busy: boolean; onReopen: (status: IssueStatus) => void }) {
+  return (
+    <View class="shrink-0 flex-row items-center">
+      <Button size="compact" tone="plain" testID="todo-reopen" disabled={props.busy} onPress={() => props.targets[0] && props.onReopen(props.targets[0])}>
+        {t("web.issue.todo.reopen")}
+      </Button>
+      <If when={props.targets.length > 1}>
+        <Menu
+          placement="bottom"
+          align="end"
+          offset={4}
+          popupClass="min-w-40 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float"
+          trigger={
+            <View
+              testID="todo-reopen-where"
+              accessibilityLabel={t("web.issue.todo.reopenWhere")}
+              class="size-7 items-center justify-center rounded-md hover:bg-page aria-expanded:bg-page focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <Icon name="choose" size={12} tone="muted" />
+            </View>
+          }
+        >
+          <Each of={props.targets} key={(s) => s}>
+            {(status) => (
+              <MenuItem
+                testID={`todo-reopen-${status()}`}
+                onSelect={() => props.onReopen(status())}
+                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+              >
+                <StatusMark status={status()} size={13} />
+                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.issue.todo.reopenTo", { status: t(`shared.status.${status()}`) })}</Text>
+              </MenuItem>
+            )}
+          </Each>
+        </Menu>
+      </If>
+    </View>
+  );
 }

@@ -11,7 +11,7 @@
   "console": "Platform console",
   "empty": "No verified provider models available yet. Configure an API key under Model Providers to fetch models first.",
   "emptyCta": "Go to Model Providers",
-  "emptyScene": "No discovered model supports {capability}. Verify a provider with {capability} models first.",
+  "emptyScene": "No {capability} model yet",
   "manageProviders": "Manage providers",
   "name": "Name",
   "enabled": "Enabled",
@@ -84,8 +84,8 @@
   "connectionNamePlaceholder": "e.g. Primary or Custom gateway",
   "webSearchToggle": "Native search",
   "webSearchHint": "Enable provider-native web search for this scene (DeepSeek / Kimi / OpenRouter / Gemini)",
-  "searchSectionTitle": "Deep Search Backend",
-  "searchSectionIntro": "Configure the pluggable web search service for multi-hop Agent Deep Search; falls back cleanly when no key is set.",
+  "searchSectionTitle": "Deep Search",
+  "searchSectionIntro": "Search service for agent web research; without a key it falls back to a keyless public search.",
   "searchEngineLabel": "Search service",
   "searchBaseUrl": "Self-hosted or custom endpoint URL",
   "searchEngine": {
@@ -111,5 +111,15 @@
   "connectionFor": "Provider for {use}",
   "modelFor": "Model for {use}",
   "openSpeechShort": "Open",
-  "adapted": "Discovered models"
+  "adapted": "Discovered models",
+  "addProvider": "Add a provider",
+  "connect": "Connect",
+  "scenesLater": "Scenes you can route once a provider is added",
+  "listSeparator": ", ",
+  "speakersHint": "Multi-voice dialogue for podcast-style summaries and read-alouds.",
+  "voiceDesignHint": "Create a new voice from a one-line description.",
+  "sceneGroupTitle": "{group} · {capabilities}",
+  "addProviderFirst": "Add a provider first",
+  "verifyNeedsKey": "Enter an API key to verify",
+  "visionHint": "Understands camera and screen during live calls."
 }

@@ -7,8 +7,9 @@ import { z } from "zod";
 
 import type { VdpDriver } from "../release/vdp-client.ts";
 import { defineScenario, renderScenarioGalleryHtml, runScenarios, type VdpRpcTransport, type VdpScenarioContext, writeScenarioArtifacts } from "./dsl.ts";
-import { parseVdpRunArgs } from "./run.ts";
+import { parseVdpRunArgs, resolveRequestedScenarios, summarizeRunMemory } from "./run.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
+import { createLeaksScenario } from "./scenarios/leaks.ts";
 
 interface RecordedRpcCall {
   readonly method: string;
@@ -216,9 +217,106 @@ describe("vdp TS embedded DSL", () => {
     expect(attached.list).toBe(true);
 
     const ids = listScenarios().map((s) => s.id);
-    expect(ids).toEqual(["note", "doc-editor", "issues", "chat", "library", "dashboard", "settings", "agent-play"]);
+    expect(ids).toEqual(["note", "doc-editor", "issues", "chat", "library", "dashboard", "settings", "agent-play", "leaks"]);
     for (const id of ids) {
       expect(SCENARIOS[id]?.id).toBe(id);
     }
+  });
+
+  it("parses the memory flags and rejects a non-positive leak threshold", () => {
+    const defaults = parseVdpRunArgs(["leaks"], "/repo");
+    expect(defaults.leakThresholdMB).toBe(2);
+    expect(defaults.memoryTrace).toBe(false);
+
+    const tuned = parseVdpRunArgs(["leaks", "--leak-threshold", "0.5", "--memory-trace", "--memory-budget=700"], "/repo");
+    expect(tuned.leakThresholdMB).toBe(0.5);
+    expect(tuned.memoryTrace).toBe(true);
+    expect(tuned.memoryBudgetMB).toBe(700);
+    expect(parseVdpRunArgs(["leaks", "--leak-threshold=3"], "/repo").leakThresholdMB).toBe(3);
+
+    expect(() => parseVdpRunArgs(["leaks", "--leak-threshold", "0"], "/repo")).toThrow(/positive number of MB/u);
+    expect(() => parseVdpRunArgs(["leaks", "--leak-threshold"], "/repo")).toThrow(/positive number of MB/u);
+  });
+
+  it("keeps leaks out of `all` and runs it only when named", () => {
+    expect(resolveRequestedScenarios(["all"]).map((s) => s.id)).toEqual(
+      listScenarios()
+        .map((s) => s.id)
+        .filter((id) => id !== "leaks"),
+    );
+    expect(resolveRequestedScenarios(["chat", "leaks"]).map((s) => s.id)).toEqual(["chat", "leaks"]);
+    expect(() => resolveRequestedScenarios(["nope"])).toThrow(/unknown VDP scenario "nope"/u);
+  });
+});
+
+describe("scenario memory", () => {
+  const runOpts = { mode: "sandbox", themes: ["light"], viewport: { width: 1440, height: 900 } } as const;
+
+  it("records each scenario's end footprint and, with tracing on, one sample per DSL step", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "vv-vdp-mem-"));
+    try {
+      const { transport, driver } = createFakeHarness(outDir);
+      let footprintMB = 300;
+      const memory = () => ({ footprintMB: (footprintMB += 10.4), heapMB: 100 });
+      const scenario = (id: string) =>
+        defineScenario({
+          id,
+          description: id,
+          async run(v) {
+            await v.nav("/issues");
+            await v.shot(`${id}-shot`, { settleMs: 0 });
+          },
+        });
+
+      const plain = await runScenarios([scenario("a"), scenario("b")], { ...runOpts, transport, driver, outDir, memory });
+      expect(plain.scenarios.map((s) => s.memoryEndMB)).toEqual([310, 321]);
+      expect(plain.scenarios[0]?.memoryTrace).toBeUndefined();
+
+      footprintMB = 300;
+      const traced = await runScenarios([scenario("a")], { ...runOpts, transport, driver, outDir, memory, memoryTrace: true });
+      expect(traced.scenarios[0]?.memoryTrace).toEqual([
+        { step: "nav:/issues", footprintMB: 310, heapMB: 100 },
+        { step: "shot:a-shot", footprintMB: 321, heapMB: 100 },
+      ]);
+      expect(traced.scenarios[0]?.memoryEndMB).toBe(331);
+
+      const attached = await runScenarios([scenario("a")], { ...runOpts, transport, driver, outDir, memoryTrace: true });
+      expect(attached.scenarios[0]?.memoryEndMB).toBeUndefined();
+      expect(attached.scenarios[0]?.memoryTrace).toBeUndefined();
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports leaks as skipped, not failed, when no memory probe exists", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "vv-vdp-leak-skip-"));
+    try {
+      const { transport, driver, rpcCalls } = createFakeHarness(outDir);
+      const manifest = await runScenarios([createLeaksScenario()], { ...runOpts, mode: "attached", transport, driver, outDir });
+      const result = manifest.scenarios[0];
+      expect(result?.passed).toBe(true);
+      expect(result?.leaks).toBeUndefined();
+      expect(result?.checks).toEqual([{ name: "leaks-skipped", passed: true, detail: expect.stringContaining("skipped") }]);
+      expect(rpcCalls).toEqual([]);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("summarizeRunMemory", () => {
+  it("rounds samples, keeps the higher peak and flags an end footprint over budget", () => {
+    expect(summarizeRunMemory({ currentMB: 610.4, peakMB: 640 }, { currentMB: 950.6, peakMB: 1012.2 }, 900)).toEqual({
+      startMB: 610,
+      endMB: 951,
+      peakMB: 1012,
+      budgetMB: 900,
+      overBudget: true,
+    });
+    expect(summarizeRunMemory({ currentMB: 600, peakMB: 600 }, { currentMB: 700, peakMB: 720 }, 900)?.overBudget).toBe(false);
+  });
+
+  it("records nothing when a sample is missing", () => {
+    expect(summarizeRunMemory(undefined, { currentMB: 700, peakMB: 720 }, 900)).toBeUndefined();
   });
 });

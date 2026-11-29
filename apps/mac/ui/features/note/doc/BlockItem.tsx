@@ -1,17 +1,20 @@
-import { Scroll, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
+import type { DocBlock, DocColumn, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import type { Picture } from "../../../design/Lightbox";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
+import { ready, useAgents } from "../../../infra/query";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
-import { type BlockEditorCaretRect, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
+import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
+import { suggestionDiffLines } from "../suggestionDiff";
+import { type RegisterCaretResolver, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
 import {
   addTableColumn,
   addTableRow,
@@ -19,9 +22,13 @@ import {
   type BlockFocusTarget,
   type BlockSuggestionDiff,
   type BlockType,
+  deleteBlockById,
   extractBlockTitle,
+  findBlockById,
   isTurnIntoActive,
   makeBlockId,
+  moveBlockToDropTarget,
+  replaceBlockById,
   resetColumnsRatio,
   setColumnsCount,
   slashCommandLabel,
@@ -91,13 +98,14 @@ interface BlockItemProps {
   readonly onSplitBlock?: ((id: string, selStart: number, selEnd: number) => void) | undefined;
   readonly onMergeBackward?: ((id: string) => void) | undefined;
   readonly onUpdateBlock: (id: string, next: DocBlock) => void;
+  readonly onReplaceDoc?: ((nextBlocks: readonly DocBlock[]) => void) | undefined;
   readonly onInsertBefore?: ((beforeId: string, newBlock: DocBlock) => void) | undefined;
   readonly onInsertAfter: (afterId: string, newBlock: DocBlock) => void;
   readonly onMoveBlock: (id: string, direction: "up" | "down") => void;
   readonly onDuplicateBlock: (id: string) => void;
   readonly onDeleteBlock: (id: string) => void;
   readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
-  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onRegisterCaretResolver?: RegisterCaretResolver | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
   readonly onStartDragBlock?: ((blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => void) | undefined;
@@ -133,6 +141,129 @@ const menuPopupClass = `min-w-52 gap-0.5 rounded-lg border border-line-strong bg
 const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
 const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "list", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
 
+const MAX_MEDIA_ROW_COLUMNS = 4;
+const activeMediaDragId = signal<string | undefined>(undefined);
+type MediaDropSide = "left" | "right" | "before" | "after";
+const activeMediaDropPreview = signal<{ readonly targetId: string; readonly side: MediaDropSide } | undefined>(undefined);
+
+interface DropBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const dropTargetRefs = new Map<string, () => ViewRef | undefined>();
+const measuredDropBoxes = new Map<string, DropBox>();
+
+function refreshDropBoxes(): void {
+  for (const [id, getRef] of dropTargetRefs) {
+    const ref = getRef();
+    if (!ref) continue;
+    void ref.measure().then(
+      (m) => {
+        if (m) {
+          measuredDropBoxes.set(id, {
+            x: m.pagePosition.x,
+            y: m.pagePosition.y,
+            width: m.bounds.size.width,
+            height: m.bounds.size.height,
+          });
+        }
+      },
+      () => {},
+    );
+  }
+}
+
+function hitMediaDropTarget(
+  draggedId: string,
+  pageX: number,
+  pageY: number,
+  blocks: readonly DocBlock[],
+): { readonly targetId: string; readonly side: MediaDropSide } | undefined {
+  let columnsMatch: { readonly targetId: string; readonly side: MediaDropSide } | undefined;
+  let verticalFallback: { readonly targetId: string; readonly side: "before" | "after" } | undefined;
+  for (const [targetId, box] of measuredDropBoxes) {
+    if (targetId === draggedId) continue;
+    if (pageY < box.y - 4 || pageY > box.y + box.height + 4) continue;
+    if (pageX < box.x - 8 || pageX > box.x + box.width + 8) continue;
+    const targetBlock = findBlockById(blocks, targetId);
+    if (!targetBlock) continue;
+    const edgeW = Math.max(36, Math.min(72, box.width * 0.28));
+    const verticalSide: "before" | "after" = pageY < box.y + box.height / 2 ? "before" : "after";
+    if (targetBlock.type === "media") {
+      if (pageX >= box.x && pageX <= box.x + edgeW) return { targetId, side: "left" };
+      if (pageX >= box.x + box.width - edgeW && pageX <= box.x + box.width + 8) return { targetId, side: "right" };
+      return { targetId, side: verticalSide };
+    }
+    if (targetBlock.type === "columns") {
+      const remainingCols = targetBlock.columns.filter((col) => col.blocks.some((cb) => cb.id !== draggedId));
+      if (remainingCols.length > 0 && remainingCols.length < MAX_MEDIA_ROW_COLUMNS) {
+        if (pageX >= box.x && pageX <= box.x + edgeW) columnsMatch = { targetId, side: "left" };
+        else if (pageX >= box.x + box.width - edgeW && pageX <= box.x + box.width + 8) columnsMatch = { targetId, side: "right" };
+      }
+      if (pageY <= box.y + 8) verticalFallback ??= { targetId, side: "before" };
+      else if (pageY >= box.y + box.height - 8) verticalFallback ??= { targetId, side: "after" };
+      continue;
+    }
+    verticalFallback ??= { targetId, side: verticalSide };
+  }
+  return columnsMatch ?? verticalFallback;
+}
+
+function pruneMediaColumns(blocks: readonly DocBlock[]): DocBlock[] {
+  const out: DocBlock[] = [];
+  for (const b of blocks) {
+    if (b.type === "columns") {
+      const nonEmpty = b.columns.filter((c) => c.blocks.length > 0);
+      if (nonEmpty.length === 0) continue;
+      if (nonEmpty.length === 1 && nonEmpty[0] !== undefined) {
+        out.push(...nonEmpty[0].blocks);
+        continue;
+      }
+      out.push(nonEmpty.length === b.columns.length ? b : { ...b, columns: nonEmpty });
+      continue;
+    }
+    if (b.children) {
+      out.push({ ...b, children: pruneMediaColumns(b.children) });
+      continue;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+export function arrangeMediaBlocksSideBySide(blocks: readonly DocBlock[], draggedId: string, targetId: string, side: "left" | "right"): DocBlock[] {
+  if (draggedId === targetId) return [...blocks];
+  const draggedBlock = findBlockById(blocks, draggedId);
+  const targetBlock = findBlockById(blocks, targetId);
+  if (!draggedBlock || !targetBlock || draggedBlock.type === "columns") return [...blocks];
+
+  if (targetBlock.type === "columns") {
+    const remainingCols = targetBlock.columns
+      .map((col) => ({ ...col, blocks: col.blocks.filter((cb) => cb.id !== draggedId) }))
+      .filter((col) => col.blocks.length > 0);
+    if (remainingCols.length === 0 || remainingCols.length >= MAX_MEDIA_ROW_COLUMNS) {
+      return [...blocks];
+    }
+    const withoutDragged = deleteBlockById(blocks, draggedId);
+    const newCol: DocColumn = { blocks: [draggedBlock], widthRatio: 1 };
+    const nextCols = side === "left" ? [newCol, ...remainingCols] : [...remainingCols, newCol];
+    const replaced = replaceBlockById(withoutDragged, targetBlock.id, () => ({
+      ...targetBlock,
+      columns: nextCols,
+    }));
+    return pruneMediaColumns(replaced);
+  }
+
+  const moved = moveBlockToDropTarget(blocks, draggedId, {
+    kind: side === "left" ? "column-left" : "column-right",
+    targetBlockId: targetId,
+  });
+  return pruneMediaColumns(moved);
+}
+
 function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChild?: () => DocBlock | undefined): JSX.Element {
   return (
     <BlockItem
@@ -162,6 +293,7 @@ function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChi
       onSplitBlock={props.onSplitBlock}
       onMergeBackward={props.onMergeBackward}
       onUpdateBlock={props.onUpdateBlock}
+      onReplaceDoc={props.onReplaceDoc}
       onInsertBefore={props.onInsertBefore}
       onInsertAfter={props.onInsertAfter}
       onMoveBlock={props.onMoveBlock}
@@ -579,6 +711,8 @@ function gutterTopClass(block: DocBlock, compact: boolean): string {
 }
 
 export function BlockItem(props: BlockItemProps) {
+  const agentsQuery = useAgents();
+  const diffOf = (sug: BlockSuggestionDiff) => suggestionDiffLines(sug.beforeText, sug.afterText, sug.isDelete);
   const rootEmbedded = () => props.embedded === true && (props.depth ?? 0) === 0;
   const compact = () => (props.depth ?? 0) > 0 || props.compactGutter === true;
   const compactLine = () => props.block.type === "todo" || props.block.type === "list";
@@ -591,11 +725,82 @@ export function BlockItem(props: BlockItemProps) {
   const dropAfter = () => props.dropTarget?.kind === "after" && props.dropTarget.targetBlockId === props.block.id;
   const dropColLeft = () => props.dropTarget?.kind === "column-left" && props.dropTarget.targetBlockId === props.block.id;
   const dropColRight = () => props.dropTarget?.kind === "column-right" && props.dropTarget.targetBlockId === props.block.id;
+  const canSideDropMedia = computed(() => {
+    const draggedId = activeMediaDragId();
+    if (!draggedId || draggedId === props.block.id) return false;
+    if (props.block.type === "media") return true;
+    if (props.block.type === "columns") {
+      const remainingCols = props.block.columns.filter((col) => col.blocks.some((cb) => cb.id !== draggedId));
+      return remainingCols.length > 0 && remainingCols.length < MAX_MEDIA_ROW_COLUMNS;
+    }
+    return false;
+  });
+  const previewSide = () => {
+    const p = activeMediaDropPreview();
+    return p?.targetId === props.block.id ? p.side : undefined;
+  };
+  const dropZoneLeftOffsetClass = () => (rootEmbedded() ? "left-0" : compact() ? "left-7" : "left-9");
 
+  const applyMediaDropCommit = (draggedId: string, targetBlock: DocBlock, side: MediaDropSide) => {
+    const curBlocks = untracked(() => props.allBlocks);
+    if (side === "before" || side === "after") {
+      const nextBlocks = moveBlockToDropTarget(curBlocks, draggedId, { kind: side, targetBlockId: targetBlock.id });
+      if (props.onReplaceDoc) {
+        props.onReplaceDoc(nextBlocks);
+        return;
+      }
+      const draggedBlock = findBlockById(curBlocks, draggedId);
+      if (!draggedBlock) return;
+      props.onDeleteBlock(draggedId);
+      if (side === "before" && props.onInsertBefore) {
+        props.onInsertBefore(targetBlock.id, draggedBlock);
+      } else {
+        props.onInsertAfter(targetBlock.id, draggedBlock);
+      }
+      return;
+    }
+    const nextBlocks = arrangeMediaBlocksSideBySide(curBlocks, draggedId, targetBlock.id, side);
+    if (props.onReplaceDoc) {
+      props.onReplaceDoc(nextBlocks);
+      return;
+    }
+    const existingHost = curBlocks.find((b) => b.type === "columns" && b.columns.some((c) => c.blocks.some((cb) => cb.id === targetBlock.id)));
+    const updatedTarget =
+      targetBlock.type === "columns"
+        ? findBlockById(nextBlocks, targetBlock.id)
+        : nextBlocks.find((b) => b.type === "columns" && b.columns.some((c) => c.blocks.some((cb) => cb.id === targetBlock.id)));
+    props.onDeleteBlock(draggedId);
+    if (updatedTarget && updatedTarget.type === "columns") {
+      const updateTargetId = targetBlock.type === "columns" ? targetBlock.id : (existingHost?.id ?? targetBlock.id);
+      props.onUpdateBlock(updateTargetId, updatedTarget);
+    }
+  };
+
+  const handleMediaSideDrop = (side: "left" | "right") => {
+    const draggedId = untracked(activeMediaDragId);
+    activeMediaDragId.set(undefined);
+    activeMediaDropPreview.set(undefined);
+    const targetBlock = untracked(() => props.block);
+    if (!draggedId || draggedId === targetBlock.id) return;
+    const parentHandlesSide =
+      props.onReplaceDoc === undefined &&
+      props.onStartDragBlock !== undefined &&
+      targetBlock.type !== "columns" &&
+      untracked(() => props.dropTarget?.kind === "column-left" || props.dropTarget?.kind === "column-right");
+    if (parentHandlesSide) return;
+    if (props.onReplaceDoc === undefined && props.onStartDragBlock !== undefined) {
+      queueMicrotask(() => applyMediaDropCommit(draggedId, targetBlock, side));
+      return;
+    }
+    applyMediaDropCommit(draggedId, targetBlock, side);
+  };
+
+  const hasRemoteCaret = computed(() => blockPresences().length > 0);
   const inlineBridge: RichInlineBlockBridge = {
     getGapFromPrevBlockBottom: () => props.getGapFromPrevBlockBottom?.(props.block.id) ?? 0,
     onPasteMarkdownBlocks: (blockId, pastedBlocks, beforeText, afterText) => props.onPasteMarkdownBlocks?.(blockId, pastedBlocks, beforeText, afterText),
-    onRegisterCaretResolver: (blockId, resolver) => props.onRegisterCaretResolver?.(blockId, resolver),
+    onRegisterCaretResolver: (blockId, resolver) => props.onRegisterCaretResolver?.(blockId, resolver) ?? (() => {}),
+    hasRemoteCaret: () => hasRemoteCaret(),
     onExtendSelection: (blockId, dir) => props.onExtendSelection?.(blockId, dir),
     onUndoFallback: () => props.onUndoFallback?.() ?? false,
     onRedoFallback: () => props.onRedoFallback?.() ?? false,
@@ -608,13 +813,86 @@ export function BlockItem(props: BlockItemProps) {
     getRef: () => blockRef,
   });
 
+  effect(() => {
+    const id = props.block.id;
+    const getter = () => blockRef;
+    dropTargetRefs.set(id, getter);
+    return () => {
+      if (dropTargetRefs.get(id) === getter) {
+        dropTargetRefs.delete(id);
+        measuredDropBoxes.delete(id);
+      }
+    };
+  });
+
+  const mediaDragPan = PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (e, g) =>
+      untracked(() => props.block.type === "media") && e.modifiers?.shift !== true && (Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4),
+    onPanResponderGrant: () => {
+      const id = untracked(() => props.block.id);
+      activeMediaDragId.set(id);
+      activeMediaDropPreview.set(undefined);
+      refreshDropBoxes();
+    },
+    onPanResponderMove: (_e, g) => {
+      const id = untracked(() => props.block.id);
+      const curBlocks = untracked(() => props.allBlocks);
+      const hit = hitMediaDropTarget(id, g.moveX, g.moveY, curBlocks);
+      const prev = untracked(activeMediaDropPreview);
+      if (prev?.targetId !== hit?.targetId || prev?.side !== hit?.side) {
+        activeMediaDropPreview.set(hit);
+      }
+    },
+    onPanResponderRelease: (_e, g) => {
+      const id = untracked(() => props.block.id);
+      const curBlocks = untracked(() => props.allBlocks);
+      const hit = hitMediaDropTarget(id, g.moveX, g.moveY, curBlocks) ?? untracked(activeMediaDropPreview);
+      activeMediaDragId.set(undefined);
+      activeMediaDropPreview.set(undefined);
+      if (!hit) return;
+      const targetBlock = findBlockById(curBlocks, hit.targetId);
+      if (!targetBlock) return;
+      if (props.onReplaceDoc === undefined && props.onStartDragBlock !== undefined) {
+        queueMicrotask(() => applyMediaDropCommit(id, targetBlock, hit.side));
+        return;
+      }
+      applyMediaDropCommit(id, targetBlock, hit.side);
+    },
+    onPanResponderTerminate: () => {
+      activeMediaDragId.set(undefined);
+      activeMediaDropPreview.set(undefined);
+    },
+  });
+
   return (
     <View
       ref={(el) => {
         blockRef = el;
       }}
       testID={`doc-block-${props.block.id}`}
+      onMouseUp={() => {
+        if (untracked(activeMediaDragId) !== undefined) {
+          activeMediaDragId.set(undefined);
+          activeMediaDropPreview.set(undefined);
+        }
+      }}
       onLayout={(e) => {
+        if (props.block.type === "media" || props.block.type === "columns") {
+          void blockRef?.measure().then(
+            (m) => {
+              if (m) {
+                measuredDropBoxes.set(props.block.id, {
+                  x: m.pagePosition.x,
+                  y: m.pagePosition.y,
+                  width: m.bounds.size.width,
+                  height: m.bounds.size.height,
+                });
+              }
+            },
+            () => {},
+          );
+        }
         props.onBlockLayout?.(props.block.id, {
           x: e.bounds.origin.x,
           y: e.bounds.origin.y,
@@ -626,25 +904,51 @@ export function BlockItem(props: BlockItemProps) {
         rootEmbedded() ? "pl-0" : compact() ? "pl-7" : "pl-11"
       } ${outerBlockSpacingClass(props.block, props.prevBlock)} ${props.selected === true ? "bg-selected/70" : ""}`}
     >
-      <If when={dropBefore()}>
+      <If when={dropBefore() || previewSide() === "before"}>
         <View testID={`doc-drop-guide-${props.block.id}-before`} class="pointer-events-none absolute top-0 right-1 left-9 z-30 h-0.5 rounded-full bg-accent" />
       </If>
-      <If when={dropAfter()}>
+      <If when={dropAfter() || previewSide() === "after"}>
         <View
           testID={`doc-drop-guide-${props.block.id}-after`}
           class="pointer-events-none absolute right-1 bottom-0 left-9 z-30 h-0.5 rounded-full bg-accent"
         />
       </If>
-      <If when={dropColLeft()}>
+      <If when={dropColLeft() || previewSide() === "left"}>
         <View
           testID={`doc-drop-zone-${props.block.id}-left`}
-          class="pointer-events-none absolute top-0 bottom-0 left-9 z-30 w-6 items-center justify-center rounded-l-md border-l-2 border-accent bg-water/20"
+          class={`pointer-events-none absolute top-0 bottom-0 ${dropZoneLeftOffsetClass()} z-30 w-6 items-center justify-center rounded-l-md border-l-2 border-accent bg-water/20`}
         />
       </If>
-      <If when={dropColRight()}>
+      <If when={dropColRight() || previewSide() === "right"}>
         <View
           testID={`doc-drop-zone-${props.block.id}-right`}
           class="pointer-events-none absolute top-0 right-0 bottom-0 z-30 w-6 items-center justify-center rounded-r-md border-r-2 border-accent bg-water/20"
+        />
+      </If>
+      <If when={canSideDropMedia()}>
+        <View
+          testID={`doc-media-drop-left-${props.block.id}`}
+          accessibilityLabel={t("web.note.doc.columnsDropHere")}
+          onMouseEnter={() => activeMediaDropPreview.set({ targetId: props.block.id, side: "left" })}
+          onMouseMove={() => activeMediaDropPreview.set({ targetId: props.block.id, side: "left" })}
+          onMouseLeave={() => {
+            const p = untracked(activeMediaDropPreview);
+            if (p?.targetId === props.block.id && p.side === "left") activeMediaDropPreview.set(undefined);
+          }}
+          onMouseUp={() => handleMediaSideDrop("left")}
+          class={`absolute top-0 bottom-0 ${dropZoneLeftOffsetClass()} z-30 w-10`}
+        />
+        <View
+          testID={`doc-media-drop-right-${props.block.id}`}
+          accessibilityLabel={t("web.note.doc.columnsDropHere")}
+          onMouseEnter={() => activeMediaDropPreview.set({ targetId: props.block.id, side: "right" })}
+          onMouseMove={() => activeMediaDropPreview.set({ targetId: props.block.id, side: "right" })}
+          onMouseLeave={() => {
+            const p = untracked(activeMediaDropPreview);
+            if (p?.targetId === props.block.id && p.side === "right") activeMediaDropPreview.set(undefined);
+          }}
+          onMouseUp={() => handleMediaSideDrop("right")}
+          class="absolute top-0 right-0 bottom-0 z-30 w-10"
         />
       </If>
 
@@ -655,10 +959,17 @@ export function BlockItem(props: BlockItemProps) {
         )} ${rootEmbedded() ? "-left-10 w-9 pr-0.5" : compact() ? "left-0 w-7 pr-0.5" : "left-0.5 w-10"}`}
       >
         <View
+          {...mediaDragPan.panHandlers}
           role="button"
           testID={`doc-drag-handle-${props.block.id}`}
           accessibilityLabel={t("web.note.doc.columnsDropHere")}
-          onPressDown={(e) => props.onStartDragBlock?.(props.block.id, e.pagePosition, e.modifiers?.shift === true)}
+          onPressDown={(e) => {
+            if (e.modifiers?.shift !== true && props.block.type === "media") {
+              activeMediaDragId.set(props.block.id);
+              activeMediaDropPreview.set(undefined);
+            }
+            props.onStartDragBlock?.(props.block.id, e.pagePosition, e.modifiers?.shift === true);
+          }}
           onPress={(e) => {
             if (e.modifiers?.shift) {
               props.onSelectBlockPress?.(props.block.id, true);
@@ -984,11 +1295,25 @@ export function BlockItem(props: BlockItemProps) {
               class="mt-1 gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-2 shadow-float"
             >
               <View class="flex-row items-center justify-between gap-2">
-                <View class="min-w-0 flex-row items-center gap-1.5">
-                  <Icon name="diff" size={12} tone="warn-ink" />
-                  <Text class="text-2xs font-semibold text-warn-ink">{t("web.note.doc.suggestionDiffLabel")}</Text>
-                  <Text class="truncate text-2xs text-muted">{sug().suggestion.author}</Text>
-                </View>
+                <If
+                  when={!isOwnSuggestionAuthor(sug().suggestion.author)}
+                  else={
+                    <View class="min-w-0 flex-row items-center gap-1.5">
+                      <Icon name="diff" size={12} tone="muted" />
+                      <Text testID={`doc-suggestion-label-${sug().suggestion.id}`} class="text-2xs font-semibold text-muted">
+                        {t("web.note.doc.suggestionYours")}
+                      </Text>
+                    </View>
+                  }
+                >
+                  <View class="min-w-0 flex-row items-center gap-1.5">
+                    <Icon name="diff" size={12} tone="warn-ink" />
+                    <Text testID={`doc-suggestion-label-${sug().suggestion.id}`} class="text-2xs font-semibold text-warn-ink">
+                      {t("web.note.doc.suggestionDiffLabel")}
+                    </Text>
+                    <Text class="truncate text-2xs text-muted">{suggestionAuthorName(sug().suggestion.author, ready(agentsQuery, []))}</Text>
+                  </View>
+                </If>
                 <View class="shrink-0 flex-row items-center gap-1">
                   <Button
                     size="compact"
@@ -996,7 +1321,7 @@ export function BlockItem(props: BlockItemProps) {
                     testID={`doc-suggestion-reject-${sug().suggestion.id}`}
                     onPress={() => props.onRejectSuggestion?.(sug().suggestion.id)}
                   >
-                    {t("web.note.doc.suggestionReject")}
+                    {isOwnSuggestionAuthor(sug().suggestion.author) ? t("web.note.doc.suggestionWithdraw") : t("web.note.doc.suggestionReject")}
                   </Button>
                   <Button
                     size="compact"
@@ -1008,15 +1333,33 @@ export function BlockItem(props: BlockItemProps) {
                   </Button>
                 </View>
               </View>
-              <If when={sug().beforeText !== ""}>
-                <View testID={`doc-suggestion-del-${sug().suggestion.id}`} class="rounded-xs bg-bad-soft px-2 py-0.5">
-                  <Text class="text-xs text-berry line-through">{sug().beforeText}</Text>
-                </View>
-              </If>
-              <If when={!sug().isDelete && sug().afterText !== ""}>
-                <View testID={`doc-suggestion-add-${sug().suggestion.id}`} class="rounded-xs bg-ok-soft px-2 py-0.5">
-                  <Text class="text-xs text-ok-ink">{sug().afterText}</Text>
-                </View>
+              {/* Before → after: red is the current text with the span that goes away, green the suggested text with the span that comes in. */}
+              <If
+                when={sug().isDelete || sug().beforeText !== sug().afterText}
+                else={<Text class="text-2xs text-muted">{t("web.note.doc.suggestionSameText")}</Text>}
+              >
+                <If when={diffOf(sug()).removed}>
+                  {(line) => (
+                    <View testID={`doc-suggestion-del-${sug().suggestion.id}`} class="rounded-xs bg-bad-soft px-2 py-0.5">
+                      <Text class="text-xs text-muted">
+                        {line().pre}
+                        <Text class="font-semibold text-berry line-through">{line().changed}</Text>
+                        {line().suf}
+                      </Text>
+                    </View>
+                  )}
+                </If>
+                <If when={diffOf(sug()).added}>
+                  {(line) => (
+                    <View testID={`doc-suggestion-add-${sug().suggestion.id}`} class="rounded-xs bg-ok-soft px-2 py-0.5">
+                      <Text class="text-xs text-muted">
+                        {line().pre}
+                        <Text class="font-semibold text-ok-ink underline">{line().changed}</Text>
+                        {line().suf}
+                      </Text>
+                    </View>
+                  )}
+                </If>
               </If>
             </View>
           )}

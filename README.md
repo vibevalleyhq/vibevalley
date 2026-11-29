@@ -1,20 +1,24 @@
 <h1 align="center">VibeValley · 码农场物语</h1>
 
-> Personal Context & Coding Agent Hub for macOS — keep your notes, issues, channels, memory, and local Git workspaces in one native hub while your coding agents work on a 3D Papertrails farm.
+> **写代码，如收菜 · Coding, like harvest time.**
+>
+> **给本地 AI 编码小队配上共同大脑与 3 分钟可视化收成台 —— 别的工具帮你生成得更快，VibeValley 帮你在 AI 狂飙时不把项目改烂。**
+>
+> *A shared brain and a 3-minute visual harvest bench for your local AI coding squad — other tools help you generate faster; VibeValley keeps AI from breaking your codebase at full speed.*
 
-现代编码模型与 CLI 执行手（`Claude Code`、`Codex`、`Antigravity` / ACP 与内置 `DeepSeek` 运行时）已经足够擅长推理与改代码，因此 **VibeValley** 不再堆叠复杂的重型编排，而是专注于把你的**个人上下文**收敛在同一处：可协同编辑的 3+1 `Note`（`doc`、`base`、`canvas`、`media`，基于 Loro CRDT）、内嵌协同笔记正文的工单（`Issue`）、频道（`Channel`）、持久记忆（`Memory`）、原生 GPUI 终端与 Git 工作区，以及实时映射执行进度的 3D Papertrails 江南农场（[概念](docs/concepts.md)）。
+用 `Cursor` + `Obsidian` + `Linear`，或是普通的多终端 CLI 并发器时，总会撞上同一道裂缝：要么**没有共享长期大脑**（切换 `Claude Code`、`Codex`、`Antigravity` 就得重新复制背景），要么干完活只甩给你一坨几千行的裸 Diff。**VibeValley** 把**共同大脑**、**3 分钟可视化收成台**与**渐进不改烂的秩序**收进一个原生 Rust + GPUI macOS 工作台，并在 3D Papertrails 江南农场与刘海灵动岛上以平静的环境感知呈现真实进度（[概念](docs/concepts.md)）。
 
 ![纸雕农场：仓库化作江南院落，真实执行进度长成庄稼](docs/images/farm.png)
 
-## 个人上下文中枢与 C/S 架构
+## 核心卖点 · 三大支柱（3-Minute Wedge）
 
-| 维度 | 在 VibeValley 里 |
+| 支柱 | 在 VibeValley 里 |
 |---|---|
-| **统一个人上下文** | **3+1 规范原语 `Note`**（24 块结构化文档 `doc`、四视图多维表 `base`、原生白板画布 `canvas`、多媒体工程 `media`）按目录持久化并支持多人多 Agent Loro 实时共编；工单直接携带协同笔记正文，配合频道话题与跨会话记忆形成完整工作流。 |
-| **轻量驱使编码手** | 经 [oar](https://github.com/botiverse/oar) 统一驱动本机已登录的 `Claude Code`、`Codex`、`Antigravity`（`agy` / ACP）等编码环境及内置 `DeepSeek` 运行时；按额度与每日预算控制派发，避免冗余编排心智负担。 |
-| **原生工作台 + 纸雕农场** | `apps/mac` 由 Rust GPUI 承载窗口外壳、内置 `libghostty-vt` 终端、文件／Diff 查看与 `wgpu` 3D 纸雕农场（每个仓库一座院落，9 块田地呈现并发状态）；工作台页面由 `nsh` 跑 TSX。 |
-| **C/S 就绪、多端协同** | 服务端 `vibevalley-server` 与客户端完全解耦，可内嵌于桌面应用，也可独立运行为个人中枢服务器：默认监听 `127.0.0.1`，并可按需开启受 Bearer 令牌与一次性配对码保护的 Tailscale / 局域网远程门，接入原生移动端 `apps/mobile`（`nsh/mobile`，iOS / Android）与纯 HTTP 命令行 `vibevalley`（[目标架构与部署拓扑](docs/architecture-topology.md)）。 |
-| **频道与外部连接器** | 默认频道与工单话题按 Discord 结构组织；配置微信、飞书或 QQ 连接器后，可在聊天会话中向主助手派单并接收进展汇报；自带定时任务与零模型巡查。 |
+| **1. 共同大脑（Living Context）** | **3+1 规范原语 `Note`**（24 块结构化文档 `doc`、四视图多维表 `base`、原生白板画布 `canvas`、多媒体工程 `media`）按目录持久化，基于 Loro CRDT 支持多人多 Agent 实时共编、按 `origin` 审计历史与双向图谱；经本机 **Streamable HTTP `/mcp`** 直接连通已登录的 `Claude Code`、`Codex`、`Antigravity`（`agy` / ACP）与内置 `DeepSeek` 运行时——**中途无损换环境也不丢上下文**。 |
+| **2. 3 分钟可视化收成台（Visual Harvest）** | 每个并发分支完成时不再甩回几千行裸 Diff，而是自动回写图文并茂的**可视化收成单**（`DeliveryReceipt`）：**KPI 指标卡**、**Before/After 对比滑杆**、**SVG 架构/流程图**与**干净提交链**（分支、Diff 与冲突预检）。让你在 **3 分钟内看清改了什么、靠什么证伪**，敢拍板合入 `main` 或提 PR。 |
+| **3. 渐进不改烂（Progressive Control）** | **BYO 零抽成 · 分田隔离 · 秩序守门**：全原生 Rust + GPUI、本机 `127.0.0.1` 数据主权，零云端加价直接驱使你本机已有订阅；每个任务独占分支与 `git worktree`（最多 6 路并发，每仓默认 3 路），配合环境额度与每日预算护栏、窄切片验收标准与随时打回机制，在 AI 狂飙时不把项目改烂。 |
+
+在这三根支柱之外，配套表面保持极简克制：`apps/mac` 内建 `libghostty-vt` 原生终端、频道话题、持久记忆与 `wgpu` 3D 纸雕农场；支持接入微信、飞书、QQ 远程派活；`vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，配对原生移动端 `apps/mobile`（iOS / Android）与纯 HTTP 命令行 `vibevalley`（[目标架构与部署拓扑](docs/architecture-topology.md)）。
 
 > [!WARNING]
 > **版本稳定性与风险提示（Use at your own risk）**：
@@ -38,9 +42,9 @@ flowchart LR
     db -- "SliceMask" --> feed["StateFeed + crates/core/src/projection.rs<br/>6 路切片：board · sessions · collab · inbox · ops · farm"]
   end
   feed -- "frame:slice:* / SSE" --> mac & mob & cli
-  domains -- "oar 会话" --> engines["本机编码环境<br/>Claude Code · Codex · Antigravity / ACP · 内置 DeepSeek"]
-  engines -- "/mcp" --> gateway
-  engines --> repos[("你的仓库<br/>工作区或任务 worktree")]
+  domains -- "oar 会话" --> env["本机编码环境<br/>Claude Code · Codex · Antigravity / ACP · 内置 DeepSeek"]
+  env -- "Streamable HTTP /mcp" --> gateway
+  env --> repos[("你的仓库<br/>工作区或任务 worktree")]
 ```
 
 - **单一 Rust 服务端**（`crates/server`）：采用 `gateway/` → `router.rs` → 业务域 → `ctx.service`（`service/` + `db/`，支持 SQLite 与 PostgreSQL）+ `Outbox` → `StateFeed` 架构；持久化状态以数据库为唯一真源。
@@ -82,7 +86,7 @@ cargo run -p vibevalley-cli -- --json issue list      # 以原始 JSON 列出工
 1. 在「设置」填入 DeepSeek API 密钥（保存于 `$VIBEVALLEY_HOME/settings.json`）。
 2. 在「环境」启用本机已安装的编码环境（Claude Code、Codex、Antigravity 等）。
 3. 在「工作区」添加、克隆或新建本地仓库。
-4. 在「频道」向主助手布置第一张工单，在「内容」创建协同笔记，或在「工作区」直接开终端／直连对话标签开工。
+4. 在「内容」写下第一份需求笔记作为共同大脑，或直接在「频道」向主助手布置工单，验收带对比图与提交链的收成单。
 
 更多日常用法见 [使用指南](docs/guide.md)。
 

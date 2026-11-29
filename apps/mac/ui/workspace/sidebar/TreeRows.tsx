@@ -7,13 +7,13 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { ActiveBar } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
+import { middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { act, hostApi } from "../../infra/bridge";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
+import { formatDisplayPath, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { NewAtMenu, RepoContextMenu, WorktreeContextMenu } from "./ContextMenus";
 import {
-  formatDisplayPath,
   formatSummaryTooltip,
   formatTabTooltip,
   groupFoldKey,
@@ -200,7 +200,7 @@ function WorktreeGroupRow(props: { group: WorktreeGroup; ctx: SidebarTreeCtx }) 
             }}
             tooltip={<Bubble text={tipText()} />}
             class={`relative h-7 flex-row items-center gap-1 rounded-md pr-1.5 ${isSelected() ? "bg-selected" : "hover:bg-hover"}`}
-            style={{ paddingLeft: ROW_BASE_PAD }}
+            style={{ paddingLeft: ROW_BASE_PAD + INDENT_STEP }}
           >
             <If when={isSelected()}>
               <ActiveBar />
@@ -228,7 +228,7 @@ function WorktreeGroupRow(props: { group: WorktreeGroup; ctx: SidebarTreeCtx }) 
                   <Text class="shrink-0 text-2xs font-medium text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
                 </If>
                 <If when={expanded() && props.group.tabs.length > 0}>
-                  <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{String(props.group.tabs.length)}</Text>
+                  <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.group.tabs.length)}</Text>
                 </If>
               </View>
             </Button>
@@ -296,7 +296,6 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
   const isMenuOpen = computed(() => props.ctx.openMenuKey() === newMenuKey());
   const showActions = computed(() => isHovered() || isMenuOpen());
   const summary = computed(() => summarizeRepo(props.repo));
-  const showActiveCard = computed(() => props.repo.active && expandable() && expanded());
   const isRepoSelected = computed(() => props.repo.active && (!expandable() || !expanded()));
   const mainSessionRunning = computed(() => !hasMultipleWorktrees() && mainGroup().sessionRunning);
   const mainSessionLogo = () => (mainSessionRunning() ? props.ctx.engineLogoSrc(mainGroup().sessionAgent) : undefined);
@@ -314,7 +313,8 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
   });
 
   return (
-    <View class={`gap-px rounded-lg border py-0.5 ${showActiveCard() ? "border-line bg-elevated" : "border-transparent"}`}>
+    // Every repo draws the same row; the current one shows by its selected tint and its expanded branches and sessions, not a card.
+    <View testID={`workspace-repo-${props.repo.name}`} class="gap-px py-0.5">
       <RepoContextMenu
         repo={props.repo}
         ctx={props.ctx}
@@ -328,7 +328,8 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
               if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
             }}
             tooltip={<Bubble text={repoTip()} />}
-            class={`relative min-h-11 flex-row items-start gap-1 rounded-md py-1.5 pr-1.5 pl-2 ${isRepoSelected() ? "bg-selected" : "hover:bg-hover"}`}
+            class={`relative min-h-11 flex-row items-start gap-1 rounded-md py-1.5 pr-1.5 ${isRepoSelected() ? "bg-selected" : "hover:bg-hover"}`}
+            style={{ paddingLeft: ROW_BASE_PAD }}
           >
             <If when={isRepoSelected()}>
               <ActiveBar />
@@ -355,7 +356,7 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
                   </Text>
                   <If when={props.parentHint}>{(hint) => <Text class="shrink truncate text-2xs text-faint">{hint()}</Text>}</If>
                 </View>
-                <Text testID={`sidebar-repo-path-${props.repo.name}`} class="truncate font-mono text-2xs text-faint">
+                <Text testID={`sidebar-repo-path-${props.repo.name}`} style={middleEllipsis} class="line-clamp-1 min-w-0 font-mono text-2xs text-faint">
                   {formatDisplayPath(props.repo.path)}
                 </Text>
               </View>

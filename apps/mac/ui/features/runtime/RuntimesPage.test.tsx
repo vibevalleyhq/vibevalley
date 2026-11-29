@@ -703,3 +703,28 @@ test("RuntimesPage shows per-engine recent run stats summary alongside MCP card 
   expect(app.shows("id:runtime-stats-usage >> text:25k tok")).toBe(true);
   expect(app.shows("id:runtime-stats-usage >> text:¥0.60")).toBe(true);
 });
+
+test("RuntimesPage quota bar runs up to its remaining value on the same row", async () => {
+  setLocale("en");
+  const state = withMachines(scenarios.typical.state, [
+    {
+      id: "local",
+      name: "Studio Mac",
+      here: true,
+      online: true,
+      joinedAt: SCENARIO_NOW - 120_000,
+      platform: "macos",
+      status: "online",
+      ephemeral: false,
+      runtimes: ["claude"],
+    },
+  ]);
+  const { app, fake } = await mountRoute("/runtimes/local/claude", state);
+  await fake.pumpUntil(app, () => app.count("id:runtime-quota-row-5 小时") === 1);
+
+  const row = app.layout("id:runtime-quota-row-5 小时")!;
+  const value = app.layout("text:62% left")!;
+  expect(Math.abs(value.y + value.height / 2 - (row.y + row.height / 2))).toBeLessThan(4);
+  expect(Math.abs(row.x + row.width - (value.x + value.width))).toBeLessThan(4);
+  expect(value.x - row.x).toBeGreaterThan(row.width * 0.7);
+});

@@ -7,7 +7,7 @@ import { agentParticipant, type Channel, type Chat, localUserParticipant, type M
 
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../../../fixtures/scenarios";
-import { channelTime, feedOf, sidebarChannelsOf } from "../model/places";
+import { channelLabel, channelTime, feedOf, sidebarChannelsOf } from "../model/places";
 
 const min = 60_000;
 const day = 24 * 60 * min;
@@ -314,4 +314,46 @@ test("Chat does not carry stale cross-page note context pill when navigating fro
   await app.press("text:频道");
   await fake.pumpUntil(app, () => app.count("id:composer") === 1);
   expect(app.count("id:note-context-pill")).toBe(0);
+});
+
+test("Missing orchestrator keys sit inside the composer, retitle its placeholder, and mark @orchestrator unavailable above a narrow menu", async () => {
+  setLocale("zh");
+  const baseSettings = scenarios.typical.responses["setting.get"] as SettingsStatus;
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  const { app, fake } = await mountChat(
+    "typical",
+    (f) => {
+      f.respond("setting.get", {
+        ...baseSettings,
+        readiness: { ...baseSettings.readiness, orchestrator: { ready: false, missing: "deepseekKey" } },
+      });
+    },
+    { state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } } },
+  );
+  await fake.pumpUntil(app, () => app.count("id:composer >> id:channel-readiness-alert") === 1);
+  expect(app.count("id:composer >> id:orchestrator-fix")).toBe(1);
+  expect(app.count(`label:${t("web.channel.sendToPeople", { label: channelLabel(general) })}`)).toBe(1);
+
+  await app.type("id:composer-input", "@");
+  await fake.pumpUntil(app, () => app.count("id:mentions") === 1);
+  expect(app.count("id:mentions >> id:mention-unavailable")).toBe(1);
+  const menu = app.layout("id:mentions");
+  const alert = app.layout("id:channel-readiness-alert");
+  expect(menu!.width).toBeLessThanOrEqual(360);
+  expect(menu!.y + menu!.height).toBeLessThanOrEqual(alert!.y + 8);
+});
+
+test("An empty channel shows no row time, a chat tile avatar, and starters that fill the composer", async () => {
+  setLocale("zh");
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  const { app, fake } = await mountChat("typical", (f) => f.respond("channel.message.list", []), {
+    state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } },
+  });
+  await fake.pumpUntil(app, () => app.count("id:chat-starters") === 1);
+  expect(app.count("id:channel-row-general >> id:channel-avatar-tile")).toBe(1);
+  expect(app.shows(`id:channel-row-general >> text:${channelTime(general.at, SCENARIO_NOW)}`)).toBe(false);
+
+  await app.press("id:chat-starter-starterFix");
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === t("web.channel.starterFix"));
+  expect(app.value("id:composer-input")).toBe(t("web.channel.starterFix"));
 });

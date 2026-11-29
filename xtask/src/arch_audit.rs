@@ -3136,4 +3136,18 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn zero_trust_canary_negative_and_empty_scan() {
+        let empty = TempDir::new("vv-arch-canary-empty");
+        let empty_res = audit_server_architecture_strict(&empty.0).unwrap();
+        assert_eq!(empty_res.files_scanned, 0);
+
+        let dirty = TempDir::new("vv-arch-canary-dirty");
+        dirty.write("crates/server/src/issue/leak.rs", "use crate::gateway::http;\n");
+        let dirty_res = audit_server_architecture_strict(&dirty.0).unwrap();
+        assert_eq!(dirty_res.files_scanned, 1);
+        assert!(dirty_res.violations.iter().any(|v| v.rule == ArchAuditRule::NoGatewayReverseImport));
+        assert_eq!(run(&dirty.0, &[]), Ok(1));
+    }
 }

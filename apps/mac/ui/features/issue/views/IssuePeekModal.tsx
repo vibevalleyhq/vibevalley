@@ -11,7 +11,7 @@ import { fadeAnimation } from "../../../design/motion";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { type BoardCard, cardRepo, cardStatusLabel } from "../model/cards";
 import { StatusMark } from "./Marks";
-import { createIssueChrome, IssueChromeContext, IssueMoreMenu, IssueNumberPill } from "./Sheet";
+import { createIssueChrome, IssueChromeContext, IssueMoreMenu, IssueNumberPill, IssueParentCrumbView } from "./Sheet";
 
 /** Quick-Peek modal overlay for reviewing and acting on an issue without leaving the board. */
 export function IssuePeekModal(props: {
@@ -63,6 +63,7 @@ export function IssuePeekModal(props: {
         <View testID="issue-peek-surface" class="min-h-0 flex-1">
           <View class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-side px-4">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
+              <IssueParentCrumbView />
               <IssueNumberPill number={props.card.issue.number} />
               <If when={repo()}>
                 {(r) => (

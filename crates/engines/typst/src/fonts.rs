@@ -22,8 +22,19 @@ struct SharedFontFile {
 
 impl SharedFontFile {
     fn load(&self) -> Option<&Bytes> {
-        self.bytes.get_or_init(|| std::fs::read(&self.path).ok().map(Bytes::new)).as_ref()
+        self.bytes.get_or_init(|| map_font_file(&self.path).map(Bytes::new)).as_ref()
     }
+}
+
+/// Maps a font file read-only instead of reading it into the heap. Indexing touches every system font
+/// (hundreds of MB, single files up to 128 MB): read into `Vec`s, those allocations stayed in the process
+/// footprint after being freed, and the fonts actually used were held a second time. Mapped pages are
+/// file-backed, paged in on demand and reclaimable.
+fn map_font_file(path: &std::path::Path) -> Option<memmap2::Mmap> {
+    let file = std::fs::File::open(path).ok()?;
+    // SAFETY: the mapping is read-only and private to this process; installed font files are replaced
+    // by rename, not truncated in place, so the mapped length stays valid while it is held.
+    unsafe { memmap2::Mmap::map(&file) }.ok()
 }
 
 struct FontSlot {
@@ -128,7 +139,7 @@ fn scan_dir_recursive(dir: &Path, depth: usize, visited: &mut BTreeSet<PathBuf>,
 }
 
 fn index_font_file(path: PathBuf, book: &mut FontBook, slots: &mut Vec<FontSlot>) {
-    let Ok(raw) = std::fs::read(&path) else {
+    let Some(raw) = map_font_file(&path) else {
         return;
     };
     let count = ttf_parser::fonts_in_collection(&raw).unwrap_or(1);

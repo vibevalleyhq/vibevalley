@@ -87,7 +87,7 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
   expect(cardMove(waitingTodo, "in_progress")).toBe("track");
   expect(cardMove(waitingTodo, "done")).toBe("close");
   expect(cardMove(waitingTodo, "canceled")).toBe("close");
-  expect(cardUrgencyTone(waitingTodo)).toBe("wheat");
+  expect(cardUrgencyTone(waitingTodo)).toBeUndefined();
   expect(cardLook(waitingTodo, (id) => id, [waitingTodo.issue], SCENARIO_NOW).flags).not.toContainEqual({
     text: t("shared.stage.reviewing"),
     tone: "wheat",
@@ -201,7 +201,22 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
   await app.press("id:todo-status");
   await fake.pumpUntil(app, () => app.count(`text:${t("shared.status.done")}`) >= 1);
   await app.press(`text:${t("shared.status.done")}`);
-  await fake.pumpUntil(app, () => app.count("id:todo-revive") === 1);
+  await fake.pumpUntil(app, () => app.count("id:todo-closed-note") === 1);
   const toDone = fake.calls.findLast((c) => c.op === "issue.status.update");
   expect((toDone?.payload as { status?: string } | undefined)?.status).toBe("done");
+
+  expect(app.texts()).toContain(t("web.issue.todo.closedDone"));
+  expect(app.count("id:todo-reopen")).toBe(1);
+  await app.press("id:todo-reopen-where");
+  await fake.pumpUntil(app, () => app.count("id:todo-reopen-backlog") === 1);
+  await app.keyboard.press("escape");
+  await app.press("id:todo-reopen");
+  await fake.pumpUntil(app, () => (fake.calls.findLast((c) => c.op === "issue.status.update")?.payload as { status?: string } | undefined)?.status === "todo");
+  await fake.pumpUntil(app, () => app.count("id:todo-closed-note") === 0);
+
+  expect(app.texts()).toContain(t("web.issue.changedTo", { field: t("web.issue.todo.status"), value: t("shared.status.todo") }));
+  const undos = app.count("id:toast-undo");
+  expect(undos).toBeGreaterThan(0);
+  await app.press(`id:toast-undo >> nth=${undos - 1}`);
+  await fake.pumpUntil(app, () => (fake.calls.findLast((c) => c.op === "issue.status.update")?.payload as { status?: string } | undefined)?.status === "done");
 });

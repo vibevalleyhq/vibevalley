@@ -122,7 +122,7 @@ export function SubagentProgress(props: { session: string; progress: SubagentSum
                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{labels().name(thread().threadId)}</Text>
                   <View class="shrink-0 flex-row items-center gap-2">
                     <If when={stepsCount() > 0}>
-                      <Text class="font-mono text-2xs text-muted tabular-nums">{`${stepsDone()}/${stepsCount()}`}</Text>
+                      <Text class="text-2xs text-muted tabular-nums">{`${stepsDone()}/${stepsCount()}`}</Text>
                     </If>
                     <View
                       class={`rounded-sm px-1.5 py-px ${meta().pillClass}`}
@@ -162,7 +162,7 @@ export function SubagentProgress(props: { session: string; progress: SubagentSum
                     <View testID="subagent-steps" class="mb-2.5 gap-1">
                       <View class="flex-row items-center gap-2">
                         <Text class="text-xs font-semibold text-muted">{t("web.session.subagents.steps.title")}</Text>
-                        <Text class="font-mono text-2xs text-faint tabular-nums">{`${stepsDone()}/${stepsCount()}`}</Text>
+                        <Text class="text-2xs text-faint tabular-nums">{`${stepsDone()}/${stepsCount()}`}</Text>
                       </View>
                       <Each of={thread().steps ?? []} key="index">
                         {(item) => (

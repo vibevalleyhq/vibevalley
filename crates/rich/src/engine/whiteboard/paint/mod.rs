@@ -3,6 +3,7 @@ mod elements;
 mod overlay;
 mod palette;
 mod primitives;
+mod text_runs;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -20,6 +21,7 @@ pub use overlay::{
 };
 pub use palette::{FillTone, WhiteboardPalette, parse_hex_hsla};
 pub use primitives::paint_grid;
+pub use text_runs::{ScreenRect, TextRun, TextRunAlign, TextRunMetrics, TextSplit, split_text_runs, visible_pieces};
 
 use overlay::paint_overlay_world_contents;
 

@@ -336,7 +336,7 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
               <Each of={rows()} key={(r) => r.id}>
                 {(row, i) => (
                   <View testID={`compare-draft-annotation-${i() + 1}`} class="flex-row items-center gap-1.5">
-                    <Text class="w-6 shrink-0 font-mono text-xs text-muted tabular-nums">{`#${i() + 1}`}</Text>
+                    <Text class="w-6 shrink-0 text-xs text-muted tabular-nums">{`#${i() + 1}`}</Text>
                     <Select
                       testid={`compare-draft-tone-${i() + 1}`}
                       size="control"

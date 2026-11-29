@@ -37,9 +37,10 @@ import { changesLine } from "../model/changes";
 import { useIssues, useIssueTimeline } from "../model/history";
 import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
 import { issueMove, movedIssue } from "../model/moves";
-import { issueState, stageTone } from "../model/overview";
+import { issueState } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
 import { ActLines } from "./ActLines";
+import { changedToast } from "./changeToast";
 import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
@@ -54,10 +55,11 @@ import {
   RelationsPicker,
   SubIssuesSection,
   TagEditor,
+  useOwnerLabel,
 } from "./IssueMetaControls";
 import { AnswerView, Criteria, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, StagePill } from "./Sheet";
+import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
 import { parseCriterion, toggleCriterionLine } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
@@ -102,6 +104,7 @@ export function IssueDetail(props: {
   });
   const { busy, text, setText, box, setBox, go } = acts;
   const setLabel = (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void sendLabel(sets, { id: props.issue.id, ...label });
+  const ownerLabel = useOwnerLabel();
   const doAct = acts.send;
   const sayAct = acts.say;
   const agent = useAgent(() => sessionProfile(head()));
@@ -141,7 +144,6 @@ export function IssueDetail(props: {
   const parent = createMemo(() => (live().parent ? issues().find((item) => item.id === live().parent) : undefined));
   const blockers = createMemo(() => blockerIssuesOf(live(), issues()));
   const relations = createMemo(() => relationIssuesOf(live(), issues()));
-  const tone = computed(() => stageTone[s().stage.state]);
   const statusParts = computed(() => s().statusParts(now(), timeline()?.spent?.cny));
   const stageMeta = computed(() => statusParts().slice(1).filter(Boolean));
   const heading = (
@@ -150,8 +152,12 @@ export function IssueDetail(props: {
       <View class="flex-row flex-wrap items-baseline gap-x-2">
         <IssueTitle shown={s().title} full={live().title} editable={s().open} state={labeled().state("title")} onSave={(title) => setLabel({ title })} />
       </View>
-      <View class="mt-2.5 flex-row flex-wrap items-center gap-2" accessibilityLabel={t("web.issue.detail.now")} testID="issue-now">
-        <StagePill tone={tone()} label={statusParts()[0] ?? t(`shared.stage.${s().stage.state}`)} />
+      {/* The status lives in the panel's status row; the line under the title keeps only what that row does not say. */}
+      <View
+        class={`flex-row flex-wrap items-center gap-2 ${blockers().length > 0 || relations().length > 0 || stageMeta().length > 0 ? "mt-2.5" : ""}`}
+        accessibilityLabel={t("web.issue.detail.now")}
+        testID="issue-now"
+      >
         <BlockedByChips blockers={blockers()} max={6} onOpen={openIssue} testid="detail-blocked-by" />
         <RelationChips relations={relations()} max={6} onOpen={openIssue} testid="detail-relations" />
         <If when={stageMeta().length > 0}>
@@ -514,7 +520,7 @@ export function IssueDetail(props: {
               onPress={() => void hostApi.openUrl(pr().url)}
             >
               <Icon name="branch" size={12} tone="water" />
-              <Text class="text-xs font-medium text-water">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
+              <Text class="text-xs font-medium text-ink underline">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
             </View>
           )}
         </If>
@@ -539,11 +545,18 @@ export function IssueDetail(props: {
     </>
   );
 
-  // The acts the block above does not offer: a word, a stop, a close.
+  // Close is destructive and sits in the top bar's more menu; an asking issue offers only the stop.
   const sideActs = createMemo(() => {
-    const all = s().stage.acts.map((a) => a.act);
-    return s().ask ? all.filter((a) => a === "close" || a === "stop") : all;
+    const all = s()
+      .stage.acts.map((a) => a.act)
+      .filter((a) => a !== "close");
+    return s().ask ? all.filter((a) => a === "stop") : all;
   });
+  useIssueDanger(() =>
+    s().stage.acts.some((a) => a.act === "close")
+      ? { label: t("web.issue.detail.discardIssue"), testid: "issue-discard", disabled: acts.disabled("close"), run: () => go("close") }
+      : undefined,
+  );
   // Destructive close lives in the danger button below: listing it here too would duplicate it.
   const statusMoves = createMemo(() => s().stage.acts.flatMap((a) => (a.does === "move" && a.act !== "close" ? [{ act: a.act, status: a.status }] : [])));
   // Two acts to one status (reject and resume both go back to work) say which act each is.
@@ -565,6 +578,14 @@ export function IssueDetail(props: {
   });
   const side = (
     <>
+      <If when={live().status === "done" || live().status === "canceled"}>
+        <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
+          <Icon name="lock" size={12} tone="muted" />
+          <Text class="min-w-0 flex-1 truncate text-xs text-muted">
+            {live().status === "canceled" ? t("web.issue.todo.closedCanceled") : t("web.issue.todo.closedDone")}
+          </Text>
+        </View>
+      </If>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.detail.status")} icon={<StatusMark status={live().status} size={13} />} inset>
         <Pick<IssueAct | "now">
@@ -575,6 +596,11 @@ export function IssueDetail(props: {
           disabled={busy() || statusMoves().length === 0}
           onChange={(a) => a !== "now" && go(a)}
           options={statusOptions()}
+          optionMark={(a) => (
+            <If when={a === "now" ? live().status : statusMoves().find((m) => m.act === a)?.status}>
+              {(status) => <StatusMark status={status()} size={13} />}
+            </If>
+          )}
         />
       </Property>
       <Property label={t("web.issue.detail.priority")} icon={<PriorityMark priority={live().priority} size={13} />} inset>
@@ -584,8 +610,13 @@ export function IssueDetail(props: {
           value={live().priority}
           state={labeled().state("priority")}
           disabled={!s().open}
-          onChange={(priority) => setLabel({ priority })}
+          onChange={(priority) => {
+            const before = live().priority;
+            setLabel({ priority });
+            changedToast(t("web.issue.detail.priority"), t(`shared.priority.${priority}`), () => setLabel({ priority: before }));
+          }}
           options={priorityOptions()}
+          optionMark={(priority) => <PriorityMark priority={priority} size={13} />}
         />
       </Property>
       <If when={!s().inFamily}>
@@ -602,7 +633,7 @@ export function IssueDetail(props: {
         </Property>
       </If>
       <Property label={t("web.issue.detail.repo")} icon={<Icon name="folder" size={13} tone="muted" />}>
-        {s().repo || t("web.issue.detail.noRepo")}
+        <ReadOnlyValue empty={!s().repo}>{s().repo || t("web.issue.detail.noRepo")}</ReadOnlyValue>
       </Property>
       <If when={extraProjects().length > 0}>
         <Property align="start" label={t("web.issue.relations.extraProjects")} icon={<Icon name="folder" size={13} tone="muted" />}>
@@ -640,14 +671,18 @@ export function IssueDetail(props: {
       >
         {s().whoLine}
       </Property>
-      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset>
+      <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset trailing>
         <OwnerPicker
           owner={live().owner}
           allIssues={issues()}
           disabled={busy() || !s().open}
           state={labeled().state("owner")}
           testid="issue-owner"
-          onChange={(owner) => setLabel({ owner: owner ?? { kind: "user", id: "" } })}
+          onChange={(owner) => {
+            const before = live().owner ?? { kind: "user", id: "" };
+            setLabel({ owner: owner ?? { kind: "user", id: "" } });
+            changedToast(t("web.issue.owner.label"), ownerLabel()(owner), () => setLabel({ owner: before }));
+          }}
         />
       </Property>
       <If when={agent()?.model}>
@@ -657,7 +692,7 @@ export function IssueDetail(props: {
           </Property>
         )}
       </If>
-      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>
         <ParentPicker
           issueId={props.issue.id}
           parentId={live().parent ?? ""}
@@ -693,7 +728,7 @@ export function IssueDetail(props: {
         <TagEditor tags={live().tags ?? []} disabled={busy() || !s().open} onChange={(tags) => setLabel({ tags })} />
       </Property>
       <SheetLabel divider>{t("web.issue.detail.time")}</SheetLabel>
-      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.startAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.startAt")}
           value={live().startAt}
@@ -703,7 +738,7 @@ export function IssueDetail(props: {
           onCommit={(startAt) => setLabel({ startAt })}
         />
       </Property>
-      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset>
+      <Property label={t("web.issue.dates.dueAt")} icon={<Icon name="calendar" size={13} tone="muted" />} inset trailing>
         <DatePropertyEditor
           label={t("web.issue.dates.dueAt")}
           value={live().dueAt}

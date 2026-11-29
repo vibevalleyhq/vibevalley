@@ -1,14 +1,14 @@
 import { computed, effect, Image, signal, Text, View } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type Note } from "@vibevalley/protocol";
 import type { NoteAppletInfo } from "@vibevalley/protocol/host";
 
-import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { Bubble } from "../../design/Tip";
+import { verb } from "../../design/verbs";
 import { useAttachmentUrl } from "../../infra/attachmentFile";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
@@ -219,7 +219,7 @@ function Tile(props: {
             <View class="items-center justify-center gap-1">
               <Icon name={kindIcon[kind() === "audio" ? "audio" : kind() === "video" ? "video" : "other"]} size={24} tone="muted" />
               <If when={extOf(file().name)}>{(ext) => <Text class="font-mono text-2xs font-medium text-ink">{ext()}</Text>}</If>
-              <If when={props.seen?.seconds}>{(s) => <Text class="font-mono text-2xs text-faint tabular-nums">{durationText(s())}</Text>}</If>
+              <If when={props.seen?.seconds}>{(s) => <Text class="text-2xs text-faint tabular-nums">{durationText(s())}</Text>}</If>
             </View>
           }
         >
@@ -289,10 +289,13 @@ export function NoteTiles(props: {
         {(n) => {
           const pinned = () => props.isPinned(n().id);
           const installed = () => props.installedApplets?.get(n().id);
+          const hovered = signal(false);
           return (
             <View
               role="button"
               testID={`library-note-${n().id}`}
+              onMouseEnter={() => hovered.set(true)}
+              onMouseLeave={() => hovered.set(false)}
               accessibilityLabel={n().title}
               tooltip={<Bubble text={n().title} />}
               onPress={() => props.onOpen(n().id)}
@@ -301,8 +304,33 @@ export function NoteTiles(props: {
             >
               <View class="relative overflow-hidden border-b border-line bg-side" style={{ width: stageWidth(), height: stageHeight() }}>
                 <NotePreview note={n()} width={stageWidth()} height={stageHeight()} notesById={props.notesById} issuesById={props.issuesById} />
+              </View>
+              {/* Actions sit on the title row, not over the preview; the title gives up their width while they show. */}
+              <View class="relative gap-1 px-3 py-2.5">
+                <View testID={`library-note-title-row-${n().id}`} class={`flex-row items-center gap-1.5 ${hovered() || pinned() ? "pr-22" : ""}`}>
+                  <Text testID={`library-note-title-${n().id}`} class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+                    {n().title}
+                  </Text>
+                  <If when={installed()}>
+                    <View
+                      role="button"
+                      testID={`library-note-open-app-${n().id}`}
+                      accessibilityLabel={t("web.note.applet.openApp")}
+                      tooltip={<Bubble text={t("web.note.applet.openApp")} />}
+                      onPress={() => props.onOpenApplet?.(n().id)}
+                      class="size-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ok-soft hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <Icon name="open" size={12} tone="ok-ink" />
+                    </View>
+                  </If>
+                </View>
+                <View class="flex-row items-center gap-1.5">
+                  <Icon name={noteIcon(n())} size={12} tone="faint" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(n(), now())}</Text>
+                </View>
                 <View
-                  class={`absolute top-2 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 shadow-raise ${pinned() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
+                  testID={`library-note-actions-${n().id}`}
+                  class={`absolute top-1.5 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 shadow-raise ${pinned() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
                 >
                   <If
                     when={installed()}
@@ -338,27 +366,6 @@ export function NoteTiles(props: {
                   <If when={props.onDelete}>{(onDel) => <DeleteNoteButton note={n()} onDelete={onDel()} />}</If>
                 </View>
               </View>
-              <View class="gap-1 px-3 py-2.5">
-                <View class="flex-row items-center gap-1.5">
-                  <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{n().title}</Text>
-                  <If when={installed()}>
-                    <View
-                      role="button"
-                      testID={`library-note-open-app-${n().id}`}
-                      accessibilityLabel={t("web.note.applet.openApp")}
-                      tooltip={<Bubble text={t("web.note.applet.openApp")} />}
-                      onPress={() => props.onOpenApplet?.(n().id)}
-                      class="size-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ok-soft hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Icon name="open" size={12} tone="ok-ink" />
-                    </View>
-                  </If>
-                </View>
-                <View class="flex-row items-center gap-1.5">
-                  <Icon name={noteIcon(n())} size={12} tone="faint" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(n(), now())}</Text>
-                </View>
-              </View>
             </View>
           );
         }}
@@ -370,49 +377,27 @@ export function NoteTiles(props: {
 function DeleteNoteButton(props: { note: Note; onDelete: (note: Note) => void }) {
   const open = signal(false);
   return (
-    <Popover
-      open={open()}
-      onOpenChange={(e) => open.set(e.open)}
-      placement="top"
-      align="end"
-      offset={6}
-      popupClass="w-60 rounded-lg border border-line bg-elevated p-3 shadow-float"
-      trigger={
-        <View
-          role="button"
-          testID={`library-note-delete-${props.note.id}`}
-          accessibilityLabel={t("web.note.page.delete")}
-          tooltip={<Bubble text={t("web.note.page.delete")} />}
-          onPress={() => open.set(true)}
-          class={`size-6 shrink-0 items-center justify-center rounded-sm border border-line shadow-raise focus-visible:outline-2 focus-visible:outline-focus ${
-            open() ? "bg-bad-soft" : "bg-elevated hover:bg-bad-soft"
-          }`}
-        >
-          <Icon name="delete" size={12} tone="berry" />
-        </View>
-      }
-    >
-      <View class="gap-2.5">
-        <Text class="text-xs leading-relaxed text-ink">{t("web.note.page.deleteAsk", { title: props.note.title })}</Text>
-        <View class="flex-row items-center justify-end gap-1.5">
-          <Button size="compact" tone="quiet" onPress={() => open.set(false)}>
-            {t("web.base.form.never")}
-          </Button>
-          <Button
-            size="compact"
-            tone="danger"
-            icon="delete"
-            testID="library-note-delete-confirm"
-            onPress={() => {
-              const target = props.note;
-              open.set(false);
-              props.onDelete(target);
-            }}
-          >
-            {t("web.note.page.delete")}
-          </Button>
-        </View>
+    <View>
+      <View
+        role="button"
+        testID={`library-note-delete-${props.note.id}`}
+        accessibilityLabel={t("web.note.page.delete")}
+        tooltip={<Bubble text={t("web.note.page.delete")} />}
+        onPress={() => open.set(true)}
+        class={`size-6 shrink-0 items-center justify-center rounded-sm border border-line shadow-raise focus-visible:outline-2 focus-visible:outline-focus ${
+          open() ? "bg-bad-soft" : "bg-elevated hover:bg-bad-soft"
+        }`}
+      >
+        <Icon name="delete" size={12} tone="berry" />
       </View>
-    </Popover>
+      <ConfirmDialog
+        open={open()}
+        onClose={() => open.set(false)}
+        question={t("web.note.page.deleteAsk", { title: props.note.title })}
+        confirm={verb("delete")}
+        testid="library-note-delete"
+        onConfirm={() => props.onDelete(props.note)}
+      />
+    </View>
   );
 }

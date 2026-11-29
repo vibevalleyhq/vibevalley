@@ -2,13 +2,26 @@ import "../infra/polyfill";
 import { mount, signal, Text, View } from "nsh";
 
 import { Button } from "./Button";
-import { Empty } from "./layout";
+import { Empty, PageHeader } from "./layout";
+import { Tag } from "./Tag";
 
 function EmptyStory() {
   const pending = signal(true);
   const clicked = signal(0);
   return (
     <View class="gap-2 p-4">
+      <PageHeader
+        testid="page-header"
+        title="Dashboard"
+        right={
+          <Button testID="page-header-right" size="compact">
+            Runs
+          </Button>
+        }
+      />
+      <View testID="narrow-tag" class="w-24">
+        <Tag testid="narrow-tag-pill" tone="neutral" label="Release and publish 36 packages" />
+      </View>
       <View class="flex-row items-center gap-3">
         <Button testID="settle-pending" onPress={() => pending.set(false)}>
           Settle

@@ -235,13 +235,13 @@ export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
             <If when={(f()?.ahead ?? 0) > 0}>
               <View class="shrink-0 flex-row items-center gap-0.5">
                 <Icon name="moveUp" size={10} tone="leaf" />
-                <Text class="font-mono text-2xs font-medium text-leaf">{f()?.ahead}</Text>
+                <Text class="tabular-nums text-2xs font-medium text-leaf">{f()?.ahead}</Text>
               </View>
             </If>
             <If when={(f()?.behind ?? 0) > 0}>
               <View class="shrink-0 flex-row items-center gap-0.5">
                 <Icon name="moveDown" size={10} tone="warn-ink" />
-                <Text class="font-mono text-2xs font-medium text-warn-ink">{f()?.behind}</Text>
+                <Text class="tabular-nums text-2xs font-medium text-warn-ink">{f()?.behind}</Text>
               </View>
             </If>
             <ShellIconButton label={t("web.shell.git.refresh")} icon="refresh" onPress={() => act({ type: "refresh_git" })} />

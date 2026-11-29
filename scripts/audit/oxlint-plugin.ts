@@ -1421,6 +1421,107 @@ const nshNoViewTextClass = defineRule({
   },
 });
 
+/** The `t("…")` key a `<Bubble text={t("…")} />` tooltip shows, if that is all it shows. */
+function bubbleKeyOf(attr: ESTree.JSXAttribute): string | undefined {
+  const v = attr.value;
+  if (v?.type !== "JSXExpressionContainer" || v.expression.type !== "JSXElement") return undefined;
+  const bubble = v.expression.openingElement;
+  if (jsxOpeningTagName(bubble) !== "Bubble") return undefined;
+  for (const a of bubble.attributes) {
+    if (a.type !== "JSXAttribute" || jsxAttrNameOf(a) !== "text" || a.value?.type !== "JSXExpressionContainer") continue;
+    const e = a.value.expression;
+    if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === "t" && e.arguments[0]?.type === "Literal") {
+      const key = e.arguments[0].value;
+      return typeof key === "string" ? key : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** True when the element's own children print `{t(key)}` (through nested elements, not into other attributes). */
+function childrenPrintKey(children: readonly ESTree.JSXElement["children"][number][], key: string): boolean {
+  for (const c of children) {
+    if (c.type === "JSXExpressionContainer") {
+      const e = c.expression;
+      if (
+        e.type === "CallExpression" &&
+        e.callee.type === "Identifier" &&
+        e.callee.name === "t" &&
+        e.arguments[0]?.type === "Literal" &&
+        e.arguments[0].value === key
+      ) {
+        return true;
+      }
+    } else if (c.type === "JSXElement" && childrenPrintKey(c.children, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const tooltipRepeatsLabel = defineRule({
+  meta: {
+    messages: {
+      repeats: says(
+        "the tooltip repeats `{{key}}`, which the control already shows as its label",
+        "drop the tooltip; keep tooltips for icon-only controls or for information the label lacks (a shortcut, a full value)",
+        "docs/design/08-agent-ui-guide.md",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXElement(node) {
+        for (const attr of node.openingElement.attributes) {
+          if (attr.type !== "JSXAttribute" || jsxAttrNameOf(attr) !== "tooltip") continue;
+          const key = bubbleKeyOf(attr);
+          if (key !== undefined && childrenPrintKey(node.children, key)) context.report({ node: attr, messageId: "repeats", data: { key } });
+        }
+      },
+    };
+  },
+});
+
+function onlyIcons(children: readonly ESTree.JSXElement["children"][number][]): boolean {
+  let icons = 0;
+  for (const c of children) {
+    if (c.type === "JSXText" && c.value.trim() === "") continue;
+    if (c.type !== "JSXElement" || jsxOpeningTagName(c.openingElement) !== "Icon") return false;
+    icons++;
+  }
+  return icons > 0;
+}
+
+const iconButtonNeedsTooltip = defineRule({
+  meta: {
+    messages: {
+      missing: says(
+        "a button that is only an icon is missing its `{{attr}}`: the pointer cannot tell what it does and a screen reader says nothing",
+        "use `<IconButton icon label>` from design/IconButton (it carries both), or give the View `accessibilityLabel` and `tooltip={<Bubble text=… />}` naming it and its shortcut",
+        "docs/design/08-agent-ui-guide.md",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXElement(node) {
+        const open = node.openingElement;
+        if (jsxOpeningTagName(open) !== "View" || !onlyIcons(node.children)) return;
+        const names = new Set<string>();
+        for (const attr of open.attributes) {
+          if (attr.type !== "JSXAttribute") return;
+          const name = jsxAttrNameOf(attr);
+          if (name) names.add(name);
+        }
+        const role = open.attributes.find((a): a is ESTree.JSXAttribute => a.type === "JSXAttribute" && jsxAttrNameOf(a) === "role");
+        const isButton = names.has("onPress") || (role?.value?.type === "Literal" && role.value.value === "button");
+        if (!isButton) return;
+        for (const attr of ["accessibilityLabel", "tooltip"]) if (!names.has(attr)) context.report({ node: open, messageId: "missing", data: { attr } });
+      },
+    };
+  },
+});
+
 const nshScrollHorizontalFlexRow = defineRule({
   meta: {
     messages: {
@@ -1492,5 +1593,7 @@ export default definePlugin({
     "nsh-scroll-horizontal-flex-row": nshScrollHorizontalFlexRow,
     "nsh-no-direct-storage-in-event": nshNoDirectStorageInEvent,
     "nsh-keymap-no-text-signal": nshKeymapNoTextSignal,
+    "tooltip-repeats-label": tooltipRepeatsLabel,
+    "icon-button-needs-tooltip": iconButtonNeedsTooltip,
   },
 });

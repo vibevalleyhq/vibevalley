@@ -1,10 +1,11 @@
-import { computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, defaultOrchestrator, orchestratorRuntime, type OrchestratorLook } from "@vibevalley/protocol";
 import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { orchestratorLooks } from "../../design/domain/cast";
 import { AgentCodeBadge, AgentModeBadge, OrchestratorFace } from "../../design/domain/Face";
 import { Field, TextArea, TextInput } from "../../design/Field";
@@ -12,6 +13,7 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { MoreMenu } from "../../design/MoreMenu";
 import { Bubble } from "../../design/Tip";
+import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { useQueryClient } from "../../infra/query";
@@ -62,11 +64,6 @@ export function OrchestratorProfile(props: { saved?: Agent | undefined; start: A
   const nameTaken = computed(() => props.all.some((a) => a.id !== draft().id && a.name === draft().name.trim()));
   const patch = (p: Partial<Agent>) => draft.set({ ...draft(), ...p });
   const setLook = (orchestrator: OrchestratorLook) => patch({ look: { ...draft().look, orchestrator, avatar: undefined } });
-
-  effect(() => {
-    if (!asking()) return;
-    return keymap.bind("escape", () => asking.set(false), { when: "always" });
-  });
 
   const save = () => {
     const d = draft();
@@ -151,15 +148,17 @@ export function OrchestratorProfile(props: { saved?: Agent | undefined; start: A
             </Button>
           </View>
         </View>
-        <If when={asking() && props.saved && props.saved.id !== defaultOrchestrator ? props.saved : undefined}>
+        <If when={props.saved && props.saved.id !== defaultOrchestrator ? props.saved : undefined}>
           {(saved) => (
-            <View testID="agent-delete" class="shrink-0 flex-row flex-wrap items-center gap-2 rounded-md border border-line bg-bad-soft px-3 py-2">
-              <Text class="min-w-0 flex-1 text-sm text-berry">{t("web.agent.removeWhich", { name: saved().name })}</Text>
-              <Button tone="danger" icon="delete" testID="delete-sure" disabled={act.busy()} onPress={() => void remove()}>
-                {t("web.agent.remove")}
-              </Button>
-              <Button onPress={() => asking.set(false)}>{t("web.base.form.never")}</Button>
-            </View>
+            <ConfirmDialog
+              open={asking()}
+              onClose={() => asking.set(false)}
+              question={t("web.agent.removeWhich", { name: saved().name })}
+              confirm={verb("delete")}
+              busy={act.busy()}
+              testid="agent-delete"
+              onConfirm={() => remove()}
+            />
           )}
         </If>
         <If when={props.saved}>{(saved) => <FromTemplate agent={saved()} onUpdated={(a) => draft.set(a)} />}</If>

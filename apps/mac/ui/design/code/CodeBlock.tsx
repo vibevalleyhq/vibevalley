@@ -7,6 +7,7 @@ import { t } from "@vibevalley/i18n";
 
 import { useDesignHost, type DesignCodeCopyEvent } from "../host";
 import { Icon } from "../Icon";
+import { Bubble } from "../Tip";
 import { mix } from "../tone";
 
 const defaultFoldLines = 16;
@@ -73,6 +74,7 @@ function CodeBlockFallback(props: CodeBlockProps) {
           role="button"
           testID="code-copy"
           accessibilityLabel={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
+          tooltip={<Bubble text={t("web.base.rich.copy")} />}
           onPress={copy}
           class="rounded-sm p-1 hover:bg-hover"
         >

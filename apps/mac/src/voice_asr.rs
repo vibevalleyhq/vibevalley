@@ -19,7 +19,7 @@ const MIN_FLUSH_BYTES: usize = PCM_BYTES_PER_MS * 200;
 const MIN_QUIET_FLUSH_BYTES: usize = PCM_BYTES_PER_MS * 400;
 const SILENCE_PREROLL_BYTES: usize = PCM_BYTES_PER_MS * 160;
 const MAX_DICTATION_PCM_BYTES: usize = PCM_SAMPLE_RATE as usize * 2 * 600;
-const VAD_SPEECH_RMS: f64 = 0.035;
+const VAD_SPEECH_RMS: f64 = 0.15;
 const VAD_PAUSE_MS: u64 = 450;
 const MAX_CHUNK_RETRIES: usize = 2;
 const CHUNK_RETRY_BASE_MS: u64 = 150;
@@ -101,6 +101,7 @@ pub fn stop(owner: Option<&str>) -> State {
     }
     if let Some(stop_capture) = current.stop_capture.take() {
         current.state.phase = Phase::Finishing;
+        current.state.mic_level = 0.0;
         stop_capture.cancel();
     } else if let Some(abort) = current.abort.take() {
         abort.cancel();
@@ -187,15 +188,24 @@ fn append_segment(target: &mut String, segment: &str) {
     target.push_str(piece);
 }
 
+fn smooth_mic_level(prev: f64, raw_level: f64) -> f64 {
+    let clamped = if raw_level.is_finite() { raw_level.clamp(0.0, 1.0) } else { 0.0 };
+    if clamped <= 0.0 {
+        let decayed = prev * 0.6;
+        return if decayed < 0.015 { 0.0 } else { decayed };
+    }
+    let alpha = if clamped > prev { 0.75 } else { 0.4 };
+    let next = if prev <= 0.001 { clamped } else { prev * (1.0 - alpha) + clamped * alpha };
+    if next < 0.01 { 0.0 } else { next.clamp(0.0, 1.0) }
+}
+
 fn update_mic_level(raw_level: f64) {
     let mut current = dictation().lock();
-    if raw_level <= 0.0 {
+    if current.state.phase != Phase::Listening && current.state.phase != Phase::Connecting {
         current.state.mic_level = 0.0;
         return;
     }
-    let prev = current.state.mic_level;
-    let next = if prev <= 0.001 { raw_level } else { prev * 0.5 + raw_level * 0.5 };
-    current.state.mic_level = if next < 0.005 { 0.0 } else { next };
+    current.state.mic_level = smooth_mic_level(current.state.mic_level, raw_level);
 }
 
 fn pcm16_to_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
@@ -517,7 +527,11 @@ trait ChunkHooks {
 struct SharedStateHooks;
 impl ChunkHooks for SharedStateHooks {
     fn on_phase(&mut self, phase: Phase) {
-        dictation().lock().state.phase = phase;
+        let mut current = dictation().lock();
+        current.state.phase = phase;
+        if phase != Phase::Listening {
+            current.state.mic_level = 0.0;
+        }
     }
 
     fn on_mic_level(&mut self, level: f64) {
@@ -643,6 +657,24 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
         }
     }
 
+    if let Ok(tail_bytes) = audio.0.microphone()
+        && !tail_bytes.is_empty()
+    {
+        let rms = crate::audio::pcm16_rms_level(&tail_bytes);
+        if let Some(chunk_pcm) = segmenter.push(&tail_bytes, rms, tick_ms) {
+            let seq = next_seq;
+            next_seq += 1;
+            spawn_chunk_task(
+                &mut in_flight,
+                seq,
+                chunk_pcm,
+                backend.clone(),
+                semaphore.clone(),
+                abort.clone(),
+                options.retry_base_ms,
+            );
+        }
+    }
     drop(audio);
     hooks.on_mic_level(0.0);
 
@@ -1000,6 +1032,46 @@ mod tests {
         // Short tail flushes on stop.
         assert!(seg.push(&pcm_tone(300, 4_096), 0.5, 300).is_none());
         assert!(seg.flush().is_some_and(|c| c.len() == 300 * PCM_BYTES_PER_MS));
+    }
+
+    #[test]
+    fn calibrated_pcm_level_preserves_soft_speech_through_vad_and_drops_quiet_room_noise() {
+        let mut seg = ChunkSegmenter::default();
+        let quiet_frame = pcm_tone(500, 40); // ~0.0012 raw RMS -> gated at 0.0
+        let quiet_level = crate::audio::pcm16_rms_level(&quiet_frame);
+        assert_eq!(quiet_level, 0.0);
+        for _ in 0..12 {
+            assert!(seg.push(&quiet_frame, quiet_level, 500).is_none());
+        }
+        assert!(!seg.has_speech);
+
+        // Soft speech (~0.0055 raw RMS) over 4.6s must set has_speech and emit a chunk at MAX_CHUNK_BYTES instead of draining.
+        let soft_frame = pcm_tone(500, 180);
+        let soft_level = crate::audio::pcm16_rms_level(&soft_frame);
+        assert!(soft_level >= VAD_SPEECH_RMS, "soft speech level {soft_level} below VAD {VAD_SPEECH_RMS}");
+        let mut emitted = None;
+        for _ in 0..10 {
+            if let Some(chunk) = seg.push(&soft_frame, soft_level, 500) {
+                emitted = Some(chunk);
+                break;
+            }
+        }
+        assert!(emitted.is_some_and(|c| c.len() >= MAX_CHUNK_BYTES));
+    }
+
+    #[test]
+    fn smooth_mic_level_has_fast_attack_and_smooth_release() {
+        let onset = smooth_mic_level(0.0, 0.6);
+        assert!((onset - 0.6).abs() < 1e-6);
+
+        let attack = smooth_mic_level(0.2, 0.8);
+        assert!(attack > 0.6, "fast attack should jump toward peak, got {attack}");
+
+        let release = smooth_mic_level(0.8, 0.0);
+        assert!(release > 0.4 && release < 0.8, "smooth release should decay gradually, got {release}");
+
+        let floor = smooth_mic_level(0.02, 0.0);
+        assert_eq!(floor, 0.0);
     }
 
     #[test]

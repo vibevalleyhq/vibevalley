@@ -44,7 +44,7 @@ function PhasePill(props: { phase: HostLiveVoicePhase; muted: boolean; elapsed: 
         {(m) => (
           <View class={`h-6 flex-row items-center gap-1.5 rounded-full px-2.5 ${m().bgClass}`}>
             <Dot tone={m().dot} size={6} ring={false} />
-            <Text class={`text-xs font-medium ${m().mono ? "font-mono tabular-nums" : ""} ${m().textClass}`}>{m().label}</Text>
+            <Text class={`text-xs font-medium ${m().mono ? "tabular-nums" : ""} ${m().textClass}`}>{m().label}</Text>
           </View>
         )}
       </If>
@@ -181,14 +181,7 @@ export function NativeCall() {
           >
             {state().muted ? t("web.voice.moss.unmute") : t("web.voice.moss.mute")}
           </Button>
-          <Button
-            tone="danger"
-            icon="stop"
-            testID="native-call-stop"
-            tooltip={<Bubble text={t("web.voice.moss.hangUp")} />}
-            disabled={!active()}
-            onPress={() => void act.run(() => command("host.voiceStop"))}
-          >
+          <Button tone="danger" icon="stop" testID="native-call-stop" disabled={!active()} onPress={() => void act.run(() => command("host.voiceStop"))}>
             {t("web.voice.moss.hangUp")}
           </Button>
         </View>

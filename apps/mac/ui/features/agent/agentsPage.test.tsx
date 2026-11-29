@@ -92,10 +92,11 @@ test("AgentsPage uses unified top bar, localizes API-key readiness errors with c
   expect(app.texts().some((line) => line.includes("no DeepSeek API key is set"))).toBe(false);
   expect(app.count("id:agent-card-fix-laozhou")).toBe(1);
 
-  // Starter templates collapse by default when agents exist, and expand cleanly on toggle.
-  expect(app.count("id:template-look")).toBe(0);
+  expect(app.count("id:agents-templates-preview")).toBe(1);
+  expect(app.count("id:templates-category-filter")).toBe(0);
   await app.press("id:agents-templates-toggle");
-  await fake.pumpUntil(app, () => app.count("id:template-look") > 0);
+  await fake.pumpUntil(app, () => app.count("id:templates-category-filter") === 1 && app.count("id:template-look") > 0);
+  expect(app.count("id:agents-templates-preview")).toBe(0);
   expect(app.texts()).toContain("跑在内置环境");
   expect(app.texts().some((line) => line.includes("跑在 VibeValley 自己的 agent"))).toBe(false);
 
@@ -210,6 +211,7 @@ test("AgentsPage renders O-XX/W-XX codes, Managed vs External mode badges, and s
   expect(app.texts()).toContain("本机调度");
   expect(app.texts()).toContain("外部接入");
   expect(app.count("id:agent-card-error")).toBe(1);
+  expect(app.count("id:orchestrator-always-on")).toBe(1);
 
   await app.type("id:agents-search", "W-04");
   await fake.pump(app);

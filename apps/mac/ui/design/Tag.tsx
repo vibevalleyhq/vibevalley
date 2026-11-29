@@ -16,16 +16,21 @@ const tagTones: Record<TagTone, { bgClass: string; bgStyle?: () => string; textC
   neutral: { bgClass: "bg-hover", textClass: "text-muted", iconTone: "muted" },
 };
 
-export function Tag(props: { icon?: IconName | undefined; label: string; tone: TagTone }) {
+export function Tag(props: { icon?: IconName | undefined; label: string; tone: TagTone; testid?: string | undefined }) {
   const look = () => tagTones[props.tone];
   const bgStyle = () => {
     const bg = look().bgStyle;
     return bg ? { backgroundColor: bg() } : undefined;
   };
   return (
-    <View class={`h-5 flex-row items-center gap-1 self-start rounded-sm px-1.5 ${look().bgClass}`} style={bgStyle()}>
+    <View
+      testID={props.testid}
+      accessibilityLabel={props.label}
+      class={`h-5 max-w-full min-w-0 flex-row items-center gap-1 self-start rounded-sm px-1.5 ${look().bgClass}`}
+      style={bgStyle()}
+    >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={look().iconTone} />}</If>
-      <Text class={`text-xs font-medium ${look().textClass}`}>{props.label}</Text>
+      <Text class={`min-w-0 truncate text-xs font-medium ${look().textClass}`}>{props.label}</Text>
     </View>
   );
 }
@@ -55,7 +60,7 @@ export function CountPill(props: {
   };
   return (
     <View class={`shrink-0 rounded-full px-1.5 py-px ${bg()} ${props.class ?? ""}`}>
-      <Text class={`font-mono text-2xs font-medium tabular-nums ${fg()}`}>{String(props.count)}</Text>
+      <Text class={`text-2xs font-medium tabular-nums ${fg()}`}>{String(props.count)}</Text>
     </View>
   );
 }

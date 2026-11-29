@@ -1,9 +1,10 @@
-import { Canvas, colorScheme, Image, Path2D, Text, View, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
+import { Canvas, colorScheme, effect, Image, Path2D, signal, Text, View, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 
 import { ownerPortraitUrl, roleAvatarUrl } from "../../design/art";
 import { defaultWorkerAvatar } from "../../design/domain/avatar";
 import { useDesignHost } from "../../design/host";
 import { Icon } from "../../design/Icon";
+import { motionClass } from "../../design/motion";
 import { mix, tone } from "../../design/tone";
 import { useVdpNode } from "../../infra/vdpProbe";
 
@@ -153,6 +154,55 @@ export function CollaboratorCursor(props: {
           )}
         </If>
       </View>
+    </View>
+  );
+}
+
+/** A margin-pill label is 16px avatar + 2px padding each side + 1px border each side. */
+const CARET_LABEL_HEIGHT = 22;
+/** How long a remote caret may sit still before its name label settles into a thin colored bar. */
+const CARET_LABEL_IDLE_MS = 3000;
+
+export function caretLabelPlacement(caret: { readonly top: number; readonly left: number; readonly height: number }): {
+  top: number;
+  left: number;
+  below: boolean;
+} {
+  const above = caret.top - CARET_LABEL_HEIGHT - 2;
+  const left = Math.max(0, caret.left - 1);
+  return above >= 0 ? { top: above, left, below: false } : { top: caret.top + caret.height + 2, left, below: true };
+}
+
+/** `motionKey` changes whenever the caret moves (block, offset, selection end). */
+export function CollaboratorCaretLabel(props: {
+  readonly peer: PresenceBadgePeer;
+  readonly testIdPrefix: string;
+  readonly motionKey: string;
+  /** The label hangs below the caret, so its settled bar hugs the label's top edge instead of its bottom. */
+  readonly below?: boolean | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
+}) {
+  const idle = signal(false);
+  effect(() => {
+    void props.motionKey;
+    idle.set(false);
+    const timer = setTimeout(() => idle.set(true), CARET_LABEL_IDLE_MS);
+    return () => clearTimeout(timer);
+  });
+  const fade = () => motionClass("transition-opacity duration-280 ease-out");
+  return (
+    <View class="pointer-events-none absolute" style={props.style}>
+      <CollaboratorCursor
+        peer={props.peer}
+        testIdPrefix={props.testIdPrefix}
+        variant="margin-pill"
+        class={`${fade()} ${idle() ? "opacity-0" : "opacity-100"}`}
+      />
+      <View
+        testID={`${props.testIdPrefix}-bar-${props.peer.id}`}
+        class={`absolute left-0 h-0.5 w-4 ${props.below === true ? "top-0" : "bottom-0"} rounded-full ${fade()} ${idle() ? "opacity-100" : "opacity-0"}`}
+        style={{ backgroundColor: tone(resolvePeerTone(props.peer.color)) }}
+      />
     </View>
   );
 }

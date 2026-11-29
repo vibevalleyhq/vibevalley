@@ -84,10 +84,14 @@ test("InstallAppletModal installs, updates, opens, and uninstalls applet with li
   setLocale("en");
   const { app, fake } = await mountRoute("/notes/art-launch-board");
 
-  await fake.pumpUntil(app, () => app.count("id:note-install-applet") === 1);
+  await fake.pumpUntil(app, () => app.count("id:note-more") === 1);
   expect(app.count("id:note-open-applet")).toBe(0);
+  expect(app.count("id:note-install-applet")).toBe(0);
 
-  await app.press("id:note-install-applet");
+  await app.press("id:note-more");
+  await fake.pumpUntil(app, () => app.count("id:note-manage-applet") === 1);
+  expect(app.texts()).toContain(t("web.note.applet.button"));
+  await app.press("id:note-manage-applet");
   await fake.pumpUntil(app, () => app.count("id:install-applet-modal") === 1);
   expect(app.value("id:install-applet-name")).toBe("产品发布时间线");
   expect(app.count("id:install-applet-open")).toBe(0);
@@ -136,7 +140,6 @@ test("InstallAppletModal installs, updates, opens, and uninstalls applet with li
   expect(app.count("id:install-applet-uninstall")).toBe(0);
   await app.press(`id:install-applet-modal >> label:${t("web.base.lightbox.close")}`);
   await fake.pumpUntil(app, () => app.count("id:install-applet-modal") === 0);
-  expect(app.count("id:note-install-applet")).toBe(1);
   expect(app.count("id:note-open-applet")).toBe(0);
 });
 
@@ -157,7 +160,9 @@ test("InstallAppletModal surfaces install errors and wires NoteCanvas button whe
 
   const browser = await mountRoute("/notes/art-launch-board", undefined, { view: undefined });
   await browser.fake.pumpUntil(browser.app, () => browser.app.count("id:note-more") === 1);
-  expect(browser.app.count("id:note-install-applet")).toBe(0);
+  await browser.app.press("id:note-more");
+  await browser.fake.pumpUntil(browser.app, () => browser.app.count("id:note-view-mode") === 1);
+  expect(browser.app.count("id:note-manage-applet")).toBe(0);
 });
 
 test("Content Hub provides per-card install-as-app actions and dedicated Installed Apps bucket", async () => {

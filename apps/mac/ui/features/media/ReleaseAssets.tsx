@@ -8,6 +8,7 @@ import { ConfirmButton } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
 import { motionClass } from "../../design/motion";
 import { CountPill, Dot } from "../../design/Tag";
+import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { Refusal } from "./JobFacts";
@@ -84,7 +85,7 @@ export function ReleaseAssets(props: { id: string }) {
                 }}
               />
               <Button tone="quiet" disabled={act.busy()} onPress={() => preview.set(undefined)}>
-                {t("web.base.form.never")}
+                {verb("cancel")}
               </Button>
             </View>
           </View>

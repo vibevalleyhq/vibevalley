@@ -21,8 +21,11 @@ import {
   computeDocStats,
   computeFormatBarPlacement,
   computeSlideIndices,
+  computeTableColumnWidths,
+  computeTableDraggedColumnWidths,
   createDefaultBlock,
   cycleTableAlignment,
+  DEFAULT_TABLE_ROW_HEIGHT,
   deleteBlockById,
   deleteSelectedBlocks,
   detectSlashTrigger,
@@ -36,6 +39,7 @@ import {
   formatWikilinkToken,
   hasInlineRichTokens,
   insertBlockAfter,
+  insertTableRowAt,
   isCaretOnFirstLine,
   isCaretOnLastLine,
   isTurnIntoActive,
@@ -45,6 +49,7 @@ import {
   moveBlockById,
   moveBlockToDropTarget,
   moveSelectedBlocks,
+  moveTableRow,
   neighborBlockId,
   parseInlineLinkSegments,
   parseInlineMarkdownRuns,
@@ -72,6 +77,7 @@ import {
 } from "./docOps";
 import { groupInlineDisplayRuns } from "./InlineRichText";
 import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
+import { caretOffsetAtPoint, richInlineReadSegments } from "./RichInlineRead";
 
 const ALL_24_BLOCK_TYPES: readonly DocBlock["type"][] = [
   "prose",
@@ -463,10 +469,9 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-presenter-btn");
     await app.waitFor("text:openPresenter");
 
-    // Clicking inline note pill and issue pill triggers navigation callbacks.
-    await app.press("id:doc-inline-note-note-ref-2");
+    await app.press("text:Design Guild Notes");
     await app.waitFor("text:openNote:note-ref-2");
-    await app.press("id:doc-inline-issue-42");
+    await app.press("text:#42 Ship 24-block Doc editor");
     await app.waitFor("text:openIssue:issue-101");
 
     // Clicking BaseEmbed and IssueCard triggers navigation callbacks.
@@ -496,6 +501,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(app.texts()).toContain("saves:0");
 
     // 1. Markdown rule: typing "# " into empty prose block b_prose_edit converts it to a heading!
+    await app.press("id:doc-block-input-b_prose_edit");
     await app.type("id:doc-block-input-b_prose_edit", "# ");
     await app.waitFor("id:doc-heading-b_prose_edit");
     await app.type("id:doc-block-input-b_prose_edit", "Instant Heading");
@@ -540,6 +546,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.waitFor("text:createIssue:b_prose_edit:Instant Heading");
 
     // 6. Slash Menu with '/', fuzzy filter, Enter keyboard selection, and conversion.
+    await app.press("id:doc-block-input-b_prose_slash");
     await app.type("id:doc-block-input-b_prose_slash", "/call");
     await app.waitFor("id:doc-slash-menu-b_prose_slash");
     await app.waitFor("id:doc-slash-item-callout");
@@ -547,6 +554,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.waitFor("id:doc-callout-b_prose_slash");
 
     // 7. Wikilink Menu with '[[', filter, and insert note link pill.
+    await app.press("id:doc-block-input-b_prose_wiki");
     await app.type("id:doc-block-input-b_prose_wiki", "Check [[Guild");
     await app.waitFor("id:doc-wikilink-menu-b_prose_wiki");
     await app.waitFor("id:doc-wikilink-item-note:note-ref-2");
@@ -802,5 +810,368 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(app.count("id:doc-batch-copy-md")).toBe(1);
     await app.press("id:doc-batch-clear");
     await app.waitFor("id:doc-batch-bar", { state: "gone" });
+  });
+
+  test("table full-width distribution, column/row resize persistence, and backtick/Markdown pipe parsing", () => {
+    expect(computeTableColumnWidths(3, undefined, 720)).toEqual([240, 240, 240]);
+    const uneven = computeTableColumnWidths(3, undefined, 700);
+    expect(uneven).toEqual([234, 233, 233]);
+    expect(uneven.reduce((a, b) => a + b, 0)).toBe(700);
+
+    expect(computeTableColumnWidths(2, [240, 120], 720)).toEqual([480, 240]);
+
+    expect(computeTableColumnWidths(3, [400, 400, 300], 720)).toEqual([400, 400, 300]);
+
+    expect(computeTableDraggedColumnWidths([240, 240, 240], 0, -60, 720)).toEqual([180, 300, 240]);
+    expect(computeTableDraggedColumnWidths([240, 240, 240], 0, 200, 720)).toEqual([440, 96, 240]);
+
+    let tbl: Extract<DocBlock, { type: "table" }> = {
+      id: "t_heights",
+      type: "table",
+      headers: ["A", "B"],
+      rows: [
+        ["r0", "0"],
+        ["r1", "1"],
+      ],
+      rowHeights: [36, 52, 64],
+    };
+    tbl = addTableRow(tbl);
+    expect(tbl.rowHeights).toEqual([36, 52, 64, DEFAULT_TABLE_ROW_HEIGHT]);
+    tbl = insertTableRowAt(tbl, 1);
+    expect(tbl.rowHeights).toEqual([36, 52, DEFAULT_TABLE_ROW_HEIGHT, 64, DEFAULT_TABLE_ROW_HEIGHT]);
+    tbl = moveTableRow(tbl, 0, 2);
+    expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 64, 52, DEFAULT_TABLE_ROW_HEIGHT]);
+    tbl = removeTableRow(tbl, 1);
+    expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 52, DEFAULT_TABLE_ROW_HEIGHT]);
+
+    const md = [
+      "| **Step** | `Pipe \\| Code` | **Details** |",
+      "| :--- | :---: | ---: |",
+      "| **1. Smoke** | `a | b` | **退出码 `0`**：[docs](https://vibevalley.dev) & *italic* & ~~old~~ |",
+    ].join("\n");
+    const parsed = parseMarkdownToBlocks(md);
+    expect(parsed).toHaveLength(1);
+    const parsedTable = parsed[0];
+    expect(parsedTable?.type).toBe("table");
+    if (parsedTable?.type === "table") {
+      expect(parsedTable.headers).toEqual(["**Step**", "`Pipe | Code`", "**Details**"]);
+      expect(parsedTable.alignments).toEqual(["left", "center", "right"]);
+      expect(parsedTable.rows[0]).toEqual(["**1. Smoke**", "`a | b`", "**退出码 `0`**：[docs](https://vibevalley.dev) & *italic* & ~~old~~"]);
+      const roundTripped = parseMarkdownToBlocks(blocksToMarkdown([parsedTable]));
+      expect(roundTripped[0]).toMatchObject({
+        type: "table",
+        headers: parsedTable.headers,
+        rows: parsedTable.rows,
+        alignments: parsedTable.alignments,
+      });
+    }
+  });
+
+  test("UI: TableBlockView fills container width, persists column/row drag resize, adds via hover edge, and renders backtick + Markdown cells", async () => {
+    setLocale("zh");
+    const docId = toNoteId("note-table-ux");
+    const tableNote: Note = {
+      id: docId,
+      title: "Table UX Spec",
+      noteType: "doc",
+      sortOrder: 0,
+      by: localUserParticipant,
+      byName: "You",
+      version: 1,
+      seq: 1,
+      versions: [],
+      at: SCENARIO_NOW - 60_000,
+      updated: SCENARIO_NOW - 30_000,
+    };
+    const initialBlocks: DocBlock[] = [
+      {
+        id: "b_md_table",
+        type: "table",
+        headers: ["可简单验收的步骤", "`核心校验项`", "**极简验收方式**"],
+        rows: [
+          ["**1. 意图与文档步**", "Plain check", "**人类 10 秒扫 Diff**"],
+          ["**2. 存活与连通步**", "`cargo xtask check`", "**机器 1 条命令退出码 `0`**：`build` / [文档](https://vibevalley.dev) *italic* ~~drop~~"],
+        ],
+        alignments: ["left", "left", "left"],
+      },
+    ];
+    let lastReplacedBlocks: DocBlock[] | undefined;
+
+    const fake = fakeHost(scenarios.typical, { route: `/notes/${docId}`, locale: "zh" });
+    for (const [op, answer] of Object.entries(noteResponses)) {
+      fake.respond(op, answer);
+    }
+    fake.respond("note.list", () => [tableNote]);
+    fake.respond("note.get", () => tableNote);
+    fake.respond("note.doc.view", () => ({
+      noteId: docId,
+      title: tableNote.title,
+      blocks: initialBlocks,
+      slideCount: 1,
+      wordCount: 20,
+      extractedLinks: [],
+    }));
+    fake.respond("note.file.list", () => ({ noteId: docId, seq: 1, files: [] }));
+    fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("note.doc.applyOps", () => ({ bizCode: 100005, message: "fallback to note.file.write" }));
+    fake.respond("note.file.write", (payload: unknown) => {
+      const p = payload as { files?: readonly { path?: string; content?: string }[] } | undefined;
+      const docFile = p?.files?.find((f) => f.path === "structure/doc.json");
+      if (docFile?.content) {
+        const parsedDoc = JSON.parse(docFile.content) as { blocks?: DocBlock[] };
+        if (Array.isArray(parsedDoc.blocks)) {
+          lastReplacedBlocks = parsedDoc.blocks;
+        }
+      }
+      return { id: docId, seq: 2, files: [] };
+    });
+
+    const app = await open("../../../app/main.tsx", {
+      width: 1200,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+
+    await fake.pumpUntil(app, () => app.count("id:doc-table-b_md_table") === 1);
+
+    expect(app.texts().some((txt) => txt.includes("+ +"))).toBe(false);
+    expect(app.count("id:doc-table-add-row-b_md_table")).toBe(0);
+    expect(app.count("id:doc-table-add-col-b_md_table")).toBe(0);
+
+    const blockLayout = app.layout("id:doc-block-b_md_table");
+    const tableLayout = app.layout("id:doc-table-b_md_table");
+    expect(blockLayout).not.toBeNull();
+    expect(tableLayout).not.toBeNull();
+    expect(tableLayout!.width / blockLayout!.width).toBeGreaterThanOrEqual(0.9);
+
+    const backtickCellLayout = app.layout("id:doc-table-cell-input-b_md_table-1-2");
+    expect(backtickCellLayout).not.toBeNull();
+    expect(backtickCellLayout!.height).toBeGreaterThan(0);
+
+    const initialRowLayout = app.layout("id:doc-table-cell-b_md_table-1-0");
+    await app.drag("id:doc-table-resize-b_md_table-0", { x: 48, y: 0 });
+    await app.drag("id:doc-table-row-resize-b_md_table-2", { x: 0, y: 40 });
+
+    await app.hover("id:doc-table-b_md_table");
+    await app.press("id:doc-table-add-row-edge-b_md_table");
+    await app.waitFor("id:doc-table-cell-b_md_table-2-0");
+    await app.hover("id:doc-table-b_md_table");
+    await app.press("id:doc-table-add-col-edge-b_md_table");
+    await app.waitFor("id:doc-table-header-b_md_table-3");
+
+    await app.press("id:doc-table-cell-input-b_md_table-2-0");
+    await app.type("id:doc-table-cell-input-b_md_table-2-0", "Added `inline` **cell**");
+
+    await app.clock?.runFor(700);
+    await fake.pumpUntil(app, () => lastReplacedBlocks !== undefined);
+    const savedTable = lastReplacedBlocks?.find((b) => b.type === "table");
+    expect(savedTable?.type).toBe("table");
+    if (savedTable?.type === "table") {
+      expect(savedTable.headers).toHaveLength(4);
+      expect(savedTable.rows).toHaveLength(3);
+      expect(savedTable.columnWidths).toHaveLength(4);
+      expect((savedTable.columnWidths?.[0] ?? 0) > (savedTable.columnWidths?.[1] ?? 0)).toBe(true);
+      expect(savedTable.rowHeights).toHaveLength(4);
+      expect(savedTable.rowHeights?.[2] ?? 0).toBeGreaterThan(initialRowLayout?.height ?? 30);
+      expect(savedTable.rows[1]?.[2]).toContain("`0`");
+      expect(savedTable.rows[2]?.[0]).toContain("`inline`");
+    }
+  });
+});
+
+describe("BlockDocView UI: undo inside a focused text field", () => {
+  test("regression: mod+z after typing '/' reverts only the slash, and a second mod+z never re-applies it", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+    });
+    const field = "id:doc-block-input-b_prose_slash";
+    // `app.value` keeps the last typed input; the rendered texts follow the doc after an undo.
+    const shows = (text: string) => app.texts().includes(text);
+
+    await app.press(field);
+    await app.type(field, "ab ");
+    await app.clock?.runFor(1000);
+    await app.keyboard.press("/");
+    await app.waitFor("id:doc-slash-menu-b_prose_slash");
+    expect(app.value(field)).toBe("ab /");
+
+    await app.keyboard.press("mod+z");
+    await app.waitFor("id:doc-slash-menu-b_prose_slash", { state: "gone" });
+    await app.waitUntil(() => shows("ab ") && !shows("ab /"));
+
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => !shows("ab ") && !shows("ab /"));
+
+    await app.keyboard.press("mod+z");
+    await app.wait(50);
+    expect(shows("ab ") || shows("ab /")).toBe(false);
+
+    await app.keyboard.press("mod+shift+z");
+    await app.waitUntil(() => shows("ab "));
+  });
+
+  test("regression: mod+z groups quick typing in one block into one step", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+    });
+    const field = "id:doc-block-input-b_prose_edit";
+
+    await app.press(field);
+    await app.type(field, "dr");
+    await app.type(field, "aft");
+    expect(app.value(field)).toBe("draft");
+
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => !app.texts().includes("draft"));
+  });
+});
+
+describe("BlockDocView UI: format bar turn into", () => {
+  test("format bar converts the selected text's block and keeps its text", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+    });
+
+    await app.press("id:doc-block-input-b_prose_edit");
+    await app.type("id:doc-block-input-b_prose_edit", "Shipping notes");
+    await app.keyboard.press("shift+home");
+    await app.waitFor("id:doc-format-bar-b_prose_edit");
+    expect(app.count("id:doc-fmt-bold-b_prose_edit")).toBe(1);
+
+    await app.press("id:doc-fmt-turn-into-b_prose_edit");
+    await app.waitFor("id:doc-fmt-turn-into-menu-b_prose_edit");
+    expect(app.count("id:doc-fmt-turn-into-code-b_prose_edit")).toBe(0);
+    await app.press("id:doc-fmt-turn-into-heading-2-b_prose_edit");
+    await app.waitFor("id:doc-heading-b_prose_edit");
+    expect(app.texts()).toContain("Shipping notes");
+  });
+});
+
+describe("BlockDocView UI: text blocks read until they are edited", () => {
+  const EDITORS = "id:doc-rich-editor";
+  const openDoc = async () => {
+    setLocale("en");
+    return open("./doc.story.tsx", { width: 1100, height: 860, colorScheme: "light", platform: "macos" });
+  };
+
+  test("read segments carry the editor's marks and references, and a press maps to the editor's caret offset", () => {
+    const segments = richInlineReadSegments("See **bold** [[note:n1|Guide]] `x`\nnext", (attrs) => `<${attrs.label ?? ""}>`);
+    expect(segments.map((s) => s.text)).toEqual(["See ", "bold", " ", "<Guide>", " ", "x", "\n", "next"]);
+    expect(segments[1]?.class).toBe("font-bold");
+    expect(segments[3]?.ref?.id).toBe("n1");
+    expect(segments[5]?.class).toContain("font-mono");
+    expect(richInlineReadSegments("plain text", () => "")).toEqual([{ text: "plain text", class: "" }]);
+
+    const line = (text: string, y: number) => ({
+      text,
+      bounds: { origin: { x: 0, y }, size: { width: 400, height: 24 } },
+      ascender: 18,
+      descender: 6,
+      capHeight: 10,
+      xHeight: 7,
+    });
+    // The layout marks a reference span with U+FFFC on both sides.
+    const lines = [line("See bold \uFFFC<Guide>\uFFFC x", 0), line("next", 24)];
+    expect(caretOffsetAtPoint(segments, [], { x: 10, y: 10 })).toBeUndefined();
+    expect(caretOffsetAtPoint(segments, lines, { x: 0, y: 10 })).toBe(0);
+    // "See" is 3.25 x-heights wide: a press past its last letter lands after it.
+    expect(caretOffsetAtPoint(segments, lines, { x: 23, y: 10 })).toBe(3);
+    expect(caretOffsetAtPoint(segments, lines, { x: 390, y: 10 })).toBe(12);
+    expect(caretOffsetAtPoint(segments, lines, { x: 0, y: 30 })).toBe(13);
+    expect(caretOffsetAtPoint(segments, lines, { x: 390, y: 300 })).toBe(17);
+  });
+
+  test("a freshly opened doc mounts no editor; a press mounts the block's editor at the same place and typing works", async () => {
+    const app = await openDoc();
+    expect(app.count(EDITORS)).toBeLessThanOrEqual(2);
+    expect(app.count(EDITORS)).toBe(0);
+
+    const fields = [
+      "id:doc-block-input-b_h1",
+      "id:doc-block-input-b_prose",
+      "id:doc-block-input-b_todo",
+      "id:doc-list-item-b_list-0",
+      "id:doc-quote-text-b_quote",
+      "id:doc-toggle-title-b_toggle",
+    ];
+    for (const field of fields) {
+      expect(app.value(field)).toBeNull();
+      const read = app.layout(field);
+      await app.press(field);
+      await app.waitUntil(() => app.value(field) !== null);
+      expect(app.layout(field)).toEqual(read);
+      expect(app.count(EDITORS)).toBeLessThanOrEqual(2);
+    }
+
+    const prose = "id:doc-block-input-b_prose_edit";
+    await app.press(prose);
+    await app.type(prose, "typed in place");
+    expect(app.texts()).toContain("typed in place");
+
+    await app.type("id:doc-title-input", "!");
+    await app.waitUntil(() => app.count(EDITORS) === 0);
+    expect(app.texts()).toContain("typed in place");
+
+    await app.keyboard.press("enter");
+    await app.waitFor("text:renamed:Architecture Spec!");
+  });
+
+  test("arrow keys walk across read blocks, mounting only the editor they land on", async () => {
+    const app = await openDoc();
+    const h3 = "id:doc-block-input-b_h3";
+    const prose = "id:doc-block-input-b_prose";
+    const next = "id:doc-block-input-b_prose_edit";
+
+    await app.press(h3);
+    await app.waitUntil(() => app.value(h3) !== null);
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.value(prose) !== null);
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.value(next) !== null);
+    await app.keyboard.press("w");
+    await app.waitUntil(() => app.texts().includes("w"));
+
+    await app.keyboard.press("up");
+    await app.waitUntil(() => app.value(prose) !== null && app.value(h3) === null);
+    await app.waitUntil(() => app.count(EDITORS) === 1);
+  });
+
+  test("read and edit draw the same typography: text, placeholder, heading, quote and reference chip", async () => {
+    const app = await openDoc();
+    const spans: readonly (readonly [field: string, text: string])[] = [
+      ["id:doc-block-input-b_h1", "Overview"],
+      ["id:doc-block-input-b_prose", "See"],
+      ["id:doc-block-input-b_prose", "Design Guild Notes"],
+      ["id:doc-block-input-b_prose_edit", "Start writing"],
+      ["id:doc-block-input-b_todo", "Verify"],
+      ["id:doc-quote-text-b_quote", "Clarity"],
+    ];
+    const read = spans.map(([field, text]) => app.spanStyle(`${field} >> text:${text}`));
+    expect(app.spanStyle("id:doc-inline-note-note-ref-2")).toEqual(read[2]);
+
+    for (const [index, [field, text]] of spans.entries()) {
+      if (app.value(field) === null) {
+        await app.press(field, { position: { x: 2, y: 4 } });
+        await app.waitUntil(() => app.value(field) !== null);
+      }
+      expect(app.spanStyle(`${field} >> text:${text}`)).toEqual(read[index]);
+    }
   });
 });

@@ -7,11 +7,12 @@ import { RepoActivity, RepoLanguages } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
+import { middleEllipsis } from "../design/textOverflow";
 import { Bubble } from "../design/Tip";
 import { mix } from "../design/tone";
 import { act, callDecoded, hostApi } from "../infra/bridge";
 import { languageShares, number as formatNumber, percent as formatPercent } from "../infra/repos";
-import { ShellIconButton, startEllipsis } from "./chrome";
+import { formatDisplayPath, ShellIconButton } from "./chrome";
 
 export interface RepoDetailWorktree {
   readonly id: string;
@@ -160,8 +161,8 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
 
           <View class="flex-row items-center gap-1 rounded-md border border-line bg-page px-2 py-1">
             <View class="min-w-0 flex-1" tooltip={<Bubble text={props.repo.path} />}>
-              <Text testID="repo-detail-path" class="truncate font-mono text-2xs text-muted" style={startEllipsis}>
-                {props.repo.path}
+              <Text testID="repo-detail-path" class="line-clamp-1 font-mono text-2xs text-muted" style={middleEllipsis}>
+                {formatDisplayPath(props.repo.path)}
               </Text>
             </View>
             <Button
@@ -254,7 +255,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
                       <View class="size-2 shrink-0 rounded-full" style={{ backgroundColor: lang().color }} />
                       <Text class="truncate text-xs text-ink">{lang().label}</Text>
                     </View>
-                    <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{formatPercent(lang().share)}</Text>
+                    <Text class="shrink-0 text-2xs text-muted tabular-nums">{formatPercent(lang().share)}</Text>
                   </View>
                 )}
               </Each>
@@ -266,7 +267,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
           <View class="flex-row items-center justify-between px-0.5">
             <Text class="text-2xs font-semibold tracking-wide text-muted">{t("web.shell.repoDetail.worktrees")}</Text>
             <View class="h-4 min-w-4.5 items-center justify-center rounded-full bg-hover px-1.5">
-              <Text class="font-mono text-2xs font-medium text-muted tabular-nums">{String(props.repo.worktrees.length)}</Text>
+              <Text class="text-2xs font-medium text-muted tabular-nums">{String(props.repo.worktrees.length)}</Text>
             </View>
           </View>
           <View class="gap-0.5">

@@ -312,7 +312,7 @@ export function DatePicker(props: DatePickerProps) {
       rowClass={CALENDAR_CLASSES.rowClass}
       itemClass={CALENDAR_CLASSES.itemClass}
       renderItem={renderCalendarEntry}
-      clearButtonClass="size-6 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+      clearButtonClass="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       clearButtonAccessibilityLabel={t("web.issue.dates.clearDate")}
       clearButton={
         <View testID={props.testid ? `${props.testid}-clear` : undefined} class="items-center justify-center">
@@ -340,9 +340,7 @@ export function DatePicker(props: DatePickerProps) {
               testID={props.testid ? `${props.testid}-icon` : undefined}
             />
           </If>
-          <Text class={`min-w-0 flex-1 truncate ${textSizeClass()} ${display().hasValue ? "font-mono text-ink tabular-nums" : "text-faint"}`}>
-            {display().text}
-          </Text>
+          <Text class={`min-w-0 flex-1 truncate ${textSizeClass()} ${display().hasValue ? "text-ink tabular-nums" : "text-faint"}`}>{display().text}</Text>
           <Icon name="choose" size={12} tone="muted" />
         </View>
       }

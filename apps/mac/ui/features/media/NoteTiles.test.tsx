@@ -188,6 +188,16 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
   expect(second!.x).toBeGreaterThan(first!.x);
   expect(third!.x).toBeGreaterThan(second!.x);
   expect(app.count("id:library-note-cover-p-doc-covered-scrim")).toBe(0);
+
+  const preview = app.layout("id:library-note-preview-p-doc")!;
+  const actions = app.layout("id:library-note-actions-p-doc")!;
+  expect(actions.y).toBeGreaterThanOrEqual(preview.y + preview.height);
+  const restingTitle = app.layout("id:library-note-title-p-doc")!;
+  await app.hover("id:library-note-p-doc");
+  const hoveredTitle = app.layout("id:library-note-title-p-doc")!;
+  expect(hoveredTitle.x + hoveredTitle.width).toBeLessThanOrEqual(actions.x);
+  expect(hoveredTitle.width).toBeLessThan(restingTitle.width);
+  expect(app.count("id:library-note-actions-p-doc")).toBe(1);
 });
 
 test("cleanPreviewText strips markdown syntax, resolves wikilinks, and hides data URIs", () => {

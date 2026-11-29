@@ -2611,4 +2611,36 @@ const d = process.env["VIBEVALLEY_TS_DRIFT"];
         assert_eq!(loop_diags[0].file, "apps/mac/ui/features/note/SampleView.tsx");
         assert_eq!(loop_diags[1].file, "crates/server/src/note/sample.rs");
     }
+
+    #[test]
+    fn zero_trust_canary_negative_and_empty_scan() {
+        let empty = TempDir::new("vv-ssot-canary-empty");
+        let empty_res = check_workspace(
+            &empty.0,
+            SsotConfig {
+                strict: true,
+                ..SsotConfig::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(empty_res.summary.files_scanned, 0);
+
+        let dirty = TempDir::new("vv-ssot-canary-dirty");
+        dirty.write("crates/protocol/src/home.rs", "pub fn ok() {}\n");
+        dirty.write(
+            "crates/server/src/leak.rs",
+            "pub fn leak() { let _ = std::env::var(\"VIBEVALLEY_CANARY_DRIFT\"); }\n",
+        );
+        let dirty_res = check_workspace(
+            &dirty.0,
+            SsotConfig {
+                strict: true,
+                ..SsotConfig::default()
+            },
+        )
+        .unwrap();
+        assert!(dirty_res.summary.files_scanned > 0);
+        assert!(dirty_res.diagnostics.iter().any(|d| d.rule == SsotRule::EnvRegistryDrift));
+        assert_eq!(run(&dirty.0, &["--strict".to_owned()]), Ok(1));
+    }
 }

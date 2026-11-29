@@ -189,11 +189,11 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
               <If when={props.block.meta?.statsLabel}>
                 {(stats) => (
                   <View class="rounded-sm bg-side px-1.5 py-0.5">
-                    <Text class="font-mono text-2xs text-muted">{stats()}</Text>
+                    <Text class="tabular-nums text-2xs text-muted">{stats()}</Text>
                   </View>
                 )}
               </If>
-              <If when={props.block.meta?.publishedAt}>{(ts) => <Text class="font-mono text-2xs text-faint">{ts()}</Text>}</If>
+              <If when={props.block.meta?.publishedAt}>{(ts) => <Text class="tabular-nums text-2xs text-faint">{ts()}</Text>}</If>
             </View>
           </If>
         </View>
@@ -223,7 +223,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                     <View class="min-w-0 flex-1 gap-0.5">
                       <View class="flex-row flex-wrap items-center gap-1.5">
                         <View class="rounded-sm bg-ok-soft px-1.5 py-0.5">
-                          <Text class="font-mono text-2xs font-medium text-ok-ink">{providerLabel(provider())}</Text>
+                          <Text class="text-2xs font-medium text-ok-ink">{providerLabel(provider())}</Text>
                         </View>
                         <If when={props.block.meta?.bvid}>
                           {(bvid) => (
@@ -235,7 +235,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                         <If when={durationBadge()}>
                           {(dur) => (
                             <View class="rounded-sm bg-side px-1.5 py-0.5">
-                              <Text class="font-mono text-2xs text-muted">{dur()}</Text>
+                              <Text class="tabular-nums text-2xs text-muted">{dur()}</Text>
                             </View>
                           )}
                         </If>

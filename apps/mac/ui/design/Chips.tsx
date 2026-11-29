@@ -113,7 +113,7 @@ export function KeyValueEditor(props: { value: Readonly<Record<string, string>>;
           testID="new-pair-name"
           accessibilityLabel={t("web.base.chips.name")}
           readonly={props.disabled}
-          placeholder="NAME"
+          placeholder={t("web.base.chips.name")}
           class={`${inputClass()} w-40 shrink-0`}
           value={key()}
           onChange={(e) => key.set(e.value)}
@@ -136,10 +136,11 @@ export function KeyValueEditor(props: { value: Readonly<Record<string, string>>;
           onPress={add}
           class={[
             `h-8 shrink-0 items-center justify-center rounded-md border border-line bg-page px-2.5 ${motionClass("transition-transform duration-120 ease-out")}`,
-            addDisabled() ? "opacity-50" : "hover:border-faint hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus",
+            addDisabled() ? "" : "hover:border-faint hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus",
           ].join(" ")}
+          tooltip={<If when={props.disabled !== true && key().trim() === ""}>{() => <Bubble text={t("web.base.chips.nameFirst")} />}</If>}
         >
-          <Text class="text-sm text-ink">{t("web.base.chips.add")}</Text>
+          <Text class={`text-sm ${addDisabled() ? "text-faint" : "text-ink"}`}>{t("web.base.chips.add")}</Text>
         </View>
       </View>
     </View>

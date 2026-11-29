@@ -5,6 +5,7 @@ import { t } from "@vibevalley/i18n";
 
 import { Icon } from "./Icon";
 import { motionClass, popupTransition } from "./motion";
+import { Bubble } from "./Tip";
 import { mix } from "./tone";
 
 export interface ComboboxOption<V extends string = string> {
@@ -136,6 +137,7 @@ export function Combobox<V extends string = string>(props: ComboboxProps<V>) {
                       role="button"
                       testID={props.testid ? `${props.testid}-chip-remove-${chip().value}` : undefined}
                       accessibilityLabel={t("web.base.chips.drop", { v: chip().label })}
+                      tooltip={<Bubble text={t("web.base.chips.drop", { v: chip().label })} />}
                       onPress={() => {
                         if (props.multiple === true) {
                           props.onChange(props.value.filter((v) => v !== chip().value));
@@ -156,7 +158,7 @@ export function Combobox<V extends string = string>(props: ComboboxProps<V>) {
       class={[
         "min-w-0 flex-row rounded-md border",
         isMulti()
-          ? "min-h-8 flex-wrap items-center gap-1 px-1.5 py-1"
+          ? `${props.size === "control" ? "min-h-7 py-0.5" : "min-h-8 py-1"} flex-wrap items-center gap-1 px-1.5`
           : props.size === "control"
             ? "h-7 items-center gap-1.5 px-2"
             : "h-8 items-center gap-1.5 px-2.5",

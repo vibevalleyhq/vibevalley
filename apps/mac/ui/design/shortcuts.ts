@@ -17,6 +17,7 @@ export const shortcuts = [
   { id: "switcher", place: "everywhere", keys: ["mod", "J"] },
   { id: "sheet", place: "everywhere", keys: ["?"] },
   { id: "close", place: "everywhere", keys: ["esc"] },
+  { id: "undo", place: "everywhere", keys: ["mod", "Z"] },
   { id: "send", place: "composer", keys: ["enter"] },
   { id: "newline", place: "composer", keys: ["shift", "enter"] },
   { id: "mention", place: "composer", keys: ["@"] },
@@ -26,6 +27,10 @@ export const shortcuts = [
   { id: "move", place: "lists", keys: ["up", "down"] },
   { id: "pick", place: "lists", keys: ["enter"] },
   { id: "newIssue", place: "issues", keys: ["C"] },
+  { id: "issueNext", place: "issues", keys: ["J"] },
+  { id: "issuePrev", place: "issues", keys: ["K"] },
+  { id: "issuePeek", place: "issues", keys: ["enter"] },
+  { id: "issueOpen", place: "issues", keys: ["E"] },
   { id: "flip", place: "pictures", keys: ["left", "right"] },
   { id: "libraryMove", place: "library", keys: ["left", "right", "up", "down"] },
   { id: "libraryLook", place: "library", keys: ["space"] },
@@ -53,3 +58,8 @@ const glyphs: Record<string, string> = {
 
 /** A key's cap on the sheet. */
 export const keyCap = (key: Key) => glyphs[key] ?? key;
+
+/** Keys as one cap string ("⌘Z", "⇧↵"). */
+const keysCap = (keys: readonly Key[]) => keys.map(keyCap).join("");
+
+export const labelWithKeys = (label: string, keys: readonly Key[]) => `${label} · ${keysCap(keys)}`;

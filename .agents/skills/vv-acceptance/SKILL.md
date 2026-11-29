@@ -25,11 +25,22 @@ description: 改完 VibeValley 的代码之后，在真的程序上验收、拿�
 
 ## 准备
 
-1. 先跑和改动有关的最窄的检查：服务端、命令行和 `apps/mac/src` 跑 `cargo xtask check`，`apps/mac/ui` 跑 `vp run mac:check`。
-2. `cargo build -p vibevalley-server -p vibevalley-cli`：沙箱用构建好的二进制，不替你构建。
+1. **内环窄检查（Inner Loop）**：按改动范围跑最窄检查，把全仓 `cargo xtask check` / `make verify` 留到合批或提 PR 前的外环跑一次：
+   - **Rust（服务端、命令行、`apps/mac/src`）**：先跑受影响 crate 的 `cargo test -p <crate>`（或 `make rust-test PKG=<crate>`）与 `make rust-fast`（改到契约加跑 `cargo xtask protocol`）。
+   - **原生页面（`apps/mac/ui`）**：跑 `vp run mac:check`；纯 UI 迭代接 `make vdp-ui SCENE=<场景>`（跳过 Cargo 重编，快速拿截图），改了 Rust 或素材再跑 `make vdp SCENE=<场景>`。
+2. **构建服务端沙箱二进制**：改了服务端或命令行时跑 `cargo build -p vibevalley-server -p vibevalley-cli`（沙箱脚本直接起编好的二进制，不替你构建）。
 3. 照分册的「准备」做它要的事（构建、钥匙）。
 
 ## 步骤
+
+先按「可简单验收四步闭环」组织本轮验证，避免只写口头结论或重型无效 Mock：
+
+1. **意图与文档步（Doc Diff）**：动手前与交卷前核对活文档（工单描述、`Doc` 笔记或契约注释）里的改动目标与验收项，确认边界没跑偏。
+2. **存活与连通步（Smoke Probe）**：用一条真实命令验证构建、进程拉起与核心接口返回 200 / 退出码 `0`，先过滤语法与断路错误。
+3. **输入 → 状态步（State Invariant）**：触发一个真实输入操作，读 `/api/v1/slice/{name}`、接口 JSON 或落库记录的关键字段，断言核心状态不变量成立。
+4. **视觉 / 体感对比步（Before/After）**：UI 或像素改动用 `make vdp-ui` / `make vdp` 取同视角前后截图，自视排查遮挡、溢出、裂图或残影，再交用户快速拍板。
+
+具体执行流程：
 
 1. 照上表选出分册，读它。
 2. 服务端和媒体用同一个沙箱，在仓库根目录跑（应用照[它的分册](.agents/skills/vv-acceptance/references/app.md)起）：
@@ -56,7 +67,7 @@ description: 改完 VibeValley 的代码之后，在真的程序上验收、拿�
 - **服务端起不来或健康检查超时**：看 `server.stdout.log`、`server.stderr.log`（二进制不在、表结构对不上、端口）。脚本已经停掉它起的进程。
 - **子命令失败**：看 `command.stderr.log` 和 `command.stdout.log`；脚本不会把非零退出码改成成功。
 - **清理失败**：看 `result.json` 的 `cleanupErrors`；`stopped` 为 false 时临时目录会留着，不要当成已收拾。
-- **接口或形状对不上**：跑 `cargo xtask protocol`、`cargo xtask check` 和 `vp run mac:check`；确认二进制是改完以后构建的。
+- **接口或形状对不上**：跑 `cargo xtask protocol`、`make rust-fast`（或受影响 crate 的 `cargo test -p <crate>`）和 `vp run mac:check`；确认二进制是改完以后构建的。
 - 各块自己的失败在分册的「出错时」。
 
 ## 收拾

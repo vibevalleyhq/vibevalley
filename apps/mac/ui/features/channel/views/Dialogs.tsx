@@ -14,6 +14,7 @@ import { Banner } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { Bubble } from "../../../design/Tip";
+import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useOrchestrators } from "../../../infra/agents";
@@ -305,7 +306,9 @@ function ChannelDanger(props: { channel: Channel; onDone: () => void; onGone: ()
     error.set(undefined);
     return steps.run(async () => {
       if (step === "archive") {
-        await api.channel.archive.set({ id, on: archived === undefined });
+        const on = archived === undefined;
+        await api.channel.archive.set({ id, on });
+        if (on) toast(t("web.channel.manage.archivedTitle"), "info", { undo: () => api.channel.archive.set({ id, on: false }) });
         untracked(() => props.onDone)();
       } else if (step === "preview") does.set((await api.channel.previewDelete({ id })).does);
       else {

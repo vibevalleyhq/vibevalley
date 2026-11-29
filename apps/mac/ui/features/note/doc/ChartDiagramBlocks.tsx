@@ -213,7 +213,7 @@ export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onU
                         testID={`doc-kpi-delta-${props.block.id}-${idx()}`}
                         class={`min-w-0 max-w-full shrink rounded-xs px-1.5 py-0.5 hover:opacity-85 ${deltaLook().bg}`}
                       >
-                        <Text class={`font-mono text-2xs font-medium tabular-nums ${deltaLook().text}`}>{item().delta || "+0%"}</Text>
+                        <Text class={`text-2xs font-medium tabular-nums ${deltaLook().text}`}>{item().delta || "+0%"}</Text>
                       </View>
                     }
                   >
@@ -375,18 +375,6 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
         />
       </View>
       <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-        <Each of={CHART_KINDS} key={(kind) => kind}>
-          {(kind) => (
-            <Button
-              size="compact"
-              tone={props.block.kind === kind() ? "primary" : "quiet"}
-              testID={`doc-chart-kind-${props.block.id}-${kind()}`}
-              onPress={() => props.onUpdate({ ...props.block, kind: kind() })}
-            >
-              {chartKindLabel(kind())}
-            </Button>
-          )}
-        </Each>
         <IconButton icon="enlarge" size={14} label={t("web.base.rich.expand")} onClick={openModal} testid={`doc-chart-expand-${props.block.id}`} />
         <IconButton
           icon="edit"
@@ -401,6 +389,20 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
 
       <If when={editing()}>
         <View testID={`doc-chart-editor-${props.block.id}`} class="gap-2.5 border-t border-line pt-2.5">
+          <View class="flex-row items-center gap-1">
+            <Each of={CHART_KINDS} key={(kind) => kind}>
+              {(kind) => (
+                <Button
+                  size="compact"
+                  tone={props.block.kind === kind() ? "primary" : "quiet"}
+                  testID={`doc-chart-kind-${props.block.id}-${kind()}`}
+                  onPress={() => props.onUpdate({ ...props.block, kind: kind() })}
+                >
+                  {chartKindLabel(kind())}
+                </Button>
+              )}
+            </Each>
+          </View>
           <View class="flex-row flex-wrap items-center gap-2">
             <Text class="text-2xs font-medium text-muted">{t("web.note.doc.chartLabels")}</Text>
             <View class="min-w-48 flex-1">

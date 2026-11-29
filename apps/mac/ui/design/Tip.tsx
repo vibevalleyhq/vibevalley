@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import { Tooltip, type Placement } from "nsh/base";
 
 import { Icon } from "./Icon";
@@ -6,12 +6,21 @@ import type { IconName } from "./icons";
 import { motionClass, popupTransition } from "./motion";
 import { mix } from "./tone";
 
-const delay = 300;
+/** Every tooltip waits this long under a resting pointer; moving on to a neighbour within 300 ms shows its tooltip at once. */
+export const TOOLTIP_DELAY_MS = 500;
+
+const held = signal(false);
+
+/** Hold every tooltip back while a drag runs (a splitter, a card, a scrubber): passing over buttons then is not asking about them. */
+export function holdTooltips(on: boolean) {
+  held.set(on);
+}
 
 export function Bubble(props: { text: string; placement?: Placement | undefined }) {
   return (
     <Tooltip
-      delay={delay}
+      delay={TOOLTIP_DELAY_MS}
+      disabled={held()}
       offset={6}
       margin={8}
       placement={props.placement}

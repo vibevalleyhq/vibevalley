@@ -15,6 +15,12 @@
   "listenReportsActive": "正在听汇报（点击关闭）",
   "inChannel": "频道里的",
   "empty": "{label} 还没人说话：跟主助手说一件要做的事。",
+  "sendToPeople": "发送消息至 {label}：主助手暂时回不了话，只有人能看到",
+  "starterTitle": "试试这样说",
+  "starterReview": "把今天的待验收工单列给我",
+  "starterFix": "新建一个修复登录超时的工单",
+  "starterWeekly": "总结本周进度",
+  "orchestratorUnavailable": "暂不可用：{why}",
   "sendTo": "发送消息至 {label}",
   "side": "频道与执行会话",
   "channelsTitle": "频道",
@@ -74,11 +80,10 @@
     "on": "开着",
     "off": "关着",
     "removeWhich": "删掉定时任务「{name}」",
-    "sure": "确定删？",
+    "removeAsk": "删除定时任务「{name}」？",
     "approveWhich": "同意定时任务「{name}」",
     "approve": "同意",
-    "refuseWhich": "不要定时任务「{name}」",
-    "refuse": "不要"
+    "refuseWhich": "忽略定时任务「{name}」"
   },
   "messages": {
     "label": "消息",
@@ -123,8 +128,7 @@
     "pin": "置顶",
     "unpin": "取消置顶",
     "edit": "改",
-    "remove": "删掉",
-    "sure": "再点一次删掉",
+    "removeAsk": "删除这条消息？",
     "pick": "选一个回应",
     "editHint": "回车存下 · Esc 不改了"
   },

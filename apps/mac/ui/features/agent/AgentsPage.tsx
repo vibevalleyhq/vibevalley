@@ -29,6 +29,9 @@ import { TemplatesPage } from "./TemplatesPage";
 
 type RoleFilter = "all" | "orchestrator" | "worker";
 
+/** Roster rows that still fit one screen above the template gallery. */
+const FEW_PROFILES = 8;
+
 function showsOrchestrators(filter: RoleFilter): boolean {
   switch (filter) {
     case "all":
@@ -117,6 +120,11 @@ function AgentsPage() {
     () => (showsOrchestrators(roleFilter()) && visibleOrchestrators().length > 0) || (showsWorkers(roleFilter()) && visibleWorkers().length > 0),
   );
   const showTemplatesBody = createMemo(() => templatesOpen() || !hasProfileSection() || needle().length > 0);
+  // A short roster leaves room under it: preview one row of templates so the first screen also shows what to do next.
+  const templateColumns = createMemo(() => (windowSize().width >= 1024 ? 3 : windowSize().width >= 640 ? 2 : 1));
+  const templatePreview = createMemo(() =>
+    !showTemplatesBody() && visibleOrchestrators().length + visibleWorkers().length <= FEW_PROFILES ? visibleTemplates().slice(0, templateColumns()) : [],
+  );
   const roleOptions = createMemo(() => [
     { value: "all" as const, label: t("web.agent.list.all"), count: totalCount() },
     { value: "orchestrator" as const, label: t("web.agent.list.orchestrators"), count: orchestrators().length },
@@ -285,6 +293,13 @@ function AgentsPage() {
                     </Button>
                   </If>
                 </View>
+                <If when={templatePreview().length > 0}>
+                  <View testID="agents-templates-preview" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <Each of={templatePreview()} key={(tpl) => tpl.id}>
+                      {(tpl) => <TemplateCard template={tpl()} runtimes={ready(runtimes, [])} />}
+                    </Each>
+                  </View>
+                </If>
                 <If when={showTemplatesBody()}>
                   <Segmented
                     testid="templates-category-filter"
@@ -382,6 +397,11 @@ function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean })
       to={orchestratorHref(props.agent.id)}
       first={props.first}
       wide={props.wide}
+      action={
+        <View testID="orchestrator-always-on" tooltip={<Bubble text={t("web.agent.list.alwaysOn")} />} class="w-7 shrink-0 items-center justify-center">
+          <Icon name="lock" size={13} tone="faint" />
+        </View>
+      }
       runtimePill={
         <View tooltip={<Bubble text={summary()} />} class="h-6 max-w-full flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2">
           <Dot tone="leaf" size={6} ring={false} />
@@ -429,7 +449,7 @@ function WorkerRow(props: {
       await client.invalidate({ prefix: ["agents"] });
     });
   };
-  const runtimeLabel = createMemo(() => props.runtime?.preset.label ?? props.agent.runtime);
+  const runtimeLabel = createMemo(() => props.runtime?.preset.label ?? (props.agent.mode === "external" ? t("web.agent.mode.external") : props.agent.runtime));
   const runtimeSpec = createMemo(() => [runtimeLabel(), props.agent.model, props.agent.effort].filter(Boolean).join(" · "));
   const toggleAction = () => (props.agent.enabled ? t("web.agent.list.disable") : t("web.agent.list.enable"));
   const toggleLabel = () => t("web.agent.list.toggle", { act: toggleAction(), name: props.agent.name });
@@ -472,10 +492,13 @@ function WorkerRow(props: {
         </If>
       }
       runtimePill={
-        <View tooltip={<Bubble text={runtimeSpec()} />} class="h-6 max-w-full flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2">
-          <Dot tone={isExternal() ? "water" : available() ? "leaf" : "berry"} size={6} ring={false} />
-          <Text class="min-w-0 truncate text-xs font-medium text-muted">{runtimeLabel()}</Text>
-        </View>
+        // External agents bring their own engine; the mode badge beside the name already says so.
+        <If when={!isExternal()}>
+          <View tooltip={<Bubble text={runtimeSpec()} />} class="h-6 max-w-full flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2">
+            <Dot tone={available() ? "leaf" : "berry"} size={6} ring={false} />
+            <Text class="min-w-0 truncate text-xs font-medium text-muted">{runtimeLabel()}</Text>
+          </View>
+        </If>
       }
       action={
         <View tooltip={<Bubble text={toggleLabel()} />}>
@@ -495,7 +518,7 @@ function WorkerRow(props: {
       </View>
       <View class="min-w-0 flex-1 gap-0.5">
         <View class="flex-row items-center gap-1.5">
-          <AgentCodeBadge code={props.agent.code} external={isExternal()} compact />
+          <AgentCodeBadge code={props.agent.code} compact />
           <Text class="min-w-0 shrink truncate text-sm font-medium text-ink">{props.agent.name}</Text>
           <AgentModeBadge mode={props.agent.mode} compact />
           <If when={!props.agent.enabled}>

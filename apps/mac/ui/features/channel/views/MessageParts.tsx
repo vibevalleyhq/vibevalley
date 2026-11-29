@@ -15,6 +15,7 @@ import {
 import { channelOf } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Dialog } from "../../../design/Dialog";
 import { fileKind, kindIcon, sizeText } from "../../../design/domain/AttachmentTile";
 import { Field, Select, TextArea, TextInput } from "../../../design/Field";
@@ -26,7 +27,7 @@ import { Markdown } from "../../../design/Markdown";
 import { MoreMenu } from "../../../design/MoreMenu";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
-import { mix } from "../../../design/tone";
+import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { fileUrl, openAttachment, playAudio, useAttachmentFile } from "../../../infra/attachmentFile";
@@ -443,21 +444,17 @@ function SaveAsNoteDialog(props: { m: ChatMessage; channel: Channel | undefined;
   );
 }
 
-function Tool(props: { icon: IconName; size?: 14 | 16; label: string; testid: string; onPress: () => void; pressed?: boolean; dim?: boolean; sure?: boolean }) {
+function Tool(props: { icon: IconName; size?: 14 | 16; label: string; testid: string; onPress: () => void }) {
   return (
     <View
       role="button"
       testID={props.testid}
       accessibilityLabel={props.label}
-      accessibilityState={props.pressed === undefined ? undefined : { selected: props.pressed }}
       tooltip={<Bubble text={props.label} />}
       onPress={() => props.onPress()}
       class="h-7 w-7 items-center justify-center rounded-sm hover:bg-hover"
-      style={props.sure === true ? { backgroundColor: mix("berry", 0.15) } : undefined}
     >
-      <View style={{ opacity: props.dim === true ? 0.6 : 1 }}>
-        <Icon name={props.icon} size={props.size ?? 16} tone="ink" />
-      </View>
+      <Icon name={props.icon} size={props.size ?? 16} tone="ink" />
     </View>
   );
 }
@@ -504,6 +501,17 @@ export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit
       <If when={menu() === "saveNote"}>
         <SaveAsNoteDialog m={props.m} channel={channelOf(collab()?.chat, props.m.channel)} onClose={() => menu.set("closed")} />
       </If>
+      <ConfirmDialog
+        open={sure()}
+        onClose={() => menu.set("closed")}
+        question={t("web.channel.tools.removeAsk")}
+        confirm={verb("delete")}
+        testid="message-delete"
+        onConfirm={() => {
+          const id = props.m.id;
+          void act.run(() => api.channel.message.delete({ id }));
+        }}
+      />
       <View
         role="toolbar"
         testID="message-tools"
@@ -563,20 +571,6 @@ export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit
             }}
           />
         </If>
-        <Tool
-          icon="pin"
-          testid="message-tool-pin"
-          label={props.m.pinned !== undefined ? t("web.channel.tools.unpin") : t("web.channel.tools.pin")}
-          pressed={props.m.pinned !== undefined}
-          dim={props.m.pinned === undefined}
-          onPress={() => {
-            const m = props.m;
-            setMark(pins, { channel: m.channel, id: m.id, on: m.pinned === undefined, at: Date.now() }, sameMessage, bad);
-          }}
-        />
-        <If when={editable()}>
-          <Tool icon="edit" size={14} testid="message-tool-edit" label={t("web.channel.tools.edit")} onPress={() => props.onEdit()} />
-        </If>
         <MoreMenu
           label={t("web.channel.more.label")}
           testid="message-tool-more"
@@ -584,24 +578,22 @@ export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit
           open={more()}
           onOpenChange={(next) => menu.set(next ? "more" : more() ? "closed" : menu())}
           items={[
+            ...(editable() ? [{ key: "edit", label: t("web.channel.tools.edit"), icon: "edit" as const, onSelect: () => props.onEdit() }] : []),
+            {
+              key: "pin",
+              label: props.m.pinned !== undefined ? t("web.channel.tools.unpin") : t("web.channel.tools.pin"),
+              icon: "pin",
+              onSelect: () => {
+                const m = props.m;
+                setMark(pins, { channel: m.channel, id: m.id, on: m.pinned === undefined, at: Date.now() }, sameMessage, bad);
+              },
+            },
             { key: "promote-issue", label: t("web.channel.more.promoteIssue"), icon: "issues", onSelect: promoteIssue },
             { key: "save-note", label: t("web.channel.more.saveNote"), icon: "notes", onSelect: () => menu.set("saveNote") },
             { key: "copy-link", label: t("web.channel.more.copyLink"), icon: "copy", onSelect: copyLink },
             { key: "mark-unread", label: t("web.channel.more.markUnread"), icon: "show", onSelect: unread },
+            { key: "delete", label: verb("delete"), icon: "delete", danger: true, onSelect: () => menu.set("confirmDelete") },
           ]}
-        />
-        <Tool
-          icon="delete"
-          size={14}
-          testid="message-tool-delete"
-          sure={sure()}
-          label={sure() ? t("web.channel.tools.sure") : t("web.channel.tools.remove")}
-          onPress={() => {
-            if (!sure()) return menu.set("confirmDelete");
-            menu.set("closed");
-            const id = props.m.id;
-            void act.run(() => api.channel.message.delete({ id }));
-          }}
         />
       </View>
     </If>

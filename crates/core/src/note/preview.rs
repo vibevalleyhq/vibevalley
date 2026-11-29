@@ -490,7 +490,10 @@ fn extract_canvas(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
             let w = el.get("w").and_then(Value::as_f64).unwrap_or(40.0).max(1.0);
             let h = el.get("h").and_then(Value::as_f64).unwrap_or(24.0).max(1.0);
             let kind = el.get("type").and_then(Value::as_str).unwrap_or("rect").to_owned();
-            let label = clean_opt(el.get("label").and_then(Value::as_str), 40);
+            // Canvas cards keep their text in `title`/`text`; only diagram shapes use `label`.
+            let label = ["label", "title", "text"]
+                .iter()
+                .find_map(|key| clean_opt(el.get(*key).and_then(Value::as_str), 40));
             shapes.push(NotePreviewMinimapShape {
                 x: round3(x),
                 y: round3(y),

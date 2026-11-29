@@ -21,6 +21,7 @@ import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Bubble } from "../../../design/Tip";
 
 function baseViewIcon(kind: BaseViewKind): IconName {
   switch (kind) {
@@ -192,35 +193,37 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
           <Icon name="filter" size={12} tone={rules().length > 0 ? "accent" : "muted"} />
           <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarFilter")}</Text>
           <If when={rules().length > 0}>
-            <Text class="font-mono text-2xs text-accent tabular-nums">{rules().length}</Text>
+            <Text class="text-2xs text-accent tabular-nums">{rules().length}</Text>
           </If>
         </View>
       }
     >
       <View testID="base-filter-popover" class="gap-2">
         <View class="flex-row items-center justify-between">
-          <View class="flex-row items-center gap-1">
-            <View
-              role="button"
-              testID="base-filter-conjunction-and"
-              onPress={() => commitRules("and", rules())}
-              class={`h-6 items-center justify-center rounded-sm border px-2 ${
-                conjunction() === "and" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-              }`}
-            >
-              <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionAnd")}</Text>
+          <If when={rules().length >= 2} else={<View />}>
+            <View class="flex-row items-center gap-1">
+              <View
+                role="button"
+                testID="base-filter-conjunction-and"
+                onPress={() => commitRules("and", rules())}
+                class={`h-6 items-center justify-center rounded-sm border px-2 ${
+                  conjunction() === "and" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
+                }`}
+              >
+                <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionAnd")}</Text>
+              </View>
+              <View
+                role="button"
+                testID="base-filter-conjunction-or"
+                onPress={() => commitRules("or", rules())}
+                class={`h-6 items-center justify-center rounded-sm border px-2 ${
+                  conjunction() === "or" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
+                }`}
+              >
+                <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionOr")}</Text>
+              </View>
             </View>
-            <View
-              role="button"
-              testID="base-filter-conjunction-or"
-              onPress={() => commitRules("or", rules())}
-              class={`h-6 items-center justify-center rounded-sm border px-2 ${
-                conjunction() === "or" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-              }`}
-            >
-              <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionOr")}</Text>
-            </View>
-          </View>
+          </If>
           <Button size="compact" tone="plain" icon="add" testID="base-filter-add-rule" onPress={addRule}>
             {t("web.note.base.addFilterRule")}
           </Button>
@@ -266,6 +269,8 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
                   />
                   <View
                     role="button"
+                    accessibilityLabel={t("web.base.chips.remove")}
+                    tooltip={<Bubble text={t("web.base.chips.remove")} />}
                     onPress={() =>
                       commitRules(
                         conjunction(),
@@ -290,6 +295,12 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
 export function BaseSortPopover(props: ToolbarViewCtx) {
   const open = signal(false);
   const sorts = (): readonly BaseSortRule[] => props.activeView.sorts ?? [];
+  const sortSummary = (): string => {
+    const first = sorts()[0];
+    const col = first === undefined ? undefined : props.columns.find((c) => c.id === first.columnId);
+    if (first === undefined || col === undefined) return t("web.note.base.toolbarSort");
+    return t("web.note.base.sortSummary", { field: col.name, dir: first.desc ? t("web.note.base.sortDesc") : t("web.note.base.sortAsc") });
+  };
 
   const commitSorts = (next: readonly BaseSortRule[]) => {
     updateActiveView(props, { ...props.activeView, sorts: [...next] });
@@ -318,9 +329,9 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
           }`}
         >
           <Icon name="moveUp" size={12} tone={sorts().length > 0 ? "accent" : "muted"} />
-          <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarSort")}</Text>
-          <If when={sorts().length > 0}>
-            <Text class="font-mono text-2xs text-accent tabular-nums">{sorts().length}</Text>
+          <Text class="max-w-40 truncate text-xs font-medium text-ink">{sortSummary()}</Text>
+          <If when={sorts().length > 1}>
+            <Text class="text-2xs text-accent tabular-nums">{sorts().length}</Text>
           </If>
         </View>
       }
@@ -358,6 +369,8 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
                   </View>
                   <View
                     role="button"
+                    accessibilityLabel={t("web.base.chips.remove")}
+                    tooltip={<Bubble text={t("web.base.chips.remove")} />}
                     onPress={() => commitSorts(sorts().filter((_, i) => i !== idx()))}
                     class="size-6 items-center justify-center rounded-sm hover:bg-hover"
                   >
@@ -378,6 +391,10 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
   const open = signal(false);
   const groupCols = () => props.columns.filter((c) => c.kind === "select" || c.kind === "multiSelect" || c.kind === "text");
   const hasGroup = () => (props.activeView.groupBy ?? "") !== "";
+  const groupSummary = (): string => {
+    const col = props.columns.find((c) => c.id === props.activeView.groupBy);
+    return col === undefined ? t("web.note.base.toolbarGroup") : t("web.note.base.groupSummary", { field: col.name });
+  };
 
   return (
     <Popover
@@ -394,7 +411,7 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
           class={`h-7 flex-row items-center gap-1 rounded-md border px-2 ${hasGroup() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
         >
           <Icon name="catalog" size={12} tone={hasGroup() ? "accent" : "muted"} />
-          <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarGroup")}</Text>
+          <Text class="max-w-40 truncate text-xs font-medium text-ink">{groupSummary()}</Text>
         </View>
       }
     >

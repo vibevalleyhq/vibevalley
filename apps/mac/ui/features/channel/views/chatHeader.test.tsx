@@ -42,7 +42,7 @@ test("ChatPage folds secondary tabs into h-11 channel-head at >= 960px and falls
     expect(wide.app.count("id:channel-head-tabs")).toBe(1);
     expect(wide.app.count("id:channel-subbar-tabs")).toBe(0);
 
-    for (const id of ["channel-head-tabs", "tab-chat", "tab-issues", "tab-crons", "message-search-toggle", "channel-more-menu", "channel-settings-open"]) {
+    for (const id of ["channel-head-tabs", "tab-chat", "tab-issues", "tab-crons", "message-search-toggle", "channel-more-menu"]) {
       const box = wide.app.layout(`id:${id}`)!;
       expect(box).not.toBeNull();
       expect(box.x).toBeGreaterThanOrEqual(wideHead.x);
@@ -62,6 +62,8 @@ test("ChatPage folds secondary tabs into h-11 channel-head at >= 960px and falls
     expect(wide.app.count("id:more-pins")).toBe(1);
     expect(wide.app.count("id:more-members")).toBe(1);
     expect(wide.app.count("id:more-listen-reports")).toBe(1);
+    expect(wide.app.count("id:channel-settings-open")).toBe(0);
+    expect(wide.app.count("id:more-settings")).toBe(1);
     await wide.app.keyboard.press("escape");
     await wide.fake.pumpUntil(wide.app, () => wide.app.count("id:more-threads") === 0);
 
@@ -84,7 +86,7 @@ test("ChatPage folds secondary tabs into h-11 channel-head at >= 960px and falls
         expect(box.x).toBeGreaterThanOrEqual(subbar.x);
         expect(box.x + box.width).toBeLessThanOrEqual(subbar.x + subbar.width);
       }
-      for (const id of ["message-search-toggle", "channel-more-menu", "channel-settings-open"]) {
+      for (const id of ["message-search-toggle", "channel-more-menu"]) {
         const box = narrow.app.layout(`id:${id}`)!;
         expect(box.x + box.width).toBeLessThanOrEqual(narrowHead.x + narrowHead.width);
       }
@@ -134,4 +136,31 @@ test("Chat messages render calm localized video attachment cards and hide raw no
 
   expect(app.shows("id:note-card >> text:架构设计")).toBe(true);
   expect(allText).not.toContain(".md");
+});
+
+test("Archiving a channel from its settings offers an undo toast that unarchives it", async () => {
+  setLocale("en");
+  const fake = fakeHost(scenarios.typical, { route: "/chat/design", locale: "en" });
+  fake.respond("channel.archive.set", () => undefined);
+  const app = await open("../../../app/main.tsx", {
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:channel-head") === 1);
+  await app.press("id:channel-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:more-settings") === 1);
+  await app.press("id:more-settings");
+  await fake.pumpUntil(app, () => app.count("id:channel-archive") === 1);
+  await app.press("id:channel-archive");
+  await fake.pumpUntil(app, () => app.count("id:toast-undo") === 1);
+  const first = fake.calls.find((c) => c.op === "channel.archive.set")?.payload as { on?: boolean } | undefined;
+  expect(first?.on).toBe(true);
+  await app.press("id:toast-undo");
+  await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "channel.archive.set").length === 2);
+  const undo = fake.calls.filter((c) => c.op === "channel.archive.set")[1]?.payload as { on?: boolean } | undefined;
+  expect(undo?.on).toBe(false);
 });

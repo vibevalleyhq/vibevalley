@@ -47,7 +47,7 @@ fn translates_zh_and_en_across_shared_and_web_namespaces() {
         ("shared.action.run_command", "跑命令", "running a command"),
         ("web.shell.sidebar.title", "项目", "Projects"),
         ("web.issue.family.children", "子工单", "Child issues"),
-        ("web.note.page.delete", "删掉", "Delete"),
+        ("web.note.page.delete", "删除", "Delete"),
         ("web.setting.language.title", "语言", "Language"),
         ("web.farm.hud.workbench", "工作台", "Workbench"),
     ];

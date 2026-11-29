@@ -15,6 +15,12 @@
   "listenReportsActive": "Listening to reports (click to turn off)",
   "inChannel": "In the channel",
   "empty": "Nobody has spoken in {label}: tell the assistant something to do.",
+  "sendToPeople": "Message {label}: the assistant cannot answer now, only people will read it",
+  "starterTitle": "Try saying",
+  "starterReview": "List the tickets waiting for review today",
+  "starterFix": "Open a ticket to fix the login timeout",
+  "starterWeekly": "Summarize this week's progress",
+  "orchestratorUnavailable": "Unavailable: {why}",
   "sendTo": "Message {label}",
   "side": "Channels and helpers",
   "channelsTitle": "Channels",
@@ -74,11 +80,10 @@
     "on": "On",
     "off": "Off",
     "removeWhich": "Delete the scheduled task \"{name}\"",
-    "sure": "Delete it?",
+    "removeAsk": "Delete the scheduled task “{name}”?",
     "approveWhich": "Approve the scheduled task \"{name}\"",
     "approve": "Approve",
-    "refuseWhich": "Refuse the scheduled task \"{name}\"",
-    "refuse": "Refuse"
+    "refuseWhich": "Dismiss the scheduled task \"{name}\""
   },
   "messages": {
     "label": "Messages",
@@ -123,8 +128,7 @@
     "pin": "Pin",
     "unpin": "Unpin",
     "edit": "Edit",
-    "remove": "Delete",
-    "sure": "Press again to delete",
+    "removeAsk": "Delete this message?",
     "pick": "Pick a reaction",
     "editHint": "Enter saves · Esc cancels"
   },

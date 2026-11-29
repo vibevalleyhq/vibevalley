@@ -65,12 +65,12 @@ test("ChartBlockView and DiagramBlockView interactive quick-bars, split editor, 
     platform: "macos",
   });
 
-  // ChartBlockView renders visible title, switches kind via quick-bar, opens edit panel, and opens chart modal.
   expect(app.count("id:doc-chart-b_chart")).toBe(1);
   expect(app.count("id:doc-chart-title-b_chart")).toBe(1);
-  await app.press("id:doc-chart-kind-b_chart-line");
+  expect(app.count("id:doc-chart-kind-b_chart-line")).toBe(0);
   await app.press("id:doc-chart-edit-b_chart");
   expect(app.count("id:doc-chart-editor-b_chart")).toBe(1);
+  await app.press("id:doc-chart-kind-b_chart-line");
   await app.press("id:doc-chart-add-series-b_chart");
   await app.press("id:doc-chart-expand-b_chart");
   expect(app.count("id:rich-preview-modal")).toBe(1);

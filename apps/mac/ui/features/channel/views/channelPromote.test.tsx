@@ -250,3 +250,36 @@ test("MessageTools overflow saves a channel message as a note with channel sourc
   expect(createdNotes[0]?.content ?? "").toContain("/chat/general?m=7");
   await fake.pumpUntil(app, () => app.count("id:note-header") === 1);
 });
+
+test("MessageTools keeps three tools and the more menu on hover; deleting asks in a dialog first", async () => {
+  setLocale("en");
+  const fake = fakeHost(scenarios.typical, { route: "/chat", locale: "en" });
+  respondNoteDefaults(fake);
+  fake.respond("channel.message.delete", () => undefined);
+  const app = await open("../../../app/main.tsx", {
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:channel-head") === 1);
+
+  await app.hover("text:设计稿和录屏在这，参考 https://example.com/design");
+  await fake.pumpUntil(app, () => app.count("id:message-tool-more") === 1);
+  expect(app.count("id:message-tool-react")).toBe(1);
+  expect(app.count("id:message-tool-reply")).toBe(1);
+  expect(app.count("id:message-tool-pin")).toBe(0);
+  expect(app.count("id:message-tool-edit")).toBe(0);
+  expect(app.count("id:message-tool-delete")).toBe(0);
+
+  await app.press("id:message-tool-more");
+  await fake.pumpUntil(app, () => app.count("id:more-delete") === 1);
+  expect(app.count("id:more-pin")).toBe(1);
+  await app.press("id:more-delete");
+  await fake.pumpUntil(app, () => app.count("id:message-delete-dialog") === 1);
+  expect(fake.calls.some((c) => c.op === "channel.message.delete")).toBe(false);
+  await app.press("id:message-delete-sure");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "channel.message.delete"));
+});

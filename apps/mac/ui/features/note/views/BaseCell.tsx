@@ -56,6 +56,11 @@ export interface BaseCellContext {
   readonly onOpenMedia?: ((rowId: string, colId: string) => void) | undefined;
   readonly onFocusCell?: (() => void) | undefined;
   readonly onNavigateCell?: ((dir: BaseCellNavDirection) => void) | undefined;
+  /** Reports when this cell's picker or editor is open so grid arrow keys stay with the picker. */
+  readonly onEditingChange?: ((editing: boolean) => void) | undefined;
+  /** Opens the editor once without a press, e.g. on the title cell of a row just added. */
+  readonly editRequested?: boolean | undefined;
+  readonly onEditRequestHandled?: (() => void) | undefined;
 }
 
 function SelectPill(props: { readonly label: string; readonly color?: string | undefined }) {
@@ -156,7 +161,7 @@ function BaseCellMediaThumb(props: {
       />
       <If when={props.extraCount > 0}>
         <View class="pointer-events-none absolute right-0.5 bottom-0.5 rounded-xs bg-ink/80 px-1">
-          <Text class="font-mono text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount}`}</Text>
+          <Text class="text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount}`}</Text>
         </View>
       </If>
     </View>
@@ -168,6 +173,10 @@ export function BaseCellControl(props: BaseCellContext) {
   const designHost = useDesignHost();
   const editing = signal(false);
   const popoverOpen = signal(false);
+  createEffect(
+    () => editing() || popoverOpen(),
+    (busy) => props.onEditingChange?.(busy),
+  );
   const query = signal("");
   const draft = signal("");
   const draftTotal = signal("100");
@@ -213,6 +222,13 @@ export function BaseCellControl(props: BaseCellContext) {
     const list = props.col.options ?? [];
     return q ? list.filter((opt) => (opt.label ?? opt.value).toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)) : list;
   });
+
+  // A grid press only selects: the grid has a focus to move, drawer and gallery cells don't.
+  const selectFirst = (): boolean => {
+    if (props.onFocusCell === undefined || props.focused === true) return false;
+    props.onFocusCell();
+    return true;
+  };
 
   const startTextEdit = () => {
     if (props.busy) return;
@@ -279,6 +295,15 @@ export function BaseCellControl(props: BaseCellContext) {
   };
 
   createEffect(
+    () => props.editRequested === true,
+    (requested) => {
+      if (!requested) return;
+      props.onEditRequestHandled?.();
+      activateFocusedCell();
+    },
+  );
+
+  createEffect(
     () => props.focused === true && !editing() && !popoverOpen(),
     (active) => {
       if (!active) return;
@@ -337,7 +362,9 @@ export function BaseCellControl(props: BaseCellContext) {
             <View
               role="button"
               testID={`base-cell-${props.rowId}-${props.col.id}`}
-              onPress={startTextEdit}
+              onPress={() => {
+                if (!selectFirst()) startTextEdit();
+              }}
               class="h-7 justify-center rounded-sm px-1.5 hover:bg-hover"
             >
               <Text class={`truncate text-xs ${props.col.isPrimary === true ? "font-medium" : ""} ${textVal() ? "text-ink" : "text-faint"}`}>
@@ -369,10 +396,12 @@ export function BaseCellControl(props: BaseCellContext) {
             <View
               role="button"
               testID={`base-cell-${props.rowId}-${props.col.id}`}
-              onPress={startTextEdit}
+              onPress={() => {
+                if (!selectFirst()) startTextEdit();
+              }}
               class="h-7 justify-center rounded-sm px-1.5 hover:bg-hover"
             >
-              <Text class={`truncate font-mono text-xs tabular-nums ${props.dense === true ? "text-right" : ""} ${props.cell ? "text-ink" : "text-faint"}`}>
+              <Text class={`truncate text-xs tabular-nums ${props.dense === true ? "text-right" : ""} ${props.cell ? "text-ink" : "text-faint"}`}>
                 {props.cell ? numVal() : "—"}
               </Text>
             </View>
@@ -389,13 +418,14 @@ export function BaseCellControl(props: BaseCellContext) {
               if (e.key === "Escape") editing.set(false);
             }}
             onBlur={commitTextEdit}
-            class="h-7 w-full rounded-sm border border-focus bg-page px-2 font-mono text-xs text-ink"
+            class="h-7 w-full rounded-sm border border-focus bg-page px-2 tabular-nums text-xs text-ink"
           />
         </If>
       </If>
 
       <If when={props.col.kind === "select"}>
         <CellTrigger
+          selectFirst={selectFirst}
           open={popoverOpen()}
           onOpenChange={(e) => {
             popoverOpen.set(e.open);
@@ -418,23 +448,8 @@ export function BaseCellControl(props: BaseCellContext) {
           }
         >
           <View class="gap-1">
-            <If when={(props.col.options?.length ?? 0) > 5 || canCreateOption()}>
-              <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
-            </If>
+            <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
             <Scroll class="max-h-52" contentClass="gap-0.5">
-              <View
-                role="button"
-                onPress={() => {
-                  props.onCommitCell(props.col.id, { _tag: "text", value: "" });
-                  popoverOpen.set(false);
-                }}
-                class="h-7 flex-row items-center justify-between rounded-md px-2 hover:bg-hover"
-              >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
-                <If when={!textVal()}>
-                  <Icon name="check" size={12} tone="accent" />
-                </If>
-              </View>
               <Each of={selectOptions()} key={(opt) => opt.value}>
                 {(opt) => (
                   <View
@@ -460,19 +475,34 @@ export function BaseCellControl(props: BaseCellContext) {
                     props.onCommitCell(props.col.id, { _tag: "text", value: query().trim() });
                     popoverOpen.set(false);
                   }}
-                  class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 pt-1 hover:bg-hover"
+                  class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
                 >
                   <Icon name="add" size={12} tone="accent" />
-                  <Text class="truncate text-xs text-accent">{query().trim()}</Text>
+                  <Text class="truncate text-xs text-accent">{t("web.note.base.createOption", { value: query().trim() })}</Text>
                 </View>
               </If>
             </Scroll>
+            <If when={textVal()}>
+              <View
+                role="button"
+                testID={`base-cell-select-clear-${props.rowId}-${props.col.id}`}
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "text", value: "" });
+                  popoverOpen.set(false);
+                }}
+                class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 hover:bg-hover"
+              >
+                <Icon name="close" size={12} tone="faint" />
+                <Text class="text-xs text-muted">{t("web.note.base.clearValue")}</Text>
+              </View>
+            </If>
           </View>
         </CellTrigger>
       </If>
 
       <If when={props.col.kind === "multiSelect"}>
         <CellTrigger
+          selectFirst={selectFirst}
           open={popoverOpen()}
           onOpenChange={(e) => {
             popoverOpen.set(e.open);
@@ -496,16 +526,14 @@ export function BaseCellControl(props: BaseCellContext) {
               </Each>
               <If when={stringsVal().length > 2}>
                 <View class="h-5 shrink-0 items-center justify-center rounded-sm bg-hover px-1">
-                  <Text class="font-mono text-2xs text-muted tabular-nums">{`+${stringsVal().length - 2}`}</Text>
+                  <Text class="text-2xs text-muted tabular-nums">{`+${stringsVal().length - 2}`}</Text>
                 </View>
               </If>
             </If>
           }
         >
           <View class="gap-1">
-            <If when={(props.col.options?.length ?? 0) > 5 || canCreateOption()}>
-              <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
-            </If>
+            <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
             <Scroll class="max-h-52" contentClass="gap-0.5">
               <Each of={selectOptions()} key={(opt) => opt.value}>
                 {(opt) => {
@@ -539,13 +567,27 @@ export function BaseCellControl(props: BaseCellContext) {
                     }
                     query.set("");
                   }}
-                  class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 pt-1 hover:bg-hover"
+                  class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
                 >
                   <Icon name="add" size={12} tone="accent" />
-                  <Text class="truncate text-xs text-accent">{query().trim()}</Text>
+                  <Text class="truncate text-xs text-accent">{t("web.note.base.createOption", { value: query().trim() })}</Text>
                 </View>
               </If>
             </Scroll>
+            <If when={stringsVal().length > 0}>
+              <View
+                role="button"
+                testID={`base-cell-multi-clear-${props.rowId}-${props.col.id}`}
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "strings", items: [] });
+                  popoverOpen.set(false);
+                }}
+                class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 hover:bg-hover"
+              >
+                <Icon name="close" size={12} tone="faint" />
+                <Text class="text-xs text-muted">{t("web.note.base.clearValue")}</Text>
+              </View>
+            </If>
           </View>
         </CellTrigger>
       </If>
@@ -558,17 +600,12 @@ export function BaseCellControl(props: BaseCellContext) {
               role="button"
               testID={`base-cell-date-${props.rowId}-${props.col.id}`}
               onPress={() => {
-                if (!props.busy) {
-                  props.onFocusCell?.();
-                  editing.set(true);
-                }
+                if (!props.busy && !selectFirst()) editing.set(true);
               }}
               class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
             >
               <Icon name="calendar" size={12} tone={compactDateLabel() ? "muted" : "faint"} />
-              <Text class={`min-w-0 flex-1 truncate text-xs ${compactDateLabel() ? "font-mono text-ink tabular-nums" : "text-faint"}`}>
-                {compactDateLabel() || "—"}
-              </Text>
+              <Text class={`min-w-0 flex-1 truncate text-xs ${compactDateLabel() ? "text-ink tabular-nums" : "text-faint"}`}>{compactDateLabel() || "—"}</Text>
             </View>
           }
         >
@@ -621,11 +658,13 @@ export function BaseCellControl(props: BaseCellContext) {
                 <View
                   role="button"
                   testID={`base-cell-rating-${props.rowId}-${props.col.id}-${star()}`}
+                  accessibilityLabel={t("web.note.base.ratingStar", { n: star() })}
+                  tooltip={<Bubble text={t("web.note.base.ratingStar", { n: star() })} />}
                   onPress={() => {
                     const current = Math.round(baseCellAsNumber(props.cell));
                     props.onCommitCell(props.col.id, { _tag: "number", value: current === star() ? 0 : star() });
                   }}
-                  class="size-4 items-center justify-center rounded-xs hover:bg-hover"
+                  class={`size-4 items-center justify-center rounded-xs hover:bg-hover ${filled() ? "" : "opacity-40 hover:opacity-100"}`}
                 >
                   <Icon name="react" size={12} tone={filled() ? "warn-ink" : "faint"} />
                 </View>
@@ -639,6 +678,7 @@ export function BaseCellControl(props: BaseCellContext) {
         <Popover
           open={popoverOpen()}
           onOpenChange={(e) => {
+            if (e.open && selectFirst()) return;
             popoverOpen.set(e.open);
             if (e.open) {
               props.onFocusCell?.();
@@ -660,7 +700,7 @@ export function BaseCellControl(props: BaseCellContext) {
               <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-hover">
                 <View class="h-full rounded-full bg-accent" style={{ width: `${progressInfo().percent}%` }} />
               </View>
-              <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{`${progressInfo().percent}%`}</Text>
+              <Text class="shrink-0 text-2xs text-muted tabular-nums">{`${progressInfo().percent}%`}</Text>
             </View>
           }
         >
@@ -671,14 +711,14 @@ export function BaseCellControl(props: BaseCellContext) {
                 value={draft()}
                 testID={`base-cell-progress-cur-${props.rowId}-${props.col.id}`}
                 onChange={(e) => draft.set(e.value)}
-                class="h-7 min-w-0 flex-1 rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+                class="h-7 min-w-0 flex-1 rounded-sm border border-line bg-page px-2 tabular-nums text-xs text-ink"
               />
-              <Text class="font-mono text-xs text-muted">/</Text>
+              <Text class="text-xs text-muted">/</Text>
               <Input
                 value={draftTotal()}
                 testID={`base-cell-progress-tot-${props.rowId}-${props.col.id}`}
                 onChange={(e) => draftTotal.set(e.value)}
-                class="h-7 min-w-0 flex-1 rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+                class="h-7 min-w-0 flex-1 rounded-sm border border-line bg-page px-2 tabular-nums text-xs text-ink"
               />
             </View>
             <Button
@@ -704,6 +744,7 @@ export function BaseCellControl(props: BaseCellContext) {
         <Popover
           open={popoverOpen()}
           onOpenChange={(e) => {
+            if (e.open && selectFirst()) return;
             popoverOpen.set(e.open);
             if (e.open) {
               props.onFocusCell?.();
@@ -728,7 +769,7 @@ export function BaseCellControl(props: BaseCellContext) {
                     class="min-w-0 flex-1 flex-row items-center gap-1"
                   >
                     <Icon name="link" size={11} tone="accent" />
-                    <Text class="min-w-0 flex-1 truncate font-mono text-2xs text-accent underline">{urlDomainOf(rawUrl())}</Text>
+                    <Text class="min-w-0 flex-1 truncate text-2xs text-ink underline">{urlDomainOf(rawUrl())}</Text>
                   </View>
                 )}
               </If>
@@ -777,6 +818,7 @@ export function BaseCellControl(props: BaseCellContext) {
               <Popover
                 open={popoverOpen()}
                 onOpenChange={(e) => {
+                  if (e.open && selectFirst()) return;
                   popoverOpen.set(e.open);
                   if (e.open) draft.set(textVal());
                 }}
@@ -841,6 +883,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 <Popover
                   open={popoverOpen()}
                   onOpenChange={(e) => {
+                    if (e.open && selectFirst()) return;
                     popoverOpen.set(e.open);
                     if (e.open) draft.set(textVal());
                   }}
@@ -852,7 +895,9 @@ export function BaseCellControl(props: BaseCellContext) {
                     <View
                       role="button"
                       testID={`base-cell-media-edit-${props.rowId}-${props.col.id}`}
-                      class="size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover/cell:opacity-100 hover:bg-hover"
+                      accessibilityLabel={t("web.note.base.editValue")}
+                      tooltip={<Bubble text={t("web.note.base.editValue")} />}
+                      class="size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 focus-visible:opacity-100 hover:bg-hover"
                     >
                       <Icon name="edit" size={11} tone="muted" />
                     </View>
@@ -892,6 +937,7 @@ export function BaseCellControl(props: BaseCellContext) {
         <Popover
           open={popoverOpen()}
           onOpenChange={(e) => {
+            if (e.open && selectFirst()) return;
             popoverOpen.set(e.open);
             if (e.open) {
               props.onFocusCell?.();
@@ -919,7 +965,7 @@ export function BaseCellControl(props: BaseCellContext) {
                     class="h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
                   >
                     <Icon name="issues" size={11} tone="accent" />
-                    <Text class="min-w-0 flex-1 truncate font-mono text-2xs font-medium text-ink">
+                    <Text class="min-w-0 flex-1 truncate tabular-nums text-2xs font-medium text-ink">
                       {props.issuesById.get(issId()) ? `#${props.issuesById.get(issId())?.number} ${props.issuesById.get(issId())?.title}` : issId()}
                     </Text>
                   </View>
@@ -939,7 +985,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
               </View>
               <Each of={issueOptions()} key={(opt) => opt.value}>
                 {(opt) => (
@@ -967,6 +1013,7 @@ export function BaseCellControl(props: BaseCellContext) {
         <Popover
           open={popoverOpen()}
           onOpenChange={(e) => {
+            if (e.open && selectFirst()) return;
             popoverOpen.set(e.open);
             if (e.open) {
               props.onFocusCell?.();
@@ -1012,7 +1059,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
               </View>
               <Each of={noteOptions()} key={(opt) => opt.value}>
                 {(opt) => (
@@ -1040,6 +1087,7 @@ export function BaseCellControl(props: BaseCellContext) {
         <Popover
           open={popoverOpen()}
           onOpenChange={(e) => {
+            if (e.open && selectFirst()) return;
             popoverOpen.set(e.open);
             if (e.open) {
               props.onFocusCell?.();
@@ -1081,7 +1129,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
               </View>
               <Each of={agentOptions()} key={(opt) => opt.value}>
                 {(opt) => (
@@ -1115,7 +1163,7 @@ export function BaseCellControl(props: BaseCellContext) {
           class="h-7 flex-row items-center gap-1.5 rounded-sm bg-side/60 px-2"
         >
           <Text class="font-mono text-2xs font-semibold text-accent">fx</Text>
-          <Text class="min-w-0 flex-1 truncate font-mono text-xs text-ink tabular-nums">{baseCellAsText(props.cell) || "—"}</Text>
+          <Text class="min-w-0 flex-1 truncate text-xs text-ink tabular-nums">{baseCellAsText(props.cell) || "—"}</Text>
         </View>
       </If>
 
@@ -1140,7 +1188,7 @@ export function BaseCellControl(props: BaseCellContext) {
               return (
                 <>
                   <View class={`h-5 items-center justify-center rounded-sm px-1.5 ${st().bg}`}>
-                    <Text class={`font-mono text-2xs font-medium ${st().text}`}>{agentStatusLabel(run().status)}</Text>
+                    <Text class={`text-2xs font-medium ${st().text}`}>{agentStatusLabel(run().status)}</Text>
                   </View>
                   <If when={run().summary}>{(sum) => <Text class="max-w-36 truncate text-2xs text-muted">{sum()}</Text>}</If>
                   <If when={run().spawnedIssueId}>
@@ -1154,7 +1202,7 @@ export function BaseCellControl(props: BaseCellContext) {
                           class="h-5 flex-row items-center gap-1 rounded-sm border border-line bg-page px-1.5 hover:bg-hover"
                         >
                           <Icon name="issues" size={10} tone="accent" />
-                          <Text class="font-mono text-2xs font-medium text-ink">{linked() ? `#${linked()?.number}` : issId()}</Text>
+                          <Text class="tabular-nums text-2xs font-medium text-ink">{linked() ? `#${linked()?.number}` : issId()}</Text>
                         </View>
                       );
                     }}

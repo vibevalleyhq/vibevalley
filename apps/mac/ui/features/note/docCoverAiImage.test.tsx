@@ -260,6 +260,7 @@ test("/ai-image slash command opens AiImageCard non-blockingly while prose remai
   });
 
   await fake.pumpUntil(app, () => app.count("id:doc-block-input-b_prose_ai") === 1);
+  await app.press("id:doc-block-input-b_prose_ai");
   await app.type("id:doc-block-input-b_prose_ai", "/ai");
   await fake.pumpUntil(app, () => app.count("id:doc-slash-item-ai-image") === 1);
   await app.press("id:doc-slash-item-ai-image");

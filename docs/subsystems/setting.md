@@ -21,7 +21,7 @@
 | `crates/server/src/setting.rs` | `Setting`：`settings.json` 读成 `Stored`；`Secret`；`status`、`validate`、`save`；语音默认值与差异；就绪状态 |
 | `crates/protocol/src/home.rs` | 发布通道判定（`ReleaseChannel`）、各通道默认端口与数据目录、`VIBEVALLEY_HOME`、`server.json`、保存的语言 |
 | `apps/mac/src/theme.rs`、`apps/mac/src/shell/settings.rs` | 设备本地外观设置（主题、`Settings.motion` 动画幅度、字体与字号，存于 `state.db` `app.settings`）及 `VIBEVALLEY_NO_ANIMATION` 测试覆盖 |
-| `apps/mac/ui/features/setting/` | 工作台设置页（`/settings/general` 含通用与设备本地外观分组，`/settings/appearance` 重定向到此页） |
+| `apps/mac/ui/features/setting/` | 工作台设置页：两级结构，左栏分组下每个条目一页（`/settings/<id>`），旧的嵌套路由重定向到扁平页 |
 
 接口清单见 [capabilities.md](docs/reference/capabilities.md)（`setting.get`、`setting.validate`、`setting.update`）。
 
@@ -66,7 +66,9 @@
 - **就绪状态由服务端算一份**：`status` 为每个功能（助手、生图、理解、语音、对白、音色设计、转写、Live、Vision、电话）给出就绪或缺什么；连接的部分问 `Providers::readiness`。
 - **空间路径**：`SettingsStatus.paths` 给出 `repos`、`worktrees` 的绝对路径。
 - **语音设置只存差异**：`voice` 只存和默认值不同的项。
-- **设备本地外观与动画幅度独立于 `settings.json`**：主题、动画幅度（`Settings.motion`：`off | on | system`，默认 `system`）、界面缩放与终端字体属于单机宿主设置，存在 `state.db` 的 `app.settings` 中，在 `/settings/general` 外观分组经 `host.*`（含 `host.motion`）即时生效并同步到全部托管视图；环境变量 `VIBEVALLEY_NO_ANIMATION=1`（`1` 或 `true`）仅在当前进程将生效动画幅度强制覆盖为 `off`（供 UI 截图与测试使用，不改写用户设置），TSX 页面通过 `apps/mac/ui/design/motion.ts` 统一消费并由 `scripts/audit/ui-tokens.ts` 的 `unmanaged-motion` 规则守护（详见[客户端](docs/subsystems/app.md)）。
+- **设备本地外观与动画幅度独立于 `settings.json`**：主题、动画幅度（`Settings.motion`：`off | on | system`，默认 `system`）、界面缩放与终端字体属于单机宿主设置，存在 `state.db` 的 `app.settings` 中，在 `/settings/appearance` 经 `host.*`（含 `host.motion`）即时生效并同步到全部托管视图；环境变量 `VIBEVALLEY_NO_ANIMATION=1`（`1` 或 `true`）仅在当前进程将生效动画幅度强制覆盖为 `off`（供 UI 截图与测试使用，不改写用户设置），TSX 页面通过 `apps/mac/ui/design/motion.ts` 统一消费并由 `scripts/audit/ui-tokens.ts` 的 `unmanaged-motion` 规则守护（详见[客户端](docs/subsystems/app.md)）。
+
+- **设置页只有两级**：左栏是分组（不可点）加条目（一页），页内只用分节标题，不用分页标签，也不用卡片钻取到隐藏子页；只有一个条目的分组不显示分组标题。分组与条目为：个人资料；偏好（通用、外观）；模型（模型商、模型分配、语音）；能力（记忆、技能）；连接（MCP 接入、GitHub、聊天通道、远程访问）；数据与关于。`SECTIONS` 与搜索目录的归属（`sectionOfRow`）在 [SettingsPage.tsx](apps/mac/ui/features/setting/SettingsPage.tsx) 单源维护，旧的 `/settings/models/*`、`/settings/capabilities/*`、`/settings/integrations/*` 由 `legacyRedirect` 落到对应扁平页。
 
 ## 怎么走
 

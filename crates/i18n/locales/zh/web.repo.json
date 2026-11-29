@@ -1,10 +1,10 @@
 {
   "list": "仓库列表",
   "add": "新增仓库",
-  "openWorkspace": "项目",
+  "openWorkspace": "在工作区打开",
   "repos": "代码库",
   "all": "全部",
-  "allLine": "整张地图：每个仓库一座岛",
+  "allLine": "所有仓库的概况",
   "selectPrompt": "从左侧选择一个仓库查看健康度、语言分布与提交历史。",
   "notGit": "还不是 git 仓库",
   "finding": "在找……",
@@ -112,6 +112,7 @@
     "stuck": "卡住",
     "asking": "待回复",
     "failedChecks": "检查失败",
+    "showIssues": "{label} {n} 张，查看这个仓库的工单",
     "overdue": "已逾期"
   }
 }

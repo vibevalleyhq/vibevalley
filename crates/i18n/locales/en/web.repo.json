@@ -1,10 +1,10 @@
 {
   "list": "Repos",
   "add": "New repo",
-  "openWorkspace": "Projects",
+  "openWorkspace": "Open in workspace",
   "repos": "Code bases",
   "all": "All",
-  "allLine": "The whole map: an island for each repo",
+  "allLine": "An overview of every repo",
   "selectPrompt": "Select a repository from the list to inspect its health, languages, and commit history.",
   "notGit": "Not a git repository yet",
   "finding": "Looking…",
@@ -112,6 +112,7 @@
     "stuck": "Stuck",
     "asking": "Asking",
     "failedChecks": "Failed checks",
+    "showIssues": "{label}: {n}. Show this repository’s issues",
     "overdue": "Overdue"
   }
 }

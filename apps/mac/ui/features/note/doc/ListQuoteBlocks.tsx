@@ -52,7 +52,7 @@ export function ListBlockView(props: {
           return (
             <View class="min-w-0 flex-row items-start gap-2">
               <View class="h-6 w-4 shrink-0 flex-row items-center justify-end">
-                <Text class="font-mono text-xs leading-5 text-muted">{props.block.ordered ? `${idx() + 1}.` : "•"}</Text>
+                <Text class="tabular-nums text-xs leading-5 text-muted">{props.block.ordered ? `${idx() + 1}.` : "•"}</Text>
               </View>
               <View class="min-w-0 flex-1">
                 <RichInlineField

@@ -21,6 +21,8 @@ import { OwnerMark } from "./IssueMetaControls";
 import type { NewIssueAt } from "./NewIssue";
 
 const MAX_PILLS_PER_DAY = 3;
+/** Shared by the weekday header and day cells so headings and day numbers share one left edge. */
+const cellPadX = (compact: boolean) => (compact ? "px-1" : "px-1.5");
 const weekdayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 const priorityDotTone: Record<Priority, DotTone> = {
@@ -124,8 +126,8 @@ export function IssueCalendar(props: {
         <View class="shrink-0 flex-row border-b border-line bg-side">
           <Each of={weekdayKeys} key={(k) => k}>
             {(k, idx) => (
-              <View class={`min-w-0 flex-1 px-2 py-1.5 ${idx() < 6 ? "border-r border-line" : ""}`}>
-                <Text class={`text-2xs font-semibold ${idx() >= 5 ? "text-faint" : "text-muted"}`}>{t(`web.issue.timeline.weekday.${k()}`)}</Text>
+              <View testID="calendar-weekday" class={`min-w-0 flex-1 py-1.5 ${cellPadX(compact())} ${idx() < 6 ? "border-r border-line" : ""}`}>
+                <Text class={`px-1 text-2xs font-semibold ${idx() >= 5 ? "text-faint" : "text-muted"}`}>{t(`web.issue.timeline.weekday.${k()}`)}</Text>
               </View>
             )}
           </Each>
@@ -149,26 +151,26 @@ export function IssueCalendar(props: {
                       return (
                         <View
                           testID={`calendar-day-${cell().dateKey}`}
-                          class={`group min-w-0 flex-1 ${compact() ? "gap-0.5 p-1" : "gap-1 p-1.5"} ${colIdx() < 6 ? "border-r border-line" : ""} ${
+                          class={`group min-w-0 flex-1 ${compact() ? "gap-0.5 py-1" : "gap-1 py-1.5"} ${cellPadX(compact())} ${colIdx() < 6 ? "border-r border-line" : ""} ${
                             cell().inMonth ? "bg-page" : "bg-side opacity-65"
                           }`}
                           style={cell().isWeekend && cell().inMonth ? { backgroundColor: mix("side", 0.45) } : undefined}
                         >
                           {/* Day number + quick create button */}
-                          <View class="relative mb-1 flex-row items-center justify-between gap-1 pr-5">
+                          <View testID="calendar-day-head" class="relative mb-1 h-4 flex-row items-center justify-between gap-1 pr-5">
                             <If
                               when={cell().isToday}
                               else={
                                 <Text
                                   testID={`calendar-day-num-${cell().dateKey}`}
-                                  class={`px-1 font-mono text-2xs tabular-nums ${cell().inMonth ? "font-medium text-ink" : "text-faint"}`}
+                                  class={`px-1 text-2xs tabular-nums ${cell().inMonth ? "font-medium text-ink" : "text-faint"}`}
                                 >
                                   {String(cell().day)}
                                 </Text>
                               }
                             >
-                              <View testID="calendar-today-badge" class="rounded-full border border-accent bg-accent px-1.5 py-px">
-                                <Text testID={`calendar-day-num-${cell().dateKey}`} class="font-mono text-2xs font-semibold text-page tabular-nums">
+                              <View testID="calendar-today-badge" class="h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1">
+                                <Text testID={`calendar-day-num-${cell().dateKey}`} class="text-2xs font-semibold text-page tabular-nums">
                                   {String(cell().day)}
                                 </Text>
                               </View>
@@ -210,7 +212,7 @@ export function IssueCalendar(props: {
                                       <Dot tone={priorityDotTone[r().issue.priority]} size={6} ring={false} />
                                     </If>
                                     <If when={fields().number}>
-                                      <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
+                                      <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
                                     </If>
                                     <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
                                     <If when={fields().owner ? r().issue.owner : undefined}>{(owner) => <OwnerMark owner={owner()} size={12} />}</If>
@@ -225,7 +227,7 @@ export function IssueCalendar(props: {
                                 onPress={() => toggleExpandDay(cell().dateKey)}
                                 class="self-start rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                               >
-                                <Text class="text-2xs font-medium text-water">
+                                <Text class="text-2xs font-medium text-muted">
                                   {expanded() ? t("web.issue.calendar.collapseDay") : t("web.issue.calendar.moreItems", { n: hiddenCount() })}
                                 </Text>
                               </View>

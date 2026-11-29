@@ -8,6 +8,7 @@ import { Icon } from "../../design/Icon";
 import { Banner, Empty } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, newSendKey, reasonOf } from "../../infra/api";
@@ -184,7 +185,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
           <Text class="text-2xs font-medium text-ink">{kindLabel(props.note)}</Text>
         </View>
         <View testID="standalone-note-version" class="h-5 shrink-0 items-center justify-center rounded-sm border border-line bg-side px-1.5">
-          <Text class="font-mono text-2xs font-medium text-muted tabular-nums">
+          <Text class="text-2xs font-medium text-muted tabular-nums">
             {(props.displayVersion ?? 0) > 0 ? t("web.note.standalone.version", { version: props.displayVersion ?? 0 }) : t("web.note.standalone.live")}
           </Text>
         </View>
@@ -202,6 +203,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
               role="button"
               testID="standalone-note-more"
               accessibilityLabel={t("web.note.page.more")}
+              tooltip={<Bubble text={t("web.note.page.more")} />}
               class="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover aria-expanded:bg-selected"
             >
               <Icon name="more" size={16} tone="muted" />

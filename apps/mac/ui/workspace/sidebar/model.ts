@@ -148,23 +148,15 @@ export interface SidebarTreeCtx {
   readonly openRepoDetail: (path: string) => void;
 }
 
-// Pixel-strict tree grid constants:
-// Depth 0 (Repo):     chevron @ 6,  icon @ 30, label @ 50
-// Depth 1 (Tab):      icon @ 30,    label @ 50
-// Depth 1 (Worktree): chevron @ 18, icon @ 42, label @ 62
-// Depth 2 (Tab):      icon @ 42,    label @ 62
-export const ROW_BASE_PAD = 12;
-export const INDENT_STEP = 14;
+/** Left inset of a repo row; each tree level below it (worktree, then terminal/chat tab) steps in by one `INDENT_STEP`. */
+export const ROW_BASE_PAD = 8;
+export const INDENT_STEP = 12;
 
 export const rowClass = (selected: boolean) => `relative h-7 flex-row items-center gap-1.5 rounded-md pr-1.5 ${selected ? "bg-selected" : "hover:bg-hover"}`;
 export const repoFoldKey = (repo: RepoNode) => `repo:${repo.path}`;
 export const groupFoldKey = (group: WorktreeGroup) => `wt:${group.path}`;
 export const isRepoExpandable = (repo: RepoNode) => repo.groups.length > 1 || (repo.groups[0]?.tabs.length ?? 0) > 0;
 export const isGroupExpandable = (group: WorktreeGroup) => group.tabs.length > 0;
-
-export function formatDisplayPath(path: string): string {
-  return path.replace(/^\/(?:Users|home)\/[^/]+/u, "~");
-}
 
 export function normPath(p: string | undefined): string {
   if (!p) return "";

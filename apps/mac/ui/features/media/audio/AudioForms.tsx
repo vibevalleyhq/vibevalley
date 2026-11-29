@@ -172,7 +172,7 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
           {(speaker, idx) => (
             <View testID="audio-speaker" class="min-w-0 gap-2.5 rounded-md border border-line bg-side p-3">
               <View class="flex-row items-center justify-between gap-2">
-                <Text class="font-mono text-2xs font-semibold text-muted tabular-nums">{`${t("web.audio.speaker")} #${idx() + 1}`}</Text>
+                <Text class="text-2xs font-semibold text-muted tabular-nums">{`${t("web.audio.speaker")} #${idx() + 1}`}</Text>
                 <IconButton
                   icon="delete"
                   tone="danger"
@@ -222,20 +222,20 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
           >
             {t("web.audio.addSpeaker")}
           </Button>
-          <Text class="font-mono text-2xs text-faint tabular-nums">{`${speakers().length} / 5`}</Text>
+          <Text class="text-2xs text-faint tabular-nums">{`${speakers().length} / 5`}</Text>
         </View>
         <View class="flex-row items-center justify-between gap-2 border-t border-line pt-3">
           <View class="flex-row items-center gap-2">
             <Text class="text-sm font-semibold text-ink">{t("web.audio.dialogue")}</Text>
             <CountPill count={segments().length} />
           </View>
-          <Text class={`font-mono text-2xs tabular-nums ${totalChars() > 10_000 ? "text-berry" : "text-faint"}`}>{`${totalChars()} / 10,000`}</Text>
+          <Text class={`text-2xs tabular-nums ${totalChars() > 10_000 ? "text-berry" : "text-faint"}`}>{`${totalChars()} / 10,000`}</Text>
         </View>
         <Each of={segments()} key={(segment) => segment.key}>
           {(segment, idx) => (
             <View testID="audio-turn" class="min-w-0 gap-2.5 rounded-md border border-line bg-side p-3">
               <View class="flex-row items-center gap-2">
-                <Text class="w-6 shrink-0 font-mono text-2xs font-semibold text-faint tabular-nums">{`#${idx() + 1}`}</Text>
+                <Text class="w-6 shrink-0 text-2xs font-semibold text-faint tabular-nums">{`#${idx() + 1}`}</Text>
                 <View class="min-w-0 flex-1">
                   <Select
                     testid="audio-turn-speaker"

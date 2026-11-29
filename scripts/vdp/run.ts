@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { RunMemory } from "@vibevalley/vdp";
+
 import {
   createWsVdpDriver,
   discoverVdpEndpoint,
@@ -17,9 +19,28 @@ import {
   withVdpWsSandbox,
 } from "../release/vdp-client.ts";
 import { runScenarios, type VdpScenario, writeScenarioArtifacts } from "./dsl.ts";
+import { DEFAULT_LEAK_THRESHOLD_MB, formatLeak, largestTraceSteps, processMemoryProbe, readProcessFootprint, type ProcessFootprint } from "./memory.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
+import { createLeaksScenario } from "./scenarios/leaks.ts";
 
 export type VdpBuildMode = "full" | "ui-only" | "skip-build";
+
+/** Debug build: `vdp all` ended at 747 MB (peak 771) when this was set, so 800 leaves about 50 MB for run-to-run spread; see issue #234 for the release target. */
+export const DEFAULT_MEMORY_BUDGET_MB = 800;
+
+type FootprintTotals = Pick<ProcessFootprint, "currentMB" | "peakMB">;
+
+export function summarizeRunMemory(start: FootprintTotals | undefined, end: FootprintTotals | undefined, budgetMB: number): RunMemory | undefined {
+  if (start === undefined || end === undefined) return undefined;
+  const round = (mb: number) => Math.round(mb);
+  return {
+    startMB: round(start.currentMB),
+    endMB: round(end.currentMB),
+    peakMB: round(Math.max(start.peakMB, end.peakMB)),
+    budgetMB,
+    overBudget: end.currentMB > budgetMB,
+  };
+}
 
 export interface VdpRunOptions {
   readonly scenarioIds: readonly string[];
@@ -31,6 +52,12 @@ export interface VdpRunOptions {
   readonly attach?: string | undefined;
   readonly keepSandbox: boolean;
   readonly keepGoing: boolean;
+  /** Warn when the app's footprint after the run exceeds this many MB. */
+  readonly memoryBudgetMB: number;
+  /** The `leaks` scenario fails a page whose heap grows more than this many MB per visit. */
+  readonly leakThresholdMB: number;
+  /** Sample the app's memory after every DSL step into each scenario's `memoryTrace`. */
+  readonly memoryTrace: boolean;
   readonly open: boolean;
   readonly list: boolean;
   readonly help: boolean;
@@ -54,6 +81,14 @@ function parseThemes(raw: string): ReviewTheme[] {
   return out;
 }
 
+function parsePositiveMB(flag: string, raw: string): number {
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`${flag} requires a positive number of MB, got "${raw}"`);
+  }
+  return value;
+}
+
 export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): VdpRunOptions {
   const scenarioIds: string[] = [];
   let outDir = "/tmp/vv-vdp-out";
@@ -64,6 +99,9 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
   let attach: string | undefined;
   let keepSandbox = false;
   let keepGoing = false;
+  let memoryBudgetMB = DEFAULT_MEMORY_BUDGET_MB;
+  let leakThresholdMB = DEFAULT_LEAK_THRESHOLD_MB;
+  let memoryTrace = false;
   let open = false;
   let list = false;
   let help = false;
@@ -83,6 +121,16 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
       keepSandbox = true;
     } else if (arg === "--keep-going") {
       keepGoing = true;
+    } else if (arg === "--memory-budget") {
+      memoryBudgetMB = parsePositiveInt("--memory-budget", argv[++i] ?? "");
+    } else if (arg.startsWith("--memory-budget=")) {
+      memoryBudgetMB = parsePositiveInt("--memory-budget", arg.slice("--memory-budget=".length));
+    } else if (arg === "--leak-threshold") {
+      leakThresholdMB = parsePositiveMB("--leak-threshold", argv[++i] ?? "");
+    } else if (arg.startsWith("--leak-threshold=")) {
+      leakThresholdMB = parsePositiveMB("--leak-threshold", arg.slice("--leak-threshold=".length));
+    } else if (arg === "--memory-trace") {
+      memoryTrace = true;
     } else if (arg === "--open") {
       open = true;
     } else if (arg === "--out") {
@@ -136,19 +184,25 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
     ...(attach !== undefined ? { attach } : {}),
     keepSandbox,
     keepGoing,
+    memoryBudgetMB,
+    leakThresholdMB,
+    memoryTrace,
     open,
     list,
     help,
   };
 }
 
-function resolveRequestedScenarios(ids: readonly string[]): VdpScenario[] {
+/** `leaks` measures instead of capturing and takes minutes, so `all` leaves it out; name it to run it. */
+const MEASUREMENT_ONLY_SCENARIO = "leaks";
+
+export function resolveRequestedScenarios(ids: readonly string[], leakThresholdMB: number = DEFAULT_LEAK_THRESHOLD_MB): VdpScenario[] {
   if (ids.length === 1 && ids[0] === "all") {
-    return [...listScenarios()];
+    return listScenarios().filter((s) => s.id !== MEASUREMENT_ONLY_SCENARIO);
   }
   const resolved: VdpScenario[] = [];
   for (const id of ids) {
-    const found = SCENARIOS[id];
+    const found = id === MEASUREMENT_ONLY_SCENARIO ? createLeaksScenario(leakThresholdMB) : SCENARIOS[id];
     if (found === undefined) {
       const available = listScenarios()
         .map((s) => s.id)
@@ -168,7 +222,7 @@ function printHelp(): void {
 
 Scenarios (default: note):
 ${available}
-  all            Run all registered scenarios sequentially on one connection
+  all            Run every scenario except leaks sequentially on one connection
 
 Options:
   --out <dir>          Output directory for PNGs, manifest.json, and index.html (default: /tmp/vv-vdp-out)
@@ -180,6 +234,9 @@ Options:
   --attach <target>    Attach to an existing sandbox home dir or ws:// URL instead of booting a new app
   --keep-sandbox       Preserve temporary sandbox directory after completion
   --keep-going         Continue remaining scenarios if one fails
+  --memory-budget <MB> Warn when the app footprint after the run exceeds this (default: ${DEFAULT_MEMORY_BUDGET_MB})
+  --leak-threshold <MB> Fail a leaks page whose heap grows more than this per visit (default: ${DEFAULT_LEAK_THRESHOLD_MB})
+  --memory-trace       Sample footprint and heap after every DSL step into manifest scenarios[].memoryTrace
   --open               Open index.html in the default viewer/Finder after capture
   --list               Print registered scenarios and exit
   -h, --help           Show this help message`);
@@ -205,7 +262,7 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
 
-  const scenarios = resolveRequestedScenarios(opts.scenarioIds);
+  const scenarios = resolveRequestedScenarios(opts.scenarioIds, opts.leakThresholdMB);
   const root = resolve(import.meta.dirname, "../..");
   const paths = resolveVdpWorkspacePaths(root);
   const viewport = { width: opts.width, height: opts.height };
@@ -254,8 +311,11 @@ async function main(argv: readonly string[]): Promise<void> {
             keepSandbox: opts.keepSandbox,
             requireWorkbenchReady: true,
           },
-          async ({ client, driver }) =>
-            runScenarios(scenarios, {
+          async ({ client, driver, pid }) => {
+            const start = pid === undefined ? undefined : readProcessFootprint(pid);
+            const result = await runScenarios(scenarios, {
+              memory: start === undefined || pid === undefined ? undefined : processMemoryProbe(pid),
+              memoryTrace: opts.memoryTrace,
               transport: client,
               driver,
               outDir: opts.outDir,
@@ -263,7 +323,11 @@ async function main(argv: readonly string[]): Promise<void> {
               themes: opts.themes,
               viewport,
               keepGoing: opts.keepGoing,
-            }),
+            });
+            const end = pid === undefined ? undefined : readProcessFootprint(pid);
+            const memory = summarizeRunMemory(start, end, opts.memoryBudgetMB);
+            return memory === undefined ? result : { ...result, memory };
+          },
         );
 
   const { manifestPath, htmlPath } = writeScenarioArtifacts(opts.outDir, manifest);
@@ -272,6 +336,24 @@ async function main(argv: readonly string[]): Promise<void> {
     `vdp: ${manifest.summary.passedScenarios}/${manifest.summary.totalScenarios} scenario(s) passed, ` +
       `${manifest.summary.totalShots} shots, ${manifest.summary.totalErrors} shell errors in ${sec}s`,
   );
+  if (manifest.memory !== undefined) {
+    const m = manifest.memory;
+    const line = `vdp: memory ${m.startMB} MB at start -> ${m.endMB} MB at end (peak ${m.peakMB} MB, budget ${m.budgetMB} MB)`;
+    if (m.overBudget) console.warn(`${line} — OVER BUDGET`);
+    else console.log(line);
+  }
+  for (const s of manifest.scenarios) {
+    if (s.memoryEndMB !== undefined) console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB`);
+    for (const leak of s.leaks ?? []) {
+      const line = `vdp: leak ${leak.name.padEnd(13)} ${formatLeak(leak)}`;
+      if (leak.passed) console.log(line);
+      else console.warn(`${line} — LEAKING`);
+    }
+    if (s.id === "leaks" && s.leaks === undefined) console.warn("vdp: leaks SKIPPED — no memory probe (attached mode or footprint unavailable)");
+    for (const step of largestTraceSteps(s.memoryTrace ?? [], 12)) {
+      console.log(`vdp: trace ${s.id} +${step.deltaMB} MB -> ${step.footprintMB} MB (heap ${step.heapMB} MB) after ${step.step}`);
+    }
+  }
   console.log(`vdp: manifest -> ${manifestPath}`);
   console.log(`vdp: gallery  -> ${htmlPath}`);
 

@@ -9,7 +9,7 @@ import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { addUtcDays, computeTimelineDrag, DAY_MS, timelineScaleSpec, utcDayStart } from "../model/schedule";
-import { createFrameQueue } from "./IssueTimeline";
+import { createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
@@ -219,7 +219,8 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   expect(app.count("id:timeline-row")).toBe(4);
   expect(app.count("id:timeline-bar")).toBe(4);
   expect(app.count("id:timeline-today-line")).toBe(1);
-  expect(app.count("id:timeline-unscheduled-toggle")).toBe(1);
+  expect(app.count("id:timeline-schedule-filter-scheduled")).toBe(1);
+  expect(app.count("id:timeline-schedule-filter-unscheduled")).toBe(1);
   expect(app.count("id:timeline-shift-prev")).toBe(0);
   expect(app.count("id:timeline-shift-next")).toBe(0);
   expect(app.count("id:timeline-edit-dates")).toBe(0);
@@ -229,6 +230,16 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   expect(app.count("id:timeline-lane-i-extra-a >> id:timeline-bar >> text:#12")).toBe(1);
   expect(app.count("id:timeline-lane-i-extra-a >> id:timeline-bar >> text:Calendar overlap A")).toBe(0);
   expect(app.count("id:timeline-lane-i-extra-a >> id:timeline-bar-external-label >> text:Calendar overlap A")).toBe(1);
+
+  expect(app.count("id:timeline-row-toggle")).toBe(1);
+  await app.press("id:timeline-row-toggle");
+  await fake.pumpUntil(app, () => app.count("id:timeline-row") === 3);
+  expect(app.count("id:timeline-lane-i-child-1")).toBe(0);
+  await app.press("id:timeline-row-toggle");
+  await fake.pumpUntil(app, () => app.count("id:timeline-row") === 4);
+
+  expect(app.count("id:timeline-today-chip")).toBe(1);
+  expect(app.shows("id:timeline-today-chip >> text:今天")).toBe(true);
 
   // Scale switcher cycles week / quarter / month cleanly and keeps month header visible.
   await app.press("id:timeline-scale-week");
@@ -297,7 +308,7 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   });
 
   // Toggle unscheduled drawer and schedule the unscheduled item to today.
-  await app.press("id:timeline-unscheduled-toggle");
+  await app.press("id:timeline-schedule-filter-unscheduled");
   await fake.pumpUntil(app, () => app.count("id:timeline-unscheduled-list") === 1);
   expect(app.count("id:timeline-unscheduled-item")).toBe(1);
   await app.press("id:timeline-schedule-today-i-unsched");
@@ -314,6 +325,13 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   await fake.pumpUntil(app, () => app.count("id:issue-calendar") === 1);
   expect(app.texts()).toContain("2026 年 11 月");
   expect(app.count("id:calendar-today-badge")).toBe(1);
+
+  const monHead = app.layout("text:周一");
+  const firstDayNum = app.layout("id:calendar-day-num-2026-10-26");
+  expect(monHead && firstDayNum ? Math.abs(monHead.x - firstDayNum.x) <= 1 : false).toBe(true);
+  const todayPill = app.layout("id:calendar-day-2026-11-20 >> id:calendar-pill >> nth=0");
+  const nextDayPill = app.layout("id:calendar-day-2026-11-21 >> id:calendar-pill >> nth=0");
+  expect(todayPill && nextDayPill ? todayPill.y === nextDayPill.y : false).toBe(true);
 
   // Nov 21 (today + 1d) has 5 active scheduled rows (> 3), so overflow toggle renders and expands on press.
   expect(app.count("id:calendar-day-2026-11-21 >> id:calendar-pill")).toBe(3);
@@ -543,4 +561,17 @@ test("regression: IssueCalendar keeps all 6 week rows completely accessible with
     expect(week6AfterExpand!.clipped).toBe(false);
     expect(dec6AfterExpand!.clipped).toBe(false);
   }
+});
+
+test("visibleTreeRows hides only descendants of collapsed parents", () => {
+  const row = (id: string, depth: number, isParent = false) => ({ issue: { id }, depth, isParent });
+  const rows = [row("a", 0, true), row("a1", 1, true), row("a1x", 2), row("a2", 1), row("b", 0)];
+  expect(visibleTreeRows(rows, new Set()).map((r) => r.issue.id)).toEqual(["a", "a1", "a1x", "a2", "b"]);
+  expect(visibleTreeRows(rows, new Set(["a1"])).map((r) => r.issue.id)).toEqual(["a", "a1", "a2", "b"]);
+  expect(visibleTreeRows(rows, new Set(["a"])).map((r) => r.issue.id)).toEqual(["a", "b"]);
+});
+
+test("estimateLabelWidth counts CJK wider than Latin so bar titles move out of bars they would overflow", () => {
+  expect(estimateLabelWidth("核对首批")).toBeGreaterThan(estimateLabelWidth("abcd"));
+  expect(estimateLabelWidth("")).toBe(0);
 });

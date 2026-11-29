@@ -33,6 +33,8 @@ pub struct FileViewer {
     pub(super) html_preview: Option<Entity<AppView>>,
     html_preview_dark: Option<bool>,
     pub(super) html_preview_error: Option<String>,
+    /// The preview is a native web view that stays on screen even when GPUI stops drawing this pane (another tab, project or overlay is in front), so the shell tells it when it is hidden.
+    occluded: bool,
 }
 
 impl FileViewer {
@@ -52,6 +54,7 @@ impl FileViewer {
             html_preview: None,
             html_preview_dark: None,
             html_preview_error: None,
+            occluded: false,
         };
         EditorToolbarState::refresh_editors(cx, |v: &mut Self| &mut v.toolbar);
         viewer.reload(cx);
@@ -75,9 +78,21 @@ impl FileViewer {
         }
     }
 
+    fn html_covered(&self) -> bool {
+        self.toolbar.editor_menu_open || self.occluded
+    }
+
     fn sync_html_covered(&self, cx: &gpui::App) {
         if let Some(app) = &self.html_preview {
-            let _ = app.read(cx).host().send("covered", serde_json::Value::Bool(self.toolbar.editor_menu_open));
+            let _ = app.read(cx).host().send("covered", serde_json::Value::Bool(self.html_covered()));
+        }
+    }
+
+    /// Marks whether this pane is currently drawn; a hidden HTML preview must hide its native web view.
+    pub fn set_occluded(&mut self, occluded: bool, cx: &gpui::App) {
+        if self.occluded != occluded {
+            self.occluded = occluded;
+            self.sync_html_covered(cx);
         }
     }
 
@@ -108,7 +123,7 @@ impl FileViewer {
             }
         };
         crate::hosted::ensure_ui_sets();
-        let covered = self.toolbar.editor_menu_open;
+        let covered = self.html_covered();
         let options = AppOptions {
             appearance: Appearance::System,
             data_dir: Some(crate::host::Storage::configured().views),

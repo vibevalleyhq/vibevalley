@@ -104,8 +104,8 @@ export function ImagePanel() {
                         active() ? "border-accent bg-ok-soft" : "border-line bg-page hover:bg-hover"
                       }`}
                     >
-                      <Text class={`font-mono text-2xs font-medium tabular-nums ${active() ? "text-ok-ink" : "text-ink"}`}>{preset().ratio}</Text>
-                      <Text class={`font-mono text-2xs tabular-nums ${active() ? "text-ok-ink" : "text-faint"}`}>{`${preset().width}×${preset().height}`}</Text>
+                      <Text class={`text-2xs font-medium tabular-nums ${active() ? "text-ok-ink" : "text-ink"}`}>{preset().ratio}</Text>
+                      <Text class={`text-2xs tabular-nums ${active() ? "text-ok-ink" : "text-faint"}`}>{`${preset().width}×${preset().height}`}</Text>
                     </View>
                   );
                 }}
@@ -117,7 +117,7 @@ export function ImagePanel() {
                   <TextInput
                     testID="media-width"
                     accessibilityLabel={t("web.media.width")}
-                    class="font-mono tabular-nums"
+                    class="tabular-nums"
                     value={String(width())}
                     onInput={(v) => {
                       const n = Number(v);
@@ -131,7 +131,7 @@ export function ImagePanel() {
                   <TextInput
                     testID="media-height"
                     accessibilityLabel={t("web.media.height")}
-                    class="font-mono tabular-nums"
+                    class="tabular-nums"
                     value={String(height())}
                     onInput={(v) => {
                       const n = Number(v);
@@ -184,7 +184,7 @@ export function ImagePanel() {
                     <TextInput
                       testID="media-seed"
                       accessibilityLabel={t("web.media.seed")}
-                      class="font-mono tabular-nums"
+                      class="tabular-nums"
                       value={seed()}
                       onInput={(v) => seed.set(digits(v))}
                     />
@@ -195,7 +195,7 @@ export function ImagePanel() {
                     <TextInput
                       testID="media-steps"
                       accessibilityLabel={t("web.media.steps")}
-                      class="font-mono tabular-nums"
+                      class="tabular-nums"
                       value={steps()}
                       onInput={(v) => steps.set(digits(v))}
                     />
@@ -206,7 +206,7 @@ export function ImagePanel() {
                     <TextInput
                       testID="media-guidance"
                       accessibilityLabel={t("web.media.guidance")}
-                      class="font-mono tabular-nums"
+                      class="tabular-nums"
                       value={guidance()}
                       onInput={(v) => guidance.set(decimal(v))}
                     />
@@ -278,7 +278,7 @@ function JobCard(props: { job: MediaImageJob }) {
         <FactGrid>
           <FactRow label="ID">{props.job.id}</FactRow>
           <SourceLine source={props.job.source} testid="media-source" />
-          <Text testID="media-usage" class="font-mono text-2xs text-muted tabular-nums">
+          <Text testID="media-usage" class="text-2xs text-muted tabular-nums">
             {props.job.usage ? t("web.media.usage", props.job.usage) : t("web.media.usageUnknown")}
           </Text>
         </FactGrid>

@@ -18,9 +18,9 @@
     "interrupted": "已中断"
   },
   "status": {
-    "backlog": "备选",
+    "backlog": "需求池",
     "todo": "待办",
-    "in_progress": "处理中",
+    "in_progress": "进行中",
     "in_review": "待验收",
     "done": "已完成",
     "canceled": "已取消"
@@ -53,7 +53,7 @@
   "stage": {
     "draft": "草稿",
     "queued": "排队",
-    "working": "在做",
+    "working": "执行中",
     "asking": "等你回答",
     "reviewing": "等你验收",
     "stuck": "卡住了",

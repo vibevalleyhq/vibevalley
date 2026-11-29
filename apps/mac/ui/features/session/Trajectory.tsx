@@ -358,11 +358,12 @@ export function Trajectory(props: {
                       <Each of={group().rows} key={(r) => r.step.seq}>
                         {(r, rowIdx) => {
                           const hasDivider = () => rowIdx() < group().rows.length - 1;
-                          const row = () => (
+                          const row = (reserve?: () => number) => (
                             <Row
                               spec={r()}
                               open={open().has(r().step.seq)}
                               marked={marked() === r().step.seq}
+                              reserveRight={reserve?.() ?? 0}
                               refTo={(el) => rowRefs.set(r().step.seq, el)}
                               onToggle={() => toggle(r().step.seq)}
                             />
@@ -376,9 +377,8 @@ export function Trajectory(props: {
                                     send={send()}
                                     file={wrong().get(r().step.seq)}
                                     onMarked={(file) => wrong.set(new Map([...wrong(), [r().step.seq, file]]))}
-                                  >
-                                    {row()}
-                                  </Markable>
+                                    row={row}
+                                  />
                                 )}
                               </If>
                             </View>

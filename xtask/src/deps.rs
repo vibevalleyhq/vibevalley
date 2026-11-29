@@ -43,6 +43,7 @@ const SERVER_HIGHER_MODULES: &[&str] = &[
     "router",
 ];
 const RUNTIME_FORBIDDEN_TARGETS: &[&str] = &["agent", "issue", "cron", "game", "gateway", "app", "router"];
+const UI_TOP_LEVEL_MODULES: &[&str] = &["app", "design", "farm", "features", "infra", "workspace"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ModuleNodeMetrics {
@@ -98,6 +99,7 @@ pub struct UiLayerViolation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DepsSummary {
     pub target: Option<String>,
+    pub files_scanned: usize,
     pub modules: usize,
     pub edges: usize,
     pub scc_count: usize,
@@ -486,6 +488,17 @@ pub fn analyze_rust_crate_deps(
         }
     }
 
+    finalize_module_graph(known_modules, file_counts, outgoing, incoming, edge_sites, reverse_violations)
+}
+
+fn finalize_module_graph(
+    known_modules: BTreeSet<String>,
+    file_counts: BTreeMap<String, usize>,
+    mut outgoing: BTreeMap<String, BTreeSet<String>>,
+    mut incoming: BTreeMap<String, BTreeSet<String>>,
+    edge_sites: BTreeMap<(String, String), Vec<EdgeSite>>,
+    reverse_violations: Vec<ReverseLayerViolation>,
+) -> (Vec<ModuleNodeMetrics>, Vec<CycleReport>, Vec<ReverseLayerViolation>, usize) {
     let sccs = tarjan_scc(&outgoing);
     let mut cycles = Vec::new();
     for scc in &sccs {
@@ -698,6 +711,99 @@ fn resolve_ui_import(importing_file: &str, specifier: &str) -> Option<String> {
     None
 }
 
+fn is_audited_ui_source(ui_rel: &str) -> bool {
+    (ui_rel.ends_with(".ts") || ui_rel.ends_with(".tsx"))
+        && !ui_rel.ends_with(".test.ts")
+        && !ui_rel.ends_with(".test.tsx")
+        && !ui_rel.ends_with(".story.ts")
+        && !ui_rel.ends_with(".story.tsx")
+        && !ui_rel.ends_with(".stories.ts")
+        && !ui_rel.ends_with(".stories.tsx")
+        && !ui_rel.starts_with("fixtures/")
+        && !ui_rel.starts_with("build/")
+        && !ui_rel.starts_with("build-shell/")
+        && !ui_rel.starts_with(".nsh/")
+        && !ui_rel.starts_with("dist/")
+}
+
+fn ui_top_level_module(ui_rel: &str) -> Option<String> {
+    let (first, _) = ui_rel.split_once('/')?;
+    UI_TOP_LEVEL_MODULES.contains(&first).then(|| first.to_owned())
+}
+
+pub fn analyze_ui_deps(files: &[SourceFile]) -> (Vec<ModuleNodeMetrics>, Vec<CycleReport>, usize) {
+    let mut sorted: Vec<SourceFile> = files
+        .iter()
+        .map(|f| SourceFile {
+            path: normalize_posix_path(&f.path),
+            text: f.text.clone(),
+        })
+        .collect();
+    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+
+    let mut known_modules = BTreeSet::new();
+    let mut file_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for file in &sorted {
+        let Some(ui_rel) = file.path.strip_prefix("apps/mac/ui/") else {
+            continue;
+        };
+        if !is_audited_ui_source(ui_rel) {
+            continue;
+        }
+        if let Some(top) = ui_top_level_module(ui_rel) {
+            *file_counts.entry(top.clone()).or_default() += 1;
+            known_modules.insert(top);
+        }
+    }
+
+    let mut outgoing: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut incoming: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for m in &known_modules {
+        outgoing.insert(m.clone(), BTreeSet::new());
+        incoming.insert(m.clone(), BTreeSet::new());
+    }
+
+    let mut edge_sites: BTreeMap<(String, String), Vec<EdgeSite>> = BTreeMap::new();
+    for file in &sorted {
+        let Some(ui_rel) = file.path.strip_prefix("apps/mac/ui/") else {
+            continue;
+        };
+        if !is_audited_ui_source(ui_rel) {
+            continue;
+        }
+        let Some(source_mod) = ui_top_level_module(ui_rel) else {
+            continue;
+        };
+        let index = LineIndex::new(&file.text);
+        for (line, specifier) in extract_ts_import_specifiers(&file.text) {
+            let Some(resolved) = resolve_ui_import(&file.path, &specifier) else {
+                continue;
+            };
+            let Some(target_rel) = resolved.strip_prefix("apps/mac/ui/") else {
+                continue;
+            };
+            let target_raw = target_rel.split('/').next().unwrap_or("");
+            let target_mod = strip_ts_ext(target_raw);
+            if target_mod == source_mod || !known_modules.contains(target_mod) {
+                continue;
+            }
+            let snippet = index.snippet_at(line).to_owned();
+            outgoing.entry(source_mod.clone()).or_default().insert(target_mod.to_owned());
+            incoming.entry(target_mod.to_owned()).or_default().insert(source_mod.clone());
+            edge_sites.entry((source_mod.clone(), target_mod.to_owned())).or_default().push(EdgeSite {
+                from_module: source_mod.clone(),
+                to_module: target_mod.to_owned(),
+                file: file.path.clone(),
+                line,
+                snippet,
+            });
+        }
+    }
+
+    let (modules, cycles, _reverse, scc_count) = finalize_module_graph(known_modules, file_counts, outgoing, incoming, edge_sites, Vec::new());
+    (modules, cycles, scc_count)
+}
+
 pub fn check_ui_layering(files: &[SourceFile]) -> (usize, Vec<UiLayerViolation>) {
     let mut violations = Vec::new();
     let mut scanned = 0usize;
@@ -710,15 +816,7 @@ pub fn check_ui_layering(files: &[SourceFile]) -> (usize, Vec<UiLayerViolation>)
         let Some(ui_rel) = norm.strip_prefix("apps/mac/ui/") else {
             continue;
         };
-        if !(ui_rel.ends_with(".ts") || ui_rel.ends_with(".tsx")) {
-            continue;
-        }
-        if ui_rel.ends_with(".test.ts")
-            || ui_rel.ends_with(".test.tsx")
-            || ui_rel.ends_with(".story.ts")
-            || ui_rel.ends_with(".story.tsx")
-            || ui_rel.starts_with("fixtures/")
-        {
+        if !is_audited_ui_source(ui_rel) {
             continue;
         }
         scanned += 1;
@@ -887,27 +985,30 @@ pub fn inspect_deps(root: &Path, target: Option<&str>, include_ui: bool) -> Resu
     };
     let inspect_ui = include_ui || resolved_rust.is_none();
 
-    let (target_label, modules, cycles, reverse_layer_violations, scc_count) = if let Some((label, src_rel)) = resolved_rust {
+    let ui_files = if inspect_ui {
+        walk_matching_files(root, &["apps/mac/ui"], |rel| rel.strip_prefix("apps/mac/ui/").is_some_and(is_audited_ui_source))?
+    } else {
+        Vec::new()
+    };
+
+    let (target_label, rust_files_scanned, modules, cycles, reverse_layer_violations, scc_count) = if let Some((label, src_rel)) = resolved_rust {
         let files = walk_matching_files(root, &[&src_rel], |rel| rel.ends_with(".rs"))?;
+        let scanned = files.len();
         let is_server = src_rel == "crates/server/src" || src_rel.ends_with("/crates/server/src");
         let (modules, cycles, reverse_violations, sccs) = analyze_rust_crate_deps(&files, &src_rel, is_server);
-        (Some(label), modules, cycles, reverse_violations, sccs)
+        (Some(label), scanned, modules, cycles, reverse_violations, sccs)
     } else {
-        (Some("apps/mac/ui".to_owned()), Vec::new(), Vec::new(), Vec::new(), 0)
+        let (modules, cycles, sccs) = analyze_ui_deps(&ui_files);
+        (Some("apps/mac/ui".to_owned()), 0, modules, cycles, Vec::new(), sccs)
     };
 
-    let (ui_files_scanned, ui_violations) = if inspect_ui {
-        let ui_files = walk_matching_files(root, &["apps/mac/ui"], |rel| {
-            (rel.ends_with(".ts") || rel.ends_with(".tsx")) && !rel.contains("/.nsh/") && !rel.contains("/dist/")
-        })?;
-        check_ui_layering(&ui_files)
-    } else {
-        (0, Vec::new())
-    };
+    let (ui_files_scanned, ui_violations) = if inspect_ui { check_ui_layering(&ui_files) } else { (0, Vec::new()) };
 
     let edges: usize = modules.iter().map(|m| m.fan_out).sum();
+    let files_scanned = rust_files_scanned + ui_files_scanned;
     let summary = DepsSummary {
         target: target_label,
+        files_scanned,
         modules: modules.len(),
         edges,
         scc_count,
@@ -1069,8 +1170,17 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
     } else {
         write_stdout_line(&format_deps_report(&report, cycles_only))?;
     }
-    if strict && (report.summary.reverse_layer_count > 0 || report.summary.ui_violation_count > 0) {
-        return Ok(1);
+    if strict {
+        if report.summary.files_scanned == 0 || report.summary.modules == 0 {
+            eprintln!(
+                "xtask deps: --strict failed on empty scan (files_scanned={}, modules={})",
+                report.summary.files_scanned, report.summary.modules
+            );
+            return Ok(1);
+        }
+        if report.summary.reverse_layer_count > 0 || report.summary.ui_violation_count > 0 {
+            return Ok(1);
+        }
     }
     Ok(0)
 }
@@ -1279,6 +1389,7 @@ mod tests {
         let report = DepsReport {
             summary: DepsSummary {
                 target: Some("crates/server".to_owned()),
+                files_scanned: 2,
                 modules: modules.len(),
                 edges: 2,
                 scc_count,
@@ -1333,10 +1444,51 @@ mod tests {
         let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
         let report = inspect_deps(repo_root, Some("ui"), false).expect("inspect apps/mac/ui");
         assert!(report.summary.ui_files_scanned > 0);
+        assert!(report.summary.files_scanned > 0);
+        assert_eq!(report.summary.modules, 6);
+        assert!(report.summary.edges > 0);
+        let module_names: Vec<&str> = report.modules.iter().map(|m| m.module.as_str()).collect();
+        assert_eq!(module_names, vec!["app", "design", "farm", "features", "infra", "workspace"]);
         assert_eq!(
             report.summary.ui_violation_count, 0,
             "expected 0 UI layering violations, got: {:?}",
             report.ui_violations
         );
+    }
+
+    #[test]
+    fn zero_trust_canary_ui_graph_cycles_and_empty_scan() {
+        let files = vec![
+            sf(
+                "apps/mac/ui/app/Main.tsx",
+                "import { Page } from \"../features/issue\";\nimport { Button } from \"../design/Button\";\n",
+            ),
+            sf("apps/mac/ui/features/issue/index.ts", "import { api } from \"../../infra/api\";\n"),
+            sf("apps/mac/ui/infra/api.ts", "import { Button } from \"../design/Button\";\n"),
+            sf("apps/mac/ui/design/Button.tsx", "import { api } from \"../infra/api\";\n"),
+        ];
+        let (modules, cycles, scc_count) = analyze_ui_deps(&files);
+        assert_eq!(modules.len(), 4);
+        assert_eq!(scc_count, 1);
+        assert_eq!(cycles.len(), 1);
+        assert_eq!(cycles[0].path, "design -> infra -> design");
+
+        let design = modules.iter().find(|m| m.module == "design").unwrap();
+        assert_eq!(design.fan_in, 2);
+        assert_eq!(design.fan_out, 1);
+
+        // Planted UI violation + empty-scan rejection in --strict mode.
+        let empty = TempDir::new("vv-deps-canary-empty");
+        assert_eq!(run(&empty.0, &["ui".to_owned(), "--strict".to_owned()]), Ok(1));
+        assert!(run(&empty.0, &["--strict".to_owned()]).is_err());
+
+        // Root-only Rust crate (`modules == 0`) also fails `--strict`.
+        empty.write("crates/server/src/lib.rs", "// empty root\n");
+        assert_eq!(run(&empty.0, &["--strict".to_owned()]), Ok(1));
+
+        let dirty = TempDir::new("vv-deps-canary-dirty");
+        dirty.write("apps/mac/ui/design/Bad.tsx", "import { api } from \"../infra/api\";\n");
+        dirty.write("apps/mac/ui/infra/api.ts", "export const api = {};\n");
+        assert_eq!(run(&dirty.0, &["ui".to_owned(), "--strict".to_owned()]), Ok(1));
     }
 }

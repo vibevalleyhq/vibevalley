@@ -1476,4 +1476,19 @@ mod tests {
         assert!(formatted.contains("vibevalley_kit::cache::{LruCache, TtlCache}"));
         assert!(formatted.contains("vibevalley_kit::task::Ticker and vibevalley_kit::queue::{KeyedLane, BoundedSink}"));
     }
+
+    #[test]
+    fn zero_trust_canary_negative_and_empty_scan() {
+        let empty = TempDir::new("vv-ratchets-canary-empty");
+        let empty_res = audit_workspace_ratchets(&empty.0, None).unwrap();
+        assert_eq!(empty_res.files_scanned, 0);
+
+        let dirty = TempDir::new("vv-ratchets-canary-dirty");
+        dirty.write("crates/server/src/leak.rs", "pub fn leak() { rt::block_on(async {}); }\n");
+        let dirty_res = audit_workspace_ratchets(&dirty.0, None).unwrap();
+        assert_eq!(dirty_res.files_scanned, 1);
+        assert_eq!(dirty_res.violations.len(), 1);
+        assert_eq!(dirty_res.violations[0].rule, RustRatchetRule::NoBlockOnInAsyncServer);
+        assert_eq!(run(&dirty.0), Ok(1));
+    }
 }

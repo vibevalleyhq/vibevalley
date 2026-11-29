@@ -144,7 +144,7 @@ function CategoryNavItem(props: {
         <Icon name={categoryIcon(props.category)} size={14} tone={props.active ? "ink" : "muted"} />
       </View>
       <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{label()}</Text>
-      <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{String(props.count)}</Text>
+      <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.count)}</Text>
     </View>
   );
 }

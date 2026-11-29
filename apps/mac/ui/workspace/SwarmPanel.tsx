@@ -144,9 +144,7 @@ function ChildStepCard(props: { step: SessionChildStep }) {
           <If when={props.step.model}>{(m) => <Text class="font-mono text-2xs text-faint">{m()}</Text>}</If>
         </View>
         <If when={totalTok() > 0}>
-          <Text class="font-mono text-2xs text-faint tabular-nums">
-            {`${formatTokens(props.step.inputTokens ?? 0)}→${formatTokens(props.step.outputTokens ?? 0)}`}
-          </Text>
+          <Text class="text-2xs text-faint tabular-nums">{`${formatTokens(props.step.inputTokens ?? 0)}→${formatTokens(props.step.outputTokens ?? 0)}`}</Text>
         </If>
       </View>
       <If when={props.step.thinking}>{(th) => <Text class="truncate text-2xs text-faint">{`${t("web.shell.swarm.transcriptThinking")}: ${th()}`}</Text>}</If>
@@ -304,7 +302,7 @@ export function SwarmPanel(props: SwarmPanelProps) {
                   >
                     <Text class={`text-xs font-medium ${active() ? "text-ink" : "text-muted"}`}>{item().label}</Text>
                     <If when={badgeCount() > 0}>
-                      <Text class="font-mono text-2xs text-faint tabular-nums">{String(badgeCount())}</Text>
+                      <Text class="text-2xs text-faint tabular-nums">{String(badgeCount())}</Text>
                     </If>
                   </View>
                 );
@@ -450,7 +448,7 @@ export function SwarmPanel(props: SwarmPanelProps) {
                 class="h-6 rounded-md border border-line bg-page px-2 text-xs text-ink placeholder:text-faint"
               />
             </View>
-            <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">
+            <Text class="shrink-0 text-2xs text-faint tabular-nums">
               {t("web.shell.swarm.boardCount", { shown: filteredMessages().length, total: props.swarm.totalMessages })}
             </Text>
             <View
@@ -485,7 +483,7 @@ export function SwarmPanel(props: SwarmPanelProps) {
                       </View>
                     </If>
                     <View class="flex-1" />
-                    <Text class="font-mono text-2xs text-faint tabular-nums">{formatMessageTime(msg().time)}</Text>
+                    <Text class="text-2xs text-faint tabular-nums">{formatMessageTime(msg().time)}</Text>
                   </View>
                   <BoardMessageBody text={msg().text} />
                 </View>

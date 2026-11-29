@@ -1,4 +1,4 @@
-import { computed, effect, Image, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Image, PanResponder, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue, IssueId, MediaAnnotation, MediaAnnotationRect, MediaAnnotationSeverity, NoteId } from "@vibevalley/protocol";
@@ -280,10 +280,7 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                   isResolved() ? "bg-leaf" : visual().badgeBgClass
                 }`}
               >
-                <If
-                  when={isResolved()}
-                  else={<Text class={`font-mono text-2xs font-bold tabular-nums ${visual().badgeTextClass}`}>{String(ann().number)}</Text>}
-                >
+                <If when={isResolved()} else={<Text class={`text-2xs font-bold tabular-nums ${visual().badgeTextClass}`}>{String(ann().number)}</Text>}>
                   <Icon name="check" size={10} tone="paper" />
                 </If>
               </View>
@@ -308,15 +305,13 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
               <View class="flex-row items-center justify-between gap-1.5">
                 <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                   <View class={`h-5 min-w-5 items-center justify-center rounded-full px-1 ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
-                    <Text class={`font-mono text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>
-                      {`#${ann().number}`}
-                    </Text>
+                    <Text class={`text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>{`#${ann().number}`}</Text>
                   </View>
                   <View
                     class={`rounded-xs px-1.5 py-px ${visual().pillBgClass}`}
                     style={visual().mixToken !== undefined ? { backgroundColor: mix("water", 0.14) } : undefined}
                   >
-                    <Text class={`font-mono text-2xs font-semibold ${visual().pillTextClass}`}>{severityLabel(ann().severity)}</Text>
+                    <Text class={`text-2xs font-semibold ${visual().pillTextClass}`}>{severityLabel(ann().severity)}</Text>
                   </View>
                   <View class={`rounded-xs px-1.5 py-px ${isResolved() ? "bg-ok-soft" : "bg-side"}`}>
                     <Text class={`text-2xs font-medium ${isResolved() ? "text-ok-ink" : "text-muted"}`}>
@@ -360,7 +355,7 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                             onPress={() => updateAnnotation(ann().id, { severity: sev() })}
                             class={`rounded-xs border px-1.5 py-0.5 ${active() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
                           >
-                            <Text class={`font-mono text-2xs font-semibold ${sevVis().pillTextClass}`}>{severityLabel(sev())}</Text>
+                            <Text class={`text-2xs font-semibold ${sevVis().pillTextClass}`}>{severityLabel(sev())}</Text>
                           </View>
                         );
                       }}
@@ -397,15 +392,13 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                     </Button>
                   </If>
                   <If when={ann().baseRowId !== undefined && props.onJumpToBaseRow !== undefined}>
-                    <Button
-                      size="compact"
-                      tone="quiet"
-                      icon="log"
-                      testID={`media-annot-jump-row-${ann().id}`}
-                      onPress={() => props.onJumpToBaseRow?.(ann().baseRowId!, ann().id)}
-                    >
-                      {t("web.note.annotation.jumpToRow")}
-                    </Button>
+                    <IconButton
+                      icon="link"
+                      size={12}
+                      label={t("web.note.annotation.jumpToRow")}
+                      testid={`media-annot-jump-row-${ann().id}`}
+                      onClick={() => props.onJumpToBaseRow?.(ann().baseRowId!, ann().id)}
+                    />
                   </If>
                   <If
                     when={ann().issueId}
@@ -473,6 +466,8 @@ interface MediaAnnotationStageProps {
   readonly stageClass?: string | undefined;
   readonly selectedAnnotationId?: string | undefined;
   readonly issues?: readonly Issue[] | undefined;
+  readonly keepActionsVisible?: boolean | undefined;
+  readonly renderTrailingActions?: (() => JSX.Element) | undefined;
   readonly onSelectAnnotation?: ((id: string | undefined) => void) | undefined;
   readonly onChangeAnnotations?: ((next: readonly MediaAnnotation[]) => void) | undefined;
   readonly onOpenLightbox?: (() => void) | undefined;
@@ -481,12 +476,15 @@ interface MediaAnnotationStageProps {
   readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
 }
 
+const MAX_RESPONSIVE_STAGE_HEIGHT = 520;
+
 /** Image stage with natural aspect measurement, restraint annotation toolbar, and non-destructive interactive pin overlay. */
 export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   const showOverlay = signal(true);
   const unresolvedOnly = signal(false);
   const addMode = signal(false);
   const localSelectedId = signal<string | undefined>(undefined);
+  const wrapWidth = signal(0);
   const bounds = signal({ width: 0, height: 0 });
   const natural = signal<{ readonly src: string; readonly width: number; readonly height: number } | undefined>(undefined);
   const resolvedMediaSrc = useResolvedNoteMediaSrc(
@@ -523,16 +521,44 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
     const n = natural();
     return n !== undefined && n.src === displaySrc() ? n : undefined;
   });
+  const stageStyle = computed(() => {
+    if (props.stageClass !== undefined) return undefined;
+    const nat = natSame();
+    const ratio = nat && nat.width > 0 && nat.height > 0 ? nat.width / nat.height : 16 / 9;
+    const availW = wrapWidth();
+    if (nat && availW > 0 && availW / ratio > MAX_RESPONSIVE_STAGE_HEIGHT) {
+      const fitWidth = Math.max(120, Math.round(MAX_RESPONSIVE_STAGE_HEIGHT * ratio));
+      return { width: fitWidth, aspectRatio: ratio };
+    }
+    return { width: "100%" as const, aspectRatio: ratio };
+  });
+  const fallbackStageHeight = computed(() => {
+    if (props.stageClass !== undefined) return 256;
+    const nat = natSame();
+    if (nat && nat.width > 0 && nat.height > 0) {
+      return Math.max(80, Math.round(560 / (nat.width / nat.height)));
+    }
+    return 315;
+  });
 
   return (
-    <View testID={`media-annot-stage-wrap-${props.scopeId}`} class="group gap-1.5">
+    <View
+      testID={`media-annot-stage-wrap-${props.scopeId}`}
+      onLayout={(e) => {
+        const w = e.bounds.size.width;
+        if (Math.abs(w - untracked(wrapWidth)) > 1) {
+          wrapWidth.set(w);
+        }
+      }}
+      class="group w-full min-w-0 gap-1.5"
+    >
       <If when={totalCount() > 0 || addMode()}>
         <View class="flex-row flex-wrap items-center justify-between gap-1.5">
           <View class="flex-row items-center gap-1.5">
             <If when={totalCount() > 0}>
               <View testID={`media-annot-count-${props.scopeId}`} class="flex-row items-center gap-1 rounded-sm bg-page px-1.5 py-0.5">
                 <Icon name="pin" size={11} tone="accent" />
-                <Text class="font-mono text-2xs font-medium text-muted tabular-nums">
+                <Text class="text-2xs font-medium text-muted tabular-nums">
                   {t("web.note.annotation.openCount", { open: openCount(), total: totalCount() })}
                 </Text>
               </View>
@@ -587,6 +613,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
                 onClick={() => props.onOpenLightbox?.()}
               />
             </If>
+            {props.renderTrailingActions?.()}
           </View>
         </View>
       </If>
@@ -594,15 +621,28 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
       <View
         testID={`media-annot-stage-${props.scopeId}`}
         onLayout={(e) => bounds.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-        class={`relative w-full overflow-hidden rounded-md border border-line bg-page ${props.stageClass ?? "h-64"}`}
+        class={
+          props.stageClass !== undefined
+            ? `relative w-full overflow-hidden rounded-md border border-line bg-page ${props.stageClass}`
+            : "relative overflow-hidden rounded-md"
+        }
+        style={stageStyle()}
       >
         <VdpAnchor testId={`media-annot-stage-${props.scopeId}`} role="img" />
         <If
           when={
-            totalCount() === 0 && !addMode() && (props.onOpenLightbox !== undefined || (props.editable !== false && props.onChangeAnnotations !== undefined))
+            totalCount() === 0 &&
+            !addMode() &&
+            (props.onOpenLightbox !== undefined ||
+              (props.editable !== false && props.onChangeAnnotations !== undefined) ||
+              props.renderTrailingActions !== undefined)
           }
         >
-          <View class="absolute top-2 right-2 z-20 flex-row items-center gap-1 rounded-md border border-line bg-elevated/95 p-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
+          <View
+            class={`absolute top-2 right-2 z-20 flex-row items-center gap-1 rounded-md border border-line bg-elevated/95 p-0.5 shadow-float ${
+              props.keepActionsVisible === true ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+            }`}
+          >
             <If when={props.editable !== false && props.onChangeAnnotations !== undefined}>
               <Button
                 size="compact"
@@ -626,14 +666,27 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
                 onClick={() => props.onOpenLightbox?.()}
               />
             </If>
+            {props.renderTrailingActions?.()}
           </View>
         </If>
-        <Image src={displaySrc()} accessibilityLabel={props.caption || props.src} class="h-full w-full object-contain" />
+        <Image
+          src={displaySrc()}
+          accessibilityLabel={props.caption || props.src}
+          class="h-full w-full object-contain"
+          onLoad={(e) => {
+            const cur = untracked(displaySrc);
+            if (cur && e.size.width > 0 && e.size.height > 0) {
+              const prev = untracked(natural);
+              if (prev?.src === cur && prev.width === e.size.width && prev.height === e.size.height) return;
+              natural.set({ src: cur, width: e.size.width, height: e.size.height });
+            }
+          }}
+        />
         <MediaAnnotationOverlay
           scopeId={props.scopeId}
           annotations={props.annotations}
           containerWidth={bounds().width > 0 ? bounds().width : 560}
-          containerHeight={bounds().height > 0 ? bounds().height : 256}
+          containerHeight={bounds().height > 0 ? bounds().height : fallbackStageHeight()}
           naturalWidth={natSame()?.width}
           naturalHeight={natSame()?.height}
           showOverlay={showOverlay()}
@@ -672,9 +725,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
                   }`}
                 >
                   <View class={`size-4 items-center justify-center rounded-full ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
-                    <Text class={`font-mono text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>
-                      {String(ann().number)}
-                    </Text>
+                    <Text class={`text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>{String(ann().number)}</Text>
                   </View>
                   <Text class={`max-w-44 truncate text-2xs ${isResolved() ? "text-faint line-through" : "text-ink"}`}>{ann().title}</Text>
                 </View>

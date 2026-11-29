@@ -200,7 +200,7 @@ function AgentVoiceChoice(props: { draft: Agent; patch: Patch }) {
           <View class="flex-row flex-wrap items-center gap-1">
             <Text class="text-xs text-muted">{t("web.agent.voiceNoSpeech")}</Text>
             <A href="/settings/voice" class="rounded-sm px-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus">
-              <Text class="text-xs font-medium text-water underline">{t("web.agent.voiceSettingsLink")}</Text>
+              <Text class="text-xs text-muted underline hover:text-ink">{t("web.agent.voiceSettingsLink")}</Text>
             </A>
             <Text class="text-xs text-muted">{t("web.agent.voiceSettingsAfter")}</Text>
           </View>

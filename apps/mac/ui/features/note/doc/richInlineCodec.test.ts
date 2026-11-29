@@ -1,8 +1,8 @@
 import "../../../infra/polyfill";
-import type { RichNodeJSON } from "nsh/base";
+import { Bold, Code, createRichEditor, Document, HardBreak, Italic, Paragraph, richExtension, RichLink, Strike, type RichNodeJSON } from "nsh/base";
 import { describe, expect, test } from "nsh/test";
 
-import { createVvRefNode, markdownToRichDoc, markdownToRichNodes, richDocToMarkdown, splitRichDocToParagraphMarkdowns } from "./richInlineCodec";
+import { createVvRefNode, labelVvRefs, markdownToRichDoc, markdownToRichNodes, richDocToMarkdown, splitRichDocToParagraphMarkdowns } from "./richInlineCodec";
 
 describe("richInlineCodec", () => {
   test("round-trips plain text, empty text, and hardBreaks losslessly", () => {
@@ -35,6 +35,14 @@ describe("richInlineCodec", () => {
     for (const s of samples) {
       expect(richDocToMarkdown(markdownToRichDoc(s))).toBe(s);
     }
+  });
+
+  test("labelVvRefs fills the drawn text of references without changing what is saved", () => {
+    const input = "See [[note:n1|Spec]] and #42.";
+    const labelled = labelVvRefs(markdownToRichDoc(input), (attrs) => (attrs.kind === "note" ? "Spec v2" : `#${attrs.id ?? ""} Ship it`));
+    const refs = (labelled.content?.[0]?.content ?? []).filter((n) => n.type === "vvRef");
+    expect(refs.map((n) => n.attrs?.["display"])).toEqual(["Spec v2", "#42 Ship it"]);
+    expect(richDocToMarkdown(labelled)).toBe(input);
   });
 
   test("parses vvRef atom nodes for notes, embedded issues, [[#N]], and CJK/slash-delimited #N refs while ignoring URL hashes", () => {
@@ -86,5 +94,25 @@ describe("richInlineCodec", () => {
     };
     expect(splitRichDocToParagraphMarkdowns(doc)).toEqual(["First **para**", "Second line 1\nSecond line 2"]);
     expect(richDocToMarkdown(doc)).toBe("First **para**\nSecond line 1\nSecond line 2");
+  });
+
+  test("allows inline code inside bold, italic, strike, and link marks in RichEditor without schema errors", () => {
+    const samples = [
+      "**机器 1 条命令退出码 `0`**：`build` / 启进程 / 请求核心接口返回 200",
+      "**use `a * b` here**",
+      "*italic `code` text*",
+      "~~strike `code` text~~",
+      "[docs `api`](https://vibevalley.dev)",
+    ];
+    const InlineCode = Code.extend({ mark: { excludes: "" } });
+    for (const sample of samples) {
+      const doc = markdownToRichDoc(sample);
+      const ed = createRichEditor({
+        extensions: [Document, Paragraph, richExtension("text"), HardBreak, Bold, Italic, InlineCode, Strike, RichLink],
+        doc,
+      });
+      expect(richDocToMarkdown(ed.doc)).toBe(sample);
+      ed.dispose();
+    }
   });
 });

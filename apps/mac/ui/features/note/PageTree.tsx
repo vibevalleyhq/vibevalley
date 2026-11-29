@@ -7,6 +7,7 @@ import { type Note, NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/p
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { motionClass, popupTransition } from "../../design/motion";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
@@ -56,6 +57,10 @@ function isDescendant(byId: ReadonlyMap<string, Note>, candidateId: string, ance
 }
 
 /** Collapsible hierarchical PageTree with search, 3+1 root/subpage creation, and cycle-safe `note.tree.move`. */
+/** The same inset as the sidebar's other rows, so tree icons line up with "All recent". */
+const TREE_INSET = 8;
+const TREE_STEP = 12;
+
 export function PageTree(props: PageTreeProps) {
   const queries = useQueryClient();
   const act = createAct((msg) => toast(msg, "bad"));
@@ -230,6 +235,7 @@ export function PageTree(props: PageTreeProps) {
               role="button"
               testID="page-tree-add-root"
               accessibilityLabel={t("web.note.tree.newRoot")}
+              tooltip={<Bubble text={t("web.note.tree.newRoot")} />}
               class="size-6 shrink-0 items-center justify-center rounded-md hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
             >
               <Icon name="add" size={14} tone="muted" />
@@ -366,8 +372,25 @@ function PageTreeRow(props: {
     <View
       testID={`page-tree-row-${props.row.note.id}`}
       class={`group relative h-7 flex-row items-center gap-1 rounded-md pr-7 ${props.active ? "bg-selected" : "hover:bg-hover"}`}
-      style={{ paddingLeft: 8 + props.row.depth * 14 }}
+      style={{ paddingLeft: TREE_INSET + props.row.depth * TREE_STEP }}
     >
+      {/* On a parent the disclosure takes the icon's place on hover instead of reserving a column. */}
+      <If when={props.row.hasChildren}>
+        <View
+          role="button"
+          testID={`page-tree-toggle-${props.row.note.id}`}
+          accessibilityLabel={props.row.note.title}
+          tooltip={<Bubble text={props.row.note.title} />}
+          accessibilityState={{ expanded: props.row.expanded }}
+          onPress={() => props.onToggleExpand(props.row.note.id)}
+          class={`absolute top-1.5 z-10 size-4 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 ${
+            props.active ? "bg-selected" : "bg-hover"
+          }`}
+          style={{ left: TREE_INSET + props.row.depth * TREE_STEP }}
+        >
+          <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="muted" />
+        </View>
+      </If>
       <View
         role="button"
         testID={`page-tree-item-${props.row.note.id}`}
@@ -381,19 +404,6 @@ function PageTreeRow(props: {
         </View>
         <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.row.note.title}</Text>
       </View>
-
-      <If when={props.row.hasChildren}>
-        <View
-          role="button"
-          testID={`page-tree-toggle-${props.row.note.id}`}
-          accessibilityLabel={props.row.note.title}
-          accessibilityState={{ expanded: props.row.expanded }}
-          onPress={() => props.onToggleExpand(props.row.note.id)}
-          class="size-5 shrink-0 items-center justify-center rounded-sm hover:bg-selected"
-        >
-          <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="faint" />
-        </View>
-      </If>
 
       <Menu
         open={menuOpen()}
@@ -409,7 +419,8 @@ function PageTreeRow(props: {
             role="button"
             testID={`page-tree-more-${props.row.note.id}`}
             accessibilityLabel={t("web.note.page.more")}
-            class="absolute top-1 right-1 size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 aria-expanded:bg-selected aria-expanded:opacity-100 hover:bg-selected"
+            tooltip={<Bubble text={t("web.note.page.more")} />}
+            class="absolute top-1 right-1 size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 aria-expanded:bg-selected aria-expanded:opacity-100 hover:bg-selected"
           >
             <Icon name="more" size={12} tone="muted" />
           </View>
