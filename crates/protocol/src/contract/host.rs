@@ -928,7 +928,7 @@ pub enum HostIslandActivityKind {
     Working,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostIslandGlanceRow {
     pub issue: String,
@@ -943,7 +943,7 @@ pub struct HostIslandGlanceRow {
     pub runtime_icon_path: Option<String>,
     pub activity_kind: HostIslandActivityKind,
     pub activity_detail: String,
-    pub elapsed_sec: Option<u64>,
+    pub since_ms: Option<i64>,
     pub needs_human: bool,
     pub ring_tone: Option<String>,
     pub show_runtime_badge: bool,
@@ -956,7 +956,7 @@ pub struct HostIslandGlanceStrip {
     pub waiting: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostIslandGlance {
     pub working: usize,

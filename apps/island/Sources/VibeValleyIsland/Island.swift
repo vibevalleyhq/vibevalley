@@ -87,11 +87,13 @@ final class IslandController {
   }
 
   func show(_ g: Glance) {
-    model.glance = g
+    if model.glance != g {
+      model.glance = g
+    }
     let shouldShow = !g.rows.isEmpty || g.triggerMode == .always
     guard shouldShow else {
-      model.open = false
-      panel.orderOut(nil)
+      if model.open { model.open = false }
+      if panel.isVisible { panel.orderOut(nil) }
       return
     }
     if g.rows.isEmpty && model.open {
@@ -157,14 +159,21 @@ final class IslandController {
   private func place(animated: Bool) {
     guard let screen = islandScreen() else { return }
     let shape = shapeOf(screen)
-    model.notchWidth = shape.notch?.width ?? 0
-    model.stripHeight = IslandLayout.stripHeight(shape)
+    let nextNotchWidth = shape.notch?.width ?? 0
+    if model.notchWidth != nextNotchWidth {
+      model.notchWidth = nextNotchWidth
+    }
+    let nextStripHeight = IslandLayout.stripHeight(shape)
+    if model.stripHeight != nextStripHeight {
+      model.stripHeight = nextStripHeight
+    }
     let frame = IslandLayout.frame(
       on: shape,
       open: model.open,
       rows: model.glance.rows.count,
       compactStyle: model.glance.compactStyle
     )
+    guard panel.frame != frame else { return }
     guard animated else { return panel.setFrame(frame, display: true) }
     NSAnimationContext.runAnimationGroup { context in
       context.duration = 0.2
@@ -309,9 +318,26 @@ private struct AgentAvatarView: View {
   let font: Font
   @State private var breathing = false
 
+  private var isAnimated: Bool {
+    row.tone == .working
+  }
+
+  private func syncBreathing(_ active: Bool) {
+    if active {
+      guard !breathing else { return }
+      withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+        breathing = true
+      }
+    } else if breathing {
+      withAnimation(.easeOut(duration: 0.15)) {
+        breathing = false
+      }
+    }
+  }
+
   var body: some View {
     let ring = ringColor(for: row)
-    let isAnimated = row.tone == .working || row.tone == .waiting
+    let active = isAnimated
 
     ZStack(alignment: .bottomTrailing) {
       ZStack {
@@ -332,14 +358,15 @@ private struct AgentAvatarView: View {
       .frame(width: size, height: size)
       .overlay(
         Circle()
-          .stroke(ring.opacity(isAnimated ? (breathing ? 1.0 : 0.45) : 0.95), lineWidth: 1.5)
+          .strokeBorder(ring, lineWidth: 1.5)
+          .drawingGroup()
+          .opacity(active ? (breathing ? 1.0 : 0.45) : 0.95)
       )
       .onAppear {
-        if isAnimated {
-          withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
-            breathing = true
-          }
-        }
+        syncBreathing(active)
+      }
+      .onChange(of: active) { next in
+        syncBreathing(next)
       }
 
       if showEngineBadge, row.showRuntimeBadge, let engineImage = AvatarImageCache.shared.image(at: row.runtimeIconPath) {
@@ -373,15 +400,18 @@ struct IslandView: View {
     VStack(spacing: 0) {
       strip.frame(height: model.stripHeight)
       if model.open && !model.glance.rows.isEmpty {
-        VStack(spacing: 0) {
-          ForEach(model.glance.rows.prefix(IslandLayout.maxRows)) { row in
-            RowView(
-              row: row,
-              titleFont: text(11.5, weight: .medium),
-              detailFont: text(10.5),
-              badgeFont: text(9.5, weight: .semibold),
-              onOpen: onOpen
-            )
+        TimelineView(.periodic(from: .now, by: 15)) { context in
+          VStack(spacing: 0) {
+            ForEach(model.glance.rows.prefix(IslandLayout.maxRows)) { row in
+              RowView(
+                row: row,
+                now: context.date,
+                titleFont: text(11.5, weight: .medium),
+                detailFont: text(10.5),
+                badgeFont: text(9.5, weight: .semibold),
+                onOpen: onOpen
+              )
+            }
           }
         }
         .padding(.vertical, IslandLayout.openPadding)
@@ -532,6 +562,7 @@ struct IslandView: View {
 
 private struct RowView: View {
   let row: IslandRow
+  let now: Date
   let titleFont: Font
   let detailFont: Font
   let badgeFont: Font
@@ -584,7 +615,9 @@ private struct RowView: View {
             .foregroundStyle(row.tone == .working ? dim : toneColor(row.tone))
             .lineLimit(1)
             .truncationMode(.tail)
-          if let sec = row.elapsedSec {
+          if let sinceMs = row.sinceMs, sinceMs > 0 {
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000.0)
+            let sec = Int(max(0, (nowMs - sinceMs) / 1000))
             Text("· \(formatElapsed(sec))")
               .font(detailFont)
               .foregroundStyle(dim.opacity(0.75))

@@ -5,14 +5,32 @@ import Foundation
 public final class AppletStorage: @unchecked Sendable {
   public static let maxKeys = 512
   public static let maxBytes = 262_144
+  public static let defaultFlushDelay: TimeInterval = 0.15
 
   public let fileURL: URL
+  private let flushDelay: TimeInterval
   private let lock = NSLock()
+  private let ioQueue = DispatchQueue(label: "dev.vibevalley.shim.applet-storage", qos: .utility)
   private var entries: [String: String]
+  private var dirty = false
+  private var pendingWorkItem: DispatchWorkItem?
 
-  public init(fileURL: URL) {
+  public init(fileURL: URL, flushDelay: TimeInterval = defaultFlushDelay) {
     self.fileURL = fileURL
+    self.flushDelay = max(0, flushDelay)
     self.entries = Self.loadFromDisk(at: fileURL)
+  }
+
+  deinit {
+    pendingWorkItem?.cancel()
+    pendingWorkItem = nil
+    if dirty {
+      let finalEntries = entries
+      let url = fileURL
+      ioQueue.sync {
+        Self.writeToDisk(finalEntries, at: url)
+      }
+    }
   }
 
   public convenience init(serverHome: String, noteId: String) {
@@ -60,6 +78,9 @@ public final class AppletStorage: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
 
+    if entries[key] == value {
+      return true
+    }
     if entries[key] == nil && entries.count >= Self.maxKeys {
       return false
     }
@@ -69,7 +90,7 @@ public final class AppletStorage: @unchecked Sendable {
     guard nextBytes <= Self.maxBytes else { return false }
 
     entries = next
-    saveToDiskLocked()
+    scheduleSaveLocked()
     return true
   }
 
@@ -77,7 +98,7 @@ public final class AppletStorage: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     guard entries.removeValue(forKey: key) != nil else { return }
-    saveToDiskLocked()
+    scheduleSaveLocked()
   }
 
   public func clear() {
@@ -85,7 +106,18 @@ public final class AppletStorage: @unchecked Sendable {
     defer { lock.unlock() }
     guard !entries.isEmpty else { return }
     entries.removeAll()
-    saveToDiskLocked()
+    scheduleSaveLocked()
+  }
+
+  /// Synchronously drains any debounced writes to disk. Call on window close / app termination.
+  public func flush() {
+    lock.withLock {
+      pendingWorkItem?.cancel()
+      pendingWorkItem = nil
+    }
+    ioQueue.sync {
+      writeIfDirtyOnIOQueue()
+    }
   }
 
   /// Generates an `@DocumentStart` script installing `window.vvStore` and bridging
@@ -160,12 +192,33 @@ public final class AppletStorage: @unchecked Sendable {
     return decoded
   }
 
-  private func saveToDiskLocked() {
-    let dir = fileURL.deletingLastPathComponent()
+  private func scheduleSaveLocked() {
+    dirty = true
+    pendingWorkItem?.cancel()
+    let item = DispatchWorkItem { [weak self] in
+      self?.writeIfDirtyOnIOQueue()
+    }
+    pendingWorkItem = item
+    ioQueue.asyncAfter(deadline: .now() + flushDelay, execute: item)
+  }
+
+  private func writeIfDirtyOnIOQueue() {
+    let snapshotToWrite: [String: String]? = lock.withLock {
+      guard dirty else { return nil }
+      dirty = false
+      pendingWorkItem = nil
+      return entries
+    }
+    guard let snapshotToWrite else { return }
+    Self.writeToDisk(snapshotToWrite, at: fileURL)
+  }
+
+  private static func writeToDisk(_ snapshot: [String: String], at url: URL) {
+    let dir = url.deletingLastPathComponent()
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
-    guard let data = try? encoder.encode(entries) else { return }
-    try? data.write(to: fileURL, options: .atomic)
+    guard let data = try? encoder.encode(snapshot) else { return }
+    try? data.write(to: url, options: .atomic)
   }
 }

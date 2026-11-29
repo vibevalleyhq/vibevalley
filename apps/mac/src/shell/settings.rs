@@ -198,14 +198,12 @@ impl Shell {
                     let mut state = crate::island::IslandState::default();
                     let mut current_settings = initial_settings;
                     let mut last_agent_fetch = std::time::Instant::now();
-                    let mut tick = tokio::time::interval(Duration::from_secs(5));
-                    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
                     let emit = |state: &mut crate::island::IslandState,
                                 settings: &crate::island::IslandSettings,
                                 routes: &parking_lot::RwLock<std::collections::HashMap<String, String>>,
                                 tx: &tokio::sync::mpsc::UnboundedSender<crate::island::Glance>| {
-                        let glance = state.build_glance(settings, crate::island::now_millis());
+                        let glance = state.build_glance(settings);
                         *routes.write() = state.routes.clone();
                         let _ = tx.send(glance);
                     };
@@ -276,9 +274,6 @@ impl Shell {
                                     }
                                 }
                                 updated
-                            }
-                            _ = tick.tick() => {
-                                !state.routes.is_empty()
                             }
                         };
                         if dirty {

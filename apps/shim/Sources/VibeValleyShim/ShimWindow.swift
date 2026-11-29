@@ -89,6 +89,10 @@ final class ShimWindowController: NSObject, NSWindowDelegate {
     window.makeKeyAndOrderFront(nil)
   }
 
+  func flushStorage() {
+    storage?.flush()
+  }
+
   func currentAttachmentMetrics() -> (width: Double, height: Double, scale: Double, displayId: UInt32?) {
     let size = window.contentView?.bounds.size ?? window.contentLayoutRect.size
     let width = max(Double(size.width), 1)
@@ -256,6 +260,10 @@ final class ShimWindowController: NSObject, NSWindowDelegate {
     onEmit?(.focus(focused: false))
   }
 
+  func windowWillClose(_ notification: Notification) {
+    storage?.flush()
+  }
+
   private func emitResizeIfAttached() {
     guard isAttached else { return }
     let metrics = currentAttachmentMetrics()
@@ -335,7 +343,7 @@ private final class ShimLayerView: NSView {
     }
     let area = NSTrackingArea(
       rect: .zero,
-      options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+      options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
       owner: self,
       userInfo: nil
     )
@@ -381,6 +389,7 @@ private final class ShimLayerView: NSView {
   }
 
   override func mouseMoved(with event: NSEvent) {
+    guard window?.isKeyWindow == true else { return }
     let pt = gpuiPoint(for: event)
     emit(.mouseMove(x: pt.x, y: pt.y, pressedButton: nil, modifiers: modifiers(from: event)))
   }

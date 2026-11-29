@@ -19,7 +19,7 @@ import Testing
   }
 
   @Test func readsEnrichedGlanceLineWithAvatarAndLiveActivity() {
-    let line = #"{"glance":{"working":1,"waiting":1,"strip":{"working":"1 在干","waiting":"1 等你"},"compactStyle":"countDots","triggerMode":"always","rows":[{"issue":"i9","number":9,"title":"修复灵动岛","doing":"阿狐 · 正在编辑 island.rs","tone":"working","agentId":"fox","agentName":"阿狐","agentCode":"W-01","avatarPath":"/tmp/avatar-frontend.png","runtimeIconPath":"/tmp/claude.png","activityKind":"editing","activityDetail":"正在编辑 island.rs","elapsedSec":42,"needsHuman":false,"ringTone":"leaf","showRuntimeBadge":true}]}}"#
+    let line = #"{"glance":{"working":1,"waiting":1,"strip":{"working":"1 在干","waiting":"1 等你"},"compactStyle":"countDots","triggerMode":"always","rows":[{"issue":"i9","number":9,"title":"修复灵动岛","doing":"阿狐 · 正在编辑 island.rs","tone":"working","agentId":"fox","agentName":"阿狐","agentCode":"W-01","avatarPath":"/tmp/avatar-frontend.png","runtimeIconPath":"/tmp/claude.png","activityKind":"editing","activityDetail":"正在编辑 island.rs","sinceMs":1700000000000,"needsHuman":false,"ringTone":"leaf","showRuntimeBadge":true}]}}"#
     let decoded = glance(fromLine: line)
     #expect(decoded?.compactStyle == .countDots)
     #expect(decoded?.triggerMode == .always)
@@ -31,7 +31,7 @@ import Testing
     #expect(row?.runtimeIconPath == "/tmp/claude.png")
     #expect(row?.activityKind == .editing)
     #expect(row?.activityDetail == "正在编辑 island.rs")
-    #expect(row?.elapsedSec == 42)
+    #expect(row?.sinceMs == 1_700_000_000_000)
     #expect(row?.needsHuman == false)
     #expect(row?.ringTone == "leaf")
     #expect(row?.showRuntimeBadge == true)
