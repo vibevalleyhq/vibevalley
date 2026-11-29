@@ -49,6 +49,17 @@ impl Render for Shell {
                 )
         });
         let launch = self.overlays.launch.clone().map(|o| div().absolute().inset_0().occlude().child(o));
+        // Until the workbench page commits its first frame the window would show a bare page colour; when no launch scene covers it
+        // (VDP and later windows), paint the rail and page so the hand-off has no blank flash.
+        let boot_placeholder = (launch.is_none() && !self.workspace.workbench_ready).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_row()
+                .bg(colors.bg)
+                .child(div().w(px(self.chrome.global_rail_width)).h_full().flex_none().bg(colors.surface).border_r_1().border_color(colors.border))
+        });
         let startup_pill = self.render_slow_startup_pill(cx);
         let startup_diagnostics = self.render_startup_diagnostics(cx);
         let inspector_overlay = self.render_inspector_overlay(window, cx);
@@ -363,6 +374,7 @@ impl Render for Shell {
             .children(inspector_overlay)
             .children(devtools_overlay)
             .children(devtools_capsule)
+            .children(boot_placeholder)
             .children(launch)
             .children(startup_pill)
             .children(startup_diagnostics);

@@ -867,7 +867,7 @@ export function RichInlineField(props: {
                 onPress={() => api.applyMark("code")}
                 class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isCodeActive() ? "bg-selected" : ""}`}
               >
-                <Text class={`font-mono text-2xs ${isCodeActive() ? "text-accent" : "text-ink"}`}>{"<>"}</Text>
+                <Icon name="terminal" size={13} tone={isCodeActive() ? "accent" : "ink"} />
               </View>
               <View
                 role="button"

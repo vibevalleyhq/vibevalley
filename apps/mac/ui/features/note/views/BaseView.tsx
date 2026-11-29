@@ -56,7 +56,7 @@ import {
   summaryOpLabel,
 } from "./baseModel";
 import { BaseRowDrawer } from "./BaseRowDrawer";
-import { AddColumnPopover, ColumnSchemaPopover } from "./BaseSchemaPopover";
+import { AddColumnPopover, ColumnSchemaPopover, type ColumnQuickActions } from "./BaseSchemaPopover";
 import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover, BaseSortPopover } from "./BaseToolbarPopovers";
 
 const DAY_MS = 86_400_000;
@@ -106,12 +106,17 @@ export function BaseView(props: BaseViewProps) {
   const timelineScale = signal<"week" | "month">("week");
   const runningColumnId = signal<string | undefined>(undefined);
   const tableViewportWidth = signal<number | undefined>(undefined);
+  const boardViewportWidth = signal(0);
+  const galleryViewportWidth = signal(0);
 
   const optimisticCells = signal<ReadonlyMap<string, Readonly<Record<string, BaseCellValue>>>>(new Map());
   const cellErrors = signal<ReadonlyMap<string, string>>(new Map());
   const focusedCell = signal<{ readonly rowId: string; readonly colId: string } | undefined>(undefined);
   // While a cell picker or editor is open, arrow keys belong to it; moving the grid focus underneath desyncs them.
   const cellEditing = signal(false);
+  // Row ids present when "add row" was pressed; the first id outside this set is the new row, which gets its title opened for typing.
+  const rowIdsBeforeAdd = signal<ReadonlySet<string> | undefined>(undefined);
+  const editRequestKey = signal<string | undefined>(undefined);
   const summaryPickerColId = signal<string | undefined>(undefined);
 
   // Drag state
@@ -250,7 +255,9 @@ export function BaseView(props: BaseViewProps) {
       });
   };
 
-  const addRow = () => {
+  const addRow = (preset?: Readonly<Record<string, BaseCellValue>>) => {
+    focusedCell.set(undefined);
+    rowIdsBeforeAdd.set(new Set(untracked(filteredRows).map((r) => r.id)));
     const cells: Record<string, BaseCellValue> = {};
     for (const col of rawColumns()) {
       if (col.kind === "formula") continue;
@@ -259,6 +266,7 @@ export function BaseView(props: BaseViewProps) {
     const titleCol = rawColumns().find((c) => c.isPrimary === true) ?? rawColumns().find((c) => c.kind === "text");
     // Leave the title empty: a placeholder like "New row 11" would be saved as real data.
     if (titleCol && !titleCol.defaultValue) cells[titleCol.id] = { _tag: "text", value: "" };
+    if (preset) Object.assign(cells, preset);
     void Promise.resolve(
       props.onUpsertRow({
         id: props.note.id,
@@ -266,8 +274,26 @@ export function BaseView(props: BaseViewProps) {
         cells,
         origin: "user",
       }),
-    ).catch((err) => toast(reasonOf(err), "bad"));
+    ).catch((err) => {
+      rowIdsBeforeAdd.set(undefined);
+      toast(reasonOf(err), "bad");
+    });
   };
+
+  createEffect(
+    () => {
+      const before = rowIdsBeforeAdd();
+      return before === undefined ? undefined : filteredRows().find((r) => !before.has(r.id));
+    },
+    (added) => {
+      if (added === undefined) return;
+      rowIdsBeforeAdd.set(undefined);
+      const colId = titleColumnId();
+      if (colId === undefined) return;
+      focusedCell.set({ rowId: added.id, colId });
+      editRequestKey.set(`${added.id}:${colId}`);
+    },
+  );
 
   const runAgentColumn = (columnId: string, rowIds?: readonly string[]) => {
     runningColumnId.set(columnId);
@@ -345,7 +371,7 @@ export function BaseView(props: BaseViewProps) {
         keymap.bind("left", () => navigateCell(cur.rowId, cur.colId, "left"), { when: "always" }),
         keymap.bind("right", () => navigateCell(cur.rowId, cur.colId, "right"), { when: "always" }),
         keymap.bind("tab", () => navigateCell(cur.rowId, cur.colId, "next"), { when: "always" }),
-        keymap.bind("shift-tab", () => navigateCell(cur.rowId, cur.colId, "prev"), { when: "always" }),
+        keymap.bind("shift+tab", () => navigateCell(cur.rowId, cur.colId, "prev"), { when: "always" }),
         keymap.bind("escape", () => focusedCell.set(undefined), { when: "always" }),
       ];
       return () => {
@@ -532,6 +558,26 @@ export function BaseView(props: BaseViewProps) {
 
   const colWidthOf = (col: BaseColumn): number => resolvedColumnWidths().get(col.id) ?? columnWidthPx(col);
   const totalTableWidth = computed(() => 40 + 64 + 16 + (props.onMutateColumn ? 96 : 0) + columns().reduce((sum, col) => sum + colWidthOf(col), 0));
+  const BOARD_LANE_WIDTH = 256;
+  const BOARD_GAP = 12;
+  const boardOverflows = computed(() => {
+    const avail = boardViewportWidth();
+    const need = boardGroups().length * (BOARD_LANE_WIDTH + BOARD_GAP) - BOARD_GAP + 2 * BOARD_GAP;
+    return avail > 0 && need > avail + 2;
+  });
+
+  // Gallery fills the row: as many columns as fit at the configured minimum card width, then the cards stretch to share the rest.
+  const GALLERY_GAP = 12;
+  const galleryCardWidth = computed((): number | undefined => {
+    const avail = galleryViewportWidth() - 2 * GALLERY_GAP;
+    if (avail <= 0) return undefined;
+    const gallery = activeView().gallery;
+    const book = gallery?.aspectRatio === "2:3";
+    const min = gallery?.cardSize === "sm" ? (book ? 176 : 224) : gallery?.cardSize === "lg" ? (book ? 240 : 320) : book ? 208 : 272;
+    const cols = Math.max(1, Math.floor((avail + GALLERY_GAP) / (min + GALLERY_GAP)));
+    return Math.floor((avail - GALLERY_GAP * (cols - 1)) / cols);
+  });
+
   const tableOverflows = computed(() => {
     const avail = tableViewportWidth();
     return avail !== undefined && avail > 0 && totalTableWidth() > avail + 2;
@@ -599,6 +645,30 @@ export function BaseView(props: BaseViewProps) {
     ).catch((err) => toast(reasonOf(err), "bad"));
   };
 
+  const patchActiveView = (patch: (view: BaseViewConfig) => BaseViewConfig) => {
+    if (!props.onMutateView) return;
+    const view = untracked(activeView);
+    void Promise.resolve(
+      props.onMutateView({
+        id: props.note.id,
+        sheetId: untracked(sheetId),
+        op: "update",
+        viewId: view.id,
+        view: patch(view),
+      }),
+    ).catch((err) => toast(reasonOf(err), "bad"));
+  };
+
+  const quickActionsFor = (col: BaseColumn): ColumnQuickActions | undefined => {
+    if (!props.onMutateView) return undefined;
+    const groupable = col.kind === "select" || col.kind === "multiSelect" || col.kind === "text" || col.kind === "agentRef";
+    return {
+      onSort: (desc) => patchActiveView((v) => ({ ...v, sorts: [{ columnId: col.id, desc }] })),
+      onGroup: groupable ? () => patchActiveView((v) => ({ ...v, groupBy: col.id })) : undefined,
+      onHide: col.isPrimary === true ? undefined : () => patchActiveView((v) => ({ ...v, hiddenColumns: [...new Set([...(v.hiddenColumns ?? []), col.id])] })),
+    };
+  };
+
   const setColumnSummaryOp = (colId: string, op: BaseSummaryOp | undefined) => {
     if (!props.onMutateView) return;
     const view = untracked(activeView);
@@ -636,7 +706,7 @@ export function BaseView(props: BaseViewProps) {
           onUpdateDecoration={updateDecoration}
         />
 
-        <View class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-side px-3 py-2">
+        <View class="shrink-0 gap-2 border-b border-line bg-side px-3 py-2">
           <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
             <If when={sheets().length > 0}>
               <View testID="base-sheet-tabs" class="flex-row items-center gap-1">
@@ -686,6 +756,13 @@ export function BaseView(props: BaseViewProps) {
                 onCreatedView={(vid) => props.onSelectView(sheetId(), vid)}
               />
             </If>
+            <If when={(props.snapshot?.decoration ?? activeView().decoration)?.subtitle}>
+              {(sub) => (
+                <Text testID="base-decoration-subtitle" class="ml-2 min-w-0 flex-1 truncate text-right text-xs text-faint">
+                  {sub()}
+                </Text>
+              )}
+            </If>
           </View>
 
           <View class="flex-row flex-wrap items-center gap-1.5">
@@ -723,6 +800,9 @@ export function BaseView(props: BaseViewProps) {
                 onMutateView={(req) => props.onMutateView?.(req)}
               />
             </If>
+            <If when={props.onMutateColumn !== undefined}>
+              <AddColumnPopover noteId={props.note.id} sheetId={sheetId()} disabled={isGlobalBusy()} onMutateColumn={(req) => props.onMutateColumn?.(req)} />
+            </If>
             <SearchField
               testid="base-filter-input"
               value={filterText()}
@@ -731,10 +811,11 @@ export function BaseView(props: BaseViewProps) {
               label={t("web.note.base.filterPlaceholder")}
               class="w-36"
             />
+            <View class="flex-1" />
             <Text testID="base-rows-count" class="font-mono text-2xs text-muted tabular-nums">
               {t("web.note.base.rowsCount", { n: filteredRows().length })}
             </Text>
-            <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={addRow}>
+            <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={() => addRow()}>
               {t("web.note.base.addRow")}
             </Button>
           </View>
@@ -870,6 +951,7 @@ export function BaseView(props: BaseViewProps) {
                                           canMutate={props.onMutateColumn !== undefined}
                                           onMutateColumn={(req) => props.onMutateColumn?.(req)}
                                           trigger={headerTrigger}
+                                          quick={quickActionsFor(col())}
                                         />
                                       </If>
                                       <If when={col().kind === "agentAction"}>
@@ -893,14 +975,6 @@ export function BaseView(props: BaseViewProps) {
                                   );
                                 }}
                               </Each>
-                              <If when={props.onMutateColumn !== undefined}>
-                                <AddColumnPopover
-                                  noteId={props.note.id}
-                                  sheetId={sheetId()}
-                                  disabled={isGlobalBusy()}
-                                  onMutateColumn={(req) => props.onMutateColumn?.(req)}
-                                />
-                              </If>
                             </View>
 
                             <Each of={filteredRows()} key={(r) => r.id}>
@@ -950,14 +1024,14 @@ export function BaseView(props: BaseViewProps) {
                                       selected() ? "bg-selected" : "bg-page hover:bg-hover"
                                     } ${dropRowTargetId() === row().id && draggingRowId() !== row().id ? "border-t-2 border-t-focus" : ""}`}
                                   >
-                                    <View class="w-10 shrink-0 flex-row items-center justify-center gap-0.5">
+                                    <View class="relative w-10 shrink-0 flex-row items-center justify-center">
                                       <If when={props.onMutateRow !== undefined}>
                                         <View
                                           testID={`base-row-drag-${row().id}`}
                                           {...rowDragPan.panHandlers}
-                                          class="size-4 items-center justify-center rounded-xs opacity-50 group-hover:opacity-100 hover:bg-selected"
+                                          class="absolute top-1 left-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 hover:bg-selected"
                                         >
-                                          <Text class="font-mono text-2xs text-faint">⋮⋮</Text>
+                                          <Icon name="more" size={11} tone="faint" />
                                         </View>
                                       </If>
                                       <View
@@ -999,6 +1073,8 @@ export function BaseView(props: BaseViewProps) {
                                               onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
                                               onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
                                               onEditingChange={(v) => cellEditing.set(v)}
+                                              editRequested={editRequestKey() === `${row().id}:${col().id}`}
+                                              onEditRequestHandled={() => editRequestKey.set(undefined)}
                                               onCommitCell={(colId, next) => commitCell(row(), colId, next)}
                                               onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
                                               onOpenNote={props.onOpenNote}
@@ -1026,6 +1102,19 @@ export function BaseView(props: BaseViewProps) {
                                 );
                               }}
                             </Each>
+
+                            <View
+                              role="button"
+                              testID="base-add-row-inline"
+                              accessibilityLabel={t("web.note.base.addRow")}
+                              onPress={() => {
+                                if (!untracked(isGlobalBusy)) addRow();
+                              }}
+                              class="h-8 flex-row items-center gap-1.5 border-t border-line px-3 hover:bg-hover"
+                            >
+                              <Icon name="add" size={12} tone="faint" />
+                              <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
+                            </View>
 
                             <If when={summaries().length > 0 || props.onMutateView !== undefined}>
                               <View testID="base-table-summary" class="flex-row items-center border-t border-line bg-side px-2 py-1.5">
@@ -1119,114 +1208,151 @@ export function BaseView(props: BaseViewProps) {
               <If when={viewKind() === "board"}>
                 <>
                   <VdpAnchor testId="base-board-view" role="region" />
-                  <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
-                    <Each of={boardGroups()} key={(g) => g.key}>
-                      {(group) => {
-                        const gCol = () => groupColumn();
-                        const opt = () => (gCol() ? findSelectOption(gCol()!, group().key) : undefined);
-                        const toneLook = () => optionToneLook(opt()?.color);
-                        return (
-                          <View
-                            testID={`base-board-lane-${group().key}`}
-                            onLayout={(e) => {
-                              laneLayouts.set(group().key, {
-                                x: e.bounds.origin.x,
-                                y: e.bounds.origin.y,
-                                width: e.bounds.size.width,
-                                height: e.bounds.size.height,
-                              });
-                            }}
-                            class={`w-72 shrink-0 gap-2 rounded-xl border p-2.5 ${
-                              dropLaneKey() === group().key ? "border-focus bg-selected/40" : "border-line bg-side"
-                            }`}
-                          >
-                            <View class="flex-row items-center justify-between gap-2 px-1">
-                              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                                <View class={`h-5 items-center justify-center rounded-sm px-2 ${toneLook().bgClass}`}>
-                                  <Text class={`truncate text-xs font-semibold ${toneLook().textClass}`}>{group().label}</Text>
+                  <View
+                    class="relative min-h-0 flex-1"
+                    onLayout={(e) => {
+                      const w = Math.floor(e.bounds.size.width);
+                      if (w !== untracked(boardViewportWidth)) boardViewportWidth.set(w);
+                    }}
+                  >
+                    <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
+                      <Each of={boardGroups()} key={(g) => g.key}>
+                        {(group) => {
+                          const gCol = () => groupColumn();
+                          const opt = () => (gCol() ? findSelectOption(gCol()!, group().key) : undefined);
+                          const toneLook = () => optionToneLook(opt()?.color);
+                          return (
+                            <View
+                              testID={`base-board-lane-${group().key}`}
+                              onLayout={(e) => {
+                                laneLayouts.set(group().key, {
+                                  x: e.bounds.origin.x,
+                                  y: e.bounds.origin.y,
+                                  width: e.bounds.size.width,
+                                  height: e.bounds.size.height,
+                                });
+                              }}
+                              class={`w-64 shrink-0 gap-2 rounded-xl border p-2.5 ${
+                                dropLaneKey() === group().key ? "border-focus bg-selected/40" : "border-line bg-side"
+                              }`}
+                            >
+                              <View class="flex-row items-center justify-between gap-2 px-1">
+                                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                                  <View class={`h-5 items-center justify-center rounded-sm px-2 ${toneLook().bgClass}`}>
+                                    <Text class={`truncate text-xs font-semibold ${toneLook().textClass}`}>{group().label}</Text>
+                                  </View>
                                 </View>
+                                <CountPill count={group().count} />
                               </View>
-                              <CountPill count={group().count} />
-                            </View>
 
-                            <View class="gap-2">
-                              <Each of={group().rowIds} key={(id) => id}>
-                                {(rowId) => {
-                                  const row = () => rowsById().get(rowId());
-                                  const cardPan = PanResponder.create({
-                                    onStartShouldSetPanResponder: () => false,
-                                    onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > 8,
-                                    onPanResponderGrant: () => {
-                                      draggingCard.set({ rowId: rowId(), fromLane: group().key });
-                                      dropLaneKey.set(group().key);
-                                    },
-                                    onPanResponderMove: (_, g) => {
-                                      const ownLane = laneLayouts.get(group().key);
-                                      if (!ownLane) return;
-                                      const px = ownLane.x + ownLane.width / 2 + g.dx;
-                                      let hitLane = group().key;
-                                      for (const [lKey, b] of laneLayouts) {
-                                        if (px >= b.x && px <= b.x + b.width) {
-                                          hitLane = lKey;
-                                          break;
+                              <View class="gap-2">
+                                <Each of={group().rowIds} key={(id) => id}>
+                                  {(rowId) => {
+                                    const row = () => rowsById().get(rowId());
+                                    const cardPan = PanResponder.create({
+                                      onStartShouldSetPanResponder: () => false,
+                                      onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > 8,
+                                      onPanResponderGrant: () => {
+                                        draggingCard.set({ rowId: rowId(), fromLane: group().key });
+                                        dropLaneKey.set(group().key);
+                                      },
+                                      onPanResponderMove: (_, g) => {
+                                        const ownLane = laneLayouts.get(group().key);
+                                        if (!ownLane) return;
+                                        const px = ownLane.x + ownLane.width / 2 + g.dx;
+                                        let hitLane = group().key;
+                                        for (const [lKey, b] of laneLayouts) {
+                                          if (px >= b.x && px <= b.x + b.width) {
+                                            hitLane = lKey;
+                                            break;
+                                          }
                                         }
-                                      }
-                                      dropLaneKey.set(hitLane);
-                                    },
-                                    onPanResponderRelease: () => {
-                                      const drag = untracked(draggingCard);
-                                      const targetLane = untracked(dropLaneKey);
-                                      draggingCard.set(undefined);
-                                      dropLaneKey.set(undefined);
-                                      const targetRow = rowsById().get(rowId());
-                                      const gc = gCol();
-                                      if (drag && targetLane && targetLane !== drag.fromLane && targetRow && gc) {
-                                        const nextVal = targetLane === "_uncategorized" ? "" : targetLane;
-                                        commitCell(targetRow, gc.id, { _tag: "text", value: nextVal });
-                                      }
-                                    },
-                                  });
+                                        dropLaneKey.set(hitLane);
+                                      },
+                                      onPanResponderRelease: () => {
+                                        const drag = untracked(draggingCard);
+                                        const targetLane = untracked(dropLaneKey);
+                                        draggingCard.set(undefined);
+                                        dropLaneKey.set(undefined);
+                                        const targetRow = rowsById().get(rowId());
+                                        const gc = gCol();
+                                        if (drag && targetLane && targetLane !== drag.fromLane && targetRow && gc) {
+                                          const nextVal = targetLane === "_uncategorized" ? "" : targetLane;
+                                          commitCell(targetRow, gc.id, { _tag: "text", value: nextVal });
+                                        }
+                                      },
+                                    });
 
-                                  return (
-                                    <If when={row()}>
-                                      {(r) => (
-                                        <View
-                                          role="button"
-                                          testID={`base-board-card-${r().id}`}
-                                          {...cardPan.panHandlers}
-                                          onPress={() => selectedRowId.set(r().id)}
-                                          class={`gap-2 rounded-lg border p-2.5 ${
-                                            selectedRowId() === r().id ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
-                                          }`}
-                                        >
-                                          <View class="flex-row items-center justify-between gap-2">
-                                            <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), columns())}</Text>
-                                            <If when={r().noteId}>
-                                              <Icon name="notes" size={12} tone="accent" />
-                                            </If>
+                                    return (
+                                      <If when={row()}>
+                                        {(r) => (
+                                          <View
+                                            role="button"
+                                            testID={`base-board-card-${r().id}`}
+                                            {...cardPan.panHandlers}
+                                            onPress={() => selectedRowId.set(r().id)}
+                                            class={`gap-2 rounded-lg border p-2.5 ${
+                                              selectedRowId() === r().id ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
+                                            }`}
+                                          >
+                                            <View class="flex-row items-center justify-between gap-2">
+                                              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), columns())}</Text>
+                                              <If when={r().noteId}>
+                                                <Icon name="notes" size={12} tone="accent" />
+                                              </If>
+                                            </View>
+                                            <View class="gap-1">
+                                              <Each of={previewColumns()} key={(c) => c.id}>
+                                                {(col) => (
+                                                  <View class="flex-row items-center gap-2">
+                                                    <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
+                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
+                                                  </View>
+                                                )}
+                                              </Each>
+                                            </View>
                                           </View>
-                                          <View class="gap-1">
-                                            <Each of={previewColumns()} key={(c) => c.id}>
-                                              {(col) => (
-                                                <View class="flex-row items-center justify-between gap-2">
-                                                  <Text class="w-20 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
-                                                  <Text class="min-w-0 flex-1 truncate text-right text-2xs text-muted">{formatPreviewCell(r(), col())}</Text>
-                                                </View>
-                                              )}
-                                            </Each>
-                                          </View>
-                                        </View>
-                                      )}
-                                    </If>
+                                        )}
+                                      </If>
+                                    );
+                                  }}
+                                </Each>
+                              </View>
+                              <View
+                                role="button"
+                                testID={`base-board-add-${group().key}`}
+                                accessibilityLabel={t("web.note.base.addRow")}
+                                onPress={() => {
+                                  const gc = gCol();
+                                  if (untracked(isGlobalBusy)) return;
+                                  addRow(
+                                    gc !== undefined && group().key !== "_uncategorized" && group().key !== "_all"
+                                      ? {
+                                          [gc.id]: gc.kind === "multiSelect" ? { _tag: "strings", items: [group().key] } : { _tag: "text", value: group().key },
+                                        }
+                                      : undefined,
                                   );
                                 }}
-                              </Each>
+                                class="h-7 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-hover"
+                              >
+                                <Icon name="add" size={12} tone="faint" />
+                                <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
+                              </View>
                             </View>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </Scroll>
+                          );
+                        }}
+                      </Each>
+                    </Scroll>
+                    <If when={boardOverflows()}>
+                      <View
+                        testID="base-board-overflow-hint"
+                        class="pointer-events-none absolute top-0 right-0 bottom-0 w-10 items-center justify-center"
+                        style={{ backgroundColor: mix("page", 0.7) }}
+                      >
+                        <Icon name="next" size={14} tone="faint" />
+                      </View>
+                    </If>
+                  </View>
                 </>
               </If>
 
@@ -1235,7 +1361,13 @@ export function BaseView(props: BaseViewProps) {
                   <VdpAnchor testId="base-gallery-view" role="region" />
                   <Scroll testID="base-gallery-view" class="min-h-0 flex-1" contentClass="p-3">
                     <If when={filteredRows().length > 0} else={<Empty icon="image">{t("web.note.base.empty")}</Empty>}>
-                      <View class="flex-row flex-wrap gap-3">
+                      <View
+                        class="w-full flex-row flex-wrap gap-3"
+                        onLayout={(e) => {
+                          const w = Math.floor(e.bounds.size.width) + 2 * GALLERY_GAP;
+                          if (w !== untracked(galleryViewportWidth)) galleryViewportWidth.set(w);
+                        }}
+                      >
                         <Each of={filteredRows()} key={(r) => r.id}>
                           {(row) => (
                             <BaseGalleryCard
@@ -1243,6 +1375,7 @@ export function BaseView(props: BaseViewProps) {
                               row={row()}
                               columns={columns()}
                               gallery={activeView().gallery}
+                              width={galleryCardWidth()}
                               notes={props.notes}
                               issues={props.issues}
                               agents={agents()}

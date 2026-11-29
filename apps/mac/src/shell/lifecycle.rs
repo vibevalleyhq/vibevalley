@@ -39,6 +39,7 @@ impl Shell {
                 this.workspace.workbench_ready = true;
                 this.chrome.workbench.read(cx).push_update_state(crate::update::state(), cx);
                 this.finish_opening(true, cx);
+                cx.notify();
             }
         });
         let mut update_rx = crate::update::subscribe();

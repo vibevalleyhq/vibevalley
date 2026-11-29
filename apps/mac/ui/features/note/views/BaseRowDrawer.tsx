@@ -15,7 +15,7 @@ import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockDocView } from "../BlockDocView";
 import { noteDocQuery } from "../store";
 import { BaseCellControl } from "./BaseCell";
-import { cleanWikilinkText, columnKindIcon, rowTitleOf } from "./baseModel";
+import { columnKindIcon, rowTitleOf } from "./baseModel";
 
 export type BaseRowDrawerMode = "side" | "modal" | "full";
 
@@ -41,10 +41,6 @@ interface BaseRowDrawerProps {
   readonly onCreatePageForRow?: ((row: BaseRow) => Promise<NoteId | undefined>) | undefined;
   readonly onSetRowInTree?: ((noteId: NoteId, inTree: boolean) => Promise<void> | void) | undefined;
   readonly onDeleteRow?: ((rowId: string) => Promise<void> | void) | undefined;
-}
-
-function docExcerptOf(page: Note): string | undefined {
-  return page.preview?._tag === "doc" ? page.preview.excerpt : undefined;
 }
 
 /** 3-mode Row=Page inspector (side peek / centered modal / full-width) with schema hints, tree toggle, delete row, and live BlockDocView. */
@@ -216,12 +212,6 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
               <If when={linkedNote()} else={<Text class="text-xs text-muted">{title()}</Text>}>
                 {(page) => (
                   <View class="min-h-48 gap-2">
-                    <If when={docExcerptOf(page())}>
-                      {(excerpt) => {
-                        const cleaned = () => cleanWikilinkText(excerpt(), props.notesById);
-                        return <If when={cleaned()}>{(txt) => <Text class="line-clamp-2 text-xs text-muted">{txt()}</Text>}</If>;
-                      }}
-                    </If>
                     <BlockDocView
                       embedded
                       note={page()}

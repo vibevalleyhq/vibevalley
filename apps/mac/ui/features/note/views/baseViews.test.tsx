@@ -78,7 +78,8 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
 
   await app.waitFor("id:note-base-view");
   expect(app.count("id:base-table-view")).toBe(1);
-  expect(app.count("id:base-decoration-banner")).toBe(1);
+  expect(app.count("id:base-decoration-banner")).toBe(0);
+  expect(app.count("id:base-decoration-subtitle")).toBe(1);
   expect(app.count("id:base-table-summary")).toBe(1);
   expect(app.count("id:base-summary-strip")).toBe(0);
   expect(app.texts()).toContain("Sum: 30");
@@ -213,4 +214,40 @@ test("regression: baseCellAsMediaItems preserves data:image URIs intact without 
   expect(baseCellAsMediaItems({ _tag: "text", value: dataUri })).toEqual([dataUri]);
   expect(baseCellAsMediaItems({ _tag: "text", value: "asset/a.png, asset/b.png" })).toEqual(["asset/a.png", "asset/b.png"]);
   expect(baseCellAsMediaItems({ _tag: "strings", items: [dataUri, ""] })).toEqual([dataUri]);
+});
+
+test("Base grid selects before editing, column headers open a quick menu, kind changes confirm, and a new row opens its title", async () => {
+  setLocale("en");
+  const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
+  await app.waitFor("id:note-base-view");
+
+  // First press on an unselected cell only selects it; the second press opens the picker.
+  await app.press("id:base-cell-select-r1-c_status");
+  expect(app.count("id:base-cell-select-opt-r1-c_status-todo")).toBe(0);
+  await app.press("id:base-cell-select-r1-c_status");
+  await app.waitFor("id:base-cell-select-opt-r1-c_status-todo");
+  expect(app.count("id:base-cell-select-clear-r1-c_status")).toBe(1);
+  await app.press("id:base-cell-select-opt-r1-c_status-done");
+
+  // Header → quick menu → sort writes a single-rule view and the toolbar names it.
+  await app.press("id:base-col-header-c_score");
+  await app.waitFor("id:base-col-menu-c_score");
+  await app.press("id:base-col-menu-desc-c_score");
+  await app.waitFor("text:Sort: Score descending");
+
+  // Edit field… → a kind change asks once more before saving.
+  await app.press("id:base-col-header-c_score");
+  await app.press("id:base-col-menu-edit-c_score");
+  await app.waitFor("id:base-schema-popover-c_score");
+  expect(app.count("id:base-schema-kind-warning-c_score")).toBe(0);
+
+  // Delete from the menu needs a second press.
+  await app.press("id:base-col-header-c_url");
+  await app.press("id:base-col-menu-delete-c_url");
+  await app.waitFor("text:Click again to delete");
+
+  // The inline footer row adds a row and opens its empty title for typing.
+  await app.press("id:base-add-row-inline");
+  await app.waitFor("text:upsert:new");
+  await app.waitFor("id:base-cell-input-r-3-c_title");
 });

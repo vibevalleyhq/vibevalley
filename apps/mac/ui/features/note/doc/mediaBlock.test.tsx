@@ -109,9 +109,9 @@ describe("MediaBlockView minimal shell, inline caption editing, and multi-image 
 
     // Edit trigger exists and opens popover on press.
     await app.press("id:doc-media-edit-m1");
-    await app.waitFor("text:video");
+    await app.waitFor("text:Video");
     await app.keyboard.press("escape");
-    await app.waitFor("text:video", { state: "gone" });
+    await app.waitFor("text:Video", { state: "gone" });
 
     // 2. Empty caption renders nothing (zero height); populated caption renders and edits inline.
     expect(app.count("id:doc-media-caption-m1")).toBe(0);

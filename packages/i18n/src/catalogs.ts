@@ -2616,6 +2616,7 @@ export const catalogs = {
       doc: {
         addBlock: "添加内容块",
         slidesCount: "{n} 页",
+        emptyHint: "点击开始写，或输入 / 插入内容块",
         empty: "空白文档——添加一个内容块开始",
         presenter: "演示模式",
         outline: "大纲",
@@ -2659,6 +2660,7 @@ export const catalogs = {
         bookmarkOpen: "打开链接",
         bookmarkEdit: "编辑书签",
         titleOptional: "标题（可选）",
+        mediaKind: { image: "图片", video: "视频", audio: "音频" },
         descOptional: "描述（可选）",
         columnsCount: "{n} 栏",
         slideLabel: "第 {n} 页",
@@ -2770,6 +2772,7 @@ export const catalogs = {
         board: "看板",
         gallery: "画廊",
         timeline: "时间线",
+        addRowInline: "新增",
         addRow: "新增一行",
         runAgentColumn: "运行 Agent",
         runningAgentColumn: "运行中…",
@@ -2791,6 +2794,7 @@ export const catalogs = {
         },
         drawerLayout: "切换为{mode}",
         deleteRowConfirm: "再点一次删除这一行及其页面",
+        createOption: "新建选项「{value}」",
         clearValue: "清空",
         drawerSide: "右侧抽屉",
         drawerModal: "居中宽窗",
@@ -2805,11 +2809,24 @@ export const catalogs = {
         columnDesc: "字段说明",
         requiredField: "必填",
         uniqueField: "唯一值",
-        strictOptions: "严格限制选项",
         allowCreateOption: "允许新建选项",
-        freezeColumn: "冻结列",
         deleteColumn: "删除列",
         deleteRow: "删除行",
+        requiredHint: "这一列不能留空",
+        uniqueHint: "每一行的值都不能重复",
+        allowCreateHint: "填写时可以输入新的选项；不勾选则只能从已有选项里选",
+        kindChangeWarning: "从「{from}」改为「{to}」后，这一列已有的值会按新类型转换，转换不了的会清空。",
+        confirmKindChange: "确认改类型",
+        colMenu: {
+          sortAsc: "升序排列",
+          sortDesc: "降序排列",
+          group: "按此字段分组",
+          hide: "隐藏字段",
+          freeze: "冻结此列",
+          unfreeze: "取消冻结",
+          edit: "编辑字段…",
+          confirmDelete: "再点一次删除",
+        },
         constraintsTitle: "值域约束",
         minValue: "最小值",
         maxValue: "最大值",
@@ -2818,6 +2835,10 @@ export const catalogs = {
         agentPrompt: "Agent 提示词模板",
         optionsList: "候选项",
         toolbarFilter: "筛选",
+        sortSummary: "排序：{field} {dir}",
+        sortAsc: "升序",
+        sortDesc: "降序",
+        groupSummary: "分组：{field}",
         toolbarSort: "排序",
         toolbarGroup: "分组",
         toolbarFields: "字段",
@@ -7177,6 +7198,7 @@ export const catalogs = {
       doc: {
         addBlock: "Add block",
         slidesCount: "{n} slides",
+        emptyHint: "Click to start writing, or type / to insert a block",
         empty: "Empty document — add a block to start",
         presenter: "Presenter",
         outline: "Outline",
@@ -7220,6 +7242,7 @@ export const catalogs = {
         bookmarkOpen: "Open URL",
         bookmarkEdit: "Edit bookmark",
         titleOptional: "Title (optional)",
+        mediaKind: { image: "Image", video: "Video", audio: "Audio" },
         descOptional: "Description (optional)",
         columnsCount: "{n} Columns",
         slideLabel: "Slide {n}",
@@ -7331,6 +7354,7 @@ export const catalogs = {
         board: "Board",
         gallery: "Gallery",
         timeline: "Timeline",
+        addRowInline: "New",
         addRow: "Add row",
         runAgentColumn: "Run Agent",
         runningAgentColumn: "Running…",
@@ -7352,6 +7376,7 @@ export const catalogs = {
         },
         drawerLayout: "Switch to {mode}",
         deleteRowConfirm: "Click again to delete this row and its page",
+        createOption: "Create option “{value}”",
         clearValue: "Clear",
         drawerSide: "Side Drawer",
         drawerModal: "Center Modal",
@@ -7366,11 +7391,24 @@ export const catalogs = {
         columnDesc: "Description",
         requiredField: "Required",
         uniqueField: "Unique",
-        strictOptions: "Strict options",
         allowCreateOption: "Allow creating options",
-        freezeColumn: "Freeze column",
         deleteColumn: "Delete column",
         deleteRow: "Delete row",
+        requiredHint: "Every row must fill this field",
+        uniqueHint: "No two rows may share a value",
+        allowCreateHint: "Typing a new value adds an option; unchecked limits cells to existing options",
+        kindChangeWarning: "Changing from {from} to {to} converts existing values; values that cannot convert are cleared.",
+        confirmKindChange: "Confirm type change",
+        colMenu: {
+          sortAsc: "Sort ascending",
+          sortDesc: "Sort descending",
+          group: "Group by this field",
+          hide: "Hide field",
+          freeze: "Freeze column",
+          unfreeze: "Unfreeze",
+          edit: "Edit field…",
+          confirmDelete: "Click again to delete",
+        },
         constraintsTitle: "Constraints",
         minValue: "Min value",
         maxValue: "Max value",
@@ -7379,6 +7417,10 @@ export const catalogs = {
         agentPrompt: "Agent prompt template",
         optionsList: "Options",
         toolbarFilter: "Filter",
+        sortSummary: "Sort: {field} {dir}",
+        sortAsc: "ascending",
+        sortDesc: "descending",
+        groupSummary: "Group: {field}",
         toolbarSort: "Sort",
         toolbarGroup: "Group",
         toolbarFields: "Fields",
@@ -11783,6 +11825,7 @@ export interface Messages {
   "web.note.base.addOption": undefined;
   "web.note.base.addOptionPlaceholder": undefined;
   "web.note.base.addRow": undefined;
+  "web.note.base.addRowInline": undefined;
   "web.note.base.addSortRule": undefined;
   "web.note.base.addView": undefined;
   "web.note.base.agentPrompt": undefined;
@@ -11796,6 +11839,7 @@ export interface Messages {
   "web.note.base.agentStatus.running": undefined;
   "web.note.base.agentStatus.spawned": undefined;
   "web.note.base.agentStatus.working": undefined;
+  "web.note.base.allowCreateHint": undefined;
   "web.note.base.allowCreateOption": undefined;
   "web.note.base.ascending": undefined;
   "web.note.base.aspect16x9": undefined;
@@ -11806,13 +11850,23 @@ export interface Messages {
   "web.note.base.board": undefined;
   "web.note.base.cardFit": undefined;
   "web.note.base.clearValue": undefined;
+  "web.note.base.colMenu.confirmDelete": undefined;
+  "web.note.base.colMenu.edit": undefined;
+  "web.note.base.colMenu.freeze": undefined;
+  "web.note.base.colMenu.group": undefined;
+  "web.note.base.colMenu.hide": undefined;
+  "web.note.base.colMenu.sortAsc": undefined;
+  "web.note.base.colMenu.sortDesc": undefined;
+  "web.note.base.colMenu.unfreeze": undefined;
   "web.note.base.columnDesc": undefined;
   "web.note.base.columnKind": undefined;
   "web.note.base.columnName": undefined;
+  "web.note.base.confirmKindChange": undefined;
   "web.note.base.conjunctionAnd": undefined;
   "web.note.base.conjunctionOr": undefined;
   "web.note.base.constraintsTitle": undefined;
   "web.note.base.coverColumn": undefined;
+  "web.note.base.createOption": { readonly value: string | number };
   "web.note.base.deleteColumn": undefined;
   "web.note.base.deleteRow": undefined;
   "web.note.base.deleteRowConfirm": undefined;
@@ -11826,11 +11880,12 @@ export interface Messages {
   "web.note.base.fitContain": undefined;
   "web.note.base.fitCover": undefined;
   "web.note.base.formulaPlaceholder": { readonly Price: string | number; readonly Qty: string | number };
-  "web.note.base.freezeColumn": undefined;
   "web.note.base.gallery": undefined;
   "web.note.base.gallerySettings": undefined;
+  "web.note.base.groupSummary": { readonly field: string | number };
   "web.note.base.hideEmptyGroups": undefined;
   "web.note.base.hideFromTree": undefined;
+  "web.note.base.kindChangeWarning": { readonly from: string | number; readonly to: string | number };
   "web.note.base.kinds.agentAction": undefined;
   "web.note.base.kinds.agentRef": undefined;
   "web.note.base.kinds.checkbox": undefined;
@@ -11854,10 +11909,13 @@ export interface Messages {
   "web.note.base.pattern": undefined;
   "web.note.base.promoteToTree": undefined;
   "web.note.base.requiredField": undefined;
+  "web.note.base.requiredHint": undefined;
   "web.note.base.rowsCount": { readonly n: string | number };
   "web.note.base.runAgentColumn": undefined;
   "web.note.base.runningAgentColumn": undefined;
-  "web.note.base.strictOptions": undefined;
+  "web.note.base.sortAsc": undefined;
+  "web.note.base.sortDesc": undefined;
+  "web.note.base.sortSummary": { readonly dir: string | number; readonly field: string | number };
   "web.note.base.summary.avg": undefined;
   "web.note.base.summary.count": undefined;
   "web.note.base.summary.countEmpty": undefined;
@@ -11876,6 +11934,7 @@ export interface Messages {
   "web.note.base.toolbarSort": undefined;
   "web.note.base.uncategorized": undefined;
   "web.note.base.uniqueField": undefined;
+  "web.note.base.uniqueHint": undefined;
   "web.note.blocks.saved": undefined;
   "web.note.blocks.start": undefined;
   "web.note.blocks.user": undefined;
@@ -11953,6 +12012,7 @@ export interface Messages {
   "web.note.doc.diagramPreviewError": undefined;
   "web.note.doc.duplicate": undefined;
   "web.note.doc.empty": undefined;
+  "web.note.doc.emptyHint": undefined;
   "web.note.doc.groupActions": undefined;
   "web.note.doc.groupBlockOptions": undefined;
   "web.note.doc.groupInsert": undefined;
@@ -11964,6 +12024,9 @@ export interface Messages {
   "web.note.doc.italic": undefined;
   "web.note.doc.link": undefined;
   "web.note.doc.listItemPlaceholder": undefined;
+  "web.note.doc.mediaKind.audio": undefined;
+  "web.note.doc.mediaKind.image": undefined;
+  "web.note.doc.mediaKind.video": undefined;
   "web.note.doc.moveDown": undefined;
   "web.note.doc.moveUp": undefined;
   "web.note.doc.noAfterAsset": undefined;

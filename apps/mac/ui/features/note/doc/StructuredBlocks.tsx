@@ -1156,9 +1156,10 @@ export function ColumnsBlockView(props: {
       }}
       onMouseUp={finishSplitDrag}
       onMouseLeave={finishSplitDrag}
-      class="group/cols min-w-0 py-1"
+      class="group/cols relative min-w-0 py-1"
     >
-      <View class="mb-1 flex-row items-center justify-end gap-1 opacity-0 group-hover/cols:opacity-100 focus-within:opacity-100">
+      {/* Floating controls: an invisible row in the flow would leave a blank band above every column block. */}
+      <View class="absolute -top-6 right-0 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover/cols:opacity-100 focus-within:opacity-100">
         <Each of={[2, 3, 4] as const} key={(n) => `cols-${n}`}>
           {(n) => (
             <View
@@ -1239,7 +1240,7 @@ export function ColumnsBlockView(props: {
                   style={paneStyle()}
                   class={`group/colpane relative min-w-0 gap-0 rounded-md px-1 py-0.5 ${isDropTarget() ? "border border-accent bg-water/10" : "border border-transparent"}`}
                 >
-                  <View class="mb-0.5 flex-row items-center justify-end gap-0.5 opacity-0 group-hover/colpane:opacity-100 focus-within:opacity-100">
+                  <View class="absolute top-0 right-0 z-10 flex-row items-center gap-0.5 opacity-0 group-hover/colpane:opacity-100 focus-within:opacity-100">
                     <Menu
                       placement="bottom"
                       align="end"

@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
+import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 import { Input, Menu, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -22,9 +22,9 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
-import { Empty } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
+import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
@@ -361,7 +361,9 @@ export function BlockDocView(props: BlockDocViewProps) {
   const slideIndices = computed(() => computeSlideIndices(blocks()));
   const annotationIndex = computed(() => buildDocAnnotationIndex(blocks()));
   const outlineEntries = computed(() => extractTocEntries(visibleBlocks(), 3));
-  const showOutlineRail = computed(() => outlineEntries().length >= 2 && windowSize().width >= 1100);
+  const docAreaWidth = signal(0);
+  // The rail floats over the right margin so the body column stays centred whether or not it shows. It may overlap the column's 48px right padding, never its text: 768 + 2 × (176 − 48).
+  const showOutlineRail = computed(() => outlineEntries().length >= 2 && docAreaWidth() >= 1024);
   const activeSuggestions = computed(() => props.suggestions ?? ownedSuggestions?.suggestions() ?? []);
   const blockSuggestions = computed(() => extractBlockSuggestions(blocks(), activeSuggestions()));
   const suggestionByBlockId = computed(() => {
@@ -1093,18 +1095,18 @@ export function BlockDocView(props: BlockDocViewProps) {
       <If
         when={visibleBlocks().length > 0}
         else={
-          <View class={`py-6 ${contentInsetClass()}`}>
-            <Empty
-              icon="notes"
-              action={
-                <Button size="control" tone="primary" icon="add" testID="doc-empty-add-btn" onPress={handleAppendTail}>
-                  {t("web.note.doc.addBlock")}
-                </Button>
-              }
+          // Until the structure loads an empty list means "not here yet", not "empty"; an add button here would insert into a full doc.
+          <If when={props.docView !== undefined} else={<SkeletonLines testID="doc-loading" rows={4} gap="md" class={`py-4 ${contentInsetClass()}`} />}>
+            <View
+              role="button"
+              testID="doc-empty-add-btn"
+              accessibilityLabel={t("web.note.doc.addBlock")}
+              onPress={handleAppendTail}
+              class={`py-2 ${contentInsetClass()}`}
             >
-              {t("web.note.doc.empty")}
-            </Empty>
-          </View>
+              <Text class="text-base text-faint">{t("web.note.doc.emptyHint")}</Text>
+            </View>
+          </If>
         }
       >
         <View
@@ -1449,7 +1451,11 @@ export function BlockDocView(props: BlockDocViewProps) {
             : undefined
         }
         testID="note-block-doc-view"
-        class={embedded() ? "w-full min-w-0" : "min-h-0 flex-1 flex-row bg-page"}
+        onLayout={(e) => {
+          const w = Math.floor(e.bounds.size.width);
+          if (w !== untracked(docAreaWidth)) docAreaWidth.set(w);
+        }}
+        class={embedded() ? "w-full min-w-0" : "relative min-h-0 flex-1 flex-row bg-page"}
       >
         <If
           when={embedded()}
@@ -1469,7 +1475,7 @@ export function BlockDocView(props: BlockDocViewProps) {
         </If>
 
         <If when={!embedded() && showOutlineRail()}>
-          <View testID="doc-outline-rail" class="hidden w-44 shrink-0 pt-10 pr-4 lg:flex">
+          <View testID="doc-outline-rail" class="absolute top-0 right-0 w-44 pt-10 pr-4">
             <View class="w-full min-w-0 gap-1 border-l border-line pl-3">
               <Text class="mb-1 text-2xs font-semibold text-faint">{t("web.note.doc.outline")}</Text>
               <Each of={outlineEntries()} key={(entry) => entry.blockId}>

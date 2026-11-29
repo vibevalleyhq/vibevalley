@@ -49,6 +49,17 @@ type BaseEmbedBlockData = Extract<DocBlock, { type: "baseEmbed" }>;
 type IssueCardBlockData = Extract<DocBlock, { type: "issueCard" }>;
 type IssueListBlockData = Extract<DocBlock, { type: "issueList" }>;
 
+function mediaKindLabel(kind: (typeof MediaInputKindValues)[number]): string {
+  switch (kind) {
+    case "image":
+      return t("web.note.doc.mediaKind.image");
+    case "video":
+      return t("web.note.doc.mediaKind.video");
+    case "audio":
+      return t("web.note.doc.mediaKind.audio");
+  }
+}
+
 function sandboxHtmlForPreview(entry: string, title?: string): string {
   const safeEntry = entry.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const safeTitle = (title || "Preview").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -278,7 +289,7 @@ export function MediaBlockView(props: {
               tone={props.block.mediaKind === mk() ? "primary" : "plain"}
               onPress={() => props.onUpdate({ ...props.block, mediaKind: mk() })}
             >
-              {mk()}
+              {mediaKindLabel(mk())}
             </Button>
           )}
         </Each>

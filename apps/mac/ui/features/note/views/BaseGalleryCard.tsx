@@ -4,30 +4,10 @@ import type { Agent, BaseCellValue, BaseColumn, BaseDecoration, BaseGalleryConfi
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../../design/Icon";
-import { mix } from "../../../design/tone";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { BaseCellControl } from "./BaseCell";
 import { firstMediaOfRow, rowTitleOf } from "./baseModel";
-
-function accentTokenOf(theme: string | undefined): "wheat" | "water" | "leaf" | "berry" | undefined {
-  switch (theme) {
-    case "wheat":
-    case "amber":
-      return "wheat";
-    case "water":
-    case "blue":
-      return "water";
-    case "leaf":
-    case "green":
-      return "leaf";
-    case "berry":
-    case "red":
-      return "berry";
-    default:
-      return undefined;
-  }
-}
 
 /** Collapsible Base decoration banner with accent surface, subtitle, icon, and vertical cover focal-Y drag. */
 export function BaseDecorationBanner(props: {
@@ -48,12 +28,6 @@ export function BaseDecorationBanner(props: {
   );
   const coverSrc = computed(() => resolvedCover() ?? (coverPath() !== "" ? coverPath() : undefined));
   const focalY = computed(() => draggingFocal() ?? props.decoration?.coverFocalY ?? 50);
-  const accentToken = computed(() => accentTokenOf(props.decoration?.accent));
-  const hasDecoration = computed(
-    () =>
-      props.decoration !== undefined &&
-      ((props.decoration.coverAsset ?? "") !== "" || (props.decoration.subtitle ?? "") !== "" || (props.decoration.accent ?? "") !== ""),
-  );
 
   const focalPan = PanResponder.create({
     onStartShouldSetPanResponder: () => props.canMutate && coverSrc() !== undefined,
@@ -74,30 +48,23 @@ export function BaseDecorationBanner(props: {
     },
   });
 
+  // Only a cover earns its own band; a tinted subtitle strip under the title bar read as a taller title bar. The subtitle sits in the toolbar instead.
   return (
-    <If when={hasDecoration()}>
-      <View
-        testID="base-decoration-banner"
-        class="shrink-0 overflow-hidden border-b border-line"
-        style={accentToken() !== undefined ? { backgroundColor: mix(accentToken() ?? "wheat", 0.08) } : undefined}
-      >
-        <If when={!collapsed() && coverSrc() !== undefined}>
-          <View testID="base-decoration-cover" {...focalPan.panHandlers} class="relative h-28 w-full overflow-hidden border-b border-line bg-side">
+    <If when={coverSrc() !== undefined}>
+      <View testID="base-decoration-banner" class="relative shrink-0 overflow-hidden border-b border-line">
+        <If when={!collapsed()} else={<View class="h-2 w-full bg-side" />}>
+          <View testID="base-decoration-cover" {...focalPan.panHandlers} class="relative h-28 w-full overflow-hidden bg-side">
             <Image src={coverSrc() ?? ""} class="h-full w-full object-cover" style={{ objectPosition: `50% ${focalY()}%` }} />
           </View>
         </If>
-        <View class="flex-row items-center justify-between gap-2 px-4 py-2">
-          <View class="min-w-0 flex-1 flex-row items-center gap-2">
-            <If when={props.decoration?.subtitle}>{(sub) => <Text class="min-w-0 flex-1 truncate text-xs text-muted">{sub()}</Text>}</If>
-          </View>
-          <View
-            role="button"
-            testID="base-decoration-toggle"
-            onPress={() => collapsed.set(!untracked(collapsed))}
-            class="size-6 shrink-0 items-center justify-center rounded-sm hover:bg-hover"
-          >
-            <Icon name={collapsed() ? "expand" : "choose"} size={12} tone="muted" />
-          </View>
+        <View
+          role="button"
+          testID="base-decoration-toggle"
+          accessibilityLabel={props.title}
+          onPress={() => collapsed.set(!untracked(collapsed))}
+          class="absolute top-1.5 right-2 size-6 items-center justify-center rounded-sm bg-elevated/80 hover:bg-hover"
+        >
+          <Icon name={collapsed() ? "expand" : "choose"} size={12} tone="muted" />
         </View>
       </View>
     </If>
@@ -123,11 +90,12 @@ export function BaseGalleryCard(props: {
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
   readonly onOpenMedia?: ((rowId: string, colId: string) => void) | undefined;
+  /** Width the gallery grid assigned; falls back to the configured card size. */
+  readonly width?: number | undefined;
 }) {
   const aspect = computed(() => props.gallery?.aspectRatio ?? "16:9");
   const fitClass = computed(() => (props.gallery?.fit === "contain" ? "object-contain" : "object-cover"));
   const isBookAspect = computed(() => aspect() === "2:3");
-  const isGameAspect = computed(() => aspect() === "16:9");
 
   const rawCover = computed(() => {
     const explicitCol = props.gallery?.coverColumnId;
@@ -153,7 +121,11 @@ export function BaseGalleryCard(props: {
     return props.columns.filter((c) => c.kind !== "media" && c.id !== primary?.id && (allowSet === undefined || allowSet.has(c.id))).slice(0, 4);
   });
 
+  const hasCover = computed(() => rawCover() !== undefined);
+
   const coverBoxClass = computed(() => {
+    // Without a cover a full-height placeholder only repeats the title; a short strip keeps cards scannable.
+    if (!hasCover()) return "relative h-12 w-full overflow-hidden rounded-t-md bg-side";
     switch (aspect()) {
       case "2:3":
         return "relative aspect-[2/3] w-full overflow-hidden rounded-t-md bg-side";
@@ -188,7 +160,8 @@ export function BaseGalleryCard(props: {
   return (
     <View
       testID={`base-gallery-card-${props.row.id}`}
-      class={`${cardWidthClass()} overflow-hidden rounded-lg border border-line bg-page shadow-card hover:border-faint`}
+      class={`${props.width === undefined ? cardWidthClass() : ""} overflow-hidden rounded-lg border border-line bg-page shadow-card hover:border-faint`}
+      style={props.width === undefined ? undefined : { width: props.width }}
     >
       <View role="button" testID={`base-gallery-cover-${props.row.id}`} onPress={props.onPeekRow} class={coverBoxClass()}>
         <VvResolvedMedia
@@ -198,9 +171,8 @@ export function BaseGalleryCard(props: {
           class="h-full w-full"
           imageClass={fitClass()}
           fallback={
-            <View class="h-full w-full items-center justify-center gap-1.5 bg-side px-4">
-              <Icon name={isBookAspect() ? "notes" : isGameAspect() ? "play" : "image"} size={24} tone="faint" />
-              <Text class="line-clamp-2 text-center text-xs font-medium text-muted">{title()}</Text>
+            <View class="h-full w-full items-center justify-center bg-side">
+              <Icon name={props.row.noteId !== undefined ? "notes" : "image"} size={16} tone="faint" />
             </View>
           }
         />

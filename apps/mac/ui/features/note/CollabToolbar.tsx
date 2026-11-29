@@ -9,6 +9,7 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { motionClass, popupTransition } from "../../design/motion";
 import { CountPill } from "../../design/Tag";
+import { Bubble } from "../../design/Tip";
 
 interface CollabToolbarProps {
   readonly note: Note;
@@ -20,6 +21,12 @@ interface CollabToolbarProps {
   readonly onRejectSuggestion: (id: SuggestionId) => Promise<void> | void;
   readonly onToggleHistory: () => void;
   readonly onToggleFiles?: (() => void) | undefined;
+}
+
+const MAX_FACES = 3;
+
+function peerLabel(peer: NotePresence): string {
+  return peer.status ? `${peer.name} · ${peer.status}` : peer.name;
 }
 
 function peerInitial(name: string): string {
@@ -45,17 +52,30 @@ export function CollabToolbar(props: CollabToolbarProps) {
   return (
     <View testID="note-collab-toolbar" class="shrink-0 flex-row items-center gap-1.5">
       <If when={remotePeers().length > 0}>
-        <View testID="collab-presence-list" class="flex-row items-center gap-1">
-          <Each of={remotePeers()} key={(p) => p.id}>
+        <View testID="collab-presence-list" class="flex-row items-center pl-1.5">
+          <Each of={remotePeers().slice(0, MAX_FACES)} key={(p) => p.id}>
             {(peer) => (
-              <View testID={`collab-peer-${peer().id}`} class="h-6 flex-row items-center gap-1.5 rounded-full border border-line bg-side pr-2 pl-1">
-                <View testID="note-presence-pill" class="size-4 items-center justify-center rounded-full bg-accent">
-                  <Text class="text-2xs font-semibold text-page">{peerInitial(peer().name)}</Text>
-                </View>
-                <Text class="max-w-24 truncate text-2xs font-medium text-ink">{peer().status ? `${peer().name} · ${peer().status}` : peer().name}</Text>
+              <View
+                testID={`collab-peer-${peer().id}`}
+                accessibilityLabel={peerLabel(peer())}
+                tooltip={<Bubble text={peerLabel(peer())} />}
+                class="-ml-1.5 size-6 items-center justify-center rounded-full border-2 border-page bg-accent"
+              >
+                <Text testID="note-presence-pill" class="text-2xs font-semibold text-page">
+                  {peerInitial(peer().name)}
+                </Text>
               </View>
             )}
           </Each>
+          <If when={remotePeers().length > MAX_FACES}>
+            <View
+              testID="collab-peer-overflow"
+              tooltip={<Bubble text={remotePeers().slice(MAX_FACES).map(peerLabel).join("\n")} />}
+              class="-ml-1.5 h-6 min-w-6 items-center justify-center rounded-full border-2 border-page bg-hover px-1"
+            >
+              <Text class="font-mono text-2xs font-semibold text-muted tabular-nums">{`+${remotePeers().length - MAX_FACES}`}</Text>
+            </View>
+          </If>
         </View>
       </If>
 

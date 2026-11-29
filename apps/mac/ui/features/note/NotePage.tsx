@@ -1,4 +1,4 @@
-import { computed, effect, keymap, signal, Text, View, type JSX } from "nsh";
+import { computed, effect, signal, Text, View, type JSX } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -246,19 +246,8 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const installedApplet = useInstalledNoteApplet(() => props.note.id);
   const suggestions = useNoteSuggestions(() => props.note.id);
   const presence = useNotePresence(() => props.note.id, { enabled: () => !isHistorical() });
-  const topSuggestion = computed((): Suggestion | undefined => (!isHistorical() ? suggestions.open()[0] : undefined));
-
-  effect(() => {
-    const sug = topSuggestion();
-    if (!sug) return;
-    return keymap.bind(
-      {
-        tab: () => void suggestions.accept(sug.id),
-        escape: () => void suggestions.reject(sug.id),
-      },
-      { when: "notEditing" },
-    );
-  });
+  // Docs review suggestions inline on each block; the strip is for note types without inline cards. No Tab/Esc shortcuts: a habitual key must not resolve someone else's suggestion.
+  const topSuggestion = computed((): Suggestion | undefined => (!isHistorical() && props.note.noteType !== "doc" ? suggestions.open()[0] : undefined));
 
   useReportViewContext(
     () => props.note.id,
@@ -620,6 +609,12 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
           <View testID="note-inline-suggestion" class="shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-warn-soft px-3 py-1.5">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <Icon name="edit" size={13} tone="warn-ink" />
+              <If when={suggestions.open().length > 1}>
+                <Text
+                  testID="note-inline-suggestion-count"
+                  class="shrink-0 font-mono text-2xs text-warn-ink tabular-nums"
+                >{`1/${suggestions.open().length}`}</Text>
+              </If>
               <Text class="shrink-0 text-xs font-semibold text-warn-ink">
                 {t("web.note.suggestions.by", { name: suggestionAuthorName(sug().author, ready(agentsQuery, [])) })}
               </Text>

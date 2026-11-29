@@ -362,7 +362,7 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   expect(app.count("id:note-header")).toBe(1);
 });
 
-test("presence & file suggestions: NoteDirectoryView renders live peer pills and accepts/rejects via Tab/Esc", async () => {
+test("presence & file suggestions: NoteDirectoryView renders live peer faces and accepts/rejects from the suggestion strip", async () => {
   const nid = "art-mine" as NoteId;
   let resolved: { op: string; id: string } | undefined;
   const openSuggestion: Suggestion = {
@@ -414,7 +414,9 @@ test("presence & file suggestions: NoteDirectoryView renders live peer pills and
   });
   await fake.pump(app);
   expect(app.count("id:note-presence-pill")).toBe(1);
-  expect(app.texts().some((s) => s.includes("老周"))).toBe(true);
+  // The face shows the initial; the full name and status live in its tooltip and accessibility label.
+  expect(app.count("id:collab-peer-session:w1")).toBe(1);
+  expect(app.texts()).toContain("老");
 
   await fake.emit(app, "note.presence.follow", { _tag: "Remove", peerId: "session:w1" });
   await fake.pump(app);
@@ -427,7 +429,7 @@ test("presence & file suggestions: NoteDirectoryView renders live peer pills and
   await fake.pumpUntil(app, () => app.count("id:note-inline-suggestion") === 1);
   expect(app.enabled("id:inline-suggestion-accept")).toBe(true);
 
-  await app.keyboard.press("tab");
+  await app.press("id:inline-suggestion-accept");
   await fake.pumpUntil(app, () => resolved?.op === "accept");
   expect(resolved).toEqual({ op: "accept", id: "sug-durable-1" });
 
@@ -438,7 +440,7 @@ test("presence & file suggestions: NoteDirectoryView renders live peer pills and
     suggestions: [secondSuggestion],
   });
   await fake.pumpUntil(app, () => app.count("id:note-inline-suggestion") === 1);
-  await app.keyboard.press("escape");
+  await app.press("id:inline-suggestion-reject");
   await fake.pumpUntil(app, () => resolved?.op === "reject");
   expect(resolved).toEqual({ op: "reject", id: "sug-durable-2" });
 });

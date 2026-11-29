@@ -293,6 +293,12 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
 export function BaseSortPopover(props: ToolbarViewCtx) {
   const open = signal(false);
   const sorts = (): readonly BaseSortRule[] => props.activeView.sorts ?? [];
+  const sortSummary = (): string => {
+    const first = sorts()[0];
+    const col = first === undefined ? undefined : props.columns.find((c) => c.id === first.columnId);
+    if (first === undefined || col === undefined) return t("web.note.base.toolbarSort");
+    return t("web.note.base.sortSummary", { field: col.name, dir: first.desc ? t("web.note.base.sortDesc") : t("web.note.base.sortAsc") });
+  };
 
   const commitSorts = (next: readonly BaseSortRule[]) => {
     updateActiveView(props, { ...props.activeView, sorts: [...next] });
@@ -321,8 +327,8 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
           }`}
         >
           <Icon name="moveUp" size={12} tone={sorts().length > 0 ? "accent" : "muted"} />
-          <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarSort")}</Text>
-          <If when={sorts().length > 0}>
+          <Text class="max-w-40 truncate text-xs font-medium text-ink">{sortSummary()}</Text>
+          <If when={sorts().length > 1}>
             <Text class="font-mono text-2xs text-accent tabular-nums">{sorts().length}</Text>
           </If>
         </View>
@@ -381,6 +387,10 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
   const open = signal(false);
   const groupCols = () => props.columns.filter((c) => c.kind === "select" || c.kind === "multiSelect" || c.kind === "text");
   const hasGroup = () => (props.activeView.groupBy ?? "") !== "";
+  const groupSummary = (): string => {
+    const col = props.columns.find((c) => c.id === props.activeView.groupBy);
+    return col === undefined ? t("web.note.base.toolbarGroup") : t("web.note.base.groupSummary", { field: col.name });
+  };
 
   return (
     <Popover
@@ -397,7 +407,7 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
           class={`h-7 flex-row items-center gap-1 rounded-md border px-2 ${hasGroup() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
         >
           <Icon name="catalog" size={12} tone={hasGroup() ? "accent" : "muted"} />
-          <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarGroup")}</Text>
+          <Text class="max-w-40 truncate text-xs font-medium text-ink">{groupSummary()}</Text>
         </View>
       }
     >

@@ -6,6 +6,8 @@ import { useDesignHost } from "./host";
 export interface CellTriggerProps {
   readonly open: boolean;
   readonly onOpenChange: (next: { readonly open: boolean }) => void;
+  /** Returns true when the press was spent selecting the cell, so the picker stays closed. */
+  readonly selectFirst?: (() => boolean) | undefined;
   readonly triggerTestId?: string | undefined;
   readonly containerId?: string | undefined;
   readonly accessibilityLabel?: string | undefined;
@@ -24,6 +26,10 @@ export interface CellTriggerProps {
  */
 export function CellTrigger(props: CellTriggerProps) {
   const designHost = useDesignHost();
+  const changeOpen = (next: { readonly open: boolean }) => {
+    if (next.open && props.selectFirst?.() === true) return;
+    props.onOpenChange(next);
+  };
   let triggerRef: ViewRef | undefined;
 
   if (designHost.isProbeEnabled()) {
@@ -36,7 +42,7 @@ export function CellTrigger(props: CellTriggerProps) {
         ...(containerId !== undefined ? { parentId: containerId } : {}),
         clipsChildren: true,
         getRef: () => triggerRef,
-        onPress: () => props.onOpenChange({ open: !props.open }),
+        onPress: () => changeOpen({ open: !props.open }),
       });
     }
   }
@@ -44,7 +50,7 @@ export function CellTrigger(props: CellTriggerProps) {
   return (
     <Popover
       open={props.open}
-      onOpenChange={props.onOpenChange}
+      onOpenChange={changeOpen}
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={props.offset ?? 4}

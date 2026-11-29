@@ -397,15 +397,13 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                     </Button>
                   </If>
                   <If when={ann().baseRowId !== undefined && props.onJumpToBaseRow !== undefined}>
-                    <Button
-                      size="compact"
-                      tone="quiet"
-                      icon="log"
-                      testID={`media-annot-jump-row-${ann().id}`}
-                      onPress={() => props.onJumpToBaseRow?.(ann().baseRowId!, ann().id)}
-                    >
-                      {t("web.note.annotation.jumpToRow")}
-                    </Button>
+                    <IconButton
+                      icon="link"
+                      size={12}
+                      label={t("web.note.annotation.jumpToRow")}
+                      testid={`media-annot-jump-row-${ann().id}`}
+                      onClick={() => props.onJumpToBaseRow?.(ann().baseRowId!, ann().id)}
+                    />
                   </If>
                   <If
                     when={ann().issueId}
