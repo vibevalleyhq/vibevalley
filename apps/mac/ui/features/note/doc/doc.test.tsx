@@ -468,10 +468,10 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-presenter-btn");
     await app.waitFor("text:openPresenter");
 
-    // Clicking inline note pill and issue pill triggers navigation callbacks.
-    await app.press("id:doc-inline-note-note-ref-2");
+    // References are drawn natively as text (no JS node view, which leaked the editor); a press on one opens it.
+    await app.press("text:Design Guild Notes");
     await app.waitFor("text:openNote:note-ref-2");
-    await app.press("id:doc-inline-issue-42");
+    await app.press("text:#42 Ship 24-block Doc editor");
     await app.waitFor("text:openIssue:issue-101");
 
     // Clicking BaseEmbed and IssueCard triggers navigation callbacks.

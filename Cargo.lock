@@ -14132,6 +14132,7 @@ name = "vibevalley-typst"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "memmap2",
  "parking_lot",
  "serde",
  "serde_json",

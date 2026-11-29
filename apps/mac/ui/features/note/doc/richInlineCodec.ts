@@ -334,6 +334,19 @@ export function markdownToRichNodes(text: string): RichNodeJSON[] {
   return out;
 }
 
+/**
+ * Fills each reference's `display` attribute, the text the editor draws for it natively (`renderText`).
+ * It is derived for display only and never serialized: `richDocToMarkdown` writes a reference from `raw`.
+ */
+export function labelVvRefs(node: RichNodeJSON, displayOf: (attrs: Partial<VvRefAttrs>) => string): RichNodeJSON {
+  if (node.type === "vvRef") {
+    const attrs = (node.attrs ?? {}) as Partial<VvRefAttrs>;
+    return { ...node, attrs: { ...node.attrs, display: displayOf(attrs) } };
+  }
+  if (node.content === undefined) return node;
+  return { ...node, content: node.content.map((child) => labelVvRefs(child, displayOf)) };
+}
+
 export function markdownToRichDoc(text: string): RichNodeJSON {
   const content = markdownToRichNodes(text);
   return {

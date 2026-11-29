@@ -2,7 +2,7 @@ import "../../../infra/polyfill";
 import { Bold, Code, createRichEditor, Document, HardBreak, Italic, Paragraph, richExtension, RichLink, Strike, type RichNodeJSON } from "nsh/base";
 import { describe, expect, test } from "nsh/test";
 
-import { createVvRefNode, markdownToRichDoc, markdownToRichNodes, richDocToMarkdown, splitRichDocToParagraphMarkdowns } from "./richInlineCodec";
+import { createVvRefNode, labelVvRefs, markdownToRichDoc, markdownToRichNodes, richDocToMarkdown, splitRichDocToParagraphMarkdowns } from "./richInlineCodec";
 
 describe("richInlineCodec", () => {
   test("round-trips plain text, empty text, and hardBreaks losslessly", () => {
@@ -35,6 +35,14 @@ describe("richInlineCodec", () => {
     for (const s of samples) {
       expect(richDocToMarkdown(markdownToRichDoc(s))).toBe(s);
     }
+  });
+
+  test("labelVvRefs fills the drawn text of references without changing what is saved", () => {
+    const input = "See [[note:n1|Spec]] and #42.";
+    const labelled = labelVvRefs(markdownToRichDoc(input), (attrs) => (attrs.kind === "note" ? "Spec v2" : `#${attrs.id ?? ""} Ship it`));
+    const refs = (labelled.content?.[0]?.content ?? []).filter((n) => n.type === "vvRef");
+    expect(refs.map((n) => n.attrs?.["display"])).toEqual(["Spec v2", "#42 Ship it"]);
+    expect(richDocToMarkdown(labelled)).toBe(input);
   });
 
   test("parses vvRef atom nodes for notes, embedded issues, [[#N]], and CJK/slash-delimited #N refs while ignoring URL hashes", () => {

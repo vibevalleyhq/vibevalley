@@ -22,7 +22,6 @@ import {
   toggleMark,
   typographyRules,
   type RichEditorSelection,
-  type RichNodeViewProps,
   type RichNodeJSON,
   type RichSelectionJSON,
 } from "nsh/base";
@@ -33,7 +32,6 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { hasOpenModal } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
-import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { useTimeout } from "../../../infra/base/timer";
 import { createContext, useContext } from "../../../infra/solid";
@@ -43,7 +41,6 @@ import {
   computeFormatBarPlacement,
   FORMAT_BAR_TURN_INTO_OPTIONS,
   isTurnIntoActive,
-  ISSUE_STATUS_DOT_TONE,
   parseMarkdownToBlocks,
   resolveIssueRef,
   shouldAutoSplitPasteMarkdown,
@@ -51,7 +48,7 @@ import {
   turnBlockInto,
 } from "./docOps";
 import { createEditorCallbackRelease } from "./editorCallbacks";
-import { createVvRefNode, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
+import { createVvRefNode, labelVvRefs, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
 
 function FormatBarBox(props: { readonly testId?: string | undefined; readonly column?: boolean | undefined; readonly children: JSX.Element }) {
   let barRef: ViewRef | undefined;
@@ -439,74 +436,29 @@ export function RichInlineField(props: {
     }, false),
   );
 
-  const vvRefNodeView = callbacks.wrap((nodeProps: RichNodeViewProps): JSX.Element => {
-    const attrs = computed(() => nodeProps.node.attrs as Partial<VvRefAttrs>);
-    const kind = computed(() => attrs().kind ?? "issueNumber");
-    const refId = computed(() => attrs().id ?? "");
-    const isEmbed = computed(() => Boolean(attrs().embed));
-    const resolvedNote = computed(() => {
-      if (kind() !== "note") return undefined;
-      return (props.notes ?? []).find((n) => n.id === refId());
-    });
-    const resolvedIssue = computed(() => {
-      if (kind() === "note") return undefined;
-      return resolveIssueRef(props.issues ?? [], refId());
-    });
-    const pillTestId = computed(() => {
-      if (kind() === "note") return `doc-inline-note-${refId()}`;
-      const iss = resolvedIssue();
-      if (kind() === "issue" && iss) return `doc-inline-issue-${iss.number}`;
-      return `doc-inline-issue-${refId()}`;
-    });
-    const displayLabel = computed(() => {
-      const attrLabel = attrs().label;
-      const customLabel = typeof attrLabel === "string" && attrLabel.length > 0 ? attrLabel : undefined;
-      if (kind() === "note") {
-        const note = resolvedNote();
-        const title = note?.title ?? customLabel ?? refId();
-        return isEmbed() ? `! ${title}` : title;
-      }
-      const iss = resolvedIssue();
-      if (iss) {
-        return `${isEmbed() ? "! " : ""}#${iss.number} ${iss.title}`;
-      }
-      const fallback = customLabel ?? `#${refId()}`;
-      return isEmbed() ? `! ${fallback}` : fallback;
-    });
-    return (
-      <View
-        role="button"
-        testID={pillTestId()}
-        onPress={() => {
-          if (kind() === "note") {
-            props.onOpenNote?.(noteId(refId()));
-            return;
-          }
-          const iss = resolvedIssue();
-          if (iss) {
-            props.onOpenIssue?.(iss.id);
-          } else if (kind() === "issue") {
-            props.onOpenIssue?.(issueId(refId()));
-          }
-        }}
-        class={`mx-0.5 max-w-64 flex-row items-center gap-1 overflow-hidden rounded-sm border px-1.5 py-px align-middle ${
-          nodeProps.selected ? "border-accent bg-selected" : "border-line bg-side hover:border-faint hover:bg-hover"
-        }`}
-      >
-        <If
-          when={kind() === "note"}
-          else={
-            <If when={resolvedIssue()} else={<Icon name="issues" size={11} tone="accent" />}>
-              {(found) => <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={8} ring={false} />}
-            </If>
-          }
-        >
-          <Icon name="notes" size={11} tone="accent" />
-        </If>
-        <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{displayLabel()}</Text>
-      </View>
-    );
-  }, null);
+  // What a reference shows. Drawn natively as styled text: a JS node view keeps its whole editor alive after
+  // unmount (nsh's node-view state and the editor session hold each other), which leaked every visited doc.
+  const refDisplay = (attrs: Partial<VvRefAttrs>): string => {
+    const refId = attrs.id ?? "";
+    const customLabel = typeof attrs.label === "string" && attrs.label.length > 0 ? attrs.label : undefined;
+    const prefix = attrs.embed === true ? "! " : "";
+    if (attrs.kind === "note") {
+      const note = (props.notes ?? []).find((n) => n.id === refId);
+      return `${prefix}${note?.title ?? customLabel ?? refId}`;
+    }
+    const issue = resolveIssueRef(props.issues ?? [], refId);
+    return issue ? `${prefix}#${issue.number} ${issue.title}` : `${prefix}${customLabel ?? `#${refId}`}`;
+  };
+  const openRef = (attrs: Partial<VvRefAttrs>) => {
+    const refId = attrs.id ?? "";
+    if (attrs.kind === "note") {
+      props.onOpenNote?.(noteId(refId));
+      return;
+    }
+    const issue = resolveIssueRef(props.issues ?? [], refId);
+    if (issue) props.onOpenIssue?.(issue.id);
+    else if (attrs.kind === "issue") props.onOpenIssue?.(issueId(refId));
+  };
 
   const vvRefExtension = defineExtension({
     name: "vvRef",
@@ -521,9 +473,10 @@ export function RichInlineField(props: {
         label: { default: "" },
         embed: { default: false },
         raw: { default: "" },
+        display: { default: "" },
       },
+      renderText: "{display}",
     },
-    addNodeView: () => vvRefNodeView,
   });
 
   const vvKeyPluginsExtension = defineExtension({
@@ -550,7 +503,10 @@ export function RichInlineField(props: {
 
   const createSafeDoc = (rawMarkdown: string): RichNodeJSON => {
     try {
-      return markdownToRichDoc(rawMarkdown);
+      return labelVvRefs(
+        markdownToRichDoc(rawMarkdown),
+        untracked(() => refDisplay),
+      );
     } catch {
       return {
         type: "doc",
@@ -751,14 +707,14 @@ export function RichInlineField(props: {
       handleDocChange();
     },
     insertVvRef: (attrs, trailingSpace = true) => {
-      const content: RichNodeJSON[] = [createVvRefNode(attrs)];
+      const content: RichNodeJSON[] = [labelVvRefs(createVvRefNode(attrs), refDisplay)];
       if (trailingSpace) content.push({ type: "text", text: " " });
       editor.focus();
       editor.run(insertContentAt(normalizeSelection(editor.selection).to, content, { updateSelection: true }));
       handleDocChange();
     },
     replaceRangeWithVvRef: (pmFrom, pmTo, attrs, trailingSpace = true) => {
-      const content: RichNodeJSON[] = [createVvRefNode(attrs)];
+      const content: RichNodeJSON[] = [labelVvRefs(createVvRefNode(attrs), refDisplay)];
       if (trailingSpace) content.push({ type: "text", text: " " });
       editor.focus();
       editor.run(insertContentAt({ from: pmFrom, to: pmTo }, content, { updateSelection: true }));
@@ -1025,6 +981,7 @@ export function RichInlineField(props: {
           selection: "bg-water/15",
           nodes: {
             paragraph: props.textClass ?? "w-full min-w-0 text-sm leading-6 text-ink",
+            vvRef: "rounded-sm bg-side px-1 text-xs font-medium text-ink underline",
           },
           marks: {
             bold: "font-bold",
@@ -1039,6 +996,15 @@ export function RichInlineField(props: {
         }, undefined)}
         onSelectionChange={callbacks.wrap((ev: { readonly selection: RichEditorSelection }) => {
           selState.set(ev.selection);
+          // Only a press on a reference selects it as a node; arrow keys move past it as text.
+          if (ev.selection.kind === "node") {
+            const pressed = editor.nodeAt(ev.selection.from);
+            if (pressed?.type === "vvRef") {
+              editor.run(setTextSelection(ev.selection.to));
+              openRef(pressed.attrs ?? {});
+              return;
+            }
+          }
           const ctx = buildCaretContext(editor.doc, ev.selection);
           syncCaptureFlags(ctx);
           props.onSelectionChange?.(ctx);
