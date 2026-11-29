@@ -35,7 +35,7 @@ export function ContextSaturationMeter(props: { rollup: RunTelemetryRollup; comp
       <View class={`overflow-hidden rounded-full bg-hover ${props.compact === true ? "h-1 w-9" : "h-1.5 w-16"}`}>
         <View class={`h-full rounded-full ${tone().bar}`} style={{ width: `${props.rollup.contextPct}%` }} />
       </View>
-      <Text class={`font-mono text-2xs tabular-nums ${tone().text}`}>
+      <Text class={`text-2xs tabular-nums ${tone().text}`}>
         {props.compact === true ? t("web.session.hub.telemetry.contextCompact", { pct: props.rollup.contextPct }) : label()}
       </Text>
     </View>
@@ -87,7 +87,7 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
           <If when={issueNum()}>
             {(num) => (
               <View class="shrink-0 rounded-sm bg-hover px-1 py-px">
-                <Text class="font-mono text-2xs text-muted tabular-nums">{num()}</Text>
+                <Text class="text-2xs text-muted tabular-nums">{num()}</Text>
               </View>
             )}
           </If>
@@ -115,7 +115,7 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
           <View class="mt-0.5 flex-row flex-wrap items-center gap-1.5">
             <If when={rollup().spent}>
               {(s) => (
-                <Text testID={`run-row-cost-${props.entry.id}`} class="font-mono text-2xs text-muted tabular-nums">
+                <Text testID={`run-row-cost-${props.entry.id}`} class="text-2xs text-muted tabular-nums">
                   {formatCompactSpend(s())}
                 </Text>
               )}
@@ -123,15 +123,13 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
             <If when={rollup().llmRetries > 0}>
               <View testID={`run-row-retry-${props.entry.id}`} class="flex-row items-center gap-0.5 rounded-sm bg-warn-soft px-1 py-px">
                 <Icon name="retry" size={10} tone="warn-ink" />
-                <Text class="font-mono text-2xs font-medium text-warn-ink tabular-nums">
-                  {t("web.session.hub.telemetry.retries", { n: rollup().llmRetries })}
-                </Text>
+                <Text class="text-2xs font-medium text-warn-ink tabular-nums">{t("web.session.hub.telemetry.retries", { n: rollup().llmRetries })}</Text>
               </View>
             </If>
             <If when={rollup().runErrors > 0}>
               <View testID={`run-row-error-${props.entry.id}`} class="flex-row items-center gap-0.5 rounded-sm bg-bad-soft px-1 py-px">
                 <Icon name="cross" size={10} tone="berry" />
-                <Text class="font-mono text-2xs font-medium text-berry tabular-nums">{t("web.session.hub.telemetry.errors", { n: rollup().runErrors })}</Text>
+                <Text class="text-2xs font-medium text-berry tabular-nums">{t("web.session.hub.telemetry.errors", { n: rollup().runErrors })}</Text>
               </View>
             </If>
             <If when={rollup().hasContext}>

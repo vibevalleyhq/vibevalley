@@ -4,8 +4,7 @@ import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
 
-import { Button } from "../../../design/Button";
-import { Dialog } from "../../../design/Dialog";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -25,6 +24,8 @@ export interface IssueDangerAction {
   readonly testid: string;
   /** Asked in a dialog first; left out when the act opens a dialog of its own. */
   readonly question?: string | undefined;
+  /** What else goes with it, listed under the question (sub-issues unlinked, attachments, the body note). */
+  readonly consequences?: readonly string[] | undefined;
   readonly disabled?: boolean | undefined;
   readonly run: () => unknown;
 }
@@ -120,10 +121,14 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
   const hasAny = () =>
     chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || chrome?.danger() !== undefined || props.issueNumber !== undefined;
   const asking = signal<IssueDangerAction | undefined>(undefined);
+  let confirming: IssueDangerAction | undefined;
   const pickDanger = (action: IssueDangerAction) => {
     if (action.disabled === true) return;
     if (action.question === undefined) void action.run();
-    else asking.set(action);
+    else {
+      confirming = action;
+      asking.set(action);
+    }
   };
   return (
     <If when={hasAny()}>
@@ -193,32 +198,19 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
           )}
         </If>
       </Menu>
-      <Dialog
+      <ConfirmDialog
         open={asking() !== undefined}
         onClose={() => asking.set(undefined)}
-        title={asking()?.label ?? ""}
-        testid="issue-danger-confirm"
-        footer={
-          <View class="flex-row items-center justify-end gap-2">
-            <Button tone="quiet" onPress={() => asking.set(undefined)}>
-              {t("web.base.form.never")}
-            </Button>
-            <Button
-              tone="danger"
-              testID={`${asking()?.testid ?? "issue-danger"}-sure`}
-              onPress={() => {
-                const action = asking();
-                asking.set(undefined);
-                if (action) void action.run();
-              }}
-            >
-              {asking()?.label ?? ""}
-            </Button>
-          </View>
-        }
-      >
-        <Text class="text-sm leading-relaxed text-ink">{asking()?.question ?? ""}</Text>
-      </Dialog>
+        question={asking()?.question ?? asking()?.label ?? ""}
+        consequences={asking()?.consequences}
+        confirm={asking()?.label ?? ""}
+        testid={asking()?.testid ?? "issue-danger"}
+        onConfirm={() => {
+          // The dialog closes (clearing `asking`) before it confirms, so the act was kept aside when it was asked.
+          if (confirming) void confirming.run();
+          confirming = undefined;
+        }}
+      />
     </If>
   );
 }
@@ -445,8 +437,13 @@ export function Pick<V extends string>(props: {
   searchable?: boolean | undefined;
   searchPlaceholder?: string | undefined;
   emptyText?: string | undefined;
+  /** A mark before each choice, the same one the board shows for it (a status's ring, a priority's bars). */
+  optionMark?: ((value: V) => JSX.Element) | undefined;
 }) {
   const shown = () => props.options.find((o) => o.value === props.value)?.label ?? props.placeholder ?? "";
+  const known = (v: string): v is V => props.options.some((o) => o.value === v);
+  // A choice's value is fixed for its row, so its mark is drawn once.
+  const markOf = (v: string) => (known(v) ? props.optionMark?.(v) : undefined);
   return (
     <If
       when={props.disabled === true}
@@ -464,10 +461,20 @@ export function Pick<V extends string>(props: {
           searchable={props.searchable}
           searchPlaceholder={props.searchPlaceholder}
           emptyText={props.emptyText}
+          renderOption={
+            props.optionMark === undefined
+              ? undefined
+              : (entry) => (
+                  <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                    <View class="w-4 shrink-0 items-center justify-center">{markOf(entry.value)}</View>
+                    <Text class="min-w-0 flex-1 truncate text-sm text-ink group-selected:font-medium">{entry.title}</Text>
+                  </View>
+                )
+          }
         />
       }
     >
-      <View testID={props.testid} accessibilityLabel={props.label} class="min-h-7 flex-row items-center px-2">
+      <View testID={props.testid} accessibilityLabel={props.label} class="min-h-7 min-w-0 flex-row items-center px-2">
         <ReadOnlyValue empty={props.value === ""}>{shown()}</ReadOnlyValue>
       </View>
     </If>
@@ -512,7 +519,7 @@ export function IssueNumberPill(props: { number: number }) {
       onPress={copy}
       class="h-6 shrink-0 flex-row items-center gap-1 rounded-md border border-line bg-side px-2 hover:border-line-strong hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus"
     >
-      <Text class={`font-mono text-xs tabular-nums ${copied() ? "text-leaf" : "text-muted"}`}>{`#${props.number}`}</Text>
+      <Text class={`text-xs tabular-nums ${copied() ? "text-leaf" : "text-muted"}`}>{`#${props.number}`}</Text>
       <Icon name={copied() ? "check" : "copy"} size={12} tone={copied() ? "leaf" : "muted"} />
     </View>
   );

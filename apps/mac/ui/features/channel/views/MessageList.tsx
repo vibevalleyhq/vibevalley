@@ -480,7 +480,7 @@ function Dispatch(props: { m: ChatMessage }) {
                 <View class="min-w-0 flex-row items-baseline gap-1.5">
                   <Text class="shrink-0 text-base text-ink">{t("web.channel.messages.sentTo", { who: sent()?.name ?? "" })}</Text>
                   <A href={`/issues/${i().id}`} testID="dispatch-issue" class="min-w-0 shrink">
-                    <Text class="truncate text-base font-medium text-water">{`#${i().number} ${i().title}`}</Text>
+                    <Text class="truncate text-base font-medium text-ink underline">{`#${i().number} ${i().title}`}</Text>
                   </A>
                   <If when={i().repo}>{(p) => <Text class="shrink-0 text-xs text-muted">{p()}</Text>}</If>
                 </View>

@@ -122,7 +122,7 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                         </Text>
                       </View>
                       <View class="shrink-0 rounded-md border border-line bg-side px-2.5 py-1">
-                        <Text class="font-mono text-sm font-semibold text-ink tabular-nums">{quota().short || "—"}</Text>
+                        <Text class="text-sm font-semibold text-ink tabular-nums">{quota().short || "—"}</Text>
                       </View>
                     </View>
                   )}
@@ -134,7 +134,7 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                         <View class={`flex-row items-center justify-between gap-4 px-4 py-3 ${u().windows.length > 0 ? "border-b border-line" : ""}`}>
                           <Text class="text-xs font-medium text-muted">{t("web.runtime.subscription", { tier: u().subscription ?? "" })}</Text>
                           <View class="rounded-full bg-ok-soft px-2 py-0.5">
-                            <Text class="font-mono text-2xs font-medium text-ok-ink tabular-nums">{quota().short || "—"}</Text>
+                            <Text class="text-2xs font-medium text-ok-ink tabular-nums">{quota().short || "—"}</Text>
                           </View>
                         </View>
                       </If>

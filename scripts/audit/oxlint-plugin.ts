@@ -1482,6 +1482,47 @@ const tooltipRepeatsLabel = defineRule({
   },
 });
 
+/** True when every child is an `<Icon>` (blank text aside), and there is at least one. */
+function onlyIcons(children: readonly ESTree.JSXElement["children"][number][]): boolean {
+  let icons = 0;
+  for (const c of children) {
+    if (c.type === "JSXText" && c.value.trim() === "") continue;
+    if (c.type !== "JSXElement" || jsxOpeningTagName(c.openingElement) !== "Icon") return false;
+    icons++;
+  }
+  return icons > 0;
+}
+
+const iconButtonNeedsTooltip = defineRule({
+  meta: {
+    messages: {
+      missing: says(
+        "a button that is only an icon is missing its `{{attr}}`: the pointer cannot tell what it does and a screen reader says nothing",
+        "use `<IconButton icon label>` from design/IconButton (it carries both), or give the View `accessibilityLabel` and `tooltip={<Bubble text=… />}` naming it and its shortcut",
+        "docs/design/08-agent-ui-guide.md",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXElement(node) {
+        const open = node.openingElement;
+        if (jsxOpeningTagName(open) !== "View" || !onlyIcons(node.children)) return;
+        const names = new Set<string>();
+        for (const attr of open.attributes) {
+          if (attr.type !== "JSXAttribute") return;
+          const name = jsxAttrNameOf(attr);
+          if (name) names.add(name);
+        }
+        const role = open.attributes.find((a): a is ESTree.JSXAttribute => a.type === "JSXAttribute" && jsxAttrNameOf(a) === "role");
+        const isButton = names.has("onPress") || (role?.value?.type === "Literal" && role.value.value === "button");
+        if (!isButton) return;
+        for (const attr of ["accessibilityLabel", "tooltip"]) if (!names.has(attr)) context.report({ node: open, messageId: "missing", data: { attr } });
+      },
+    };
+  },
+});
+
 const nshScrollHorizontalFlexRow = defineRule({
   meta: {
     messages: {
@@ -1554,5 +1595,6 @@ export default definePlugin({
     "nsh-no-direct-storage-in-event": nshNoDirectStorageInEvent,
     "nsh-keymap-no-text-signal": nshKeymapNoTextSignal,
     "tooltip-repeats-label": tooltipRepeatsLabel,
+    "icon-button-needs-tooltip": iconButtonNeedsTooltip,
   },
 });

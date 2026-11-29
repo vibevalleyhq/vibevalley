@@ -1,7 +1,7 @@
 import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
-import { setLocale } from "@vibevalley/i18n";
+import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { BaseColumnKindValues, type BaseColumn, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
@@ -241,13 +241,32 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   await app.waitFor("id:base-schema-popover-c_score");
   expect(app.count("id:base-schema-kind-warning-c_score")).toBe(0);
 
-  // Delete from the menu needs a second press.
+  // Delete from the menu asks in a dialog that says what goes with it; cancel keeps the column.
   await app.press("id:base-col-header-c_url");
   await app.press("id:base-col-menu-delete-c_url");
-  await app.waitFor("text:Click again to delete");
+  await app.waitFor("id:base-col-delete-c_url-dialog");
+  expect(app.texts()).toContain(t("web.note.base.deleteColumnDetail"));
+  await app.press(`id:base-col-delete-c_url-dialog >> text:${t("web.base.verb.cancel")}`);
+  expect(app.count("id:base-col-delete-c_url-dialog")).toBe(0);
 
   // The inline footer row adds a row and opens its empty title for typing.
   await app.press("id:base-add-row-inline");
   await app.waitFor("text:upsert:new");
   await app.waitFor("id:base-cell-input-r-3-c_title");
+
+  await app.press("id:base-col-header-c_url");
+  await app.press("id:base-col-menu-delete-c_url");
+  await app.press("id:base-col-delete-c_url-sure");
+  await app.waitFor("text:mutateCol:delete:c_url");
+
+  // A row's rare actions sit behind ⋯; deleting asks in a dialog before the row and its page go.
+  await app.press("id:base-row-peek-r1");
+  await app.waitFor("id:base-row-drawer");
+  expect(app.count("id:base-row-delete")).toBe(0);
+  await app.press("id:base-row-more");
+  await app.press("id:more-row-delete");
+  await app.waitFor("id:base-row-delete-dialog");
+  expect(app.texts()).toContain(t("web.note.base.deleteRowConfirm"));
+  await app.press("id:base-row-delete-sure");
+  await app.waitFor("text:mutateRow:delete:r1");
 });

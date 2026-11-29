@@ -40,6 +40,7 @@ import { issueMove, movedIssue } from "../model/moves";
 import { issueState } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
 import { ActLines } from "./ActLines";
+import { changedToast } from "./changeToast";
 import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
@@ -54,6 +55,7 @@ import {
   RelationsPicker,
   SubIssuesSection,
   TagEditor,
+  useOwnerLabel,
 } from "./IssueMetaControls";
 import { AnswerView, Criteria, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
@@ -102,6 +104,7 @@ export function IssueDetail(props: {
   });
   const { busy, text, setText, box, setBox, go } = acts;
   const setLabel = (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void sendLabel(sets, { id: props.issue.id, ...label });
+  const ownerLabel = useOwnerLabel();
   const doAct = acts.send;
   const sayAct = acts.say;
   const agent = useAgent(() => sessionProfile(head()));
@@ -517,7 +520,7 @@ export function IssueDetail(props: {
               onPress={() => void hostApi.openUrl(pr().url)}
             >
               <Icon name="branch" size={12} tone="water" />
-              <Text class="text-xs font-medium text-water">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
+              <Text class="text-xs font-medium text-ink underline">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
             </View>
           )}
         </If>
@@ -575,6 +578,14 @@ export function IssueDetail(props: {
   });
   const side = (
     <>
+      <If when={live().status === "done" || live().status === "canceled"}>
+        <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
+          <Icon name="lock" size={12} tone="muted" />
+          <Text class="min-w-0 flex-1 truncate text-xs text-muted">
+            {live().status === "canceled" ? t("web.issue.todo.closedCanceled") : t("web.issue.todo.closedDone")}
+          </Text>
+        </View>
+      </If>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.detail.status")} icon={<StatusMark status={live().status} size={13} />} inset>
         <Pick<IssueAct | "now">
@@ -585,6 +596,11 @@ export function IssueDetail(props: {
           disabled={busy() || statusMoves().length === 0}
           onChange={(a) => a !== "now" && go(a)}
           options={statusOptions()}
+          optionMark={(a) => (
+            <If when={a === "now" ? live().status : statusMoves().find((m) => m.act === a)?.status}>
+              {(status) => <StatusMark status={status()} size={13} />}
+            </If>
+          )}
         />
       </Property>
       <Property label={t("web.issue.detail.priority")} icon={<PriorityMark priority={live().priority} size={13} />} inset>
@@ -594,8 +610,13 @@ export function IssueDetail(props: {
           value={live().priority}
           state={labeled().state("priority")}
           disabled={!s().open}
-          onChange={(priority) => setLabel({ priority })}
+          onChange={(priority) => {
+            const before = live().priority;
+            setLabel({ priority });
+            changedToast(t("web.issue.detail.priority"), t(`shared.priority.${priority}`), () => setLabel({ priority: before }));
+          }}
           options={priorityOptions()}
+          optionMark={(priority) => <PriorityMark priority={priority} size={13} />}
         />
       </Property>
       <If when={!s().inFamily}>
@@ -657,7 +678,11 @@ export function IssueDetail(props: {
           disabled={busy() || !s().open}
           state={labeled().state("owner")}
           testid="issue-owner"
-          onChange={(owner) => setLabel({ owner: owner ?? { kind: "user", id: "" } })}
+          onChange={(owner) => {
+            const before = live().owner ?? { kind: "user", id: "" };
+            setLabel({ owner: owner ?? { kind: "user", id: "" } });
+            changedToast(t("web.issue.owner.label"), ownerLabel()(owner), () => setLabel({ owner: before }));
+          }}
         />
       </Property>
       <If when={agent()?.model}>

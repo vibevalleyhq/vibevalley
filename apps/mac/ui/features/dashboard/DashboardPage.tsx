@@ -6,7 +6,7 @@ import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionProfil
 import { AgentFace, OrchestratorFace } from "../../design/domain/Face";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
-import { Quiet } from "../../design/layout";
+import { PageHeader, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Dot, type DotTone } from "../../design/Tag";
 import { useOrchestrators } from "../../infra/agents";
@@ -149,7 +149,7 @@ function DashboardOverview() {
                 <Text class="text-2xs text-faint">{t("web.base.dashboard.pulse.active", { n: workingSessions().length })}</Text>
               </If>
             </View>
-            <A href="/dashboard/runs" testID="dashboard-open-runs" class="text-xs font-medium text-water hover:underline">
+            <A href="/dashboard/runs" testID="dashboard-open-runs" class="text-xs text-muted underline hover:text-ink">
               {t("web.base.dashboard.pulse.openRuns")}
             </A>
           </View>
@@ -194,7 +194,7 @@ function DashboardOverview() {
         <View testID="dashboard-pending" class="min-w-64 flex-1 rounded-xl border border-line bg-elevated">
           <View class="flex-row items-center justify-between gap-2 border-b border-line px-4 py-2.5">
             <Text class="text-xs font-semibold text-muted">{t("web.base.dashboard.pending.title")}</Text>
-            <A href="/issues" testID="dashboard-open-issues" class="text-xs font-medium text-water hover:underline">
+            <A href="/issues" testID="dashboard-open-issues" class="text-xs text-muted underline hover:text-ink">
               {t("web.base.dashboard.pending.openIssues")}
             </A>
           </View>
@@ -247,7 +247,7 @@ function DashboardOverview() {
       <View testID="dashboard-recent-runs" class="rounded-xl border border-line bg-elevated">
         <View class="flex-row items-center justify-between gap-2 border-b border-line px-4 py-2.5">
           <Text class="text-xs font-semibold text-muted">{t("web.base.dashboard.recent.title")}</Text>
-          <A href="/dashboard/runs" class="text-xs font-medium text-water hover:underline">
+          <A href="/dashboard/runs" class="text-xs text-muted underline hover:text-ink">
             {t("web.base.dashboard.pulse.openRuns")}
           </A>
         </View>
@@ -275,7 +275,7 @@ function DashboardOverview() {
                       <Text class="truncate text-xs text-muted">{t(`web.session.hub.status.${badge()}`)}</Text>
                     </View>
                     <If when={at() > 0}>
-                      <Text class="shrink-0 font-mono text-xs text-faint tabular-nums">{ago(at(), now())}</Text>
+                      <Text class="shrink-0 text-xs text-faint tabular-nums">{ago(at(), now())}</Text>
                     </If>
                   </A>
                 );
@@ -312,33 +312,28 @@ export function DashboardPage(props: { tab?: DashboardTab | undefined; approvals
   const activeCount = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => !isFreeUserSession(s) && s.phase._tag === "working").length);
   return (
     <View testID="dashboard-page" class="h-full min-h-0 flex-1 bg-page">
-      <View
-        testID="dashboard-header"
-        desktop={{ windowDrag: true }}
-        class="h-11 shrink-0 flex-row items-center justify-between gap-3 border-b border-line bg-page px-4"
-      >
-        <View class="min-w-0 flex-row items-center gap-2">
-          <Text role="header" class="truncate text-sm font-semibold text-ink">
-            {t("web.base.dashboard.title")}
-          </Text>
-        </View>
-        <Segmented
-          label={t("web.base.dashboard.tabsLabel")}
-          testid="dashboard-tabs"
-          value={tab()}
-          options={[
-            { value: "overview", label: t("web.base.dashboard.tab.overview") },
-            { value: "retro", label: t("web.base.dashboard.tab.retro") },
-            {
-              value: "runs",
-              label: t("web.base.dashboard.tab.runs"),
-              count: activeCount() > 0 ? activeCount() : undefined,
-              countTone: "water",
-            },
-          ]}
-          onChange={(next) => router.navigate(tabPath(next))}
-        />
-      </View>
+      <PageHeader
+        testid="dashboard-header"
+        title={t("web.base.dashboard.title")}
+        right={
+          <Segmented
+            label={t("web.base.dashboard.tabsLabel")}
+            testid="dashboard-tabs"
+            value={tab()}
+            options={[
+              { value: "overview", label: t("web.base.dashboard.tab.overview") },
+              { value: "retro", label: t("web.base.dashboard.tab.retro") },
+              {
+                value: "runs",
+                label: t("web.base.dashboard.tab.runs"),
+                count: activeCount() > 0 ? activeCount() : undefined,
+                countTone: "water",
+              },
+            ]}
+            onChange={(next) => router.navigate(tabPath(next))}
+          />
+        }
+      />
       <If when={tab() === "overview"}>
         <DashboardOverview />
       </If>

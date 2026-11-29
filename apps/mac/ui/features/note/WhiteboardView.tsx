@@ -694,7 +694,7 @@ function WhiteboardHeadlessFallback(props: HeadlessProps) {
               </Each>
             </View>
           </If>
-          <Text testID="wb-count" class="font-mono text-xs text-muted tabular-nums">
+          <Text testID="wb-count" class="text-xs text-muted tabular-nums">
             {t("web.note.whiteboard.elements", { n: elements().length })}
           </Text>
           <View class="h-4 w-px bg-line" />

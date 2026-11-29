@@ -44,7 +44,7 @@ function PhasePill(props: { phase: HostLiveVoicePhase; muted: boolean; elapsed: 
         {(m) => (
           <View class={`h-6 flex-row items-center gap-1.5 rounded-full px-2.5 ${m().bgClass}`}>
             <Dot tone={m().dot} size={6} ring={false} />
-            <Text class={`text-xs font-medium ${m().mono ? "font-mono tabular-nums" : ""} ${m().textClass}`}>{m().label}</Text>
+            <Text class={`text-xs font-medium ${m().mono ? "tabular-nums" : ""} ${m().textClass}`}>{m().label}</Text>
           </View>
         )}
       </If>

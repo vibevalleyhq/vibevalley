@@ -8,6 +8,7 @@ import { Icon } from "../../../design/Icon";
 import { motionClass } from "../../../design/motion";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
+import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { createMemo } from "../../../infra/solid";
 import type { MarkWrong } from "./model";
@@ -89,7 +90,7 @@ export function Markable(props: {
             {t("web.base.write")}
           </Button>
           <Button tone="quiet" disabled={busy()} onPress={() => writing.set(false)}>
-            {t("web.base.form.never")}
+            {verb("cancel")}
           </Button>
         </View>
       </If>

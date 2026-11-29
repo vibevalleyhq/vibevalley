@@ -9,7 +9,7 @@ import { Dialog } from "../../design/Dialog";
 import { OpenTerminal } from "../../design/domain/OpenTerminal";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
-import { Empty, ListCard, ListRow, Card } from "../../design/layout";
+import { Empty, ListCard, ListRow, Card, PageHeader } from "../../design/layout";
 import { middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
@@ -113,22 +113,24 @@ export function ReposPage(props: { rest: string }) {
   return (
     // The list is the page's side column, against the rail as the chat's and the notes' are (ui/layout.tsx Split edge).
     <View testID="repos-page" class="h-full min-h-0 flex-1">
-      <View testID="repos-toolbar" desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3.5">
-        <View class="min-w-0 shrink flex-row items-center gap-2">
-          <Icon name="repos" size={16} />
-          <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
-            {t("web.base.place.workspace.name")}
-          </Text>
-        </View>
-        <View class="shrink-0 flex-row items-center gap-2">
-          <Button tone="quiet" icon="folder" testID="mount-local-repo" onPress={() => openAdd("local")}>
-            {t("web.repo.mountLocal")}
-          </Button>
-          <Button tone="primary" icon="add" testID="new-repo" onPress={() => openAdd("github")}>
-            {t("web.repo.add")}
-          </Button>
-        </View>
-      </View>
+      <PageHeader
+        testid="repos-toolbar"
+        right={
+          <>
+            <Button tone="quiet" icon="folder" testID="mount-local-repo" onPress={() => openAdd("local")}>
+              {t("web.repo.mountLocal")}
+            </Button>
+            <Button tone="primary" icon="add" testID="new-repo" onPress={() => openAdd("github")}>
+              {t("web.repo.add")}
+            </Button>
+          </>
+        }
+      >
+        <Icon name="repos" size={16} />
+        <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
+          {t("web.base.place.workspace.name")}
+        </Text>
+      </PageHeader>
       <View class="min-h-0 flex-1 md:flex-row">
         <Scroll class="max-h-60 shrink-0 border-b border-line bg-side md:max-h-none md:w-70 md:border-r md:border-b-0" contentClass="px-2 py-3">
           <ListCard bare title={t("web.repo.list")} label={t("web.repo.list")} testid="repos">
@@ -397,10 +399,8 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
           <Text role="header" class="truncate text-xl font-semibold text-ink">
             {props.repo.name}
           </Text>
-          <View testID="repo-origin-badge" class={`rounded-sm px-1.5 py-0.5 ${props.repo.external ? "bg-selected" : "bg-hover"}`}>
-            <Text class={`text-xs font-medium ${props.repo.external ? "text-water" : "text-muted"}`}>
-              {props.repo.external ? t("web.repo.badgeLocal") : t("web.repo.badgeManaged")}
-            </Text>
+          <View testID="repo-origin-badge" class="rounded-sm bg-hover px-1.5 py-0.5">
+            <Text class="text-xs font-medium text-muted">{props.repo.external ? t("web.repo.badgeLocal") : t("web.repo.badgeManaged")}</Text>
           </View>
           <View class={`rounded-sm px-1.5 py-0.5 ${badge().box}`}>
             <Text class={`text-xs font-medium ${badge().ink}`}>{recencyText(recency())}</Text>

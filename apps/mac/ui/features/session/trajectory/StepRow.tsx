@@ -89,8 +89,8 @@ export function Row(props: {
           <If when={props.open}>
             <Text class="text-2xs text-faint">{t("web.session.trajectory.hideDetail")}</Text>
           </If>
-          <If when={durationLabel()}>{(dur) => <Text class="whitespace-nowrap font-mono text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
-          <If when={tokenLabel()}>{(tok) => <Text class="whitespace-nowrap font-mono text-2xs text-faint tabular-nums">{tok()}</Text>}</If>
+          <If when={durationLabel()}>{(dur) => <Text class="whitespace-nowrap text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
+          <If when={tokenLabel()}>{(tok) => <Text class="whitespace-nowrap text-2xs text-faint tabular-nums">{tok()}</Text>}</If>
           <If when={failed()}>
             <Icon name="cross" size={12} />
           </If>
@@ -214,7 +214,7 @@ function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined;
         </View>
         <If when={durationLabel()}>
           {(dur) => (
-            <Text testID="tool-duration" class="font-mono text-2xs text-muted tabular-nums">
+            <Text testID="tool-duration" class="text-2xs text-muted tabular-nums">
               {dur()}
             </Text>
           )}
@@ -322,7 +322,7 @@ function BodyDetail(props: { step: SessionEvent; tag: string; body: string; dura
       <View class="flex-row items-center justify-between gap-2">
         <View class="flex-row items-center gap-2">
           <Text class="text-2xs font-medium text-muted">{props.tag}</Text>
-          <If when={durationLabel()}>{(dur) => <Text class="font-mono text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
+          <If when={durationLabel()}>{(dur) => <Text class="text-2xs text-faint tabular-nums">{dur()}</Text>}</If>
         </View>
         <If when={props.body.length > 0}>
           <CopyStepButton testID="step-copy-body" copied={copied()} onCopy={copyBody} />

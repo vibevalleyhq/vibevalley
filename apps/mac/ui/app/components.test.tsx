@@ -22,6 +22,35 @@ test("all workbench controls, overlays, rich blocks, virtual-clock hooks, and do
   await expect(app.press("id:btn-disabled")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
   expect(app.texts()).toContain("clicks:4");
 
+  await app.press("id:fire-undo-toast");
+  expect(app.texts()).toContain("status:done");
+  expect(app.count("id:toast-undo")).toBe(1);
+  await app.press("id:toast-undo");
+  expect(app.texts()).toContain("status:todo");
+  expect(app.count("id:toast")).toBe(0);
+
+  await app.press("id:fire-undo-toast");
+  await app.keyboard.press("mod+z");
+  expect(app.texts()).toContain("status:todo");
+  expect(app.count("id:toast")).toBe(0);
+  await app.keyboard.press("mod+z");
+  expect(app.texts()).toContain("status:todo");
+
+  await app.press("id:fire-undo-toast");
+  await clock.fastForward(4_100);
+  expect(app.count("id:toast-undo")).toBe(1);
+  await clock.fastForward(1_000);
+  expect(app.count("id:toast")).toBe(0);
+  expect(app.texts()).toContain("status:done");
+
+  expect(app.texts()).toContain("快捷键 · ?");
+  await app.press("id:open-shortcuts");
+  expect(app.count("id:shortcuts")).toBe(1);
+  expect(app.texts()).toContain("选下一张工单");
+  expect(app.texts()).toContain("⌘");
+  await app.keyboard.press("escape");
+  expect(app.count("id:shortcuts")).toBe(0);
+
   await app.press("id:confirm-btn");
   expect(app.texts()).toContain("确定删除？");
   await app.press("id:confirm-btn-sure");
@@ -32,6 +61,22 @@ test("all workbench controls, overlays, rich blocks, virtual-clock hooks, and do
   await app.keyboard.press("escape");
   expect(app.texts()).not.toContain("确认撤销？");
   expect(app.texts()).toContain("escConfirmed:0");
+
+  await app.press("id:confirm-delete");
+  expect(app.count("id:confirm-delete-dialog")).toBe(1);
+  expect(app.texts()).toContain("删除 #5？");
+  expect(app.texts()).toContain("3 个子工单将解除父子关系");
+  expect(app.texts()).toContain("这一步撤不回来。");
+  await app.press("id:confirm-delete-dialog >> text:取消");
+  expect(app.count("id:confirm-delete-dialog")).toBe(0);
+  expect(app.texts()).toContain("deleted:0");
+  await app.press("id:confirm-delete");
+  await app.keyboard.press("escape");
+  expect(app.count("id:confirm-delete-dialog")).toBe(0);
+  await app.press("id:confirm-delete");
+  await app.press("id:confirm-delete-sure");
+  expect(app.count("id:confirm-delete-dialog")).toBe(0);
+  expect(app.texts()).toContain("deleted:1");
 
   await app.press("id:chk-toggle");
   expect(app.texts()).toContain("checked:true");

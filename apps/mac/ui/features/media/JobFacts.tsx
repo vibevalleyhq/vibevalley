@@ -158,7 +158,7 @@ export function AudioMetadataLine(props: { metadata: MediaSpeechJob["metadata"];
   return (
     <If when={props.metadata}>
       {(m) => (
-        <Text testID={props.testid} class="font-mono text-2xs text-muted tabular-nums">
+        <Text testID={props.testid} class="text-2xs text-muted tabular-nums">
           {present([
             m().source === "file" ? t("web.audio.metadataFile") : t("web.audio.metadataProvider"),
             m().sampleRate !== undefined ? t("web.audio.metadataRate", { value: m().sampleRate ?? "" }) : undefined,
@@ -176,7 +176,7 @@ export function AudioUsageLine(props: { usage: MediaSpeechJob["usage"]; testid: 
   return (
     <If when={props.usage}>
       {(u) => (
-        <Text testID={props.testid} class="font-mono text-2xs text-muted tabular-nums">
+        <Text testID={props.testid} class="text-2xs text-muted tabular-nums">
           {present([
             u().inputAudioSeconds !== undefined ? t("web.audio.usageAudioSeconds", { value: u().inputAudioSeconds ?? "" }) : undefined,
             u().inputCharacters !== undefined ? t("web.audio.usageCharacters", { value: u().inputCharacters ?? "" }) : undefined,
@@ -261,7 +261,7 @@ export function ResultAudio(props: {
                   )}
                 </If>
                 <If when={props.duration !== undefined}>
-                  <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{audioTimestamp(props.duration ?? 0)}</Text>
+                  <Text class="shrink-0 text-2xs text-faint tabular-nums">{audioTimestamp(props.duration ?? 0)}</Text>
                 </If>
               </View>
               <View class="h-1.5 w-full overflow-hidden rounded-full bg-hover">

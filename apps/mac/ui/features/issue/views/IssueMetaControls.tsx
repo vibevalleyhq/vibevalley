@@ -18,7 +18,8 @@ import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { ready, useAgents, useRuntimes, useSettings } from "../../../infra/query";
 import { decodeActorRef, encodeActorRef, type GroupBy } from "../model/display";
-import { childIssuesOf, eligibleBlockerOptions, eligibleParentOptions, eligibleRelationOptions, issueTagPresets, normalizeTagList } from "../model/meta";
+import { useIssues } from "../model/history";
+import { childIssuesOf, eligibleBlockerOptions, eligibleParentOptions, eligibleRelationOptions, normalizeTagList, tagSuggestions } from "../model/meta";
 import { AgentFaceOf, NoFaceMark, PriorityMark, StatusMark } from "./Marks";
 import { Pick } from "./Sheet";
 
@@ -67,7 +68,7 @@ export function ParentBadge(props: { parent: Issue; onOpen: (id: string) => void
   );
 }
 
-/** Crisp tag editor with progressive-disclosure presets in inspector mode and compact inline presets in dialogs. */
+/** Tag editor suggesting the tags already in use (most used first, narrowed as you type); a new one is offered by name. */
 export function TagEditor(props: {
   tags: readonly string[];
   disabled?: boolean | undefined;
@@ -78,7 +79,14 @@ export function TagEditor(props: {
   const draft = signal("");
   const expanded = signal(false);
   const current = () => props.tags;
-  const presets = () => issueTagPresets();
+  const allIssues = useIssues();
+  const presets = computed(() => tagSuggestions(allIssues(), draft(), 8));
+  const typedNew = computed(() => {
+    const tag = draft().trim();
+    if (tag === "" || current().includes(tag)) return undefined;
+    const lower = tag.toLowerCase();
+    return tagSuggestions(allIssues()).some((known) => known.toLowerCase() === lower) ? undefined : tag;
+  });
   const showPalette = computed(() => props.compact === true || expanded());
   const toggle = (tag: string) => {
     if (props.disabled === true) return;
@@ -117,6 +125,7 @@ export function TagEditor(props: {
                         role="button"
                         testID={`tag-remove-${tag()}`}
                         accessibilityLabel={t("web.issue.tags.remove", { tag: tag() })}
+                        tooltip={<Bubble text={t("web.issue.tags.remove", { tag: tag() })} />}
                         onPress={() => toggle(tag())}
                         class="size-3.5 items-center justify-center rounded-xs hover:bg-hover"
                       >
@@ -151,6 +160,7 @@ export function TagEditor(props: {
                       role="button"
                       testID={`tag-remove-${tag()}`}
                       accessibilityLabel={t("web.issue.tags.remove", { tag: tag() })}
+                      tooltip={<Bubble text={t("web.issue.tags.remove", { tag: tag() })} />}
                       onPress={() => toggle(tag())}
                       class="size-3.5 items-center justify-center rounded-xs hover:bg-hover"
                     >
@@ -182,6 +192,19 @@ export function TagEditor(props: {
                 );
               }}
             </Each>
+            <If when={typedNew()}>
+              {(tag) => (
+                <View
+                  role="button"
+                  testID="tag-create"
+                  onPress={() => addCustom(tag())}
+                  class="flex-row items-center gap-1 rounded-sm border border-dashed border-line px-1.5 py-0.5 hover:border-line-strong hover:bg-hover"
+                >
+                  <Icon name="add" size={9} tone="muted" />
+                  <Text class="text-2xs font-medium text-muted">{t("web.issue.tags.create", { tag: tag() })}</Text>
+                </View>
+              )}
+            </If>
           </View>
           <Input
             testID={props.testid ? `${props.testid}-input` : "issue-tag-input"}
@@ -215,7 +238,7 @@ export function ParentPicker(props: {
   const testid = () => props.testid ?? "issue-parent-picker";
   const clearTestid = () => (props.testid ? `${props.testid}-clear` : "issue-parent-clear");
   return (
-    <View class="flex-row items-center gap-1">
+    <View class="min-w-0 flex-row items-center gap-1">
       <View class="min-w-0 flex-1">
         <Pick
           label={t("web.issue.family.parent")}
@@ -539,7 +562,7 @@ export function SubIssuesSection(props: { issueId: string; allIssues: readonly I
                 class={`w-full flex-row items-center gap-2.5 px-3.5 py-2 hover:bg-hover ${i() < children().length - 1 ? "border-b border-line" : ""}`}
               >
                 <StatusMark status={child().status} size={13} />
-                <Text class="w-10 shrink-0 font-mono text-xs text-faint tabular-nums">{`#${child().number}`}</Text>
+                <Text class="w-10 shrink-0 text-xs text-faint tabular-nums">{`#${child().number}`}</Text>
                 <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{child().title}</Text>
                 <TagPills tags={child().tags ?? []} max={2} />
                 <Text class="shrink-0 text-xs text-muted">{t(`shared.status.${child().status}`)}</Text>
@@ -592,7 +615,7 @@ export function OwnerMark(props: {
 }
 
 /** Resolves a human-readable display label for an `ActorRef` owner. */
-function useOwnerLabel(): () => (owner: ActorRef | undefined) => string {
+export function useOwnerLabel(): () => (owner: ActorRef | undefined) => string {
   const settings = useSettings();
   const agents = useAgents();
   return computed(() => {
@@ -695,7 +718,7 @@ export function OwnerPicker(props: {
   const shownLabel = computed(() => ownerLabel()(props.owner));
 
   return (
-    <View class={`flex-row items-center gap-1 ${props.class ?? ""}`}>
+    <View class={`min-w-0 flex-row items-center gap-1 ${props.class ?? ""}`}>
       <View class={props.clearable === false ? "min-w-0 shrink-0" : "min-w-0 flex-1"}>
         <If
           when={props.disabled === true}
@@ -745,11 +768,12 @@ export function OwnerPicker(props: {
             />
           }
         >
-          <View testID={testid()} accessibilityLabel={t("web.issue.owner.label")} class="min-h-7 flex-row items-center gap-1.5 px-2">
+          {/* Same box as the picker's trigger, the lock where its arrow is: a closed issue keeps its rows where they were. */}
+          <View testID={testid()} accessibilityLabel={t("web.issue.owner.label")} class="h-7 min-w-0 flex-row items-center gap-1.5 px-2">
             <If when={showLeadingMark() ? props.owner : undefined}>{(o) => <OwnerMark owner={o()} size={14} />}</If>
             <If when={selectedAgent()}>{(a) => <AgentCodeBadge code={a().code} external={a().mode === "external"} compact />}</If>
-            <Text class={`min-w-0 truncate text-sm ${props.owner ? "text-ink" : "text-faint"}`}>{shownLabel()}</Text>
-            <If when={selectedAgent()}>{(a) => <AgentModeBadge mode={a().mode} compact />}</If>
+            <Text class={`min-w-0 flex-1 truncate text-sm ${props.owner ? "text-muted" : "text-faint"}`}>{shownLabel()}</Text>
+            <Icon name="lock" size={11} tone="faint" />
           </View>
         </If>
       </View>
@@ -796,7 +820,7 @@ export function CardChildRows(props: { children: readonly Issue[]; onOpenChild: 
                 class="flex-row items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-hover active:bg-selected"
               >
                 <StatusMark status={child().status} size={11} />
-                <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${child().number}`}</Text>
+                <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${child().number}`}</Text>
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{child().title}</Text>
               </View>
             )}

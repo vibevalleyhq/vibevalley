@@ -4,6 +4,7 @@ import type { Agent, BaseCellValue, BaseColumn, BaseDecoration, BaseGalleryConfi
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../../design/Icon";
+import { Bubble } from "../../../design/Tip";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { BaseCellControl } from "./BaseCell";
@@ -61,6 +62,7 @@ export function BaseDecorationBanner(props: {
           role="button"
           testID="base-decoration-toggle"
           accessibilityLabel={props.title}
+          tooltip={<Bubble text={props.title} />}
           onPress={() => collapsed.set(!untracked(collapsed))}
           class="absolute top-1.5 right-2 size-6 items-center justify-center rounded-sm bg-elevated/80 hover:bg-hover"
         >
@@ -185,7 +187,7 @@ export function BaseGalleryCard(props: {
           {(badge) => (
             <View class="pointer-events-none absolute right-2 bottom-2 flex-row items-center gap-0.5 rounded-full bg-ink/80 px-2 py-0.5">
               <Icon name="react" size={10} tone="warn-ink" />
-              <Text class="font-mono text-2xs font-semibold text-paper tabular-nums">{badge()}</Text>
+              <Text class="text-2xs font-semibold text-paper tabular-nums">{badge()}</Text>
             </View>
           )}
         </If>

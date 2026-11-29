@@ -80,11 +80,10 @@
     "on": "开着",
     "off": "关着",
     "removeWhich": "删掉定时任务「{name}」",
-    "sure": "确定删？",
+    "removeAsk": "删除定时任务「{name}」？",
     "approveWhich": "同意定时任务「{name}」",
     "approve": "同意",
-    "refuseWhich": "不要定时任务「{name}」",
-    "refuse": "不要"
+    "refuseWhich": "忽略定时任务「{name}」"
   },
   "messages": {
     "label": "消息",
@@ -129,8 +128,7 @@
     "pin": "置顶",
     "unpin": "取消置顶",
     "edit": "改",
-    "remove": "删掉",
-    "sure": "再点一次删掉",
+    "removeAsk": "删除这条消息？",
     "pick": "选一个回应",
     "editHint": "回车存下 · Esc 不改了"
   },

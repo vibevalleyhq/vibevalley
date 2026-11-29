@@ -80,11 +80,10 @@
     "on": "On",
     "off": "Off",
     "removeWhich": "Delete the scheduled task \"{name}\"",
-    "sure": "Delete it?",
+    "removeAsk": "Delete the scheduled task “{name}”?",
     "approveWhich": "Approve the scheduled task \"{name}\"",
     "approve": "Approve",
-    "refuseWhich": "Refuse the scheduled task \"{name}\"",
-    "refuse": "Refuse"
+    "refuseWhich": "Dismiss the scheduled task \"{name}\""
   },
   "messages": {
     "label": "Messages",
@@ -129,8 +128,7 @@
     "pin": "Pin",
     "unpin": "Unpin",
     "edit": "Edit",
-    "remove": "Delete",
-    "sure": "Press again to delete",
+    "removeAsk": "Delete this message?",
     "pick": "Pick a reaction",
     "editHint": "Enter saves · Esc cancels"
   },

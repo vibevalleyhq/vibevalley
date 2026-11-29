@@ -9,7 +9,8 @@
   },
   "page": {
     "delete": "Delete",
-    "deleteAsk": "Delete “{title}”? Its cards stay in the conversation.",
+    "deleteAsk": "Delete “{title}”?",
+    "deleteDetail": "Its versions and files go with it; its cards stay in the conversation.",
     "deleted": "Deleted \"{title}\"",
     "gone": "This note was deleted, or there is no such note.",
     "new": "New note",
@@ -33,6 +34,7 @@
     "syncing": "Syncing…",
     "syncPending": "Waiting to sync",
     "unsaved": "Unsaved",
+    "deleteFileTitle": "Delete file?",
     "deleteFileAsk": "Delete file “{path}”?",
     "snapshotNote": "Snapshot"
   },
@@ -165,6 +167,7 @@
     "batchMoveUp": "Move up",
     "batchMoveDown": "Move down",
     "batchDuplicate": "Duplicate",
+    "batchDeleted": "Deleted {n} blocks",
     "batchDelete": "Delete",
     "batchCopyMd": "Copy as Markdown",
     "columnsUnstack": "Unstack Columns",
@@ -175,7 +178,7 @@
     "columnsDropHere": "Drop to split column",
     "suggestionSameText": "Formatting or whitespace only",
     "suggestionAccept": "Accept ⌥↵",
-    "suggestionReject": "Reject ⌥⌫",
+    "suggestionReject": "Dismiss ⌥⌫",
     "suggestionDiffLabel": "Suggested Edit",
     "suggestionYours": "Your suggestion",
     "suggestionWithdraw": "Withdraw",
@@ -229,7 +232,9 @@
       "issueCard": { "label": "Issue Card", "desc": "Embed a live Issue card" },
       "issueList": { "label": "Issue List", "desc": "Filtered live Issue query list" },
       "reviewTable": { "label": "Visual Review Table", "desc": "Issue, solution, and Before / Proposed / After visual diff table" }
-    }
+    },
+    "blockEdit": "Edit",
+    "issueListFilter": "Filter issues"
   },
   "base": {
     "table": "Table",
@@ -257,7 +262,9 @@
       "max": "Max"
     },
     "drawerLayout": "Switch to {mode}",
-    "deleteRowConfirm": "Click again to delete this row and its page",
+    "deleteRowAsk": "Delete row “{title}”?",
+    "deleteRowPlain": "All its cells are deleted with it.",
+    "deleteRowConfirm": "Its page is deleted with it.",
     "createOption": "Create option “{value}”",
     "clearValue": "Clear",
     "drawerSide": "Side Drawer",
@@ -274,6 +281,8 @@
     "requiredField": "Required",
     "uniqueField": "Unique",
     "allowCreateOption": "Allow creating options",
+    "deleteColumnAsk": "Delete column “{name}”?",
+    "deleteColumnDetail": "Its value in every row is deleted with it.",
     "deleteColumn": "Delete column",
     "deleteRow": "Delete row",
     "requiredHint": "Every row must fill this field",
@@ -288,8 +297,7 @@
       "hide": "Hide field",
       "freeze": "Freeze column",
       "unfreeze": "Unfreeze",
-      "edit": "Edit field…",
-      "confirmDelete": "Click again to delete"
+      "edit": "Edit field…"
     },
     "constraintsTitle": "Constraints",
     "minValue": "Min value",
@@ -354,7 +362,9 @@
       "rating": "Rating",
       "progress": "Progress",
       "url": "URL"
-    }
+    },
+    "ratingStar": "{n} stars",
+    "editValue": "Edit"
   },
   "media": {
     "storyboard": "Storyboard",
@@ -433,7 +443,6 @@
     "agentSession": "An agent session",
     "by": "From {name}",
     "accept": "Accept",
-    "reject": "Dismiss",
     "delete": "Delete this block"
   },
   "types": {

@@ -34,13 +34,9 @@
     "copyPath": "复制路径",
     "removeWorktree": "删除工作树",
     "files": "文件",
-    "filesTip": "项目文件",
     "gitChanges": "变更",
-    "gitChangesTip": "项目改动与暂存",
     "gitBranches": "分支",
-    "gitBranchesTip": "本地分支与工作树",
-    "gitCommits": "提交",
-    "gitCommitsTip": "提交历史记录"
+    "gitCommits": "提交"
   },
   "fileTree": {
     "title": "文件",
@@ -132,6 +128,7 @@
       "search": "搜索"
     },
     "groups": {
+      "recent": "最近打开",
       "issues": "工单",
       "artifacts": "笔记",
       "runs": "运行轨迹"

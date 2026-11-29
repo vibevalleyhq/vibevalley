@@ -635,3 +635,28 @@ tester.run("tooltip-repeats-label", rule("tooltip-repeats-label"), {
     },
   ],
 });
+
+tester.run("icon-button-needs-tooltip", rule("icon-button-needs-tooltip"), {
+  valid: [
+    { code: "const v = <IconButton icon='x' label={t('a.close')} onClick={go} />;", filename: "a.tsx" },
+    {
+      code: "const v = <View role='button' accessibilityLabel={t('a.close')} tooltip={<Bubble text={t('a.close')} />} onPress={go}><Icon name='close' /></View>;",
+      filename: "a.tsx",
+    },
+    { code: "const v = <View onPress={go}><Icon name='add' /><Text>{t('a.add')}</Text></View>;", filename: "a.tsx" },
+    { code: "const v = <View><Icon name='info' /></View>;", filename: "a.tsx" },
+    { code: "const v = <View {...rest} onPress={go}><Icon name='add' /></View>;", filename: "a.tsx" },
+  ],
+  invalid: [
+    {
+      code: "const v = <View role='button' onPress={go}><Icon name='close' /></View>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "missing" }, { messageId: "missing" }],
+    },
+    {
+      code: "const v = <View onPress={go} accessibilityLabel={t('a.close')}>\n  <Icon name='close' />\n</View>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "missing" }],
+    },
+  ],
+});

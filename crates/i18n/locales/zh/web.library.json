@@ -54,8 +54,6 @@
   "remove": "从库里拿掉",
   "removeAsk": "从媒体库拿掉「{name}」？频道里发过的照样能打开。",
   "removeSome": "从媒体库拿掉这 {n} 个？频道里发过的照样能打开。",
-  "removeSure": "拿掉",
-  "keep": "算了",
   "understand": "理解",
   "understandTitle": "理解「{name}」",
   "understood": "理解的结果",

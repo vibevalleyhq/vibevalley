@@ -234,7 +234,7 @@ describe("ui-tokens guardrail", () => {
       '      <Text class={props.active ? "font-semibold text-ink" : "font-medium text-muted"}>Row</Text>',
       '      <Text class={props.unread > 0 ? "font-semibold" : "font-medium"}>Unread</Text>',
       '      <View class="opacity-0 group-hover:opacity-100"><Text>In-flow</Text></View>',
-      '      <View class="absolute top-1 right-1 opacity-0 group-hover:opacity-100"><Text>Floating</Text></View>',
+      '      <View class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><Text>Floating</Text></View>',
       "    </View>",
       "  );",
       "}",
@@ -243,7 +243,22 @@ describe("ui-tokens guardrail", () => {
     expect(findings.map((f) => ({ line: f.line, rule: f.rule }))).toEqual([
       { line: 4, rule: "selection-layout-shift" },
       { line: 6, rule: "in-flow-hover-placeholder" },
+      { line: 6, rule: "hover-reveal-needs-focus" },
     ]);
+  });
+
+  it("flags hover-only reveals the keyboard cannot reach", () => {
+    const file = "apps/mac/ui/features/example/Demo.tsx";
+    const src = [
+      "export const A = () => (",
+      "  <View>",
+      '    <View class="absolute right-1 opacity-0 group-hover/cell:opacity-100"><Icon name="more" /></View>',
+      '    <View class="absolute right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"><Icon name="more" /></View>',
+      '    <View class="absolute right-1 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"><Icon name="more" /></View>',
+      "  </View>",
+      ");",
+    ].join("\n");
+    expect(scanUiTokens(file, src).map((f) => ({ line: f.line, rule: f.rule }))).toEqual([{ line: 3, rule: "hover-reveal-needs-focus" }]);
   });
 
   it("flags one-sided font-weight and horizontal padding shifts on selection, and checks farm/ with lcd.ts exempt", () => {

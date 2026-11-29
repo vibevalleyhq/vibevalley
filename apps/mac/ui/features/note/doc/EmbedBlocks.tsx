@@ -24,6 +24,7 @@ import { Icon } from "../../../design/Icon";
 import type { Picture } from "../../../design/Lightbox";
 import { Segmented } from "../../../design/Segmented";
 import { Dot } from "../../../design/Tag";
+import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
@@ -122,7 +123,13 @@ export function CompareBlockView(props: {
           offset={6}
           popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
           trigger={
-            <View role="button" testID={`doc-compare-edit-${props.block.id}`} class="rounded-xs p-1 hover:bg-hover">
+            <View
+              role="button"
+              testID={`doc-compare-edit-${props.block.id}`}
+              accessibilityLabel={t("web.note.doc.blockEdit")}
+              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
+              class="rounded-xs p-1 hover:bg-hover"
+            >
               <Icon name="edit" size={13} tone="muted" />
             </View>
           }
@@ -276,7 +283,13 @@ export function MediaBlockView(props: {
       offset={6}
       popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
       trigger={
-        <View role="button" testID={`doc-media-edit-${props.block.id}`} accessibilityLabel={t("web.channel.tools.edit")} class="rounded-xs p-1 hover:bg-hover">
+        <View
+          role="button"
+          testID={`doc-media-edit-${props.block.id}`}
+          accessibilityLabel={t("web.channel.tools.edit")}
+          tooltip={<Bubble text={t("web.channel.tools.edit")} />}
+          class="rounded-xs p-1 hover:bg-hover"
+        >
           <Icon name="edit" size={13} tone="muted" />
         </View>
       }
@@ -310,6 +323,7 @@ export function MediaBlockView(props: {
           role="button"
           testID={`doc-media-caption-add-${props.block.id}`}
           accessibilityLabel={t("web.note.doc.descOptional")}
+          tooltip={<Bubble text={t("web.note.doc.descOptional")} />}
           onPress={startCaptionEdit}
           class="rounded-xs p-1 hover:bg-hover"
         >
@@ -336,6 +350,7 @@ export function MediaBlockView(props: {
                   role="button"
                   testID={`doc-media-caption-add-${props.block.id}`}
                   accessibilityLabel={t("web.note.doc.descOptional")}
+                  tooltip={<Bubble text={t("web.note.doc.descOptional")} />}
                   onPress={startCaptionEdit}
                   class="rounded-xs p-1 hover:bg-hover"
                 >
@@ -540,7 +555,13 @@ function PreviewBlockFrame(props: {
           offset={6}
           popupClass="w-72 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
           trigger={
-            <View role="button" testID={`doc-preview-edit-${props.block.id}`} class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover">
+            <View
+              role="button"
+              testID={`doc-preview-edit-${props.block.id}`}
+              accessibilityLabel={t("web.note.doc.blockEdit")}
+              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
+              class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
+            >
               <Icon name="edit" size={13} tone="muted" />
             </View>
           }
@@ -599,7 +620,7 @@ function BaseEmbedMediaThumb(props: {
         />
         <If when={(props.extraCount ?? 0) > 0}>
           <View class="pointer-events-none absolute right-0.5 bottom-0.5 rounded-xs bg-ink/80 px-1">
-            <Text class="font-mono text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount ?? 0}`}</Text>
+            <Text class="text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount ?? 0}`}</Text>
           </View>
         </If>
       </View>
@@ -643,8 +664,8 @@ function renderBaseEmbedCell(
     const max = Math.max(1, Math.min(10, col.constraints?.ratingMax ?? 5));
     return (
       <View class="flex-row items-center gap-0.5">
-        <Text class="font-mono text-2xs font-semibold text-warn-ink tabular-nums">{"★".repeat(Math.min(val, max))}</Text>
-        <Text class="font-mono text-2xs text-faint tabular-nums">{`(${val}/${max})`}</Text>
+        <Text class="text-2xs font-semibold text-warn-ink tabular-nums">{"★".repeat(Math.min(val, max))}</Text>
+        <Text class="text-2xs text-faint tabular-nums">{`(${val}/${max})`}</Text>
       </View>
     );
   }
@@ -663,14 +684,14 @@ function renderBaseEmbedCell(
         <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-hover">
           <View class="h-full rounded-full bg-accent" style={{ width: `${clamped}%` }} />
         </View>
-        <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{`${clamped}%`}</Text>
+        <Text class="shrink-0 text-2xs text-muted tabular-nums">{`${clamped}%`}</Text>
       </View>
     );
   }
   if (col.kind === "url") {
     const trimmed = raw.trim();
     const label = trimmed.replace(/^https?:\/\//iu, "").split("/")[0] ?? trimmed;
-    return <Text class="truncate font-mono text-2xs text-accent underline">{label || "—"}</Text>;
+    return <Text class="truncate text-2xs text-ink underline">{label || "—"}</Text>;
   }
   if (col.kind === "select") {
     const opt = findSelectOption(col, raw);
@@ -702,7 +723,7 @@ function renderBaseEmbedCell(
         class="h-5 max-w-full flex-row items-center gap-1 self-start rounded-sm bg-side px-1.5 hover:bg-hover"
       >
         <Icon name="issues" size={10} tone="accent" />
-        <Text class="truncate font-mono text-2xs font-medium text-ink">{iss ? `#${iss.number}` : cell.issueId}</Text>
+        <Text class="truncate tabular-nums text-2xs font-medium text-ink">{iss ? `#${iss.number}` : cell.issueId}</Text>
       </View>
     );
   }
@@ -719,7 +740,7 @@ function renderBaseEmbedCell(
           class="h-5 max-w-full flex-row items-center gap-1 self-start rounded-sm bg-ok-soft px-1.5 hover:opacity-85"
         >
           <Icon name="issues" size={10} tone="ok-ink" />
-          <Text class="truncate font-mono text-2xs font-medium text-ok-ink">{iss ? `#${iss.number}` : spawnedId}</Text>
+          <Text class="truncate tabular-nums text-2xs font-medium text-ok-ink">{iss ? `#${iss.number}` : spawnedId}</Text>
         </View>
       );
     }
@@ -862,6 +883,8 @@ export function BaseEmbedBlockView(props: {
             <View
               role="button"
               testID={`doc-base-embed-edit-${props.block.id}`}
+              accessibilityLabel={t("web.note.doc.blockEdit")}
+              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
               class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
             >
               <Icon name="edit" size={13} tone="muted" />
@@ -1004,7 +1027,7 @@ export function BaseEmbedBlockView(props: {
                   class="w-44"
                 />
                 <View class="flex-row items-center gap-1.5">
-                  <Text class="font-mono text-2xs text-muted tabular-nums">{t("web.note.base.rowsCount", { n: processedRows().length })}</Text>
+                  <Text class="text-2xs text-muted tabular-nums">{t("web.note.base.rowsCount", { n: processedRows().length })}</Text>
                   <If when={processedRows().length > 6}>
                     <Button
                       size="compact"
@@ -1081,7 +1104,7 @@ export function BaseEmbedBlockView(props: {
                                         }`}
                                       >
                                         <Text
-                                          class={`font-mono text-2xs font-bold tabular-nums ${
+                                          class={`text-2xs font-bold tabular-nums ${
                                             pinResolved() ? "text-paper" : (pinVisual()?.badgeTextClass ?? "text-paper")
                                           }`}
                                         >
@@ -1169,7 +1192,7 @@ export function IssueCardBlockView(props: {
               class="min-w-0 flex-1 flex-row items-center gap-2 rounded-sm hover:opacity-80"
             >
               <Dot tone={ISSUE_STATUS_DOT_TONE[issue().status]} size={9} ring={false} />
-              <Text class="shrink-0 font-mono text-xs text-muted tabular-nums">{`#${issue().number}`}</Text>
+              <Text class="shrink-0 text-xs text-muted tabular-nums">{`#${issue().number}`}</Text>
               <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{issue().title}</Text>
               <View class="shrink-0 rounded-sm bg-side px-1.5 py-0.5">
                 <Text class="text-2xs font-medium text-muted">{statusLabel(issue().status)}</Text>
@@ -1190,6 +1213,8 @@ export function IssueCardBlockView(props: {
             <View
               role="button"
               testID={`doc-issue-card-edit-${props.block.id}`}
+              accessibilityLabel={t("web.note.doc.blockEdit")}
+              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
               class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
             >
               <Icon name="edit" size={13} tone="muted" />
@@ -1207,7 +1232,7 @@ export function IssueCardBlockView(props: {
                 class="flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-hover"
               >
                 <Dot tone={ISSUE_STATUS_DOT_TONE[iss().status]} size={8} ring={false} />
-                <Text class="font-mono text-2xs text-muted">{`#${iss().number}`}</Text>
+                <Text class="tabular-nums text-2xs text-muted">{`#${iss().number}`}</Text>
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{iss().title}</Text>
               </View>
             )}
@@ -1240,8 +1265,8 @@ export function IssueListBlockView(props: {
         <Icon name="issues" size={14} tone="muted" />
         <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.doc.issuesTitle", { n: matched().length })}</Text>
         <If when={props.block.repo}>{(r) => <Text class="truncate font-mono text-2xs text-faint">{r()}</Text>}</If>
-        <If when={props.block.status}>{(s) => <Text class="truncate font-mono text-2xs text-faint">{s()}</Text>}</If>
-        <If when={props.block.tag}>{(tg) => <Text class="truncate font-mono text-2xs text-faint">{`#${tg()}`}</Text>}</If>
+        <If when={props.block.status}>{(s) => <Text class="truncate text-2xs text-faint">{s()}</Text>}</If>
+        <If when={props.block.tag}>{(tg) => <Text class="truncate text-2xs text-faint">{`#${tg()}`}</Text>}</If>
       </View>
       <View class="absolute top-0.5 right-0.5 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
         <Popover
@@ -1255,6 +1280,8 @@ export function IssueListBlockView(props: {
             <View
               role="button"
               testID={`doc-issue-list-edit-${props.block.id}`}
+              accessibilityLabel={t("web.note.doc.issueListFilter")}
+              tooltip={<Bubble text={t("web.note.doc.issueListFilter")} />}
               class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
             >
               <Icon name="filter" size={13} tone="muted" />
@@ -1289,7 +1316,7 @@ export function IssueListBlockView(props: {
                 class="flex-row items-center gap-2 border-b border-line px-2.5 py-1.5 last:border-b-0 hover:bg-hover"
               >
                 <Dot tone={ISSUE_STATUS_DOT_TONE[iss().status]} size={8} ring={false} />
-                <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{`#${iss().number}`}</Text>
+                <Text class="shrink-0 text-2xs text-muted tabular-nums">{`#${iss().number}`}</Text>
                 <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{iss().title}</Text>
                 <Text class="shrink-0 text-2xs text-faint">{statusLabel(iss().status)}</Text>
               </View>

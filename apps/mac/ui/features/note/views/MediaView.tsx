@@ -630,7 +630,7 @@ export function MediaView(props: MediaViewProps) {
         />
         <View class="shrink-0 flex-row items-center gap-2">
           <If when={mediaDoc().durationSec !== undefined && (mediaDoc().durationSec ?? 0) > 0}>
-            <Text class="font-mono text-2xs text-faint tabular-nums">{`${mediaDoc().durationSec ?? 0}s`}</Text>
+            <Text class="text-2xs text-faint tabular-nums">{`${mediaDoc().durationSec ?? 0}s`}</Text>
           </If>
         </View>
       </View>
@@ -658,7 +658,7 @@ export function MediaView(props: MediaViewProps) {
                         </View>
                         <View class="shrink-0 flex-row items-center gap-1.5">
                           <If when={item().durationSec !== undefined}>
-                            <Text class="font-mono text-2xs text-muted tabular-nums">{`${item().durationSec ?? 0}s`}</Text>
+                            <Text class="text-2xs text-muted tabular-nums">{`${item().durationSec ?? 0}s`}</Text>
                           </If>
                           <If when={item().issueId && props.onOpenIssue !== undefined ? item().issueId : undefined}>
                             {(issId) => (
@@ -747,7 +747,7 @@ export function MediaView(props: MediaViewProps) {
                           <Each of={item().transcript} key={(cue) => cue.id}>
                             {(cue) => (
                               <View class="flex-row items-start gap-2.5">
-                                <Text class="w-12 shrink-0 font-mono text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
+                                <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
                                 <If when={cue().speaker}>
                                   <Text class="w-14 shrink-0 truncate text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
                                 </If>
@@ -769,7 +769,7 @@ export function MediaView(props: MediaViewProps) {
               <Each of={mediaDoc().topTranscript} key={(cue) => cue.id}>
                 {(cue) => (
                   <View class="flex-row items-start gap-2.5">
-                    <Text class="w-12 shrink-0 font-mono text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
+                    <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
                     <If when={cue().speaker}>
                       <Text class="w-14 shrink-0 truncate text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
                     </If>
@@ -792,7 +792,7 @@ export function MediaView(props: MediaViewProps) {
         <Scroll testID="media-storyboard-panel" class="min-h-0 flex-1" contentClass="gap-4 p-4">
           <View class="flex-row flex-wrap items-center justify-between gap-2">
             <View class="flex-row items-center gap-2">
-              <Text class="font-mono text-xs text-muted">{`${storyboardModel().aspectRatio} · ${storyboardModel().fps} fps`}</Text>
+              <Text class="tabular-nums text-xs text-muted">{`${storyboardModel().aspectRatio} · ${storyboardModel().fps} fps`}</Text>
               <If when={storyboardModel().visualTone}>
                 <Text class="text-xs text-ink">{storyboardModel().visualTone}</Text>
               </If>
@@ -818,10 +818,10 @@ export function MediaView(props: MediaViewProps) {
                   <View class="relative h-60 w-full bg-page">
                     <FramingGuide framing={sh().framing} color={tone("accent")} />
                     <View class="absolute top-3 left-3 rounded-sm border border-line bg-side px-2 py-0.5">
-                      <Text class="font-mono text-2xs font-semibold text-ink">{`${sh().id.toUpperCase()} · ${sh().scene}`}</Text>
+                      <Text class="text-2xs font-semibold text-ink">{`${sh().id.toUpperCase()} · ${sh().scene}`}</Text>
                     </View>
                     <View class="absolute top-3 right-3 rounded-sm border border-line bg-side px-2 py-0.5">
-                      <Text class="font-mono text-2xs text-muted">{`${sh().framing} · ${sh().camera} · ${sh().durationSec}s`}</Text>
+                      <Text class="text-2xs text-muted">{`${sh().framing} · ${sh().camera} · ${sh().durationSec}s`}</Text>
                     </View>
                   </View>
                   <View class="flex-row items-center justify-between gap-2 border-t border-line p-3">
@@ -855,7 +855,7 @@ export function MediaView(props: MediaViewProps) {
                         }}
                       />
                     </View>
-                    <Text class="font-mono text-2xs text-muted tabular-nums">{`${safeShotIdx() + 1} / ${storyboardModel().shots.length}`}</Text>
+                    <Text class="text-2xs text-muted tabular-nums">{`${safeShotIdx() + 1} / ${storyboardModel().shots.length}`}</Text>
                   </View>
                 </View>
               )}
@@ -875,7 +875,7 @@ export function MediaView(props: MediaViewProps) {
                     </View>
                     <View class="flex-row items-center justify-between gap-2">
                       <Text class="truncate text-sm font-semibold text-ink">{sh().scene || t("web.note.media.shot")}</Text>
-                      <Text class="font-mono text-2xs text-muted tabular-nums">{`${sh().durationSec}s`}</Text>
+                      <Text class="text-2xs text-muted tabular-nums">{`${sh().durationSec}s`}</Text>
                     </View>
                     <If when={sh().visual}>
                       <Text class="text-xs leading-relaxed text-ink">{sh().visual}</Text>
@@ -954,7 +954,7 @@ export function MediaView(props: MediaViewProps) {
               </View>
               <View class="flex-row items-center gap-3">
                 <Toggle label={t("web.note.media.loop")} checked={motionLoop()} onChange={(v) => motionLoop.set(v)} />
-                <Text class="font-mono text-xs text-muted tabular-nums">
+                <Text class="text-xs text-muted tabular-nums">
                   {`${clampedMotionHead().toFixed(1)}s / ${motionModel().duration.toFixed(1)}s · ${motionModel().width}×${motionModel().height}`}
                 </Text>
               </View>
@@ -976,7 +976,7 @@ export function MediaView(props: MediaViewProps) {
                     <Icon name="file" size={14} tone="muted" />
                     <View class="min-w-0 flex-1">
                       <Text class="truncate font-mono text-xs font-medium text-ink">{file().path}</Text>
-                      <Text class="font-mono text-2xs text-faint tabular-nums">{`${file().mime} · ${file().size} B`}</Text>
+                      <Text class="text-2xs text-faint tabular-nums">{`${file().mime} · ${file().size} B`}</Text>
                     </View>
                   </View>
                   <View class="shrink-0 flex-row items-center gap-1">

@@ -637,7 +637,7 @@ export function Composer(props: {
               <View class="min-w-0 flex-1 flex-row items-center gap-3">
                 <View class="shrink-0 flex-row items-center gap-2">
                   <Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />
-                  <Text testID="composer-dictate-timer" class="font-mono text-xs font-medium text-ink tabular-nums">
+                  <Text testID="composer-dictate-timer" class="text-xs font-medium text-ink tabular-nums">
                     {dictateElapsed()}
                   </Text>
                 </View>

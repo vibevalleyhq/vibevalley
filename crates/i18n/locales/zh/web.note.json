@@ -8,9 +8,10 @@
     "slides": "{n} 页"
   },
   "page": {
-    "delete": "删掉",
-    "deleteAsk": "删掉「{title}」？频道里的卡片还在。",
-    "deleted": "删掉了「{title}」",
+    "delete": "删除",
+    "deleteAsk": "删除「{title}」？",
+    "deleteDetail": "它的历史版本和文件一并删除；频道里的卡片还在。",
+    "deleted": "已删除「{title}」",
     "gone": "这篇笔记已经删掉了，或者没有这篇笔记。",
     "new": "新建笔记",
     "none": "还没有笔记：写个标题新建一篇，或者让执行会话交一份上来。",
@@ -33,6 +34,7 @@
     "syncing": "同步中…",
     "syncPending": "待同步",
     "unsaved": "未保存",
+    "deleteFileTitle": "删除文件？",
     "deleteFileAsk": "删除文件「{path}」？",
     "snapshotNote": "手动快照"
   },
@@ -165,6 +167,7 @@
     "batchMoveUp": "上移所选",
     "batchMoveDown": "下移所选",
     "batchDuplicate": "复制所选",
+    "batchDeleted": "已删除 {n} 块",
     "batchDelete": "删除所选",
     "batchCopyMd": "复制为 Markdown",
     "columnsUnstack": "拆散为普通块",
@@ -175,7 +178,7 @@
     "columnsDropHere": "拖入此处分栏",
     "suggestionSameText": "仅格式或空白变化",
     "suggestionAccept": "接受 ⌥↵",
-    "suggestionReject": "拒绝 ⌥⌫",
+    "suggestionReject": "忽略 ⌥⌫",
     "suggestionDiffLabel": "协同建议",
     "suggestionYours": "你的建议",
     "suggestionWithdraw": "撤回",
@@ -229,7 +232,9 @@
       "issueCard": { "label": "工单卡片", "desc": "内嵌实时工单状态卡" },
       "issueList": { "label": "工单列表", "desc": "按条件筛选的实时工单列表" },
       "reviewTable": { "label": "走查对比表", "desc": "问题描述、建议解法与 Before / 建议改法 / After 截图对照表" }
-    }
+    },
+    "blockEdit": "编辑",
+    "issueListFilter": "筛选工单"
   },
   "base": {
     "table": "表格",
@@ -257,7 +262,9 @@
       "max": "最大"
     },
     "drawerLayout": "切换为{mode}",
-    "deleteRowConfirm": "再点一次删除这一行及其页面",
+    "deleteRowAsk": "删除「{title}」这一行？",
+    "deleteRowPlain": "这一行的所有单元格一并删除。",
+    "deleteRowConfirm": "这一行的页面也会一并删除。",
     "createOption": "新建选项「{value}」",
     "clearValue": "清空",
     "drawerSide": "右侧抽屉",
@@ -274,6 +281,8 @@
     "requiredField": "必填",
     "uniqueField": "唯一值",
     "allowCreateOption": "允许新建选项",
+    "deleteColumnAsk": "删除「{name}」这一列？",
+    "deleteColumnDetail": "这一列在每一行里的值一并删除。",
     "deleteColumn": "删除列",
     "deleteRow": "删除行",
     "requiredHint": "这一列不能留空",
@@ -288,8 +297,7 @@
       "hide": "隐藏字段",
       "freeze": "冻结此列",
       "unfreeze": "取消冻结",
-      "edit": "编辑字段…",
-      "confirmDelete": "再点一次删除"
+      "edit": "编辑字段…"
     },
     "constraintsTitle": "值域约束",
     "minValue": "最小值",
@@ -354,7 +362,9 @@
       "rating": "评分",
       "progress": "进度",
       "url": "网址"
-    }
+    },
+    "ratingStar": "{n} 星",
+    "editValue": "编辑"
   },
   "media": {
     "storyboard": "分镜板",
@@ -433,8 +443,7 @@
     "agentSession": "执行会话",
     "by": "{name}建议：",
     "accept": "接受",
-    "reject": "不要",
-    "delete": "删掉这一块"
+    "delete": "删除这一块"
   },
   "types": {
     "doc": "块文档",

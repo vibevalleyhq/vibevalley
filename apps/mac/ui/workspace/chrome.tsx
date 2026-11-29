@@ -64,7 +64,7 @@ function SectionCountBadge(props: { count: number; tone?: "default" | "danger" |
       class={`h-4 min-w-4.5 shrink-0 items-center justify-center rounded-full border px-1.5 ${props.tone === "danger" || props.tone === "alert" ? "" : "border-transparent"} ${pillClass()}`}
       style={borderStyle()}
     >
-      <Text class={`font-mono text-2xs font-medium ${textClass()}`}>{props.count.toLocaleString()}</Text>
+      <Text class={`tabular-nums text-2xs font-medium ${textClass()}`}>{props.count.toLocaleString()}</Text>
     </View>
   );
 }

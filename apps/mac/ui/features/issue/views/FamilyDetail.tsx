@@ -39,6 +39,7 @@ import { blockerIssuesOf, childIssuesOf, relationIssuesOf } from "../model/meta"
 import { stageTone } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
 import { ActLines } from "./ActLines";
+import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
 import {
@@ -52,6 +53,7 @@ import {
   RelationsPicker,
   TagEditor,
   TagPills,
+  useOwnerLabel,
 } from "./IssueMetaControls";
 import { StatusMark } from "./Marks";
 import { IssueChromeContext, IssueSheet, IssueTrail, Property, SheetLabel, StagePill, useIssueDanger } from "./Sheet";
@@ -143,6 +145,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
   const live = () => labeled().issue;
   const open = computed(() => live().status !== "done" && live().status !== "canceled");
   const setLabel = (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void sendLabel(sets, { id: props.issue.id, ...label });
+  const ownerLabel = useOwnerLabel();
   const parent = createMemo(() => (live().parent ? allIssues().find((item) => item.id === live().parent) : undefined));
   const blockers = createMemo(() => blockerIssuesOf(live(), allIssues()));
   const relations = createMemo(() => relationIssuesOf(live(), allIssues()));
@@ -368,7 +371,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
                     <If when={groupedChildren().length > 1 || groupMode() !== "status"}>
                       <View class="flex-row items-center justify-between border-b border-line bg-side px-3 py-1.5">
                         <Text class="text-2xs font-semibold text-muted">{group().label}</Text>
-                        <Text class="font-mono text-2xs text-faint tabular-nums">{String(group().items.length)}</Text>
+                        <Text class="text-2xs text-faint tabular-nums">{String(group().items.length)}</Text>
                       </View>
                     </If>
                     <Each of={group().items} key={(child) => child.id}>
@@ -383,7 +386,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
                             class={`w-full flex-row items-center gap-2.5 px-3.5 py-2 hover:bg-hover ${i() < group().items.length - 1 ? "border-b border-line" : ""}`}
                           >
                             <StatusMark status={child().status} size={13} />
-                            <Text class="w-10 shrink-0 font-mono text-xs text-faint tabular-nums">{`#${child().number}`}</Text>
+                            <Text class="w-10 shrink-0 text-xs text-faint tabular-nums">{`#${child().number}`}</Text>
                             <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{child().title}</Text>
                             <If when={childBlockers().length > 0}>
                               <BlockedByChips blockers={childBlockers()} max={2} compact onOpen={props.onOpen} />
@@ -494,7 +497,11 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           disabled={!open()}
           state={labeled().state("owner")}
           testid="issue-owner"
-          onChange={(owner) => setLabel({ owner: owner ?? { kind: "user", id: "" } })}
+          onChange={(owner) => {
+            const before = live().owner ?? { kind: "user", id: "" };
+            setLabel({ owner: owner ?? { kind: "user", id: "" } });
+            changedToast(t("web.issue.owner.label"), ownerLabel()(owner), () => setLabel({ owner: before }));
+          }}
         />
       </Property>
       <Property label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} inset trailing>

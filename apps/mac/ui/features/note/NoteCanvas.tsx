@@ -9,6 +9,7 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, newSendKey, reasonOf } from "../../infra/api";
@@ -217,6 +218,7 @@ function CanvasBody(props: {
                 role="button"
                 testID="note-canvas-more"
                 accessibilityLabel={t("web.note.page.more")}
+                tooltip={<Bubble text={t("web.note.page.more")} />}
                 class="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover aria-expanded:bg-selected"
               >
                 <Icon name="more" size={16} tone="muted" />

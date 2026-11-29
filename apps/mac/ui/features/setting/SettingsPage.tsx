@@ -1,9 +1,9 @@
-import { computed, Scroll, signal, Text, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { FeatureValues } from "@vibevalley/protocol";
 
-import { SettingsPage as Page, SettingsSearch } from "../../design/domain/settings";
+import { matchParts, SettingsPage as Page, SettingsSearch, SettingsTarget } from "../../design/domain/settings";
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
@@ -39,6 +39,7 @@ interface Section {
 
 interface SettingRowEntry {
   readonly id: string;
+  readonly section: SectionId;
   readonly label: string;
   readonly hint: string;
   readonly words: string;
@@ -92,11 +93,11 @@ const searchCatalog = (): readonly SettingRowEntry[] => {
   const sections = allSections();
   return settingRowCatalog().map((row) => {
     const id = sectionOfRow(row.id);
-    return { ...row, href: `/settings/${id}`, sectionLabel: sections.find((x) => x.id === id)?.label ?? row.sectionLabel };
+    return { ...row, section: id, href: `/settings/${id}`, sectionLabel: sections.find((x) => x.id === id)?.label ?? row.sectionLabel };
   });
 };
 
-const settingRowCatalog = (): readonly SettingRowEntry[] => {
+const settingRowCatalog = (): readonly Omit<SettingRowEntry, "section">[] => {
   const generalLabel = t("web.setting.nav.generalAppearance");
   const modelsLabel = t("web.setting.nav.modelsVoice");
   const capabilitiesLabel = t("web.setting.nav.capabilities");
@@ -447,11 +448,54 @@ export function SettingsPage(props: { rest: string }) {
     if (term === "") return [];
     return searchCatalog().filter((entry) => matches(term, [entry.label, entry.hint, entry.words]));
   });
+  /** While searching, the nav keeps its groups and pages, filtered to the pages with hits, each hit listed under its page. */
+  const searchNav = computed(() => {
+    const hits = searchHits();
+    const term = q();
+    return GROUPS.map((g) => ({
+      id: g.id,
+      title: g.title(),
+      sections: sections
+        .filter((x) => x.group === g.id)
+        .map((x) => ({ section: x, hits: hits.filter((h) => h.section === x.id) }))
+        .filter((x) => x.hits.length > 0 || matches(term, [x.section.label])),
+    })).filter((g) => g.sections.length > 0);
+  });
+  /** The hits in the order the nav shows them, for ↑↓. */
+  const orderedHits = computed(() => searchNav().flatMap((g) => g.sections.flatMap((x) => x.hits)));
+  const activeHit = signal(0);
+  const target = signal("");
 
-  const jumpToFirstHit = () => {
-    const first = searchHits()[0];
-    if (first !== undefined) router.navigate(first.href);
+  const openHit = (entry: SettingRowEntry) => {
+    target.set("");
+    target.set(entry.label);
+    router.navigate(entry.href);
   };
+  const jumpToFirstHit = () => {
+    const hit = orderedHits()[Math.min(activeHit(), orderedHits().length - 1)];
+    if (hit !== undefined) openHit(hit);
+  };
+  const typeQuery = (v: string) => {
+    query.set(v);
+    activeHit.set(0);
+    target.set("");
+  };
+  const searchFocused = signal(false);
+  const moveHit = (step: 1 | -1) => {
+    const n = untracked(orderedHits).length;
+    if (n > 0) activeHit.set((untracked(activeHit) + step + n) % n);
+  };
+  effect(() => {
+    if (!searchFocused()) return;
+    return keymap.bind(
+      {
+        down: () => moveHit(1),
+        up: () => moveHit(-1),
+        escape: () => typeQuery(""),
+      },
+      { when: "always", overFocused: true },
+    );
+  });
 
   const groupsShown = computed(() =>
     GROUPS.map((g) => ({ id: g.id, title: g.title(), sections: sections.filter((x) => x.group === g.id) })).filter((g) => g.sections.length > 0),
@@ -463,110 +507,140 @@ export function SettingsPage(props: { rest: string }) {
       <If when={section()} else={<Navigate href="/settings/profile" />}>
         {(current) => (
           <SettingsSearch.Provider value={q}>
-            <View class={`h-full min-h-0 flex-1 ${md() ? "flex-row" : ""}`}>
-              <View
-                testID="settings-nav"
-                accessibilityLabel={t("web.setting.nav.label")}
-                class={`shrink-0 border-line bg-side ${md() ? "h-full min-h-0 border-r" : "max-h-60 border-b"}`}
-                style={md() ? { width: navWidth() } : undefined}
-              >
-                <View desktop={{ windowDrag: true }} class="h-3 shrink-0" />
-                <If when={md()}>
-                  <Splitter pane="settingsNav" side="right" width={navWidth()} min={184} max={320} label={t("web.setting.nav.width")} />
-                </If>
-                <View class="shrink-0 px-2.5 pt-1 pb-2.5">
-                  <SearchField
-                    testid="settings-search"
-                    clearTestid="settings-search-clear"
-                    value={query()}
-                    onInput={(v) => query.set(v)}
-                    onSubmit={jumpToFirstHit}
-                    onKeyPress={(key) => {
-                      if (key === "enter" || key === "Enter" || key === "return") jumpToFirstHit();
-                    }}
-                    placeholder={t("web.setting.nav.search")}
-                    label={t("web.setting.nav.search")}
-                  />
+            <SettingsTarget.Provider value={target}>
+              <View class={`h-full min-h-0 flex-1 ${md() ? "flex-row" : ""}`}>
+                <View
+                  testID="settings-nav"
+                  accessibilityLabel={t("web.setting.nav.label")}
+                  class={`shrink-0 border-line bg-side ${md() ? "h-full min-h-0 border-r" : "max-h-60 border-b"}`}
+                  style={md() ? { width: navWidth() } : undefined}
+                >
+                  <View desktop={{ windowDrag: true }} class="h-3 shrink-0" />
+                  <If when={md()}>
+                    <Splitter pane="settingsNav" side="right" width={navWidth()} min={184} max={320} label={t("web.setting.nav.width")} />
+                  </If>
+                  <View class="shrink-0 px-2.5 pt-1 pb-2.5">
+                    <SearchField
+                      testid="settings-search"
+                      clearTestid="settings-search-clear"
+                      value={query()}
+                      onInput={typeQuery}
+                      onFocusChange={(focused) => searchFocused.set(focused)}
+                      onSubmit={jumpToFirstHit}
+                      onKeyPress={(key) => {
+                        if (key === "enter" || key === "Enter" || key === "return") jumpToFirstHit();
+                      }}
+                      placeholder={t("web.setting.nav.search")}
+                      label={t("web.setting.nav.search")}
+                    />
+                  </View>
+                  <If
+                    when={q() === ""}
+                    else={
+                      <Scroll class={md() ? "min-h-0 flex-1" : "shrink"} contentClass="gap-4 px-2.5 pb-3">
+                        <View testID="settings-search-results" accessibilityLabel={t("web.setting.nav.searchResults")} class="gap-4">
+                          <If
+                            when={searchNav().length > 0}
+                            else={
+                              <Text testID="settings-search-empty" class="px-2.5 py-2 text-xs text-muted">
+                                {t("web.setting.nav.searchEmpty")}
+                              </Text>
+                            }
+                          >
+                            <Each of={searchNav()} key={(g) => g.id}>
+                              {(g) => (
+                                <NavGroup title={sections.filter((x) => x.group === g().id).length > 1 ? g().title : undefined}>
+                                  <Each of={g().sections} key={(x) => x.section.id}>
+                                    {(x) => (
+                                      <View class="gap-0.5">
+                                        <SectionLink section={x().section} current={x().section.id === current().id} />
+                                        <Each of={x().hits} key={(entry) => entry.id}>
+                                          {(entry) => (
+                                            <SearchHit
+                                              entry={entry()}
+                                              query={q()}
+                                              active={orderedHits()[activeHit()]?.id === entry().id}
+                                              onPress={() => openHit(entry())}
+                                            />
+                                          )}
+                                        </Each>
+                                      </View>
+                                    )}
+                                  </Each>
+                                </NavGroup>
+                              )}
+                            </Each>
+                          </If>
+                        </View>
+                      </Scroll>
+                    }
+                  >
+                    <Scroll class={md() ? "min-h-0 flex-1" : "shrink"} contentClass="gap-4 px-2.5 pb-3">
+                      <Each of={groupsShown()} key={(g) => g.id}>
+                        {(g) => (
+                          // A group holding a single page needs no heading: the entry already names it.
+                          <NavGroup title={g().sections.length > 1 ? g().title : undefined}>
+                            <Each of={g().sections} key={(x) => x.id}>
+                              {(x) => <SectionLink section={x()} current={x().id === current().id} />}
+                            </Each>
+                          </NavGroup>
+                        )}
+                      </Each>
+                    </Scroll>
+                  </If>
                 </View>
                 <If
-                  when={q() === ""}
+                  when={current().id === "skills"}
                   else={
-                    <Scroll class={md() ? "min-h-0 flex-1" : "shrink"} contentClass="gap-1.5 px-2.5 pb-3">
-                      <View testID="settings-search-results" class="gap-1">
-                        <Text class="px-2.5 pt-1 pb-0.5 text-2xs font-semibold text-faint">{t("web.setting.nav.searchResults")}</Text>
-                        <If
-                          when={searchHits().length > 0}
-                          else={
-                            <Text testID="settings-search-empty" class="px-2.5 py-2 text-xs text-muted">
-                              {t("web.setting.nav.searchEmpty")}
-                            </Text>
-                          }
-                        >
-                          <Each of={searchHits()} key={(entry) => entry.id}>
-                            {(entry) => (
-                              <View
-                                role="link"
-                                testID={`settings-search-hit-${entry().id}`}
-                                accessibilityLabel={`${entry().label} · ${entry().sectionLabel}`}
-                                onPress={() => router.navigate(entry().href)}
-                                class="gap-0.5 rounded-md px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                              >
-                                <Text class="truncate text-sm font-medium text-ink">{entry().label}</Text>
-                                <Text class="truncate text-2xs text-faint">{entry().sectionLabel}</Text>
-                              </View>
-                            )}
-                          </Each>
-                        </If>
-                      </View>
+                    <Scroll
+                      testID={`settings-${current().id}`}
+                      class="min-h-0 min-w-0 flex-1 bg-page"
+                      contentClass={md() ? "px-8 pt-7 pb-10" : "px-5 pt-5 pb-10"}
+                    >
+                      <Each of={[current()]} key={(x) => x.id}>
+                        {(x) => <SectionBody id={x().id} connectorId={connectorId()} />}
+                      </Each>
                     </Scroll>
                   }
                 >
-                  <Scroll class={md() ? "min-h-0 flex-1" : "shrink"} contentClass="gap-4 px-2.5 pb-3">
-                    <Each of={groupsShown()} key={(g) => g.id}>
-                      {(g) => (
-                        // A group holding a single page needs no heading: the entry already names it.
-                        <NavGroup title={g().sections.length > 1 ? g().title : undefined}>
-                          <Each of={g().sections} key={(x) => x.id}>
-                            {(x) => <SectionLink section={x()} current={x().id === current().id} />}
-                          </Each>
-                        </NavGroup>
-                      )}
-                    </Each>
-                  </Scroll>
+                  {/* The skills catalog is a master/detail pane that needs the full height, so it skips the page scroll. */}
+                  <View testID="settings-skills-page" class={`min-h-0 min-w-0 flex-1 gap-5 bg-page ${md() ? "px-8 pt-7 pb-6" : "px-5 pt-5 pb-6"}`}>
+                    <View class="w-full max-w-180 shrink-0 gap-1">
+                      <Text role="header" class="text-xl font-semibold text-ink">
+                        {t("web.setting.nav.skills")}
+                      </Text>
+                      <Text class="text-xs leading-relaxed text-muted">{t("web.setting.pages.skills")}</Text>
+                    </View>
+                    <View testID="settings-skills" class="min-h-0 flex-1">
+                      <SkillsPage id={skillId()} />
+                    </View>
+                  </View>
                 </If>
               </View>
-              <If
-                when={current().id === "skills"}
-                else={
-                  <Scroll
-                    testID={`settings-${current().id}`}
-                    class="min-h-0 min-w-0 flex-1 bg-page"
-                    contentClass={md() ? "px-8 pt-7 pb-10" : "px-5 pt-5 pb-10"}
-                  >
-                    <Each of={[current()]} key={(x) => x.id}>
-                      {(x) => <SectionBody id={x().id} connectorId={connectorId()} />}
-                    </Each>
-                  </Scroll>
-                }
-              >
-                {/* The skills catalog is a master/detail pane that needs the full height, so it skips the page scroll. */}
-                <View testID="settings-skills-page" class={`min-h-0 min-w-0 flex-1 gap-5 bg-page ${md() ? "px-8 pt-7 pb-6" : "px-5 pt-5 pb-6"}`}>
-                  <View class="w-full max-w-180 shrink-0 gap-1">
-                    <Text role="header" class="text-xl font-semibold text-ink">
-                      {t("web.setting.nav.skills")}
-                    </Text>
-                    <Text class="text-xs leading-relaxed text-muted">{t("web.setting.pages.skills")}</Text>
-                  </View>
-                  <View testID="settings-skills" class="min-h-0 flex-1">
-                    <SkillsPage id={skillId()} />
-                  </View>
-                </View>
-              </If>
-            </View>
+            </SettingsTarget.Provider>
           </SettingsSearch.Provider>
         )}
       </If>
     </If>
+  );
+}
+
+function SearchHit(props: { entry: SettingRowEntry; query: string; active: boolean; onPress: () => void }) {
+  return (
+    <View
+      role="link"
+      testID={`settings-search-hit-${props.entry.id}`}
+      accessibilityLabel={`${props.entry.label} · ${props.entry.sectionLabel}`}
+      accessibilityState={{ selected: props.active }}
+      onPress={() => props.onPress()}
+      class={`ml-6.5 rounded-md px-2.5 py-1 focus-visible:outline-2 focus-visible:outline-focus ${props.active ? "bg-hover" : "hover:bg-hover"}`}
+    >
+      <Text class="line-clamp-2 text-xs leading-snug text-muted">
+        <Each of={matchParts(props.entry.label, props.query)} key="index">
+          {(part) => <Text class={part().hit ? "font-semibold text-ink" : ""}>{part().text}</Text>}
+        </Each>
+      </Text>
+    </View>
   );
 }
 

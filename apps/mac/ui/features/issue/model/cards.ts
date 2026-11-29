@@ -28,13 +28,14 @@ export type Lane = IssueLane;
 
 export const lanes: Lane[] = [...IssueLaneSchema.options];
 
+/** Lane names are the status names: one key per status, so the board, the pickers and the pills never disagree. */
 export const laneLabel: Record<Lane, string> = {
-  backlog: t("web.issue.boardLabels.lane.backlog"),
-  todo: t("web.issue.boardLabels.lane.todo"),
-  in_progress: t("web.issue.boardLabels.lane.in_progress"),
-  in_review: t("web.issue.boardLabels.lane.in_review"),
-  done: t("web.issue.boardLabels.lane.done"),
-  canceled: t("web.issue.boardLabels.lane.canceled"),
+  backlog: t("shared.status.backlog"),
+  todo: t("shared.status.todo"),
+  in_progress: t("shared.status.in_progress"),
+  in_review: t("shared.status.in_review"),
+  done: t("shared.status.done"),
+  canceled: t("shared.status.canceled"),
 };
 
 /** The status a lane's header is drawn with: each lane matches its own status. */
@@ -50,16 +51,8 @@ export const laneStatus: Record<Lane, IssueStatus> = {
 /** A card says its own status only where its lane does not. */
 export const ownStatus = (lane: Lane, status: IssueStatus) => status !== laneStatus[lane];
 
-/** Status label shared by TodoDetail inspector and Quick-Peek header pill for unstarted drafts/todos. */
-export function todoStatusLabel(status: IssueStatus): string {
-  if (status === "backlog") return t("web.issue.todo.draftStatus");
-  if (status === "todo") return t("web.issue.todo.todoStatus");
-  return t(`shared.status.${status}`);
-}
-
 /** Consistent status pill label across Quick-Peek header and detail inspectors. */
 export function cardStatusLabel(card: BoardCard): string {
-  if (card.kind === "todo") return todoStatusLabel(card.issue.status);
   if (card.kind === "family") return t(`shared.stage.${card.issue.stage.state}`);
   return t(`shared.status.${card.issue.status}`);
 }

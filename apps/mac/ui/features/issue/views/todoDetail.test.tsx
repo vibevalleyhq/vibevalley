@@ -1,6 +1,8 @@
 import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
+import { setLocale, t } from "@vibevalley/i18n";
+import "@vibevalley/i18n/catalogs";
 import type { Attachment, DocView, Issue, Note } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -224,13 +226,16 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
   await app.press("id:issue-edit-criteria-done");
   await fake.pumpUntil(app, () => app.count("id:issue-criteria-preview") === 1 && app.count("id:todo-criterion") === 3);
 
-  // Inspector TagEditor collapses 8 preset tags behind click-to-edit toggle in resting state (#143).
+  // Inspector TagEditor keeps its suggestions and input behind the click-to-edit toggle in resting state (#143).
   expect(app.count("id:issue-tag-toggle")).toBe(1);
-  expect(app.count("id:tag-preset-UX")).toBe(0);
+  expect(app.count("id:issue-tag-input")).toBe(0);
   await app.press("id:issue-tag-toggle");
-  await fake.pumpUntil(app, () => app.count("id:tag-preset-UX") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-tag-input") === 1);
+  // A tag nobody uses yet is offered by name (#222 U13.4).
+  await app.type("id:issue-tag-input", "brand-new-tag");
+  await fake.pumpUntil(app, () => app.count("id:tag-create") === 1);
   await app.press("id:issue-tag-toggle");
-  await fake.pumpUntil(app, () => app.count("id:tag-preset-UX") === 0);
+  await fake.pumpUntil(app, () => app.count("id:issue-tag-input") === 0);
 
   // Clicking Save triggers lightweight saved status feedback (#136).
   await app.press("id:issue-save");
@@ -306,7 +311,10 @@ test("TodoDetail keeps delete out of the inspector: the top bar's more menu asks
   await app.press("id:issue-more-menu");
   await fake.pumpUntil(app, () => app.count("id:issue-remove") === 1);
   await app.press("id:issue-remove");
-  await fake.pumpUntil(app, () => app.count("id:issue-danger-confirm") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-remove-dialog") === 1);
+  // The dialog asks about this issue and lists what goes with it.
+  setLocale("zh");
+  expect(app.texts()).toContain(t("web.issue.todo.removeBody"));
   expect(fake.calls.some((c) => c.op === "issue.delete")).toBe(false);
   await app.press("id:issue-remove-sure");
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.delete"));

@@ -101,6 +101,8 @@
     "openSettings": "前往设置"
   },
   "hub": {
+    "more": "更多操作",
+    "copyId": "复制运行 ID",
     "search": "搜索运行与轨迹",
     "searchHint": "搜名字、工单、仓库…",
     "scopeLabel": "按范围看",

@@ -10,6 +10,7 @@ import { IconButton } from "../../design/IconButton";
 import { motionClass, popupTransition } from "../../design/motion";
 import { CountPill } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
+import { verb } from "../../design/verbs";
 
 interface CollabToolbarProps {
   readonly note: Note;
@@ -73,7 +74,7 @@ export function CollabToolbar(props: CollabToolbarProps) {
               tooltip={<Bubble text={remotePeers().slice(MAX_FACES).map(peerLabel).join("\n")} />}
               class="-ml-1.5 h-6 min-w-6 items-center justify-center rounded-full border-2 border-page bg-hover px-1"
             >
-              <Text class="font-mono text-2xs font-semibold text-muted tabular-nums">{`+${remotePeers().length - MAX_FACES}`}</Text>
+              <Text class="text-2xs font-semibold text-muted tabular-nums">{`+${remotePeers().length - MAX_FACES}`}</Text>
             </View>
           </If>
         </View>
@@ -135,7 +136,7 @@ export function CollabToolbar(props: CollabToolbarProps) {
                         disabled={busyId() === sug().id}
                         onPress={() => runResolve(sug().id, props.onRejectSuggestion)}
                       >
-                        {t("web.note.suggestions.reject")}
+                        {verb("dismiss")}
                       </Button>
                       <Button
                         size="compact"

@@ -44,18 +44,13 @@
   },
   "tags": {
     "label": "Tags",
-    "placeholder": "Add custom tag and press Enter…",
+    "placeholder": "Search or create a tag…",
     "add": "Add tag",
     "remove": "Remove tag {tag}",
+    "create": "Create tag “{tag}”",
     "empty": "No tags",
     "byTag": "By tag",
-    "allTags": "All tags",
-    "preset": {
-      "arch": "Architecture",
-      "storage": "Storage",
-      "voice": "Voice",
-      "whiteboard": "Whiteboard"
-    }
+    "allTags": "All tags"
   },
   "dates": {
     "startAt": "Start date",
@@ -72,6 +67,7 @@
   },
   "reading": "Reading…",
   "never": "Never mind",
+  "changedTo": "{field} changed to {value}",
   "later": "Leave it for now",
   "orchestrator": "Assistant",
   "noHelper": "No helper yet",
@@ -84,7 +80,7 @@
       "in_progress": "Nothing in progress.",
       "in_review": "Completed rounds or tracked reviews wait here; inspect and accept to Done.",
       "done": "Completed tickets; drag back to any column anytime.",
-      "canceled": "Discarded tickets; drag back to restore."
+      "canceled": "Canceled tickets; drag back to restore."
     },
     "emptyGuide": {
       "backlogTitle": "Backlog is empty",
@@ -98,7 +94,7 @@
       "doneTitle": "No done tickets yet",
       "doneBody": "Completed tickets stay here; drag one back anytime.",
       "canceledTitle": "No canceled tickets",
-      "canceledBody": "Discarded tickets stay here; drag one back to restore.",
+      "canceledBody": "Canceled tickets stay here; drag one back to restore.",
       "filtered": "No matching tickets in this column."
     },
     "whichLane": "Which column",
@@ -130,6 +126,12 @@
       "progress": "Progress",
       "preview": "Preview"
     },
+    "keys": "Keyboard",
+    "keyNew": "New issue",
+    "keyMove": "Move between cards",
+    "keyPeek": "Peek",
+    "keyOpen": "Open",
+    "keyAll": "All shortcuts",
     "reset": "Reset"
   },
   "list": {
@@ -158,7 +160,7 @@
     "allHelpers": "All helpers",
     "byStatus": "By status",
     "allStatuses": "All statuses",
-    "todoAndInProgress": "Todo & In Progress",
+    "todoAndInProgress": "To do & In progress",
     "shown": "{shown} / {of}",
     "clear": "Clear the filter",
     "view": "View",
@@ -338,8 +340,6 @@
     "redraft": "Draft again",
     "draft": "Draft",
     "status": "Status",
-    "draftStatus": "Draft",
-    "todoStatus": "To do",
     "pickForMe": "Picked for you when drafting",
     "whichRepo": "Which repo",
     "firstRepo": "No repo yet: make one",
@@ -361,8 +361,15 @@
     "addCriteria": "Add acceptance criteria",
     "polish": "Refine with helper",
     "markReady": "Mark as Todo",
-    "removeQuestion": "Delete #{n}? Its body note and attachments go with it; sub-issues are unlinked.",
-    "revive": "Restore to Backlog",
+    "removeQuestion": "Delete #{n}?",
+    "removeChildren": "{n} sub-issues lose their parent",
+    "removeAttachments": "{n} attachments are deleted with it",
+    "removeBody": "Its body note is deleted with it",
+    "closedDone": "Done issues are read-only",
+    "closedCanceled": "Canceled issues are read-only",
+    "reopen": "Reopen",
+    "reopenTo": "Reopen in {status}",
+    "reopenWhere": "Where to reopen",
     "criterionToggle": "Toggle criterion \"{criterion}\""
   },
   "peek": {
@@ -517,8 +524,7 @@
     "card": "New issue",
     "words": "What to do",
     "placeholder": "What needs doing? A sentence is enough; it is drafted from your words",
-    "keys": "⌘ Enter to save",
-    "keep": "Save",
+    "statusHint": "New issues start in the backlog; move one to To do when it is ready",
     "discardAgain": "Draft kept. Press Esc again to discard",
     "editsKept": "The previous version was submitted. Your edits are still in the draft.",
     "machine": "Execution machine",

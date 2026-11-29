@@ -232,7 +232,7 @@ function PresenterSlideBlock(props: {
                 <View class="flex-row items-start gap-2">
                   <View class="mt-2 w-4 shrink-0 items-center">
                     <If when={blk().ordered} else={<View class="size-1.5 rounded-full bg-muted" />}>
-                      <Text class="font-mono text-xs text-muted tabular-nums">{`${idx() + 1}.`}</Text>
+                      <Text class="text-xs text-muted tabular-nums">{`${idx() + 1}.`}</Text>
                     </If>
                   </View>
                   <View class="min-w-0 flex-1">
@@ -268,8 +268,8 @@ function PresenterSlideBlock(props: {
                 <View class="min-w-0 gap-0.5 overflow-hidden rounded-md border border-line bg-side px-3 py-2">
                   <Text class="truncate text-2xs text-muted">{metric().label}</Text>
                   <View class="max-w-full flex-row flex-wrap items-baseline gap-1.5">
-                    <Text class="font-mono text-base font-semibold text-ink tabular-nums">{metric().value}</Text>
-                    <If when={metric().delta}>{(delta) => <Text class="max-w-full truncate font-mono text-2xs text-accent tabular-nums">{delta()}</Text>}</If>
+                    <Text class="text-base font-semibold text-ink tabular-nums">{metric().value}</Text>
+                    <If when={metric().delta}>{(delta) => <Text class="max-w-full truncate text-2xs text-accent tabular-nums">{delta()}</Text>}</If>
                   </View>
                 </View>
               )}
@@ -441,7 +441,7 @@ function Presenter(props: { id: string; version: number }) {
             }
           >
             <View class="min-w-14 items-center">
-              <Text testID="presenter-at" class="font-mono text-sm font-semibold text-ink tabular-nums">{`${at() + 1} / ${pages()}`}</Text>
+              <Text testID="presenter-at" class="text-sm font-semibold text-ink tabular-nums">{`${at() + 1} / ${pages()}`}</Text>
             </View>
           </If>
           <IconButton
@@ -455,7 +455,7 @@ function Presenter(props: { id: string; version: number }) {
         </View>
         <View class="mx-1 h-4 w-px bg-line" />
         <View class="flex-row items-center gap-1.5">
-          <Text testID="presenter-clock" class="font-mono text-sm font-semibold text-ink tabular-nums">
+          <Text testID="presenter-clock" class="text-sm font-semibold text-ink tabular-nums">
             {elapsedText(now() - started())}
           </Text>
           <IconButton icon="refresh" size={16} label={t("web.base.form.reset")} testid="presenter-restart" onClick={() => started.set(now())} />
@@ -517,7 +517,7 @@ function Presenter(props: { id: string; version: number }) {
             <View class="flex-row items-center justify-between gap-2 px-0.5">
               <Text class="text-xs font-semibold text-muted">{t("web.base.lightbox.next")}</Text>
               <If when={pages() > 0 && at() < pages() - 1}>
-                <Text class="font-mono text-2xs text-faint tabular-nums">{`${at() + 2} / ${pages()}`}</Text>
+                <Text class="text-2xs text-faint tabular-nums">{`${at() + 2} / ${pages()}`}</Text>
               </If>
             </View>
             <If

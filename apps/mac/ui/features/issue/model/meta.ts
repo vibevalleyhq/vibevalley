@@ -1,18 +1,26 @@
-import { t } from "@vibevalley/i18n";
 import type { Issue, IssueRelation, IssueStatus } from "@vibevalley/protocol";
 import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
 
-export function issueTagPresets(): readonly string[] {
-  return [
-    "UX",
-    t("web.issue.tags.preset.arch"),
-    "MCP",
-    "ACP",
-    t("web.issue.tags.preset.storage"),
-    t("web.issue.tags.preset.voice"),
-    t("web.issue.tags.preset.whiteboard"),
-    "Bug",
-  ];
+/**
+ * The tags already in use, most used first and the newest issue breaking ties; `query` keeps those containing it
+ * (any case). What the tag pickers suggest, so a new tag is the exception rather than the habit.
+ */
+export function tagSuggestions(issues: readonly Pick<Issue, "tags" | "createdAt">[], query = "", limit = Infinity): string[] {
+  const seen = new Map<string, { uses: number; last: number }>();
+  for (const issue of issues) {
+    for (const raw of issue.tags ?? []) {
+      const tag = raw.trim();
+      if (tag === "") continue;
+      const cur = seen.get(tag);
+      seen.set(tag, { uses: (cur?.uses ?? 0) + 1, last: Math.max(cur?.last ?? 0, issue.createdAt) });
+    }
+  }
+  const q = query.trim().toLowerCase();
+  return [...seen]
+    .filter(([tag]) => q === "" || tag.toLowerCase().includes(q))
+    .toSorted(([a, x], [b, y]) => (y.uses !== x.uses ? y.uses - x.uses : y.last !== x.last ? y.last - x.last : a.localeCompare(b)))
+    .slice(0, limit)
+    .map(([tag]) => tag);
 }
 
 export const issueScopes = ["all", "active", "backlog", "canceled"] as const;

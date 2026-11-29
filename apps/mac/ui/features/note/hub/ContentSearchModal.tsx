@@ -10,6 +10,7 @@ import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 import { Empty, Kbd } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
+import { Bubble } from "../../../design/Tip";
 import { useNow } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
 import { spelled } from "../../../infra/base/search";
@@ -177,6 +178,7 @@ function SearchBody() {
             <View
               role="button"
               accessibilityLabel={t("web.issue.page.clear")}
+              tooltip={<Bubble text={t("web.issue.page.clear")} />}
               onPress={() => {
                 query.set("");
                 active.set(0);

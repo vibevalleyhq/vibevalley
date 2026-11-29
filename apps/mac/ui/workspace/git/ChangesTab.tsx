@@ -141,7 +141,7 @@ export function ChangesTab(props: {
             onToggle={() => props.toggleSection("conflicts")}
             right={
               <If when={normalizedFileQuery().length > 0 && filteredConflicts().length !== conflictsCount()}>
-                <Text class="mr-1 font-mono text-2xs text-faint tabular-nums">{`${filteredConflicts().length}/${conflictsCount()}`}</Text>
+                <Text class="mr-1 text-2xs text-faint tabular-nums">{`${filteredConflicts().length}/${conflictsCount()}`}</Text>
               </If>
             }
           />
@@ -169,7 +169,7 @@ export function ChangesTab(props: {
             <If when={stagedCount() > 0}>
               <View class="flex-row items-center gap-1">
                 <If when={normalizedFileQuery().length > 0 && filteredStaged().length !== stagedCount()}>
-                  <Text class="font-mono text-2xs text-faint tabular-nums">{`${filteredStaged().length}/${stagedCount()}`}</Text>
+                  <Text class="text-2xs text-faint tabular-nums">{`${filteredStaged().length}/${stagedCount()}`}</Text>
                 </If>
                 <ShellIconButton
                   label={t("web.shell.git.unstageAll")}
@@ -205,7 +205,7 @@ export function ChangesTab(props: {
             <If when={changesCount() > 0}>
               <View class="flex-row items-center gap-1">
                 <If when={normalizedFileQuery().length > 0 && filteredChanges().length !== changesCount()}>
-                  <Text class="font-mono text-2xs text-faint tabular-nums">{`${filteredChanges().length}/${changesCount()}`}</Text>
+                  <Text class="text-2xs text-faint tabular-nums">{`${filteredChanges().length}/${changesCount()}`}</Text>
                 </If>
                 <ShellIconButton
                   label={t("web.shell.git.stageAll")}

@@ -197,6 +197,7 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
       icon: "audio",
       onSelect: () => setListenToReports(!untracked(listenToReports)),
     });
+    items.push({ key: "settings", label: t("web.channel.settings"), icon: "settings", onSelect: () => settings.set(true) });
     return items;
   });
   return (
@@ -265,14 +266,6 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
           <If when={moreItems().length > 0}>
             <MoreMenu label={t("web.channel.more.label")} testid="channel-more-menu" items={moreItems()} />
           </If>
-          <BarButton
-            icon="settings"
-            size={16}
-            testid="channel-settings-open"
-            label={t("web.channel.settings")}
-            disabled={!props.channel}
-            onPress={() => settings.set(true)}
-          />
         </View>
       </View>
       <If when={!wideHead()}>

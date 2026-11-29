@@ -207,7 +207,7 @@ export function ContentSidebar() {
                 <Icon name="pin" size={13} tone="wheat" />
               </View>
               <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-muted">{t("web.library.content.pinned")}</Text>
-              <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{String(pinnedNotes().length)}</Text>
+              <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(pinnedNotes().length)}</Text>
               <Icon name={pinnedSectionOpen.get() ? "choose" : "expand"} size={11} tone="faint" />
             </View>
             <If when={pinnedSectionOpen.get()}>
@@ -285,7 +285,7 @@ function NavRow(props: { testID: string; icon: IconName; iconTone?: string | und
       </View>
       <Text class={`min-w-0 flex-1 truncate text-sm font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.label}</Text>
       <If when={props.count > 0}>
-        <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{String(props.count)}</Text>
+        <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.count)}</Text>
       </If>
     </View>
   );

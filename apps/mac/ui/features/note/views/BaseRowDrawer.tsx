@@ -5,10 +5,12 @@ import type { Agent, BaseCellValue, BaseColumn, BaseRow, DocBlock, Issue, IssueI
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Dialog } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
-import { toast } from "../../../design/toasts";
+import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
+import { verb } from "../../../design/verbs";
 import { api } from "../../../infra/api";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
@@ -51,7 +53,7 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
   const nextMode = () => MODE_ORDER[(MODE_ORDER.indexOf(mode()) + 1) % MODE_ORDER.length] ?? "side";
   const modeLabel = (m: BaseRowDrawerMode) =>
     m === "side" ? t("web.note.base.drawerSide") : m === "modal" ? t("web.note.base.drawerModal") : t("web.note.base.drawerFull");
-  const deleteArmed = signal(false);
+  const deleteOpen = signal(false);
   const creatingPage = signal(false);
 
   const title = computed(() => (props.row ? rowTitleOf(props.row, props.columns) : ""));
@@ -59,6 +61,30 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
     const pageId = props.row?.noteId;
     return pageId ? props.notesById.get(pageId) : undefined;
   });
+
+  const moreItems = computed((): readonly MoreItem[] => {
+    const items: MoreItem[] = [];
+    const page = linkedNote();
+    if (page !== undefined && props.onSetRowInTree !== undefined) {
+      const hidden = page.inTree === false;
+      items.push({
+        key: "row-tree",
+        icon: hidden ? "show" : "hide",
+        label: hidden ? t("web.note.base.promoteToTree") : t("web.note.base.hideFromTree"),
+        onSelect: () => void props.onSetRowInTree?.(page.id, hidden),
+      });
+    }
+    if (props.onDeleteRow !== undefined) {
+      items.push({ key: "row-delete", icon: "delete", label: t("web.note.base.deleteRow"), danger: true, onSelect: () => deleteOpen.set(true) });
+    }
+    return items;
+  });
+
+  const confirmDeleteRow = () => {
+    const rid = props.row?.id;
+    if (rid === undefined) return;
+    void Promise.resolve(props.onDeleteRow?.(rid)).then(() => props.onClose());
+  };
 
   const rowDocQuery = useQuery(() => noteDocQuery(String(linkedNote()?.id ?? "")), {
     enabled: () => linkedNote() !== undefined,
@@ -107,38 +133,8 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
             testid="base-row-mode-cycle"
             onClick={() => mode.set(nextMode())}
           />
-          <If when={linkedNote() !== undefined && props.onSetRowInTree !== undefined}>
-            <IconButton
-              icon={linkedNote()?.inTree === false ? "show" : "hide"}
-              size={14}
-              label={linkedNote()?.inTree === false ? t("web.note.base.promoteToTree") : t("web.note.base.hideFromTree")}
-              testid="base-row-toggle-tree"
-              onClick={() => {
-                const page = linkedNote();
-                if (!page) return;
-                void props.onSetRowInTree?.(page.id, page.inTree === false);
-              }}
-            />
-          </If>
-          <If when={props.onDeleteRow !== undefined}>
-            <IconButton
-              icon="delete"
-              size={14}
-              label={deleteArmed() ? t("web.note.base.deleteRowConfirm") : t("web.note.base.deleteRow")}
-              testid="base-row-delete"
-              tone={deleteArmed() ? "danger" : undefined}
-              onClick={() => {
-                // Deleting a row also deletes its page; ask for a second click instead of acting at once.
-                if (!deleteArmed()) {
-                  deleteArmed.set(true);
-                  toast(t("web.note.base.deleteRowConfirm"));
-                  setTimeout(() => deleteArmed.set(false), 3000);
-                  return;
-                }
-                const rid = row().id;
-                void Promise.resolve(props.onDeleteRow?.(rid)).then(() => props.onClose());
-              }}
-            />
+          <If when={moreItems().length > 0}>
+            <MoreMenu label={t("web.note.page.more")} testid="base-row-more" items={moreItems()} />
           </If>
           <View class="mx-0.5 h-4 w-px bg-line" />
           <IconButton icon="close" size={14} label={t("web.note.canvas.close")} testid="base-row-drawer-close" onClick={props.onClose} />
@@ -263,6 +259,16 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
               {renderDrawerInner(row)}
             </View>
           </If>
+          <ConfirmDialog
+            open={deleteOpen()}
+            onClose={() => deleteOpen.set(false)}
+            question={t("web.note.base.deleteRowAsk", { title: title() })}
+            consequences={[row().noteId !== "" ? t("web.note.base.deleteRowConfirm") : t("web.note.base.deleteRowPlain")]}
+            confirm={verb("delete")}
+            busy={props.busy}
+            testid="base-row-delete"
+            onConfirm={confirmDeleteRow}
+          />
         </>
       )}
     </If>

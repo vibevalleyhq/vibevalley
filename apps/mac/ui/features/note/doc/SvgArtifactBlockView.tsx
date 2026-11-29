@@ -302,8 +302,8 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
                       onPress={() => followDesignHref(host, link())}
                       class="flex-row items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover"
                     >
-                      <Icon name="open" size={11} tone="water" />
-                      <Text class="font-mono text-2xs text-water">{link()}</Text>
+                      <Icon name="open" size={11} tone="muted" />
+                      <Text class="text-2xs text-muted underline">{link()}</Text>
                     </View>
                   )}
                 </If>

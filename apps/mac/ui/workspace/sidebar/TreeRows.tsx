@@ -229,7 +229,7 @@ function WorktreeGroupRow(props: { group: WorktreeGroup; ctx: SidebarTreeCtx }) 
                   <Text class="shrink-0 text-2xs font-medium text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
                 </If>
                 <If when={expanded() && props.group.tabs.length > 0}>
-                  <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{String(props.group.tabs.length)}</Text>
+                  <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.group.tabs.length)}</Text>
                 </If>
               </View>
             </Button>

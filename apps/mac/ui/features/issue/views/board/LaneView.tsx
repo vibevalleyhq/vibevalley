@@ -24,7 +24,9 @@ export function OlderLink(props: { hidden: number; onClick: () => void }) {
       role="button"
       class={`self-center rounded-md px-2.5 py-1 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
     >
-      <Text class="text-xs font-medium text-water">{props.hidden > 0 ? t("web.issue.board.earlier", { n: props.hidden }) : t("web.issue.board.recent")}</Text>
+      <Text class="text-xs font-medium text-muted underline">
+        {props.hidden > 0 ? t("web.issue.board.earlier", { n: props.hidden }) : t("web.issue.board.recent")}
+      </Text>
     </View>
   );
 }

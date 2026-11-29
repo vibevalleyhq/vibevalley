@@ -1,13 +1,15 @@
-import { computed, effect, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Channel, CronView } from "@vibevalley/protocol";
 import { isFreeUserSession, sessionChannelId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../../design/Button";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { Empty } from "../../../design/layout";
+import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
@@ -113,9 +115,6 @@ export function Crons(props: { channel: Channel }) {
   );
 }
 
-/** How long the first press of delete waits for the second. */
-const sureMs = 4000;
-
 function CronCard(props: { s: CronView }) {
   const deleting = signal(false);
   const act = createAct();
@@ -127,11 +126,6 @@ function CronCard(props: { s: CronView }) {
     const id = props.s.id;
     return act.run(() => api.cron.delete({ id }));
   };
-  effect(() => {
-    if (!deleting()) return;
-    const timer = setTimeout(() => deleting.set(false), sureMs);
-    return () => clearTimeout(timer);
-  });
   const meta = computed(() =>
     [
       props.s.whenText,
@@ -164,22 +158,21 @@ function CronCard(props: { s: CronView }) {
             <Button tone={props.s.enabled ? "primary" : "plain"} testID="cron-toggle" onPress={() => void setEnabled(!props.s.enabled)}>
               {props.s.enabled ? t("web.channel.crons.on") : t("web.channel.crons.off")}
             </Button>
-            <If
-              when={deleting()}
-              else={
-                <IconButton
-                  icon="delete"
-                  tone="danger"
-                  testid="delete"
-                  label={t("web.channel.crons.removeWhich", { name: props.s.name })}
-                  onClick={() => deleting.set(true)}
-                />
-              }
-            >
-              <Button tone="danger" testID="delete-sure" onPress={() => void remove()}>
-                {t("web.channel.crons.sure")}
-              </Button>
-            </If>
+            <IconButton
+              icon="delete"
+              tone="danger"
+              testid="delete"
+              label={t("web.channel.crons.removeWhich", { name: props.s.name })}
+              onClick={() => deleting.set(true)}
+            />
+            <ConfirmDialog
+              open={deleting()}
+              onClose={() => deleting.set(false)}
+              question={t("web.channel.crons.removeAsk", { name: props.s.name })}
+              confirm={verb("delete")}
+              testid="cron-delete"
+              onConfirm={() => remove()}
+            />
           </View>
         }
       >
@@ -193,7 +186,7 @@ function CronCard(props: { s: CronView }) {
             {t("web.channel.crons.approve")}
           </Button>
           <Button icon="cross" accessibilityLabel={t("web.channel.crons.refuseWhich", { name: props.s.name })} onPress={() => void remove()}>
-            {t("web.channel.crons.refuse")}
+            {verb("dismiss")}
           </Button>
         </View>
       </If>

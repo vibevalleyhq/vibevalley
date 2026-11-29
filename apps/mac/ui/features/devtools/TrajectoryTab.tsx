@@ -14,6 +14,7 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
 import { CountPill, Tag } from "../../design/Tag";
+import { Bubble } from "../../design/Tip";
 import { api, reasonOf } from "../../infra/api";
 import { wallClockText } from "../../infra/base/format";
 import { formatTokens } from "../../infra/sessionRuns";
@@ -62,6 +63,8 @@ function SubagentTreeNode(props: {
           <View
             role="button"
             testID={`trajectory-subagent-toggle-${props.node().id}`}
+            accessibilityLabel={collapsed() ? t("web.base.rich.more") : t("web.base.rich.less")}
+            tooltip={<Bubble text={collapsed() ? t("web.base.rich.more") : t("web.base.rich.less")} />}
             onPress={() => collapsed.set(!collapsed())}
             class="items-center justify-center p-0.5"
           >
@@ -655,6 +658,8 @@ function TurnCard(props: {
                         <View
                           role="button"
                           testID={`trajectory-raw-jump-${turn().index}-${entry().seq}`}
+                          accessibilityLabel={t("web.devtools.actions.jumpToTimeline")}
+                          tooltip={<Bubble text={t("web.devtools.actions.jumpToTimeline")} />}
                           onPress={() =>
                             props.onJumpToTimeline?.({
                               ...(entry().traceId !== undefined ? { traceId: entry().traceId } : {}),

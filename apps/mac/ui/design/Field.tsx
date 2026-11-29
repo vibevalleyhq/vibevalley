@@ -98,6 +98,8 @@ export function SearchField(props: {
   onInput: (value: string) => void;
   onSubmit?: (() => void) | undefined;
   onKeyPress?: ((key: string) => void) | undefined;
+  /** The field took or lost the keyboard focus: bind keys of your own (↑↓ through results) only while it has it. */
+  onFocusChange?: ((focused: boolean) => void) | undefined;
   autoFocus?: boolean | undefined;
   placeholder?: string | undefined;
   label: string;
@@ -121,6 +123,8 @@ export function SearchField(props: {
         submitBehavior={props.onSubmit ? "submit" : undefined}
         onChange={(e) => props.onInput(e.value)}
         onKeyPress={(e) => props.onKeyPress?.(e.key)}
+        onFocus={() => props.onFocusChange?.(true)}
+        onBlur={() => props.onFocusChange?.(false)}
         onSubmit={() => props.onSubmit?.()}
         class="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-faint"
       />

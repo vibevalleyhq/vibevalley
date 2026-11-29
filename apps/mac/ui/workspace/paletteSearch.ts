@@ -15,7 +15,26 @@ export interface PaletteEntryMeta {
   readonly detail?: string;
   readonly icon?: IconName;
   readonly route?: string;
+  /** A recent row stands for this entry: selecting it selects that. */
+  readonly target?: string;
 }
+
+/** Something opened from the palette lately, remembered on this machine. */
+export interface RecentPaletteEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly icon?: IconName | undefined;
+  readonly route?: string | undefined;
+}
+
+export const MAX_RECENT = 5;
+
+/** Puts `entry` first, once, keeping at most MAX_RECENT. */
+export function rememberRecent(list: readonly RecentPaletteEntry[], entry: RecentPaletteEntry): readonly RecentPaletteEntry[] {
+  return [entry, ...list.filter((e) => e.id !== entry.id)].slice(0, MAX_RECENT);
+}
+
+const RECENT_PREFIX = "recent:";
 
 export interface BuiltPaletteEntries {
   readonly items: CommandItem[];
@@ -40,6 +59,53 @@ const COMMAND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   "issue.new": ["issue.new", "new issue", "create issue", "/issues/new"],
   "issue.next_reviewable": ["review", "reviewable", "pending", "next"],
 };
+
+/** The icon the rail or the menu shows for the same act. */
+const COMMAND_ICONS: Readonly<Record<string, IconName>> = {
+  "nav.workspace": "terminal",
+  "nav.chat": "chat",
+  "nav.issues": "issues",
+  "nav.dashboard": "log",
+  "nav.dashboard.runs": "play",
+  "nav.dashboard.retro": "clock",
+  "nav.content": "media",
+  "nav.team": "agents",
+  "nav.runtimes": "runtimes",
+  "nav.repos": "repos",
+  "nav.farm": "farm",
+  "nav.settings": "settings",
+  "issue.new": "add",
+  "issue.next_reviewable": "next",
+  "theme.dark": "themeDark",
+  "theme.light": "themeLight",
+  "theme.system": "themeSystem",
+  "theme.toggle": "appearance",
+  "inspector.toggle": "sidebarRight",
+  "terminal.new": "terminal",
+  "pane.split_right": "sidebarRight",
+  "pane.split_down": "moveDown",
+  "pane.close": "close",
+  "palette.files": "file",
+  "palette.search": "search",
+  "panel.files": "folder",
+  "panel.git": "branch",
+  "git.diff": "diff",
+  "git.diff_staged": "diff",
+  "project.add": "add",
+  "project.close": "close",
+  "sidebar.toggle": "sidebar",
+  "font.increase": "add",
+  "font.decrease": "minus",
+  "font.reset": "undo",
+};
+
+/** A route or an internal token ("/dashboard/runs", "reviewable") is for matching, not for reading. */
+function readableDetail(detail: string | undefined): string | undefined {
+  if (detail === undefined || detail === "" || detail.startsWith("/") || /^[a-z_-]+$/u.test(detail)) return undefined;
+  return detail;
+}
+
+const isNavigation = (id: string) => id.startsWith("nav.");
 
 function extraKeywordsForCommand(id: string): readonly string[] {
   const base = COMMAND_KEYWORDS[id] ?? [];
@@ -135,6 +201,13 @@ function toCommandItem(item: PaletteEntryInput): CommandItem {
   };
 }
 
+function commandMeta(entry: PaletteEntryInput): PaletteEntryMeta | undefined {
+  const detail = readableDetail(entry.detail);
+  const icon = COMMAND_ICONS[entry.id];
+  if (detail === undefined && icon === undefined) return undefined;
+  return { ...(detail !== undefined ? { detail } : {}), ...(icon !== undefined ? { icon } : {}) };
+}
+
 export function buildStaticPaletteEntries(baseItems: readonly PaletteEntryInput[]): BuiltPaletteEntries {
   const metaById = new Map<string, PaletteEntryMeta>();
   const items: CommandItem[] = [];
@@ -145,6 +218,11 @@ export function buildStaticPaletteEntries(baseItems: readonly PaletteEntryInput[
   return { items, metaById };
 }
 
+/** The id a row stands for: a recent row's own entry, or the row itself. */
+export function paletteTarget(id: string, meta: PaletteEntryMeta | undefined): string {
+  return meta?.target ?? id;
+}
+
 export function buildCommandsPaletteEntries(input: {
   readonly baseItems: readonly PaletteEntryInput[];
   readonly query: string;
@@ -152,17 +230,34 @@ export function buildCommandsPaletteEntries(input: {
   readonly notes: readonly Note[];
   readonly sessions: readonly Session[];
   readonly liveSessions: readonly SessionView[];
+  readonly recent?: readonly RecentPaletteEntry[];
 }): BuiltPaletteEntries {
   const q = input.query.trim();
   const qLower = q.toLowerCase();
   const metaById = new Map<string, PaletteEntryMeta>();
   const items: CommandItem[] = [];
 
-  for (const entry of input.baseItems) {
+  if (!q) {
+    const recentGroup = t("web.shell.palette.groups.recent");
+    for (const entry of input.recent ?? []) {
+      const id = `${RECENT_PREFIX}${entry.id}`;
+      items.push({ id, label: entry.label, group: recentGroup });
+      metaById.set(id, {
+        target: entry.id,
+        icon: entry.icon ?? COMMAND_ICONS[entry.id] ?? "clock",
+        ...(entry.route !== undefined ? { route: entry.route } : {}),
+      });
+    }
+  }
+
+  // With no query, what the user can do comes before where they can go: the rail already lists the places.
+  const ordered = q ? input.baseItems : [...input.baseItems.filter((e) => !isNavigation(e.id)), ...input.baseItems.filter((e) => isNavigation(e.id))];
+  for (const entry of ordered) {
     const cmd = toCommandItem(entry);
     if (q && !matches(q, [entry.label, entry.detail, entry.id, ...(cmd.keywords ?? [])])) continue;
     items.push(cmd);
-    if (entry.detail) metaById.set(entry.id, { detail: entry.detail });
+    const meta = commandMeta(entry);
+    if (meta) metaById.set(entry.id, meta);
   }
 
   if (!q) {

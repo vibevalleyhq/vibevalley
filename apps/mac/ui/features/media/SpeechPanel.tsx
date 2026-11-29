@@ -223,7 +223,7 @@ export function SpeechPanel() {
                 onInput={(v) => text.set(v.slice(0, 10_000))}
               />
             </Field>
-            <Text class="text-right font-mono text-2xs text-faint tabular-nums">{`${text().length} / 10,000`}</Text>
+            <Text class="text-right text-2xs text-faint tabular-nums">{`${text().length} / 10,000`}</Text>
           </View>
         </View>
         <If when={execution() === "streaming"}>

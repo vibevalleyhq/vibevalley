@@ -12,6 +12,7 @@ import { Card, Quiet } from "../../../design/layout";
 import { CountPill, Dot } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
+import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api, sha256Hex } from "../../../infra/api";
 import { playInput } from "../../../infra/attachmentFile";
@@ -219,9 +220,7 @@ export function AudioJobCard(props: { job: MediaAudioJob }) {
                             }`}
                           >
                             <Icon name="play" size={10} tone="muted" />
-                            <Text class="font-mono text-2xs text-ink tabular-nums">
-                              {`${audioTimestamp(segment().start)} – ${audioTimestamp(segment().end)}`}
-                            </Text>
+                            <Text class="text-2xs text-ink tabular-nums">{`${audioTimestamp(segment().start)} – ${audioTimestamp(segment().end)}`}</Text>
                           </View>
                           <View class="min-w-0 flex-1 gap-0.5">
                             <Text class={`text-xs font-medium ${segment().speaker ? "text-water" : "text-faint"}`}>
@@ -288,7 +287,7 @@ export function AudioJobCard(props: { job: MediaAudioJob }) {
                       }}
                     />
                     <Button tone="quiet" disabled={act.busy()} onPress={() => cleanupPreview.set(undefined)}>
-                      {t("web.base.form.never")}
+                      {verb("cancel")}
                     </Button>
                   </View>
                 </View>

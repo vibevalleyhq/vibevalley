@@ -54,8 +54,6 @@
   "remove": "Remove from library",
   "removeAsk": "Remove “{name}” from the library? Messages that have it still open it.",
   "removeSome": "Remove these {n} from the library? Messages that have them still open them.",
-  "removeSure": "Remove",
-  "keep": "Keep",
   "understand": "Understand",
   "understandTitle": "Understand “{name}”",
   "understood": "What it shows",

@@ -812,7 +812,7 @@ export function BaseView(props: BaseViewProps) {
               class="w-36"
             />
             <View class="flex-1" />
-            <Text testID="base-rows-count" class="font-mono text-2xs text-muted tabular-nums">
+            <Text testID="base-rows-count" class="text-2xs text-muted tabular-nums">
               {t("web.note.base.rowsCount", { n: filteredRows().length })}
             </Text>
             <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={() => addRow()}>
@@ -1029,7 +1029,7 @@ export function BaseView(props: BaseViewProps) {
                                         <View
                                           testID={`base-row-drag-${row().id}`}
                                           {...rowDragPan.panHandlers}
-                                          class="absolute top-1 left-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 hover:bg-selected"
+                                          class="absolute top-1 left-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
                                         >
                                           <Icon name="more" size={11} tone="faint" />
                                         </View>
@@ -1041,7 +1041,7 @@ export function BaseView(props: BaseViewProps) {
                                         class="flex-1 items-center justify-center rounded-xs py-1 hover:bg-selected"
                                       >
                                         <VdpAnchor testId={`base-row-open-${row().id}`} role="button" onPress={() => selectedRowId.set(row().id)} />
-                                        <Text class="font-mono text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
+                                        <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
                                       </View>
                                     </View>
 
@@ -1132,9 +1132,7 @@ export function BaseView(props: BaseViewProps) {
                                       >
                                         <If when={sum()} else={<Text class="text-2xs text-faint opacity-0 hover:opacity-100">Σ</Text>}>
                                           {(res) => (
-                                            <Text
-                                              class={`truncate font-mono text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}
-                                            >
+                                            <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
                                               {`${summaryOpLabel(res().op)}: ${formatSummaryValue(res().value)}`}
                                             </Text>
                                           )}
@@ -1435,7 +1433,7 @@ export function BaseView(props: BaseViewProps) {
                           >
                             <Each of={timelineData().ticks} key={(tk) => tk.key}>
                               {(tk) => (
-                                <Text class="absolute font-mono text-2xs text-faint tabular-nums" style={{ left: `${tk().leftPct}%` }}>
+                                <Text class="absolute text-2xs text-faint tabular-nums" style={{ left: `${tk().leftPct}%` }}>
                                   {tk().label}
                                 </Text>
                               )}
@@ -1534,7 +1532,7 @@ export function BaseView(props: BaseViewProps) {
                                       {...startPan.panHandlers}
                                       class="absolute top-0 bottom-0 left-0 w-1.5"
                                     />
-                                    <Text class="truncate font-mono text-2xs font-medium text-ok-ink tabular-nums">{bar().dateLabel}</Text>
+                                    <Text class="truncate text-2xs font-medium text-ok-ink tabular-nums">{bar().dateLabel}</Text>
                                     <View
                                       testID={`base-timeline-resize-end-${bar().row.id}`}
                                       {...endPan.panHandlers}

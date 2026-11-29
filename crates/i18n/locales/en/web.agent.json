@@ -173,7 +173,7 @@
     "addedHere": " · added on this machine",
     "skill": "Skill \"{name}\": {description}",
     "fold": "Fold",
-    "removeSure": "Really delete the template",
+    "removeAsk": "Delete the template “{name}”?",
     "from": "From the template \"{name}\", version {version}",
     "update": "Update to the template's version {version}",
     "updateHint": "The template's new version replaces the duty, tags, persona and how it is given; the name, look, environment, model and variables stay.",

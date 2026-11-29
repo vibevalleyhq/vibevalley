@@ -10,6 +10,7 @@ import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { motionClass, popupTransition } from "../../../design/motion";
+import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { useTimeout } from "../../../infra/base/timer";
@@ -80,6 +81,7 @@ export function ToggleBlockView(props: {
           role="button"
           testID={`doc-toggle-btn-${props.block.id}`}
           accessibilityLabel={props.block.title || t("web.note.doc.slash.toggle.label")}
+          tooltip={<Bubble text={props.block.title || t("web.note.doc.slash.toggle.label")} />}
           accessibilityState={{ expanded: !isCollapsed() }}
           onPress={() => props.onUpdate({ ...props.block, collapsed: !isCollapsed() })}
           class="h-6 w-5 shrink-0 items-center justify-center rounded-xs hover:bg-hover"
@@ -160,6 +162,7 @@ export function CalloutBlockView(props: {
               role="button"
               testID={`doc-callout-tone-trigger-${props.block.id}`}
               accessibilityLabel={visual().label}
+              tooltip={<Bubble text={visual().label} />}
               class="h-6 w-6 shrink-0 items-center justify-center rounded-xs hover:bg-hover"
             >
               <Icon name={visual().icon} size={16} tone={visual().iconTone} />
@@ -824,6 +827,7 @@ export function TableBlockView(props: {
         role="button"
         testID={`doc-table-add-col-edge-${props.block.id}`}
         accessibilityLabel={stripLeadingPlus(t("web.note.doc.addCol"))}
+        tooltip={<Bubble text={stripLeadingPlus(t("web.note.doc.addCol"))} />}
         onPress={() => props.onUpdate(addTableColumn(props.block))}
         class="pointer-events-none absolute top-1.5 right-1.5 z-20 size-5 items-center justify-center rounded-sm border border-line bg-elevated/95 opacity-0 shadow-float hover:bg-hover group-hover/table:pointer-events-auto group-hover/table:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
       >
@@ -833,6 +837,7 @@ export function TableBlockView(props: {
         role="button"
         testID={`doc-table-add-row-edge-${props.block.id}`}
         accessibilityLabel={stripLeadingPlus(t("web.note.doc.addRow"))}
+        tooltip={<Bubble text={stripLeadingPlus(t("web.note.doc.addRow"))} />}
         onPress={() => props.onUpdate(addTableRow(props.block))}
         class="pointer-events-none absolute bottom-1.5 left-1.5 z-20 size-5 items-center justify-center rounded-sm border border-line bg-elevated/95 opacity-0 shadow-float hover:bg-hover group-hover/table:pointer-events-auto group-hover/table:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
       >
@@ -920,7 +925,13 @@ export function BookmarkBlockView(props: { readonly block: BookmarkBlockData; re
           offset={6}
           popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
           trigger={
-            <View role="button" testID={`doc-bookmark-edit-${props.block.id}`} class="rounded-xs p-1 hover:bg-hover">
+            <View
+              role="button"
+              testID={`doc-bookmark-edit-${props.block.id}`}
+              accessibilityLabel={t("web.note.doc.bookmarkEdit")}
+              tooltip={<Bubble text={t("web.note.doc.bookmarkEdit")} />}
+              class="rounded-xs p-1 hover:bg-hover"
+            >
               <Icon name="edit" size={13} tone="muted" />
             </View>
           }
@@ -1309,7 +1320,7 @@ export function PageBreakBlockView(props: {
     <View testID={`doc-page-break-${props.block.id}`} class="my-2 min-w-0 gap-1.5 border-t border-dashed border-line-strong pt-3">
       <View class="min-w-0 flex-row items-start gap-2">
         <View class="mt-0.5 shrink-0 rounded-sm bg-side px-1.5 py-0.5">
-          <Text class="font-mono text-2xs font-semibold text-accent">{t("web.note.doc.slideLabel", { n: props.slideIndex })}</Text>
+          <Text class="text-2xs font-semibold text-accent">{t("web.note.doc.slideLabel", { n: props.slideIndex })}</Text>
         </View>
         <Input
           testID={`doc-page-break-title-${props.block.id}`}

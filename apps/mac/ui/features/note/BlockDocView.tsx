@@ -600,16 +600,25 @@ export function BlockDocView(props: BlockDocViewProps) {
   const handleBatchDelete = () => {
     const sel = untracked(selectedBlockIds);
     if (sel.size === 0) return;
-    const next = deleteSelectedBlocks(untracked(blocks), sel);
+    const before = untracked(blocks);
+    const next = deleteSelectedBlocks(before, sel);
     selectedBlockIds.set(new Set());
     selectionAnchorId.set(undefined);
+    let after: readonly DocBlock[];
     if (next.length === 0) {
       const fresh: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
       requestFocus({ blockId: fresh.id, caret: 0 });
-      commitBlocks([fresh]);
-      return;
+      after = [fresh];
+    } else {
+      after = next;
     }
-    commitBlocks(next);
+    commitBlocks(after);
+    // Undo only while nothing else has changed the doc; a later edit makes the toast's snapshot stale.
+    toast(t("web.note.doc.batchDeleted", { n: sel.size }), "info", {
+      undo: () => {
+        if (untracked(blocks) === after) commitBlocks(before);
+      },
+    });
   };
 
   const handleBatchTurnInto = (type: Parameters<typeof turnSelectedBlocksInto>[2], opts?: Parameters<typeof turnSelectedBlocksInto>[3]) => {

@@ -44,18 +44,13 @@
   },
   "tags": {
     "label": "标签",
-    "placeholder": "输入自定义标签并回车…",
+    "placeholder": "搜索或新建标签…",
     "add": "添加标签",
     "remove": "移除标签 {tag}",
+    "create": "新建标签「{tag}」",
     "empty": "无标签",
     "byTag": "按标签看",
-    "allTags": "全部标签",
-    "preset": {
-      "arch": "架构",
-      "storage": "存储",
-      "voice": "语音",
-      "whiteboard": "白板"
-    }
+    "allTags": "全部标签"
   },
   "dates": {
     "startAt": "计划开始",
@@ -72,6 +67,7 @@
   },
   "reading": "读取中…",
   "never": "取消",
+  "changedTo": "{field}已改为「{value}」",
   "later": "稍后处理",
   "orchestrator": "主助手",
   "noHelper": "未指定角色",
@@ -80,8 +76,8 @@
     "recent": "只看最近的",
     "empty": {
       "backlog": "需求池里的工单：先理清需求，再移至「待办」开始执行；支持上下拖拽排序。",
-      "todo": "待办工单：选好仓库和角色即可开始执行，移至「处理中」直接跟踪进度。",
-      "in_progress": "处理中的工单（自动执行或手动跟踪）。",
+      "todo": "待办工单：选好仓库和角色即可开始执行，移至「进行中」直接跟踪进度。",
+      "in_progress": "进行中的工单（自动执行或手动跟踪）。",
       "in_review": "待验收的工单：核对改动与验收标准后一键验收通过或完成。",
       "done": "已完成的工单；可随时移回其他列重开或继续。",
       "canceled": "已取消的工单；需要时可拖回恢复。"
@@ -91,7 +87,7 @@
       "backlogBody": "先把想法记入需求池，慢慢完善说明和验收标准。",
       "todoTitle": "待办还是空的",
       "todoBody": "选好仓库和角色就能派发，或由外部 Agent 认领推进。",
-      "in_progressTitle": "暂无处理中工单",
+      "in_progressTitle": "暂无进行中工单",
       "in_progressBody": "把工单拖到这里开始跟踪或派发独立 worktree 会话。",
       "in_reviewTitle": "暂无待验收改动",
       "in_reviewBody": "执行会话提交结果或外部推进到这里，方便查看改动、核对验收标准并完成验收。",
@@ -130,6 +126,12 @@
       "progress": "进度",
       "preview": "预览图"
     },
+    "keys": "键盘",
+    "keyNew": "新建工单",
+    "keyMove": "上下选卡片",
+    "keyPeek": "预览",
+    "keyOpen": "打开",
+    "keyAll": "全部快捷键",
     "reset": "恢复默认"
   },
   "list": {
@@ -158,7 +160,7 @@
     "allHelpers": "全部角色",
     "byStatus": "按状态查看",
     "allStatuses": "全部状态",
-    "todoAndInProgress": "待办与处理中",
+    "todoAndInProgress": "待办与进行中",
     "shown": "{shown} / {of} 张",
     "clear": "清除筛选",
     "view": "视图",
@@ -338,8 +340,6 @@
     "redraft": "重新起草",
     "draft": "起草",
     "status": "状态",
-    "draftStatus": "需求池",
-    "todoStatus": "待办",
     "pickForMe": "起草时自动选择",
     "whichRepo": "选择目标仓库",
     "firstRepo": "暂无仓库，先新建一个",
@@ -361,8 +361,15 @@
     "addCriteria": "添加验收标准",
     "polish": "让角色继续润色",
     "markReady": "标为待办",
-    "removeQuestion": "删除 #{n}？正文笔记和附件会一起删除，子工单会解除父子关系。",
-    "revive": "移回需求池",
+    "removeQuestion": "删除 #{n}？",
+    "removeChildren": "{n} 个子工单会解除父子关系",
+    "removeAttachments": "{n} 个附件一并删除",
+    "removeBody": "正文笔记一并删除",
+    "closedDone": "已完成的工单只读",
+    "closedCanceled": "已取消的工单只读",
+    "reopen": "重新打开",
+    "reopenTo": "重新打开到「{status}」",
+    "reopenWhere": "重新打开到哪一列",
     "criterionToggle": "切换验收标准「{criterion}」"
   },
   "peek": {
@@ -517,13 +524,12 @@
     "card": "新工单",
     "words": "要做什么",
     "placeholder": "要做什么？一句话就行，执行会话会照它起草",
-    "keys": "⌘ 回车记下",
-    "keep": "记下",
+    "statusHint": "新工单先放进需求池，理清后再移到待办",
     "discardAgain": "草稿还在。再按一次 Esc 放弃",
     "editsKept": "刚才的内容已提交，修改后的草稿已保留。",
     "machine": "执行机器",
     "machineAuto": "自动分配机器",
-    "missingRepo": "还没有添加仓库，可先记在待办，添加仓库后再派发。",
+    "missingRepo": "还没有添加仓库，可先记在需求池，添加仓库后再派发。",
     "goRepos": "去添加仓库",
     "missingRuntime": "尚未启用可用环境，配置好编码环境后就能自动起草和开工。",
     "goRuntimes": "去配置环境"

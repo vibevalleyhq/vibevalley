@@ -400,7 +400,7 @@ function Row(props: {
           <StatusMark status={look().status} tone={look().statusTone} size={13} />
         </View>
         <If when={props.wide && fields().number}>
-          <Text class="w-11 shrink-0 truncate font-mono text-xs text-faint tabular-nums">{look().number ?? ""}</Text>
+          <Text class="w-11 shrink-0 truncate text-xs text-faint tabular-nums">{look().number ?? ""}</Text>
         </If>
         <View class="min-w-0 flex-1 gap-0.5 overflow-hidden">
           <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">

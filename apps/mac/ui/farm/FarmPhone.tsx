@@ -11,6 +11,7 @@ import { TextArea } from "../design/Field";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { motionClass, motionEnter } from "../design/motion";
+import { Bubble } from "../design/Tip";
 import { api, newSendKey, reasonOf } from "../infra/api";
 import { useInterval } from "../infra/base/timer";
 import { callDecoded, frame } from "../infra/bridge";
@@ -174,10 +175,23 @@ function Chat(props: { fold: () => void; large: () => boolean; resize: () => voi
         <View role="button" testID="chat-channel" onPress={() => menu.set(!menu())} class="min-w-0 flex-1 rounded-sm px-1 py-0.5 hover:bg-hover">
           <Label size={14}>{room()?.title ?? t("web.farm.chat.channels")}</Label>
         </View>
-        <View role="button" accessibilityLabel={t("web.farm.chat.enlarge")} onPress={props.resize} class="rounded-sm p-1 hover:bg-hover">
+        <View
+          role="button"
+          accessibilityLabel={t("web.farm.chat.enlarge")}
+          tooltip={<Bubble text={t("web.farm.chat.enlarge")} />}
+          onPress={props.resize}
+          class="rounded-sm p-1 hover:bg-hover"
+        >
           <Icon name="enlarge" size={14} tone="muted" />
         </View>
-        <View role="button" accessibilityLabel={t("web.farm.chat.fold")} testID="chat-fold" onPress={props.fold} class="rounded-sm p-1 hover:bg-hover">
+        <View
+          role="button"
+          accessibilityLabel={t("web.farm.chat.fold")}
+          tooltip={<Bubble text={t("web.farm.chat.fold")} />}
+          testID="chat-fold"
+          onPress={props.fold}
+          class="rounded-sm p-1 hover:bg-hover"
+        >
           <Icon name="collapse" size={14} tone="muted" />
         </View>
       </View>

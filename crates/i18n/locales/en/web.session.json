@@ -101,6 +101,8 @@
     "openSettings": "Open settings"
   },
   "hub": {
+    "more": "More actions",
+    "copyId": "Copy run ID",
     "search": "Search runs and trajectories",
     "searchHint": "Search name, ticket, repo…",
     "scopeLabel": "Filter scope",

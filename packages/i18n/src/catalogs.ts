@@ -18,7 +18,7 @@ export const catalogs = {
         none: "",
       },
       outcome: { completed: "已完成", failed: "未通过", interrupted: "已中断" },
-      status: { backlog: "备选", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
+      status: { backlog: "需求池", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
       priority: { urgent: "紧急", high: "高", medium: "普通", low: "低" },
       deliverable: { change: "改动，合进仓库", branch: "改动，分支留着不合", answer: "结论，只查不改代码", pull_request: "提交 PR/MR" },
       delivered: { merged: "合进了主分支", pull_request: "PR 合进去了", kept: "分支留着没合", none: "没有改动要合", submitted: "已提交 PR/MR" },
@@ -236,7 +236,7 @@ export const catalogs = {
         addedHere: " · 本机加进来的",
         skill: "技能「{name}」：{description}",
         fold: "收起",
-        removeSure: "真的删掉模板",
+        removeAsk: "删除模板「{name}」？",
         from: "来自模板「{name}」第 {version} 版",
         update: "照模板更新到第 {version} 版",
         updateHint: "用模板的新版本盖掉职责、适合的活、人设和交给环境的方式；名字、长相、环境、模型和环境变量不动。",
@@ -503,6 +503,8 @@ export const catalogs = {
         add: "添加",
       },
       toasts: "提示",
+      verb: { create: "创建", save: "保存", delete: "删除", cancel: "取消", dismiss: "忽略" },
+      confirm: { final: "这一步撤不回来。" },
       runtime: "运行工具：{name}",
       user: "你",
       orchestrator: "主助手",
@@ -578,6 +580,11 @@ export const catalogs = {
           desktop: "桌面版（系统全局）",
         },
         say: {
+          undo: "撤销刚才的修改（提示还在时）",
+          issueNext: "选下一张工单",
+          issuePrev: "选上一张工单",
+          issuePeek: "预览选中的工单",
+          issueOpen: "打开选中的工单",
           switcher: "跳到频道、话题、私聊",
           sheet: "打开这张表",
           close: "关掉对话框、菜单、浮层",
@@ -733,11 +740,10 @@ export const catalogs = {
         on: "开着",
         off: "关着",
         removeWhich: "删掉定时任务「{name}」",
-        sure: "确定删？",
+        removeAsk: "删除定时任务「{name}」？",
         approveWhich: "同意定时任务「{name}」",
         approve: "同意",
-        refuseWhich: "不要定时任务「{name}」",
-        refuse: "不要",
+        refuseWhich: "忽略定时任务「{name}」",
       },
       messages: {
         label: "消息",
@@ -782,8 +788,7 @@ export const catalogs = {
         pin: "置顶",
         unpin: "取消置顶",
         edit: "改",
-        remove: "删掉",
-        sure: "再点一次删掉",
+        removeAsk: "删除这条消息？",
         pick: "选一个回应",
         editHint: "回车存下 · Esc 不改了",
       },
@@ -1359,18 +1364,19 @@ export const catalogs = {
       hierarchy: { label: "层级", all: "全部工单", top_level: "仅顶层", parents_only: "仅父工单" },
       tags: {
         label: "标签",
-        placeholder: "输入自定义标签并回车…",
+        placeholder: "搜索或新建标签…",
         add: "添加标签",
         remove: "移除标签 {tag}",
+        create: "新建标签「{tag}」",
         empty: "无标签",
         byTag: "按标签看",
         allTags: "全部标签",
-        preset: { arch: "架构", storage: "存储", voice: "语音", whiteboard: "白板" },
       },
       dates: { startAt: "计划开始", dueAt: "目标截止", notSet: "未设置", clearDate: "清除日期" },
       scope: { label: "工单范围", all: "全部", active: "活跃", backlog: "需求池", canceled: "已取消" },
       reading: "读取中…",
       never: "取消",
+      changedTo: "{field}已改为「{value}」",
       later: "稍后处理",
       orchestrator: "主助手",
       noHelper: "未指定角色",
@@ -1379,8 +1385,8 @@ export const catalogs = {
         recent: "只看最近的",
         empty: {
           backlog: "需求池里的工单：先理清需求，再移至「待办」开始执行；支持上下拖拽排序。",
-          todo: "待办工单：选好仓库和角色即可开始执行，移至「处理中」直接跟踪进度。",
-          in_progress: "处理中的工单（自动执行或手动跟踪）。",
+          todo: "待办工单：选好仓库和角色即可开始执行，移至「进行中」直接跟踪进度。",
+          in_progress: "进行中的工单（自动执行或手动跟踪）。",
           in_review: "待验收的工单：核对改动与验收标准后一键验收通过或完成。",
           done: "已完成的工单；可随时移回其他列重开或继续。",
           canceled: "已取消的工单；需要时可拖回恢复。",
@@ -1390,7 +1396,7 @@ export const catalogs = {
           backlogBody: "先把想法记入需求池，慢慢完善说明和验收标准。",
           todoTitle: "待办还是空的",
           todoBody: "选好仓库和角色就能派发，或由外部 Agent 认领推进。",
-          in_progressTitle: "暂无处理中工单",
+          in_progressTitle: "暂无进行中工单",
           in_progressBody: "把工单拖到这里开始跟踪或派发独立 worktree 会话。",
           in_reviewTitle: "暂无待验收改动",
           in_reviewBody: "执行会话提交结果或外部推进到这里，方便查看改动、核对验收标准并完成验收。",
@@ -1426,6 +1432,12 @@ export const catalogs = {
           progress: "进度",
           preview: "预览图",
         },
+        keys: "键盘",
+        keyNew: "新建工单",
+        keyMove: "上下选卡片",
+        keyPeek: "预览",
+        keyOpen: "打开",
+        keyAll: "全部快捷键",
         reset: "恢复默认",
       },
       list: {
@@ -1454,7 +1466,7 @@ export const catalogs = {
         allHelpers: "全部角色",
         byStatus: "按状态查看",
         allStatuses: "全部状态",
-        todoAndInProgress: "待办与处理中",
+        todoAndInProgress: "待办与进行中",
         shown: "{shown} / {of} 张",
         clear: "清除筛选",
         view: "视图",
@@ -1618,8 +1630,6 @@ export const catalogs = {
         redraft: "重新起草",
         draft: "起草",
         status: "状态",
-        draftStatus: "需求池",
-        todoStatus: "待办",
         pickForMe: "起草时自动选择",
         whichRepo: "选择目标仓库",
         firstRepo: "暂无仓库，先新建一个",
@@ -1641,8 +1651,15 @@ export const catalogs = {
         addCriteria: "添加验收标准",
         polish: "让角色继续润色",
         markReady: "标为待办",
-        removeQuestion: "删除 #{n}？正文笔记和附件会一起删除，子工单会解除父子关系。",
-        revive: "移回需求池",
+        removeQuestion: "删除 #{n}？",
+        removeChildren: "{n} 个子工单会解除父子关系",
+        removeAttachments: "{n} 个附件一并删除",
+        removeBody: "正文笔记一并删除",
+        closedDone: "已完成的工单只读",
+        closedCanceled: "已取消的工单只读",
+        reopen: "重新打开",
+        reopenTo: "重新打开到「{status}」",
+        reopenWhere: "重新打开到哪一列",
         criterionToggle: "切换验收标准「{criterion}」",
       },
       peek: { expand: "展开全屏", close: "关闭预览", compareBadge: "对比" },
@@ -1744,13 +1761,12 @@ export const catalogs = {
         card: "新工单",
         words: "要做什么",
         placeholder: "要做什么？一句话就行，执行会话会照它起草",
-        keys: "⌘ 回车记下",
-        keep: "记下",
+        statusHint: "新工单先放进需求池，理清后再移到待办",
         discardAgain: "草稿还在。再按一次 Esc 放弃",
         editsKept: "刚才的内容已提交，修改后的草稿已保留。",
         machine: "执行机器",
         machineAuto: "自动分配机器",
-        missingRepo: "还没有添加仓库，可先记在待办，添加仓库后再派发。",
+        missingRepo: "还没有添加仓库，可先记在需求池，添加仓库后再派发。",
         goRepos: "去添加仓库",
         missingRuntime: "尚未启用可用环境，配置好编码环境后就能自动起草和开工。",
         goRuntimes: "去配置环境",
@@ -1886,8 +1902,6 @@ export const catalogs = {
       remove: "从库里拿掉",
       removeAsk: "从媒体库拿掉「{name}」？频道里发过的照样能打开。",
       removeSome: "从媒体库拿掉这 {n} 个？频道里发过的照样能打开。",
-      removeSure: "拿掉",
-      keep: "算了",
       understand: "理解",
       understandTitle: "理解「{name}」",
       understood: "理解的结果",
@@ -2594,9 +2608,10 @@ export const catalogs = {
       card: { version: "第 {version} 稿", open: "打开「{title}」" },
       preview: { blocks: "{n} 个块", slides: "{n} 页" },
       page: {
-        delete: "删掉",
-        deleteAsk: "删掉「{title}」？频道里的卡片还在。",
-        deleted: "删掉了「{title}」",
+        delete: "删除",
+        deleteAsk: "删除「{title}」？",
+        deleteDetail: "它的历史版本和文件一并删除；频道里的卡片还在。",
+        deleted: "已删除「{title}」",
         gone: "这篇笔记已经删掉了，或者没有这篇笔记。",
         new: "新建笔记",
         none: "还没有笔记：写个标题新建一篇，或者让执行会话交一份上来。",
@@ -2619,6 +2634,7 @@ export const catalogs = {
         syncing: "同步中…",
         syncPending: "待同步",
         unsaved: "未保存",
+        deleteFileTitle: "删除文件？",
         deleteFileAsk: "删除文件「{path}」？",
         snapshotNote: "手动快照",
       },
@@ -2745,6 +2761,7 @@ export const catalogs = {
         batchMoveUp: "上移所选",
         batchMoveDown: "下移所选",
         batchDuplicate: "复制所选",
+        batchDeleted: "已删除 {n} 块",
         batchDelete: "删除所选",
         batchCopyMd: "复制为 Markdown",
         columnsUnstack: "拆散为普通块",
@@ -2755,7 +2772,7 @@ export const catalogs = {
         columnsDropHere: "拖入此处分栏",
         suggestionSameText: "仅格式或空白变化",
         suggestionAccept: "接受 ⌥↵",
-        suggestionReject: "拒绝 ⌥⌫",
+        suggestionReject: "忽略 ⌥⌫",
         suggestionDiffLabel: "协同建议",
         suggestionYours: "你的建议",
         suggestionWithdraw: "撤回",
@@ -2800,6 +2817,8 @@ export const catalogs = {
           issueList: { label: "工单列表", desc: "按条件筛选的实时工单列表" },
           reviewTable: { label: "走查对比表", desc: "问题描述、建议解法与 Before / 建议改法 / After 截图对照表" },
         },
+        blockEdit: "编辑",
+        issueListFilter: "筛选工单",
       },
       base: {
         table: "表格",
@@ -2827,7 +2846,9 @@ export const catalogs = {
           max: "最大",
         },
         drawerLayout: "切换为{mode}",
-        deleteRowConfirm: "再点一次删除这一行及其页面",
+        deleteRowAsk: "删除「{title}」这一行？",
+        deleteRowPlain: "这一行的所有单元格一并删除。",
+        deleteRowConfirm: "这一行的页面也会一并删除。",
         createOption: "新建选项「{value}」",
         clearValue: "清空",
         drawerSide: "右侧抽屉",
@@ -2844,6 +2865,8 @@ export const catalogs = {
         requiredField: "必填",
         uniqueField: "唯一值",
         allowCreateOption: "允许新建选项",
+        deleteColumnAsk: "删除「{name}」这一列？",
+        deleteColumnDetail: "这一列在每一行里的值一并删除。",
         deleteColumn: "删除列",
         deleteRow: "删除行",
         requiredHint: "这一列不能留空",
@@ -2859,7 +2882,6 @@ export const catalogs = {
           freeze: "冻结此列",
           unfreeze: "取消冻结",
           edit: "编辑字段…",
-          confirmDelete: "再点一次删除",
         },
         constraintsTitle: "值域约束",
         minValue: "最小值",
@@ -2925,6 +2947,8 @@ export const catalogs = {
           progress: "进度",
           url: "网址",
         },
+        ratingStar: "{n} 星",
+        editValue: "编辑",
       },
       media: {
         storyboard: "分镜板",
@@ -2978,7 +3002,7 @@ export const catalogs = {
       },
       blocks: { saved: "都存好了", user: "你", start: "从这里开始写……" },
       canvas: { label: "打开的笔记", close: "关掉", openPage: "在笔记页打开" },
-      suggestions: { title: "建议（{n}）", you: "你", agentSession: "执行会话", by: "{name}建议：", accept: "接受", reject: "不要", delete: "删掉这一块" },
+      suggestions: { title: "建议（{n}）", you: "你", agentSession: "执行会话", by: "{name}建议：", accept: "接受", delete: "删除这一块" },
       types: { doc: "块文档", base: "多维库", canvas: "自由画布", media: "媒体记录" },
       timeline: {
         title: "历史记录",
@@ -3439,7 +3463,7 @@ export const catalogs = {
       openWorkspace: "在工作区打开",
       repos: "代码库",
       all: "全部",
-      allLine: "整张地图：每个仓库一座岛",
+      allLine: "所有仓库的概况",
       selectPrompt: "从左侧选择一个仓库查看健康度、语言分布与提交历史。",
       notGit: "还不是 git 仓库",
       finding: "在找……",
@@ -3790,6 +3814,8 @@ export const catalogs = {
         openSettings: "前往设置",
       },
       hub: {
+        more: "更多操作",
+        copyId: "复制运行 ID",
         search: "搜索运行与轨迹",
         searchHint: "搜名字、工单、仓库…",
         scopeLabel: "按范围看",
@@ -4211,13 +4237,9 @@ export const catalogs = {
         copyPath: "复制路径",
         removeWorktree: "删除工作树",
         files: "文件",
-        filesTip: "项目文件",
         gitChanges: "变更",
-        gitChangesTip: "项目改动与暂存",
         gitBranches: "分支",
-        gitBranchesTip: "本地分支与工作树",
         gitCommits: "提交",
-        gitCommitsTip: "提交历史记录",
       },
       fileTree: {
         title: "文件",
@@ -4292,7 +4314,7 @@ export const catalogs = {
       palette: {
         placeholder: { commands: "输入命令，或搜索 #工单、笔记、运行轨迹…", files: "跳转到文件…", search: "在项目中搜索文本…" },
         mode: { commands: "命令", files: "文件", search: "搜索" },
-        groups: { issues: "工单", artifacts: "笔记", runs: "运行轨迹" },
+        groups: { recent: "最近打开", issues: "工单", artifacts: "笔记", runs: "运行轨迹" },
         a11y: { commands: "命令", files: "文件", search: "搜索结果" },
         searching: "搜索中…",
         empty: { commands: "没有匹配的命令。", files: "没有匹配的文件。", search: "没有匹配结果。" },
@@ -4727,7 +4749,7 @@ export const catalogs = {
         addedHere: " · added on this machine",
         skill: 'Skill "{name}": {description}',
         fold: "Fold",
-        removeSure: "Really delete the template",
+        removeAsk: "Delete the template “{name}”?",
         from: 'From the template "{name}", version {version}',
         update: "Update to the template's version {version}",
         updateHint: "The template's new version replaces the duty, tags, persona and how it is given; the name, look, environment, model and variables stay.",
@@ -5002,6 +5024,8 @@ export const catalogs = {
         add: "Add",
       },
       toasts: "Notices",
+      verb: { create: "Create", save: "Save", delete: "Delete", cancel: "Cancel", dismiss: "Dismiss" },
+      confirm: { final: "This cannot be undone." },
       runtime: "Runs on: {name}",
       user: "Me",
       orchestrator: "Assistant",
@@ -5083,6 +5107,11 @@ export const catalogs = {
           desktop: "Desktop app (system-wide)",
         },
         say: {
+          undo: "Undo the last change (while its notice shows)",
+          issueNext: "Select the next issue",
+          issuePrev: "Select the previous issue",
+          issuePeek: "Preview the selected issue",
+          issueOpen: "Open the selected issue",
           switcher: "Jump to a channel, thread or direct message",
           sheet: "Open this sheet",
           close: "Close a dialog, menu or popover",
@@ -5238,11 +5267,10 @@ export const catalogs = {
         on: "On",
         off: "Off",
         removeWhich: 'Delete the scheduled task "{name}"',
-        sure: "Delete it?",
+        removeAsk: "Delete the scheduled task “{name}”?",
         approveWhich: 'Approve the scheduled task "{name}"',
         approve: "Approve",
-        refuseWhich: 'Refuse the scheduled task "{name}"',
-        refuse: "Refuse",
+        refuseWhich: 'Dismiss the scheduled task "{name}"',
       },
       messages: {
         label: "Messages",
@@ -5287,8 +5315,7 @@ export const catalogs = {
         pin: "Pin",
         unpin: "Unpin",
         edit: "Edit",
-        remove: "Delete",
-        sure: "Press again to delete",
+        removeAsk: "Delete this message?",
         pick: "Pick a reaction",
         editHint: "Enter saves · Esc cancels",
       },
@@ -5935,18 +5962,19 @@ export const catalogs = {
       hierarchy: { label: "Hierarchy", all: "All issues", top_level: "Top-level", parents_only: "Parents only" },
       tags: {
         label: "Tags",
-        placeholder: "Add custom tag and press Enter…",
+        placeholder: "Search or create a tag…",
         add: "Add tag",
         remove: "Remove tag {tag}",
+        create: "Create tag “{tag}”",
         empty: "No tags",
         byTag: "By tag",
         allTags: "All tags",
-        preset: { arch: "Architecture", storage: "Storage", voice: "Voice", whiteboard: "Whiteboard" },
       },
       dates: { startAt: "Start date", dueAt: "Due date", notSet: "Not set", clearDate: "Clear date" },
       scope: { label: "Scope", all: "All", active: "Active", backlog: "Backlog", canceled: "Canceled" },
       reading: "Reading…",
       never: "Never mind",
+      changedTo: "{field} changed to {value}",
       later: "Leave it for now",
       orchestrator: "Assistant",
       noHelper: "No helper yet",
@@ -5959,7 +5987,7 @@ export const catalogs = {
           in_progress: "Nothing in progress.",
           in_review: "Completed rounds or tracked reviews wait here; inspect and accept to Done.",
           done: "Completed tickets; drag back to any column anytime.",
-          canceled: "Discarded tickets; drag back to restore.",
+          canceled: "Canceled tickets; drag back to restore.",
         },
         emptyGuide: {
           backlogTitle: "Backlog is empty",
@@ -5973,7 +6001,7 @@ export const catalogs = {
           doneTitle: "No done tickets yet",
           doneBody: "Completed tickets stay here; drag one back anytime.",
           canceledTitle: "No canceled tickets",
-          canceledBody: "Discarded tickets stay here; drag one back to restore.",
+          canceledBody: "Canceled tickets stay here; drag one back to restore.",
           filtered: "No matching tickets in this column.",
         },
         whichLane: "Which column",
@@ -6002,6 +6030,12 @@ export const catalogs = {
           progress: "Progress",
           preview: "Preview",
         },
+        keys: "Keyboard",
+        keyNew: "New issue",
+        keyMove: "Move between cards",
+        keyPeek: "Peek",
+        keyOpen: "Open",
+        keyAll: "All shortcuts",
         reset: "Reset",
       },
       list: {
@@ -6030,7 +6064,7 @@ export const catalogs = {
         allHelpers: "All helpers",
         byStatus: "By status",
         allStatuses: "All statuses",
-        todoAndInProgress: "Todo & In Progress",
+        todoAndInProgress: "To do & In progress",
         shown: "{shown} / {of}",
         clear: "Clear the filter",
         view: "View",
@@ -6195,8 +6229,6 @@ export const catalogs = {
         redraft: "Draft again",
         draft: "Draft",
         status: "Status",
-        draftStatus: "Draft",
-        todoStatus: "To do",
         pickForMe: "Picked for you when drafting",
         whichRepo: "Which repo",
         firstRepo: "No repo yet: make one",
@@ -6218,8 +6250,15 @@ export const catalogs = {
         addCriteria: "Add acceptance criteria",
         polish: "Refine with helper",
         markReady: "Mark as Todo",
-        removeQuestion: "Delete #{n}? Its body note and attachments go with it; sub-issues are unlinked.",
-        revive: "Restore to Backlog",
+        removeQuestion: "Delete #{n}?",
+        removeChildren: "{n} sub-issues lose their parent",
+        removeAttachments: "{n} attachments are deleted with it",
+        removeBody: "Its body note is deleted with it",
+        closedDone: "Done issues are read-only",
+        closedCanceled: "Canceled issues are read-only",
+        reopen: "Reopen",
+        reopenTo: "Reopen in {status}",
+        reopenWhere: "Where to reopen",
         criterionToggle: 'Toggle criterion "{criterion}"',
       },
       peek: { expand: "Open full screen", close: "Close preview", compareBadge: "Compare" },
@@ -6321,8 +6360,7 @@ export const catalogs = {
         card: "New issue",
         words: "What to do",
         placeholder: "What needs doing? A sentence is enough; it is drafted from your words",
-        keys: "⌘ Enter to save",
-        keep: "Save",
+        statusHint: "New issues start in the backlog; move one to To do when it is ready",
         discardAgain: "Draft kept. Press Esc again to discard",
         editsKept: "The previous version was submitted. Your edits are still in the draft.",
         machine: "Execution machine",
@@ -6463,8 +6501,6 @@ export const catalogs = {
       remove: "Remove from library",
       removeAsk: "Remove “{name}” from the library? Messages that have it still open it.",
       removeSome: "Remove these {n} from the library? Messages that have them still open them.",
-      removeSure: "Remove",
-      keep: "Keep",
       understand: "Understand",
       understandTitle: "Understand “{name}”",
       understood: "What it shows",
@@ -7208,7 +7244,8 @@ export const catalogs = {
       preview: { blocks: "{n} blocks", slides: "{n} slides" },
       page: {
         delete: "Delete",
-        deleteAsk: "Delete “{title}”? Its cards stay in the conversation.",
+        deleteAsk: "Delete “{title}”?",
+        deleteDetail: "Its versions and files go with it; its cards stay in the conversation.",
         deleted: 'Deleted "{title}"',
         gone: "This note was deleted, or there is no such note.",
         new: "New note",
@@ -7232,6 +7269,7 @@ export const catalogs = {
         syncing: "Syncing…",
         syncPending: "Waiting to sync",
         unsaved: "Unsaved",
+        deleteFileTitle: "Delete file?",
         deleteFileAsk: "Delete file “{path}”?",
         snapshotNote: "Snapshot",
       },
@@ -7358,6 +7396,7 @@ export const catalogs = {
         batchMoveUp: "Move up",
         batchMoveDown: "Move down",
         batchDuplicate: "Duplicate",
+        batchDeleted: "Deleted {n} blocks",
         batchDelete: "Delete",
         batchCopyMd: "Copy as Markdown",
         columnsUnstack: "Unstack Columns",
@@ -7368,7 +7407,7 @@ export const catalogs = {
         columnsDropHere: "Drop to split column",
         suggestionSameText: "Formatting or whitespace only",
         suggestionAccept: "Accept ⌥↵",
-        suggestionReject: "Reject ⌥⌫",
+        suggestionReject: "Dismiss ⌥⌫",
         suggestionDiffLabel: "Suggested Edit",
         suggestionYours: "Your suggestion",
         suggestionWithdraw: "Withdraw",
@@ -7413,6 +7452,8 @@ export const catalogs = {
           issueList: { label: "Issue List", desc: "Filtered live Issue query list" },
           reviewTable: { label: "Visual Review Table", desc: "Issue, solution, and Before / Proposed / After visual diff table" },
         },
+        blockEdit: "Edit",
+        issueListFilter: "Filter issues",
       },
       base: {
         table: "Table",
@@ -7440,7 +7481,9 @@ export const catalogs = {
           max: "Max",
         },
         drawerLayout: "Switch to {mode}",
-        deleteRowConfirm: "Click again to delete this row and its page",
+        deleteRowAsk: "Delete row “{title}”?",
+        deleteRowPlain: "All its cells are deleted with it.",
+        deleteRowConfirm: "Its page is deleted with it.",
         createOption: "Create option “{value}”",
         clearValue: "Clear",
         drawerSide: "Side Drawer",
@@ -7457,6 +7500,8 @@ export const catalogs = {
         requiredField: "Required",
         uniqueField: "Unique",
         allowCreateOption: "Allow creating options",
+        deleteColumnAsk: "Delete column “{name}”?",
+        deleteColumnDetail: "Its value in every row is deleted with it.",
         deleteColumn: "Delete column",
         deleteRow: "Delete row",
         requiredHint: "Every row must fill this field",
@@ -7472,7 +7517,6 @@ export const catalogs = {
           freeze: "Freeze column",
           unfreeze: "Unfreeze",
           edit: "Edit field…",
-          confirmDelete: "Click again to delete",
         },
         constraintsTitle: "Constraints",
         minValue: "Min value",
@@ -7538,6 +7582,8 @@ export const catalogs = {
           progress: "Progress",
           url: "URL",
         },
+        ratingStar: "{n} stars",
+        editValue: "Edit",
       },
       media: {
         storyboard: "Storyboard",
@@ -7597,7 +7643,6 @@ export const catalogs = {
         agentSession: "An agent session",
         by: "From {name}",
         accept: "Accept",
-        reject: "Dismiss",
         delete: "Delete this block",
       },
       types: { doc: "Block Doc", base: "Base", canvas: "Canvas", media: "Media" },
@@ -8072,7 +8117,7 @@ export const catalogs = {
       openWorkspace: "Open in workspace",
       repos: "Code bases",
       all: "All",
-      allLine: "The whole map: an island for each repo",
+      allLine: "An overview of every repo",
       selectPrompt: "Select a repository from the list to inspect its health, languages, and commit history.",
       notGit: "Not a git repository yet",
       finding: "Looking…",
@@ -8443,6 +8488,8 @@ export const catalogs = {
         openSettings: "Open settings",
       },
       hub: {
+        more: "More actions",
+        copyId: "Copy run ID",
         search: "Search runs and trajectories",
         searchHint: "Search name, ticket, repo…",
         scopeLabel: "Filter scope",
@@ -8867,13 +8914,9 @@ export const catalogs = {
         copyPath: "Copy path",
         removeWorktree: "Delete worktree",
         files: "Files",
-        filesTip: "Project files",
         gitChanges: "Changes",
-        gitChangesTip: "Project changes & staged",
         gitBranches: "Branches",
-        gitBranchesTip: "Local branches & worktrees",
         gitCommits: "Commits",
-        gitCommitsTip: "Commit history",
       },
       fileTree: {
         title: "Files",
@@ -8948,7 +8991,7 @@ export const catalogs = {
       palette: {
         placeholder: { commands: "Type a command, #issue, note, or run…", files: "Jump to a file…", search: "Search text in project…" },
         mode: { commands: "Commands", files: "Files", search: "Search" },
-        groups: { issues: "Issues", artifacts: "Notes", runs: "Trajectory Runs" },
+        groups: { recent: "Recent", issues: "Issues", artifacts: "Notes", runs: "Trajectory Runs" },
         a11y: { commands: "Commands", files: "Files", search: "Search results" },
         searching: "Searching…",
         empty: { commands: "No matching commands.", files: "No matching files.", search: "No matching results." },
@@ -9415,7 +9458,7 @@ export interface Messages {
   "web.agent.templates.open": undefined;
   "web.agent.templates.openLine": undefined;
   "web.agent.templates.preview": undefined;
-  "web.agent.templates.removeSure": undefined;
+  "web.agent.templates.removeAsk": { readonly name: string | number };
   "web.agent.templates.showGallery": undefined;
   "web.agent.templates.skill": { readonly description: string | number; readonly name: string | number };
   "web.agent.templates.style": { readonly style: string | number };
@@ -9593,6 +9636,7 @@ export interface Messages {
   "web.base.compare.uploadFailed": { readonly why: string | number };
   "web.base.compare.uploading": undefined;
   "web.base.compare.zoom": { readonly label: string | number };
+  "web.base.confirm.final": undefined;
   "web.base.dashboard.pending.empty": undefined;
   "web.base.dashboard.pending.inReview": undefined;
   "web.base.dashboard.pending.openIssues": undefined;
@@ -9787,6 +9831,10 @@ export interface Messages {
   "web.base.shortcuts.say.editLast": undefined;
   "web.base.shortcuts.say.farmMenu": undefined;
   "web.base.shortcuts.say.flip": undefined;
+  "web.base.shortcuts.say.issueNext": undefined;
+  "web.base.shortcuts.say.issueOpen": undefined;
+  "web.base.shortcuts.say.issuePeek": undefined;
+  "web.base.shortcuts.say.issuePrev": undefined;
   "web.base.shortcuts.say.libraryLook": undefined;
   "web.base.shortcuts.say.libraryMove": undefined;
   "web.base.shortcuts.say.libraryRemove": undefined;
@@ -9800,6 +9848,7 @@ export interface Messages {
   "web.base.shortcuts.say.sheet": undefined;
   "web.base.shortcuts.say.switcher": undefined;
   "web.base.shortcuts.say.tool": undefined;
+  "web.base.shortcuts.say.undo": undefined;
   "web.base.shortcuts.say.voice": undefined;
   "web.base.shortcuts.title": undefined;
   "web.base.stop": undefined;
@@ -9846,6 +9895,11 @@ export interface Messages {
   "web.base.updateReleasePage": undefined;
   "web.base.updateVerifying": undefined;
   "web.base.user": undefined;
+  "web.base.verb.cancel": undefined;
+  "web.base.verb.create": undefined;
+  "web.base.verb.delete": undefined;
+  "web.base.verb.dismiss": undefined;
+  "web.base.verb.save": undefined;
   "web.base.working": { readonly n: string | number };
   "web.base.write": undefined;
   "web.channel.channels": undefined;
@@ -9912,10 +9966,9 @@ export interface Messages {
   "web.channel.crons.next": { readonly next: string | number };
   "web.channel.crons.off": undefined;
   "web.channel.crons.on": undefined;
-  "web.channel.crons.refuse": undefined;
   "web.channel.crons.refuseWhich": { readonly name: string | number };
+  "web.channel.crons.removeAsk": { readonly name: string | number };
   "web.channel.crons.removeWhich": { readonly name: string | number };
-  "web.channel.crons.sure": undefined;
   "web.channel.defaultHint": undefined;
   "web.channel.defaultRepo": { readonly repo: string | number };
   "web.channel.dialog.cancel": undefined;
@@ -10105,9 +10158,8 @@ export interface Messages {
   "web.channel.tools.pick": undefined;
   "web.channel.tools.pin": undefined;
   "web.channel.tools.react": undefined;
-  "web.channel.tools.remove": undefined;
+  "web.channel.tools.removeAsk": undefined;
   "web.channel.tools.reply": undefined;
-  "web.channel.tools.sure": undefined;
   "web.channel.tools.thread": undefined;
   "web.channel.tools.unpin": undefined;
   "web.connector.connectors.always": undefined;
@@ -10623,6 +10675,7 @@ export interface Messages {
   "web.issue.card.used": { readonly took: string | number };
   "web.issue.card.waiting": { readonly ago: string | number };
   "web.issue.card.written": { readonly ago: string | number };
+  "web.issue.changedTo": { readonly field: string | number; readonly value: string | number };
   "web.issue.changes.behind": { readonly base: string | number; readonly n: string | number };
   "web.issue.changes.binary": undefined;
   "web.issue.changes.check.failed": undefined;
@@ -10770,6 +10823,12 @@ export interface Messages {
   "web.issue.display.field.repo": undefined;
   "web.issue.display.field.tags": undefined;
   "web.issue.display.fields": undefined;
+  "web.issue.display.keyAll": undefined;
+  "web.issue.display.keyMove": undefined;
+  "web.issue.display.keyNew": undefined;
+  "web.issue.display.keyOpen": undefined;
+  "web.issue.display.keyPeek": undefined;
+  "web.issue.display.keys": undefined;
   "web.issue.display.listGroup": undefined;
   "web.issue.display.order": undefined;
   "web.issue.display.orderNote": undefined;
@@ -10867,13 +10926,12 @@ export interface Messages {
   "web.issue.new.editsKept": undefined;
   "web.issue.new.goRepos": undefined;
   "web.issue.new.goRuntimes": undefined;
-  "web.issue.new.keep": undefined;
-  "web.issue.new.keys": undefined;
   "web.issue.new.machine": undefined;
   "web.issue.new.machineAuto": undefined;
   "web.issue.new.missingRepo": undefined;
   "web.issue.new.missingRuntime": undefined;
   "web.issue.new.placeholder": undefined;
+  "web.issue.new.statusHint": undefined;
   "web.issue.new.title": undefined;
   "web.issue.new.words": undefined;
   "web.issue.noHelper": undefined;
@@ -10969,13 +11027,10 @@ export interface Messages {
   "web.issue.tags.add": undefined;
   "web.issue.tags.allTags": undefined;
   "web.issue.tags.byTag": undefined;
+  "web.issue.tags.create": { readonly tag: string | number };
   "web.issue.tags.empty": undefined;
   "web.issue.tags.label": undefined;
   "web.issue.tags.placeholder": undefined;
-  "web.issue.tags.preset.arch": undefined;
-  "web.issue.tags.preset.storage": undefined;
-  "web.issue.tags.preset.voice": undefined;
-  "web.issue.tags.preset.whiteboard": undefined;
   "web.issue.tags.remove": { readonly tag: string | number };
   "web.issue.task.repo": undefined;
   "web.issue.task.written": undefined;
@@ -11009,6 +11064,8 @@ export interface Messages {
   "web.issue.todo.againHint": undefined;
   "web.issue.todo.answerHint": undefined;
   "web.issue.todo.answerTo": { readonly question: string | number };
+  "web.issue.todo.closedCanceled": undefined;
+  "web.issue.todo.closedDone": undefined;
   "web.issue.todo.create": undefined;
   "web.issue.todo.criteria": undefined;
   "web.issue.todo.criteriaHint": undefined;
@@ -11029,7 +11086,6 @@ export interface Messages {
   "web.issue.todo.descriptionHint": undefined;
   "web.issue.todo.doneEditing": undefined;
   "web.issue.todo.draft": undefined;
-  "web.issue.todo.draftStatus": undefined;
   "web.issue.todo.edit": undefined;
   "web.issue.todo.firstRepo": undefined;
   "web.issue.todo.inQueue": { readonly ago: string | number };
@@ -11047,17 +11103,21 @@ export interface Messages {
   "web.issue.todo.redraft": undefined;
   "web.issue.todo.refining": { readonly who: string | number };
   "web.issue.todo.refiningLine": undefined;
+  "web.issue.todo.removeAttachments": { readonly n: string | number };
+  "web.issue.todo.removeBody": undefined;
+  "web.issue.todo.removeChildren": { readonly n: string | number };
   "web.issue.todo.removeQuestion": { readonly n: string | number };
+  "web.issue.todo.reopen": undefined;
+  "web.issue.todo.reopenTo": { readonly status: string | number };
+  "web.issue.todo.reopenWhere": undefined;
   "web.issue.todo.repoActions": undefined;
   "web.issue.todo.repoHint": undefined;
   "web.issue.todo.repoName": undefined;
-  "web.issue.todo.revive": undefined;
   "web.issue.todo.save": undefined;
   "web.issue.todo.status": undefined;
   "web.issue.todo.talk": undefined;
   "web.issue.todo.title": undefined;
   "web.issue.todo.titleHint": undefined;
-  "web.issue.todo.todoStatus": undefined;
   "web.issue.todo.unqueue": undefined;
   "web.issue.todo.whatHint": undefined;
   "web.issue.todo.whatLabel": undefined;
@@ -11676,7 +11736,6 @@ export interface Messages {
   "web.library.job.transcription": undefined;
   "web.library.job.understanding": undefined;
   "web.library.job.voiceDesign": undefined;
-  "web.library.keep": undefined;
   "web.library.kind.all": undefined;
   "web.library.kind.audio": undefined;
   "web.library.kind.image": undefined;
@@ -11691,7 +11750,6 @@ export interface Messages {
   "web.library.remove": undefined;
   "web.library.removeAsk": { readonly name: string | number };
   "web.library.removeSome": { readonly n: string | number };
-  "web.library.removeSure": undefined;
   "web.library.sendTo": undefined;
   "web.library.sentTo": { readonly channel: string | number };
   "web.library.sort.name": undefined;
@@ -11938,7 +11996,6 @@ export interface Messages {
   "web.note.base.board": undefined;
   "web.note.base.cardFit": undefined;
   "web.note.base.clearValue": undefined;
-  "web.note.base.colMenu.confirmDelete": undefined;
   "web.note.base.colMenu.edit": undefined;
   "web.note.base.colMenu.freeze": undefined;
   "web.note.base.colMenu.group": undefined;
@@ -11956,13 +12013,18 @@ export interface Messages {
   "web.note.base.coverColumn": undefined;
   "web.note.base.createOption": { readonly value: string | number };
   "web.note.base.deleteColumn": undefined;
+  "web.note.base.deleteColumnAsk": { readonly name: string | number };
+  "web.note.base.deleteColumnDetail": undefined;
   "web.note.base.deleteRow": undefined;
+  "web.note.base.deleteRowAsk": { readonly title: string | number };
   "web.note.base.deleteRowConfirm": undefined;
+  "web.note.base.deleteRowPlain": undefined;
   "web.note.base.descending": undefined;
   "web.note.base.drawerFull": undefined;
   "web.note.base.drawerLayout": { readonly mode: string | number };
   "web.note.base.drawerModal": undefined;
   "web.note.base.drawerSide": undefined;
+  "web.note.base.editValue": undefined;
   "web.note.base.empty": undefined;
   "web.note.base.filterPlaceholder": undefined;
   "web.note.base.fitContain": undefined;
@@ -11996,6 +12058,7 @@ export interface Messages {
   "web.note.base.optionsList": undefined;
   "web.note.base.pattern": undefined;
   "web.note.base.promoteToTree": undefined;
+  "web.note.base.ratingStar": { readonly n: string | number };
   "web.note.base.requiredField": undefined;
   "web.note.base.requiredHint": undefined;
   "web.note.base.rowsCount": { readonly n: string | number };
@@ -12056,10 +12119,12 @@ export interface Messages {
   "web.note.doc.baseRowsLimit": { readonly n: string | number };
   "web.note.doc.batchCopyMd": undefined;
   "web.note.doc.batchDelete": undefined;
+  "web.note.doc.batchDeleted": { readonly n: string | number };
   "web.note.doc.batchDuplicate": undefined;
   "web.note.doc.batchMoveDown": undefined;
   "web.note.doc.batchMoveUp": undefined;
   "web.note.doc.batchSelected": { readonly n: string | number };
+  "web.note.doc.blockEdit": undefined;
   "web.note.doc.bold": undefined;
   "web.note.doc.bookmarkEdit": undefined;
   "web.note.doc.bookmarkOpen": undefined;
@@ -12108,6 +12173,7 @@ export interface Messages {
   "web.note.doc.inlineCode": undefined;
   "web.note.doc.insertAfter": undefined;
   "web.note.doc.insertBefore": undefined;
+  "web.note.doc.issueListFilter": undefined;
   "web.note.doc.issuesTitle": { readonly n: string | number };
   "web.note.doc.italic": undefined;
   "web.note.doc.link": undefined;
@@ -12322,7 +12388,9 @@ export interface Messages {
   "web.note.page.backToLibrary": undefined;
   "web.note.page.delete": undefined;
   "web.note.page.deleteAsk": { readonly title: string | number };
+  "web.note.page.deleteDetail": undefined;
   "web.note.page.deleteFileAsk": { readonly path: string | number };
+  "web.note.page.deleteFileTitle": undefined;
   "web.note.page.deleted": { readonly title: string | number };
   "web.note.page.directory": undefined;
   "web.note.page.discard": undefined;
@@ -12354,7 +12422,6 @@ export interface Messages {
   "web.note.suggestions.agentSession": undefined;
   "web.note.suggestions.by": { readonly name: string | number };
   "web.note.suggestions.delete": undefined;
-  "web.note.suggestions.reject": undefined;
   "web.note.suggestions.title": { readonly n: string | number };
   "web.note.suggestions.you": undefined;
   "web.note.svgStage.allSteps": undefined;
@@ -13002,11 +13069,13 @@ export interface Messages {
   "web.session.hub.compact.button": undefined;
   "web.session.hub.compact.compacted": undefined;
   "web.session.hub.compact.skipped": undefined;
+  "web.session.hub.copyId": undefined;
   "web.session.hub.empty": undefined;
   "web.session.hub.emptyFiltered": undefined;
   "web.session.hub.filterAgent": { readonly name: string | number };
   "web.session.hub.filterIssue": { readonly label: string | number };
   "web.session.hub.list": undefined;
+  "web.session.hub.more": undefined;
   "web.session.hub.openIssue": undefined;
   "web.session.hub.openProfile": undefined;
   "web.session.hub.orchestratorRole": undefined;
@@ -13589,6 +13658,7 @@ export interface Messages {
   "web.shell.palette.footer.select": undefined;
   "web.shell.palette.groups.artifacts": undefined;
   "web.shell.palette.groups.issues": undefined;
+  "web.shell.palette.groups.recent": undefined;
   "web.shell.palette.groups.runs": undefined;
   "web.shell.palette.mode.commands": undefined;
   "web.shell.palette.mode.files": undefined;
@@ -13638,13 +13708,9 @@ export interface Messages {
   "web.shell.sidebar.expandCurrent": undefined;
   "web.shell.sidebar.expandCurrentTooltip": undefined;
   "web.shell.sidebar.files": undefined;
-  "web.shell.sidebar.filesTip": undefined;
   "web.shell.sidebar.gitBranches": undefined;
-  "web.shell.sidebar.gitBranchesTip": undefined;
   "web.shell.sidebar.gitChanges": undefined;
-  "web.shell.sidebar.gitChangesTip": undefined;
   "web.shell.sidebar.gitCommits": undefined;
-  "web.shell.sidebar.gitCommitsTip": undefined;
   "web.shell.sidebar.mainLabel": undefined;
   "web.shell.sidebar.mainWorktree": { readonly label: string | number };
   "web.shell.sidebar.needsAttention": undefined;

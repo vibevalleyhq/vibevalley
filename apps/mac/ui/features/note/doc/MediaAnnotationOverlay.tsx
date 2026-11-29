@@ -280,10 +280,7 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                   isResolved() ? "bg-leaf" : visual().badgeBgClass
                 }`}
               >
-                <If
-                  when={isResolved()}
-                  else={<Text class={`font-mono text-2xs font-bold tabular-nums ${visual().badgeTextClass}`}>{String(ann().number)}</Text>}
-                >
+                <If when={isResolved()} else={<Text class={`text-2xs font-bold tabular-nums ${visual().badgeTextClass}`}>{String(ann().number)}</Text>}>
                   <Icon name="check" size={10} tone="paper" />
                 </If>
               </View>
@@ -308,15 +305,13 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
               <View class="flex-row items-center justify-between gap-1.5">
                 <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                   <View class={`h-5 min-w-5 items-center justify-center rounded-full px-1 ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
-                    <Text class={`font-mono text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>
-                      {`#${ann().number}`}
-                    </Text>
+                    <Text class={`text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>{`#${ann().number}`}</Text>
                   </View>
                   <View
                     class={`rounded-xs px-1.5 py-px ${visual().pillBgClass}`}
                     style={visual().mixToken !== undefined ? { backgroundColor: mix("water", 0.14) } : undefined}
                   >
-                    <Text class={`font-mono text-2xs font-semibold ${visual().pillTextClass}`}>{severityLabel(ann().severity)}</Text>
+                    <Text class={`text-2xs font-semibold ${visual().pillTextClass}`}>{severityLabel(ann().severity)}</Text>
                   </View>
                   <View class={`rounded-xs px-1.5 py-px ${isResolved() ? "bg-ok-soft" : "bg-side"}`}>
                     <Text class={`text-2xs font-medium ${isResolved() ? "text-ok-ink" : "text-muted"}`}>
@@ -360,7 +355,7 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                             onPress={() => updateAnnotation(ann().id, { severity: sev() })}
                             class={`rounded-xs border px-1.5 py-0.5 ${active() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
                           >
-                            <Text class={`font-mono text-2xs font-semibold ${sevVis().pillTextClass}`}>{severityLabel(sev())}</Text>
+                            <Text class={`text-2xs font-semibold ${sevVis().pillTextClass}`}>{severityLabel(sev())}</Text>
                           </View>
                         );
                       }}
@@ -563,7 +558,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
             <If when={totalCount() > 0}>
               <View testID={`media-annot-count-${props.scopeId}`} class="flex-row items-center gap-1 rounded-sm bg-page px-1.5 py-0.5">
                 <Icon name="pin" size={11} tone="accent" />
-                <Text class="font-mono text-2xs font-medium text-muted tabular-nums">
+                <Text class="text-2xs font-medium text-muted tabular-nums">
                   {t("web.note.annotation.openCount", { open: openCount(), total: totalCount() })}
                 </Text>
               </View>
@@ -730,9 +725,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
                   }`}
                 >
                   <View class={`size-4 items-center justify-center rounded-full ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
-                    <Text class={`font-mono text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>
-                      {String(ann().number)}
-                    </Text>
+                    <Text class={`text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>{String(ann().number)}</Text>
                   </View>
                   <Text class={`max-w-44 truncate text-2xs ${isResolved() ? "text-faint line-through" : "text-ink"}`}>{ann().title}</Text>
                 </View>

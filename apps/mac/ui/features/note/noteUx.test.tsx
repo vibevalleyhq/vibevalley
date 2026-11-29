@@ -45,6 +45,35 @@ test("NotePage opens directory files mode and history panel via header controls"
   await fake.pumpUntil(app, () => app.count("id:note-directory-view") === 1);
 });
 
+test("Note header keeps history, chat and more; pin, presenter, applet and delete live in the more menu", async () => {
+  setLocale("en");
+  const nid = "art-login" as NoteId;
+  const { app, fake } = await mountNoteRoute(`/notes/${nid}`);
+
+  expect(app.count("id:collab-toggle-history")).toBe(1);
+  expect(app.count("id:note-rail-toggle")).toBe(1);
+  expect(app.count("id:note-header-pin")).toBe(0);
+  expect(app.count("id:note-header-presenter")).toBe(0);
+  expect(app.count("id:note-install-applet")).toBe(0);
+
+  await app.press("id:note-more");
+  await fake.pumpUntil(app, () => app.count("id:note-pin") === 1);
+  await app.press("id:note-delete");
+  await fake.pumpUntil(app, () => app.count("id:note-delete-dialog") === 1);
+  expect(app.texts()).toContain(t("web.note.page.deleteDetail"));
+  await app.press(`id:note-delete-dialog >> text:${t("web.base.verb.cancel")}`);
+  await fake.pumpUntil(app, () => app.count("id:note-delete-dialog") === 0);
+  expect(fake.calls.some((c) => c.op === "note.delete")).toBe(false);
+
+  await app.press("id:note-more");
+  await fake.pumpUntil(app, () => app.count("id:note-delete") === 1);
+  await app.press("id:note-delete");
+  await fake.pumpUntil(app, () => app.count("id:note-delete-sure") === 1);
+  await app.press("id:note-delete-sure");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "note.delete"));
+  expect(fake.calls.find((c) => c.op === "note.delete")?.payload).toEqual({ id: nid });
+});
+
 test("PageTree lists hierarchy and triggers note.create for root notes", async () => {
   setLocale("en");
   const rootNote: Note = {

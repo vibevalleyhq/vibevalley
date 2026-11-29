@@ -18,7 +18,7 @@
     "interrupted": "已中断"
   },
   "status": {
-    "backlog": "备选",
+    "backlog": "需求池",
     "todo": "待办",
     "in_progress": "进行中",
     "in_review": "待验收",

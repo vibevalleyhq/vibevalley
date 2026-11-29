@@ -168,7 +168,7 @@ export function MorningDigestPanel() {
                     <View class="gap-1 pt-1">
                       <Each of={attentionItems()} key={(item) => item.id}>
                         {(item) => (
-                          <A href={`/issues/${encodeURIComponent(item().id)}`} class="text-xs text-water hover:underline">
+                          <A href={`/issues/${encodeURIComponent(item().id)}`} class="text-xs text-muted underline hover:text-ink">
                             {`#${item().number} ${item().title}${item().detail ? ` · ${item().detail}` : ""}`}
                           </A>
                         )}

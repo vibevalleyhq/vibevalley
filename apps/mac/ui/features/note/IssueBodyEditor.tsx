@@ -9,6 +9,7 @@ import { Icon } from "../../design/Icon";
 import { Markdown } from "../../design/Markdown";
 import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
+import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { useBoardSlice } from "../../infra/frame";
@@ -130,7 +131,7 @@ function MaterializedIssueBody(props: {
             </View>
             <View class="shrink-0 flex-row items-center gap-1.5">
               <Button size="compact" tone="quiet" testID="issue-body-suggestion-reject" onPress={() => void suggestions.reject(sug().id)}>
-                {t("web.note.suggestions.reject")}
+                {verb("dismiss")}
               </Button>
               <Button size="compact" tone="primary" testID="issue-body-suggestion-accept" onPress={() => void acceptSuggestion(sug().id)}>
                 {t("web.note.suggestions.accept")}

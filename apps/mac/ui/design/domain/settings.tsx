@@ -1,4 +1,4 @@
-import { context, effect, Text, View, type JSX, type ViewRef } from "nsh";
+import { context, effect, signal, Text, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { KeyStatus } from "@vibevalley/protocol";
@@ -14,6 +14,23 @@ import { mix } from "../tone";
 
 /** What is being searched for in Settings, lower-cased; "" when nothing. */
 export const SettingsSearch = context<() => string>(() => "");
+
+/** The row a search result was picked for, by its label; it scrolls to the middle and flashes once. "" when none. */
+export const SettingsTarget = context<() => string>(() => "");
+
+/** How long a picked row keeps its flash. */
+export const SETTINGS_FLASH_MS = 1600;
+
+/** `text` cut where `query` (lower-cased) appears, for a result to mark the words it matched. */
+export function matchParts(text: string, query: string): readonly { readonly text: string; readonly hit: boolean }[] {
+  const at = query === "" ? -1 : text.toLowerCase().indexOf(query);
+  if (at < 0) return [{ text, hit: false }];
+  return [
+    { text: text.slice(0, at), hit: false },
+    { text: text.slice(at, at + query.length), hit: true },
+    { text: text.slice(at + query.length), hit: false },
+  ].filter((part) => part.text !== "");
+}
 
 // The first row matching a query scrolls into view once per query, so a search hit below the fold is not missed.
 let revealedQuery = "";
@@ -94,14 +111,25 @@ export function SettingRow(props: {
 }) {
   const designHost = useDesignHost();
   const query = SettingsSearch();
+  const target = SettingsTarget();
   const found = () => query() !== "" && designHost.matchesSearch(query(), [props.label, props.hint, props.tip]);
+  const picked = () => target() !== "" && target() === props.label;
+  const flashing = signal(false);
   let rowRef: ViewRef | undefined;
   effect(() => {
     const q = query();
     if (q === "") revealedQuery = "";
-    if (!found() || revealedQuery === q) return;
+    if (target() !== "" || !found() || revealedQuery === q) return;
     revealedQuery = q;
     rowRef?.reveal({ vertical: "center" });
+  });
+  effect(() => {
+    if (!picked()) return;
+    revealedQuery = query();
+    rowRef?.reveal({ vertical: "center" });
+    flashing.set(true);
+    const timer = setTimeout(() => flashing.set(false), SETTINGS_FLASH_MS);
+    return () => clearTimeout(timer);
   });
   return (
     <View
@@ -112,7 +140,7 @@ export function SettingRow(props: {
       class={`min-h-13 gap-x-4 gap-y-2.5 px-4 py-3 ${props.last === true ? "" : "border-b border-line"} ${
         props.wide === true ? "" : "flex-row flex-wrap items-center justify-between"
       }`}
-      style={found() ? { backgroundColor: mix("wheat", 0.14) } : undefined}
+      style={flashing() ? { backgroundColor: mix("wheat", 0.32) } : found() ? { backgroundColor: mix("wheat", 0.14) } : undefined}
     >
       <View class="min-w-48 flex-1 flex-row items-center gap-3">
         <If when={props.icon}>

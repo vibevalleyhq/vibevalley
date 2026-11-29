@@ -43,7 +43,7 @@ export function DropPlaceholder(props: { lane: Lane; number?: string | undefined
       <View class="flex-row items-center justify-between gap-2 opacity-75">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <StatusMark status={laneStatus[props.lane]} size={12} />
-          <If when={props.number}>{(num) => <Text class="shrink-0 font-mono text-2xs font-medium text-leaf tabular-nums">{num()}</Text>}</If>
+          <If when={props.number}>{(num) => <Text class="shrink-0 text-2xs font-medium text-muted tabular-nums">{num()}</Text>}</If>
         </View>
         <Text class="shrink-0 text-2xs font-medium text-leaf">{laneLabel[props.lane]}</Text>
       </View>
@@ -164,7 +164,7 @@ export function CardSurface(props: {
         <View class="flex-row items-center justify-between gap-2">
           <View class="min-w-0 flex-1 flex-row items-center gap-1">
             <If when={showNumber() ? look().number : undefined}>
-              {(num) => <Text class="shrink-0 font-mono text-2xs font-medium text-faint tabular-nums">{num()}</Text>}
+              {(num) => <Text class="shrink-0 text-2xs font-medium text-faint tabular-nums">{num()}</Text>}
             </If>
             <If when={showNumber() && showRepo()}>
               <Text class="shrink-0 text-2xs text-faint">·</Text>

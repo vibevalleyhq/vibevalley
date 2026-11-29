@@ -212,7 +212,7 @@ export function IssueCalendar(props: {
                                       <Dot tone={priorityDotTone[r().issue.priority]} size={6} ring={false} />
                                     </If>
                                     <If when={fields().number}>
-                                      <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
+                                      <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
                                     </If>
                                     <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
                                     <If when={fields().owner ? r().issue.owner : undefined}>{(owner) => <OwnerMark owner={owner()} size={12} />}</If>

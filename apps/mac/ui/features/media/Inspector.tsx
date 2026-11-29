@@ -4,11 +4,13 @@ import { t } from "@vibevalley/i18n";
 import type { Channel, LibraryItem } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { sizeText } from "../../design/domain/AttachmentTile";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { MoreMenu } from "../../design/MoreMenu";
 import { toast } from "../../design/toasts";
+import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { openAttachment, playAudio, saveFile, useAttachmentFile, useAttachmentUrl } from "../../infra/attachmentFile";
 import { useNow } from "../../infra/base/dom";
@@ -51,17 +53,17 @@ function SendMenu(props: { channels: readonly Channel[]; send: (channel: string)
   );
 }
 
+/** Mounted only while the inspector asks; a dialog so the confirm sits away from what was pressed. */
 function Asking(props: { question: string; onRemove: () => void; onKeep: () => void }) {
   return (
-    <View role="alert" testID="library-remove-ask" class="flex-row flex-wrap items-center gap-2 rounded-md bg-bad-soft p-2.5">
-      <Text class="w-full text-sm text-berry">{props.question}</Text>
-      <Button tone="danger" testID="library-remove-sure" onPress={() => props.onRemove()}>
-        {t("web.library.removeSure")}
-      </Button>
-      <Button tone="quiet" testID="library-remove-keep" onPress={() => props.onKeep()}>
-        {t("web.library.keep")}
-      </Button>
-    </View>
+    <ConfirmDialog
+      open
+      onClose={() => props.onKeep()}
+      question={props.question}
+      confirm={verb("delete")}
+      testid="library-remove"
+      onConfirm={() => props.onRemove()}
+    />
   );
 }
 
@@ -215,7 +217,7 @@ export function Inspector(props: {
                         >
                           {playing() ? t("web.library.content.inspector.stopAudio") : t("web.library.kind.audio")}
                         </Button>
-                        <If when={props.seen?.seconds}>{(s) => <Text class="shrink-0 font-mono text-xs text-muted tabular-nums">{durationText(s())}</Text>}</If>
+                        <If when={props.seen?.seconds}>{(s) => <Text class="shrink-0 text-xs text-muted tabular-nums">{durationText(s())}</Text>}</If>
                       </View>
                     );
                   }}
@@ -288,19 +290,19 @@ export function Inspector(props: {
                   <If when={props.seen?.width !== undefined && props.seen.height !== undefined ? props.seen : undefined}>
                     {(seen) => (
                       <PropRow label={t("web.library.inspector.pixels")}>
-                        <Text testID="library-pixels" class="font-mono text-sm text-ink tabular-nums">{`${seen().width} × ${seen().height}`}</Text>
+                        <Text testID="library-pixels" class="text-sm text-ink tabular-nums">{`${seen().width} × ${seen().height}`}</Text>
                       </PropRow>
                     )}
                   </If>
                   <If when={props.seen?.seconds}>
                     {(s) => (
                       <PropRow label={t("web.library.inspector.length")}>
-                        <Text class="font-mono text-sm text-ink tabular-nums">{durationText(s())}</Text>
+                        <Text class="text-sm text-ink tabular-nums">{durationText(s())}</Text>
                       </PropRow>
                     )}
                   </If>
                   <PropRow label={t("web.library.inspector.bytes")}>
-                    <Text class="font-mono text-sm text-ink tabular-nums">{sizeText(file().size)}</Text>
+                    <Text class="text-sm text-ink tabular-nums">{sizeText(file().size)}</Text>
                   </PropRow>
                   <PropRow label={t("web.library.inspector.from")}>
                     <View class="flex-row flex-wrap items-center gap-1">
@@ -310,7 +312,9 @@ export function Inspector(props: {
                       <If when={channel()}>
                         {(c) => (
                           <Link href={`/chat/${encodeURIComponent(c())}`}>
-                            <Text class="text-sm text-water underline">{t("web.library.inspector.openChannel", { channel: props.names.channel(c()) })}</Text>
+                            <Text class="text-sm text-muted underline hover:text-ink">
+                              {t("web.library.inspector.openChannel", { channel: props.names.channel(c()) })}
+                            </Text>
                           </Link>
                         )}
                       </If>

@@ -125,7 +125,7 @@ export function UnderstandingPanel(props: { file: Attachment }) {
               <Text testID="understanding-file" class="truncate text-sm font-medium text-ink">
                 {props.file.name}
               </Text>
-              <Text class="truncate font-mono text-2xs text-muted tabular-nums">{`${props.file.type} · ${sizeText(props.file.size)}`}</Text>
+              <Text class="truncate text-2xs text-muted tabular-nums">{`${props.file.type} · ${sizeText(props.file.size)}`}</Text>
             </View>
           </View>
           <Field label={t("web.media.understanding.prompt")}>
@@ -144,7 +144,7 @@ export function UnderstandingPanel(props: { file: Attachment }) {
                 <TextInput
                   testID="understanding-tokens"
                   accessibilityLabel={t("web.media.understanding.tokens")}
-                  class="font-mono tabular-nums"
+                  class="tabular-nums"
                   disabled={frozen()}
                   value={String(tokens())}
                   onInput={(v) => {
@@ -343,7 +343,7 @@ function UnderstandingCard(props: { job: MediaUnderstandingJob }) {
               <Text testID="understanding-result" class="text-sm leading-relaxed text-ink select-text">
                 {result().text}
               </Text>
-              <Text testID="understanding-usage" class="border-t border-line pt-2 font-mono text-2xs text-muted tabular-nums">
+              <Text testID="understanding-usage" class="border-t border-line pt-2 text-2xs text-muted tabular-nums">
                 {`${t("web.media.understanding.usage", {
                   input: result().usage.inputTokens,
                   output: result().usage.outputTokens,

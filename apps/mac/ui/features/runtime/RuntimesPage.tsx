@@ -519,7 +519,7 @@ function RuntimesSidebar(props: {
                               {entry().label}
                             </Text>
                             <View class="min-w-0 shrink-0 flex-row items-center justify-end gap-1.5">
-                              <Text class="max-w-16 truncate font-mono text-2xs tabular-nums text-faint">{compactStatusOf(entry())}</Text>
+                              <Text class="max-w-16 truncate text-2xs tabular-nums text-faint">{compactStatusOf(entry())}</Text>
                               <View class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(entry())}`} />
                             </View>
                           </A>
@@ -830,7 +830,7 @@ function RuntimeInspector(props: {
           </View>
         </View>
         <InspectorRow label={t("web.runtime.machines.machineId")} value={machine().id} mono />
-        <InspectorRow label={t("web.runtime.machines.installedCount")} value={String(props.groupCount)} mono last={!hasLastSeen()} />
+        <InspectorRow label={t("web.runtime.machines.installedCount")} value={String(props.groupCount)} last={!hasLastSeen()} />
         <If when={machine().lastSeenAt ?? machine().joinedAt}>
           {(ts) => <InspectorRow label={t("web.runtime.machines.lastSeen")} value={momentText(ts())} last />}
         </If>

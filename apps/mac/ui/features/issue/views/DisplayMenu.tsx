@@ -5,6 +5,7 @@ import { t } from "@vibevalley/i18n";
 
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { Kbd } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import {
@@ -21,6 +22,15 @@ import {
   resetBoardLook,
   toggleBoardField,
 } from "../model/display";
+
+// The keys IssuesPage binds on the board (c, j/k or arrows, enter, e) plus the global sheet.
+const boardKeys = [
+  { say: "web.issue.display.keyNew", keys: ["C"] },
+  { say: "web.issue.display.keyMove", keys: ["J", "K"] },
+  { say: "web.issue.display.keyPeek", keys: ["↵"] },
+  { say: "web.issue.display.keyOpen", keys: ["E"] },
+  { say: "web.issue.display.keyAll", keys: ["?"] },
+] as const;
 
 /** Unified Notion/Linear-style Display panel controlling grouping, hierarchy, ordering, density, and visible card/row properties. */
 export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) => void }) {
@@ -158,6 +168,22 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
             </Each>
           </View>
         </View>
+        {/* The board's keys, where people look to change how it works; ? opens every shortcut. */}
+        <View testID="display-keys" class="gap-1 border-t border-line pt-2.5">
+          <Text class="text-xs font-medium text-muted">{t("web.issue.display.keys")}</Text>
+          <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Each of={boardKeys} key={(k) => k.say}>
+              {(k) => (
+                <View class="flex-row items-center gap-1">
+                  <Each of={k().keys} key={(cap) => cap}>
+                    {(cap) => <Kbd>{cap()}</Kbd>}
+                  </Each>
+                  <Text class="text-xs text-muted">{t(k().say)}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </View>
         <If when={notes().length > 0}>
           <View class="border-t border-line pt-2.5">
             <Text class="text-xs leading-relaxed text-muted">{notes().join("\n")}</Text>
@@ -170,7 +196,7 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
             class={`self-start rounded-md px-2 py-1 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
             onPress={() => props.onChange(resetBoardLook(props.look))}
           >
-            <Text class="text-xs font-medium text-water">{t("web.issue.display.reset")}</Text>
+            <Text class="text-xs font-medium text-muted underline">{t("web.issue.display.reset")}</Text>
           </View>
         </If>
       </View>

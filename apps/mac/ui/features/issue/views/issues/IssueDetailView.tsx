@@ -5,6 +5,7 @@ import type { Issue, Session } from "@vibevalley/protocol";
 
 import { Icon } from "../../../../design/Icon";
 import { IconButton } from "../../../../design/IconButton";
+import { PageHeader } from "../../../../design/layout";
 import { motionClass } from "../../../../design/motion";
 import { variant } from "../../../../infra/base/dom";
 import { createMemo } from "../../../../infra/solid";
@@ -128,46 +129,45 @@ export function IssueView(props: {
   return (
     <IssueChromeContext.Provider value={chrome}>
       <View testID="issue" class="min-h-0 flex-1">
-        <View
-          testID="issue-topbar"
-          desktop={{ windowDrag: true }}
-          class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-page px-4"
+        <PageHeader
+          testid="issue-topbar"
+          class="bg-page"
+          right={
+            <>
+              <IssueMoreMenu issueNumber={props.issueNumber} />
+              <If when={chrome.hasSheet()}>
+                <IconButton
+                  testid="issue-inspector-toggle"
+                  icon="sidebarRight"
+                  size={14}
+                  pressed={chrome.inspectorVisible()}
+                  label={t("web.issue.detail.properties")}
+                  onClick={() => chrome.toggleInspector()}
+                />
+              </If>
+            </>
+          }
         >
-          <View class="min-w-0 flex-1 flex-row items-center gap-2">
-            <View
-              role="button"
-              testID="issue-close"
-              onPress={() => props.onBack()}
-              class={`-ml-2 h-7 shrink-0 flex-row items-center gap-1 rounded-md px-2 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
-            >
-              <Icon name="back" size={14} tone="muted" />
-              <Text class="text-sm font-medium text-muted">{props.backLabel}</Text>
-            </View>
-            <IssueParentCrumbView />
-            <If when={props.issueNumber !== undefined}>{() => <IssueNumberPill number={props.issueNumber!} />}</If>
-            <If when={props.repo}>
-              {(r) => (
-                <View class="h-6 min-w-0 shrink flex-row items-center gap-1 rounded-md border border-line bg-side px-2">
-                  <Icon name="folder" size={12} tone="muted" />
-                  <Text class="min-w-0 truncate text-xs font-medium text-muted">{r()}</Text>
-                </View>
-              )}
-            </If>
+          <View
+            role="button"
+            testID="issue-close"
+            onPress={() => props.onBack()}
+            class={`h-7 shrink-0 flex-row items-center gap-1 rounded-md px-2 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
+          >
+            <Icon name="back" size={14} tone="muted" />
+            <Text class="text-sm font-medium text-muted">{props.backLabel}</Text>
           </View>
-          <View class="shrink-0 flex-row items-center gap-1">
-            <IssueMoreMenu issueNumber={props.issueNumber} />
-            <If when={chrome.hasSheet()}>
-              <IconButton
-                testid="issue-inspector-toggle"
-                icon="sidebarRight"
-                size={14}
-                pressed={chrome.inspectorVisible()}
-                label={t("web.issue.detail.properties")}
-                onClick={() => chrome.toggleInspector()}
-              />
-            </If>
-          </View>
-        </View>
+          <IssueParentCrumbView />
+          <If when={props.issueNumber !== undefined}>{() => <IssueNumberPill number={props.issueNumber!} />}</If>
+          <If when={props.repo}>
+            {(r) => (
+              <View class="h-6 min-w-0 shrink flex-row items-center gap-1 rounded-md border border-line bg-side px-2">
+                <Icon name="folder" size={12} tone="muted" />
+                <Text class="min-w-0 truncate text-xs font-medium text-muted">{r()}</Text>
+              </View>
+            )}
+          </If>
+        </PageHeader>
         <View class="min-h-0 flex-1">{props.children}</View>
       </View>
     </IssueChromeContext.Provider>

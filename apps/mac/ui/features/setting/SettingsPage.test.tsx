@@ -66,7 +66,9 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   await app.type("id:settings-search", "EverOS");
   expect(app.count("id:settings-search-results")).toBe(1);
   expect(app.count("id:settings-search-hit-memory-sources")).toBe(1);
+  // The nav stays: pages without hits go, the hit sits under its own page.
   expect(app.count("id:settings-section-general")).toBe(0);
+  expect(app.count("id:settings-section-memory")).toBe(1);
 
   await app.press("id:settings-search-hit-memory-sources");
   await fake.pumpUntil(app, () => app.count("id:memory-form") === 1);
@@ -81,6 +83,21 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   await app.keyboard.press("enter");
   await fake.pumpUntil(app, () => app.count("id:appearance-specimen") === 1);
   expect(app.value("id:settings-search")).toBe("Theme");
+
+  // Arrow keys move the pick through hits; Escape clears the query and brings the whole nav back.
+  await app.press("id:settings-search-clear");
+  await app.type("id:settings-search", "font");
+  const hitIds = () => ["mono-font", "terminal-font-size"].filter((id) => app.count(`id:settings-search-hit-${id}`) === 1);
+  expect(hitIds().length).toBe(2);
+  expect(app.count("id:settings-section-appearance")).toBe(1);
+  await app.keyboard.press("Escape");
+  expect(app.value("id:settings-search")).toBe("");
+  expect(app.count("id:settings-section-general")).toBe(1);
+
+  await app.type("id:settings-search", "font");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("enter");
+  await fake.pumpUntil(app, () => app.count("id:appearance-specimen") === 1);
 
   // Non-matching query displays empty state.
   await app.press("id:settings-search-clear");

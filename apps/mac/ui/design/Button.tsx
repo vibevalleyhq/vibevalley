@@ -7,19 +7,22 @@ import type { IconName } from "./icons";
 import { motionClass } from "./motion";
 import { mix, tone as toneColor } from "./tone";
 
-export type Tone = "plain" | "primary" | "quiet" | "danger";
+/** danger is the outlined way to a destructive act; destructive is the solid last press that does it. */
+export type Tone = "plain" | "primary" | "quiet" | "danger" | "destructive";
 
 const resting: Record<Tone, string> = {
   plain: "border-line bg-page",
   primary: "border-accent bg-accent",
   quiet: "border-transparent bg-transparent",
   danger: "bg-page",
+  destructive: "border-berry bg-berry",
 };
 const interactive: Record<Tone, string> = {
   plain: "hover:border-faint hover:bg-hover",
   primary: "hover:border-accent-hover hover:bg-accent-hover",
   quiet: "hover:bg-hover",
   danger: "",
+  destructive: "hover:opacity-90",
 };
 /** Disabled drops the tone for a neutral fill: a dimmed accent fill reads as dark-on-dark in the dark theme. */
 const restingDisabled: Record<Tone, string> = {
@@ -27,9 +30,10 @@ const restingDisabled: Record<Tone, string> = {
   primary: "border-line bg-hover",
   quiet: "border-transparent bg-transparent",
   danger: "border-line bg-hover",
+  destructive: "border-line bg-hover",
 };
 type Ink = "ink" | "page" | "berry" | "faint";
-const inks: Record<Tone, Ink> = { plain: "ink", primary: "page", quiet: "ink", danger: "berry" };
+const inks: Record<Tone, Ink> = { plain: "ink", primary: "page", quiet: "ink", danger: "berry", destructive: "page" };
 // Whole class names, so nsh's Tailwind reads them (it cannot read `text-${ink}`).
 const inkClass: Record<Ink, string> = { ink: "text-ink", page: "text-page", berry: "text-berry", faint: "text-faint" };
 
@@ -56,7 +60,7 @@ function ButtonContent(props: { tone: Tone; compact: boolean; disabled?: boolean
   const ink = (): Ink => (props.disabled === true ? "faint" : inks[props.tone]);
   const wordClass = () => {
     const base = props.compact ? "text-xs" : "text-sm";
-    return props.tone === "primary" ? `${base} font-medium` : base;
+    return props.tone === "primary" || props.tone === "destructive" ? `${base} font-medium` : base;
   };
   return (
     <>

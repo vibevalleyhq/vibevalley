@@ -381,6 +381,7 @@ export function IssueTimeline(props: {
                                   role="button"
                                   testID="timeline-row-toggle"
                                   accessibilityLabel={collapsed() ? t("web.issue.timeline.expandChildren") : t("web.issue.timeline.collapseChildren")}
+                                  tooltip={<Bubble text={collapsed() ? t("web.issue.timeline.expandChildren") : t("web.issue.timeline.collapseChildren")} />}
                                   accessibilityState={{ expanded: !collapsed() }}
                                   onPress={() => toggleCollapsed(r().issue.id)}
                                   class="size-3.5 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
@@ -391,7 +392,7 @@ export function IssueTimeline(props: {
                             </View>
                             <StatusMark status={r().issue.status} size={13} />
                             <If when={fields().number}>
-                              <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
+                              <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
                             </If>
                             <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{r().issue.title}</Text>
                             <If when={blockers()[0]}>
@@ -684,7 +685,7 @@ export function IssueTimeline(props: {
                                   </View>
 
                                   <If when={showCompactNumber() && fields().number}>
-                                    <Text class="shrink-0 font-mono text-2xs font-medium text-ink tabular-nums">{`#${r().issue.number}`}</Text>
+                                    <Text class="shrink-0 text-2xs font-medium text-ink tabular-nums">{`#${r().issue.number}`}</Text>
                                   </If>
                                   <If when={showFullTitle()}>
                                     <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
@@ -719,7 +720,7 @@ export function IssueTimeline(props: {
                                     }}
                                   >
                                     <If when={!showCompactNumber() && fields().number}>
-                                      <Text class="shrink-0 font-mono text-2xs font-medium text-faint tabular-nums">{`#${r().issue.number}`}</Text>
+                                      <Text class="shrink-0 text-2xs font-medium text-faint tabular-nums">{`#${r().issue.number}`}</Text>
                                     </If>
                                     <Text class="min-w-0 shrink truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
                                   </View>
@@ -732,7 +733,7 @@ export function IssueTimeline(props: {
                                       class="pointer-events-none absolute z-20 rounded-md border border-accent bg-elevated px-1.5 py-0.5 shadow-float"
                                       style={{ left: barLeft() + barWidth() + 6 }}
                                     >
-                                      <Text class="font-mono text-2xs font-medium text-ink tabular-nums">{formatDateSpan(p().startMs, p().endMs)}</Text>
+                                      <Text class="text-2xs font-medium text-ink tabular-nums">{formatDateSpan(p().startMs, p().endMs)}</Text>
                                     </View>
                                   )}
                                 </If>
@@ -772,7 +773,7 @@ export function IssueTimeline(props: {
                         <View testID="timeline-unscheduled-item" class="flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
                           <View role="button" onPress={() => props.onOpen(c().id)} class="min-w-0 flex-1 flex-row items-center gap-2">
                             <StatusMark status={c().issue.status} size={13} />
-                            <Text class="shrink-0 font-mono text-2xs text-faint tabular-nums">{`#${c().issue.number}`}</Text>
+                            <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${c().issue.number}`}</Text>
                             <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{c().issue.title}</Text>
                           </View>
                           <Button

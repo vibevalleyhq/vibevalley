@@ -99,7 +99,7 @@ export function Criteria(props: {
           class="w-9 shrink-0 items-center justify-center border-r border-line py-1.5"
           style={{ borderColor: mix("line", 0.55) }}
         >
-          <If when={canToggle()} else={<Text class="font-mono text-2xs text-muted">#</Text>}>
+          <If when={canToggle()} else={<Text class="text-2xs text-muted">#</Text>}>
             <Icon name="ticked" size={11} tone="muted" />
           </If>
         </View>
@@ -128,7 +128,7 @@ export function Criteria(props: {
               style={i() < props.rows.length - 1 ? { borderColor: mix("line", 0.55) } : undefined}
             >
               <View class="w-9 shrink-0 items-center justify-center border-r border-line py-2" style={{ borderColor: mix("line", 0.55) }}>
-                <If when={canToggle()} else={<Text class="font-mono text-2xs text-muted tabular-nums">{i() + 1}</Text>}>
+                <If when={canToggle()} else={<Text class="text-2xs text-muted tabular-nums">{i() + 1}</Text>}>
                   <Checkbox
                     testid="criterion-tick"
                     label={t("web.issue.detail.ticked", { criterion: parsed().text })}
@@ -304,7 +304,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; attachmen
               class="flex-row items-center gap-1.5 self-start rounded-md border border-line bg-side px-2.5 py-1 hover:bg-hover"
             >
               <Icon name="branch" size={12} tone="water" />
-              <Text class="text-xs font-medium text-water">{pr().number !== undefined ? `PR #${pr().number}` : t("web.issue.receipt.openPr")}</Text>
+              <Text class="text-xs font-medium text-ink underline">{pr().number !== undefined ? `PR #${pr().number}` : t("web.issue.receipt.openPr")}</Text>
               <Text class="max-w-72 truncate font-mono text-2xs text-muted">{pr().url}</Text>
             </View>
             <If when={pr().summary}>{(summary) => <Markdown size="sm" text={summary()} />}</If>
@@ -337,7 +337,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; attachmen
               class="flex-row items-center gap-1.5 self-start rounded-md border border-line bg-side px-2.5 py-1 hover:bg-hover"
             >
               <Icon name="notes" size={12} tone="water" />
-              <Text class="text-xs font-medium text-water">{note().title || note().noteId}</Text>
+              <Text class="text-xs font-medium text-ink underline">{note().title || note().noteId}</Text>
               <Text class="text-2xs text-muted">{t("web.issue.receipt.openNote")}</Text>
             </A>
             <If when={note().summary}>{(summary) => <Markdown size="sm" text={summary()} />}</If>

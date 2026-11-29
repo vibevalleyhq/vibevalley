@@ -1,6 +1,7 @@
 import { computed, keymap, PanResponder, signal, untracked, View, type Accessor } from "nsh";
 
 import { useDesignHost } from "./host";
+import { holdTooltips } from "./Tip";
 
 /** A pane's width: the one the user dragged it to on this machine, else its default, kept between min and max. */
 export function usePaneWidth(pane: string, fallback: number, min: number, max: number): Accessor<number> {
@@ -30,6 +31,7 @@ export function Splitter(props: { pane: string; side: "left" | "right"; width: n
       start = untracked(() => props.width);
       lastSent = start;
       dragging.set(true);
+      holdTooltips(true);
       const now = Date.now();
       if (now - lastPress < 300) {
         lastSent = undefined;
@@ -38,8 +40,14 @@ export function Splitter(props: { pane: string; side: "left" | "right"; width: n
       lastPress = now;
     },
     onPanResponderMove: (_e, g) => to(start + sign() * g.dx),
-    onPanResponderRelease: () => dragging.set(false),
-    onPanResponderTerminate: () => dragging.set(false),
+    onPanResponderRelease: () => {
+      dragging.set(false);
+      holdTooltips(false);
+    },
+    onPanResponderTerminate: () => {
+      dragging.set(false);
+      holdTooltips(false);
+    },
   });
   keymap.bind(
     {

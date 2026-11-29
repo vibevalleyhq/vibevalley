@@ -1,14 +1,16 @@
-import { computed, effect, keymap, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
 import type { AgentTemplate, RuntimeInfo, TemplateCategory } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { AgentFace, OrchestratorFace } from "../../design/domain/Face";
 import { runtimeName } from "../../design/domain/RuntimeBadge";
 import { IconButton } from "../../design/IconButton";
 import { CountPill, Dot } from "../../design/Tag";
 import { toast } from "../../design/toasts";
+import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { sortRuntimes } from "../../infra/agents";
 import { api } from "../../infra/api";
@@ -77,10 +79,6 @@ export function TemplateCard(props: { template: AgentTemplate; runtimes: readonl
   const confirmingDelete = signal(false);
   const act = createAct();
 
-  effect(() => {
-    if (!confirmingDelete()) return;
-    return keymap.bind("escape", () => confirmingDelete.set(false), { when: "always" });
-  });
   const router = useRouter();
   const client = useQueryClient();
   const library = useSkills();
@@ -208,40 +206,26 @@ export function TemplateCard(props: { template: AgentTemplate; runtimes: readonl
             />
           </View>
           <If when={template().source === "added"}>
-            <If
-              when={confirmingDelete()}
-              else={
-                <View class="overflow-hidden rounded-md border border-line bg-side">
-                  <IconButton
-                    icon="delete"
-                    size={14}
-                    tone="danger"
-                    label={t("web.agent.remove")}
-                    testid="template-delete"
-                    disabled={act.busy()}
-                    onClick={() => confirmingDelete.set(true)}
-                  />
-                </View>
-              }
-            >
-              <View role="group" class="flex-row items-center gap-1">
-                <Button
-                  tone="danger"
-                  size="compact"
-                  testID="template-delete-sure"
-                  disabled={act.busy()}
-                  onPress={() => {
-                    confirmingDelete.set(false);
-                    void remove();
-                  }}
-                >
-                  {t("web.agent.templates.removeSure")}
-                </Button>
-                <Button tone="quiet" size="compact" onPress={() => confirmingDelete.set(false)}>
-                  {t("web.base.form.never")}
-                </Button>
-              </View>
-            </If>
+            <View class="overflow-hidden rounded-md border border-line bg-side">
+              <IconButton
+                icon="delete"
+                size={14}
+                tone="danger"
+                label={t("web.agent.remove")}
+                testid="template-delete"
+                disabled={act.busy()}
+                onClick={() => confirmingDelete.set(true)}
+              />
+            </View>
+            <ConfirmDialog
+              open={confirmingDelete()}
+              onClose={() => confirmingDelete.set(false)}
+              question={t("web.agent.templates.removeAsk", { name: template().name })}
+              confirm={verb("delete")}
+              busy={act.busy()}
+              testid="template-delete"
+              onConfirm={() => remove()}
+            />
           </If>
           <Button tone="plain" size="compact" testID="template-install" disabled={act.busy()} onPress={() => void install()}>
             {t("web.agent.templates.adopt")}

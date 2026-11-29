@@ -46,6 +46,13 @@
    - **密排表格与侧栏防截断**：表格中的引用单元格只保留单一主交互入口（不要把链接胶囊与选择下拉并排挤成双重省略号）；右栏大纲与窄标题容器必须显式加 `truncate` 或 `line-clamp-*`，禁止在容器右缘硬切掉半个汉字。
    - **零开销挂接 VDP 探针**：核心页面根容器、视图切换控件与高频交互锚点优先使用 `Button` / `Segmented` 或在 `apps/mac/ui/infra/vdpProbe.ts` 中通过零开销 `useVdpNode` / `<VdpAnchor>` 登记（未开启 VDP 时即时返回，零运行时损耗），供 `scripts/vdp/` 场景脚本稳定点击与等待。
 
+8. **按钮、提示与 hover 显隐的取舍（#232）**：
+   - **tooltip 只给纯图标按钮**：带可见文字的按钮不挂同文 tooltip（`vibevalley/tooltip-repeats-label`）；纯图标按钮必须同时有 `accessibilityLabel` 与 `tooltip`，写名称加快捷键，首选 `IconButton`（`vibevalley/icon-button-needs-tooltip`，先在 `design/`、`app/` 生效）。必要信息（日期、完整标题）直接显示，tooltip 只放补充信息。
+   - **统一时机**：`design/Tip.tsx` 的 `Bubble` 统一 `TOOLTIP_DELAY_MS = 500`，相邻元素间 300 ms 内移动立即切换；拖拽期间调 `holdTooltips(true)` 压住提示（`Splitter` 已接）。
+   - **hover 显隐**：高频操作常驻但弱化（浅色图标）；只有行内次要操作才 hover 显示，而且必须对键盘同样可见（`group-focus-within:opacity-100` 或 `focus-visible:opacity-100`，`ui-tokens` 的 `hover-reveal-needs-focus` 查），并有右键菜单或快捷键等价路径；hover 工具条最多 3 个动作加「···」，不遮正文。
+   - **数量**：每个区域最多 1 个主按钮加 2 个次按钮，其余进「···」；危险操作进「···」并用 `ConfirmButton tone="danger"` 或 `ConfirmDialog` 二次确认。
+   - **动词表**：确认与取消按钮的字取自 `design/verbs.ts`（创建、保存、删除、取消，忽略只用于建议）；可撤销的即时修改用 `toast(text, "info", { undo })` 给 5 秒撤销与 ⌘Z。
+
 ## 8.3 状态、并发与键盘可达性
 
 1. **核心状态只读不折**：禁止在 TS 组件内部自行推算工单阶段文案、农田作物状态或帮工排队位置；缺字段时到 `crates/protocol/src/contract/` 补契约与 Rust `reduce` 后执行 `cargo xtask protocol --write` 重生成协议。

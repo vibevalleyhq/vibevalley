@@ -10,6 +10,7 @@ import { Icon } from "../../design/Icon";
 import { Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Dot } from "../../design/Tag";
+import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { useOrchestrators } from "../../infra/agents";
 import { reasonOf } from "../../infra/api";
@@ -133,7 +134,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
         <If when={activeCount() > 0}>
           <View class="h-5 shrink-0 flex-row items-center gap-1 rounded-sm px-1.5" style={{ backgroundColor: mix("water", 0.14) }}>
             <Dot tone="water" size={6} ring={false} />
-            <Text class="font-mono text-2xs font-medium text-water tabular-nums">{String(activeCount())}</Text>
+            <Text class="text-2xs font-medium text-water tabular-nums">{String(activeCount())}</Text>
           </View>
         </If>
       </View>
@@ -159,6 +160,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                     role="button"
                     testID="runs-clear-agent"
                     accessibilityLabel={t("web.session.hub.clear")}
+                    tooltip={<Bubble text={t("web.session.hub.clear")} />}
                     onPress={clearAgent}
                     class="size-4 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover"
                   >
@@ -175,6 +177,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                     role="button"
                     testID="runs-clear-issue"
                     accessibilityLabel={t("web.session.hub.clear")}
+                    tooltip={<Bubble text={t("web.session.hub.clear")} />}
                     onPress={clearIssue}
                     class="size-4 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover"
                   >

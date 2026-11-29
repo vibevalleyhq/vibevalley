@@ -526,7 +526,7 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   await app.press("id:todo-status-trigger");
   await fake.pumpUntil(app, () => app.count(`text:${t("shared.status.done")}`) >= 1);
   await app.press(`text:${t("shared.status.done")}`);
-  await fake.pumpUntil(app, () => app.count("id:todo-revive") === 1);
+  await fake.pumpUntil(app, () => app.count("id:todo-closed-note") === 1);
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.status.update"));
   const statusCall = fake.calls.find((c) => c.op === "issue.status.update");
   expect((statusCall?.payload as { status?: string } | undefined)?.status).toBe("done");
@@ -588,6 +588,17 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
     const p = payload as { id: string; text?: string };
     return makeIssueFixture({ id: p.id, number: 104, title: p.text ?? "Created child", status: "backlog", stage: { state: "draft", acts: [] } });
   });
+  fake.respond("issue.update", (payload: unknown) => {
+    const p = payload as { id: string; priority?: Issue["priority"] };
+    return makeIssueFixture({
+      id: p.id,
+      number: 104,
+      title: "Created child",
+      status: "backlog",
+      priority: p.priority ?? "medium",
+      stage: { state: "draft", acts: [] },
+    });
+  });
 
   const app = await open("../../../app/main.tsx", {
     width: 1280,
@@ -637,9 +648,20 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
   await app.press("text:+3d");
   await fake.pumpUntil(app, () => app.count("id:issue-new-dates") === 1);
 
+  // The form shows where the issue lands and takes a priority up front, in the same quiet pills (#222 U13.2/U13.3).
+  expect(app.shows(`id:issue-new-status >> text:${t("shared.status.backlog")}`)).toBe(true);
+  await app.press("id:issue-new-priority-trigger");
+  await fake.pumpUntil(app, () => app.count(`text:${t("shared.priority.high")}`) >= 1);
+  await app.press(`text:${t("shared.priority.high")}`);
+  await fake.pumpUntil(app, () => app.shows(`id:issue-new-priority >> text:${t("shared.priority.high")}`));
+  expect(app.shows(`id:issue-new-keep >> text:${t("web.base.verb.create")}`)).toBe(true);
+  expect(app.shows(`id:issue-new-dialog-never >> text:${t("web.base.verb.cancel")}`)).toBe(true);
+
   await app.type("id:issue-new-text", "Child task from NewIssue");
   await app.press("id:issue-new-keep");
   await fake.pumpUntil(app, () => app.count("id:issue-new-dialog") === 0);
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.update"));
+  expect(fake.calls.findLast((c) => c.op === "issue.update")?.payload).toMatchObject({ id: "i-created-child", priority: "high" });
   const createdCall = fake.calls.findLast((c) => c.op === "issue.create");
   expect(createdCall?.payload).toMatchObject({
     title: "Child task from NewIssue",
@@ -804,6 +826,16 @@ test("Searchable OwnerPicker sets owner on NewIssue, TodoDetail, and IssueDetail
     id: runningIssue.id,
     owner: { kind: "agent", id: "xiaolin" },
   });
+
+  // The one-click owner change offers its way back: undo sets the owner it had before (#220 U11.1).
+  await fake.pumpUntil(app, () => app.count("id:toast-undo") >= 1);
+  const updatesBeforeUndo = fake.calls.filter((c) => c.op === "issue.update").length;
+  await app.press(`id:toast-undo >> nth=${app.count("id:toast-undo") - 1}`);
+  await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "issue.update").length > updatesBeforeUndo);
+  expect((fake.calls.findLast((c) => c.op === "issue.update")?.payload as { owner?: unknown } | undefined)?.owner).not.toEqual({
+    kind: "agent",
+    id: "xiaolin",
+  });
 });
 
 test("Group By renders collapsible groups across Kanban & List, and hierarchy modes fold children into clickable parent card rows", async () => {
@@ -880,6 +912,8 @@ test("Group By renders collapsible groups across Kanban & List, and hierarchy mo
 
   await app.press("id:display");
   await fake.pumpUntil(app, () => app.count("id:display-menu") === 1);
+  // The board's keys are listed where people tune the board (#221 U12.1).
+  expect(app.shows(`id:display-keys >> text:${t("web.issue.display.keyMove")}`)).toBe(true);
   await pickGroupBy("owner");
   await fake.pumpUntil(app, () => app.count("id:issue-group-user:self") === 1);
   expect(app.count("id:issue-group-user:alice")).toBe(1);
@@ -1315,9 +1349,8 @@ test("Quick-Peek header status badge matches TodoDetail inspector status label o
 
   await app.press("id:issue-card");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1 && app.count("id:todo-status") === 1);
-  expect(app.shows(`id:issue-peek-status >> text:${t("web.issue.todo.draftStatus")}`)).toBe(true);
-  expect(app.shows(`id:issue-peek-status >> text:${t("shared.status.backlog")}`)).toBe(false);
-  expect(app.shows(`id:todo-status >> text:${t("web.issue.todo.draftStatus")}`)).toBe(true);
+  expect(app.shows(`id:issue-peek-status >> text:${t("shared.status.backlog")}`)).toBe(true);
+  expect(app.shows(`id:todo-status >> text:${t("shared.status.backlog")}`)).toBe(true);
 });
 
 test("Unified DisplayMenu toggles density, field visibility, persistence, and reset across Board, List, Timeline, and Calendar", async () => {

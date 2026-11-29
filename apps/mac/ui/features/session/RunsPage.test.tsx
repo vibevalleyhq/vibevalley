@@ -37,16 +37,16 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
   const clock = app.clock;
   if (!clock) throw new Error("RunsPage.test.tsx requires a manual virtual clock");
 
-  // 1. Copy session/run ID with Clipboard, transient check feedback, and toast.
-  expect(app.count("id:run-copy-id")).toBe(1);
-  await app.press("id:run-copy-id");
+  // 1. Copy session/run ID from the header's more menu: Clipboard and a toast.
+  expect(app.count("id:more-copy-id")).toBe(0);
+  await app.press("id:run-detail-more");
+  await fake.pumpUntil(app, () => app.count("id:more-copy-id") === 1);
+  await app.press("id:more-copy-id");
   await app.waitUntil(() => app.clipboard() === worker.id);
   expect(app.count("id:toast")).toBe(1);
   expect(app.texts()).toContain("Copied");
 
-  await clock.fastForward(1_600);
-  expect(app.count("id:run-copy-id >> text:Copy")).toBe(1);
-  await clock.fastForward(2_600);
+  await clock.fastForward(4_200);
   expect(app.count("id:toast")).toBe(0);
 
   // 2. Step outcome filters narrow rows and empty filter offers one-click recovery CTA.
@@ -627,17 +627,23 @@ test("RunsPage exposes manual context compaction and CodeMode dialog for durable
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:run-compact-context") === 1);
-  expect(app.count("id:run-codemode-open")).toBe(1);
+  await fake.pumpUntil(app, () => app.count("id:run-detail-more") === 1);
+  // Low-frequency run actions sit in the header's more menu, not as standing buttons.
+  expect(app.count("id:more-compact-context")).toBe(0);
+  await app.press("id:run-detail-more");
+  await fake.pumpUntil(app, () => app.count("id:more-compact-context") === 1);
+  expect(app.count("id:more-codemode-open")).toBe(1);
 
   // Trigger manual compaction from the RunDetail header.
-  await app.press("id:run-compact-context");
+  await app.press("id:more-compact-context");
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "session.compact"));
   expect((fake.calls.find((c) => c.op === "session.compact")?.payload as { id?: string } | undefined)?.id).toBe("w-vv");
   await app.waitUntil(() => app.count("id:toast") === 1 && app.texts().includes("Context compacted"));
 
   // Open CodeMode dialog, enter a script, submit, and inspect output JSON + stats.
-  await app.press("id:run-codemode-open");
+  await app.press("id:run-detail-more");
+  await fake.pumpUntil(app, () => app.count("id:more-codemode-open") === 1);
+  await app.press("id:more-codemode-open");
   await fake.pumpUntil(app, () => app.count("id:run-codemode-dialog") === 1);
   await app.type("id:run-codemode-script", "return { ok: true, count: 3 };");
   await app.press("id:run-codemode-submit");
@@ -653,8 +659,10 @@ test("RunsPage exposes manual context compaction and CodeMode dialog for durable
   // Switching to an external OpenCode session hides CodeMode and manual compaction controls.
   await app.press("id:run-row-w-oc");
   await fake.pump(app);
-  expect(app.count("id:run-compact-context")).toBe(0);
-  expect(app.count("id:run-codemode-open")).toBe(0);
+  await app.press("id:run-detail-more");
+  await fake.pumpUntil(app, () => app.count("id:more-copy-id") === 1);
+  expect(app.count("id:more-compact-context")).toBe(0);
+  expect(app.count("id:more-codemode-open")).toBe(0);
 });
 
 test("Trajectory folds empty waterfall lanes into a note and the hover-only mark-wrong button leaves room before the timestamp", async () => {

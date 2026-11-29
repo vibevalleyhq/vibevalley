@@ -356,14 +356,14 @@ export function RetroView() {
                                 class="flex-row items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-hover"
                               >
                                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                                  <Text class="shrink-0 font-mono text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
+                                  <Text class="shrink-0 text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
                                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item().title}</Text>
                                 </View>
                                 <View class="w-24 shrink-0">
                                   <Tag label={t(`shared.status.${item().status}`)} tone={statusTagTone(item().status)} />
                                 </View>
                                 <Text class="w-36 shrink-0 truncate text-xs text-muted">{owner()}</Text>
-                                <Text class="w-24 shrink-0 text-right font-mono text-xs font-medium text-berry tabular-nums">
+                                <Text class="w-24 shrink-0 text-right text-xs font-medium text-berry tabular-nums">
                                   {`+${retroDurationText(item().overdueMs)}`}
                                 </Text>
                               </A>
@@ -408,7 +408,7 @@ export function RetroView() {
                                 class="flex-row items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-hover"
                               >
                                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                                  <Text class="shrink-0 font-mono text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
+                                  <Text class="shrink-0 text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
                                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item().title}</Text>
                                 </View>
                                 <View class="w-24 shrink-0">

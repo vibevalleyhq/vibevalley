@@ -1,15 +1,18 @@
-import { cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, type JSX, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ActorRef, Attachment, RuntimeInfo } from "@vibevalley/protocol";
+import { type ActorRef, type Attachment, type Priority, PriorityValues, type RuntimeInfo } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Dialog } from "../../../design/Dialog";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
 import { Select, TextArea } from "../../../design/Field";
+import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
-import { Banner } from "../../../design/layout";
+import { Banner, Kbd } from "../../../design/layout";
+import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
+import { verb } from "../../../design/verbs";
 import { useManagedWorkAgents, useWorkAgentReadiness } from "../../../infra/agents";
 import { newSendKey } from "../../../infra/api";
 import { useSessionsSlice } from "../../../infra/frame";
@@ -20,6 +23,8 @@ import { canSubmitDraft, type DraftSubmitEvent, type DraftSubmitState, draftSubm
 import { useIssues } from "../model/history";
 import { createAttachmentUploader, IssueAttachmentStrip } from "./IssueAttachments";
 import { DatePropertyEditor, OwnerPicker, ParentPicker, TagEditor } from "./IssueMetaControls";
+import { PriorityMark, StatusMark } from "./Marks";
+import { Pick } from "./Sheet";
 
 const isRuntimeReady = (runtime: RuntimeInfo) => runtime.installation.status === "available" && runtime.settings.enabled;
 
@@ -34,6 +39,7 @@ export interface NewIssueAt {
   readonly attachments?: readonly string[];
   readonly attachmentFiles?: readonly Attachment[];
   readonly tags?: readonly string[];
+  readonly priority?: Priority;
   readonly startAt?: number;
   readonly dueAt?: number;
   readonly originChannelId?: string;
@@ -55,6 +61,8 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
   const owner = signal<ActorRef | undefined>(initAt.owner ?? { kind: "user", id: "self" });
   const parent = signal(initAt.parent ?? "");
   const tags = signal<string[]>([...(initAt.tags ?? [])]);
+  const priority = signal<Priority>(initAt.priority ?? "medium");
+  const priorityOptions = PriorityValues.map((v) => ({ value: v, label: t(`shared.priority.${v}`) }));
   const startAt = signal<number | undefined>(initAt.startAt);
   const dueAt = signal<number | undefined>(initAt.dueAt);
   const hasSchedule = computed(() => startAt() !== undefined || dueAt() !== undefined);
@@ -99,6 +107,7 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
     const pickedOwner = untracked(owner);
     const pickedParent = untracked(parent);
     const pickedTags = untracked(tags);
+    const pickedPriority = untracked(priority);
     const pickedStartAt = untracked(startAt);
     const pickedDueAt = untracked(dueAt);
     let kept = false;
@@ -113,6 +122,7 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
           ...(pickedParent ? { parent: pickedParent } : {}),
           ...(submitted.attachments.length > 0 ? { attachments: submitted.attachments.map((file) => file.id) } : {}),
           ...(pickedTags.length > 0 ? { tags: pickedTags } : {}),
+          ...(pickedPriority !== "medium" ? { priority: pickedPriority } : {}),
           ...(pickedStartAt !== undefined ? { startAt: pickedStartAt } : {}),
           ...(pickedDueAt !== undefined ? { dueAt: pickedDueAt } : {}),
           ...(initAt.originChannelId ? { originChannelId: initAt.originChannelId } : {}),
@@ -177,89 +187,120 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
             onRemove={(id) => dispatch({ kind: "removeAttachment", id })}
             testid="issue-new-attachments"
           />
-          <View class="flex-row flex-wrap items-center gap-2">
-            <If when={!noRepos()}>
-              <Select
-                quiet
-                size="control"
-                searchable
-                searchPlaceholder={t("web.shell.palette.mode.search")}
-                emptyText={t("web.base.table.empty")}
-                label={t("web.issue.task.repo")}
-                testid="issue-new-repo"
-                value={draft().repo}
-                placeholder={t("web.issue.todo.whichRepo")}
-                onChange={(repo) => dispatch({ kind: "setRepo", repo })}
-                options={repoOptions()}
+          {/* One control language: each field a quiet pill (mark, value, arrow) that names itself on hover. */}
+          <View class="flex-row flex-wrap items-center gap-1">
+            <FieldPill label={t("web.issue.new.statusHint")}>
+              <View testID="issue-new-status" accessibilityLabel={t("web.issue.detail.status")} class="h-7 flex-row items-center gap-1.5 px-2">
+                <StatusMark status="backlog" size={13} />
+                <Text class="text-sm text-ink">{t("shared.status.backlog")}</Text>
+              </View>
+            </FieldPill>
+            <FieldPill label={t("web.issue.detail.priority")} icon={<PriorityMark priority={priority()} size={13} />}>
+              <Pick
+                label={t("web.issue.detail.priority")}
+                testid="issue-new-priority"
+                value={priority()}
+                options={priorityOptions}
+                optionMark={(p) => <PriorityMark priority={p} size={13} />}
+                onChange={(p) => priority.set(p)}
               />
+            </FieldPill>
+            <If when={!noRepos()}>
+              <FieldPill label={t("web.issue.task.repo")} icon={<Icon name="folder" size={13} tone="muted" />}>
+                <Select
+                  quiet
+                  size="control"
+                  searchable
+                  searchPlaceholder={t("web.shell.palette.mode.search")}
+                  emptyText={t("web.base.table.empty")}
+                  label={t("web.issue.task.repo")}
+                  testid="issue-new-repo"
+                  value={draft().repo}
+                  placeholder={t("web.issue.todo.whichRepo")}
+                  onChange={(repo) => dispatch({ kind: "setRepo", repo })}
+                  options={repoOptions()}
+                />
+              </FieldPill>
             </If>
             <If when={!noReadyRuntimes()}>
-              <AgentSelect
-                quiet
-                size="control"
-                label={t("web.issue.detail.helper")}
-                testid="issue-new-helper"
-                value={draft().agent}
-                agents={agents()}
-                readiness={agentReadiness}
-                placeholder={t("web.issue.todo.pickForMe")}
-                onChange={(agent) => dispatch({ kind: "setAgent", agent })}
-              />
+              <FieldPill label={t("web.issue.detail.helper")} icon={<Icon name="agents" size={13} tone="muted" />}>
+                <AgentSelect
+                  quiet
+                  size="control"
+                  label={t("web.issue.detail.helper")}
+                  testid="issue-new-helper"
+                  value={draft().agent}
+                  agents={agents()}
+                  readiness={agentReadiness}
+                  placeholder={t("web.issue.todo.pickForMe")}
+                  onChange={(agent) => dispatch({ kind: "setAgent", agent })}
+                />
+              </FieldPill>
             </If>
-            <OwnerPicker
-              owner={owner()}
-              allIssues={allIssues()}
-              testid="issue-new-owner"
-              showLeadingMark
-              clearable={false}
-              class="min-w-32 shrink-0"
-              onChange={(next) => owner.set(next)}
-            />
-            <If when={hasMultipleMachines()}>
-              <Select
-                quiet
-                size="control"
-                label={t("web.issue.new.machine")}
-                testid="issue-new-machine"
-                value={machineId()}
-                placeholder={t("web.issue.new.machineAuto")}
-                onChange={(id) => machineId.set(id)}
-                options={machineOptions()}
+            <FieldPill label={t("web.issue.owner.label")}>
+              <OwnerPicker
+                owner={owner()}
+                allIssues={allIssues()}
+                testid="issue-new-owner"
+                showLeadingMark
+                clearable={false}
+                class="min-w-32 shrink-0"
+                onChange={(next) => owner.set(next)}
               />
+            </FieldPill>
+            <If when={hasMultipleMachines()}>
+              <FieldPill label={t("web.issue.new.machine")} icon={<Icon name="devices" size={13} tone="muted" />}>
+                <Select
+                  quiet
+                  size="control"
+                  label={t("web.issue.new.machine")}
+                  testid="issue-new-machine"
+                  value={machineId()}
+                  placeholder={t("web.issue.new.machineAuto")}
+                  onChange={(id) => machineId.set(id)}
+                  options={machineOptions()}
+                />
+              </FieldPill>
             </If>
           </View>
           <If when={!noReadyRuntimes() && draft().agent !== ""}>
             <AgentReadinessNote agentId={draft().agent} readiness={agentReadiness} testid="issue-new-helper-status" onNavigate={goTo} />
           </If>
-          <View class="flex-row flex-wrap items-center gap-2">
+          <View class="flex-row flex-wrap items-center gap-1">
             <If when={allIssues().length > 0}>
-              <View class="min-w-44 flex-1">
-                <ParentPicker issueId="" parentId={parent()} allIssues={allIssues()} testid="issue-new-parent" onChange={(next) => parent.set(next)} />
-              </View>
+              <FieldPill label={t("web.issue.family.parent")} icon={<Icon name="indent" size={13} tone="muted" />} class="w-56">
+                <View class="min-w-0 flex-1">
+                  <ParentPicker issueId="" parentId={parent()} allIssues={allIssues()} testid="issue-new-parent" onChange={(next) => parent.set(next)} />
+                </View>
+              </FieldPill>
             </If>
-            <View testID={hasSchedule() ? "issue-new-dates" : undefined} class="flex-row flex-wrap items-center gap-2">
-              <View class="w-36">
-                <DatePropertyEditor
-                  label={t("web.issue.dates.startAt")}
-                  placeholder={t("web.issue.dates.startAt")}
-                  value={startAt()}
-                  testid="issue-new-start-at"
-                  quiet={false}
-                  maxMs={dueAt()}
-                  onCommit={(ms) => startAt.set(ms > 0 ? ms : undefined)}
-                />
-              </View>
-              <View class="w-36">
-                <DatePropertyEditor
-                  label={t("web.issue.dates.dueAt")}
-                  placeholder={t("web.issue.dates.dueAt")}
-                  value={dueAt()}
-                  testid="issue-new-due-at"
-                  quiet={false}
-                  minMs={startAt()}
-                  onCommit={(ms) => dueAt.set(ms > 0 ? ms : undefined)}
-                />
-              </View>
+            <View testID={hasSchedule() ? "issue-new-dates" : undefined} class="flex-row flex-wrap items-center gap-1">
+              <FieldPill label={t("web.issue.dates.startAt")} class="w-40">
+                <View class="min-w-0 flex-1">
+                  <DatePropertyEditor
+                    label={t("web.issue.dates.startAt")}
+                    placeholder={t("web.issue.dates.startAt")}
+                    value={startAt()}
+                    testid="issue-new-start-at"
+                    showIcon
+                    maxMs={dueAt()}
+                    onCommit={(ms) => startAt.set(ms > 0 ? ms : undefined)}
+                  />
+                </View>
+              </FieldPill>
+              <FieldPill label={t("web.issue.dates.dueAt")} class="w-40">
+                <View class="min-w-0 flex-1">
+                  <DatePropertyEditor
+                    label={t("web.issue.dates.dueAt")}
+                    placeholder={t("web.issue.dates.dueAt")}
+                    value={dueAt()}
+                    testid="issue-new-due-at"
+                    showIcon
+                    minMs={startAt()}
+                    onCommit={(ms) => dueAt.set(ms > 0 ? ms : undefined)}
+                  />
+                </View>
+              </FieldPill>
             </View>
           </View>
           <View class="gap-1">
@@ -292,16 +333,30 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
           </If>
         </Scroll>
         <View class="shrink-0 flex-row items-center justify-end gap-2 border-t border-line px-5 py-3">
-          <IconButton icon="attach" size={14} label={t("web.issue.attachments.attachFile")} onClick={() => void uploader.pick()} testid="issue-new-attach" />
-          <Text class="mr-auto text-xs text-faint">{t("web.issue.new.keys")}</Text>
+          <View class="mr-auto">
+            <IconButton icon="attach" size={14} label={t("web.issue.attachments.attachFile")} onClick={() => void uploader.pick()} testid="issue-new-attach" />
+          </View>
           <Button tone="quiet" testID="issue-new-dialog-never" onPress={() => props.onClose()}>
-            {t("web.base.form.never")}
+            {verb("cancel")}
           </Button>
+          <Kbd>⌘↵</Kbd>
           <Button tone="primary" testID="issue-new-keep" disabled={!canSubmit()} onPress={() => void keep()}>
-            {t("web.issue.new.keep")}
+            {verb("create")}
           </Button>
         </View>
       </View>
     </Dialog>
+  );
+}
+
+/** A form field as a quiet pill: an optional leading mark, then the control; hovering names the field. */
+function FieldPill(props: { label: string; icon?: JSX.Element; class?: string; children: JSX.Element }) {
+  return (
+    <View tooltip={<Bubble text={props.label} />} class={`min-w-0 flex-row items-center ${props.class ?? ""}`}>
+      <If when={props.icon}>
+        <View class="w-5 shrink-0 items-center justify-center">{props.icon}</View>
+      </If>
+      {props.children}
+    </View>
   );
 }

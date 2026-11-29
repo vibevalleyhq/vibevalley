@@ -1,14 +1,14 @@
 import { computed, effect, Image, signal, Text, View } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type Note } from "@vibevalley/protocol";
 import type { NoteAppletInfo } from "@vibevalley/protocol/host";
 
-import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { Bubble } from "../../design/Tip";
+import { verb } from "../../design/verbs";
 import { useAttachmentUrl } from "../../infra/attachmentFile";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
@@ -219,7 +219,7 @@ function Tile(props: {
             <View class="items-center justify-center gap-1">
               <Icon name={kindIcon[kind() === "audio" ? "audio" : kind() === "video" ? "video" : "other"]} size={24} tone="muted" />
               <If when={extOf(file().name)}>{(ext) => <Text class="font-mono text-2xs font-medium text-ink">{ext()}</Text>}</If>
-              <If when={props.seen?.seconds}>{(s) => <Text class="font-mono text-2xs text-faint tabular-nums">{durationText(s())}</Text>}</If>
+              <If when={props.seen?.seconds}>{(s) => <Text class="text-2xs text-faint tabular-nums">{durationText(s())}</Text>}</If>
             </View>
           }
         >
@@ -377,49 +377,27 @@ export function NoteTiles(props: {
 function DeleteNoteButton(props: { note: Note; onDelete: (note: Note) => void }) {
   const open = signal(false);
   return (
-    <Popover
-      open={open()}
-      onOpenChange={(e) => open.set(e.open)}
-      placement="top"
-      align="end"
-      offset={6}
-      popupClass="w-60 rounded-lg border border-line bg-elevated p-3 shadow-float"
-      trigger={
-        <View
-          role="button"
-          testID={`library-note-delete-${props.note.id}`}
-          accessibilityLabel={t("web.note.page.delete")}
-          tooltip={<Bubble text={t("web.note.page.delete")} />}
-          onPress={() => open.set(true)}
-          class={`size-6 shrink-0 items-center justify-center rounded-sm border border-line shadow-raise focus-visible:outline-2 focus-visible:outline-focus ${
-            open() ? "bg-bad-soft" : "bg-elevated hover:bg-bad-soft"
-          }`}
-        >
-          <Icon name="delete" size={12} tone="berry" />
-        </View>
-      }
-    >
-      <View class="gap-2.5">
-        <Text class="text-xs leading-relaxed text-ink">{t("web.note.page.deleteAsk", { title: props.note.title })}</Text>
-        <View class="flex-row items-center justify-end gap-1.5">
-          <Button size="compact" tone="quiet" onPress={() => open.set(false)}>
-            {t("web.base.form.never")}
-          </Button>
-          <Button
-            size="compact"
-            tone="danger"
-            icon="delete"
-            testID="library-note-delete-confirm"
-            onPress={() => {
-              const target = props.note;
-              open.set(false);
-              props.onDelete(target);
-            }}
-          >
-            {t("web.note.page.delete")}
-          </Button>
-        </View>
+    <View>
+      <View
+        role="button"
+        testID={`library-note-delete-${props.note.id}`}
+        accessibilityLabel={t("web.note.page.delete")}
+        tooltip={<Bubble text={t("web.note.page.delete")} />}
+        onPress={() => open.set(true)}
+        class={`size-6 shrink-0 items-center justify-center rounded-sm border border-line shadow-raise focus-visible:outline-2 focus-visible:outline-focus ${
+          open() ? "bg-bad-soft" : "bg-elevated hover:bg-bad-soft"
+        }`}
+      >
+        <Icon name="delete" size={12} tone="berry" />
       </View>
-    </Popover>
+      <ConfirmDialog
+        open={open()}
+        onClose={() => open.set(false)}
+        question={t("web.note.page.deleteAsk", { title: props.note.title })}
+        confirm={verb("delete")}
+        testid="library-note-delete"
+        onConfirm={() => props.onDelete(props.note)}
+      />
+    </View>
   );
 }

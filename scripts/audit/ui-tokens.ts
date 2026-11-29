@@ -46,6 +46,8 @@ const NORMAL_FONT_RE = /\bfont-(?:normal|light)\b/u;
 const PX_PADDING_RE = /\b(?:px|pl|pr)-(?:\d+(?:\.\d+)?|px)\b/gu;
 const IN_FLOW_HOVER_OPACITY_RE = /\bopacity-0\b/u;
 const GROUP_HOVER_OPACITY_RE = /\bgroup-hover:opacity-/u;
+const GROUP_HOVER_REVEAL_RE = /\bgroup-hover(?:\/[\w-]+)?:opacity-100\b/u;
+const FOCUS_REVEAL_RE = /\b(?:group-)?focus(?:-within|-visible)?(?:\/[\w-]+)?:opacity-100\b/u;
 const OUT_OF_FLOW_POS_RE = /\b(?:absolute|fixed)\b/u;
 const UNREAD_TEST_RE = /\bunread\b/u;
 const SELECTION_TEST_RE = /(?:selected|active|picked|current|focus|focused|\bon\b)/iu;
@@ -71,6 +73,7 @@ export type ViolationRule =
   | "raw-control"
   | "selection-layout-shift"
   | "in-flow-hover-placeholder"
+  | "hover-reveal-needs-focus"
   | "color-transition"
   | "unmanaged-motion"
   | "glyph-icon-substitute";
@@ -727,6 +730,15 @@ export function scanUiTokens(relFile: string, source: string): Finding[] {
           rule: "in-flow-hover-placeholder",
           snippet: clsText.trim().slice(0, 80),
           fix: "position hover-revealed controls with `absolute` / `fixed` or mount them on demand with `<If>` / `<Popover>` instead of reserving in-flow `opacity-0` space",
+        });
+      }
+      if (IN_FLOW_HOVER_OPACITY_RE.test(clsText) && GROUP_HOVER_REVEAL_RE.test(clsText) && !FOCUS_REVEAL_RE.test(clsText)) {
+        rawFindings.push({
+          file: normalized,
+          line,
+          rule: "hover-reveal-needs-focus",
+          snippet: clsText.trim().slice(0, 80),
+          fix: "a control revealed on hover must show for the keyboard too: add `group-focus-within:opacity-100 focus-visible:opacity-100` (and give it a context-menu or shortcut path); see the tooltip and hover rules in apps/mac/ui/design/Tip.tsx",
         });
       }
       if (isAstNode(node.name) && node.name.type === "JSXIdentifier" && node.name.name === "Switch") {

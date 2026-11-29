@@ -156,7 +156,7 @@ function DurationPill(props: { durationMs?: number | undefined }) {
     <If when={duration()}>
       {(dur) => (
         <View class="shrink-0 rounded-full border border-line bg-page px-1.5 py-px">
-          <Text class="font-mono text-2xs text-muted tabular-nums">{dur()}</Text>
+          <Text class="text-2xs text-muted tabular-nums">{dur()}</Text>
         </View>
       )}
     </If>
@@ -265,7 +265,7 @@ export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; re
         <View class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-selected">
           <View class="h-full bg-accent" style={{ width: `${pct()}%` }} />
         </View>
-        <Text testID="chat-todo-fraction" class="shrink-0 font-mono text-2xs font-medium text-muted tabular-nums">
+        <Text testID="chat-todo-fraction" class="shrink-0 text-2xs font-medium text-muted tabular-nums">
           {`${props.checklist.doneCount}/${props.checklist.totalCount}`}
         </Text>
       </View>
@@ -433,7 +433,7 @@ export function ToolCallCard(props: {
                         <View class="flex-row items-center gap-1.5">
                           <Text class={`text-2xs font-semibold ${failed() ? "text-berry" : "text-muted"}`}>{t("web.shell.chat.toolOutput")}</Text>
                           <If when={details().outputLines > 0}>
-                            <Text class="font-mono text-2xs text-faint tabular-nums">{t("web.shell.chat.toolLines", { n: details().outputLines })}</Text>
+                            <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.toolLines", { n: details().outputLines })}</Text>
                           </If>
                         </View>
                         <CopyTextButton text={out()} />

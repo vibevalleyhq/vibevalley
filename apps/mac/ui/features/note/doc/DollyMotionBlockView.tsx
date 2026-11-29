@@ -214,7 +214,7 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
         <Button size="compact" tone={looping() ? "primary" : "quiet"} testID={`doc-dolly-loop-${props.block.id}`} onPress={toggleLoop}>
           {t("web.note.dolly.loop")}
         </Button>
-        <Text testID={`doc-dolly-time-${props.block.id}`} class="shrink-0 font-mono text-2xs text-muted tabular-nums">
+        <Text testID={`doc-dolly-time-${props.block.id}`} class="shrink-0 text-2xs text-muted tabular-nums">
           {formattedTime()}
         </Text>
       </View>

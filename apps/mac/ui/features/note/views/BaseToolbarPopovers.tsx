@@ -21,6 +21,7 @@ import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Bubble } from "../../../design/Tip";
 
 function baseViewIcon(kind: BaseViewKind): IconName {
   switch (kind) {
@@ -192,7 +193,7 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
           <Icon name="filter" size={12} tone={rules().length > 0 ? "accent" : "muted"} />
           <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarFilter")}</Text>
           <If when={rules().length > 0}>
-            <Text class="font-mono text-2xs text-accent tabular-nums">{rules().length}</Text>
+            <Text class="text-2xs text-accent tabular-nums">{rules().length}</Text>
           </If>
         </View>
       }
@@ -269,6 +270,8 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
                   />
                   <View
                     role="button"
+                    accessibilityLabel={t("web.base.chips.remove")}
+                    tooltip={<Bubble text={t("web.base.chips.remove")} />}
                     onPress={() =>
                       commitRules(
                         conjunction(),
@@ -329,7 +332,7 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
           <Icon name="moveUp" size={12} tone={sorts().length > 0 ? "accent" : "muted"} />
           <Text class="max-w-40 truncate text-xs font-medium text-ink">{sortSummary()}</Text>
           <If when={sorts().length > 1}>
-            <Text class="font-mono text-2xs text-accent tabular-nums">{sorts().length}</Text>
+            <Text class="text-2xs text-accent tabular-nums">{sorts().length}</Text>
           </If>
         </View>
       }
@@ -367,6 +370,8 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
                   </View>
                   <View
                     role="button"
+                    accessibilityLabel={t("web.base.chips.remove")}
+                    tooltip={<Bubble text={t("web.base.chips.remove")} />}
                     onPress={() => commitSorts(sorts().filter((_, i) => i !== idx()))}
                     class="size-6 items-center justify-center rounded-sm hover:bg-hover"
                   >

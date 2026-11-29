@@ -333,6 +333,12 @@ export default defineConfig({
         rules: { "vibevalley/no-component-interval": "error" },
       },
       {
+        // An icon-only button names itself twice: accessibilityLabel and tooltip (#232 R7).
+        files: ["apps/mac/ui/**/*.tsx"],
+        excludeFiles: ["**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**"],
+        rules: { "vibevalley/icon-button-needs-tooltip": "error" },
+      },
+      {
         // nsh fine-grained reactivity & UI rules across all native UI views (docs/style/nsh-tsx.md; scripts/audit/oxlint-plugin.ts).
         files: ["apps/mac/ui/**/*.tsx", "apps/mobile/src/**/*.tsx"],
         excludeFiles: ["**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**"],

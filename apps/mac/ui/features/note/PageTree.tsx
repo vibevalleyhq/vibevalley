@@ -7,6 +7,7 @@ import { type Note, NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/p
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { motionClass, popupTransition } from "../../design/motion";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
@@ -230,6 +231,7 @@ export function PageTree(props: PageTreeProps) {
               role="button"
               testID="page-tree-add-root"
               accessibilityLabel={t("web.note.tree.newRoot")}
+              tooltip={<Bubble text={t("web.note.tree.newRoot")} />}
               class="size-6 shrink-0 items-center justify-center rounded-md hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
             >
               <Icon name="add" size={14} tone="muted" />
@@ -374,6 +376,7 @@ function PageTreeRow(props: {
           role="button"
           testID={`page-tree-toggle-${props.row.note.id}`}
           accessibilityLabel={props.row.note.title}
+          tooltip={<Bubble text={props.row.note.title} />}
           accessibilityState={{ expanded: props.row.expanded }}
           onPress={() => props.onToggleExpand(props.row.note.id)}
           class="absolute top-1.5 size-4 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-selected"
@@ -410,7 +413,8 @@ function PageTreeRow(props: {
             role="button"
             testID={`page-tree-more-${props.row.note.id}`}
             accessibilityLabel={t("web.note.page.more")}
-            class="absolute top-1 right-1 size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 aria-expanded:bg-selected aria-expanded:opacity-100 hover:bg-selected"
+            tooltip={<Bubble text={t("web.note.page.more")} />}
+            class="absolute top-1 right-1 size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 aria-expanded:bg-selected aria-expanded:opacity-100 hover:bg-selected"
           >
             <Icon name="more" size={12} tone="muted" />
           </View>

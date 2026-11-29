@@ -181,7 +181,7 @@ function AgentVoiceForm(props: { status: SettingsStatus }) {
         </View>
         <Text class="text-xs leading-relaxed text-muted">{t("web.voice.voice.persona.intro")}</Text>
         <A href="/settings/voice" class="rounded-sm px-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus">
-          <Text class="text-xs font-medium text-water underline">{t("web.voice.voice.section.label")}</Text>
+          <Text class="text-xs text-muted underline hover:text-ink">{t("web.voice.voice.section.label")}</Text>
         </A>
         <Text class="text-xs leading-relaxed text-muted">{t("web.voice.voice.persona.page")}</Text>
       </View>
