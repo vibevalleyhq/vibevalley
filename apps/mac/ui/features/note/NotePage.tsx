@@ -20,7 +20,7 @@ import { Keyed } from "../../infra/base/dom";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
 import { currentHost } from "../../infra/host";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter, useSearch } from "../../infra/router";
 import { activeNoteType, contentSidebarOpen, isPinned, openTemplatePicker, togglePinned } from "../../infra/state/contentNav";
 import { BlockDocView } from "./BlockDocView";
@@ -42,6 +42,7 @@ import {
   useNoteSuggestions,
   useReportViewContext,
 } from "./store";
+import { suggestionAuthorName } from "./suggestionAuthor";
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
@@ -212,6 +213,7 @@ function NoteDetailSlot(props: { id: NoteId; versionParam: number | undefined; n
 }
 
 function NoteDetailView(props: { note: Note; versionParam: number | undefined; notes: readonly Note[]; chat: NoteChat }) {
+  const agentsQuery = useAgents();
   const queries = useQueryClient();
   const router = useRouter();
   const board = useBoardSlice();
@@ -618,8 +620,9 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
           <View testID="note-inline-suggestion" class="shrink-0 flex-row items-center justify-between gap-2 border-b border-line bg-warn-soft px-3 py-1.5">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <Icon name="edit" size={13} tone="warn-ink" />
-              <Text class="shrink-0 text-xs font-semibold text-warn-ink">{t("web.note.suggestions.by", { name: sug().author })}</Text>
-              <Text class="shrink-0 font-mono text-2xs text-muted">{sug().path}</Text>
+              <Text class="shrink-0 text-xs font-semibold text-warn-ink">
+                {t("web.note.suggestions.by", { name: suggestionAuthorName(sug().author, ready(agentsQuery, [])) })}
+              </Text>
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">
                 {sug().change.summary ?? (sug().change.delete === true ? t("web.note.suggestions.delete") : (sug().change.content ?? sug().change.patch ?? ""))}
               </Text>

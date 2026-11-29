@@ -13,12 +13,13 @@ import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { BlockDocView } from "./BlockDocView";
 import { noteHref, useNote, useNotes } from "./NoteCard";
 import { resolveDescriptionNoteLinks } from "./NoteLinkPills";
 import { noteDocQuery, noteLinksQuery, useNoteSuggestions } from "./store";
+import { suggestionAuthorName } from "./suggestionAuthor";
 
 interface IssueBodyEditorProps {
   readonly issue: Issue;
@@ -48,6 +49,7 @@ function MaterializedIssueBody(props: {
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
 }) {
+  const agentsQuery = useAgents();
   const queries = useQueryClient();
   const act = createAct((msg) => toast(msg, "bad"));
   const savedAt = signal<number | undefined>(undefined);
@@ -119,7 +121,9 @@ function MaterializedIssueBody(props: {
           <View testID="issue-body-suggestion" class="mb-1 flex-row items-center justify-between gap-2 rounded-lg border border-line bg-warn-soft px-3 py-1.5">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <Icon name="edit" size={13} tone="warn-ink" />
-              <Text class="shrink-0 text-xs font-semibold text-warn-ink">{t("web.note.suggestions.by", { name: sug().author })}</Text>
+              <Text class="shrink-0 text-xs font-semibold text-warn-ink">
+                {t("web.note.suggestions.by", { name: suggestionAuthorName(sug().author, ready(agentsQuery, [])) })}
+              </Text>
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">
                 {sug().change.summary ?? (sug().change.delete === true ? t("web.note.suggestions.delete") : (sug().change.content ?? sug().change.patch ?? ""))}
               </Text>

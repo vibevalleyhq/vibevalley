@@ -199,28 +199,31 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
     >
       <View testID="base-filter-popover" class="gap-2">
         <View class="flex-row items-center justify-between">
-          <View class="flex-row items-center gap-1">
-            <View
-              role="button"
-              testID="base-filter-conjunction-and"
-              onPress={() => commitRules("and", rules())}
-              class={`h-6 items-center justify-center rounded-sm border px-2 ${
-                conjunction() === "and" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-              }`}
-            >
-              <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionAnd")}</Text>
+          {/* And / or only means something once there are two rules to join. */}
+          <If when={rules().length >= 2} else={<View />}>
+            <View class="flex-row items-center gap-1">
+              <View
+                role="button"
+                testID="base-filter-conjunction-and"
+                onPress={() => commitRules("and", rules())}
+                class={`h-6 items-center justify-center rounded-sm border px-2 ${
+                  conjunction() === "and" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
+                }`}
+              >
+                <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionAnd")}</Text>
+              </View>
+              <View
+                role="button"
+                testID="base-filter-conjunction-or"
+                onPress={() => commitRules("or", rules())}
+                class={`h-6 items-center justify-center rounded-sm border px-2 ${
+                  conjunction() === "or" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
+                }`}
+              >
+                <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionOr")}</Text>
+              </View>
             </View>
-            <View
-              role="button"
-              testID="base-filter-conjunction-or"
-              onPress={() => commitRules("or", rules())}
-              class={`h-6 items-center justify-center rounded-sm border px-2 ${
-                conjunction() === "or" ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-              }`}
-            >
-              <Text class="text-2xs font-medium text-ink">{t("web.note.base.conjunctionOr")}</Text>
-            </View>
-          </View>
+          </If>
           <Button size="compact" tone="plain" icon="add" testID="base-filter-add-rule" onPress={addRule}>
             {t("web.note.base.addFilterRule")}
           </Button>

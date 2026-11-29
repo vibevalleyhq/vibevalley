@@ -18,14 +18,23 @@ export const catalogs = {
         none: "",
       },
       outcome: { completed: "已完成", failed: "未通过", interrupted: "已中断" },
-      status: { backlog: "备选", todo: "待办", in_progress: "处理中", in_review: "待验收", done: "已完成", canceled: "已取消" },
+      status: { backlog: "备选", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
       priority: { urgent: "紧急", high: "高", medium: "普通", low: "低" },
       deliverable: { change: "改动，合进仓库", branch: "改动，分支留着不合", answer: "结论，只查不改代码", pull_request: "提交 PR/MR" },
       delivered: { merged: "合进了主分支", pull_request: "PR 合进去了", kept: "分支留着没合", none: "没有改动要合", submitted: "已提交 PR/MR" },
       canceled: { dismissed: "取消了", lost: "干活的目录丢了" },
       doneWith: "已完成，{what}",
       canceledFor: "已取消，{why}",
-      stage: { draft: "草稿", queued: "排队", working: "在做", asking: "等你回答", reviewing: "等你验收", stuck: "卡住了", done: "已完成", canceled: "已取消" },
+      stage: {
+        draft: "草稿",
+        queued: "排队",
+        working: "执行中",
+        asking: "等你回答",
+        reviewing: "等你验收",
+        stuck: "卡住了",
+        done: "已完成",
+        canceled: "已取消",
+      },
       stuck: { conflict: "有冲突", failed: "没做成", interrupted: "停在半路", quiet: "没动静" },
       act: {
         start: "开始执行",
@@ -502,7 +511,7 @@ export const catalogs = {
         keepEmpty: "不改就空着",
         save: "保存",
         reset: "恢复默认",
-        never: "算了",
+        never: "取消",
         remove: "删除",
         from: { settings: "存在设置里", config: "来自配置（vibevalley.yaml 或环境变量）" },
         inUse: "在用 {hint}（{from}）",
@@ -1340,7 +1349,7 @@ export const catalogs = {
         preset: { arch: "架构", storage: "存储", voice: "语音", whiteboard: "白板" },
       },
       dates: { startAt: "计划开始", dueAt: "目标截止", notSet: "未设置", clearDate: "清除日期" },
-      scope: { label: "工单范围", all: "全部", active: "活跃", backlog: "需求池", canceled: "已废弃" },
+      scope: { label: "工单范围", all: "全部", active: "活跃", backlog: "需求池", canceled: "已取消" },
       reading: "读取中…",
       never: "取消",
       later: "稍后处理",
@@ -1417,7 +1426,7 @@ export const catalogs = {
         historyUnread: "无法读取工单记录：",
         notFound: "找不到这个工单",
         notFoundLine: "没有 {id} 这个工单：可能已经删掉了，或者链接写错了。",
-        find: "搜索工单：标题、执行会话、仓库",
+        find: "搜索工单",
         findLabel: "搜索工单",
         filter: "筛选",
         byRepo: "按仓库查看",
@@ -1612,6 +1621,7 @@ export const catalogs = {
         addCriteria: "添加验收标准",
         polish: "让角色继续润色",
         markReady: "标为待办",
+        removeQuestion: "删除 #{n}？正文笔记和附件会一起删除，子工单会解除父子关系。",
         revive: "移回需求池",
         criterionToggle: "切换验收标准「{criterion}」",
       },
@@ -1620,7 +1630,7 @@ export const catalogs = {
         view: { board: "看板", list: "列表", timeline: "甘特图", calendar: "日历" },
         grouping: { status: "状态", repo: "仓库", agent: "角色", none: "不分组" },
         ordering: { manual: "默认", priority: "优先级", updated: "最近更新", created: "创建时间" },
-        lane: { backlog: "需求池", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已废弃" },
+        lane: { backlog: "需求池", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
         newIssue: "新工单",
       },
       trigger: {
@@ -1716,6 +1726,7 @@ export const catalogs = {
         placeholder: "要做什么？一句话就行，执行会话会照它起草",
         keys: "⌘ 回车记下",
         keep: "记下",
+        discardAgain: "草稿还在。再按一次 Esc 放弃",
         editsKept: "刚才的内容已提交，修改后的草稿已保留。",
         machine: "执行机器",
         machineAuto: "自动分配机器",
@@ -1724,7 +1735,14 @@ export const catalogs = {
         missingRuntime: "尚未启用可用环境，配置好编码环境后就能自动起草和开工。",
         goRuntimes: "去配置环境",
       },
-      conversation: { older: "加载更早的消息", placeholder: "写一条评论、补充说明或反馈…", postComment: "发表评论" },
+      conversation: {
+        older: "加载更早的消息",
+        placeholder: "写一条评论、补充说明或反馈…",
+        closedPlaceholder: "工单已关闭，重新打开后才能评论",
+        closedHint: "在右侧把状态改回进行中即可继续讨论",
+        sendHint: "↵ 发送 · ⇧↵ 换行",
+        postComment: "发表评论",
+      },
       activity: { title: "动态记录", empty: "需求讨论、进展节点与执行步骤会汇总在这里" },
       attachments: {
         title: "附件",
@@ -2560,6 +2578,8 @@ export const catalogs = {
         directory: "目录",
         newFileLabel: "新文件路径",
         discard: "放弃更改",
+        syncing: "同步中…",
+        syncPending: "待同步",
         unsaved: "未保存",
         deleteFileAsk: "删除文件「{path}」？",
         snapshotNote: "手动快照",
@@ -2758,12 +2778,17 @@ export const catalogs = {
           min: "最小",
           max: "最大",
         },
+        drawerLayout: "切换为{mode}",
+        deleteRowConfirm: "再点一次删除这一行及其页面",
+        clearValue: "清空",
         drawerSide: "右侧抽屉",
         drawerModal: "居中宽窗",
         drawerFull: "全屏页面",
         promoteToTree: "显示到页面树",
-        hideFromTree: "仅作为表格行页",
+        hideFromTree: "不在页面树中显示",
         addColumn: "新增列",
+        addOption: "添加选项",
+        addOptionPlaceholder: "新选项名称，回车添加",
         columnName: "列名",
         columnKind: "类型",
         columnDesc: "字段说明",
@@ -2789,8 +2814,8 @@ export const catalogs = {
         addView: "新建视图",
         addFilterRule: "添加条件",
         addSortRule: "添加排序",
-        conjunctionAnd: "且 (AND)",
-        conjunctionOr: "或 (OR)",
+        conjunctionAnd: "且",
+        conjunctionOr: "或",
         hideEmptyGroups: "隐藏空分组",
         ascending: "升序",
         descending: "降序",
@@ -2887,7 +2912,7 @@ export const catalogs = {
       },
       blocks: { saved: "都存好了", user: "你", start: "从这里开始写……" },
       canvas: { label: "打开的笔记", close: "关掉", openPage: "在笔记页打开" },
-      suggestions: { title: "建议（{n}）", by: "{name} 提的", accept: "接受", reject: "不要", delete: "删掉这一块" },
+      suggestions: { title: "建议（{n}）", you: "你", agentSession: "执行会话", by: "{name}建议：", accept: "接受", reject: "不要", delete: "删掉这一块" },
       types: { doc: "块文档", base: "多维库", canvas: "自由画布", media: "媒体记录" },
       timeline: {
         title: "历史记录",
@@ -3335,7 +3360,7 @@ export const catalogs = {
     "web.repo": {
       list: "仓库列表",
       add: "新增仓库",
-      openWorkspace: "项目",
+      openWorkspace: "在工作区打开",
       repos: "代码库",
       all: "全部",
       allLine: "整张地图：每个仓库一座岛",
@@ -4917,7 +4942,7 @@ export const catalogs = {
         keepEmpty: "Leave empty to keep",
         save: "Save",
         reset: "Reset",
-        never: "Never mind",
+        never: "Cancel",
         remove: "Delete",
         from: { settings: "saved in the settings", config: "from the configuration (vibevalley.yaml or the environment)" },
         inUse: "Using {hint} ({from})",
@@ -5908,7 +5933,7 @@ export const catalogs = {
         historyUnread: "The tickets' records could not be read: ",
         notFound: "No such ticket",
         notFoundLine: "There is no ticket {id}: it may have been deleted, or the link is wrong.",
-        find: "Find a ticket: title, helper, repo",
+        find: "Find tickets",
         findLabel: "Find a ticket",
         filter: "Filter",
         byRepo: "By repo",
@@ -6104,6 +6129,7 @@ export const catalogs = {
         addCriteria: "Add acceptance criteria",
         polish: "Refine with helper",
         markReady: "Mark as Todo",
+        removeQuestion: "Delete #{n}? Its body note and attachments go with it; sub-issues are unlinked.",
         revive: "Restore to Backlog",
         criterionToggle: 'Toggle criterion "{criterion}"',
       },
@@ -6112,7 +6138,7 @@ export const catalogs = {
         view: { board: "Board", list: "List", timeline: "Timeline", calendar: "Calendar" },
         grouping: { status: "Status", repo: "Repo", agent: "Helper", none: "No grouping" },
         ordering: { manual: "Default", priority: "Priority", updated: "Last updated", created: "Created" },
-        lane: { backlog: "Backlog", todo: "Todo", in_progress: "In Progress", in_review: "In Review", done: "Done", canceled: "Canceled" },
+        lane: { backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", canceled: "Canceled" },
         newIssue: "New ticket",
       },
       trigger: {
@@ -6208,6 +6234,7 @@ export const catalogs = {
         placeholder: "What needs doing? A sentence is enough; it is drafted from your words",
         keys: "⌘ Enter to save",
         keep: "Save",
+        discardAgain: "Draft kept. Press Esc again to discard",
         editsKept: "The previous version was submitted. Your edits are still in the draft.",
         machine: "Execution machine",
         machineAuto: "Auto machine",
@@ -6216,7 +6243,14 @@ export const catalogs = {
         missingRuntime: "No ready environment configured yet. Set up an environment to draft and run tickets.",
         goRuntimes: "Configure environments",
       },
-      conversation: { older: "Load earlier messages", placeholder: "Write a comment, note, or feedback…", postComment: "Comment" },
+      conversation: {
+        older: "Load earlier messages",
+        placeholder: "Write a comment, note, or feedback…",
+        closedPlaceholder: "This issue is closed. Reopen it to comment",
+        closedHint: "Move it back to In progress to keep talking",
+        sendHint: "↵ send · ⇧↵ new line",
+        postComment: "Comment",
+      },
       activity: { title: "Activity", empty: "Discussion, milestones, and run steps appear here" },
       attachments: {
         title: "Attachments",
@@ -7088,6 +7122,8 @@ export const catalogs = {
         directory: "Directory",
         newFileLabel: "New file path",
         discard: "Discard",
+        syncing: "Syncing…",
+        syncPending: "Waiting to sync",
         unsaved: "Unsaved",
         deleteFileAsk: "Delete file “{path}”?",
         snapshotNote: "Snapshot",
@@ -7286,12 +7322,17 @@ export const catalogs = {
           min: "Min",
           max: "Max",
         },
+        drawerLayout: "Switch to {mode}",
+        deleteRowConfirm: "Click again to delete this row and its page",
+        clearValue: "Clear",
         drawerSide: "Side Drawer",
         drawerModal: "Center Modal",
         drawerFull: "Full Page",
         promoteToTree: "Show in page tree",
-        hideFromTree: "Keep hidden from tree",
+        hideFromTree: "Hide from page tree",
         addColumn: "Add column",
+        addOption: "Add option",
+        addOptionPlaceholder: "New option, press Enter",
         columnName: "Column name",
         columnKind: "Column type",
         columnDesc: "Description",
@@ -7317,8 +7358,8 @@ export const catalogs = {
         addView: "New view",
         addFilterRule: "Add condition",
         addSortRule: "Add sort",
-        conjunctionAnd: "AND",
-        conjunctionOr: "OR",
+        conjunctionAnd: "And",
+        conjunctionOr: "Or",
         hideEmptyGroups: "Hide empty groups",
         ascending: "Ascending",
         descending: "Descending",
@@ -7415,7 +7456,15 @@ export const catalogs = {
       },
       blocks: { saved: "All saved", user: "You", start: "Start writing here…" },
       canvas: { label: "Open note", close: "Close", openPage: "Open note page" },
-      suggestions: { title: "Suggestions ({n})", by: "From {name}", accept: "Accept", reject: "Dismiss", delete: "Delete this block" },
+      suggestions: {
+        title: "Suggestions ({n})",
+        you: "You",
+        agentSession: "An agent session",
+        by: "From {name}",
+        accept: "Accept",
+        reject: "Dismiss",
+        delete: "Delete this block",
+      },
       types: { doc: "Block Doc", base: "Base", canvas: "Canvas", media: "Media" },
       timeline: {
         title: "Version history",
@@ -7875,7 +7924,7 @@ export const catalogs = {
     "web.repo": {
       list: "Repos",
       add: "New repo",
-      openWorkspace: "Projects",
+      openWorkspace: "Open in workspace",
       repos: "Code bases",
       all: "All",
       allLine: "The whole map: an island for each repo",
@@ -10440,9 +10489,12 @@ export interface Messages {
   "web.issue.close.stopAndCancel": undefined;
   "web.issue.close.title": { readonly issue: string | number };
   "web.issue.close.working": { readonly who: string | number };
+  "web.issue.conversation.closedHint": undefined;
+  "web.issue.conversation.closedPlaceholder": undefined;
   "web.issue.conversation.older": undefined;
   "web.issue.conversation.placeholder": undefined;
   "web.issue.conversation.postComment": undefined;
+  "web.issue.conversation.sendHint": undefined;
   "web.issue.dates.clearDate": undefined;
   "web.issue.dates.dueAt": undefined;
   "web.issue.dates.notSet": undefined;
@@ -10643,6 +10695,7 @@ export interface Messages {
   "web.issue.marks.priority": { readonly word: string | number };
   "web.issue.never": undefined;
   "web.issue.new.card": undefined;
+  "web.issue.new.discardAgain": undefined;
   "web.issue.new.editsKept": undefined;
   "web.issue.new.goRepos": undefined;
   "web.issue.new.goRuntimes": undefined;
@@ -10823,6 +10876,7 @@ export interface Messages {
   "web.issue.todo.refining": { readonly who: string | number };
   "web.issue.todo.refiningLine": undefined;
   "web.issue.todo.remove": undefined;
+  "web.issue.todo.removeQuestion": { readonly n: string | number };
   "web.issue.todo.repoActions": undefined;
   "web.issue.todo.repoHint": undefined;
   "web.issue.todo.repoName": undefined;
@@ -11685,6 +11739,8 @@ export interface Messages {
   "web.note.applet.uninstalledToast": { readonly name: string | number };
   "web.note.base.addColumn": undefined;
   "web.note.base.addFilterRule": undefined;
+  "web.note.base.addOption": undefined;
+  "web.note.base.addOptionPlaceholder": undefined;
   "web.note.base.addRow": undefined;
   "web.note.base.addSortRule": undefined;
   "web.note.base.addView": undefined;
@@ -11708,6 +11764,7 @@ export interface Messages {
   "web.note.base.aspectRatio": undefined;
   "web.note.base.board": undefined;
   "web.note.base.cardFit": undefined;
+  "web.note.base.clearValue": undefined;
   "web.note.base.columnDesc": undefined;
   "web.note.base.columnKind": undefined;
   "web.note.base.columnName": undefined;
@@ -11717,8 +11774,10 @@ export interface Messages {
   "web.note.base.coverColumn": undefined;
   "web.note.base.deleteColumn": undefined;
   "web.note.base.deleteRow": undefined;
+  "web.note.base.deleteRowConfirm": undefined;
   "web.note.base.descending": undefined;
   "web.note.base.drawerFull": undefined;
+  "web.note.base.drawerLayout": { readonly mode: string | number };
   "web.note.base.drawerModal": undefined;
   "web.note.base.drawerSide": undefined;
   "web.note.base.empty": undefined;
@@ -12080,6 +12139,8 @@ export interface Messages {
   "web.note.page.railHide": undefined;
   "web.note.page.railShow": undefined;
   "web.note.page.snapshotNote": undefined;
+  "web.note.page.syncPending": undefined;
+  "web.note.page.syncing": undefined;
   "web.note.page.title": undefined;
   "web.note.page.unsaved": undefined;
   "web.note.page.viewMode": undefined;
@@ -12089,10 +12150,12 @@ export interface Messages {
   "web.note.standalone.missing": undefined;
   "web.note.standalone.version": { readonly version: string | number };
   "web.note.suggestions.accept": undefined;
+  "web.note.suggestions.agentSession": undefined;
   "web.note.suggestions.by": { readonly name: string | number };
   "web.note.suggestions.delete": undefined;
   "web.note.suggestions.reject": undefined;
   "web.note.suggestions.title": { readonly n: string | number };
+  "web.note.suggestions.you": undefined;
   "web.note.svgStage.allSteps": undefined;
   "web.note.svgStage.done": undefined;
   "web.note.svgStage.editSource": undefined;

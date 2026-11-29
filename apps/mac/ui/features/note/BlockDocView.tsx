@@ -981,8 +981,8 @@ export function BlockDocView(props: BlockDocViewProps) {
           />
           <View class="shrink-0 flex-row items-center gap-2">
             <If when={dirty() || saving()}>
-              <Text testID="doc-save-status" class="text-2xs text-warn-ink">
-                {saving() ? t("web.base.reading") : t("web.note.page.unsaved")}
+              <Text testID="doc-save-status" class="text-2xs text-faint">
+                {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
               </Text>
             </If>
             <If when={stats().slideCount > 1 && props.onOpenPresenter !== undefined}>
@@ -1378,8 +1378,8 @@ export function BlockDocView(props: BlockDocViewProps) {
           </View>
         </View>
         <If when={embedded() && (dirty() || saving())}>
-          <Text testID="doc-save-status" class="shrink-0 text-2xs text-warn-ink">
-            {saving() ? t("web.base.reading") : t("web.note.page.unsaved")}
+          <Text testID="doc-save-status" class="shrink-0 text-2xs text-faint">
+            {saving() ? t("web.note.page.syncing") : t("web.note.page.syncPending")}
           </Text>
         </If>
       </View>

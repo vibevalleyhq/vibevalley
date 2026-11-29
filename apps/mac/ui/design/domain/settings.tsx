@@ -1,4 +1,4 @@
-import { context, Text, View, type JSX } from "nsh";
+import { context, effect, Text, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { KeyStatus } from "@vibevalley/protocol";
@@ -14,6 +14,9 @@ import { mix } from "../tone";
 
 /** What is being searched for in Settings, lower-cased; "" when nothing. */
 export const SettingsSearch = context<() => string>(() => "");
+
+// The first row matching a query scrolls into view once per query, so a search hit below the fold is not missed.
+let revealedQuery = "";
 
 /** A section's page: crisp title + 1-line description, optional right action, and grouped cards in a 720px reading column. */
 export function SettingsPage(props: {
@@ -90,8 +93,19 @@ export function SettingRow(props: {
   const designHost = useDesignHost();
   const query = SettingsSearch();
   const found = () => query() !== "" && designHost.matchesSearch(query(), [props.label, props.hint, props.tip]);
+  let rowRef: ViewRef | undefined;
+  effect(() => {
+    const q = query();
+    if (q === "") revealedQuery = "";
+    if (!found() || revealedQuery === q) return;
+    revealedQuery = q;
+    rowRef?.reveal({ vertical: "center" });
+  });
   return (
     <View
+      ref={(el) => {
+        rowRef = el;
+      }}
       testID={props.testid}
       class={`min-h-13 gap-x-4 gap-y-2.5 px-4 py-3 ${props.last === true ? "" : "border-b border-line"} ${
         props.wide === true ? "" : "flex-row flex-wrap items-center justify-between"

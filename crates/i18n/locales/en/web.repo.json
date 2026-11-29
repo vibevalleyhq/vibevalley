@@ -1,7 +1,7 @@
 {
   "list": "Repos",
   "add": "New repo",
-  "openWorkspace": "Projects",
+  "openWorkspace": "Open in workspace",
   "repos": "Code bases",
   "all": "All",
   "allLine": "The whole map: an island for each repo",

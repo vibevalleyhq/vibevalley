@@ -633,9 +633,9 @@ test("english locale renders issues, chat, and settings cleanly with zero crashe
 
   expect(app.count("id:issues-page")).toBe(1);
   const issueTexts = app.texts();
-  expect(issueTexts).toContain("Todo");
-  expect(issueTexts).toContain("In Progress");
-  expect(issueTexts).toContain("In Review");
+  expect(issueTexts).toContain("To do");
+  expect(issueTexts).toContain("In progress");
+  expect(issueTexts).toContain("In review");
   expect(issueTexts).toContain("Done");
   expect(issueTexts).toContain("New issue");
   expect(app.count("id:lane-working-slots")).toBe(0);

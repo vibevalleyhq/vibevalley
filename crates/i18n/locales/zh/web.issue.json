@@ -68,7 +68,7 @@
     "all": "全部",
     "active": "活跃",
     "backlog": "需求池",
-    "canceled": "已废弃"
+    "canceled": "已取消"
   },
   "reading": "读取中…",
   "never": "取消",
@@ -149,7 +149,7 @@
     "historyUnread": "无法读取工单记录：",
     "notFound": "找不到这个工单",
     "notFoundLine": "没有 {id} 这个工单：可能已经删掉了，或者链接写错了。",
-    "find": "搜索工单：标题、执行会话、仓库",
+    "find": "搜索工单",
     "findLabel": "搜索工单",
     "filter": "筛选",
     "byRepo": "按仓库查看",
@@ -360,6 +360,7 @@
     "addCriteria": "添加验收标准",
     "polish": "让角色继续润色",
     "markReady": "标为待办",
+    "removeQuestion": "删除 #{n}？正文笔记和附件会一起删除，子工单会解除父子关系。",
     "revive": "移回需求池",
     "criterionToggle": "切换验收标准「{criterion}」"
   },
@@ -393,7 +394,7 @@
       "in_progress": "进行中",
       "in_review": "待验收",
       "done": "已完成",
-      "canceled": "已废弃"
+      "canceled": "已取消"
     },
     "newIssue": "新工单"
   },
@@ -517,6 +518,7 @@
     "placeholder": "要做什么？一句话就行，执行会话会照它起草",
     "keys": "⌘ 回车记下",
     "keep": "记下",
+    "discardAgain": "草稿还在。再按一次 Esc 放弃",
     "editsKept": "刚才的内容已提交，修改后的草稿已保留。",
     "machine": "执行机器",
     "machineAuto": "自动分配机器",
@@ -528,6 +530,9 @@
   "conversation": {
     "older": "加载更早的消息",
     "placeholder": "写一条评论、补充说明或反馈…",
+    "closedPlaceholder": "工单已关闭，重新打开后才能评论",
+    "closedHint": "在右侧把状态改回进行中即可继续讨论",
+    "sendHint": "↵ 发送 · ⇧↵ 换行",
     "postComment": "发表评论"
   },
   "activity": {

@@ -2531,10 +2531,12 @@ export function computeFormatBarPlacement(opts: {
   readonly barHeight?: number;
   readonly safeGap?: number;
 }): "top" | "bottom" {
+  // Below the selection the bar covers the very next line, which is what the reader is looking at;
+  // overlapping the whitespace and tail of the previous block is the smaller cost, so only a cramped
+  // first line (less than half a bar of room) flips it below.
   const barHeight = opts.barHeight ?? 34;
-  const safeGap = opts.safeGap ?? 8;
   const availableAbove = opts.gapFromPrevBlockBottom + opts.caretLocalY;
-  return availableAbove >= barHeight + safeGap ? "top" : "bottom";
+  return availableAbove >= Math.ceil(barHeight / 2) - 1 ? "top" : "bottom";
 }
 
 function formatColumnRatio(ratio: number): string {

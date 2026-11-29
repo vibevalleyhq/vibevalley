@@ -429,7 +429,7 @@ function WorkerRow(props: {
       await client.invalidate({ prefix: ["agents"] });
     });
   };
-  const runtimeLabel = createMemo(() => props.runtime?.preset.label ?? props.agent.runtime);
+  const runtimeLabel = createMemo(() => props.runtime?.preset.label ?? (props.agent.mode === "external" ? t("web.agent.mode.external") : props.agent.runtime));
   const runtimeSpec = createMemo(() => [runtimeLabel(), props.agent.model, props.agent.effort].filter(Boolean).join(" · "));
   const toggleAction = () => (props.agent.enabled ? t("web.agent.list.disable") : t("web.agent.list.enable"));
   const toggleLabel = () => t("web.agent.list.toggle", { act: toggleAction(), name: props.agent.name });
@@ -472,10 +472,13 @@ function WorkerRow(props: {
         </If>
       }
       runtimePill={
-        <View tooltip={<Bubble text={runtimeSpec()} />} class="h-6 max-w-full flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2">
-          <Dot tone={isExternal() ? "water" : available() ? "leaf" : "berry"} size={6} ring={false} />
-          <Text class="min-w-0 truncate text-xs font-medium text-muted">{runtimeLabel()}</Text>
-        </View>
+        // External agents bring their own engine; the mode badge beside the name already says so.
+        <If when={!isExternal()}>
+          <View tooltip={<Bubble text={runtimeSpec()} />} class="h-6 max-w-full flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2">
+            <Dot tone={available() ? "leaf" : "berry"} size={6} ring={false} />
+            <Text class="min-w-0 truncate text-xs font-medium text-muted">{runtimeLabel()}</Text>
+          </View>
+        </If>
       }
       action={
         <View tooltip={<Bubble text={toggleLabel()} />}>

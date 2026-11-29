@@ -547,6 +547,7 @@ export function OwnerMark(props: {
   owner: ActorRef | undefined;
   size?: number | undefined;
   showIdentity?: boolean | undefined;
+  showName?: boolean | undefined;
   showMode?: boolean | undefined;
 }) {
   const size = () => props.size ?? 16;
@@ -571,7 +572,7 @@ export function OwnerMark(props: {
             </If>
           }
         >
-          <AgentFaceOf agent={ref().id} size={size()} showIdentity={props.showIdentity} showMode={props.showMode} />
+          <AgentFaceOf agent={ref().id} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
         </If>
       )}
     </If>

@@ -6,6 +6,7 @@ import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/set
 import { IconButton } from "../../design/IconButton";
 import { Quiet } from "../../design/layout";
 import { Tag } from "../../design/Tag";
+import { middleEllipsis } from "../../design/textOverflow";
 import { Tip } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
@@ -20,7 +21,9 @@ function PathRow(props: { label: string; hint: string; path: string; last?: bool
     <SettingRow label={props.label} hint={props.hint} last={props.last}>
       <Tip text={props.path}>
         <View class="max-w-72 rounded-md border border-line bg-side px-2 py-0.5">
-          <Text class="truncate font-mono text-xs text-muted">{props.path}</Text>
+          <Text style={middleEllipsis} class="line-clamp-1 min-w-0 font-mono text-xs text-muted">
+            {props.path}
+          </Text>
         </View>
       </Tip>
       <IconButton

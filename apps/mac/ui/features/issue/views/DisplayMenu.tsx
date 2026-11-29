@@ -7,7 +7,6 @@ import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
-import { Bubble } from "../../../design/Tip";
 import {
   type BoardDensity,
   type BoardLook,
@@ -54,7 +53,6 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
           testID="display"
           role="button"
           accessibilityLabel={t("web.issue.display.show")}
-          tooltip={<Bubble text={t("web.issue.display.show")} />}
           class={`h-7 flex-row items-center gap-1.5 rounded-md border border-line bg-page px-2.5 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
         >
           <Icon name="settings" size={14} tone="muted" />

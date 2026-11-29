@@ -131,14 +131,16 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-view-switcher-table");
   await app.waitFor("id:base-table-view");
 
-  // Row = Page drawer: 3 display modes, linked row opens existing page; unlinked row creates page.
+  // Row = Page drawer: one cycling layout control (side → modal → full → side), close stays reachable,
+  // linked row opens existing page; unlinked row creates page.
   await app.press("id:base-row-peek-r1");
   await app.waitFor("id:base-row-drawer");
-  expect(app.count("id:base-row-mode-modal")).toBe(1);
-  expect(app.count("id:base-row-mode-full")).toBe(1);
-  await app.press("id:base-row-mode-modal");
-  await app.waitFor("id:base-row-mode-side");
-  await app.press("id:base-row-mode-side");
+  expect(app.count("id:base-row-mode-cycle")).toBe(1);
+  expect(app.count("id:base-row-drawer-close")).toBe(1);
+  for (let i = 0; i < 3; i++) {
+    await app.press("id:base-row-mode-cycle");
+    await app.waitFor("id:base-row-mode-cycle");
+  }
   expect(app.count("id:base-row-open-page")).toBe(1);
   await app.press("id:base-row-open-page");
   await app.waitFor("text:openNote:note-page-1");

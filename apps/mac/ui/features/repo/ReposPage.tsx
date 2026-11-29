@@ -10,6 +10,7 @@ import { OpenTerminal } from "../../design/domain/OpenTerminal";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Empty, ListCard, ListRow, Card } from "../../design/layout";
+import { middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
@@ -385,7 +386,7 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
         <View class="flex-row flex-wrap items-center gap-1.5">
           <Icon name="folder" size={14} tone="muted" />
           <View class="min-w-0 shrink" tooltip={<Bubble text={props.repo.path} />}>
-            <Text testID="repo-path" class="truncate font-mono text-xs text-muted">
+            <Text testID="repo-path" style={middleEllipsis} class="line-clamp-1 min-w-0 font-mono text-xs text-muted">
               {formatRepoPath(props.repo.path)}
             </Text>
           </View>

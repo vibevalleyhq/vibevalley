@@ -888,7 +888,7 @@ export function RichInlineField(props: {
                 onPress={() => api.insertText("[[")}
                 class="h-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover"
               >
-                <Text class="font-mono text-2xs font-medium text-accent">{"[["}</Text>
+                <Icon name="link" size={13} tone="accent" />
               </View>
             </FormatBarBox>
           </If>

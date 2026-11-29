@@ -1562,16 +1562,16 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   });
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
 
-  // Kanban card owner displays teammate code + name.
+  // Kanban card owner keeps face + code only so the repo name is not squeezed; the name lives in the tooltip.
   expect(app.shows("id:card-owner >> text:W-04")).toBe(true);
-  expect(app.shows("id:card-owner >> text:Antigravity")).toBe(true);
+  expect(app.shows("id:card-owner >> text:Antigravity")).toBe(false);
 
-  // List row owner displays teammate code + name + External mode badge.
+  // List row owner displays teammate code + name; the blue code already marks External, so no repeated badge.
   await app.press("id:issue-view-list");
   await fake.pumpUntil(app, () => app.count("id:issue-list") === 1);
   expect(app.shows("id:row-owner >> text:W-04")).toBe(true);
   expect(app.shows("id:row-owner >> text:Antigravity")).toBe(true);
-  expect(app.shows("id:row-owner >> text:外部接入")).toBe(true);
+  expect(app.shows("id:row-owner >> text:外部接入")).toBe(false);
 
   // NewIssue OAR helper selector excludes External teammates, while OwnerPicker searches by code/runtime.
   await app.press("id:issue-toolbar-new");
@@ -1587,7 +1587,7 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   await fake.pumpUntil(app, () => app.count("id:issue-new-owner-search") === 1);
   await app.type("id:issue-new-owner-search", "W-04");
   await fake.pumpUntil(app, () => app.count("id:issue-new-owner-option-agent:antigravity-ide") === 1);
-  expect(app.texts()).toContain("外部接入");
+  expect(app.shows("id:issue-new-owner-option-agent:antigravity-ide >> text:Antigravity")).toBe(true);
   await app.press("id:issue-new-owner-option-agent:antigravity-ide");
   await fake.pumpUntil(app, () => app.count("id:issue-new-owner-search") === 0);
 

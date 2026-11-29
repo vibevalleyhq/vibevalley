@@ -179,12 +179,12 @@ export function CardSurface(props: {
               <If when={showOwner() ? props.card.issue.owner : undefined}>
                 {(owner) => (
                   <View testID={isInteractive() ? "card-owner" : undefined} class="min-w-0 shrink">
-                    <OwnerMark owner={owner()} size={16} showIdentity={owner().kind === "agent"} />
+                    <OwnerMark owner={owner()} size={16} showIdentity={owner().kind === "agent"} showName={false} />
                   </View>
                 )}
               </If>
               <If when={hasFace()}>
-                <CardFace card={props.card} size={18} showIdentity />
+                <CardFace card={props.card} size={18} showIdentity showName={false} />
               </If>
             </View>
           </If>

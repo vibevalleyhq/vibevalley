@@ -149,7 +149,7 @@
     "historyUnread": "The tickets' records could not be read: ",
     "notFound": "No such ticket",
     "notFoundLine": "There is no ticket {id}: it may have been deleted, or the link is wrong.",
-    "find": "Find a ticket: title, helper, repo",
+    "find": "Find tickets",
     "findLabel": "Find a ticket",
     "filter": "Filter",
     "byRepo": "By repo",
@@ -360,6 +360,7 @@
     "addCriteria": "Add acceptance criteria",
     "polish": "Refine with helper",
     "markReady": "Mark as Todo",
+    "removeQuestion": "Delete #{n}? Its body note and attachments go with it; sub-issues are unlinked.",
     "revive": "Restore to Backlog",
     "criterionToggle": "Toggle criterion \"{criterion}\""
   },
@@ -389,9 +390,9 @@
     },
     "lane": {
       "backlog": "Backlog",
-      "todo": "Todo",
-      "in_progress": "In Progress",
-      "in_review": "In Review",
+      "todo": "To do",
+      "in_progress": "In progress",
+      "in_review": "In review",
       "done": "Done",
       "canceled": "Canceled"
     },
@@ -517,6 +518,7 @@
     "placeholder": "What needs doing? A sentence is enough; it is drafted from your words",
     "keys": "⌘ Enter to save",
     "keep": "Save",
+    "discardAgain": "Draft kept. Press Esc again to discard",
     "editsKept": "The previous version was submitted. Your edits are still in the draft.",
     "machine": "Execution machine",
     "machineAuto": "Auto machine",
@@ -528,6 +530,9 @@
   "conversation": {
     "older": "Load earlier messages",
     "placeholder": "Write a comment, note, or feedback…",
+    "closedPlaceholder": "This issue is closed. Reopen it to comment",
+    "closedHint": "Move it back to In progress to keep talking",
+    "sendHint": "↵ send · ⇧↵ new line",
     "postComment": "Comment"
   },
   "activity": {

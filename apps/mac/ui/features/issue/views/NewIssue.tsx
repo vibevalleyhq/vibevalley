@@ -139,11 +139,25 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
     }
   };
   keymap.bind("mod+enter", () => void keep(), { when: "always" });
+  // Escape and backdrop clicks are easy to hit by accident; a non-empty draft needs a second press within 2s.
+  let discardArmedAt = 0;
+  const softClose = () => {
+    const hasDraft = untracked(draft).text.trim() !== "" || untracked(draft).attachments.length > 0;
+    const sinceArmed = Date.now() - discardArmedAt;
+    // One Escape can reach both the keymap and the Dialog's own cancel handler.
+    if (hasDraft && sinceArmed < 150) return;
+    if (!hasDraft || sinceArmed < 2000) {
+      props.onClose();
+      return;
+    }
+    discardArmedAt = Date.now();
+    toast(t("web.issue.new.discardAgain"));
+  };
   effect(() => {
-    if (textFocused()) return keymap.bind("escape", props.onClose, { when: "always" });
+    if (textFocused()) return keymap.bind("escape", softClose, { when: "always" });
   });
   return (
-    <Dialog open onClose={props.onClose} title={t("web.issue.new.title")} size="md" height="auto" scroll={false} testid="issue-new-dialog">
+    <Dialog open onClose={softClose} title={t("web.issue.new.title")} size="md" height="auto" scroll={false} testid="issue-new-dialog">
       <View class="min-h-0 shrink">
         <Scroll class="min-h-0 shrink" contentClass="gap-3 px-5 py-4">
           <TextArea

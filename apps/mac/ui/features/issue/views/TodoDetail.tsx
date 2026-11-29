@@ -746,7 +746,14 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
               <Button testID="todo-revive" tone="plain" disabled={busy()} onPress={() => void markStatus("backlog")}>
                 {t("web.issue.todo.revive")}
               </Button>
-              <ConfirmButton testid="issue-remove" tone="danger" label={t("web.issue.todo.remove")} disabled={busy()} onConfirm={remove} />
+              <ConfirmButton
+                testid="issue-remove"
+                tone="danger"
+                label={t("web.issue.todo.remove")}
+                question={t("web.issue.todo.removeQuestion", { n: props.item.number })}
+                disabled={busy()}
+                onConfirm={remove}
+              />
             </View>
           }
         >
@@ -767,7 +774,14 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 </Button>
               </If>
             </If>
-            <ConfirmButton testid="issue-remove" tone="danger" label={t("web.issue.todo.remove")} disabled={busy()} onConfirm={remove} />
+            <ConfirmButton
+              testid="issue-remove"
+              tone="danger"
+              label={t("web.issue.todo.remove")}
+              question={t("web.issue.todo.removeQuestion", { n: props.item.number })}
+              disabled={busy()}
+              onConfirm={remove}
+            />
           </View>
         </If>
       </View>

@@ -8,6 +8,7 @@ import { Button } from "../../../design/Button";
 import { Dialog } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { toast } from "../../../design/toasts";
 import { api } from "../../../infra/api";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
@@ -50,6 +51,11 @@ function docExcerptOf(page: Note): string | undefined {
 export function BaseRowDrawer(props: BaseRowDrawerProps) {
   const queries = useQueryClient();
   const mode = signal<BaseRowDrawerMode>("side");
+  const MODE_ORDER: readonly BaseRowDrawerMode[] = ["side", "modal", "full"];
+  const nextMode = () => MODE_ORDER[(MODE_ORDER.indexOf(mode()) + 1) % MODE_ORDER.length] ?? "side";
+  const modeLabel = (m: BaseRowDrawerMode) =>
+    m === "side" ? t("web.note.base.drawerSide") : m === "modal" ? t("web.note.base.drawerModal") : t("web.note.base.drawerFull");
+  const deleteArmed = signal(false);
   const creatingPage = signal(false);
 
   const title = computed(() => (props.row ? rowTitleOf(props.row, props.columns) : ""));
@@ -92,60 +98,53 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
           </Text>
         </View>
         <View class="shrink-0 flex-row items-center gap-1">
-          <Each
-            of={
-              [
-                { id: "side", label: t("web.note.base.drawerSide") },
-                { id: "modal", label: t("web.note.base.drawerModal") },
-                { id: "full", label: t("web.note.base.drawerFull") },
-              ] as const
-            }
-            key={(m) => m.id}
-          >
-            {(m) => (
-              <View
-                role="button"
-                testID={`base-row-mode-${m().id}`}
-                onPress={() => mode.set(m().id)}
-                class={`h-6 items-center justify-center rounded-sm border px-1.5 ${
-                  mode() === m().id ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-                }`}
-              >
-                <Text class="text-2xs text-ink">{m().label}</Text>
-              </View>
-            )}
-          </Each>
           <If when={row().noteId !== ""}>
-            <Button size="compact" tone="primary" icon="open" testID="base-row-open-page" onPress={() => props.onOpenNote(toNoteId(row().noteId))}>
+            <Button size="compact" tone="plain" icon="open" testID="base-row-open-page" onPress={() => props.onOpenNote(toNoteId(row().noteId))}>
               {t("web.note.canvas.openPage")}
             </Button>
           </If>
+          {/* Layout modes are a low-frequency preference: one cycling icon instead of three always-on buttons. */}
+          <IconButton
+            icon="enlarge"
+            size={14}
+            label={t("web.note.base.drawerLayout", { mode: modeLabel(nextMode()) })}
+            testid="base-row-mode-cycle"
+            onClick={() => mode.set(nextMode())}
+          />
           <If when={linkedNote() !== undefined && props.onSetRowInTree !== undefined}>
-            <Button
-              size="compact"
-              tone="quiet"
-              testID="base-row-toggle-tree"
-              onPress={() => {
+            <IconButton
+              icon={linkedNote()?.inTree === false ? "show" : "hide"}
+              size={14}
+              label={linkedNote()?.inTree === false ? t("web.note.base.promoteToTree") : t("web.note.base.hideFromTree")}
+              testid="base-row-toggle-tree"
+              onClick={() => {
                 const page = linkedNote();
                 if (!page) return;
                 void props.onSetRowInTree?.(page.id, page.inTree === false);
               }}
-            >
-              {linkedNote()?.inTree === false ? t("web.note.base.promoteToTree") : t("web.note.base.hideFromTree")}
-            </Button>
+            />
           </If>
           <If when={props.onDeleteRow !== undefined}>
             <IconButton
               icon="delete"
               size={14}
-              label={t("web.note.base.deleteRow")}
+              label={deleteArmed() ? t("web.note.base.deleteRowConfirm") : t("web.note.base.deleteRow")}
               testid="base-row-delete"
+              tone={deleteArmed() ? "danger" : undefined}
               onClick={() => {
+                // Deleting a row also deletes its page; ask for a second click instead of acting at once.
+                if (!deleteArmed()) {
+                  deleteArmed.set(true);
+                  toast(t("web.note.base.deleteRowConfirm"));
+                  setTimeout(() => deleteArmed.set(false), 3000);
+                  return;
+                }
                 const rid = row().id;
                 void Promise.resolve(props.onDeleteRow?.(rid)).then(() => props.onClose());
               }}
             />
           </If>
+          <View class="mx-0.5 h-4 w-px bg-line" />
           <IconButton icon="close" size={14} label={t("web.note.canvas.close")} testid="base-row-drawer-close" onClick={props.onClose} />
         </View>
       </View>

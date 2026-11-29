@@ -1,4 +1,4 @@
-import { computed, signal, Text, untracked, View, type JSX } from "nsh";
+import { computed, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Input, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -193,202 +193,206 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
       placement="bottom"
       align="start"
       offset={4}
-      popupClass="w-80 max-h-96 gap-2.5 overflow-y-auto rounded-lg border border-line bg-elevated p-3 shadow-float"
+      popupClass="w-80 max-h-96 flex-col overflow-hidden rounded-lg border border-line bg-elevated shadow-float"
       trigger={props.trigger}
     >
-      <View testID={`base-schema-popover-${props.column.id}`} class="gap-2.5">
-        <View class="gap-1">
-          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnName")}</Text>
-          <Input
-            value={name()}
-            testID={`base-schema-name-${props.column.id}`}
-            onChange={(e) => name.set(e.value)}
-            class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
-          />
-        </View>
-
-        <View class="gap-1">
-          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnKind")}</Text>
-          <View class="flex-row flex-wrap gap-1">
-            <Each of={BaseColumnKindValues} key={(k) => k}>
-              {(k) => {
-                const selected = () => kind() === k();
-                const lockedPrimary = () => props.column.isPrimary === true && k() !== "text";
-                return (
-                  <View
-                    role="button"
-                    testID={`base-schema-kind-${props.column.id}-${k()}`}
-                    onPress={() => {
-                      if (!lockedPrimary()) kind.set(k());
-                    }}
-                    class={`h-6 flex-row items-center gap-1 rounded-sm border px-1.5 ${
-                      selected() ? "border-focus bg-selected" : lockedPrimary() ? "border-line opacity-40" : "border-line bg-page hover:bg-hover"
-                    }`}
-                  >
-                    <Icon name={columnKindIcon(k())} size={11} tone={selected() ? "accent" : "muted"} />
-                    <Text class="text-2xs text-ink">{columnKindLabel(k())}</Text>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-        </View>
-
-        <View class="gap-1">
-          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnDesc")}</Text>
-          <Input
-            value={description()}
-            onChange={(e) => description.set(e.value)}
-            class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
-          />
-        </View>
-
-        <If when={kind() === "formula"}>
+      {/* nsh does not clip overflow-y-auto children; a Scroll keeps long schemas inside the popup. */}
+      <Scroll class="min-h-0 shrink" contentClass="gap-2.5 p-3">
+        <View testID={`base-schema-popover-${props.column.id}`} class="gap-2.5">
           <View class="gap-1">
-            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.kinds.formula")}</Text>
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnName")}</Text>
             <Input
-              value={formula()}
-              placeholder={t("web.note.base.formulaPlaceholder", { Price: "Price", Qty: "Qty" })}
-              onChange={(e) => formula.set(e.value)}
-              class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
-            />
-          </View>
-        </If>
-
-        <If when={kind() === "agentAction"}>
-          <View class="gap-1">
-            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.agentPrompt")}</Text>
-            <Input
-              value={agentPrompt()}
-              onChange={(e) => agentPrompt.set(e.value)}
+              value={name()}
+              testID={`base-schema-name-${props.column.id}`}
+              onChange={(e) => name.set(e.value)}
               class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
             />
           </View>
-        </If>
 
-        <If when={isSelectKind()}>
-          <View class="gap-1.5 rounded-md border border-line bg-page p-2">
-            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.optionsList")}</Text>
-            <View class="gap-1">
-              <Each of={options()} key={(opt) => opt.value}>
-                {(opt) => {
-                  const look = () => optionToneLook(opt().color);
+          <View class="gap-1">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnKind")}</Text>
+            <View class="flex-row flex-wrap gap-1">
+              <Each of={BaseColumnKindValues} key={(k) => k}>
+                {(k) => {
+                  const selected = () => kind() === k();
+                  const lockedPrimary = () => props.column.isPrimary === true && k() !== "text";
                   return (
-                    <View class="flex-row items-center justify-between gap-1.5">
-                      <View class={`h-5 flex-1 flex-row items-center rounded-sm px-1.5 ${look().bgClass}`}>
-                        <Text class={`truncate text-2xs font-medium ${look().textClass}`}>{opt().label ?? opt().value}</Text>
-                      </View>
-                      <View
-                        role="button"
-                        onPress={() => options.set(untracked(options).filter((o) => o.value !== opt().value))}
-                        class="size-5 items-center justify-center rounded-sm hover:bg-hover"
-                      >
-                        <Icon name="close" size={11} tone="muted" />
-                      </View>
+                    <View
+                      role="button"
+                      testID={`base-schema-kind-${props.column.id}-${k()}`}
+                      onPress={() => {
+                        if (!lockedPrimary()) kind.set(k());
+                      }}
+                      class={`h-6 flex-row items-center gap-1 rounded-sm border px-1.5 ${
+                        selected() ? "border-focus bg-selected" : lockedPrimary() ? "border-line opacity-40" : "border-line bg-page hover:bg-hover"
+                      }`}
+                    >
+                      <Icon name={columnKindIcon(k())} size={11} tone={selected() ? "accent" : "muted"} />
+                      <Text class="text-2xs text-ink">{columnKindLabel(k())}</Text>
                     </View>
                   );
                 }}
               </Each>
             </View>
-            <View class="flex-row items-center gap-1">
+          </View>
+
+          <View class="gap-1">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnDesc")}</Text>
+            <Input
+              value={description()}
+              onChange={(e) => description.set(e.value)}
+              class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
+            />
+          </View>
+
+          <If when={kind() === "formula"}>
+            <View class="gap-1">
+              <Text class="text-2xs font-semibold text-muted">{t("web.note.base.kinds.formula")}</Text>
               <Input
-                value={newOptionLabel()}
-                onChange={(e) => newOptionLabel.set(e.value)}
-                onSubmit={addOption}
-                class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 text-xs text-ink"
+                value={formula()}
+                placeholder={t("web.note.base.formulaPlaceholder", { Price: "Price", Qty: "Qty" })}
+                onChange={(e) => formula.set(e.value)}
+                class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
               />
-              <View class="flex-row items-center gap-0.5">
-                <Each of={SWATCH_COLORS} key={(c) => c}>
-                  {(c) => {
-                    const look = () => optionToneLook(c());
+            </View>
+          </If>
+
+          <If when={kind() === "agentAction"}>
+            <View class="gap-1">
+              <Text class="text-2xs font-semibold text-muted">{t("web.note.base.agentPrompt")}</Text>
+              <Input
+                value={agentPrompt()}
+                onChange={(e) => agentPrompt.set(e.value)}
+                class="h-7 w-full rounded-sm border border-line bg-page px-2 text-xs text-ink"
+              />
+            </View>
+          </If>
+
+          <If when={isSelectKind()}>
+            <View class="gap-1.5 rounded-md border border-line bg-page p-2">
+              <Text class="text-2xs font-semibold text-muted">{t("web.note.base.optionsList")}</Text>
+              <View class="gap-1">
+                <Each of={options()} key={(opt) => opt.value}>
+                  {(opt) => {
+                    const look = () => optionToneLook(opt().color);
                     return (
-                      <View
-                        role="button"
-                        onPress={() => newOptionColor.set(c())}
-                        class={`size-4 items-center justify-center rounded-full border ${
-                          newOptionColor() === c() ? "border-focus" : "border-line"
-                        } ${look().bgClass}`}
-                        style={look().mixToken !== undefined ? { backgroundColor: `var(--vv-${look().mixToken ?? "water"})` } : undefined}
-                      >
-                        <If when={newOptionColor() === c()}>
-                          <Icon name="check" size={9} tone="ink" />
-                        </If>
+                      <View class="flex-row items-center justify-between gap-1.5">
+                        <View class={`h-5 flex-1 flex-row items-center rounded-sm px-1.5 ${look().bgClass}`}>
+                          <Text class={`truncate text-2xs font-medium ${look().textClass}`}>{opt().label ?? opt().value}</Text>
+                        </View>
+                        <View
+                          role="button"
+                          onPress={() => options.set(untracked(options).filter((o) => o.value !== opt().value))}
+                          class="size-5 items-center justify-center rounded-sm hover:bg-hover"
+                        >
+                          <Icon name="close" size={11} tone="muted" />
+                        </View>
                       </View>
                     );
                   }}
                 </Each>
               </View>
-              <Button size="compact" tone="plain" icon="add" onPress={addOption}>
-                {t("web.note.base.addColumn")}
-              </Button>
+              <View class="flex-row items-center gap-1">
+                <Input
+                  value={newOptionLabel()}
+                  placeholder={t("web.note.base.addOptionPlaceholder")}
+                  onChange={(e) => newOptionLabel.set(e.value)}
+                  onSubmit={addOption}
+                  class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 text-xs text-ink"
+                />
+                <View class="flex-row items-center gap-0.5">
+                  <Each of={SWATCH_COLORS} key={(c) => c}>
+                    {(c) => {
+                      const look = () => optionToneLook(c());
+                      return (
+                        <View
+                          role="button"
+                          onPress={() => newOptionColor.set(c())}
+                          class={`size-4 items-center justify-center rounded-full border ${
+                            newOptionColor() === c() ? "border-focus" : "border-line"
+                          } ${look().bgClass}`}
+                          style={look().mixToken !== undefined ? { backgroundColor: `var(--vv-${look().mixToken ?? "water"})` } : undefined}
+                        >
+                          <If when={newOptionColor() === c()}>
+                            <Icon name="check" size={9} tone="ink" />
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </View>
+                <Button size="compact" tone="plain" icon="add" onPress={addOption}>
+                  {t("web.note.base.addOption")}
+                </Button>
+              </View>
             </View>
-          </View>
-        </If>
+          </If>
 
-        <View class="gap-1.5 rounded-md border border-line bg-page p-2">
-          <Text class="text-2xs font-semibold text-muted">{t("web.note.base.constraintsTitle")}</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Checkbox label={t("web.note.base.requiredField")} checked={required()} onChange={(v) => required.set(v)} />
-            <Checkbox label={t("web.note.base.uniqueField")} checked={unique()} onChange={(v) => unique.set(v)} />
-            <Checkbox label={t("web.note.base.freezeColumn")} checked={frozen()} onChange={(v) => frozen.set(v)} />
-          </View>
-          <If when={isSelectKind()}>
+          <View class="gap-1.5 rounded-md border border-line bg-page p-2">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.constraintsTitle")}</Text>
             <View class="flex-row flex-wrap gap-2">
-              <Checkbox
-                label={t("web.note.base.strictOptions")}
-                checked={strictOptions()}
-                onChange={(v) => {
-                  strictOptions.set(v);
-                  if (v) allowCreateOption.set(false);
-                }}
-              />
-              <Checkbox
-                label={t("web.note.base.allowCreateOption")}
-                checked={allowCreateOption()}
-                onChange={(v) => {
-                  allowCreateOption.set(v);
-                  if (v) strictOptions.set(false);
-                }}
-              />
+              <Checkbox label={t("web.note.base.requiredField")} checked={required()} onChange={(v) => required.set(v)} />
+              <Checkbox label={t("web.note.base.uniqueField")} checked={unique()} onChange={(v) => unique.set(v)} />
+              <Checkbox label={t("web.note.base.freezeColumn")} checked={frozen()} onChange={(v) => frozen.set(v)} />
             </View>
-          </If>
-          <If when={isNumberKind()}>
-            <View class="flex-row items-center gap-1.5">
+            <If when={isSelectKind()}>
+              <View class="flex-row flex-wrap gap-2">
+                <Checkbox
+                  label={t("web.note.base.strictOptions")}
+                  checked={strictOptions()}
+                  onChange={(v) => {
+                    strictOptions.set(v);
+                    if (v) allowCreateOption.set(false);
+                  }}
+                />
+                <Checkbox
+                  label={t("web.note.base.allowCreateOption")}
+                  checked={allowCreateOption()}
+                  onChange={(v) => {
+                    allowCreateOption.set(v);
+                    if (v) strictOptions.set(false);
+                  }}
+                />
+              </View>
+            </If>
+            <If when={isNumberKind()}>
+              <View class="flex-row items-center gap-1.5">
+                <Input
+                  value={minVal()}
+                  placeholder={t("web.note.base.minValue")}
+                  onChange={(e) => minVal.set(e.value)}
+                  class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
+                />
+                <Input
+                  value={maxVal()}
+                  placeholder={t("web.note.base.maxValue")}
+                  onChange={(e) => maxVal.set(e.value)}
+                  class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
+                />
+              </View>
+            </If>
+            <If when={isTextKind()}>
               <Input
-                value={minVal()}
-                placeholder={t("web.note.base.minValue")}
-                onChange={(e) => minVal.set(e.value)}
-                class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
+                value={pattern()}
+                placeholder={t("web.note.base.pattern")}
+                onChange={(e) => pattern.set(e.value)}
+                class="h-6 w-full rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
               />
-              <Input
-                value={maxVal()}
-                placeholder={t("web.note.base.maxValue")}
-                onChange={(e) => maxVal.set(e.value)}
-                class="h-6 min-w-0 flex-1 rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
-              />
-            </View>
-          </If>
-          <If when={isTextKind()}>
-            <Input
-              value={pattern()}
-              placeholder={t("web.note.base.pattern")}
-              onChange={(e) => pattern.set(e.value)}
-              class="h-6 w-full rounded-sm border border-line bg-side px-1.5 font-mono text-xs text-ink"
-            />
-          </If>
-        </View>
+            </If>
+          </View>
 
-        <View class="flex-row items-center justify-between gap-2 pt-1">
-          <If when={props.column.isPrimary !== true} else={<View />}>
-            <Button size="compact" tone="quiet" icon="delete" disabled={saving()} testID={`base-schema-delete-${props.column.id}`} onPress={deleteColumn}>
-              {t("web.note.base.deleteColumn")}
+          <View class="flex-row items-center justify-between gap-2 pt-1">
+            <If when={props.column.isPrimary !== true} else={<View />}>
+              <Button size="compact" tone="quiet" icon="delete" disabled={saving()} testID={`base-schema-delete-${props.column.id}`} onPress={deleteColumn}>
+                {t("web.note.base.deleteColumn")}
+              </Button>
+            </If>
+            <Button size="compact" tone="primary" disabled={saving()} testID={`base-schema-save-${props.column.id}`} onPress={saveChanges}>
+              {t("web.base.form.save")}
             </Button>
-          </If>
-          <Button size="compact" tone="primary" disabled={saving()} testID={`base-schema-save-${props.column.id}`} onPress={saveChanges}>
-            {t("web.base.form.save")}
-          </Button>
+          </View>
         </View>
-      </View>
+      </Scroll>
     </Popover>
   );
 }

@@ -74,7 +74,6 @@ export function IssuesToolbar(props: {
           testID="issue-filter-popover"
           role="button"
           accessibilityLabel={t("web.issue.page.filter")}
-          tooltip={<Bubble text={t("web.issue.page.filter")} />}
           class={`h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-line px-2.5 ${
             popoverFilterCount() > 0 ? "bg-selected" : "bg-page hover:bg-hover"
           } ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px`}

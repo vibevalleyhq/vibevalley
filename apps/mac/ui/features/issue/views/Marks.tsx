@@ -215,6 +215,8 @@ export function AgentFaceOf(props: {
   runtime?: string | undefined;
   size?: number;
   showIdentity?: boolean | undefined;
+  /** With showIdentity, also print the name; cards keep only face + code and leave the name to the tooltip. */
+  showName?: boolean | undefined;
   showMode?: boolean | undefined;
 }) {
   const found = useAgent(() => props.agent);
@@ -246,7 +248,9 @@ export function AgentFaceOf(props: {
         <View accessible accessibilityLabel={tooltipText()} tooltip={<Bubble text={tooltipText()} />} class="min-w-0 flex-row items-center gap-1">
           {face()}
           <AgentCodeBadge code={agent().code} external={agent().mode === "external"} compact />
-          <Text class="min-w-0 shrink truncate text-2xs text-ink">{agent().name}</Text>
+          <If when={props.showName !== false}>
+            <Text class="min-w-0 shrink truncate text-2xs text-ink">{agent().name}</Text>
+          </If>
           <If when={props.showMode === true}>
             <AgentModeBadge mode={agent().mode} compact />
           </If>
@@ -257,7 +261,13 @@ export function AgentFaceOf(props: {
 }
 
 /** Who works it: the helper's face, the orchestrator's head, or a dashed circle for nobody yet. A task has none. */
-export function CardFace(props: { card: BoardCard; size?: number; showIdentity?: boolean | undefined; showMode?: boolean | undefined }) {
+export function CardFace(props: {
+  card: BoardCard;
+  size?: number;
+  showIdentity?: boolean | undefined;
+  showName?: boolean | undefined;
+  showMode?: boolean | undefined;
+}) {
   const size = () => props.size ?? 18;
   return (
     <If
@@ -270,13 +280,14 @@ export function CardFace(props: { card: BoardCard; size?: number; showIdentity?:
               runtime={props.card.kind === "issue" ? (props.card.session ?? props.card.sessions.at(-1))?.runtime : undefined}
               size={size()}
               showIdentity={props.showIdentity}
+              showName={props.showName}
               showMode={props.showMode}
             />
           )}
         </If>
       }
     >
-      <AgentFaceOf agent={defaultOrchestrator} size={size()} showIdentity={props.showIdentity} showMode={props.showMode} />
+      <AgentFaceOf agent={defaultOrchestrator} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
     </If>
   );
 }

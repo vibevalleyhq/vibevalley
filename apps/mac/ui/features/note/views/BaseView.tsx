@@ -110,6 +110,8 @@ export function BaseView(props: BaseViewProps) {
   const optimisticCells = signal<ReadonlyMap<string, Readonly<Record<string, BaseCellValue>>>>(new Map());
   const cellErrors = signal<ReadonlyMap<string, string>>(new Map());
   const focusedCell = signal<{ readonly rowId: string; readonly colId: string } | undefined>(undefined);
+  // While a cell picker or editor is open, arrow keys belong to it; moving the grid focus underneath desyncs them.
+  const cellEditing = signal(false);
   const summaryPickerColId = signal<string | undefined>(undefined);
 
   // Drag state
@@ -255,9 +257,8 @@ export function BaseView(props: BaseViewProps) {
       cells[col.id] = col.defaultValue ?? defaultCellForColumn(col);
     }
     const titleCol = rawColumns().find((c) => c.isPrimary === true) ?? rawColumns().find((c) => c.kind === "text");
-    if (titleCol && !titleCol.defaultValue) {
-      cells[titleCol.id] = { _tag: "text", value: `${t("web.note.base.addRow")} ${rows().length + 1}` };
-    }
+    // Leave the title empty: a placeholder like "New row 11" would be saved as real data.
+    if (titleCol && !titleCol.defaultValue) cells[titleCol.id] = { _tag: "text", value: "" };
     void Promise.resolve(
       props.onUpsertRow({
         id: props.note.id,
@@ -335,7 +336,7 @@ export function BaseView(props: BaseViewProps) {
   };
 
   createEffect(
-    () => focusedCell(),
+    () => (cellEditing() ? undefined : focusedCell()),
     (cur) => {
       if (cur === undefined) return;
       const offs = [
@@ -670,7 +671,7 @@ export function BaseView(props: BaseViewProps) {
               value={viewKind()}
               onChange={switchViewKind}
               options={[
-                { value: "table", label: t("web.note.base.table"), icon: "log" },
+                { value: "table", label: t("web.note.base.table"), icon: "issues" },
                 { value: "board", label: t("web.note.base.board"), icon: "catalog" },
                 { value: "gallery", label: t("web.note.base.gallery"), icon: "image" },
                 { value: "timeline", label: t("web.note.base.timeline"), icon: "clock" },
@@ -997,6 +998,7 @@ export function BaseView(props: BaseViewProps) {
                                               errorMessage={cellErrors().get(`${row().id}:${col().id}`)}
                                               onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
                                               onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
+                                              onEditingChange={(v) => cellEditing.set(v)}
                                               onCommitCell={(colId, next) => commitCell(row(), colId, next)}
                                               onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
                                               onOpenNote={props.onOpenNote}

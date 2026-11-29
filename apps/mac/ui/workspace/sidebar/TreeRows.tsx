@@ -7,6 +7,7 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { ActiveBar } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
+import { middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { act, hostApi } from "../../infra/bridge";
 import { useVdpNode } from "../../infra/vdpProbe";
@@ -355,7 +356,7 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
                   </Text>
                   <If when={props.parentHint}>{(hint) => <Text class="shrink truncate text-2xs text-faint">{hint()}</Text>}</If>
                 </View>
-                <Text testID={`sidebar-repo-path-${props.repo.name}`} class="truncate font-mono text-2xs text-faint">
+                <Text testID={`sidebar-repo-path-${props.repo.name}`} style={middleEllipsis} class="line-clamp-1 min-w-0 font-mono text-2xs text-faint">
                   {formatDisplayPath(props.repo.path)}
                 </Text>
               </View>

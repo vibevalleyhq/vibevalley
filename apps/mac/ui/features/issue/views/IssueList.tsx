@@ -461,7 +461,7 @@ function Row(props: {
         <If when={showOwner() ? props.card.issue.owner : undefined}>
           {(owner) => (
             <View testID="row-owner" class="max-w-44 shrink-0 flex-row items-center justify-center">
-              <OwnerMark owner={owner()} size={15} showIdentity={owner().kind === "agent"} showMode={props.wide && owner().kind === "agent"} />
+              <OwnerMark owner={owner()} size={15} showIdentity={owner().kind === "agent"} />
             </View>
           )}
         </If>

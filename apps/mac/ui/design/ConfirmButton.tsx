@@ -64,23 +64,25 @@ export function ConfirmButton(props: {
       <If when={armed()}>
         <View role="group" class="flex-row flex-wrap items-center gap-2">
           <If when={props.question}>
-            <Text class={`text-sm font-medium ${primary() ? "text-ok-ink" : "text-berry"}`}>{props.question}</Text>
+            <Text class={`w-full text-sm leading-snug ${primary() ? "text-ok-ink" : "text-berry"}`}>{props.question}</Text>
           </If>
-          <Button
-            size="compact"
-            tone={props.tone ?? "danger"}
-            disabled={props.disabled}
-            testID={props.testid && `${props.testid}-sure`}
-            onPress={() => {
-              armed.set(false);
-              void props.onConfirm();
-            }}
-          >
-            {props.confirm ?? props.label}
-          </Button>
-          <Button size="compact" tone="quiet" onPress={() => armed.set(false)}>
-            {t("web.base.form.never")}
-          </Button>
+          <View class="ml-auto flex-row items-center gap-2">
+            <Button size="compact" tone="quiet" onPress={() => armed.set(false)}>
+              {t("web.base.form.never")}
+            </Button>
+            <Button
+              size="compact"
+              tone={props.tone ?? "danger"}
+              disabled={props.disabled}
+              testID={props.testid && `${props.testid}-sure`}
+              onPress={() => {
+                armed.set(false);
+                void props.onConfirm();
+              }}
+            >
+              {props.confirm ?? props.label}
+            </Button>
+          </View>
         </View>
       </If>
     </Popover>

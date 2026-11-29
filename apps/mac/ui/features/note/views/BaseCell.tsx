@@ -56,6 +56,8 @@ export interface BaseCellContext {
   readonly onOpenMedia?: ((rowId: string, colId: string) => void) | undefined;
   readonly onFocusCell?: (() => void) | undefined;
   readonly onNavigateCell?: ((dir: BaseCellNavDirection) => void) | undefined;
+  /** Reports when this cell's picker or editor is open so grid arrow keys stay with the picker. */
+  readonly onEditingChange?: ((editing: boolean) => void) | undefined;
 }
 
 function SelectPill(props: { readonly label: string; readonly color?: string | undefined }) {
@@ -168,6 +170,10 @@ export function BaseCellControl(props: BaseCellContext) {
   const designHost = useDesignHost();
   const editing = signal(false);
   const popoverOpen = signal(false);
+  createEffect(
+    () => editing() || popoverOpen(),
+    (busy) => props.onEditingChange?.(busy),
+  );
   const query = signal("");
   const draft = signal("");
   const draftTotal = signal("100");
@@ -430,7 +436,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center justify-between rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
                 <If when={!textVal()}>
                   <Icon name="check" size={12} tone="accent" />
                 </If>
@@ -939,7 +945,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
               </View>
               <Each of={issueOptions()} key={(opt) => opt.value}>
                 {(opt) => (
@@ -1012,7 +1018,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
               </View>
               <Each of={noteOptions()} key={(opt) => opt.value}>
                 {(opt) => (
@@ -1081,7 +1087,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 }}
                 class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
               >
-                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <Text class="text-xs text-faint">{t("web.note.base.clearValue")}</Text>
               </View>
               <Each of={agentOptions()} key={(opt) => opt.value}>
                 {(opt) => (

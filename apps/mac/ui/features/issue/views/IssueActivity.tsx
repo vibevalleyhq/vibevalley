@@ -14,7 +14,7 @@ import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
+import { api, newSendKey } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
 import { useCollabSlice } from "../../../infra/frame";
@@ -164,6 +164,8 @@ export function IssueActivity(props: {
   const notesQuery = useNotes(() => ({}));
   const allNotes = computed(() => ready(notesQuery, []));
   const commentDraft = signal("");
+  // The server refuses comments on closed issues; say so up front instead of after the user typed one.
+  const closedForComments = () => props.issue.status === "done" || props.issue.status === "canceled";
 
   const ownTimelineQuery = useIssueTimeline(
     () => props.issue,
@@ -192,20 +194,28 @@ export function IssueActivity(props: {
     return () => chrome?.setTrajectoryHref(undefined);
   });
 
+  // act.busy() only flips after the first await, so one keystroke reaching both onSubmit and the button
+  // could post twice; the synchronous flag plus a per-draft sendKey lets the server drop the duplicate.
+  let sending = false;
   const sendComment = () => {
     const raw = untracked(commentDraft);
     const text = raw.trim();
-    if (!text || act.busy()) return;
+    if (!text || sending || act.busy() || untracked(closedForComments)) return;
+    sending = true;
+    const sendKey = newSendKey();
     commentDraft.set("");
     void act
       .run(async () => {
-        await api.issue.comment.create({ id: props.issue.id, text });
+        await api.issue.comment.create({ id: props.issue.id, text, sendKey });
         await queries.invalidate({ prefix: ["issues", "conversation", props.issue.id] });
         await queries.invalidate({ prefix: ["issues", "timeline", props.issue.id] });
         return true;
       })
       .then((ok) => {
         if (ok !== true && untracked(commentDraft) === "") commentDraft.set(raw);
+      })
+      .finally(() => {
+        sending = false;
       });
   };
 
@@ -267,22 +277,22 @@ export function IssueActivity(props: {
           multiline
           testID="issue-comment-input"
           accessibilityLabel={t("web.issue.conversation.placeholder")}
-          placeholder={t("web.issue.conversation.placeholder")}
+          placeholder={closedForComments() ? t("web.issue.conversation.closedPlaceholder") : t("web.issue.conversation.placeholder")}
           value={commentDraft()}
-          readonly={act.busy()}
+          readonly={act.busy() || closedForComments()}
           submitBehavior="submit"
           onChange={(e) => commentDraft.set(e.value)}
           onSubmit={sendComment}
           class="min-h-17 max-h-40 w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm leading-relaxed text-ink placeholder:text-faint"
         />
         <View class="flex-row items-center justify-between border-t border-line bg-side px-3 py-2">
-          <Text class="text-2xs text-faint">Enter</Text>
+          <Text class="text-2xs text-faint">{closedForComments() ? t("web.issue.conversation.closedHint") : t("web.issue.conversation.sendHint")}</Text>
           <Button
             size="compact"
             tone="primary"
             icon="send"
             testID="issue-comment-send"
-            disabled={act.busy() || commentDraft().trim() === ""}
+            disabled={act.busy() || closedForComments() || commentDraft().trim() === ""}
             onPress={sendComment}
           >
             {t("web.issue.conversation.postComment")}
