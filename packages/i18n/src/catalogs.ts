@@ -2617,8 +2617,8 @@ export const catalogs = {
         toggleTitlePlaceholder: "折叠标题…",
         toggleBodyPlaceholder: "折叠内容…",
         calloutPlaceholder: "提示正文…",
-        addCol: "+列",
-        addRow: "+行",
+        addCol: "新增列",
+        addRow: "新增行",
         tableAlign: "切换列对齐",
         tableMoveColLeft: "列左移",
         tableMoveColRight: "列右移",
@@ -3090,6 +3090,7 @@ export const catalogs = {
         stateEmpty: "暂无协同状态键值",
         saveSource: "应用源码",
       },
+      fallback: { title: "内容渲染异常，已安全隔离", retry: "重试" },
     },
     "web.orchestrator": {
       looks: {
@@ -7144,8 +7145,8 @@ export const catalogs = {
         toggleTitlePlaceholder: "Toggle heading…",
         toggleBodyPlaceholder: "Toggle notes…",
         calloutPlaceholder: "Callout content…",
-        addCol: "+Col",
-        addRow: "+Row",
+        addCol: "Add column",
+        addRow: "Add row",
         tableAlign: "Cycle alignment",
         tableMoveColLeft: "Move column left",
         tableMoveColRight: "Move column right",
@@ -7617,6 +7618,7 @@ export const catalogs = {
         stateEmpty: "No collaborative state keys yet",
         saveSource: "Apply Source",
       },
+      fallback: { title: "Section isolated after a render error", retry: "Retry" },
     },
     "web.orchestrator": {
       looks: {
@@ -12018,6 +12020,8 @@ export interface Messages {
   "web.note.export.pdfReady": { readonly pages: string | number };
   "web.note.export.pdfSlides": undefined;
   "web.note.export.pngReady": undefined;
+  "web.note.fallback.retry": undefined;
+  "web.note.fallback.title": undefined;
   "web.note.files.codeMode": undefined;
   "web.note.files.htmlPreviewMode": undefined;
   "web.note.issue.empty": undefined;

@@ -1538,15 +1538,171 @@ export function moveBlockToDropTarget(blocks: readonly DocBlock[], draggedId: st
 
 type TableBlock = Extract<DocBlock, { type: "table" }>;
 
+export const DEFAULT_TABLE_COL_WIDTH = 180;
+export const MIN_TABLE_COL_WIDTH = 96;
+export const DEFAULT_TABLE_ROW_HEIGHT = 34;
+export const MIN_TABLE_ROW_HEIGHT = 28;
+
+function distributeProportionalWidths(weights: readonly number[], targetTotal: number, minColWidth: number): number[] {
+  const count = weights.length;
+  if (count === 0) return [];
+  const effectiveMin = targetTotal >= count * minColWidth ? minColWidth : Math.max(1, Math.floor(targetTotal / count));
+  const rawSum = weights.reduce((acc, w) => acc + w, 0);
+  if (rawSum <= 0) {
+    const base = Math.floor(targetTotal / count);
+    const rem = targetTotal - base * count;
+    return weights.map((_, idx) => base + (idx < rem ? 1 : 0));
+  }
+
+  // Iteratively lock columns that would fall below effectiveMin so remaining columns share remaining budget proportionally.
+  const locked: (number | undefined)[] = Array.from({ length: count }, () => undefined);
+  let remainingBudget = targetTotal;
+  let unlockedWeightSum = rawSum;
+
+  for (;;) {
+    let newlyLocked = false;
+    for (let i = 0; i < count; i += 1) {
+      if (locked[i] !== undefined) continue;
+      const w = weights[i] ?? 0;
+      const share = (w / unlockedWeightSum) * remainingBudget;
+      if (share < effectiveMin) {
+        locked[i] = effectiveMin;
+        remainingBudget -= effectiveMin;
+        unlockedWeightSum -= w;
+        newlyLocked = true;
+      }
+    }
+    if (!newlyLocked || unlockedWeightSum <= 0) break;
+  }
+
+  const out: number[] = Array.from({ length: count }, () => 0);
+  const remainders: { readonly idx: number; readonly frac: number }[] = [];
+  let allocated = 0;
+
+  for (let i = 0; i < count; i += 1) {
+    const fixed = locked[i];
+    if (fixed !== undefined) {
+      out[i] = fixed;
+      allocated += fixed;
+    } else {
+      const w = weights[i] ?? 0;
+      const exact = unlockedWeightSum > 0 ? (w / unlockedWeightSum) * remainingBudget : effectiveMin;
+      const floored = Math.max(effectiveMin, Math.floor(exact));
+      out[i] = floored;
+      allocated += floored;
+      remainders.push({ idx: i, frac: exact - floored });
+    }
+  }
+
+  let leftover = targetTotal - allocated;
+  remainders.sort((a, b) => b.frac - a.frac);
+  for (let k = 0; k < leftover && remainders.length > 0; k += 1) {
+    const target = remainders[k % remainders.length];
+    out[target.idx] = (out[target.idx] ?? 0) + 1;
+  }
+  if (leftover < 0) {
+    for (let i = count - 1; i >= 0 && leftover < 0; i -= 1) {
+      const canDrop = Math.max(0, (out[i] ?? 0) - effectiveMin);
+      const drop = Math.min(canDrop, -leftover);
+      out[i] = (out[i] ?? 0) - drop;
+      leftover += drop;
+    }
+  }
+
+  return out;
+}
+
+/** Computes rendered table column widths: fills containerWidth proportionally when unset/smaller, preserving horizontal scroll when explicit widths exceed container. */
+export function computeTableColumnWidths(
+  colCount: number,
+  explicitWidths: readonly number[] | undefined,
+  containerWidth: number,
+  minColWidth = MIN_TABLE_COL_WIDTH,
+  defaultColWidth = DEFAULT_TABLE_COL_WIDTH,
+): number[] {
+  if (colCount <= 0) return [];
+  const baseWidths = Array.from({ length: colCount }, (_, idx) => {
+    const w = explicitWidths?.[idx];
+    return typeof w === "number" && Number.isFinite(w) && w >= minColWidth ? Math.round(w) : defaultColWidth;
+  });
+  const avail = Math.round(containerWidth);
+  if (avail <= 0) return baseWidths;
+
+  const hasExplicit = explicitWidths !== undefined && explicitWidths.length > 0;
+  const rawTotal = baseWidths.reduce((sum, w) => sum + w, 0);
+  if (hasExplicit && rawTotal > avail) {
+    return baseWidths;
+  }
+
+  const minTotal = colCount * minColWidth;
+  if (avail < minTotal) {
+    return hasExplicit ? baseWidths.map((w) => Math.max(minColWidth, w)) : Array.from({ length: colCount }, () => minColWidth);
+  }
+
+  const weights = hasExplicit ? baseWidths : Array.from({ length: colCount }, () => 1);
+  return distributeProportionalWidths(weights, avail, minColWidth);
+}
+
+/** Computes updated persisted columnWidths while dragging column `colIdx` right border by `deltaX`. */
+export function computeTableDraggedColumnWidths(
+  displayedWidths: readonly number[],
+  colIdx: number,
+  deltaX: number,
+  containerWidth: number,
+  minColWidth = MIN_TABLE_COL_WIDTH,
+): number[] {
+  const count = displayedWidths.length;
+  if (colIdx < 0 || colIdx >= count) return [...displayedWidths];
+  const rounded = displayedWidths.map((w) => Math.max(minColWidth, Math.round(w)));
+  const currentTotal = rounded.reduce((sum, w) => sum + w, 0);
+  const avail = Math.round(containerWidth);
+  const nextLeft = Math.max(minColWidth, Math.round((rounded[colIdx] ?? DEFAULT_TABLE_COL_WIDTH) + deltaX));
+
+  if (avail > 0 && currentTotal <= avail + 1 && colIdx < count - 1) {
+    const leftBase = rounded[colIdx] ?? DEFAULT_TABLE_COL_WIDTH;
+    const rightBase = rounded[colIdx + 1] ?? DEFAULT_TABLE_COL_WIDTH;
+    const actualDelta = nextLeft - leftBase;
+    const nextRight = Math.max(minColWidth, rightBase - actualDelta);
+    return rounded.map((w, idx) => {
+      if (idx === colIdx) return nextLeft;
+      if (idx === colIdx + 1) return nextRight;
+      return w;
+    });
+  }
+
+  return rounded.map((w, idx) => (idx === colIdx ? nextLeft : w));
+}
+
+function normalizedRowHeights(block: TableBlock): number[] | undefined {
+  if (block.rowHeights === undefined) return undefined;
+  const headerH =
+    typeof block.rowHeights[0] === "number" && block.rowHeights[0] >= MIN_TABLE_ROW_HEIGHT ? Math.round(block.rowHeights[0]) : DEFAULT_TABLE_ROW_HEIGHT;
+  const body = block.rows.map((_, idx) => {
+    const h = block.rowHeights?.[idx + 1];
+    return typeof h === "number" && h >= MIN_TABLE_ROW_HEIGHT ? Math.round(h) : DEFAULT_TABLE_ROW_HEIGHT;
+  });
+  return [headerH, ...body];
+}
+
 export function addTableRow(block: TableBlock): TableBlock {
   const emptyRow = block.headers.map(() => "");
-  return { ...block, rows: [...block.rows, emptyRow] };
+  const heights = normalizedRowHeights(block);
+  return {
+    ...block,
+    rows: [...block.rows, emptyRow],
+    ...(heights !== undefined ? { rowHeights: [...heights, DEFAULT_TABLE_ROW_HEIGHT] } : {}),
+  };
 }
 
 export function insertTableRowAt(block: TableBlock, index: number): TableBlock {
   const clamped = Math.max(0, Math.min(block.rows.length, index));
   const emptyRow = block.headers.map(() => "");
-  return { ...block, rows: [...block.rows.slice(0, clamped), emptyRow, ...block.rows.slice(clamped)] };
+  const heights = normalizedRowHeights(block);
+  return {
+    ...block,
+    rows: [...block.rows.slice(0, clamped), emptyRow, ...block.rows.slice(clamped)],
+    ...(heights !== undefined ? { rowHeights: [...heights.slice(0, clamped + 1), DEFAULT_TABLE_ROW_HEIGHT, ...heights.slice(clamped + 1)] } : {}),
+  };
 }
 
 export function moveTableRow(block: TableBlock, fromIndex: number, toIndex: number): TableBlock {
@@ -1557,12 +1713,25 @@ export function moveTableRow(block: TableBlock, fromIndex: number, toIndex: numb
   const [moved] = next.splice(fromIndex, 1);
   if (moved === undefined) return block;
   next.splice(toIndex, 0, moved);
-  return { ...block, rows: next };
+  const heights = normalizedRowHeights(block);
+  let nextHeights: number[] | undefined;
+  if (heights !== undefined) {
+    const bodyHeights = heights.slice(1);
+    const [movedH] = bodyHeights.splice(fromIndex, 1);
+    if (movedH !== undefined) bodyHeights.splice(toIndex, 0, movedH);
+    nextHeights = [heights[0] ?? DEFAULT_TABLE_ROW_HEIGHT, ...bodyHeights];
+  }
+  return { ...block, rows: next, ...(nextHeights !== undefined ? { rowHeights: nextHeights } : {}) };
 }
 
 export function removeTableRow(block: TableBlock, rowIndex: number): TableBlock {
   if (block.rows.length <= 1) return block;
-  return { ...block, rows: block.rows.filter((_, idx) => idx !== rowIndex) };
+  const heights = normalizedRowHeights(block);
+  return {
+    ...block,
+    rows: block.rows.filter((_, idx) => idx !== rowIndex),
+    ...(heights !== undefined ? { rowHeights: [heights[0] ?? DEFAULT_TABLE_ROW_HEIGHT, ...heights.slice(1).filter((_, idx) => idx !== rowIndex)] } : {}),
+  };
 }
 
 export function addTableColumn(block: TableBlock): TableBlock {
@@ -2403,7 +2572,8 @@ function blockToMarkdown(block: DocBlock): string {
       return `\`\`\`mermaid\n${block.source}\n\`\`\``;
     case "table": {
       if (block.headers.length === 0) return "";
-      const head = `| ${block.headers.join(" | ")} |`;
+      const formatCell = (raw: string): string => raw.replace(/\r?\n/gu, "<br>").replace(/(?<!\\)\|/gu, "\\|");
+      const head = `| ${block.headers.map(formatCell).join(" | ")} |`;
       const sep = `| ${block.headers
         .map((_, idx) => {
           const align = block.alignments?.[idx];
@@ -2413,7 +2583,7 @@ function blockToMarkdown(block: DocBlock): string {
           return "---";
         })
         .join(" | ")} |`;
-      const rows = block.rows.map((r) => `| ${block.headers.map((_, idx) => r[idx] ?? "").join(" | ")} |`);
+      const rows = block.rows.map((r) => `| ${block.headers.map((_, idx) => formatCell(r[idx] ?? "")).join(" | ")} |`);
       return [head, sep, ...rows].join("\n");
     }
     case "bookmark": {
@@ -2477,8 +2647,39 @@ export function blocksToMarkdown(blocks: readonly DocBlock[]): string {
 function parsePipeCells(line: string): string[] | undefined {
   const trimmed = line.trim();
   if (!trimmed.includes("|")) return undefined;
-  const inner = trimmed.replace(/^\|/u, "").replace(/\|$/u, "");
-  const cells = inner.split("|").map((c) => c.trim());
+
+  let inner = trimmed;
+  if (inner.startsWith("|")) inner = inner.slice(1);
+  if (inner.endsWith("|") && !inner.endsWith("\\|")) inner = inner.slice(0, -1);
+
+  const cells: string[] = [];
+  let cur = "";
+  let inBackticks = false;
+
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i] ?? "";
+    if (ch === "\\" && inner[i + 1] === "|") {
+      cur += "|";
+      i += 1;
+      continue;
+    }
+    if (ch === "`") {
+      if (inBackticks) {
+        inBackticks = false;
+      } else if (inner.indexOf("`", i + 1) !== -1) {
+        inBackticks = true;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === "|" && !inBackticks) {
+      cells.push(cur.trim().replace(/<br\s*\/?>/giu, "\n"));
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  cells.push(cur.trim().replace(/<br\s*\/?>/giu, "\n"));
   return cells.length > 0 ? cells : undefined;
 }
 

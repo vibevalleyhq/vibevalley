@@ -20,10 +20,16 @@ import { renderScenarioGalleryHtml } from "./gallery.ts";
 import {
   assertImagesLoaded,
   assertInlineLayoutStable,
+  assertNoBlankFixtureCells,
   assertNoClippingOverflow,
+  assertNoDuplicateGlyphPrefix,
+  assertSurfaceContrast,
+  assertTableFillsContainer,
   findBrokenImages,
   type InlineStabilityOptions,
   type LayoutDiffResult,
+  type SurfaceContrastOptions,
+  type TableFillOptions,
 } from "./layout.ts";
 import { type ScenarioRecordingRecord, ScenarioRecordingRecordSchema, VdpRecorder } from "./recorder.ts";
 
@@ -285,7 +291,7 @@ export class VdpScenarioContext {
     }
   }
 
-  async assertImagesLoaded(label = "images-loaded", view?: string): Promise<void> {
+  private async dumpLayoutWaitingImages(view?: string): Promise<VdpLayoutDump> {
     const deadline = Date.now() + 800;
     let dump = await this.dumpLayout(view);
     while (Date.now() < deadline) {
@@ -296,9 +302,13 @@ export class VdpScenarioContext {
       await this.settle(50);
       dump = await this.dumpLayout(view);
     }
+    return dump;
+  }
+
+  private recordAssertion(label: string, fn: () => void, successDetail?: string): void {
     try {
-      assertImagesLoaded(dump);
-      this.recordedChecks.push({ name: label, passed: true, detail: `route=${this.activeRoute}` });
+      fn();
+      this.recordedChecks.push({ name: label, passed: true, detail: successDetail ?? `route=${this.activeRoute}` });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.recordedChecks.push({ name: label, passed: false, detail: msg });
@@ -306,18 +316,68 @@ export class VdpScenarioContext {
     }
   }
 
+  async assertImagesLoaded(label = "images-loaded", view?: string): Promise<void> {
+    const dump = await this.dumpLayoutWaitingImages(view);
+    this.recordAssertion(label, () => assertImagesLoaded(dump));
+  }
+
   async assertNoClippingOverflow(
     label = "no-clipping-overflow",
     opts?: { readonly view?: string; readonly tolerancePx?: number; readonly ignoreIdPrefixes?: readonly string[] },
   ): Promise<void> {
     const dump = await this.dumpLayout(opts?.view);
-    try {
-      assertNoClippingOverflow(dump, opts);
-      this.recordedChecks.push({ name: label, passed: true, detail: `route=${this.activeRoute}` });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.recordedChecks.push({ name: label, passed: false, detail: msg });
-      throw err;
+    this.recordAssertion(label, () => assertNoClippingOverflow(dump, opts));
+  }
+
+  async assertNoDuplicateGlyphPrefix(
+    label = "no-duplicate-glyph-prefix",
+    opts?: { readonly view?: string; readonly ignoreIdPrefixes?: readonly string[] },
+  ): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertNoDuplicateGlyphPrefix(dump, opts));
+  }
+
+  async assertTableFillsContainer(label = "table-fills-container", opts?: TableFillOptions & { readonly view?: string }): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertTableFillsContainer(dump, opts));
+  }
+
+  async assertNoBlankFixtureCells(label = "no-blank-fixture-cells", opts?: { readonly view?: string; readonly testIdPrefix?: string }): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertNoBlankFixtureCells(dump, opts?.testIdPrefix));
+  }
+
+  async assertSurfaceContrast(label = "surface-contrast", opts?: SurfaceContrastOptions & { readonly view?: string }): Promise<void> {
+    const dump = await this.dumpLayout(opts?.view);
+    this.recordAssertion(label, () => assertSurfaceContrast(dump, opts));
+  }
+
+  async assertLayoutChecks(
+    label: string,
+    opts?: {
+      readonly view?: string;
+      readonly tolerancePx?: number;
+      readonly ignoreIdPrefixes?: readonly string[];
+      readonly tableFillsContainer?: boolean | TableFillOptions;
+      readonly noBlankFixtureCells?: boolean | string;
+      readonly surfaceContrast?: boolean | SurfaceContrastOptions;
+    },
+  ): Promise<void> {
+    const dump = await this.dumpLayoutWaitingImages(opts?.view);
+    this.recordAssertion(`${label}-images`, () => assertImagesLoaded(dump));
+    this.recordAssertion(`${label}-clipping`, () => assertNoClippingOverflow(dump, opts));
+    this.recordAssertion(`${label}-glyphs`, () => assertNoDuplicateGlyphPrefix(dump, opts));
+    if (opts?.surfaceContrast !== false) {
+      const contrastOpts = typeof opts?.surfaceContrast === "object" ? opts.surfaceContrast : undefined;
+      this.recordAssertion(`${label}-contrast`, () => assertSurfaceContrast(dump, contrastOpts));
+    }
+    if (opts?.tableFillsContainer !== undefined && opts.tableFillsContainer !== false) {
+      const tableOpts = typeof opts.tableFillsContainer === "object" ? opts.tableFillsContainer : undefined;
+      this.recordAssertion(`${label}-table-width`, () => assertTableFillsContainer(dump, tableOpts));
+    }
+    if (opts?.noBlankFixtureCells !== undefined && opts.noBlankFixtureCells !== false) {
+      const cellPrefix = typeof opts.noBlankFixtureCells === "string" ? opts.noBlankFixtureCells : undefined;
+      this.recordAssertion(`${label}-table-cells`, () => assertNoBlankFixtureCells(dump, cellPrefix));
     }
   }
 

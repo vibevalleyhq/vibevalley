@@ -1,5 +1,5 @@
 import "../../../infra/polyfill";
-import type { RichNodeJSON } from "nsh/base";
+import { Bold, Code, createRichEditor, Document, HardBreak, Italic, Paragraph, richExtension, RichLink, Strike, type RichNodeJSON } from "nsh/base";
 import { describe, expect, test } from "nsh/test";
 
 import { createVvRefNode, markdownToRichDoc, markdownToRichNodes, richDocToMarkdown, splitRichDocToParagraphMarkdowns } from "./richInlineCodec";
@@ -86,5 +86,25 @@ describe("richInlineCodec", () => {
     };
     expect(splitRichDocToParagraphMarkdowns(doc)).toEqual(["First **para**", "Second line 1\nSecond line 2"]);
     expect(richDocToMarkdown(doc)).toBe("First **para**\nSecond line 1\nSecond line 2");
+  });
+
+  test("allows inline code inside bold, italic, strike, and link marks in RichEditor without schema errors", () => {
+    const samples = [
+      "**机器 1 条命令退出码 `0`**：`build` / 启进程 / 请求核心接口返回 200",
+      "**use `a * b` here**",
+      "*italic `code` text*",
+      "~~strike `code` text~~",
+      "[docs `api`](https://vibevalley.dev)",
+    ];
+    const InlineCode = Code.extend({ mark: { excludes: "" } });
+    for (const sample of samples) {
+      const doc = markdownToRichDoc(sample);
+      const ed = createRichEditor({
+        extensions: [Document, Paragraph, richExtension("text"), HardBreak, Bold, Italic, InlineCode, Strike, RichLink],
+        doc,
+      });
+      expect(richDocToMarkdown(ed.doc)).toBe(sample);
+      ed.dispose();
+    }
   });
 });

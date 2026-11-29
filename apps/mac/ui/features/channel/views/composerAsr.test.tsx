@@ -131,7 +131,9 @@ test("Composer distinguishes transcribing vs polishing phases and supports one-c
   await app.type("id:composer-input", "备注：");
   await app.press("id:composer-dictate");
   await fake.pumpUntil(app, () => app.count("id:composer-dictating") === 1);
-  expect(app.texts()).toContain("正在听写…");
+  expect(app.count("id:composer-dictate-timer")).toBe(1);
+  expect(app.texts()).toContain("0:00");
+  expect(app.count("id:composer-waveform")).toBe(1);
 
   // Stop recording -> enters "识别中…" (finishing).
   await app.press("id:composer-dictate");
@@ -199,4 +201,74 @@ test("Composer hides raw revert when transcript is unchanged and clears revert o
   await app.type("id:composer-input", "Hello, world!");
   await fake.pump(app);
   expect(app.count("id:composer-dictate-revert")).toBe(0);
+});
+
+test("Composer recording strip renders rolling multi-bar waveform, live timer, and stop button in Light, Dark, and reduceMotion", async () => {
+  setLocale("en");
+  for (const variant of [
+    { colorScheme: "light" as const, motion: "system" as const },
+    { colorScheme: "dark" as const, motion: "system" as const },
+    { colorScheme: "dark" as const, motion: "off" as const },
+  ]) {
+    const fake = fakeHost(scenarios.typical, { route: "/chat", locale: "en", motion: variant.motion });
+    let level = 0.0;
+    fake.respond("host.asrStart", () => {
+      level = 0.85;
+      return { phase: "listening", micLevel: level, text: "", partial: "", problem: null };
+    });
+    fake.respond("host.asrState", () => ({ phase: "listening", micLevel: level, text: "", partial: "", problem: null }));
+    fake.respond("host.asrStop", () => ({ phase: "idle", micLevel: 0, text: "", partial: "", problem: null }));
+
+    const app = await open("../../../app/main.tsx", {
+      width: 1200,
+      height: 820,
+      colorScheme: variant.colorScheme,
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+    await fake.pumpUntil(app, () => app.count("id:composer-dictate") === 1);
+
+    await app.press("id:composer-dictate");
+    await fake.pumpUntil(app, () => app.count("id:composer-dictating") === 1);
+    expect(app.count("id:composer-dictate-timer")).toBe(1);
+    expect(app.texts()).toContain("0:00");
+    expect(app.count("id:composer-waveform-bar-0")).toBe(1);
+    expect(app.count("id:composer-waveform-bar-31")).toBe(1);
+
+    const stripBox = app.layout("id:composer-dictating");
+    const stopBox = app.layout("id:composer-dictate");
+    const timerBox = app.layout("id:composer-dictate-timer");
+    expect(stripBox).not.toBeNull();
+    expect(stopBox).not.toBeNull();
+    expect(timerBox).not.toBeNull();
+    expect(timerBox!.x).toBeLessThan(stopBox!.x);
+
+    if (variant.motion !== "off") {
+      const clock = app.clock;
+      if (!clock) throw new Error("composerAsr.test.tsx requires a virtual clock");
+      // Advance clock with silence (0.0), pump it, then advance with speech (0.72) and verify rolling bars + timer 0:02.
+      level = 0.0;
+      await clock.fastForward(160);
+      await fake.pump(app);
+      await clock.fastForward(80);
+      level = 0.72;
+      await clock.fastForward(2_000);
+      await fake.pump(app);
+      await clock.fastForward(80);
+      await fake.pumpUntil(app, () => app.texts().includes("0:02"));
+      const quietBar = app.layout("id:composer-waveform-bar-30");
+      const activeBar = app.layout("id:composer-waveform-bar-31");
+      expect(quietBar).not.toBeNull();
+      expect(activeBar).not.toBeNull();
+      expect(quietBar!.height).toBe(3);
+      expect(activeBar!.height).toBeGreaterThan(8);
+    } else {
+      // With reduceMotion off, waveform renders static quantized envelope without rolling timer.
+      expect(app.layout("id:composer-waveform-bar-16")!.height).toBeGreaterThan(app.layout("id:composer-waveform-bar-0")!.height);
+    }
+
+    await app.press("id:composer-dictate");
+    await fake.pumpUntil(app, () => app.count("id:composer-dictating") === 0);
+  }
 });

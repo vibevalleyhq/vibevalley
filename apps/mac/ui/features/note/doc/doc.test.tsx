@@ -21,8 +21,11 @@ import {
   computeDocStats,
   computeFormatBarPlacement,
   computeSlideIndices,
+  computeTableColumnWidths,
+  computeTableDraggedColumnWidths,
   createDefaultBlock,
   cycleTableAlignment,
+  DEFAULT_TABLE_ROW_HEIGHT,
   deleteBlockById,
   deleteSelectedBlocks,
   detectSlashTrigger,
@@ -36,6 +39,7 @@ import {
   formatWikilinkToken,
   hasInlineRichTokens,
   insertBlockAfter,
+  insertTableRowAt,
   isCaretOnFirstLine,
   isCaretOnLastLine,
   isTurnIntoActive,
@@ -45,6 +49,7 @@ import {
   moveBlockById,
   moveBlockToDropTarget,
   moveSelectedBlocks,
+  moveTableRow,
   neighborBlockId,
   parseInlineLinkSegments,
   parseInlineMarkdownRuns,
@@ -802,5 +807,187 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(app.count("id:doc-batch-copy-md")).toBe(1);
     await app.press("id:doc-batch-clear");
     await app.waitFor("id:doc-batch-bar", { state: "gone" });
+  });
+
+  test("table full-width distribution, column/row resize persistence, and backtick/Markdown pipe parsing", () => {
+    // 1. Unset columnWidths distributes across containerWidth cleanly.
+    expect(computeTableColumnWidths(3, undefined, 720)).toEqual([240, 240, 240]);
+    const uneven = computeTableColumnWidths(3, undefined, 700);
+    expect(uneven).toEqual([234, 233, 233]);
+    expect(uneven.reduce((a, b) => a + b, 0)).toBe(700);
+
+    // 2. Smaller explicit widths scale proportionally to fill 100% of containerWidth.
+    expect(computeTableColumnWidths(2, [240, 120], 720)).toEqual([480, 240]);
+
+    // 3. Explicit widths exceeding containerWidth are preserved for horizontal scroll.
+    expect(computeTableColumnWidths(3, [400, 400, 300], 720)).toEqual([400, 400, 300]);
+
+    // 4. Dragging column border redistributes neighbor width inside container and overflows past minColWidth.
+    expect(computeTableDraggedColumnWidths([240, 240, 240], 0, -60, 720)).toEqual([180, 300, 240]);
+    expect(computeTableDraggedColumnWidths([240, 240, 240], 0, 200, 720)).toEqual([440, 96, 240]);
+
+    // 5. Row height persistence follows add/insert/move/remove row operations.
+    let tbl: Extract<DocBlock, { type: "table" }> = {
+      id: "t_heights",
+      type: "table",
+      headers: ["A", "B"],
+      rows: [
+        ["r0", "0"],
+        ["r1", "1"],
+      ],
+      rowHeights: [36, 52, 64],
+    };
+    tbl = addTableRow(tbl);
+    expect(tbl.rowHeights).toEqual([36, 52, 64, DEFAULT_TABLE_ROW_HEIGHT]);
+    tbl = insertTableRowAt(tbl, 1);
+    expect(tbl.rowHeights).toEqual([36, 52, DEFAULT_TABLE_ROW_HEIGHT, 64, DEFAULT_TABLE_ROW_HEIGHT]);
+    tbl = moveTableRow(tbl, 0, 2);
+    expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 64, 52, DEFAULT_TABLE_ROW_HEIGHT]);
+    tbl = removeTableRow(tbl, 1);
+    expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 52, DEFAULT_TABLE_ROW_HEIGHT]);
+
+    // 6. Markdown table parsing & serialization preserves backtick pipes, escaped pipes, bold+code, and links.
+    const md = [
+      "| **Step** | `Pipe \\| Code` | **Details** |",
+      "| :--- | :---: | ---: |",
+      "| **1. Smoke** | `a | b` | **退出码 `0`**：[docs](https://vibevalley.dev) & *italic* & ~~old~~ |",
+    ].join("\n");
+    const parsed = parseMarkdownToBlocks(md);
+    expect(parsed).toHaveLength(1);
+    const parsedTable = parsed[0];
+    expect(parsedTable?.type).toBe("table");
+    if (parsedTable?.type === "table") {
+      expect(parsedTable.headers).toEqual(["**Step**", "`Pipe | Code`", "**Details**"]);
+      expect(parsedTable.alignments).toEqual(["left", "center", "right"]);
+      expect(parsedTable.rows[0]).toEqual(["**1. Smoke**", "`a | b`", "**退出码 `0`**：[docs](https://vibevalley.dev) & *italic* & ~~old~~"]);
+      const roundTripped = parseMarkdownToBlocks(blocksToMarkdown([parsedTable]));
+      expect(roundTripped[0]).toMatchObject({
+        type: "table",
+        headers: parsedTable.headers,
+        rows: parsedTable.rows,
+        alignments: parsedTable.alignments,
+      });
+    }
+  });
+
+  test("UI: TableBlockView fills container width, persists column/row drag resize, adds via hover edge, and renders backtick + Markdown cells", async () => {
+    setLocale("zh");
+    const docId = toNoteId("note-table-ux");
+    const tableNote: Note = {
+      id: docId,
+      title: "Table UX Spec",
+      noteType: "doc",
+      sortOrder: 0,
+      by: localUserParticipant,
+      byName: "You",
+      version: 1,
+      seq: 1,
+      versions: [],
+      at: SCENARIO_NOW - 60_000,
+      updated: SCENARIO_NOW - 30_000,
+    };
+    const initialBlocks: DocBlock[] = [
+      {
+        id: "b_md_table",
+        type: "table",
+        headers: ["可简单验收的步骤", "`核心校验项`", "**极简验收方式**"],
+        rows: [
+          ["**1. 意图与文档步**", "Plain check", "**人类 10 秒扫 Diff**"],
+          ["**2. 存活与连通步**", "`cargo xtask check`", "**机器 1 条命令退出码 `0`**：`build` / [文档](https://vibevalley.dev) *italic* ~~drop~~"],
+        ],
+        alignments: ["left", "left", "left"],
+      },
+    ];
+    let lastReplacedBlocks: DocBlock[] | undefined;
+
+    const fake = fakeHost(scenarios.typical, { route: `/notes/${docId}`, locale: "zh" });
+    for (const [op, answer] of Object.entries(noteResponses)) {
+      fake.respond(op, answer);
+    }
+    fake.respond("note.list", () => [tableNote]);
+    fake.respond("note.get", () => tableNote);
+    fake.respond("note.doc.view", () => ({
+      noteId: docId,
+      title: tableNote.title,
+      blocks: initialBlocks,
+      slideCount: 1,
+      wordCount: 20,
+      extractedLinks: [],
+    }));
+    fake.respond("note.file.list", () => ({ noteId: docId, seq: 1, files: [] }));
+    fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("note.doc.applyOps", () => ({ bizCode: 100005, message: "fallback to note.file.write" }));
+    fake.respond("note.file.write", (payload: unknown) => {
+      const p = payload as { files?: readonly { path?: string; content?: string }[] } | undefined;
+      const docFile = p?.files?.find((f) => f.path === "structure/doc.json");
+      if (docFile?.content) {
+        const parsedDoc = JSON.parse(docFile.content) as { blocks?: DocBlock[] };
+        if (Array.isArray(parsedDoc.blocks)) {
+          lastReplacedBlocks = parsedDoc.blocks;
+        }
+      }
+      return { id: docId, seq: 2, files: [] };
+    });
+
+    const app = await open("../../../app/main.tsx", {
+      width: 1200,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+
+    await fake.pumpUntil(app, () => app.count("id:doc-table-b_md_table") === 1);
+
+    // 1. No '+ +' duplicate label anywhere and no permanent add-row/col clutter.
+    expect(app.texts().some((txt) => txt.includes("+ +"))).toBe(false);
+    expect(app.count("id:doc-table-add-row-b_md_table")).toBe(0);
+    expect(app.count("id:doc-table-add-col-b_md_table")).toBe(0);
+
+    // 2. Table fills >= 90% of its block container width.
+    const blockLayout = app.layout("id:doc-block-b_md_table");
+    const tableLayout = app.layout("id:doc-table-b_md_table");
+    expect(blockLayout).not.toBeNull();
+    expect(tableLayout).not.toBeNull();
+    expect(tableLayout!.width / blockLayout!.width).toBeGreaterThanOrEqual(0.9);
+
+    // 3. Backtick + bold + link cell renders non-empty (bounds height > 0) and survives editing.
+    const backtickCellLayout = app.layout("id:doc-table-cell-input-b_md_table-1-2");
+    expect(backtickCellLayout).not.toBeNull();
+    expect(backtickCellLayout!.height).toBeGreaterThan(0);
+
+    // 4. Drag column right border and row bottom border -> persists columnWidths and rowHeights.
+    const initialRowLayout = app.layout("id:doc-table-cell-b_md_table-1-0");
+    await app.drag("id:doc-table-resize-b_md_table-0", { x: 48, y: 0 });
+    await app.drag("id:doc-table-row-resize-b_md_table-2", { x: 0, y: 40 });
+
+    // 5. Hover edge controls add row & add column cleanly.
+    await app.hover("id:doc-table-b_md_table");
+    await app.press("id:doc-table-add-row-edge-b_md_table");
+    await app.waitFor("id:doc-table-cell-b_md_table-2-0");
+    await app.hover("id:doc-table-b_md_table");
+    await app.press("id:doc-table-add-col-edge-b_md_table");
+    await app.waitFor("id:doc-table-header-b_md_table-3");
+
+    // 6. Edit a table cell with inline Markdown + backticks and confirm content persists.
+    await app.type("id:doc-table-cell-input-b_md_table-2-0", "Added `inline` **cell**");
+
+    // Advance manual clock for debounced save and verify persisted table properties.
+    await app.clock?.runFor(700);
+    await fake.pumpUntil(app, () => lastReplacedBlocks !== undefined);
+    const savedTable = lastReplacedBlocks?.find((b) => b.type === "table");
+    expect(savedTable?.type).toBe("table");
+    if (savedTable?.type === "table") {
+      expect(savedTable.headers).toHaveLength(4);
+      expect(savedTable.rows).toHaveLength(3);
+      expect(savedTable.columnWidths).toHaveLength(4);
+      expect((savedTable.columnWidths?.[0] ?? 0) > (savedTable.columnWidths?.[1] ?? 0)).toBe(true);
+      expect(savedTable.rowHeights).toHaveLength(4);
+      expect(savedTable.rowHeights?.[2] ?? 0).toBeGreaterThan(initialRowLayout?.height ?? 30);
+      expect(savedTable.rows[1]?.[2]).toContain("`0`");
+      expect(savedTable.rows[2]?.[0]).toContain("`inline`");
+    }
   });
 });

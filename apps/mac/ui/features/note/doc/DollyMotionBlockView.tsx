@@ -1,4 +1,4 @@
-import { colorScheme, computed, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
+import { colorScheme, computed, ErrorBoundary, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import { Editor } from "nsh/base";
 import { z } from "zod";
 
@@ -28,7 +28,36 @@ function clampTime(value: number, durationSecs: number): number {
   return Math.max(0, Math.min(durationSecs, Number.isFinite(value) ? value : 0));
 }
 
-export function DollyMotionBlockView(props: { readonly block: MotionSceneBlockData; readonly onUpdate: (next: MotionSceneBlockData) => void }) {
+export interface DollyMotionBlockViewProps {
+  readonly block: MotionSceneBlockData;
+  readonly onUpdate: (next: MotionSceneBlockData) => void;
+}
+
+function DollyMotionErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
+  const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
+  return (
+    <View testID={`doc-dolly-error-${props.blockId}`} class="min-w-0 gap-2 rounded-lg border border-berry bg-bad-soft p-3">
+      <View class="flex-row items-center gap-2">
+        <View class="size-2 shrink-0 rounded-full bg-berry" />
+        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.fallback.title")}</Text>
+        <Button size="compact" tone="primary" testID={`doc-dolly-retry-${props.blockId}`} onPress={props.reset}>
+          {t("web.note.fallback.retry")}
+        </Button>
+      </View>
+      <Text class="font-mono text-2xs text-berry">{detail()}</Text>
+    </View>
+  );
+}
+
+export function DollyMotionBlockView(props: DollyMotionBlockViewProps) {
+  return (
+    <ErrorBoundary fallback={(err, reset) => <DollyMotionErrorFallback blockId={props.block.id} error={err} reset={reset} />}>
+      <DollyMotionBlockBody block={props.block} onUpdate={props.onUpdate} />
+    </ErrorBoundary>
+  );
+}
+
+function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
   const playing = signal(untracked(() => props.block.autoplay === true));
   const currentTime = signal(untracked(() => props.block.posterTimeSecs ?? 0));
   const rate = signal<PlaybackRate>(1);

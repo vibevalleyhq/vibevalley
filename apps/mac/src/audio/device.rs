@@ -92,8 +92,14 @@ pub fn output_reserved() -> bool {
     OUTPUT_RESERVED.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// Computes normalized RMS amplitude in `0.0..=1.0` from signed 16-bit little-endian PCM bytes.
+/// Computes calibrated microphone RMS amplitude in `0.0..=1.0` from signed 16-bit little-endian PCM bytes.
+/// Applies a noise-floor gate and dB/gamma curve so quiet room noise stays near 0 while normal speech maps across `0.25..0.95`.
 pub fn pcm16_rms_level(bytes: &[u8]) -> f64 {
+    const NOISE_FLOOR_RMS: f64 = 0.002; // ~ -54 dBFS
+    const FLOOR_DB: f64 = -54.0;
+    const CEIL_DB: f64 = -14.0;
+    const LEVEL_GAMMA: f64 = 0.80;
+
     let samples = bytes.len() / 2;
     if samples == 0 {
         return 0.0;
@@ -103,8 +109,13 @@ pub fn pcm16_rms_level(bytes: &[u8]) -> f64 {
         let s = f64::from(i16::from_le_bytes(*chunk)) / 32_768.0;
         sum_sq += s * s;
     }
-    let rms = (sum_sq / samples as f64).sqrt();
-    (rms * 4.0).clamp(0.0, 1.0)
+    let raw_rms = (sum_sq / samples as f64).sqrt();
+    if raw_rms <= NOISE_FLOOR_RMS {
+        return 0.0;
+    }
+    let db = 20.0 * raw_rms.log10();
+    let normalized = ((db - FLOOR_DB) / (CEIL_DB - FLOOR_DB)).clamp(0.0, 1.0);
+    normalized.powf(LEVEL_GAMMA).clamp(0.0, 1.0)
 }
 
 pub fn dispatch<T: Serialize + 'static>(reply: crate::host_types::Replier, run: impl FnOnce() -> Result<T, String> + Send + 'static) {

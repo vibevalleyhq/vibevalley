@@ -823,6 +823,7 @@ const BlockKind: Codec<T.BlockKind> = z.discriminatedUnion("type", [
     rows: z.array(z.array(z.string())),
     alignments: z.exactOptional(z.array(z.string())),
     columnWidths: z.exactOptional(z.array(z.number().int().min(1))),
+    rowHeights: z.exactOptional(z.array(z.number().int().min(1))),
   }),
   z.object({
     type: z.literal("bookmark"),

@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
+import { Clipboard, computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { ContextMenu, Editor, Input, Menu, MenuItem, MenuSeparator, Popover, type EditorRef } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -16,16 +16,23 @@ import { useTimeout } from "../../../infra/base/timer";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import type { FocusRequest } from "./blockEditorShared";
 import {
+  addTableColumn,
   addTableRow,
   CALLOUT_TONES,
   calloutToneLabel,
   calloutVisualOf,
+  computeTableColumnWidths,
+  computeTableDraggedColumnWidths,
   cycleTableAlignment,
+  DEFAULT_TABLE_COL_WIDTH,
+  DEFAULT_TABLE_ROW_HEIGHT,
   extractTocEntries,
   insertColumnAt,
   insertTableColumnAt,
   insertTableRowAt,
   makeBlockId,
+  MIN_TABLE_COL_WIDTH,
+  MIN_TABLE_ROW_HEIGHT,
   moveTableColumn,
   moveTableRow,
   nextTableCellTarget,
@@ -302,9 +309,6 @@ export function CodeBlockView(props: {
   );
 }
 
-const DEFAULT_TABLE_COL_WIDTH = 180;
-const MIN_TABLE_COL_WIDTH = 96;
-
 function alignTextClass(align: string | undefined): string {
   switch (align) {
     case "center":
@@ -328,8 +332,11 @@ export function TableBlockView(props: {
 }) {
   const cellRefs = new Map<string, RichInlineFieldRef>();
   const headerRefs = new Map<number, RichInlineFieldRef>();
+  const rowMeasuredHeights = new Map<number, number>();
   const activeSelection = signal<{ readonly row: number; readonly col: number } | undefined>(undefined);
+  const containerWidth = signal(0);
   let lastFocusSeq = -1;
+  let suppressNextCellFocus = false;
 
   effect(() => {
     const req = props.focusRequest;
@@ -342,35 +349,130 @@ export function TableBlockView(props: {
       }
     }
   });
-  const activeResize = signal<{ readonly colIdx: number; readonly startX: number; readonly baseWidth: number } | undefined>(undefined);
+  const activeColResizeIdx = signal<number | undefined>(undefined);
   const draftWidths = signal<readonly number[] | undefined>(undefined);
+  const activeRowResizeIdx = signal<number | undefined>(undefined);
+  const draftRowHeights = signal<readonly number[] | undefined>(undefined);
 
   const selectCell = (row: number, col: number) => activeSelection.set({ row, col });
   const isColSelected = (col: number) => activeSelection()?.col === col;
   const isRowSelected = (row: number) => activeSelection()?.row === row;
 
-  const colWidthOf = (colIdx: number): number => {
-    const draft = draftWidths()?.[colIdx];
-    if (typeof draft === "number" && draft >= MIN_TABLE_COL_WIDTH) return draft;
-    const w = props.block.columnWidths?.[colIdx];
-    return typeof w === "number" && w >= MIN_TABLE_COL_WIDTH ? w : DEFAULT_TABLE_COL_WIDTH;
+  const displayedColWidths = computed(() => computeTableColumnWidths(props.block.headers.length, draftWidths() ?? props.block.columnWidths, containerWidth()));
+
+  const colWidthOf = (colIdx: number): number => displayedColWidths()[colIdx] ?? DEFAULT_TABLE_COL_WIDTH;
+
+  const colStyleOf = (colIdx: number): ViewStyle => {
+    if (containerWidth() > 0) {
+      return { width: colWidthOf(colIdx) };
+    }
+    const raw = draftWidths()?.[colIdx] ?? props.block.columnWidths?.[colIdx];
+    const weight = typeof raw === "number" && raw >= MIN_TABLE_COL_WIDTH ? raw : 1;
+    return { flexGrow: weight, flexShrink: 1, flexBasis: 0, minWidth: MIN_TABLE_COL_WIDTH };
+  };
+
+  const effectiveRowHeights = computed(() => draftRowHeights() ?? props.block.rowHeights);
+
+  const rowMinHeightOf = (visualRowIdx: number): number | undefined => {
+    const h = effectiveRowHeights()?.[visualRowIdx];
+    return typeof h === "number" && h >= MIN_TABLE_ROW_HEIGHT ? h : undefined;
+  };
+
+  const snapshotRowHeights = (): number[] => {
+    const totalRows = 1 + props.block.rows.length;
+    return Array.from({ length: totalRows }, (_, idx) => {
+      const persisted = props.block.rowHeights?.[idx];
+      if (typeof persisted === "number" && persisted >= MIN_TABLE_ROW_HEIGHT) return Math.round(persisted);
+      const measured = rowMeasuredHeights.get(idx);
+      if (typeof measured === "number" && measured >= MIN_TABLE_ROW_HEIGHT) return Math.round(measured);
+      return DEFAULT_TABLE_ROW_HEIGHT;
+    });
   };
 
   const commitWidths = (widths: readonly number[]) => {
     props.onUpdate({ ...props.block, columnWidths: [...widths] });
   };
 
+  const commitRowHeights = (heights: readonly number[]) => {
+    props.onUpdate({ ...props.block, rowHeights: [...heights] });
+  };
+
   const setColumnWidth = (colIdx: number, rawWidth: number) => {
     const nextWidth = Math.max(MIN_TABLE_COL_WIDTH, Math.round(rawWidth));
-    const widths = props.block.headers.map((_, idx) => (idx === colIdx ? nextWidth : colWidthOf(idx)));
+    const widths = displayedColWidths().map((w, idx) => (idx === colIdx ? nextWidth : w));
     commitWidths(widths);
   };
 
-  const finishResizeDrag = () => {
-    const pending = untracked(draftWidths);
-    activeResize.set(undefined);
-    draftWidths.set(undefined);
-    if (pending) commitWidths(pending);
+  const makeColResizePan = (getColIdx: () => number) => {
+    let baseWidths: readonly number[] | undefined;
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        const colIdx = getColIdx();
+        baseWidths = [...untracked(displayedColWidths)];
+        activeColResizeIdx.set(colIdx);
+      },
+      onPanResponderMove: (_e, g) => {
+        if (!baseWidths) return;
+        const colIdx = getColIdx();
+        draftWidths.set(computeTableDraggedColumnWidths(baseWidths, colIdx, g.dx, untracked(containerWidth)));
+      },
+      onPanResponderRelease: () => {
+        baseWidths = undefined;
+        activeColResizeIdx.set(undefined);
+        const pending = untracked(draftWidths);
+        draftWidths.set(undefined);
+        suppressNextCellFocus = true;
+        queueMicrotask(() => {
+          suppressNextCellFocus = false;
+        });
+        if (pending) commitWidths(pending);
+      },
+      onPanResponderTerminate: () => {
+        baseWidths = undefined;
+        activeColResizeIdx.set(undefined);
+        draftWidths.set(undefined);
+      },
+    });
+  };
+
+  const makeRowResizePan = (getVisualRowIdx: () => number) => {
+    let baseHeights: readonly number[] | undefined;
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        const visualRowIdx = getVisualRowIdx();
+        baseHeights = snapshotRowHeights();
+        activeRowResizeIdx.set(visualRowIdx);
+      },
+      onPanResponderMove: (_e, g) => {
+        if (!baseHeights) return;
+        const visualRowIdx = getVisualRowIdx();
+        const base = baseHeights[visualRowIdx] ?? DEFAULT_TABLE_ROW_HEIGHT;
+        const nextHeight = Math.max(MIN_TABLE_ROW_HEIGHT, Math.round(base + g.dy));
+        draftRowHeights.set(baseHeights.map((h, idx) => (idx === visualRowIdx ? nextHeight : h)));
+      },
+      onPanResponderRelease: () => {
+        baseHeights = undefined;
+        activeRowResizeIdx.set(undefined);
+        const pending = untracked(draftRowHeights);
+        draftRowHeights.set(undefined);
+        suppressNextCellFocus = true;
+        queueMicrotask(() => {
+          suppressNextCellFocus = false;
+        });
+        if (pending) commitRowHeights(pending);
+      },
+      onPanResponderTerminate: () => {
+        baseHeights = undefined;
+        activeRowResizeIdx.set(undefined);
+        draftRowHeights.set(undefined);
+      },
+    });
   };
 
   const stripLeadingPlus = (label: string): string => label.replace(/^\+\s*/u, "");
@@ -380,328 +482,356 @@ export function TableBlockView(props: {
     queueMicrotask(() => cellRefs.get(`${row}:${col}`)?.focus("end"));
   };
 
-  const totalTableWidth = computed(() => props.block.headers.reduce((sum, _, idx) => sum + colWidthOf(idx), 0));
+  const totalTableWidth = computed(() => displayedColWidths().reduce((sum, w) => sum + w, 0));
+  const headerRowResizePan = makeRowResizePan(() => 0);
 
   return (
     <View
       testID={`doc-table-${props.block.id}`}
-      onMouseMove={(e) => {
-        const cur = untracked(activeResize);
-        if (!cur) return;
-        if (!e.pressedButton) {
-          finishResizeDrag();
-          return;
+      onLayout={(e) => {
+        const inner = Math.max(0, Math.round(e.bounds.size.width) - 2);
+        if (Math.abs(inner - untracked(containerWidth)) > 1) {
+          containerWidth.set(inner);
         }
-        const nextWidth = Math.max(MIN_TABLE_COL_WIDTH, Math.round(cur.baseWidth + (e.pagePosition.x - cur.startX)));
-        const nextDraft = props.block.headers.map((_, idx) => (idx === cur.colIdx ? nextWidth : colWidthOf(idx)));
-        draftWidths.set(nextDraft);
       }}
-      onMouseUp={finishResizeDrag}
-      onMouseLeave={finishResizeDrag}
-      class="relative min-w-0 overflow-hidden rounded-md border border-line bg-page"
+      class="group/table relative w-full min-w-0"
     >
-      <Scroll horizontal scrollbar={false} class="min-w-0 w-full" contentClass="flex-row">
-        <View style={{ minWidth: totalTableWidth() }} class="w-full">
-          <View class="flex-row border-b border-line bg-side">
-            <Each of={props.block.headers} key={(_, colIdx) => String(colIdx)}>
-              {(header, colIdx) => {
-                const width = () => colWidthOf(colIdx());
-                const selectedCol = () => isColSelected(colIdx());
-                return (
-                  <ContextMenu
-                    popupClass={menuPopupClass}
-                    popupStartingClass={popupTransition("opacity-0")}
-                    popupEndingClass={popupTransition("opacity-0")}
-                    onOpenChange={(e) => {
-                      if (e.open) selectCell(-1, colIdx());
-                    }}
-                    trigger={
-                      <View
-                        style={{ width: width() }}
-                        class={`group relative min-w-0 shrink-0 border-r border-line px-2 py-1.5 last:border-r-0 ${selectedCol() ? "bg-selected" : ""}`}
-                      >
-                        <RichInlineField
-                          ref={(el) => {
-                            headerRefs.set(colIdx(), el);
-                          }}
-                          testID={`doc-table-header-${props.block.id}-${colIdx()}`}
-                          blockId={props.block.id}
-                          value={header()}
-                          placeholder={`Col ${colIdx() + 1}`}
-                          notes={props.notes}
-                          issues={props.issues}
-                          enterBehavior="submit"
-                          lineHeightPx={20}
-                          contentClass="px-0.5 py-0"
-                          textClass={`w-full min-w-0 text-xs font-semibold leading-5 text-ink ${alignTextClass(props.block.alignments?.[colIdx()])}`}
-                          onFocus={() => {
-                            selectCell(-1, colIdx());
-                            props.onFocus?.();
-                          }}
-                          onUpdate={(nextHeader) => props.onUpdate(updateTableHeader(props.block, colIdx(), nextHeader))}
-                          onOpenNote={props.onOpenNote}
-                          onOpenIssue={props.onOpenIssue}
-                        />
+      <View class="w-full min-w-0 overflow-hidden rounded-md border border-line bg-page">
+        <Scroll horizontal scrollbar={false} class="w-full min-w-0" contentClass="flex-row">
+          <View style={containerWidth() > 0 ? { minWidth: totalTableWidth() } : undefined} class="w-full">
+            <View
+              onLayout={(e) => rowMeasuredHeights.set(0, Math.round(e.bounds.size.height))}
+              style={rowMinHeightOf(0) !== undefined ? { minHeight: rowMinHeightOf(0) } : undefined}
+              class="relative flex-row border-b border-line bg-side"
+            >
+              <Each of={props.block.headers} key={(_, colIdx) => String(colIdx)}>
+                {(header, colIdx) => {
+                  const selectedCol = () => isColSelected(colIdx());
+                  const colResizePan = makeColResizePan(colIdx);
+                  return (
+                    <ContextMenu
+                      popupClass={menuPopupClass}
+                      popupStartingClass={popupTransition("opacity-0")}
+                      popupEndingClass={popupTransition("opacity-0")}
+                      onOpenChange={(e) => {
+                        if (e.open) selectCell(-1, colIdx());
+                      }}
+                      trigger={
                         <View
-                          testID={`doc-table-resize-${props.block.id}-${colIdx()}`}
-                          onPressDown={(e) =>
-                            activeResize.set({
-                              colIdx: colIdx(),
-                              startX: e.pagePosition.x,
-                              baseWidth: colWidthOf(colIdx()),
-                            })
-                          }
-                          class="absolute top-0 right-0 bottom-0 z-10 w-1.5 hover:bg-accent"
-                        />
-                      </View>
-                    }
+                          style={colStyleOf(colIdx())}
+                          class={`group relative min-w-0 shrink-0 border-r border-line px-2 py-1.5 last:border-r-0 ${selectedCol() ? "bg-selected" : ""}`}
+                        >
+                          <RichInlineField
+                            ref={(el) => {
+                              headerRefs.set(colIdx(), el);
+                            }}
+                            testID={`doc-table-header-${props.block.id}-${colIdx()}`}
+                            blockId={props.block.id}
+                            value={header()}
+                            placeholder={`Col ${colIdx() + 1}`}
+                            notes={props.notes}
+                            issues={props.issues}
+                            enterBehavior="submit"
+                            lineHeightPx={20}
+                            contentClass="px-0.5 py-0"
+                            textClass={`w-full min-w-0 text-xs font-semibold leading-5 text-ink ${alignTextClass(props.block.alignments?.[colIdx()])}`}
+                            onFocus={() => {
+                              selectCell(-1, colIdx());
+                              props.onFocus?.();
+                            }}
+                            onUpdate={(nextHeader) => props.onUpdate(updateTableHeader(props.block, colIdx(), nextHeader))}
+                            onOpenNote={props.onOpenNote}
+                            onOpenIssue={props.onOpenIssue}
+                          />
+                          <View
+                            {...colResizePan.panHandlers}
+                            testID={`doc-table-resize-${props.block.id}-${colIdx()}`}
+                            class={`absolute top-0 right-0 bottom-0 z-10 w-1.5 cursor-col-resize ${activeColResizeIdx() === colIdx() ? "bg-accent" : "hover:bg-accent"}`}
+                          />
+                        </View>
+                      }
+                    >
+                      <MenuItem
+                        testID={`doc-table-align-${props.block.id}-${colIdx()}`}
+                        onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
+                        class={menuItemClass}
+                      >
+                        <Icon name="indent" size={12} tone="muted" />
+                        <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
+                      </MenuItem>
+                      <MenuItem
+                        testID={`doc-table-ins-col-left-${props.block.id}-${colIdx()}`}
+                        onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx()))}
+                        class={menuItemClass}
+                      >
+                        <Icon name="add" size={12} tone="muted" />
+                        <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
+                      </MenuItem>
+                      <MenuItem
+                        testID={`doc-table-ins-col-${props.block.id}-${colIdx()}`}
+                        onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
+                        class={menuItemClass}
+                      >
+                        <Icon name="add" size={12} tone="muted" />
+                        <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
+                      </MenuItem>
+                      <If when={colIdx() > 0}>
+                        <MenuItem
+                          testID={`doc-table-col-left-${props.block.id}-${colIdx()}`}
+                          onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() - 1))}
+                          class={menuItemClass}
+                        >
+                          <Icon name="previous" size={12} tone="muted" />
+                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColLeft")}</Text>
+                        </MenuItem>
+                      </If>
+                      <If when={colIdx() < props.block.headers.length - 1}>
+                        <MenuItem
+                          testID={`doc-table-col-right-${props.block.id}-${colIdx()}`}
+                          onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() + 1))}
+                          class={menuItemClass}
+                        >
+                          <Icon name="next" size={12} tone="muted" />
+                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColRight")}</Text>
+                        </MenuItem>
+                      </If>
+                      <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) + 48)} class={menuItemClass}>
+                        <Icon name="enlarge" size={12} tone="muted" />
+                        <Text class="min-w-0 flex-1 text-xs text-ink">+48px</Text>
+                      </MenuItem>
+                      <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) - 48)} class={menuItemClass}>
+                        <Icon name="minus" size={12} tone="muted" />
+                        <Text class="min-w-0 flex-1 text-xs text-ink">-48px</Text>
+                      </MenuItem>
+                      <If when={props.block.headers.length > 1}>
+                        <MenuSeparator class="my-1 h-px bg-line" />
+                        <MenuItem
+                          testID={`doc-table-del-col-${props.block.id}-${colIdx()}`}
+                          onSelect={() => props.onUpdate(removeTableColumn(props.block, colIdx()))}
+                          class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
+                        >
+                          <Icon name="delete" size={12} tone="berry" />
+                          <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteCol")}</Text>
+                        </MenuItem>
+                      </If>
+                    </ContextMenu>
+                  );
+                }}
+              </Each>
+              <View
+                {...headerRowResizePan.panHandlers}
+                testID={`doc-table-row-resize-${props.block.id}-0`}
+                class={`absolute right-0 bottom-0 left-0 z-10 h-1.5 cursor-row-resize ${activeRowResizeIdx() === 0 ? "bg-accent" : "hover:bg-accent"}`}
+              />
+            </View>
+            <Each of={props.block.rows} key={(_, rowIdx) => String(rowIdx)}>
+              {(row, rowIdx) => {
+                const visualRowIdx = () => rowIdx() + 1;
+                const rowResizePan = makeRowResizePan(visualRowIdx);
+                return (
+                  <View
+                    onLayout={(e) => rowMeasuredHeights.set(visualRowIdx(), Math.round(e.bounds.size.height))}
+                    style={rowMinHeightOf(visualRowIdx()) !== undefined ? { minHeight: rowMinHeightOf(visualRowIdx()) } : undefined}
+                    class={`relative flex-row border-b border-line last:border-b-0 ${isRowSelected(rowIdx()) ? "bg-hover" : ""}`}
                   >
-                    <MenuItem
-                      testID={`doc-table-align-${props.block.id}-${colIdx()}`}
-                      onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
-                      class={menuItemClass}
-                    >
-                      <Icon name="indent" size={12} tone="muted" />
-                      <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
-                    </MenuItem>
-                    <MenuItem
-                      testID={`doc-table-ins-col-left-${props.block.id}-${colIdx()}`}
-                      onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx()))}
-                      class={menuItemClass}
-                    >
-                      <Icon name="add" size={12} tone="muted" />
-                      <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
-                    </MenuItem>
-                    <MenuItem
-                      testID={`doc-table-ins-col-${props.block.id}-${colIdx()}`}
-                      onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
-                      class={menuItemClass}
-                    >
-                      <Icon name="add" size={12} tone="muted" />
-                      <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
-                    </MenuItem>
-                    <If when={colIdx() > 0}>
-                      <MenuItem
-                        testID={`doc-table-col-left-${props.block.id}-${colIdx()}`}
-                        onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() - 1))}
-                        class={menuItemClass}
-                      >
-                        <Icon name="previous" size={12} tone="muted" />
-                        <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColLeft")}</Text>
-                      </MenuItem>
-                    </If>
-                    <If when={colIdx() < props.block.headers.length - 1}>
-                      <MenuItem
-                        testID={`doc-table-col-right-${props.block.id}-${colIdx()}`}
-                        onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() + 1))}
-                        class={menuItemClass}
-                      >
-                        <Icon name="next" size={12} tone="muted" />
-                        <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColRight")}</Text>
-                      </MenuItem>
-                    </If>
-                    <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) + 48)} class={menuItemClass}>
-                      <Icon name="enlarge" size={12} tone="muted" />
-                      <Text class="min-w-0 flex-1 text-xs text-ink">+48px</Text>
-                    </MenuItem>
-                    <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) - 48)} class={menuItemClass}>
-                      <Icon name="minus" size={12} tone="muted" />
-                      <Text class="min-w-0 flex-1 text-xs text-ink">-48px</Text>
-                    </MenuItem>
-                    <If when={props.block.headers.length > 1}>
-                      <MenuSeparator class="my-1 h-px bg-line" />
-                      <MenuItem
-                        testID={`doc-table-del-col-${props.block.id}-${colIdx()}`}
-                        onSelect={() => props.onUpdate(removeTableColumn(props.block, colIdx()))}
-                        class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                      >
-                        <Icon name="delete" size={12} tone="berry" />
-                        <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteCol")}</Text>
-                      </MenuItem>
-                    </If>
-                  </ContextMenu>
+                    <Each of={props.block.headers} key={(_, colIdx) => String(colIdx)}>
+                      {(_, colIdx) => {
+                        const cell = () => row()[colIdx()] ?? "";
+                        const cellActive = () => {
+                          const sel = activeSelection();
+                          return sel?.row === rowIdx() && sel.col === colIdx();
+                        };
+                        const cellColResizePan = makeColResizePan(colIdx);
+                        return (
+                          <ContextMenu
+                            popupClass={menuPopupClass}
+                            popupStartingClass={popupTransition("opacity-0")}
+                            popupEndingClass={popupTransition("opacity-0")}
+                            onOpenChange={(e) => {
+                              if (e.open) selectCell(rowIdx(), colIdx());
+                            }}
+                            trigger={
+                              <View
+                                role="button"
+                                focusable={false}
+                                testID={`doc-table-cell-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                                onPress={() => {
+                                  if (suppressNextCellFocus) return;
+                                  if (!cellActive()) focusCell(rowIdx(), colIdx());
+                                }}
+                                style={colStyleOf(colIdx())}
+                                class={`relative min-w-0 shrink-0 overflow-hidden border-r border-line px-2 py-1.5 last:border-r-0 ${cellActive() ? "bg-selected" : ""}`}
+                              >
+                                <RichInlineField
+                                  ref={(el) => {
+                                    cellRefs.set(`${rowIdx()}:${colIdx()}`, el);
+                                  }}
+                                  testID={`doc-table-cell-input-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                                  blockId={props.block.id}
+                                  value={cell()}
+                                  placeholder="…"
+                                  notes={props.notes}
+                                  issues={props.issues}
+                                  enterBehavior="submit"
+                                  lineHeightPx={20}
+                                  contentClass="px-0.5 py-0.5"
+                                  textClass={`w-full min-w-0 text-xs leading-5 text-ink ${alignTextClass(props.block.alignments?.[colIdx()])}`}
+                                  onFocus={() => {
+                                    selectCell(rowIdx(), colIdx());
+                                    props.onFocus?.();
+                                  }}
+                                  onUpdate={(nextText) => props.onUpdate(updateTableCell(props.block, rowIdx(), colIdx(), nextText))}
+                                  onOpenNote={props.onOpenNote}
+                                  onOpenIssue={props.onOpenIssue}
+                                  onSubmit={() => {
+                                    const nextTarget = nextTableCellTarget(props.block.rows.length, props.block.headers.length, rowIdx(), colIdx(), "down");
+                                    if (!nextTarget || nextTarget.addRow === true) {
+                                      const newRowIdx = props.block.rows.length;
+                                      props.onUpdate(addTableRow(props.block));
+                                      focusCell(newRowIdx, colIdx());
+                                    } else {
+                                      focusCell(nextTarget.row, nextTarget.col);
+                                    }
+                                  }}
+                                  onTab={(shiftKey) => {
+                                    const target = nextTableCellTarget(
+                                      props.block.rows.length,
+                                      props.block.headers.length,
+                                      rowIdx(),
+                                      colIdx(),
+                                      shiftKey ? "prev" : "next",
+                                    );
+                                    if (target && target.addRow !== true) {
+                                      focusCell(target.row, target.col);
+                                    } else if (!shiftKey) {
+                                      const newRowIdx = props.block.rows.length;
+                                      props.onUpdate(addTableRow(props.block));
+                                      focusCell(newRowIdx, 0);
+                                    }
+                                    return true;
+                                  }}
+                                />
+                                <View
+                                  {...cellColResizePan.panHandlers}
+                                  class={`absolute top-0 right-0 bottom-0 z-10 w-1.5 cursor-col-resize ${activeColResizeIdx() === colIdx() ? "bg-accent" : "hover:bg-accent"}`}
+                                />
+                              </View>
+                            }
+                          >
+                            <MenuItem
+                              testID={`doc-table-ins-row-above-${props.block.id}-${rowIdx()}`}
+                              onSelect={() => {
+                                props.onUpdate(insertTableRowAt(props.block, rowIdx()));
+                                focusCell(rowIdx(), colIdx());
+                              }}
+                              class={menuItemClass}
+                            >
+                              <Icon name="add" size={12} tone="muted" />
+                              <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
+                            </MenuItem>
+                            <MenuItem
+                              testID={`doc-table-ins-row-${props.block.id}-${rowIdx()}`}
+                              onSelect={() => {
+                                const targetRow = rowIdx() + 1;
+                                props.onUpdate(insertTableRowAt(props.block, targetRow));
+                                focusCell(targetRow, colIdx());
+                              }}
+                              class={menuItemClass}
+                            >
+                              <Icon name="add" size={12} tone="muted" />
+                              <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertRowBelow")}</Text>
+                            </MenuItem>
+                            <If when={rowIdx() > 0}>
+                              <MenuItem
+                                testID={`doc-table-row-up-${props.block.id}-${rowIdx()}`}
+                                onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() - 1))}
+                                class={menuItemClass}
+                              >
+                                <Icon name="moveUp" size={12} tone="muted" />
+                                <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
+                              </MenuItem>
+                            </If>
+                            <If when={rowIdx() < props.block.rows.length - 1}>
+                              <MenuItem
+                                testID={`doc-table-row-down-${props.block.id}-${rowIdx()}`}
+                                onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() + 1))}
+                                class={menuItemClass}
+                              >
+                                <Icon name="moveDown" size={12} tone="muted" />
+                                <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveDown")}</Text>
+                              </MenuItem>
+                            </If>
+                            <If when={props.block.rows.length > 1}>
+                              <MenuItem
+                                testID={`doc-table-del-row-${props.block.id}-${rowIdx()}`}
+                                onSelect={() => props.onUpdate(removeTableRow(props.block, rowIdx()))}
+                                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
+                              >
+                                <Icon name="delete" size={12} tone="berry" />
+                                <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteRow")}</Text>
+                              </MenuItem>
+                            </If>
+                            <MenuSeparator class="my-1 h-px bg-line" />
+                            <MenuItem
+                              testID={`doc-table-cell-align-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                              onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
+                              class={menuItemClass}
+                            >
+                              <Icon name="indent" size={12} tone="muted" />
+                              <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
+                            </MenuItem>
+                            <MenuItem
+                              testID={`doc-table-cell-ins-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                              onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
+                              class={menuItemClass}
+                            >
+                              <Icon name="add" size={12} tone="muted" />
+                              <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
+                            </MenuItem>
+                            <If when={props.block.headers.length > 1}>
+                              <MenuItem
+                                testID={`doc-table-cell-del-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
+                                onSelect={() => props.onUpdate(removeTableColumn(props.block, colIdx()))}
+                                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
+                              >
+                                <Icon name="delete" size={12} tone="berry" />
+                                <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteCol")}</Text>
+                              </MenuItem>
+                            </If>
+                          </ContextMenu>
+                        );
+                      }}
+                    </Each>
+                    <View
+                      {...rowResizePan.panHandlers}
+                      testID={`doc-table-row-resize-${props.block.id}-${visualRowIdx()}`}
+                      class={`absolute right-0 bottom-0 left-0 z-10 h-1.5 cursor-row-resize ${activeRowResizeIdx() === visualRowIdx() ? "bg-accent" : "hover:bg-accent"}`}
+                    />
+                  </View>
                 );
               }}
             </Each>
           </View>
-          <Each of={props.block.rows} key={(_, rowIdx) => String(rowIdx)}>
-            {(row, rowIdx) => (
-              <View class={`flex-row border-b border-line last:border-b-0 ${isRowSelected(rowIdx()) ? "bg-hover" : ""}`}>
-                <Each of={props.block.headers} key={(_, colIdx) => String(colIdx)}>
-                  {(_, colIdx) => {
-                    const cell = () => row()[colIdx()] ?? "";
-                    const cellActive = () => {
-                      const sel = activeSelection();
-                      return sel?.row === rowIdx() && sel.col === colIdx();
-                    };
-                    return (
-                      <ContextMenu
-                        popupClass={menuPopupClass}
-                        popupStartingClass={popupTransition("opacity-0")}
-                        popupEndingClass={popupTransition("opacity-0")}
-                        onOpenChange={(e) => {
-                          if (e.open) selectCell(rowIdx(), colIdx());
-                        }}
-                        trigger={
-                          <View
-                            role="button"
-                            focusable={false}
-                            testID={`doc-table-cell-${props.block.id}-${rowIdx()}-${colIdx()}`}
-                            onPress={() => focusCell(rowIdx(), colIdx())}
-                            style={{ width: colWidthOf(colIdx()) }}
-                            class={`relative min-w-0 shrink-0 overflow-hidden border-r border-line px-2 py-1 last:border-r-0 ${cellActive() ? "bg-selected" : ""}`}
-                          >
-                            <RichInlineField
-                              ref={(el) => {
-                                cellRefs.set(`${rowIdx()}:${colIdx()}`, el);
-                              }}
-                              testID={`doc-table-cell-input-${props.block.id}-${rowIdx()}-${colIdx()}`}
-                              blockId={props.block.id}
-                              value={cell()}
-                              placeholder="…"
-                              notes={props.notes}
-                              issues={props.issues}
-                              enterBehavior="submit"
-                              lineHeightPx={20}
-                              contentClass="px-1 py-0.5"
-                              textClass={`w-full min-w-0 text-xs leading-5 text-ink ${alignTextClass(props.block.alignments?.[colIdx()])}`}
-                              onFocus={() => {
-                                selectCell(rowIdx(), colIdx());
-                                props.onFocus?.();
-                              }}
-                              onUpdate={(nextText) => props.onUpdate(updateTableCell(props.block, rowIdx(), colIdx(), nextText))}
-                              onOpenNote={props.onOpenNote}
-                              onOpenIssue={props.onOpenIssue}
-                              onSubmit={() => {
-                                const nextTarget = nextTableCellTarget(props.block.rows.length, props.block.headers.length, rowIdx(), colIdx(), "down");
-                                if (!nextTarget || nextTarget.addRow === true) {
-                                  const newRowIdx = props.block.rows.length;
-                                  props.onUpdate(addTableRow(props.block));
-                                  focusCell(newRowIdx, colIdx());
-                                } else {
-                                  focusCell(nextTarget.row, nextTarget.col);
-                                }
-                              }}
-                              onTab={(shiftKey) => {
-                                const target = nextTableCellTarget(
-                                  props.block.rows.length,
-                                  props.block.headers.length,
-                                  rowIdx(),
-                                  colIdx(),
-                                  shiftKey ? "prev" : "next",
-                                );
-                                if (target && target.addRow !== true) {
-                                  focusCell(target.row, target.col);
-                                } else if (!shiftKey) {
-                                  const newRowIdx = props.block.rows.length;
-                                  props.onUpdate(addTableRow(props.block));
-                                  focusCell(newRowIdx, 0);
-                                }
-                                return true;
-                              }}
-                            />
-                            <View
-                              onPressDown={(e) =>
-                                activeResize.set({
-                                  colIdx: colIdx(),
-                                  startX: e.pagePosition.x,
-                                  baseWidth: colWidthOf(colIdx()),
-                                })
-                              }
-                              class="absolute top-0 right-0 bottom-0 z-10 w-1.5 hover:bg-accent"
-                            />
-                          </View>
-                        }
-                      >
-                        <MenuItem
-                          testID={`doc-table-ins-row-above-${props.block.id}-${rowIdx()}`}
-                          onSelect={() => {
-                            props.onUpdate(insertTableRowAt(props.block, rowIdx()));
-                            focusCell(rowIdx(), colIdx());
-                          }}
-                          class={menuItemClass}
-                        >
-                          <Icon name="add" size={12} tone="muted" />
-                          <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
-                        </MenuItem>
-                        <MenuItem
-                          testID={`doc-table-ins-row-${props.block.id}-${rowIdx()}`}
-                          onSelect={() => {
-                            const targetRow = rowIdx() + 1;
-                            props.onUpdate(insertTableRowAt(props.block, targetRow));
-                            focusCell(targetRow, colIdx());
-                          }}
-                          class={menuItemClass}
-                        >
-                          <Icon name="add" size={12} tone="muted" />
-                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertRowBelow")}</Text>
-                        </MenuItem>
-                        <If when={rowIdx() > 0}>
-                          <MenuItem
-                            testID={`doc-table-row-up-${props.block.id}-${rowIdx()}`}
-                            onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() - 1))}
-                            class={menuItemClass}
-                          >
-                            <Icon name="moveUp" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
-                          </MenuItem>
-                        </If>
-                        <If when={rowIdx() < props.block.rows.length - 1}>
-                          <MenuItem
-                            testID={`doc-table-row-down-${props.block.id}-${rowIdx()}`}
-                            onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() + 1))}
-                            class={menuItemClass}
-                          >
-                            <Icon name="moveDown" size={12} tone="muted" />
-                            <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveDown")}</Text>
-                          </MenuItem>
-                        </If>
-                        <If when={props.block.rows.length > 1}>
-                          <MenuItem
-                            testID={`doc-table-del-row-${props.block.id}-${rowIdx()}`}
-                            onSelect={() => props.onUpdate(removeTableRow(props.block, rowIdx()))}
-                            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                          >
-                            <Icon name="delete" size={12} tone="berry" />
-                            <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteRow")}</Text>
-                          </MenuItem>
-                        </If>
-                        <MenuSeparator class="my-1 h-px bg-line" />
-                        <MenuItem
-                          testID={`doc-table-cell-align-${props.block.id}-${rowIdx()}-${colIdx()}`}
-                          onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
-                          class={menuItemClass}
-                        >
-                          <Icon name="indent" size={12} tone="muted" />
-                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
-                        </MenuItem>
-                        <MenuItem
-                          testID={`doc-table-cell-ins-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
-                          onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
-                          class={menuItemClass}
-                        >
-                          <Icon name="add" size={12} tone="muted" />
-                          <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
-                        </MenuItem>
-                        <If when={props.block.headers.length > 1}>
-                          <MenuItem
-                            testID={`doc-table-cell-del-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
-                            onSelect={() => props.onUpdate(removeTableColumn(props.block, colIdx()))}
-                            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
-                          >
-                            <Icon name="delete" size={12} tone="berry" />
-                            <Text class="min-w-0 flex-1 text-xs text-berry">{t("web.note.doc.tableDeleteCol")}</Text>
-                          </MenuItem>
-                        </If>
-                      </ContextMenu>
-                    );
-                  }}
-                </Each>
-              </View>
-            )}
-          </Each>
-        </View>
-      </Scroll>
+        </Scroll>
+      </View>
+      <View
+        role="button"
+        testID={`doc-table-add-col-edge-${props.block.id}`}
+        accessibilityLabel={stripLeadingPlus(t("web.note.doc.addCol"))}
+        onPress={() => props.onUpdate(addTableColumn(props.block))}
+        class="pointer-events-none absolute top-1.5 right-1.5 z-20 size-5 items-center justify-center rounded-sm border border-line bg-elevated/95 opacity-0 shadow-float hover:bg-hover group-hover/table:pointer-events-auto group-hover/table:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+      >
+        <Icon name="add" size={11} tone="muted" />
+      </View>
+      <View
+        role="button"
+        testID={`doc-table-add-row-edge-${props.block.id}`}
+        accessibilityLabel={stripLeadingPlus(t("web.note.doc.addRow"))}
+        onPress={() => props.onUpdate(addTableRow(props.block))}
+        class="pointer-events-none absolute bottom-1.5 left-1.5 z-20 size-5 items-center justify-center rounded-sm border border-line bg-elevated/95 opacity-0 shadow-float hover:bg-hover group-hover/table:pointer-events-auto group-hover/table:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+      >
+        <Icon name="add" size={11} tone="muted" />
+      </View>
     </View>
   );
 }

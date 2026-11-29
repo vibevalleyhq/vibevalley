@@ -1,4 +1,4 @@
-import { computed, effect, Image, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Image, PanResponder, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue, IssueId, MediaAnnotation, MediaAnnotationRect, MediaAnnotationSeverity, NoteId } from "@vibevalley/protocol";
@@ -473,6 +473,8 @@ interface MediaAnnotationStageProps {
   readonly stageClass?: string | undefined;
   readonly selectedAnnotationId?: string | undefined;
   readonly issues?: readonly Issue[] | undefined;
+  readonly keepActionsVisible?: boolean | undefined;
+  readonly renderTrailingActions?: (() => JSX.Element) | undefined;
   readonly onSelectAnnotation?: ((id: string | undefined) => void) | undefined;
   readonly onChangeAnnotations?: ((next: readonly MediaAnnotation[]) => void) | undefined;
   readonly onOpenLightbox?: (() => void) | undefined;
@@ -481,12 +483,15 @@ interface MediaAnnotationStageProps {
   readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
 }
 
+const MAX_RESPONSIVE_STAGE_HEIGHT = 520;
+
 /** Image stage with natural aspect measurement, restraint annotation toolbar, and non-destructive interactive pin overlay. */
 export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   const showOverlay = signal(true);
   const unresolvedOnly = signal(false);
   const addMode = signal(false);
   const localSelectedId = signal<string | undefined>(undefined);
+  const wrapWidth = signal(0);
   const bounds = signal({ width: 0, height: 0 });
   const natural = signal<{ readonly src: string; readonly width: number; readonly height: number } | undefined>(undefined);
   const resolvedMediaSrc = useResolvedNoteMediaSrc(
@@ -523,9 +528,37 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
     const n = natural();
     return n !== undefined && n.src === displaySrc() ? n : undefined;
   });
+  const stageStyle = computed(() => {
+    if (props.stageClass !== undefined) return undefined;
+    const nat = natSame();
+    const ratio = nat && nat.width > 0 && nat.height > 0 ? nat.width / nat.height : 16 / 9;
+    const availW = wrapWidth();
+    if (nat && availW > 0 && availW / ratio > MAX_RESPONSIVE_STAGE_HEIGHT) {
+      const fitWidth = Math.max(120, Math.round(MAX_RESPONSIVE_STAGE_HEIGHT * ratio));
+      return { width: fitWidth, aspectRatio: ratio };
+    }
+    return { width: "100%" as const, aspectRatio: ratio };
+  });
+  const fallbackStageHeight = computed(() => {
+    if (props.stageClass !== undefined) return 256;
+    const nat = natSame();
+    if (nat && nat.width > 0 && nat.height > 0) {
+      return Math.max(80, Math.round(560 / (nat.width / nat.height)));
+    }
+    return 315;
+  });
 
   return (
-    <View testID={`media-annot-stage-wrap-${props.scopeId}`} class="group gap-1.5">
+    <View
+      testID={`media-annot-stage-wrap-${props.scopeId}`}
+      onLayout={(e) => {
+        const w = e.bounds.size.width;
+        if (Math.abs(w - untracked(wrapWidth)) > 1) {
+          wrapWidth.set(w);
+        }
+      }}
+      class="group w-full min-w-0 gap-1.5"
+    >
       <If when={totalCount() > 0 || addMode()}>
         <View class="flex-row flex-wrap items-center justify-between gap-1.5">
           <View class="flex-row items-center gap-1.5">
@@ -587,6 +620,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
                 onClick={() => props.onOpenLightbox?.()}
               />
             </If>
+            {props.renderTrailingActions?.()}
           </View>
         </View>
       </If>
@@ -594,15 +628,28 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
       <View
         testID={`media-annot-stage-${props.scopeId}`}
         onLayout={(e) => bounds.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-        class={`relative w-full overflow-hidden rounded-md border border-line bg-page ${props.stageClass ?? "h-64"}`}
+        class={
+          props.stageClass !== undefined
+            ? `relative w-full overflow-hidden rounded-md border border-line bg-page ${props.stageClass}`
+            : "relative overflow-hidden rounded-md"
+        }
+        style={stageStyle()}
       >
         <VdpAnchor testId={`media-annot-stage-${props.scopeId}`} role="img" />
         <If
           when={
-            totalCount() === 0 && !addMode() && (props.onOpenLightbox !== undefined || (props.editable !== false && props.onChangeAnnotations !== undefined))
+            totalCount() === 0 &&
+            !addMode() &&
+            (props.onOpenLightbox !== undefined ||
+              (props.editable !== false && props.onChangeAnnotations !== undefined) ||
+              props.renderTrailingActions !== undefined)
           }
         >
-          <View class="absolute top-2 right-2 z-20 flex-row items-center gap-1 rounded-md border border-line bg-elevated/95 p-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
+          <View
+            class={`absolute top-2 right-2 z-20 flex-row items-center gap-1 rounded-md border border-line bg-elevated/95 p-0.5 shadow-float ${
+              props.keepActionsVisible === true ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+            }`}
+          >
             <If when={props.editable !== false && props.onChangeAnnotations !== undefined}>
               <Button
                 size="compact"
@@ -626,14 +673,27 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
                 onClick={() => props.onOpenLightbox?.()}
               />
             </If>
+            {props.renderTrailingActions?.()}
           </View>
         </If>
-        <Image src={displaySrc()} accessibilityLabel={props.caption || props.src} class="h-full w-full object-contain" />
+        <Image
+          src={displaySrc()}
+          accessibilityLabel={props.caption || props.src}
+          class="h-full w-full object-contain"
+          onLoad={(e) => {
+            const cur = untracked(displaySrc);
+            if (cur && e.size.width > 0 && e.size.height > 0) {
+              const prev = untracked(natural);
+              if (prev?.src === cur && prev.width === e.size.width && prev.height === e.size.height) return;
+              natural.set({ src: cur, width: e.size.width, height: e.size.height });
+            }
+          }}
+        />
         <MediaAnnotationOverlay
           scopeId={props.scopeId}
           annotations={props.annotations}
           containerWidth={bounds().width > 0 ? bounds().width : 560}
-          containerHeight={bounds().height > 0 ? bounds().height : 256}
+          containerHeight={bounds().height > 0 ? bounds().height : fallbackStageHeight()}
           naturalWidth={natSame()?.width}
           naturalHeight={natSame()?.height}
           showOverlay={showOverlay()}

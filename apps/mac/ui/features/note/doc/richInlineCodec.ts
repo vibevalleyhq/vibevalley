@@ -147,6 +147,25 @@ function findNextHashIssueAt(line: string, from: number, isLineStartContext: boo
   }
 }
 
+function findClosingBoldIndex(rest: string): number {
+  if (!rest.startsWith("**") || rest.startsWith("***")) return -1;
+  let j = 2;
+  while (j < rest.length) {
+    if (rest[j] === "`") {
+      const closeTick = rest.indexOf("`", j + 1);
+      if (closeTick !== -1 && !rest.slice(j + 1, closeTick).includes("\n")) {
+        j = closeTick + 1;
+        continue;
+      }
+    }
+    if (rest.startsWith("**", j) && j > 2) {
+      return j;
+    }
+    j += 1;
+  }
+  return -1;
+}
+
 function parseLineSegment(segment: string, outerMarks: readonly RichMarkJSON[], allowLinksAndRefs: boolean, isLineStart: boolean, out: RichNodeJSON[]): void {
   let cursor = 0;
   let plainStart = 0;
@@ -252,6 +271,14 @@ function parseLineSegment(segment: string, outerMarks: readonly RichMarkJSON[], 
     }
 
     if (!hasCodeMark && !outerMarks.some((m) => m.type === "bold")) {
+      const closeBold = findClosingBoldIndex(rest);
+      if (closeBold > 2) {
+        flushPlain(cursor);
+        parseLineSegment(rest.slice(2, closeBold), [...outerMarks, { type: "bold" }], allowLinksAndRefs, cursor === 0 && isLineStart, out);
+        cursor += closeBold + 2;
+        plainStart = cursor;
+        continue;
+      }
       const bold = MD_BOLD_RE.exec(rest);
       if (bold) {
         flushPlain(cursor);

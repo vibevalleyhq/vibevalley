@@ -1,9 +1,10 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, ErrorBoundary, signal, Text, View } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
+import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
@@ -28,16 +29,58 @@ import { MediaView } from "./views/MediaView";
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 const menuSeparatorClass = "my-1 h-px bg-line";
 
+function NoteCanvasErrorFallback(props: { readonly error: unknown; readonly reset: () => void; readonly onClose?: (() => void) | undefined }) {
+  const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
+  return (
+    <View
+      accessibilityLabel={t("web.note.canvas.label")}
+      testID="note-canvas-error"
+      class="min-h-0 min-w-0 flex-1 items-center justify-center border-l border-line bg-page p-4"
+    >
+      <View class="w-full max-w-sm items-center gap-3 rounded-xl border border-line bg-elevated p-5 shadow-float">
+        <View class="size-8 items-center justify-center rounded-full border border-berry bg-bad-soft">
+          <View class="size-2.5 rounded-full bg-berry" />
+        </View>
+        <Text class="text-center text-sm font-semibold text-ink">{t("web.note.fallback.title")}</Text>
+        <Text class="text-center font-mono text-xs text-muted">{detail()}</Text>
+        <View class="flex-row items-center gap-2 pt-1">
+          <Button size="compact" tone="primary" testID="note-canvas-retry" onPress={props.reset}>
+            {t("web.note.fallback.retry")}
+          </Button>
+          <If when={props.onClose}>
+            <Button size="compact" tone="quiet" testID="note-canvas-error-close" onPress={() => props.onClose?.()}>
+              {t("web.note.canvas.close")}
+            </Button>
+          </If>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function NoteCanvas(props: { readonly id: string; readonly version?: number | undefined; readonly onClose?: (() => void) | undefined }) {
+  return (
+    <ErrorBoundary fallback={(err, reset) => <NoteCanvasErrorFallback error={err} reset={reset} onClose={props.onClose} />}>
+      <NoteCanvasBody getId={() => props.id} getVersion={() => props.version} getOnClose={() => props.onClose} />
+    </ErrorBoundary>
+  );
+}
+
+function NoteCanvasBody(props: {
+  readonly getId: () => string;
+  readonly getVersion: () => number | undefined;
+  readonly getOnClose: () => (() => void) | undefined;
+}) {
   const router = useRouter();
-  const note = useNote(() => props.id);
+  const note = useNote(() => props.getId());
   const shown = () => ready(note, undefined);
   const pageVersion = () => {
-    if (props.version !== undefined) return props.version;
+    const vProp = props.getVersion();
+    if (vProp !== undefined) return vProp;
     const v = shown()?.version;
     return v !== undefined && v > 0 ? v : undefined;
   };
-  const pageHref = () => `/notes/${encodeURIComponent(props.id)}${(pageVersion() ?? 0) > 0 ? `?v=${pageVersion()}` : ""}`;
+  const pageHref = () => `/notes/${encodeURIComponent(props.getId())}${(pageVersion() ?? 0) > 0 ? `?v=${pageVersion()}` : ""}`;
 
   return (
     <View accessibilityLabel={t("web.note.canvas.label")} testID="note-canvas" class="min-h-0 min-w-0 flex-1 border-l border-line bg-page">
@@ -46,8 +89,8 @@ export function NoteCanvas(props: { readonly id: string; readonly version?: numb
           <View class="min-w-0 flex-1" />
           <View class="shrink-0 flex-row items-center gap-1">
             <IconButton icon="open" label={t("web.note.canvas.openPage")} testid="note-canvas-page" onClick={() => router.navigate(pageHref())} />
-            <If when={props.onClose}>
-              <IconButton icon="close" label={t("web.note.canvas.close")} testid="note-canvas-close" onClick={() => props.onClose?.()} />
+            <If when={props.getOnClose()}>
+              <IconButton icon="close" label={t("web.note.canvas.close")} testid="note-canvas-close" onClick={() => props.getOnClose()?.()} />
             </If>
           </View>
         </View>
@@ -55,7 +98,7 @@ export function NoteCanvas(props: { readonly id: string; readonly version?: numb
       <If when={note.error()}>
         <Banner class="m-3">{reasonOf(note.error())}</Banner>
       </If>
-      <If when={shown()}>{(n) => <CanvasBody note={n()} version={props.version} pageHref={pageHref()} onClose={props.onClose} />}</If>
+      <If when={shown()}>{(n) => <CanvasBody note={n()} version={props.getVersion()} pageHref={pageHref()} onClose={props.getOnClose()} />}</If>
       <If when={note.status() === "success" && note.data() === undefined}>
         <Empty icon="notes">{t("web.note.page.gone")}</Empty>
       </If>

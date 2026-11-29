@@ -1,5 +1,5 @@
 import { computed, effect, Scroll, signal, Text, untracked, View, WebView } from "nsh";
-import { Popover } from "nsh/base";
+import { Input, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -233,89 +233,185 @@ export function MediaBlockView(props: {
 }) {
   const host = useDesignHost();
   const editing = signal(false);
+  const editingCaption = signal(false);
+  const captionDraft = signal("");
   const annotations = computed(() => props.block.annotations ?? []);
   const resolvedSrc = useResolvedNoteMediaSrc(() => props.block.src);
+  const isImageKind = computed(() => props.block.mediaKind === "image" || props.block.mediaKind === "");
+  const hasSrc = computed(() => props.block.src.trim().length > 0);
+  const hasCaption = computed(() => (props.block.caption ?? "").trim().length > 0);
+  const showCaptionRow = computed(() => hasCaption() || editingCaption());
+
+  const startCaptionEdit = () => {
+    captionDraft.set(untracked(() => props.block.caption ?? ""));
+    editingCaption.set(true);
+  };
+
+  const commitCaption = (raw: string) => {
+    const trimmed = raw.trim();
+    editingCaption.set(false);
+    const prev = (untracked(() => props.block.caption) ?? "").trim();
+    if (trimmed !== prev) {
+      props.onUpdate({ ...props.block, caption: trimmed || undefined });
+    }
+  };
+
+  const renderEditPopover = () => (
+    <Popover
+      open={editing()}
+      onOpenChange={(e) => editing.set(e.open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
+      trigger={
+        <View role="button" testID={`doc-media-edit-${props.block.id}`} accessibilityLabel={t("web.channel.tools.edit")} class="rounded-xs p-1 hover:bg-hover">
+          <Icon name="edit" size={13} tone="muted" />
+        </View>
+      }
+    >
+      <View class="flex-row gap-1">
+        <Each of={MediaInputKindValues} key={(mk) => mk}>
+          {(mk) => (
+            <Button
+              size="compact"
+              tone={props.block.mediaKind === mk() ? "primary" : "plain"}
+              onPress={() => props.onUpdate({ ...props.block, mediaKind: mk() })}
+            >
+              {mk()}
+            </Button>
+          )}
+        </Each>
+      </View>
+      <TextInput value={props.block.src} placeholder="asset/hero.png or https://..." onInput={(v) => props.onUpdate({ ...props.block, src: v })} />
+      <TextInput
+        value={props.block.caption ?? ""}
+        placeholder={t("web.note.doc.descOptional")}
+        onInput={(v) => props.onUpdate({ ...props.block, caption: v || undefined })}
+      />
+    </Popover>
+  );
+
+  const renderStageTrailingActions = () => (
+    <>
+      <If when={!showCaptionRow()}>
+        <View
+          role="button"
+          testID={`doc-media-caption-add-${props.block.id}`}
+          accessibilityLabel={t("web.note.doc.descOptional")}
+          onPress={startCaptionEdit}
+          class="rounded-xs p-1 hover:bg-hover"
+        >
+          <Icon name="notes" size={13} tone="muted" />
+        </View>
+      </If>
+      {renderEditPopover()}
+    </>
+  );
 
   return (
-    <View testID={`doc-media-${props.block.id}`} class="group relative min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-3">
-      <View class="min-w-0 flex-row items-center gap-1.5 pr-8">
-        <Icon name={props.block.mediaKind === "audio" ? "audio" : props.block.mediaKind === "video" ? "video" : "image"} size={14} tone="muted" />
-        <Text class="font-mono text-2xs text-muted">{props.block.mediaKind || "image"}</Text>
-      </View>
-      <View class="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
-          open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View role="button" testID={`doc-media-edit-${props.block.id}`} class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover">
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
-        >
-          <View class="flex-row gap-1">
-            <Each of={MediaInputKindValues} key={(mk) => mk}>
-              {(mk) => (
-                <Button
-                  size="compact"
-                  tone={props.block.mediaKind === mk() ? "primary" : "plain"}
-                  onPress={() => props.onUpdate({ ...props.block, mediaKind: mk() })}
+    <View testID={`doc-media-${props.block.id}`} class="group relative min-w-0">
+      <If
+        when={hasSrc() && isImageKind()}
+        else={
+          <View class="relative min-w-0">
+            <View
+              class={`absolute top-1.5 right-1.5 z-10 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated/95 p-0.5 shadow-float ${
+                editing() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+              }`}
+            >
+              <If when={!showCaptionRow()}>
+                <View
+                  role="button"
+                  testID={`doc-media-caption-add-${props.block.id}`}
+                  accessibilityLabel={t("web.note.doc.descOptional")}
+                  onPress={startCaptionEdit}
+                  class="rounded-xs p-1 hover:bg-hover"
                 >
-                  {mk()}
-                </Button>
-              )}
-            </Each>
+                  <Icon name="notes" size={13} tone="muted" />
+                </View>
+              </If>
+              {renderEditPopover()}
+            </View>
+            <If
+              when={hasSrc()}
+              else={
+                <View
+                  role="button"
+                  testID={`doc-media-empty-${props.block.id}`}
+                  onPress={() => editing.set(true)}
+                  class="flex-row items-center gap-2 rounded-md border border-dashed border-line bg-side px-3 py-2.5 pr-16 hover:bg-hover"
+                >
+                  <Icon name={props.block.mediaKind === "audio" ? "audio" : props.block.mediaKind === "video" ? "video" : "image"} size={15} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-muted">{t("web.note.doc.slash.media.label")}</Text>
+                </View>
+              }
+            >
+              <View
+                role="button"
+                onPress={() => void host.openExternal(props.block.src)}
+                class="flex-row items-center gap-2 rounded-md border border-line bg-page px-3 py-2 pr-16 hover:bg-hover"
+              >
+                <Icon name={props.block.mediaKind === "audio" ? "audio" : "video"} size={16} tone="accent" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{props.block.caption || props.block.src}</Text>
+                <Icon name="open" size={12} tone="muted" />
+              </View>
+            </If>
           </View>
-          <TextInput value={props.block.src} placeholder="asset/hero.png or https://..." onInput={(v) => props.onUpdate({ ...props.block, src: v })} />
-          <TextInput
-            value={props.block.caption ?? ""}
-            placeholder={t("web.note.doc.descOptional")}
-            onInput={(v) => props.onUpdate({ ...props.block, caption: v || undefined })}
-          />
-        </Popover>
-      </View>
-      <If when={props.block.src.trim().length > 0}>
+        }
+      >
+        <MediaAnnotationStage
+          scopeId={props.block.id}
+          src={props.block.src}
+          caption={props.block.caption}
+          annotations={annotations()}
+          selectedAnnotationId={props.selectedAnnotationId}
+          issues={props.issues}
+          keepActionsVisible={editing()}
+          renderTrailingActions={renderStageTrailingActions}
+          onSelectAnnotation={(annId) => {
+            const found = annId !== undefined ? annotations().find((a) => a.id === annId) : undefined;
+            props.onSelectAnnotation?.(annId, found?.baseRowId);
+          }}
+          onChangeAnnotations={(next) => props.onUpdate({ ...props.block, annotations: [...next] })}
+          onOpenLightbox={() => {
+            if (props.onOpenMediaLightbox) props.onOpenMediaLightbox(props.block.id);
+            else props.onOpenLightbox?.({ src: resolvedSrc() ?? props.block.src, name: props.block.caption || props.block.src });
+          }}
+          onOpenIssue={props.onOpenIssue}
+          onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
+          onJumpToBaseRow={props.onJumpToBaseRow}
+        />
+      </If>
+      <If when={showCaptionRow()}>
         <If
-          when={props.block.mediaKind === "image" || props.block.mediaKind === ""}
+          when={editingCaption()}
           else={
             <View
               role="button"
-              onPress={() => void host.openExternal(props.block.src)}
-              class="flex-row items-center gap-2 rounded-md border border-line bg-page px-3 py-2 hover:bg-hover"
+              testID={`doc-media-caption-${props.block.id}`}
+              onPress={startCaptionEdit}
+              class="mt-1.5 self-start rounded-xs px-0.5 py-0.5 hover:bg-hover"
             >
-              <Icon name={props.block.mediaKind === "audio" ? "audio" : "video"} size={16} tone="accent" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{props.block.caption || props.block.src}</Text>
-              <Icon name="open" size={12} tone="muted" />
+              <Text class="text-xs leading-relaxed text-muted">{props.block.caption ?? ""}</Text>
             </View>
           }
         >
-          <MediaAnnotationStage
-            scopeId={props.block.id}
-            src={props.block.src}
-            caption={props.block.caption}
-            annotations={annotations()}
-            stageClass="h-64"
-            selectedAnnotationId={props.selectedAnnotationId}
-            issues={props.issues}
-            onSelectAnnotation={(annId) => {
-              const found = annId !== undefined ? annotations().find((a) => a.id === annId) : undefined;
-              props.onSelectAnnotation?.(annId, found?.baseRowId);
+          <Input
+            testID={`doc-media-caption-input-${props.block.id}`}
+            autoFocus
+            value={captionDraft()}
+            placeholder={t("web.note.doc.descOptional")}
+            onChange={(e) => captionDraft.set(e.value)}
+            onSubmit={(e) => commitCaption(e.text)}
+            onBlur={() => commitCaption(untracked(captionDraft))}
+            onKeyPress={(e) => {
+              if (e.key === "escape") editingCaption.set(false);
             }}
-            onChangeAnnotations={(next) => props.onUpdate({ ...props.block, annotations: [...next] })}
-            onOpenLightbox={() => {
-              if (props.onOpenMediaLightbox) props.onOpenMediaLightbox(props.block.id);
-              else props.onOpenLightbox?.({ src: resolvedSrc() ?? props.block.src, name: props.block.caption || props.block.src });
-            }}
-            onOpenIssue={props.onOpenIssue}
-            onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
-            onJumpToBaseRow={props.onJumpToBaseRow}
+            class="mt-1.5 h-7 w-full rounded-xs border border-line bg-page px-1.5 py-0.5 text-xs text-ink placeholder:text-faint focus:border-focus"
           />
         </If>
       </If>
-      <If when={props.block.caption}>{(cap) => <Text class="text-xs text-muted">{cap()}</Text>}</If>
     </View>
   );
 }

@@ -492,9 +492,35 @@ export function RichInlineField(props: {
     ],
   });
 
+  const inlineCodeExtension = Code.extend({ mark: { excludes: "" } });
+
+  const createSafeDoc = (rawMarkdown: string): RichNodeJSON => {
+    try {
+      return markdownToRichDoc(rawMarkdown);
+    } catch {
+      return {
+        type: "doc",
+        content: [rawMarkdown ? { type: "paragraph", content: [{ type: "text", text: rawMarkdown }] } : { type: "paragraph" }],
+      };
+    }
+  };
+
   const editor = createRichEditor({
-    extensions: [vvKeyPluginsExtension, Document, Paragraph, richExtension("text"), HardBreak, Bold, Italic, Code, Strike, RichLink, History, vvRefExtension],
-    doc: markdownToRichDoc(initialMarkdown),
+    extensions: [
+      vvKeyPluginsExtension,
+      Document,
+      Paragraph,
+      richExtension("text"),
+      HardBreak,
+      Bold,
+      Italic,
+      inlineCodeExtension,
+      Strike,
+      RichLink,
+      History,
+      vvRefExtension,
+    ],
+    doc: createSafeDoc(initialMarkdown),
     editable: untracked(() => props.editable !== false),
   });
 
@@ -572,7 +598,7 @@ export function RichInlineField(props: {
     if (external === lastKnownMarkdown) return;
     lastKnownMarkdown = external;
     const wasFocused = editor.isFocused;
-    editor.setContent(markdownToRichDoc(external), "json");
+    editor.setContent(createSafeDoc(external), "json");
     docRevision.set(untracked(docRevision) + 1);
     if (wasFocused || pendingCaretTarget !== undefined) {
       const targetPos = pendingCaretTarget !== undefined ? resolveCaretPmPos(editor.doc, pendingCaretTarget) : paragraphEndPos(editor.doc);
@@ -625,7 +651,7 @@ export function RichInlineField(props: {
       const afterMd = parts.slice(1).join("\n");
       lastKnownMarkdown = beforeMd;
       if (props.enterBehavior === "submit") {
-        editor.setContent(markdownToRichDoc(beforeMd), "json");
+        editor.setContent(createSafeDoc(beforeMd), "json");
         props.onUpdate(beforeMd, buildCaretContext(editor.doc, editor.selection));
         props.onSubmit?.();
         return;
@@ -634,7 +660,7 @@ export function RichInlineField(props: {
         focused.set(false);
         editor.blur();
       }
-      editor.setContent(markdownToRichDoc(beforeMd), "json");
+      editor.setContent(createSafeDoc(beforeMd), "json");
       if (props.onSplit) {
         props.onSplit(beforeMd, afterMd);
       } else if (props.onEnter) {
