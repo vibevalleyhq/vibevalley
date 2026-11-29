@@ -30,11 +30,13 @@ export const settingsScenario = defineScenario({
       await v.waitRoute(route);
       await v.wait("settings-nav");
       await v.assertClean(`settings-${sec.id}-${primaryTheme}`);
+      await v.assertLayoutChecks(`settings-${sec.id}-${primaryTheme}`);
       await v.shot(`settings-${sec.id}-${primaryTheme}`, { label: `${sec.label} (${primaryTheme})`, settleMs: 60 });
 
       if (sec.id === "general" && includeDarkSample) {
         await v.theme("dark");
         await v.assertClean("settings-general-dark");
+        await v.assertLayoutChecks("settings-general-dark");
         await v.shot("settings-general-dark", { label: `${sec.label} (dark)`, settleMs: 80 });
         await v.theme(primaryTheme);
       }
@@ -44,11 +46,13 @@ export const settingsScenario = defineScenario({
     await v.waitRoute("/settings/models/providers");
     await v.wait("settings-providers-page");
     await v.assertClean(`settings-providers-${primaryTheme}`);
+    await v.assertLayoutChecks(`settings-providers-${primaryTheme}`);
     await v.shot(`settings-providers-${primaryTheme}`, { label: `Model Providers (${primaryTheme})`, settleMs: 80 });
 
     if (includeDarkSample) {
       await v.theme("dark");
       await v.assertClean("settings-providers-dark");
+      await v.assertLayoutChecks("settings-providers-dark");
       await v.shot("settings-providers-dark", { label: "Model Providers (dark)", settleMs: 80 });
       await v.theme(primaryTheme);
     }

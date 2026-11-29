@@ -82,3 +82,19 @@ agent 加功能时只在局部补，不会顺手提炼；提炼要单独一道�
 1. **先判能否写成静态防线**：凡能靠 Rust 类型、Clippy 禁令（`clippy.toml`）、`cargo xtask audit` / `xtask/src/ratchets.rs`、oxlint 规则（`scripts/audit/oxlint-plugin.ts`）、`docs:verify` 脚本或离线 `regression:` 单测拦住的问题，一律在 VibeValley Issue 看板建单（`Category: process | testing`）或当场补门禁，**不**往 `AGENTS.md` 加文字条文。
 2. **仅无法机检的判断进 Skill 或子系统文档**：需要人或 agent 权衡的流程沉淀进 `.agents/skills/`，长期架构取舍写进对应 `docs/subsystems/*.md` 的「为什么这样」；根目录 `AGENTS.md` 只留一句话索引并链回它的家。
 3. **两败即证伪前提（Attack the Premise）**：排查任何构建/测试/验收失败时，在同一门禁上基于同一前提连续失败 **2 次** 即强制停手，把前提写成明确的一句话，先运行最小观测或测试直接证伪该前提本身，禁止继续打第 3 个盲猜补丁。
+
+## 7. 快慢双轨、窄切片预算与 S0–S2 稳定环
+
+1. **快慢双轨（Fast/Slow Dual-Track）**：
+   - **快轨（`spike/*` 探索）**：高不确定性的原型或可行性验证走 `spike/*` 分支（阅后即焚，不直接合入 `main`）；验证结论后回到干净分支按稳轨重放。
+   - **稳轨（`Walking Skeleton → Dogfood → Polish → Subtract`）**：主干功能按四阶段渐进落地——先打通最小可运行骨架（Walking Skeleton），再在真实程序上自用验证（Dogfood），接着打磨交互与边界（Polish），最后执行减法删掉冗余代码与过渡层（Subtract）。
+2. **窄切片 Checkpoint 预算与三拍节奏**：
+   - **Checkpoint 预算（`<= 15` 文件）**：稳轨单次原子提交控制在新改 **<= 15 个文件** 以内，禁止跨多张子工单无提交堆叠数百个脏文件，防止击穿 `cargo xtask changed` 增量快检。
+   - **三拍节奏**：
+     - **内环（`<= 10s`）**：迭代中只跑受影响 crate 的 `cargo test -p <crate>`、`make rust-fast`，或 `vp run mac:check` + `make vdp-ui SCENE=<场景>`；
+     - **波次收尾**：并行协作按互斥文件域分片，每个波次合批后立刻做一次原子提交，并跑 `vp run deadcode` 清掉新引入的死导出与无用文件；
+     - **外环（终检）**：合入或提 PR 前执行一次全量 `make pr-check`（含 `verify`、`mobile`、`deadcode`）与真实沙箱 / VDP 验收。
+3. **S0–S2 稳定环分级准入（Stability Rings）**：
+   - **S0（冻土契约层）**：`crates/protocol`、数据库表结构与迁移、顶层 `service/` 公共边界与底层不可变不变量。严禁静默漂移与兼容垫片，改动必附爆炸半径支点验证（[references/blast-radius.md](.agents/skills/vv-governance/references/blast-radius.md)）与全套契约及 `make verify` 检查。
+   - **S1（核心黄金路径）**：服务端启动、工单派发与交付、Note 实时协同、桌面原生壳与 VDP 核心场景。合批必须绑定确定性冒烟命令或 VDP 真实渲染断言，禁止仅凭纯文本自评放行。
+   - **S2（外环隔离域）**：实验视图、非核心扩展面板与边缘渠道适配。通过外环 ErrorBoundary 与模块边界舱壁隔离，确保故障不扩散到 S0 / S1。

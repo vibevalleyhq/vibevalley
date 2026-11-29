@@ -21,8 +21,8 @@ interface Nested {
 }
 
 const han = /\p{Script=Han}/u;
-const leadingGlyphLabel = /^\s*(?:←|→|＋|\+\s+|×|✕)/u;
-const trailingGlyphLabel = /(?:←|→|＋|×|✕|\s+\+)\s*$/u;
+const leadingGlyphLabel = /^\s*(?:←|→|＋|\+(?!\d)|×|✕|✖|▸|▾|▲|▼)/u;
+const trailingGlyphLabel = /(?:←|→|＋|×|✕|✖|▸|▾|▲|▼|\s+\+)\s*$/u;
 const inlineFlowArrow = /\{[^}]+\}\s*→\s*\{[^}]+\}/u;
 
 /** Flags leading/trailing glyph icon substitutes in `web.*` button/link labels. */

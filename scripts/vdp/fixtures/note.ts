@@ -126,6 +126,7 @@ export interface NoteShowcaseIds {
   readonly hrChannelId: string;
   readonly adminChannelId: string;
   readonly docId: string;
+  readonly showcaseDocId: string;
   readonly onboardingDocId: string;
   readonly reviewDocId: string;
   readonly reviewBaseId: string;
@@ -1228,14 +1229,21 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
       {
         id: "b7",
         type: "table",
-        headers: ["协同条线", "核心负责模块", "当前关键里程碑"],
+        headers: ["**协同条线**", "`核心负责模块`", "**当前关键里程碑**"],
         alignments: ["left", "left", "left"],
         rows: [
-          ["后端架构 (沈括)", "core-gateway / PostgreSQL", "Refresh Token 防重放锁评审中"],
-          ["前端与控制台 (林徽)", "console-web 审批台与 CSV", "跨月请假年假折算进 Reviewing"],
-          ["招聘与人事 (苏晴)", "秋招 Offer / 360 环评", "9 份 Offer 签发 + 导师名单确认"],
-          ["行政与财务 (顾言)", "M4 Pro 备货 / 11 月报销", "42 笔差旅发票抽检 & 资产入库"],
+          ["**后端架构** (沈括)", "`core-gateway` / `KeyLock`", "**Refresh Token** 防重放锁 (`exchange_once`) 评审中"],
+          ["**前端与控制台** (林徽)", "`console-web` 审批台与 `CSV`", "跨月请假年假折算进 **Reviewing**"],
+          ["**招聘与人事** (苏晴)", "`秋招 Offer` / `360 环评`", "**9 份 Offer** 签发 + 导师名单确认"],
+          ["**行政与财务** (顾言)", "`M4 Pro` 备货 / `11 月报销`", "**42 笔** 差旅发票抽检 & 资产入库"],
         ],
+      },
+      {
+        id: "b_showcase_media",
+        type: "media",
+        mediaKind: "image",
+        src: WALKTHROUGH_MOCKUP_PNG,
+        caption: "研发网关压测指标与审批控制台总览（离线 PNG 高清渲染基线）",
       },
       { id: "b8", type: "math", display: true, expression: "\\text{Gateway}_{p99} = 6.4\\,\\text{ms} \\le 12.0\\,\\text{ms}" },
       {
@@ -1679,12 +1687,63 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     },
   });
 
+  const showcaseDoc = {
+    version: 1,
+    blocks: [
+      { id: "sc_h1", type: "heading", level: 1, text: "Doc 原语双主题回归样板（表格 · 代码 · 标注 · 图片）" },
+      {
+        id: "sc_callout",
+        type: "callout",
+        tone: "info",
+        title: "渲染基线与双主题对比度说明",
+        text: "用于 `make vdp-ui SCENE=note` 在 **Light / Dark** 双主题下一次性校验 `VvCodeBlock` 表面对比度、Markdown 表格填充率与图片加载。",
+      },
+      {
+        id: "sc_table",
+        type: "table",
+        headers: ["**原语块**", "`核心校验项`", "**预期基线**"],
+        alignments: ["left", "left", "left"],
+        rows: [
+          ["**Markdown 表格**", "`doc-table-sc_table` + `**bold**`", "表宽占容器 `>= 90%`，单元格非空"],
+          ["**原生代码块**", "`VvCodeBlock` (`CODE_SURFACE`)", "亮色浅底、暗色深底且语法着色彩色分明"],
+          ["**图片与图注**", "`VvResolvedMedia` + `caption`", "`naturalWidth > 0` 且图注对齐不截断"],
+        ],
+      },
+      {
+        id: "sc_code",
+        type: "code",
+        language: "rust",
+        code: "pub fn verify_surface_contrast(theme_dark: bool, bg_luminance: f32) -> bool {\n    if theme_dark { bg_luminance < 0.65 } else { bg_luminance >= 0.15 }\n}",
+      },
+      {
+        id: "sc_media",
+        type: "media",
+        mediaKind: "image",
+        src: WALKTHROUGH_MOCKUP_PNG,
+        caption: "控制台与研发协同样板图 · Light / Dark 双主题实机渲染与图注对齐验证",
+      },
+    ],
+  };
+
+  const showcaseDocNote = await v.rpc(
+    "note.create",
+    {
+      title: "Doc 原语双主题回归样板",
+      noteType: "doc",
+      sortOrder: 12,
+      issue: issue2Id,
+      content: JSON.stringify(showcaseDoc, null, 2),
+    },
+    CreatedNoteSchema,
+  );
+
   return {
     issueIds: core.issueIds,
     channelId: core.channelId,
     hrChannelId: core.hrChannelId,
     adminChannelId: core.adminChannelId,
     docId: docNote.id,
+    showcaseDocId: showcaseDocNote.id,
     onboardingDocId: childMotionPage.id,
     reviewDocId: reviewDocNote.id,
     reviewBaseId: reviewBaseNote.id,

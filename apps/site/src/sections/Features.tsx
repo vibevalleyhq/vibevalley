@@ -20,7 +20,37 @@ export default function Features(props: Props) {
   const root = createReveal<HTMLElement>();
   return (
     <Section ref={root.set} id="features" alt title={props.copy.features.title}>
-      <ul role="list" class="mb-12 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+      <p data-reveal class="-mt-4 mb-9 max-w-[44em] text-base sm:text-lg text-bark-800">
+        {props.copy.features.subtitle}
+      </p>
+      <div class="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-3 gap-6">
+        {props.copy.features.items.map((f, i) => (
+          <article
+            data-reveal={i * 80}
+            class="group/feature-card flex flex-col rounded-lg border border-border-soft/45 bg-card [box-shadow:var(--inset-shadow-rim),_var(--shadow-card)] p-6 transition-[transform,box-shadow] ease-out duration-200 hover:-translate-y-1 hover:shadow-card-lg"
+          >
+            <div class="mb-4 flex items-center justify-between gap-3">
+              <span class="grid h-11 w-11 place-items-center rounded-md border border-border-soft/35 bg-cream-100 text-bark-800 transition-[background-color,color] ease-out duration-200 group-hover/feature-card:bg-leaf-300/60 group-hover/feature-card:text-leaf-700">
+                <Icon name={f.icon} class="h-5.5 w-5.5" />
+              </span>
+              <span class="rounded-sm border border-border-soft/30 bg-cream-100 px-2.5 py-1 font-mono text-xs font-semibold leading-none text-bark-800">
+                {f.tag}
+              </span>
+            </div>
+            <h3 class="mb-2 text-xl text-bark-900">{f.title}</h3>
+            <p class="text-[length:15px] leading-relaxed text-bark-800">{f.text}</p>
+            <ul class="mt-4 space-y-2 border-t border-border-soft/25 pt-4 text-sm text-bark-800">
+              {f.points.map((point) => (
+                <li class="flex items-start gap-2 leading-snug">
+                  <Icon name="check" class="mt-0.5 h-4 w-4 shrink-0 text-leaf-600" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
+      <ul role="list" class="mt-12 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         {FACTS.map((f, i) => {
           const tally = props.tallies[i];
           return (
@@ -42,20 +72,6 @@ export default function Features(props: Props) {
           );
         })}
       </ul>
-      <div class="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-2 lg:grid-cols-4 gap-5.5">
-        {props.copy.features.items.map((f, i) => (
-          <article
-            data-reveal={(i % 4) * 70}
-            class="group/feature-card rounded-lg border border-border-soft/45 bg-card [box-shadow:var(--inset-shadow-rim),_var(--shadow-card)] p-5.5 transition-[transform,box-shadow] ease-out duration-200 hover:-translate-y-1 hover:shadow-card-lg"
-          >
-            <span class="mb-3.5 grid h-11 w-11 place-items-center rounded-md border border-border-soft/35 bg-cream-100 text-bark-800 transition-[background-color,color] ease-out duration-200 group-hover/feature-card:bg-leaf-300/60 group-hover/feature-card:text-leaf-700">
-              <Icon name={f.icon} class="h-5.5 w-5.5" />
-            </span>
-            <h3 class="mb-1.5 text-xl">{f.title}</h3>
-            <p class="text-[length:15px] leading-relaxed text-bark-800">{f.text}</p>
-          </article>
-        ))}
-      </div>
       <Heading class="mt-18">{props.copy.runtimes.title}</Heading>
       <p data-reveal class="max-w-[44em] text-bark-800">
         {props.copy.runtimes.text}

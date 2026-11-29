@@ -26,12 +26,14 @@ export const chatScenario = defineScenario({
     await v.waitRoute("/chat");
     await v.wait("chat-page");
     await v.assertClean(`chat-channel-${primaryTheme}`);
+    await v.assertLayoutChecks(`chat-channel-${primaryTheme}`);
     await v.shot(`chat-channel-${primaryTheme}`, { label: `Backend Architecture Channel (${primaryTheme})`, settleMs: 80 });
 
     await v.nav(`/chat/${encodeURIComponent(ids.hrChannelId)}`);
     await v.waitRoute("/chat");
     await v.wait("chat-page");
     await v.assertClean(`chat-hr-onboarding-${primaryTheme}`);
+    await v.assertLayoutChecks(`chat-hr-onboarding-${primaryTheme}`);
     await v.shot(`chat-hr-onboarding-${primaryTheme}`, { label: `People Onboarding Channel (${primaryTheme})`, settleMs: 80 });
   },
 });

@@ -6,7 +6,7 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| 「代码 → 静态检查 → 文字 → 人审」四层防错原则 | 根目录常驻规则条文（[AGENTS.md](AGENTS.md#规矩)） |
+| 「代码 → 静态检查 → 文字 → 人审」四层防错原则与极简研发双层验收范式 | 根目录常驻规则条文（[AGENTS.md](AGENTS.md#规矩)） |
 | 双层 SSOT 沉淀流程与 `docs:verify` 检查 | 文档目录规矩（[docs/AGENTS.md](docs/AGENTS.md)） |
 | 纯 Rust `xtask` 跨层导航与 QA 门禁套件（`trace`/`map`/`deps`/`ssot-check`、`crap`/`dry`/`mutate`/`uml`）、死代码与回归测试保护 | 服务端与前端业务测试（[地基](docs/subsystems/foundation.md)、[客户端](docs/subsystems/app.md)） |
 | 仓库 skill 结构（`.agents/skills/`）与验证 skill 六节规范 | 各 skill 的具体执行步骤（[.agents/skills/README.md](.agents/skills/README.md)） |
@@ -39,6 +39,24 @@
 - **两层虚拟时钟与定向 `loom` 模型检验**：单调异步超时测试通过 `tokio/test-util`（仅限 `[dev-dependencies]`）与 `rt::current_or_global_handle()` 在 `#[tokio::test(start_paused = true)]` 下确定性推进，日历与挂钟期限通过 `Clock` / `ManualClock`（[clock.rs](crates/core/src/clock.rs)）注入，集成测试通过 `TurnGate`（[support/mod.rs](crates/server/tests/support/mod.rs)）同步轮次，替代测试中的 `std::thread::sleep` 轮询；四处纯原子并发内核（`SliceWakeGate`、`AcpTurnMachine`、`SessionGenerationTable`、`TeardownGate`）在独立子模块通过 `cargo xtask loom` 穷举线程交错，不侵入业务模块。
 - **死代码零容忍，回归测试受保护**：`vp run deadcode` 拦截未使用导出与依赖。修改或删除 `regression: ` 测试，或 `fix/` 分支未补回归测试，须在 PR 正文 `## Regression` 说明（`scripts/release/regression.ts` 检查）。
 - **两败验前提、复盘结构化优先漏斗与实证审查**：执行会话在同一门禁基于同一前提连败 2 次须停手证伪前提本身，并遵守先减后加与按可验证单元排序提交（注入于 `crates/server/assets/orchestrator/prompts.json`）；复盘教训凡能写成类型/`xtask`/lint/测试的一律建单补静态防线，禁止堆砌进 `AGENTS.md`；高危评审与性能优化按 [interrogate](.agents/skills/vv-governance/references/interrogate.md)（仅保留附真实失败命令的缺陷）、[blast-radius](.agents/skills/vv-governance/references/blast-radius.md)（证明唯一安全支点事实）与 [benchmark-checklist](.agents/skills/vv-governance/references/benchmark-checklist.md)（必答 `Why not double?`、A/B 交替 ≥5 次中位数与 7 句性能口诀）执行。
+- **自然对话 + 活文档锚定与快慢双轨**：需求在频道自然对话中对齐后，先在工单关联活文档（`body_note_id` 对应的 `doc` 或 `base` 笔记）改出 3–8 行目标、非目标与 `criteria` 再派工，不靠冗长静态提示词；探索原型走 `spike/*` 快轨分支（仅带走结论与窄契约，原型代码不合入 `main`），生产改动按窄切片稳轨推进（单 Checkpoint ≤ 15 文件）。
+- **「指令—观察—行动」内部微 Loop 与熔断**：执行会话以活文档边界与上下文为指令，按「局部改动或跑命令 → 读取真实终端输出、接口返回、数据库状态或截图（禁止盲写）→ 对照清单自检」闭环执行；同一门禁基于同一前提连续失败 2 次立即熔断停手并上报阻塞选项。
+- **四类可简单验收步骤**：拆解需求时，优先落在以下 4 类低成本且难造假的验证台阶上：
+
+| 步骤 | 检验目标 | 最小客观证据 |
+|---|---|---|
+| 1. 契约与文档步（Doc Diff） | 需求理解与边界是否对齐 | 改代码前先改 3–8 行活文档与 `criteria`，10 秒扫 Diff 确认方向 |
+| 2. 存活与连通步（Smoke Probe） | 构建、进程与接口链路是否通畅 | 单条命令退出码 `0`（编译、`cargo xtask check` 或核心接口返回 `200`） |
+| 3. 输入→状态步（State Invariant） | 领域逻辑是否落盘并满足不变量 | 触发一次真实输入后直读数据库或接口 JSON 字段断言不变量 |
+| 4. 视觉前后对比步（Before–After Visual） | 界面布局、样式与渲染是否正常 | 同视角改前/改后截图对比（`make vdp-ui` 与 VDP 布局断言），先自视再交人审 |
+
+- **内部自检与零信任外部黑盒验收（活文档 + 收成卡闭环）**：
+
+| 维度 | 内部自检（Inner Self-Check） | 零信任外部黑盒验收（Outer Verification） |
+|---|---|---|
+| 核心目标 | 交回前拦截低级遗漏、编译报错与界面错位 | 核验交付物可运行，防止口头报喜与幻觉自欺 |
+| 执行方式 | 执行会话在 Loop 末尾跑通窄门禁、逐条核对活文档 `criteria` 并填写 `issue_report.checks`，界面改动先截屏自视 | 独立验收方或隔离沙箱（`scripts/release/verify-server.ts`、`make vdp-ui`）重跑真实命令与黑盒探针，汇总为带客观证据与对比图的交付凭据（`DeliveryReceipt` / 收成卡） |
+| 防线边界 | 严禁放宽原有断言、写空 `catch` 或隐瞒未验项；2 次失败熔断即上报 | 拒绝仅读被测源码编造结论，只认命令退出码、落盘产物与真实渲染截图；用户凭收成卡在 `in_review` 30 秒拍板 |
 - **确定性传感器驱动巡检闭环（`vv-patrol`）**：无人值守巡检与单模块爬山严格遵循「串行传感器选靶（`vp run patrol -- scan`）→ 单假设最小改动 → `make verify-fast` → Keep（单独 commit + 收紧棘轮）/ 全量 Revert → 原生 `Base` 多维台账与树外 TSV 记账 → 诚实退出谓词（达 `kept` 上限或连续 3 轮平台期停机）」，详见 [vv-patrol](.agents/skills/vv-patrol/SKILL.md)。
 - **命名一致**：展示名用 `VibeValley`；代码、目录、环境变量 `VIBEVALLEY_*` 和分支前缀 `vibevalley/` 统一用小写 `vibevalley`。
 

@@ -164,6 +164,10 @@ export const docEditorScenario = defineScenario({
       await v.wait("note-block-doc-view");
       await v.wait("doc-block-input-ed_p1");
       await v.settle(60);
+      await v.assertLayoutChecks(`doc-editor-initial-${primaryTheme}`, {
+        tableFillsContainer: true,
+        noBlankFixtureCells: "doc-table-cell-input-ed_table-",
+      });
 
       const preP1 = await readBounds(v, "doc-block-input-ed_p1");
       const preP2 = await readBounds(v, "doc-block-input-ed_p2");
@@ -282,6 +286,7 @@ export const docEditorScenario = defineScenario({
       await v.wait("doc-presence-badge-agent:frontend");
       await v.assertPresent("doc-presence-badge-agent:frontend");
       await v.assertClean(`doc-editor-split-${primaryTheme}`);
+      await v.assertLayoutChecks(`doc-editor-split-${primaryTheme}`);
       await v.shot(`01-doc-editor-split-${primaryTheme}`, {
         label: `Doc Editor Mid-Sentence Split (${primaryTheme})`,
         settleMs: 70,
@@ -364,6 +369,7 @@ export const docEditorScenario = defineScenario({
 
       await v.assertPresent("doc-presence-badge-agent:frontend");
       await v.assertClean(`doc-editor-inline-markdown-${primaryTheme}`);
+      await v.assertLayoutChecks(`doc-editor-inline-markdown-${primaryTheme}`);
       await v.shot(`02-doc-editor-inline-markdown-${primaryTheme}`, {
         label: `Doc Editor Zero-Shift Inline Markdown & Soft-Wrap (${primaryTheme})`,
         settleMs: 70,
@@ -419,6 +425,7 @@ export const docEditorScenario = defineScenario({
       }
 
       await v.assertClean(`doc-editor-active-${primaryTheme}`);
+      await v.assertLayoutChecks(`doc-editor-active-${primaryTheme}`);
       await v.shot(`03-doc-editor-active-${primaryTheme}`, {
         label: `Doc Editor Active Selection & Floating Format Bar (${primaryTheme})`,
         settleMs: 70,

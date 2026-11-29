@@ -20,6 +20,7 @@ export const libraryScenario = defineScenario({
     await v.waitRoute("/library");
     await v.wait("library-page");
     await v.assertClean(`library-grid-${primaryTheme}`);
+    await v.assertLayoutChecks(`library-grid-${primaryTheme}`);
     await v.shot(`library-grid-${primaryTheme}`, { label: `Library & Notes Grid (${primaryTheme})`, settleMs: 80 });
   },
 });

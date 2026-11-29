@@ -105,8 +105,10 @@ const RULE_EXEMPTIONS: Readonly<Record<string, readonly ViolationRule[]>> = {
 
 const GLYPH_ICON_EXEMPT_PREFIXES = ["apps/mac/ui/farm/games/"] as const;
 const GLYPH_ICON_HOST_TAGS = new Set(["Text", "Button", "ButtonLink"]);
+const GLYPH_ACTION_TAGS = new Set(["Button", "ButtonLink"]);
 const GLYPH_ICON_EXEMPT_ANCESTORS = new Set(["Kbd", "KeyCap"]);
-const STANDALONE_GLYPH_ICONS = new Set(["×", "✕", "✖", "✓", "✔", "▸", "▾", "▲", "▼", "←", "→", "＋", "[x]", "[ ]"]);
+const STANDALONE_GLYPH_ICONS = new Set(["+", "×", "✕", "✖", "✓", "✔", "▸", "▾", "▲", "▼", "←", "→", "＋", "[x]", "[ ]"]);
+const LEADING_GLYPH_PREFIX_RE = /^\s*(?:←|→|＋|\+(?!\d)|×|✕|✖|▸|▾|▲|▼)/u;
 const GLYPH_ICON_FIX = 'use `<Icon name="..." />` from `apps/mac/ui/design/Icon.tsx` instead of a text glyph icon';
 
 interface AstNode {
@@ -563,33 +565,77 @@ function collectExprGlyphStrings(expr: AstNode, out: { text: string; offset: num
   }
 }
 
-function scanGlyphIconSubstitutes(out: Finding[], file: string, starts: readonly number[], node: AstNode, ancestors: readonly AstNode[]): void {
-  const tag = jsxElementTagName(node);
-  if (tag === undefined || !GLYPH_ICON_HOST_TAGS.has(tag)) return;
-  if (insideExemptGlyphAncestor(ancestors) || !Array.isArray(node.children)) return;
+function collectChildGlyphStrings(child: AstNode, fallbackOffset: number, out: { text: string; offset: number }[], includeTextChild: boolean): void {
+  const childOffset = typeof child.start === "number" ? child.start : fallbackOffset;
+  if (child.type === "JSXText" && typeof child.value === "string") {
+    out.push({ text: child.value, offset: childOffset });
+  } else if (child.type === "JSXExpressionContainer" && isAstNode(child.expression)) {
+    collectExprGlyphStrings(child.expression, out);
+  } else if (includeTextChild && jsxElementTagName(child) === "Text" && Array.isArray(child.children)) {
+    for (const nested of child.children) {
+      if (isAstNode(nested)) collectChildGlyphStrings(nested, childOffset, out, false);
+    }
+  }
+}
 
-  const candidates: { text: string; offset: number }[] = [];
-  for (const child of node.children) {
-    if (!isAstNode(child)) continue;
-    const childOffset = typeof child.start === "number" ? child.start : typeof node.start === "number" ? node.start : 0;
-    if (child.type === "JSXText" && typeof child.value === "string") {
-      candidates.push({ text: child.value, offset: childOffset });
-    } else if (child.type === "JSXExpressionContainer" && isAstNode(child.expression)) {
-      collectExprGlyphStrings(child.expression, candidates);
+function scanGlyphIconSubstitutes(out: Finding[], file: string, starts: readonly number[], node: AstNode, ancestors: readonly AstNode[]): void {
+  if (insideExemptGlyphAncestor(ancestors) || !Array.isArray(node.children)) return;
+  const tag = jsxElementTagName(node);
+  const nodeOffset = typeof node.start === "number" ? node.start : 0;
+
+  if (tag !== undefined && GLYPH_ICON_HOST_TAGS.has(tag)) {
+    const candidates: { text: string; offset: number }[] = [];
+    for (const child of node.children) {
+      if (isAstNode(child)) collectChildGlyphStrings(child, nodeOffset, candidates, false);
+    }
+
+    for (const candidate of candidates) {
+      const trimmed = candidate.text.trim();
+      if (STANDALONE_GLYPH_ICONS.has(trimmed)) {
+        if (trimmed === "→" && isInlineFlowArrow(node, ancestors)) continue;
+        out.push({
+          file,
+          line: lineAt(starts, candidate.offset),
+          rule: "glyph-icon-substitute",
+          snippet: `<${tag}>${trimmed}</${tag}>`,
+          fix: GLYPH_ICON_FIX,
+        });
+        continue;
+      }
+      if (GLYPH_ACTION_TAGS.has(tag) && LEADING_GLYPH_PREFIX_RE.test(candidate.text)) {
+        out.push({
+          file,
+          line: lineAt(starts, candidate.offset),
+          rule: "glyph-icon-substitute",
+          snippet: `<${tag}>${trimmed}</${tag}>`,
+          fix: GLYPH_ICON_FIX,
+        });
+      }
     }
   }
 
-  for (const candidate of candidates) {
-    const trimmed = candidate.text.trim();
-    if (!STANDALONE_GLYPH_ICONS.has(trimmed)) continue;
-    if (trimmed === "→" && isInlineFlowArrow(node, ancestors)) continue;
-    out.push({
-      file,
-      line: lineAt(starts, candidate.offset),
-      rule: "glyph-icon-substitute",
-      snippet: `<${tag}>${trimmed}</${tag}>`,
-      fix: GLYPH_ICON_FIX,
-    });
+  const significant = node.children.filter(
+    (c): c is AstNode => isAstNode(c) && !(c.type === "JSXText" && typeof c.value === "string" && c.value.trim().length === 0),
+  );
+  for (let i = 0; i + 1 < significant.length; i++) {
+    const prev = significant[i];
+    const next = significant[i + 1];
+    if (!prev || !next || jsxElementTagName(prev) !== "Icon") continue;
+    const nextCandidates: { text: string; offset: number }[] = [];
+    collectChildGlyphStrings(next, nodeOffset, nextCandidates, true);
+    for (const candidate of nextCandidates) {
+      const trimmed = candidate.text.trim();
+      if (!trimmed || STANDALONE_GLYPH_ICONS.has(trimmed)) continue;
+      if (LEADING_GLYPH_PREFIX_RE.test(candidate.text)) {
+        out.push({
+          file,
+          line: lineAt(starts, candidate.offset),
+          rule: "glyph-icon-substitute",
+          snippet: `<Icon /> ${trimmed}`,
+          fix: "remove the duplicate leading glyph prefix next to `<Icon />`",
+        });
+      }
+    }
   }
 }
 

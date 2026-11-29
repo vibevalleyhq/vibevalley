@@ -15,14 +15,13 @@ export const zh = {
   home: "/",
   other: { label: "EN", href: "/en/", name: "English" },
   title: "码农场物语 · VibeValley",
-  description:
-    "原生 macOS 个人上下文与编码 Agent 工作台：把协同笔记、工单、频道、记忆与本机 Git 工作区收在同一处，在纸雕农场里看着 Claude Code、Codex 与 Antigravity 干活。",
-  nav: { how: "怎么玩", features: "能做什么", screens: "看看农场", start: "开始种地", github: "GitHub" },
+  description: "写代码，如收菜。给本地 AI 编码小队配上共同大脑与 3 分钟可视化收成台 —— 别的工具帮你生成得更快，VibeValley 帮你在 AI 狂飙时不把项目改烂。",
+  nav: { how: "怎么玩", features: "三大支柱", screens: "看看农场", start: "开始种地", github: "GitHub" },
   hero: {
     name: "码农场物语",
     aka: "VibeValley",
     tagline: "写代码，如收菜。",
-    lead: "面向 Mac 的个人上下文与编码 Agent 工作台，在手作纸雕农场里把笔记、工单、对话与 Git 工作区收在一起。",
+    lead: "给本地 AI 编码小队配上共同大脑与 3 分钟可视化收成台 —— 别的工具帮你生成得更快，VibeValley 帮你在 AI 狂飙时不把项目改烂。",
     // A day on the farm, a line for each hour as the page goes down; every line ends on the same rhyme.
     verses: {
       morning: ["清早说一句，", "活儿派出来。"],
@@ -38,34 +37,61 @@ export const zh = {
   },
   parade: {
     title: "帮工上工了",
-    text: "七种小动物，四套衣服。每个帮工都是你电脑上真实的编码环境：Claude Code、Codex、Antigravity，或 VibeValley 自带的那一台。",
+    text: "七种小动物，四套衣服。每个帮工都是你电脑上真实的编码环境：Claude Code、Codex、Antigravity，或 VibeValley 自带的那一台——经 /mcp 共用同一份共同大脑，中途换手不丢上下文。",
   },
   harvest: {
-    title: ["一觉醒过来，", "满园都是菜。"],
-    text: "收成单一摊开：几个提交、改了哪里、会不会冲突。看好了，点一下，收进来。",
-    // The same job as the story's (how.steps): a ticket's harvest list, as the app shows it.
-    card: { title: "收成单", job: "clock-in：查询打卡记录的接口", commits: "个提交", files: "个文件", lines: "行", clean: "不会冲突", take: "收进来" },
+    title: ["一觉醒过来，", "3 分钟看得清。"],
+    text: "不甩几千行裸 Diff：KPI 指标、Before/After 对比滑杆、SVG 架构图与干净提交链一摊开，看清了再点一下收进 main。",
+    // The same job as the story's (how.steps): an issue's visual harvest receipt, as the app shows it.
+    card: {
+      title: "可视化收成单",
+      job: "clock-in：查询打卡记录的接口",
+      badge: "3 分钟拍板",
+      commits: "个提交",
+      files: "个文件",
+      lines: "行",
+      tests: "18/18 测试绿",
+      before: "改前",
+      after: "改后",
+      beforeSummary: "无 /clock-in · 0 测试",
+      afterSummary: "3 ms · 18/18 绿色",
+      sliderLabel: "Before / After 对比滑杆",
+      diagramTitle: "SVG 链路图",
+      diagramNodes: ["Note", "/mcp", "Worktree", "main"] as const,
+      commitChain: ["feat: route", "test: 18/18", "receipt"] as const,
+      clean: "不会冲突",
+      take: "收进来",
+    },
   },
   how: {
     title: "一件活是怎么种出来的",
     git: { branch: "vibevalley/issue-3", worktree: "自己的 worktree", commits: "个提交", tests: "测试", merged: "收进 main" },
     steps: [
-      { icon: "chat" as IconName, title: "说一句", text: "对助手说：「在 clock-in 里加一个查询打卡记录的接口，写测试。」打字也行，按住说话也行。" },
+      {
+        icon: "chat" as IconName,
+        title: "写进共同大脑",
+        text: "在 3+1 协同笔记（Doc / Base）写清需求，或在频道说一句：「在 clock-in 里加一个查询打卡记录的接口，写测试。」",
+      },
       {
         icon: "seedling" as IconName,
-        title: "派活",
-        text: "助手把这句话拆成工单，按档案挑一个帮工，在项目里给它开独立的分支和 worktree，像在空地上播下种子。",
+        title: "分田派活 · 无损换手",
+        text: "主助手把需求拆成工单，开出独立分支与 git worktree；本机编码环境通过 /mcp 读取同一份共同大脑，中途切换环境也不用重喂背景。",
       },
       {
         icon: "terminal" as IconName,
-        title: "干活",
-        text: "帮工读代码、改文件、跑测试、提交。地里的庄稼跟着它的真实进度长：读代码时发芽，改文件时长叶，做完了结出麦子。",
+        title: "安静生长",
+        text: "帮工在独立 worktree 里读代码、改文件、跑测试、提交；纸雕院落的庄稼跟着真实进度生长：读代码时发芽，改文件时长叶，做完了结出麦子。",
       },
-      { icon: "harvest" as IconName, title: "收获", text: "你看过收成清单：几个提交、改了什么、会不会冲突，说「完成」才合进主分支；冲突了让它自己解决。" },
+      {
+        icon: "harvest" as IconName,
+        title: "3 分钟收成拍板",
+        text: "收成单把 KPI、Before/After 对比滑杆、SVG 链路图与干净提交链排在你面前；看清了说「完成」才合进 main，不合意随时打回。",
+      },
     ],
   },
   features: {
-    title: "能做什么",
+    title: "三大支柱",
+    subtitle: "不堆砌平铺模块，只打穿「共同大脑 → 3 分钟可视化收成台 → 渐进不改烂」这条核心闭环。",
     // The farm's numbers (src/base/facts.ts), what each counts.
     tally: {
       views: "种视图：工作台和纸雕农场",
@@ -78,64 +104,57 @@ export const zh = {
     items: [
       {
         icon: "book" as IconName,
-        title: "统一个人上下文，不做重型编排",
-        text: "模型和编码手自己足够能干，VibeValley 把重心放在个人上下文：3+1 协同笔记（doc 文档、base 多维库、canvas 白板、media 工程）基于 Loro 实时共编，工单内嵌笔记正文、双向链接与持久记忆。",
+        tag: "01 · Living Context",
+        title: "共同大脑：3+1 协同笔记 + /mcp 无损换手",
+        text: "把需求、架构决策与跨轮记忆收在同一份本地共同大脑里，不再为切换编码工具反复复制背景。",
+        points: [
+          "3+1 原语笔记（doc 文档、base 多维库、canvas 白板、media 工程）基于 Loro CRDT 实时共编与 origin 审计",
+          "本机 Streamable HTTP /mcp 直连 Claude Code、Codex、Antigravity 与内置运行时",
+          "单据内嵌笔记正文与双向图谱，中途换环境也能无缝接续上下文",
+        ],
+      },
+      {
+        icon: "harvest" as IconName,
+        tag: "02 · Visual Harvest",
+        title: "3 分钟可视化收成台：看得懂才敢拍板",
+        text: "每个并发分支干完不甩几千行裸 Diff，而是自动回写图文并茂的可视化收成单，3 分钟看清改了什么、靠什么证伪。",
+        points: [
+          "结构化交付凭据自动汇总 KPI 指标卡，拒绝万行裸日志轰炸",
+          "内置 Before/After 对比滑杆与 SVG 架构/流程图，一眼看穿前后变化",
+          "干净提交链、Diff 与冲突预检同屏呈现，确认后再合入 main 或提 PR",
+        ],
       },
       {
         icon: "branch" as IconName,
-        title: "分田隔离，并发不踩脚",
-        text: "最多 6 路并发（每个仓库默认 3 路），每件活独占分支与 Git worktree；庭院内共有 9 块地实时映出进度与解锁装饰，排不上的自动入队。",
-      },
-      {
-        icon: "checklist" as IconName,
-        title: "交付凭据清晰，由人掌闸",
-        text: "做完的活先给你看提交、Diff、冲突与交付凭据，确认后再合并或提 PR。长任务拆成带阻塞关系的子工单，逐步验收。",
-      },
-      {
-        icon: "history" as IconName,
-        title: "全轮次轨迹与跨轮记忆",
-        text: "工单保留每轮会话轨迹与思考、工具、耗时记录；关掉重开也能接上上次的汇报和待回答的问题，记住你的偏好与项目规范。",
-      },
-      {
-        icon: "layout" as IconName,
-        title: "原生工作台与 3D 纸雕农场",
-        text: "工作台照 Linear 组织看板、工单、笔记、内置终端与文件查看；Rust wgpu 画出 3D Papertrails 江南院落，昼夜光影与庄稼都从同一份切片投影出来。",
-      },
-      {
-        icon: "message" as IconName,
-        title: "频道对话与微信 / 飞书 / QQ 派活",
-        text: "在频道与工单话题里和主助手、执行会话随时插话；接入微信、飞书或 QQ 后，出门也能在熟悉聊天工具里派单看汇报。",
-      },
-      {
-        icon: "spark" as IconName,
-        title: "C/S 就绪架构，手机也能配对",
-        text: "Rust 服务端（SQLite / PostgreSQL + 6 路切片流）与客户端清晰解耦，天然支持转为独立 C/S 部署；打开受认证远程门即可配对 iOS / Android 伴侣应用与命令行。",
-      },
-      {
-        icon: "home" as IconName,
-        title: "本机优先，低开销看护",
-        text: "默认仅监听 127.0.0.1，数据与记忆留在你的 ~/.vibevalley；内置定时任务、零模型巡查与每台环境的额度／每日预算上限。",
+        tag: "03 · Progressive Control",
+        title: "渐进不改烂：BYO 零抽成 + 分田安全笼",
+        text: "用原生速度与渐进秩序驯服高并发 AI：你只用本机已有订阅，项目却不会在 AI 狂飙时被改烂。",
+        points: [
+          "Rust + GPUI 全原生体验，127.0.0.1 本机数据主权，BYO 本机已登录环境零抽成",
+          "每单独占分支与 git worktree（最多 6 路并发，每仓默认 3 路），排不上自动入队",
+          "窄切片验收标准、每日预算额度护栏与零模型巡查，守住主分支稳定线",
+        ],
       },
     ],
   },
   runtimes: {
-    title: "你的农机",
-    text: "帮工开的是你电脑上装好、登录好的编码环境，由 oar 统一驱动，每台的额度和花费都看得见。VibeValley 也自带一台，只要 DeepSeek 的钥匙。",
+    title: "你的农机 · BYO 零抽成",
+    text: "帮工开的是你电脑上装好、登录好的编码环境（Claude Code、Codex、Antigravity 等），由 oar 统一驱动、零云端抽成，每台的额度和花费都看得见。VibeValley 也自带一台，只需一把 DeepSeek 密钥。",
     own: "VibeValley 自带",
   },
   devices: {
-    title: "Mac 桌面工作台与移动远程伴侣",
-    text: "在 Mac 原生应用里照看纸雕院落、协同笔记、工单看板与内置终端；打开受认证的 Tailscale / 局域网远程门后，还能用原生移动客户端随时处理收件箱与频道消息。",
-    note: "服务端（vibevalley-server）与客户端天然分离，既可内嵌在本机 Mac 应用里零延迟启动，也能独立运行为个人中枢服务器。",
+    title: "Mac 原生工作台与极简配套端",
+    text: "在 Rust + GPUI 原生 Mac 应用里照看纸雕院落、共同大脑、可视化收成台与内置 libghostty-vt 终端；需要出门时，可开启受认证的 Tailscale / 局域网远程门配对原生移动应用，或接通微信、飞书与 QQ 收发汇报。",
+    note: "服务端（vibevalley-server）与客户端天然解耦，既可内嵌在 Mac 应用里零延迟启动，也能独立运行为个人中枢服务器。",
     shot: "Mac 原生应用里的纸雕农场与工作台导航",
   },
   screens: {
     title: "看看农场",
     items: [
-      { image: "native-farm", caption: "Mac 上的农场：9 块庭院田地、帮工偶人与昼夜纸雕" },
-      { image: "native-workbench", caption: "工单看板：待办、开工中、等着看和已完成" },
-      { image: "native-chat", caption: "Mac 工作台里的频道、工单话题与实时流输出" },
-      { image: "native-notes", caption: "3+1 协同笔记：块级文档、多维库、画布与双向链接" },
+      { image: "native-farm", caption: "Mac 上的 3D 纸雕农场：9 块庭院田地与昼夜光影，平静感知全局进度" },
+      { image: "native-workbench", caption: "工作台与收成台：工单看板、状态流转与 3 分钟交付验收" },
+      { image: "native-chat", caption: "频道与工单话题：主助手、/mcp 执行会话与实时流输出" },
+      { image: "native-notes", caption: "共同大脑 3+1 协同笔记：块级文档、多维库、画布与双向链接图谱" },
     ],
     open: "点开看大图",
     close: "关上",

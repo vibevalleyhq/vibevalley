@@ -95,11 +95,13 @@ export const issuesScenario = defineScenario({
     await v.waitRoute("/issues");
     await v.wait("issues-page");
     await v.assertClean(`issues-board-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-board-${primaryTheme}`);
     await v.shot(`issues-board-${primaryTheme}`, { label: `Issues Kanban Board (${primaryTheme})`, settleMs: 80 });
 
     if (includeDarkSample) {
       await v.theme("dark");
       await v.assertClean("issues-board-dark");
+      await v.assertLayoutChecks("issues-board-dark");
       await v.shot("issues-board-dark", { label: "Issues Kanban Board (dark)", settleMs: 90 });
       await v.theme(primaryTheme);
     }
@@ -107,16 +109,19 @@ export const issuesScenario = defineScenario({
     await v.press("issue-view-list");
     await v.wait("issue-list");
     await v.assertClean(`issues-list-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-list-${primaryTheme}`);
     await v.shot(`issues-list-${primaryTheme}`, { label: `Issues List View (${primaryTheme})`, settleMs: 80 });
 
     await v.press("issue-view-timeline");
     await v.wait("issue-timeline");
     await v.assertClean(`issues-timeline-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-timeline-${primaryTheme}`);
     await v.shot(`issues-timeline-${primaryTheme}`, { label: `Issues Timeline / Gantt (${primaryTheme})`, settleMs: 120 });
 
     await v.press("issue-view-calendar");
     await v.wait("issue-calendar");
     await v.assertClean(`issues-calendar-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-calendar-${primaryTheme}`);
     await v.shot(`issues-calendar-${primaryTheme}`, { label: `Issues Calendar View (${primaryTheme})`, settleMs: 80 });
 
     await v.press("issue-view-board");
@@ -157,6 +162,10 @@ export const issuesScenario = defineScenario({
     await v.wait("doc-block-rfc_kpi");
     await v.wait("media-annot-stage-rfc_media");
     await v.assertClean(`issues-detail-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-detail-${primaryTheme}`, {
+      tableFillsContainer: true,
+      noBlankFixtureCells: "doc-table-cell-input-rfc_table-",
+    });
     await v.shot(`issues-detail-${primaryTheme}`, { label: `Issue Detail RFC BlockDoc (${primaryTheme})`, settleMs: 80 });
 
     await v.press("place-issues");
@@ -174,7 +183,7 @@ export const issuesScenario = defineScenario({
     await v.wait("issue-attachment-thumb");
     await v.wait("family-dag-section");
     await v.assertClean(`issues-family-${primaryTheme}`);
-    await v.assertImagesLoaded(`issues-family-images-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-family-${primaryTheme}`);
     await v.shot(`issues-family-${primaryTheme}`, { label: `Parent Family Issue Detail (${primaryTheme})`, settleMs: 80 });
 
     await v.resize(720, 860);
@@ -182,11 +191,13 @@ export const issuesScenario = defineScenario({
     await v.waitRoute("/issues");
     await v.wait("issues-page");
     await v.assertClean(`issues-board-narrow-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-board-narrow-${primaryTheme}`);
     await v.shot(`issues-board-narrow-${primaryTheme}`, { label: `Issues Board Narrow (720px)`, settleMs: 110 });
 
     await v.resize(560, 820);
     await v.wait("issues-page");
     await v.assertClean(`issues-board-narrow-560-${primaryTheme}`);
+    await v.assertLayoutChecks(`issues-board-narrow-560-${primaryTheme}`);
     await v.shot(`issues-board-narrow-560-${primaryTheme}`, { label: `Issues Board Narrow (560x820)`, settleMs: 110 });
     await v.resize(v.viewport.width, v.viewport.height);
   },

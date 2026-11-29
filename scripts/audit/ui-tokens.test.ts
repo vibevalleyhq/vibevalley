@@ -169,17 +169,23 @@ describe("ui-tokens guardrail", () => {
       "  return (",
       "    <View>",
       "      <Text>×</Text>",
+      "      <Text>+</Text>",
       "      <Button>✓</Button>",
       '      <ButtonLink href="/next">→</ButtonLink>',
       '      <Text>{props.done ? "[x]" : "[ ]"}</Text>',
       '      <Text>{props.open ? "▾" : "▸"}</Text>',
       "      <Button>＋</Button>",
+      '      <Button icon="add">+ Add row</Button>',
+      '      <ButtonLink href="/add">▸ Expand</ButtonLink>',
+      '      <View><Icon name="add" size={12} /><Text>+Row</Text></View>',
+      '      <View><Icon name="close" size={12} /><Text>× Close</Text></View>',
       "    </View>",
       "  );",
       "}",
     ].join("\n");
     expect(scanUiTokens(file, bad).map((f) => ({ rule: f.rule, snippet: f.snippet }))).toEqual([
       { rule: "glyph-icon-substitute", snippet: "<Text>×</Text>" },
+      { rule: "glyph-icon-substitute", snippet: "<Text>+</Text>" },
       { rule: "glyph-icon-substitute", snippet: "<Button>✓</Button>" },
       { rule: "glyph-icon-substitute", snippet: "<ButtonLink>→</ButtonLink>" },
       { rule: "glyph-icon-substitute", snippet: "<Text>[x]</Text>" },
@@ -187,10 +193,14 @@ describe("ui-tokens guardrail", () => {
       { rule: "glyph-icon-substitute", snippet: "<Text>▾</Text>" },
       { rule: "glyph-icon-substitute", snippet: "<Text>▸</Text>" },
       { rule: "glyph-icon-substitute", snippet: "<Button>＋</Button>" },
+      { rule: "glyph-icon-substitute", snippet: "<Button>+ Add row</Button>" },
+      { rule: "glyph-icon-substitute", snippet: "<ButtonLink>▸ Expand</ButtonLink>" },
+      { rule: "glyph-icon-substitute", snippet: "<Icon /> +Row" },
+      { rule: "glyph-icon-substitute", snippet: "<Icon /> × Close" },
     ]);
   });
 
-  it("exempts Kbd, KeyCap, EmojiPicker, shortcuts, farm games, and inline flow arrows from glyph-icon-substitute", () => {
+  it("exempts Kbd, KeyCap, EmojiPicker, shortcuts, farm games, numeric deltas, and inline flow arrows from glyph-icon-substitute", () => {
     const file = "apps/mac/ui/features/example/Demo.tsx";
     const ok = [
       "export function Ok() {",
@@ -198,9 +208,13 @@ describe("ui-tokens guardrail", () => {
       "    <View>",
       "      <Kbd><Text>←</Text></Kbd>",
       "      <KeyCap><Text>→</Text></KeyCap>",
+      "      <Kbd><Text>+</Text></Kbd>",
       "      <Text>1280 × 720</Text>",
       '      <Text>cmd<Text>{" → "}</Text>ok</Text>',
       "      <View><Text>feat</Text><Text>→</Text><Text>main</Text></View>",
+      '      <View><Icon name="enlarge" size={12} /><Text>+48px</Text></View>',
+      '      <View><Icon name="add" size={12} /><Text>Add row</Text></View>',
+      '      <Button icon="add">Add row</Button>',
       "    </View>",
       "  );",
       "}",

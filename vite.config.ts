@@ -41,27 +41,39 @@ export default defineConfig({
       // The types each package gives the others (its pack block, dist/): what vp check reads a workspace package by, so
       // every check builds them first. Cached, so a package nobody changed is not built again; vp install runs it too.
       "packages:build": ["vp run --filter './packages/*' build", "vpx scripts/audit/built-types.ts"],
+      "packages:test": "vp run --filter @vibevalley/protocol --filter @vibevalley/i18n --filter @vibevalley/vdp test",
       "names:verify": "vpx scripts/docs/stale-names.ts",
       // The TS packages the native views and the generators use; the server and the command line are Rust (`cargo xtask check`).
-      "packages:check": ["vp run packages:build", "vp check", "vp run --filter @vibevalley/protocol --filter @vibevalley/i18n --filter @vibevalley/vdp test"],
+      "packages:check": ["vp run packages:build", "vp check --deny-warnings", "vp run packages:test"],
       // Files, exports and dependencies nothing uses (knip.ts says what runs; scripts/audit/deadcode.ts says what to do).
       deadcode: "vpx scripts/audit/deadcode.ts",
       "mac:build-test": {
         command:
-          '(cd apps/mac/ui && ../../../.tools/bin/nsh check) && (vpx scripts/audit/nsh-build.ts apps/mac/ui App.tsx build & p1=$!; vpx scripts/audit/nsh-build.ts apps/mac/ui ShellApp.tsx build-shell & p2=$!; vpx scripts/audit/mac-tests.ts & p3=$!; s=0; wait "$p1" || s=$?; wait "$p2" || s=$?; wait "$p3" || s=$?; exit "$s")',
+          '(cd apps/mac/ui && ../../../.tools/bin/nsh check) && (vpx scripts/audit/nsh-build.ts apps/mac/ui App.tsx build & p1=$!; vpx scripts/audit/nsh-build.ts apps/mac/ui ShellApp.tsx build-shell & p2=$!; vpx scripts/audit/mac-tests.ts & p3=$!; s=0; wait "$p1" || s=$?; wait "$p2" || s=$?; wait "$p3" || s=$?; exit "$s") && vpx scripts/audit/ui-tokens.ts',
         cache: false,
       },
       "mac:check": {
-        command: "vpx scripts/audit/ui-tokens.ts && vp lint --deny-warnings apps/mac/ui",
+        command: "vp lint --deny-warnings apps/mac/ui",
         dependsOn: ["mac:build-test"],
         cache: false,
       },
-      "mobile:check": {
+      "mobile:build-test": {
         command:
-          "cd apps/mobile && ../../.tools/bin/nsh check && cd ../.. && vpx scripts/audit/nsh-build.ts apps/mobile App.tsx build && cd apps/mobile && ../../.tools/bin/nsh test && cd ../.. && vp lint --deny-warnings apps/mobile",
+          "cd apps/mobile && ../../.tools/bin/nsh check && cd ../.. && vpx scripts/audit/nsh-build.ts apps/mobile App.tsx build && cd apps/mobile && ../../.tools/bin/nsh test",
         cache: false,
       },
-      "ts:check": ["vp check --deny-warnings", "vp run packages:check", ...(hasNshCli ? ["vp run mac:check", "vp run mobile:check"] : [])],
+      "mobile:check": {
+        command: "vp lint --deny-warnings apps/mobile",
+        dependsOn: ["mobile:build-test"],
+        cache: false,
+      },
+      "ts:check": [
+        "vp run packages:build",
+        ...(hasNshCli ? ["vp run mac:build-test", "vp run mobile:build-test"] : []),
+        "vp check --deny-warnings",
+        "vp run packages:test",
+        "vp test run",
+      ],
     },
   },
   // scripts/'s own tests; each package has its vite.config.ts with its own.
