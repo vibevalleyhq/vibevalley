@@ -56,7 +56,7 @@ function AnnotationOverlay(props: {
                 }}
               >
                 <View class="absolute -top-2.5 -left-1 rounded-full px-1.5 py-px shadow-raise" style={{ backgroundColor: tone(color()) }}>
-                  <Text class="font-mono text-2xs font-semibold text-page tabular-nums">{String(a().n)}</Text>
+                  <Text class="text-2xs font-semibold text-page tabular-nums">{String(a().n)}</Text>
                 </View>
               </View>
             );
@@ -275,7 +275,7 @@ export function CompareSliderView(props: {
                   props.split === preset() ? "border-line bg-elevated shadow-raise" : "border-transparent hover:bg-hover"
                 }`}
               >
-                <Text class={`font-mono text-2xs tabular-nums ${props.split === preset() ? "font-medium text-ink" : "text-muted"}`}>{`${preset()}%`}</Text>
+                <Text class={`text-2xs tabular-nums ${props.split === preset() ? "font-medium text-ink" : "text-muted"}`}>{`${preset()}%`}</Text>
               </View>
             )}
           </Each>
@@ -290,7 +290,7 @@ export function CompareSliderView(props: {
           onChange={props.onSplit}
           class="min-w-0 flex-1"
         />
-        <Text testID="compare-split-value" class="w-9 shrink-0 text-right font-mono text-2xs text-muted tabular-nums">
+        <Text testID="compare-split-value" class="w-9 shrink-0 text-right text-2xs text-muted tabular-nums">
           {`${props.split}%`}
         </Text>
         <If when={props.beforeSrc !== undefined}>
@@ -343,7 +343,7 @@ export function CompareLegend(props: {
                 }`}
               >
                 <View class="mt-0.5 shrink-0 rounded-full px-1.5 py-px" style={{ backgroundColor: tone(color()) }}>
-                  <Text class="font-mono text-2xs font-semibold text-page tabular-nums">{`#${item().n}`}</Text>
+                  <Text class="text-2xs font-semibold text-page tabular-nums">{`#${item().n}`}</Text>
                 </View>
                 <If when={props.dual && item().side !== undefined && item().side !== "both"}>
                   <View class="mt-0.5 shrink-0 rounded-sm border border-line bg-page px-1.5 py-px">

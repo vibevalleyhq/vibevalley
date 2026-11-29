@@ -112,6 +112,7 @@
     "stuck": "Stuck",
     "asking": "Asking",
     "failedChecks": "Failed checks",
+    "showIssues": "{label}: {n}. Show this repository’s issues",
     "overdue": "Overdue"
   }
 }

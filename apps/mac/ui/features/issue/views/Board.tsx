@@ -94,7 +94,7 @@ export function IssueBoard(props: BoardProps) {
     return lanes.find((l) => byLane[l].length === 0);
   });
   return (
-    <View testID="issue-board" ref={drag.setRoot} class="min-h-0 min-w-0 flex-1 overflow-hidden px-3 py-3">
+    <View testID="issue-board" ref={drag.setRoot} class={`min-h-0 min-w-0 flex-1 overflow-hidden py-3 ${narrow() ? "px-4" : "px-3"}`}>
       <If when={narrow()}>
         <View accessibilityLabel={t("web.issue.board.whichLane")} class="mb-2.5 flex-row gap-0.5 rounded-md border border-line bg-side p-0.5">
           <Each of={lanes} key={(l) => l}>
@@ -135,7 +135,8 @@ export function IssueBoard(props: BoardProps) {
                   if (w > 0 && w !== untracked(scrollWidth)) scrollWidth.set(w);
                 }}
                 class="min-h-0 min-w-0 w-full flex-1"
-                contentClass="min-h-full flex-row gap-2.5 pr-3"
+                // The extra left point lines the first lane up with the toolbar without narrowing the measured width the lanes are sized by.
+                contentClass="min-h-full flex-row gap-2.5 pr-3 pl-1"
               >
                 <Each of={lanes} key={(l) => l}>
                   {(l) => (
@@ -186,7 +187,7 @@ export function IssueBoard(props: BoardProps) {
             if (w > 0 && w !== untracked(scrollWidth)) scrollWidth.set(w);
           }}
           class="min-h-0 min-w-0 w-full flex-1"
-          contentClass={narrow() ? "min-h-full flex-col gap-2" : "min-h-full flex-row pr-3"}
+          contentClass={narrow() ? "min-h-full flex-col gap-2" : "min-h-full flex-row pr-3 pl-1"}
         >
           <View class="min-h-full flex-1 flex-col gap-2">
             <If when={!narrow()}>

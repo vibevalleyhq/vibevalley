@@ -220,6 +220,7 @@
     "makeOrchestrator": "新建主助手",
     "orchestratorLine": "专职统筹：拆解任务、分配执行、跟踪进度、汇总结果。",
     "orchestratorSummary": "常驻带队",
+    "alwaysOn": "主助手常驻，不能停用",
     "defaultBadge": "默认",
     "disabledBadge": "已停用",
     "disable": "停用",

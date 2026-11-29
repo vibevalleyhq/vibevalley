@@ -340,9 +340,7 @@ export function DatePicker(props: DatePickerProps) {
               testID={props.testid ? `${props.testid}-icon` : undefined}
             />
           </If>
-          <Text class={`min-w-0 flex-1 truncate ${textSizeClass()} ${display().hasValue ? "font-mono text-ink tabular-nums" : "text-faint"}`}>
-            {display().text}
-          </Text>
+          <Text class={`min-w-0 flex-1 truncate ${textSizeClass()} ${display().hasValue ? "text-ink tabular-nums" : "text-faint"}`}>{display().text}</Text>
           <Icon name="choose" size={12} tone="muted" />
         </View>
       }

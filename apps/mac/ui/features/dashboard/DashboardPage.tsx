@@ -18,6 +18,7 @@ import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { waitingOnUser } from "../inbox";
 import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, type RunStatusBadge, runStatusOf } from "../session";
+import { KpiCard } from "./Kpi";
 import { MorningDigestPanel } from "./MorningDigestPanel";
 import { RetroView } from "./RetroView";
 
@@ -58,32 +59,6 @@ function entryTitle(entry: RunEntry): string {
     case "worker":
       return entry.live?.name ?? entry.session.name;
   }
-}
-
-function StatCard(props: { href: string; testid: string; icon: IconName; label: string; count: number; tone?: "default" | "bad" | "water" }) {
-  const numClass = () => {
-    switch (props.tone) {
-      case "bad":
-        return "text-berry";
-      case "water":
-        return "text-water";
-      default:
-        return "text-ink";
-    }
-  };
-  return (
-    <A
-      href={props.href}
-      testID={props.testid}
-      class="min-w-36 flex-1 rounded-xl border border-line bg-elevated px-3.5 py-3 hover:border-faint hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-    >
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="truncate text-xs font-medium text-muted">{props.label}</Text>
-        <Icon name={props.icon} size={14} tone="muted" />
-      </View>
-      <Text class={`mt-1.5 font-mono text-xl font-semibold tabular-nums ${numClass()}`}>{String(props.count)}</Text>
-    </A>
-  );
 }
 
 function QuickLinkCard(props: { href: string; testid: string; icon: IconName; label: string; hint: string }) {
@@ -133,35 +108,34 @@ function DashboardOverview() {
   return (
     <Scroll testID="dashboard-overview" class="min-h-0 flex-1 bg-page" contentClass="mx-auto w-full max-w-5xl gap-5 p-6">
       <View class="flex-row flex-wrap gap-3">
-        <StatCard
+        <KpiCard
           href="/dashboard/runs?scope=active"
           testid="dashboard-stat-working"
           icon="log"
           label={t("web.base.dashboard.stats.working")}
-          count={workingSessions().length}
-          tone={workingSessions().length > 0 ? "water" : "default"}
+          value={String(workingSessions().length)}
         />
-        <StatCard
+        <KpiCard
           href="/chat"
           testid="dashboard-stat-waiting"
           icon="chat"
           label={t("web.base.dashboard.stats.waiting")}
-          count={waitingCount()}
-          tone={waitingCount() > 0 ? "bad" : "default"}
+          value={String(waitingCount())}
+          alert={waitingCount() > 0}
         />
-        <StatCard
+        <KpiCard
           href="/issues?status=todo,in_progress"
           testid="dashboard-stat-issues"
           icon="issues"
           label={t("web.base.dashboard.stats.issues")}
-          count={openIssueCount()}
+          value={String(openIssueCount())}
         />
-        <StatCard
+        <KpiCard
           href="/issues?status=in_review"
           testid="dashboard-stat-review"
           icon="check"
           label={t("web.base.dashboard.stats.review")}
-          count={reviewIssueCount()}
+          value={String(reviewIssueCount())}
         />
       </View>
 

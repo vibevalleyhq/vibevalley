@@ -174,3 +174,70 @@ test("ModelsPage toggles native webSearch on orchestrator and saves deep search 
   expect(getCurrent().webSearch?.engine).toBe("tavily");
   expect(getCurrent().webSearch?.key.hint).toBe("…8888");
 });
+
+test("ModelsPage scene rows: capability in the group heading, switch under the hint, add-provider action where nothing can serve", async () => {
+  const initial: ProviderStatus = {
+    ...emptyProviderStatus(),
+    revision: 1,
+    connections: [
+      {
+        id: "kimi",
+        name: "Kimi",
+        adapter: "kimi",
+        enabled: true,
+        key: { source: "settings", hint: "…1234" },
+        models: [{ id: "kimi-k2-0905-preview", owner: "moonshot", capabilities: ["chat"] }],
+        verification: { status: "verified", checkedAt: SCENARIO_NOW },
+      },
+    ],
+  };
+  const { fake } = mountProviderHost("/settings/models", "en", initial);
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1);
+
+  expect(app.shows("id:scene-group-groupChat >> text:Chat & Text · Chat")).toBe(true);
+  expect(app.shows("id:scene-group-groupVoice >> text:Voice & Dictation · ASR / TTS")).toBe(true);
+
+  // Chat has a model: a picker. Speech has none: one action to the next step, no disabled picker.
+  expect(app.count("id:scene-select-orchestrator-trigger")).toBe(1);
+  expect(app.count("id:scene-select-speech-trigger")).toBe(0);
+  expect(app.count("id:scene-add-provider-speech")).toBe(1);
+
+  // Secondary controls sit under the row's words, not between them and the picker.
+  const toggle = app.layout("id:scene-web-search-orchestrator")!;
+  const picker = app.layout("id:scene-select-orchestrator-trigger")!;
+  expect(toggle.x + toggle.width).toBeLessThan(picker.x);
+  const link = app.layout("id:provider-speech-open")!;
+  const addProvider = app.layout("id:scene-add-provider-speech")!;
+  expect(link.x + link.width).toBeLessThan(addProvider.x);
+
+  await app.press("id:scene-add-provider-speech");
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1);
+});
+
+test("ModelProvidersPage card says its key state once, in the heading", async () => {
+  const initial: ProviderStatus = {
+    ...emptyProviderStatus(),
+    revision: 1,
+    connections: [{ id: "deepseek", name: "DeepSeek", adapter: "deepseek", enabled: true, key: { source: null }, models: [] }],
+  };
+  const { fake } = mountProviderHost("/settings/providers", "en", initial);
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:provider-card-deepseek") === 1);
+  expect(app.count("id:provider-status-deepseek")).toBe(1);
+  expect(app.count("id:provider-card-deepseek >> id:key-mark-unset")).toBe(0);
+});

@@ -193,3 +193,16 @@ test("UpdateRow: check settles back to idle toasts up-to-date only after check f
   await fake.pumpUntil(app, () => app.count("id:update-last-checked") === 1);
   expect(app.texts().filter((txt) => txt === t("web.setting.about.upToDate")).length).toBeGreaterThanOrEqual(2);
 });
+
+test("CommandLineRow: a file already at the link is a warning with a way to find it, not a grey hint", async () => {
+  const { app, fake } = await mountAbout({ _tag: "disabled", version: "0.4.0-dev" }, (f) => {
+    f.respond("host.cliState", { command: "vibevalley", link: "/Users/me/.local/bin/vibevalley", installed: false, onPath: true, taken: true });
+    f.respond("host.reveal", null);
+  });
+  await fake.pumpUntil(app, () => app.count("id:cli-taken") === 1);
+  expect(app.texts()).toContain(t("web.setting.about.cliTaken", { link: "/Users/me/.local/bin/vibevalley" }));
+  expect(app.count("id:cli-install")).toBe(1);
+  await app.press("id:cli-reveal");
+  await fake.pump(app);
+  expect(fake.calls.find((c) => c.op === "host.reveal")?.payload).toBe("/Users/me/.local/bin/vibevalley");
+});

@@ -12,7 +12,7 @@ import type { BoardCard } from "../../model/cards";
 import { issueIs } from "../../model/issue";
 import { FamilyDetail } from "../FamilyDetail";
 import { IssueDetail, OrchestratorIssueDetail } from "../IssueDetail";
-import { createIssueChrome, IssueChromeContext, IssueMoreMenu, IssueNumberPill } from "../Sheet";
+import { createIssueChrome, IssueChromeContext, IssueMoreMenu, IssueNumberPill, IssueParentCrumbView } from "../Sheet";
 import { TodoDetail } from "../TodoDetail";
 
 /** The open card. */
@@ -143,6 +143,7 @@ export function IssueView(props: {
               <Icon name="back" size={14} tone="muted" />
               <Text class="text-sm font-medium text-muted">{props.backLabel}</Text>
             </View>
+            <IssueParentCrumbView />
             <If when={props.issueNumber !== undefined}>{() => <IssueNumberPill number={props.issueNumber!} />}</If>
             <If when={props.repo}>
               {(r) => (

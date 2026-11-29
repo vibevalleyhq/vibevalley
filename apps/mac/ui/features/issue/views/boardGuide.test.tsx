@@ -469,3 +469,37 @@ test("Kanban drag-and-drop persists exact cross-lane and same-lane insertion slo
   expect(updateCalls.length).toBe(1);
   expect(updateCalls[0]).toMatchObject({ id: "i-t1", before: "" });
 });
+
+test("board cards keep progress and topic marks on two fixed rows, show no urgency bar in the review lane, and lanes reveal their add on hover", async () => {
+  setLocale("zh");
+  const { app, fake } = await mountBoard("typical", undefined, { width: 1920, height: 900 });
+  await fake.pumpUntil(app, () => app.count("id:lane-in_review") === 1 && app.count("id:card-parent-badge") > 0);
+
+  expect(app.count("id:lane-in_review >> id:card-urgency")).toBe(0);
+  expect(app.count("id:lane-in_progress >> id:card-urgency")).toBeGreaterThan(0);
+
+  expect(app.shows("id:card-parent-badge >> text:#40")).toBe(true);
+  const parentBadge = app.layout("id:card-parent-badge >> nth=0")!;
+  const progressRow = app.layout("id:card-progress-row >> nth=0")!;
+  expect(parentBadge.y).toBeGreaterThanOrEqual(progressRow.y + progressRow.height);
+
+  expect(app.count("id:lane-new-backlog")).toBe(1);
+  expect(app.count("id:issue-new-backlog")).toBe(1);
+});
+
+test("list rows line their repo and owner cells up in fixed columns", async () => {
+  setLocale("zh");
+  const { app, fake } = await mountBoard("typical", undefined, { width: 1600, height: 900 });
+  await app.press("id:issue-view-list");
+  await fake.pumpUntil(app, () => app.count("id:row-who-cell") > 2);
+
+  for (const cell of ["row-who-cell", "row-repo-cell", "row-updated-at"]) {
+    const n = app.count(`id:${cell}`);
+    const first = app.layout(`id:${cell} >> nth=0`)!;
+    for (let i = 1; i < n; i++) {
+      const box = app.layout(`id:${cell} >> nth=${i}`)!;
+      expect(box.x).toBe(first.x);
+      expect(box.width).toBe(first.width);
+    }
+  }
+});

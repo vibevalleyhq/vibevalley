@@ -18,7 +18,6 @@ import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
-import { ConfirmButton } from "../../../design/ConfirmButton";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
@@ -59,7 +58,7 @@ import {
   TagEditor,
 } from "./IssueMetaControls";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel } from "./Sheet";
+import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, useIssueDanger } from "./Sheet";
 import { criteriaList, NewRepoPopoverBody, TodoCriteriaSection, TodoTitle, toggleCriterionLine } from "./TodoSections";
 
 interface Draft {
@@ -294,6 +293,13 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       done(undefined);
     });
   };
+  useIssueDanger(() => ({
+    label: t("web.issue.detail.deleteIssue"),
+    testid: "issue-remove",
+    question: t("web.issue.todo.removeQuestion", { n: props.item.number }),
+    disabled: busy(),
+    run: remove,
+  }));
 
   const mountLocalRepo = async () => {
     const picked = await hostApi.pickFolder();
@@ -698,7 +704,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       <View class="mt-4">
         <ActLines issue={props.item.id} />
       </View>
-      <View class="mt-2 gap-2 border-t border-line pt-4">
+      <View class={edited() || saveState() !== "idle" || closed() || backlog() ? "mt-2 gap-2 border-t border-line pt-4" : ""}>
         <If when={edited() || saveState() !== "idle"}>
           <View class="min-h-7 flex-row items-center gap-2">
             <If when={edited()}>
@@ -746,14 +752,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
               <Button testID="todo-revive" tone="plain" disabled={busy()} onPress={() => void markStatus("backlog")}>
                 {t("web.issue.todo.revive")}
               </Button>
-              <ConfirmButton
-                testid="issue-remove"
-                tone="danger"
-                label={t("web.issue.todo.remove")}
-                question={t("web.issue.todo.removeQuestion", { n: props.item.number })}
-                disabled={busy()}
-                onConfirm={remove}
-              />
             </View>
           }
         >
@@ -774,14 +772,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 </Button>
               </If>
             </If>
-            <ConfirmButton
-              testid="issue-remove"
-              tone="danger"
-              label={t("web.issue.todo.remove")}
-              question={t("web.issue.todo.removeQuestion", { n: props.item.number })}
-              disabled={busy()}
-              onConfirm={remove}
-            />
           </View>
         </If>
       </View>

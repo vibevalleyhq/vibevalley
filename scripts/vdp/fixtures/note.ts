@@ -26,7 +26,7 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([len, typeBytes, data, crc]);
 }
 
-function buildWalkthroughMockupPngDataUri(): string {
+export function buildWalkthroughMockupPngDataUri(): string {
   const width = 640;
   const height = 360;
   const stride = 1 + width * 4;

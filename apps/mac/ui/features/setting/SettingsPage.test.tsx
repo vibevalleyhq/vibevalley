@@ -603,3 +603,22 @@ test("SettingsPage general renders Dynamic Island toggle, granular controls, and
   await app.press("id:setting-island-agent-badge-laozhou");
   await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.showRuntimeBadge === false);
 });
+
+test("SettingsPage centres its reading column on a wide window instead of leaving the right quarter empty", async () => {
+  setLocale("en");
+  const fake = fakeHost(scenarios.typical, { route: "/settings/profile", locale: "en" });
+  const app = await open("../../app/main.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:profile-settings-page") === 1);
+  const pane = app.layout("id:settings-profile")!;
+  const column = app.layout("id:profile-settings-page")!;
+  const left = column.x - pane.x;
+  const right = pane.x + pane.width - (column.x + column.width);
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(24);
+});

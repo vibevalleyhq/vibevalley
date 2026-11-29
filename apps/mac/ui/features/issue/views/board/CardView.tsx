@@ -144,18 +144,12 @@ export function CardSurface(props: {
   const showProgress = computed(() => (fields().progress ? look().progress : undefined));
   const showPreview = computed(() => (fields().preview ? preview() : undefined));
   const attachmentCount = computed(() => props.card.issue.attachments?.length ?? 0);
-  const marks = computed(
-    () =>
-      showsStatus() ||
-      unassignedTodo() ||
-      Boolean(showProgress()) ||
-      Boolean(parentIssue()) ||
-      blockerIssues().length > 0 ||
-      tags().length > 0 ||
-      Boolean(dateLabel()) ||
-      attachmentCount() > 0 ||
-      look().flags.length > 0,
+  // Two fixed rows so every card keeps the same anchors: how it goes on top, what it is about below.
+  const progressRow = computed(
+    () => showsStatus() || unassignedTodo() || Boolean(showProgress()) || Boolean(dateLabel()) || attachmentCount() > 0 || look().flags.length > 0,
   );
+  const aboutRow = computed(() => Boolean(parentIssue()) || blockerIssues().length > 0 || tags().length > 0);
+  const marks = computed(() => progressRow() || aboutRow());
   const urgency = computed(() => cardUrgencyTone(props.card));
   const noop = () => {};
   const openTarget = (id: string) => {
@@ -163,7 +157,9 @@ export function CardSurface(props: {
   };
   return (
     <>
-      <If when={urgency()}>{(u) => <View class="pointer-events-none absolute inset-y-0 left-0 w-0.75" style={{ backgroundColor: tone(u()) }} />}</If>
+      <If when={urgency()}>
+        {(u) => <View testID="card-urgency" class="pointer-events-none absolute inset-y-2 left-1 w-0.75 rounded-full" style={{ backgroundColor: tone(u()) }} />}
+      </If>
       <If when={hasTopRow()}>
         <View class="flex-row items-center justify-between gap-2">
           <View class="min-w-0 flex-1 flex-row items-center gap-1">
@@ -190,56 +186,62 @@ export function CardSurface(props: {
         <View class={`${compact() ? "mt-1" : "mt-2"} flex-row items-end gap-2`}>
           <View class="min-w-0 flex-1">
             <If when={marks()}>
-              <View testID={isInteractive() ? "card-marks" : undefined} class={`${compact() ? "gap-1" : "gap-1.5"} flex-row flex-wrap items-center`}>
-                <If when={showsStatus()}>
-                  <StatusMark status={look().status} tone={look().statusTone} size={13} />
-                </If>
-                <If when={unassignedTodo()}>
-                  <View
-                    testID={isInteractive() ? "card-unassigned" : undefined}
-                    accessibilityLabel={t("web.issue.card.assignHelper")}
-                    class="flex-row items-center gap-1 rounded-sm border border-dashed border-line bg-side px-1.5 py-px"
-                  >
-                    <Icon name="agents" size={11} tone="muted" />
-                    <Text class="text-2xs leading-3.5 font-medium text-muted">{t("web.issue.card.assignHelper")}</Text>
+              <View testID={isInteractive() ? "card-marks" : undefined} class={compact() ? "gap-1" : "gap-1.5"}>
+                <If when={progressRow()}>
+                  <View testID={isInteractive() ? "card-progress-row" : undefined} class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+                    <If when={showsStatus()}>
+                      <StatusMark status={look().status} tone={look().statusTone} size={13} />
+                    </If>
+                    <If when={unassignedTodo()}>
+                      <View
+                        testID={isInteractive() ? "card-unassigned" : undefined}
+                        accessibilityLabel={t("web.issue.card.assignHelper")}
+                        class="shrink-0 flex-row items-center gap-1 rounded-sm border border-dashed border-line bg-side px-1.5 py-px"
+                      >
+                        <Icon name="agents" size={11} tone="muted" />
+                        <Text class="text-2xs leading-3.5 font-medium text-muted">{t("web.issue.card.assignHelper")}</Text>
+                      </View>
+                    </If>
+                    <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                    <If when={dateLabel()}>
+                      {(dt) => (
+                        <View testID={isInteractive() ? "card-date" : undefined} class="shrink-0 flex-row items-center gap-1">
+                          <Icon name="calendar" size={10} tone="muted" />
+                          <Text class="text-2xs leading-3.5 text-faint tabular-nums">{dt()}</Text>
+                        </View>
+                      )}
+                    </If>
+                    <If when={attachmentCount() > 0}>
+                      <View
+                        testID={isInteractive() ? "card-attachments" : undefined}
+                        accessibilityLabel={t("web.issue.attachments.count", { n: attachmentCount() })}
+                        tooltip={<Bubble text={t("web.issue.attachments.count", { n: attachmentCount() })} />}
+                        class="shrink-0 flex-row items-center gap-0.5"
+                      >
+                        <Icon name="attach" size={12} tone="muted" />
+                        <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
+                      </View>
+                    </If>
+                    <Each of={look().flags} key={(f) => `${f.tone}:${f.text}`}>
+                      {(f) => <FlagChip text={f().text} tone={f().tone} />}
+                    </Each>
                   </View>
                 </If>
-                <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
-                <If when={parentIssue()}>
-                  {(p) => <ParentBadge parent={p()} onOpen={openTarget} testid={isInteractive() ? "card-parent-badge" : undefined} />}
-                </If>
-                <BlockedByChips
-                  blockers={blockerIssues()}
-                  onOpen={openTarget}
-                  onBeforePress={isInteractive() ? props.onBeforeNestedPress : noop}
-                  testid={isInteractive() ? "card-blocked-by" : undefined}
-                />
-                <TagPills tags={tags()} max={3} testid={isInteractive() ? "card-tags" : undefined} />
-                <If when={dateLabel()}>
-                  {(dt) => (
-                    <View
-                      testID={isInteractive() ? "card-date" : undefined}
-                      class="flex-row items-center gap-1 rounded-sm border border-transparent bg-side px-1.5 py-px"
-                    >
-                      <Icon name="calendar" size={10} tone="muted" />
-                      <Text class="font-mono text-2xs leading-3.5 text-faint tabular-nums">{dt()}</Text>
-                    </View>
-                  )}
-                </If>
-                <If when={attachmentCount() > 0}>
-                  <View
-                    testID={isInteractive() ? "card-attachments" : undefined}
-                    accessibilityLabel={t("web.issue.attachments.count", { n: attachmentCount() })}
-                    tooltip={<Bubble text={t("web.issue.attachments.count", { n: attachmentCount() })} />}
-                    class="flex-row items-center gap-0.5"
-                  >
-                    <Icon name="attach" size={12} tone="muted" />
-                    <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
+                <If when={aboutRow()}>
+                  <View testID={isInteractive() ? "card-about-row" : undefined} class="min-w-0 flex-row items-center gap-1 overflow-hidden">
+                    <If when={parentIssue()}>
+                      {(p) => <ParentBadge parent={p()} onOpen={openTarget} testid={isInteractive() ? "card-parent-badge" : undefined} />}
+                    </If>
+                    <BlockedByChips
+                      blockers={blockerIssues()}
+                      max={1}
+                      onOpen={openTarget}
+                      onBeforePress={isInteractive() ? props.onBeforeNestedPress : noop}
+                      testid={isInteractive() ? "card-blocked-by" : undefined}
+                    />
+                    <TagPills tags={tags()} max={parentIssue() || blockerIssues().length > 0 ? 2 : 3} testid={isInteractive() ? "card-tags" : undefined} />
                   </View>
                 </If>
-                <Each of={look().flags} key={(f) => `${f.tone}:${f.text}`}>
-                  {(f) => <FlagChip text={f().text} tone={f().tone} />}
-                </Each>
               </View>
             </If>
           </View>
@@ -248,12 +250,12 @@ export function CardSurface(props: {
               <If when={showOwner() ? props.card.issue.owner : undefined}>
                 {(owner) => (
                   <View testID={isInteractive() ? "card-owner" : undefined} class="min-w-0 shrink">
-                    <OwnerMark owner={owner()} size={16} showIdentity={owner().kind === "agent"} showName={false} />
+                    <OwnerMark owner={owner()} size={16} />
                   </View>
                 )}
               </If>
               <If when={hasFace()}>
-                <CardFace card={props.card} size={18} showIdentity showName={false} />
+                <CardFace card={props.card} size={18} />
               </If>
             </View>
           </If>
@@ -370,9 +372,12 @@ export function CardView(props: {
           accessibilityLabel={look().title}
           accessibilityState={{ selected: props.selected, busy: props.card.move?.state === "moving" }}
           class={[
-            "group relative overflow-hidden rounded-lg border focus-visible:outline-2 focus-visible:outline-focus",
+            "group relative overflow-hidden rounded-lg border",
             compact() ? "px-2.5 py-1.5" : "px-3 py-2.5",
-            props.selected ? "border-accent bg-selected" : "border-line bg-elevated hover:border-line-strong hover:shadow-raise",
+            // Selected already draws the accent border; a focus outline or hover shadow on top makes one edge look thicker.
+            props.selected
+              ? "border-accent bg-selected"
+              : "border-line bg-elevated hover:border-line-strong hover:shadow-raise focus-visible:outline-2 focus-visible:outline-focus",
             props.card.move?.state === "moving" ? "opacity-70" : "",
           ].join(" ")}
           style={cardStyle()}

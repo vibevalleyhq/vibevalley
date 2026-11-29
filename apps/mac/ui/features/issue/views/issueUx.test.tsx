@@ -488,7 +488,11 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   expect(app.count("id:issue-start-at")).toBe(1);
   expect(app.count("id:issue-due-at")).toBe(1);
   expect(app.count("id:todo-mark-ready")).toBe(1);
-  expect(app.count("id:issue-remove")).toBe(1);
+  expect(app.count("id:issue-remove")).toBe(0);
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-remove") === 1);
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-remove") === 0);
   expect(app.count("id:todo-mark-done")).toBe(0);
   expect(app.count("id:todo-mark-canceled")).toBe(0);
   expect(app.count("id:todo-stage-pill")).toBe(0);
@@ -1051,7 +1055,7 @@ test("BlockedByPicker edits blockedBy with cycle-safe options and clickable Bloc
   await fake.pumpUntil(app, () => app.count("id:card-blocked-by-i-dep-a") === 1);
 
   // 1. Kanban Board renders clickable "Blocked by #401" chip; clicking it peeks #401 (not #402).
-  expect(app.shows("id:card-blocked-by-i-dep-a >> text:Blocked by #401")).toBe(true);
+  expect(app.shows("id:card-blocked-by-i-dep-a >> text:#401")).toBe(true);
   await app.press("id:card-blocked-by-i-dep-a");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1);
   expect(app.texts()).toContain("Core API contract");
@@ -1457,7 +1461,8 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
   expect(app.count("id:card-tags")).toBe(0);
   expect(app.count("id:card-date")).toBe(0);
   expect(app.count("id:card-owner")).toBe(0);
-  expect(app.texts()).not.toContain("#701");
+  // The child's parent badge still names #701; only the card's own number is hidden.
+  expect(app.texts().filter((text) => text === "#701")).toHaveLength(1);
 
   const compactCardBox = app.layout("id:issue-card >> nth=0")!;
   expect(compactCardBox.height).toBeLessThan(comfortableCardBox.height);
@@ -1562,15 +1567,15 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   });
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
 
-  // Kanban card owner keeps face + code only so the repo name is not squeezed; the name lives in the tooltip.
-  expect(app.shows("id:card-owner >> text:W-04")).toBe(true);
+  // Kanban card owner keeps the face only; code and name live in the tooltip and the detail page.
+  expect(app.shows("id:card-owner >> text:W-04")).toBe(false);
   expect(app.shows("id:card-owner >> text:Antigravity")).toBe(false);
 
-  // List row owner displays teammate code + name; the blue code already marks External, so no repeated badge.
+  // List row owner shows face + code only; the name is in the tooltip so the title keeps its room.
   await app.press("id:issue-view-list");
   await fake.pumpUntil(app, () => app.count("id:issue-list") === 1);
   expect(app.shows("id:row-owner >> text:W-04")).toBe(true);
-  expect(app.shows("id:row-owner >> text:Antigravity")).toBe(true);
+  expect(app.shows("id:row-owner >> text:Antigravity")).toBe(false);
   expect(app.shows("id:row-owner >> text:外部接入")).toBe(false);
 
   // NewIssue OAR helper selector excludes External teammates, while OwnerPicker searches by code/runtime.
@@ -1684,4 +1689,37 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
     id: issue.id,
     criteria: ["[x] Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
   });
+});
+
+test("IssueDetail keeps close in the top bar's more menu, shows the parent in the top bar breadcrumb, and marks read-only rows", async () => {
+  setLocale("zh");
+  const mount = async (route: string) => {
+    const fake = fakeHost(scenarios.typical, { route, locale: "zh" });
+    const app = await open("../../../app/main.tsx", {
+      width: 1440,
+      height: 900,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+    await fake.pumpUntil(app, () => app.count("id:issue-title") === 1);
+    return { app, fake };
+  };
+
+  const working = await mount("/issues/i18");
+  expect(working.app.count("id:issue-side-actions >> id:act-close")).toBe(0);
+  expect(working.app.count("id:issue-inspector >> id:readonly-value")).toBeGreaterThan(0);
+  await working.app.press("id:issue-more-menu");
+  await working.fake.pumpUntil(working.app, () => working.app.count("id:issue-discard") === 1);
+  expect(working.app.shows("id:issue-discard >> text:废弃工单")).toBe(true);
+  await working.app.press("id:issue-discard");
+  await working.fake.pumpUntil(working.app, () => working.app.count("id:act-close") === 1);
+
+  const child = await mount("/issues/i42");
+  await child.fake.pumpUntil(child.app, () => child.app.count("id:issue-topbar >> id:parent-issue") === 1);
+  expect(child.app.shows("id:parent-issue >> text:#40")).toBe(true);
+  const crumb = child.app.layout("id:parent-issue")!;
+  const number = child.app.layout("id:issue-copy-id")!;
+  expect(crumb.x + crumb.width).toBeLessThanOrEqual(number.x);
 });

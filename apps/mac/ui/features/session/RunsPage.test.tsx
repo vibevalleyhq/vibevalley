@@ -656,3 +656,61 @@ test("RunsPage exposes manual context compaction and CodeMode dialog for durable
   expect(app.count("id:run-compact-context")).toBe(0);
   expect(app.count("id:run-codemode-open")).toBe(0);
 });
+
+test("Trajectory folds empty waterfall lanes into a note and the hover-only mark-wrong button leaves room before the timestamp", async () => {
+  setLocale("en");
+  const longAsk = `Please follow up on the gateway sync: ${"refresh token replay guard and outbox deadlock triage ".repeat(6)}`;
+  const fake = fakeHost(scenarios.typical, { route: "/runs?session=orchestrator", locale: "en" });
+  const ev1: SessionEvent = { seq: 1, run: "r1", type: "user/message", text: longAsk, time: SCENARIO_NOW - 10_000, revision: 1 };
+  const ev2: SessionEvent = { seq: 2, run: "r1", type: "assistant/message", text: "On it.", time: SCENARIO_NOW - 9_000, revision: 1 };
+  fake.respond("session.event.list", () => ({
+    events: [ev1, ev2],
+    hasMore: false,
+    oldestSeq: 1,
+    newestSeq: 2,
+    trajectory: {
+      shown: [ev1, ev2],
+      runs: [{ run: "r1", asked: ev1, steps: [ev2] }],
+      waterfall: {
+        runs: [[SCENARIO_NOW - 10_000, SCENARIO_NOW - 9_000]],
+        spans: [{ lane: "asked", start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 9_000, seq: 1 }],
+      },
+      summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
+      stepDurations: [{ seq: 1, durationMs: 1_000 }],
+      stepMeta: [
+        { seq: 1, durationMs: 1_000 },
+        { seq: 2, durationMs: 0 },
+      ],
+      telemetry: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 0 },
+    },
+  }));
+
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 800,
+    colorScheme: "light",
+    platform: "macos",
+    locale: "en-US",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1 && app.count("id:waterfall") === 1);
+
+  expect(app.count("id:waterfall-lane-asked")).toBe(1);
+  expect(app.count("id:waterfall-lane-model")).toBe(0);
+  expect(app.count("id:waterfall-lane-tool")).toBe(0);
+  expect(app.shows("id:waterfall-missing")).toBe(true);
+  expect(app.texts()).toContain("No model calls this time · No tool calls this time");
+
+  const summary = `id:step-toggle-1 >> text:${longAsk.trim()}`;
+  const before = app.layout(summary)!;
+  await app.hover("id:round");
+  await app.waitUntil(() => (app.layout(summary)?.width ?? 0) < before.width);
+  const button = app.layout("id:mark-wrong")!;
+  const when = app.layout("id:step-when-1")!;
+  const after = app.layout(summary)!;
+  // The button floats left of the timestamp and the summary ellipsizes before it instead of running underneath.
+  expect(button.x + button.width).toBeLessThanOrEqual(when.x);
+  expect(after.x + after.width).toBeLessThanOrEqual(button.x);
+  expect(app.shows("id:step-when-1")).toBe(true);
+});

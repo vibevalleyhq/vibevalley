@@ -37,7 +37,7 @@ import { changesLine } from "../model/changes";
 import { useIssues, useIssueTimeline } from "../model/history";
 import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
 import { issueMove, movedIssue } from "../model/moves";
-import { issueState, stageTone } from "../model/overview";
+import { issueState } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
 import { ActLines } from "./ActLines";
 import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
@@ -57,7 +57,7 @@ import {
 } from "./IssueMetaControls";
 import { AnswerView, Criteria, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, StagePill } from "./Sheet";
+import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
 import { parseCriterion, toggleCriterionLine } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
@@ -141,7 +141,6 @@ export function IssueDetail(props: {
   const parent = createMemo(() => (live().parent ? issues().find((item) => item.id === live().parent) : undefined));
   const blockers = createMemo(() => blockerIssuesOf(live(), issues()));
   const relations = createMemo(() => relationIssuesOf(live(), issues()));
-  const tone = computed(() => stageTone[s().stage.state]);
   const statusParts = computed(() => s().statusParts(now(), timeline()?.spent?.cny));
   const stageMeta = computed(() => statusParts().slice(1).filter(Boolean));
   const heading = (
@@ -150,8 +149,12 @@ export function IssueDetail(props: {
       <View class="flex-row flex-wrap items-baseline gap-x-2">
         <IssueTitle shown={s().title} full={live().title} editable={s().open} state={labeled().state("title")} onSave={(title) => setLabel({ title })} />
       </View>
-      <View class="mt-2.5 flex-row flex-wrap items-center gap-2" accessibilityLabel={t("web.issue.detail.now")} testID="issue-now">
-        <StagePill tone={tone()} label={statusParts()[0] ?? t(`shared.stage.${s().stage.state}`)} />
+      {/* The status lives in the panel's status row; the line under the title keeps only what that row does not say. */}
+      <View
+        class={`flex-row flex-wrap items-center gap-2 ${blockers().length > 0 || relations().length > 0 || stageMeta().length > 0 ? "mt-2.5" : ""}`}
+        accessibilityLabel={t("web.issue.detail.now")}
+        testID="issue-now"
+      >
         <BlockedByChips blockers={blockers()} max={6} onOpen={openIssue} testid="detail-blocked-by" />
         <RelationChips relations={relations()} max={6} onOpen={openIssue} testid="detail-relations" />
         <If when={stageMeta().length > 0}>
@@ -539,11 +542,18 @@ export function IssueDetail(props: {
     </>
   );
 
-  // The acts the block above does not offer: a word, a stop, a close.
+  // The acts the block above does not offer: a word, a stop. Close is destructive and sits in the top bar's more menu.
   const sideActs = createMemo(() => {
-    const all = s().stage.acts.map((a) => a.act);
-    return s().ask ? all.filter((a) => a === "close" || a === "stop") : all;
+    const all = s()
+      .stage.acts.map((a) => a.act)
+      .filter((a) => a !== "close");
+    return s().ask ? all.filter((a) => a === "stop") : all;
   });
+  useIssueDanger(() =>
+    s().stage.acts.some((a) => a.act === "close")
+      ? { label: t("web.issue.detail.discardIssue"), testid: "issue-discard", disabled: acts.disabled("close"), run: () => go("close") }
+      : undefined,
+  );
   // Destructive close lives in the danger button below: listing it here too would duplicate it.
   const statusMoves = createMemo(() => s().stage.acts.flatMap((a) => (a.does === "move" && a.act !== "close" ? [{ act: a.act, status: a.status }] : [])));
   // Two acts to one status (reject and resume both go back to work) say which act each is.
@@ -602,7 +612,7 @@ export function IssueDetail(props: {
         </Property>
       </If>
       <Property label={t("web.issue.detail.repo")} icon={<Icon name="folder" size={13} tone="muted" />}>
-        {s().repo || t("web.issue.detail.noRepo")}
+        <ReadOnlyValue empty={!s().repo}>{s().repo || t("web.issue.detail.noRepo")}</ReadOnlyValue>
       </Property>
       <If when={extraProjects().length > 0}>
         <Property align="start" label={t("web.issue.relations.extraProjects")} icon={<Icon name="folder" size={13} tone="muted" />}>

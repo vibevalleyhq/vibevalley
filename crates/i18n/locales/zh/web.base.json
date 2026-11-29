@@ -85,6 +85,8 @@
         "byAgent": "按角色分布",
         "empty": "当前窗口内暂无分布数据。",
         "bucketMeta": "{done} 完成 · {rework} 返工 · {overdue} 逾期",
+        "showAll": "展开全部 {n} 项",
+        "showLess": "收起",
         "medianShort": "中位 {median}",
         "noRepo": "未关联仓库",
         "untagged": "无标签",
@@ -168,6 +170,7 @@
     "name": "变量名",
     "value": "变量的值",
     "valueHint": "值",
+    "nameFirst": "先填变量名",
     "add": "添加"
   },
   "toasts": "提示",

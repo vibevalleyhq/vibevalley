@@ -8,6 +8,7 @@ import "@vibevalley/i18n/catalogs";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
+import { splitKpiValue } from "./Kpi";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -371,4 +372,134 @@ test("DashboardPage renders 3-part Morning Digest and applies backlog triage ONL
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.triage.confirm"));
   expect(fake.calls.find((c) => c.op === "issue.triage.confirm")?.payload).toEqual({ id: "auto:i1:priority" });
   await fake.pumpUntil(app, () => app.count("id:triage-confirm-auto:i1:priority") === 0);
+});
+
+test("splitKpiValue sets a single unit apart and keeps percentages, dashes and compound spans whole", () => {
+  expect(splitKpiValue("1 秒")).toEqual({ figure: "1", unit: "秒" });
+  expect(splitKpiValue("12 min")).toEqual({ figure: "12", unit: "min" });
+  expect(splitKpiValue("66.7%")).toEqual({ figure: "66.7%", unit: undefined });
+  expect(splitKpiValue("—")).toEqual({ figure: "—", unit: undefined });
+  expect(splitKpiValue("2 天 3 小时")).toEqual({ figure: "2 天 3 小时", unit: undefined });
+});
+
+test("Retro breakdown cards share one height and fold long lists to the first 8 behind Show all", async () => {
+  setLocale("en");
+  const fake = fakeHost(scenarios.typical, { route: "/dashboard/retro", locale: "en" });
+  const manyTags = Array.from({ length: 12 }, (_, i) => ({
+    key: `tag-${String(i + 1).padStart(2, "0")}`,
+    totalCount: 12 - i,
+    completedCount: 1,
+    canceledCount: 0,
+    overdueCount: 0,
+    reworkCount: 0,
+  }));
+  fake.respond("issue.retro.get", () => ({ ...sampleRetro("7d"), byTag: manyTags }));
+
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 820,
+    colorScheme: "light",
+    platform: "macos",
+    locale: "en-US",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:retro-breakdown-tag") === 1);
+
+  expect(app.shows("id:retro-breakdown-tag >> text:tag-08")).toBe(true);
+  expect(app.shows("id:retro-breakdown-tag >> text:tag-09")).toBe(false);
+  expect(app.shows("id:retro-breakdown-tag-toggle >> text:Show all 12")).toBe(true);
+  // Short lists have nothing to fold.
+  expect(app.count("id:retro-breakdown-agent-toggle")).toBe(0);
+
+  const repo = app.layout("id:retro-breakdown-repo")!;
+  const tag = app.layout("id:retro-breakdown-tag")!;
+  const agent = app.layout("id:retro-breakdown-agent")!;
+  expect(repo.y).toBe(tag.y);
+  expect(repo.height).toBe(tag.height);
+  expect(agent.height).toBe(tag.height);
+
+  await app.press("id:retro-breakdown-tag-toggle");
+  await app.waitUntil(() => app.shows("id:retro-breakdown-tag >> text:tag-12"));
+  expect(app.shows("id:retro-breakdown-tag-toggle >> text:Show less")).toBe(true);
+
+  // KPI cards stay neutral unless a threshold is crossed; the rework sub line is no longer cut to one line.
+  expect(app.shows("id:retro-kpi-rework >> text:1 issues · 2 findings (1 open)")).toBe(true);
+});
+
+test("Morning Digest gives every repo health row a right value and keeps the triage title in body ink with an issue link", async () => {
+  setLocale("en");
+  const fake = fakeHost(scenarios.typical, { route: "/dashboard", locale: "en" });
+  const healthRow = (repo: string, extra: Record<string, unknown>) => ({
+    repo,
+    status: "on_track",
+    reasons: ["healthy"],
+    openIssues: 0,
+    inProgressIssues: 0,
+    inReviewIssues: 0,
+    blockedIssues: 0,
+    stuckIssues: 0,
+    askingIssues: 0,
+    failedChecks: 0,
+    overdueIssues: 0,
+    evaluatedAt: SCENARIO_NOW,
+    ...extra,
+  });
+  fake.respond("issue.digest.get", () => ({
+    generatedAt: SCENARIO_NOW,
+    windowStart: SCENARIO_NOW - DAY_MS,
+    windowEnd: SCENARIO_NOW,
+    progress: {
+      asking: [],
+      reviewing: [],
+      stuck: [],
+      working: [],
+      completedRecent: [],
+      runsTotal: 0,
+      runsCompleted: 0,
+      runsFailed: 0,
+      runsInterrupted: 0,
+      tokensSpent: 0,
+    },
+    repoHealth: [
+      healthRow("alpha", { status: "at_risk", reasons: ["overdue_issues"], overdueIssues: 1 }),
+      healthRow("beta", { lastCommitAt: SCENARIO_NOW - 2 * HOUR_MS }),
+      healthRow("gamma", { inProgressIssues: 2, inReviewIssues: 1 }),
+    ],
+    triage: [
+      {
+        id: "auto:i1:priority",
+        issueId: issueId("i1"),
+        issueNumber: 1,
+        issueTitle: "Clarify OAuth scope",
+        reason: "Due within 48 hours",
+        summary: "Raise #1 priority to High",
+        source: "system",
+        patch: { priority: "high" },
+        createdAt: SCENARIO_NOW,
+      },
+    ],
+  }));
+
+  const app = await open("../../app/main.tsx", {
+    width: 1200,
+    height: 820,
+    colorScheme: "light",
+    platform: "macos",
+    locale: "en-US",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:digest-health-list") === 1);
+
+  expect(app.count("id:digest-health-detail-alpha")).toBe(1);
+  expect(app.count("id:digest-health-detail-beta")).toBe(1);
+  expect(app.count("id:digest-health-detail-gamma")).toBe(1);
+  expect(app.count("id:digest-health-list >> text:Last commit 2 hours ago")).toBe(1);
+  expect(app.count("id:digest-health-list >> text:2 in progress · 1 in review")).toBe(1);
+
+  expect(app.count("id:triage-item-auto:i1:priority >> text:Raise #1 priority to High")).toBe(1);
+  expect(app.count("id:digest-refresh")).toBe(1);
+  await app.press("id:triage-issue-auto:i1:priority");
+  await fake.pumpUntil(app, () => app.count("id:dashboard-overview") === 0);
 });

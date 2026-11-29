@@ -159,3 +159,31 @@ test("NotePage header tags suggestion mode only while your own edits wait as ope
   await own.fake.pumpUntil(own.app, () => own.app.count("id:note-suggest-mode") === 1);
   expect(own.app.count(`id:note-suggest-mode >> text:${t("web.note.page.suggestMode")}`)).toBe(1);
 });
+
+test("PageTree puts the expand toggle left of the page icon and toggles children", async () => {
+  setLocale("en");
+  const base = {
+    noteType: "doc" as const,
+    by: localUserParticipant,
+    byName: "You",
+    version: 0,
+    seq: 1,
+    versions: [],
+    at: SCENARIO_NOW - 60_000,
+    updated: SCENARIO_NOW - 60_000,
+  };
+  const parent: Note = { ...base, id: "tree-parent" as NoteId, title: "Parent Page", sortOrder: 1 };
+  const child: Note = { ...base, id: "tree-child" as NoteId, title: "Child Page", sortOrder: 1, parentId: parent.id };
+  const { app, fake } = await mountNoteRoute(`/notes/${parent.id}`, (f) => {
+    f.respond("note.get", () => parent);
+    f.respond("note.list", () => [parent, child]);
+  });
+  await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 1);
+
+  const toggle = app.layout("id:page-tree-toggle-tree-parent")!;
+  const item = app.layout("id:page-tree-item-tree-parent")!;
+  expect(toggle.x + toggle.width).toBeLessThanOrEqual(item.x);
+
+  await app.press("id:page-tree-toggle-tree-parent");
+  await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 0);
+});

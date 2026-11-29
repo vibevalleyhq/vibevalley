@@ -186,8 +186,8 @@ export function IssuesToolbar(props: {
       accessibilityState={{ busy: props.refreshing }}
       tooltip={<Bubble text={props.refreshing ? t("web.issue.page.refreshing") : t("web.issue.page.refresh")} />}
       onPress={() => props.onRefresh()}
-      class={`h-7 shrink-0 flex-row items-center justify-center gap-1 rounded-md ${
-        props.refreshing ? "bg-selected px-2" : "w-7 hover:bg-hover"
+      class={`h-7 shrink-0 flex-row items-center justify-center gap-1 rounded-md border border-line ${
+        props.refreshing ? "bg-selected px-2" : "w-7 bg-page hover:bg-hover"
       } ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
     >
       <View class={props.refreshing ? motionClass("animate-spin") : ""}>
@@ -226,7 +226,7 @@ export function IssuesToolbar(props: {
     <If
       when={!narrowToolbar()}
       else={
-        <View testID="issues-toolbar" desktop={{ windowDrag: true }} class="shrink-0 flex-col border-b border-line bg-page px-3">
+        <View testID="issues-toolbar" desktop={{ windowDrag: true }} class="shrink-0 flex-col border-b border-line bg-page px-4">
           <View class="h-10 flex-row items-center gap-1.5">
             <SearchField
               testid="issue-search"

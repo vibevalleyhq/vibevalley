@@ -15,6 +15,7 @@ import { Banner, Toggle } from "../../design/layout";
 import { SkeletonLines } from "../../design/Skeleton";
 import { Tag, type TagTone } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
@@ -337,9 +338,9 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                   <Text role="header" class="truncate text-sm font-semibold text-ink">
                     {cardTitle()}
                   </Text>
-                  <If when={saved()}>
-                    <Text class="shrink-0 text-2xs text-faint">{connectionNote(saved())}</Text>
-                  </If>
+                  <Text testID={`provider-status-${rowId()}`} class="shrink-0 text-2xs text-faint">
+                    {connectionNote(saved())}
+                  </Text>
                 </View>
                 <View class="shrink-0 flex-row items-center gap-1.5">
                   <If when={saved() ?? entry()}>
@@ -410,6 +411,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                 onRemove={(remove) => (remove ? upsertDraft(rowId(), vendor(), { key: null }) : keepKey(rowId(), isExtra()))}
                 placeholder={vendor().keyPlaceholder}
                 link={{ href: vendor().consoleUrl, label: vendor().consoleLabel }}
+                mark={false}
                 after={
                   <Button
                     size="compact"
@@ -417,6 +419,11 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                     testID={`provider-verify-${rowId()}`}
                     icon="refresh"
                     disabled={!canVerify()}
+                    tooltip={
+                      <If when={!act.busy() && !hasDraftKey() && !hasSavedKey()}>
+                        <Bubble text={t("web.provider.verifyNeedsKey")} />
+                      </If>
+                    }
                     onPress={() => void saveAndVerifyOne(rowId())}
                   >
                     {verifyLabel()}

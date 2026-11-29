@@ -22,7 +22,7 @@ import { useBoardSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
 import { languageShares, number, sortRepos } from "../../infra/repos";
-import { useRouter } from "../../infra/router";
+import { Link as A, useRouter } from "../../infra/router";
 import { createMemo, untrack } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { dateText, type Recency, recencyOf, recencyText, since } from "./calendar";
@@ -112,61 +112,71 @@ export function ReposPage(props: { rest: string }) {
   };
   return (
     // The list is the page's side column, against the rail as the chat's and the notes' are (ui/layout.tsx Split edge).
-    <View testID="repos-page" class="h-full min-h-0 flex-1 md:flex-row">
-      <Scroll class="max-h-60 shrink-0 border-b border-line bg-side md:max-h-none md:w-70 md:border-r md:border-b-0" contentClass="px-2 py-3">
-        <ListCard bare title={t("web.repo.list")} label={t("web.repo.list")} testid="repos">
-          <View class="flex-row items-center gap-1.5 px-2 pt-0.5 pb-1.5">
-            <Button icon="folder" size="compact" class="flex-1 justify-center" testID="mount-local-repo" onPress={() => openAdd("local")}>
-              {t("web.repo.mountLocal")}
-            </Button>
-            <Button icon="add" size="compact" class="flex-1 justify-center" testID="new-repo" onPress={() => openAdd("github")}>
-              {t("web.repo.add")}
-            </Button>
-          </View>
-          <View class="flex-row items-center justify-between px-2 pt-1 pb-1.5">
-            <Text class="text-xs text-muted">{t("web.repo.repos")}</Text>
-            <If when={sorted().length > 0}>
-              <View class="rounded-sm bg-hover px-1.5 py-px">
-                <Text class="text-2xs font-medium text-muted tabular-nums">{String(sorted().length)}</Text>
-              </View>
+    <View testID="repos-page" class="h-full min-h-0 flex-1">
+      <View testID="repos-toolbar" desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3.5">
+        <View class="min-w-0 shrink flex-row items-center gap-2">
+          <Icon name="repos" size={16} />
+          <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
+            {t("web.base.place.workspace.name")}
+          </Text>
+        </View>
+        <View class="shrink-0 flex-row items-center gap-2">
+          <Button tone="quiet" icon="folder" testID="mount-local-repo" onPress={() => openAdd("local")}>
+            {t("web.repo.mountLocal")}
+          </Button>
+          <Button tone="primary" icon="add" testID="new-repo" onPress={() => openAdd("github")}>
+            {t("web.repo.add")}
+          </Button>
+        </View>
+      </View>
+      <View class="min-h-0 flex-1 md:flex-row">
+        <Scroll class="max-h-60 shrink-0 border-b border-line bg-side md:max-h-none md:w-70 md:border-r md:border-b-0" contentClass="px-2 py-3">
+          <ListCard bare title={t("web.repo.list")} label={t("web.repo.list")} testid="repos">
+            <View class="flex-row items-center justify-between px-2 pt-1 pb-1.5">
+              <Text class="text-xs text-muted">{t("web.repo.repos")}</Text>
+              <If when={sorted().length > 0}>
+                <View class="rounded-sm bg-hover px-1.5 py-px">
+                  <Text class="text-2xs font-medium text-muted tabular-nums">{String(sorted().length)}</Text>
+                </View>
+              </If>
+            </View>
+            <If when={ready(list, undefined)} else={<Text class="px-2.5 pb-2 text-sm text-muted">{t("web.repo.finding")}</Text>}>
+              <If when={sorted().length > 0} else={<Text class="px-2.5 pb-2 text-sm text-muted">{t("web.repo.none")}</Text>}>
+                <ListRow to="/repos" item="" active={!selected()} title={t("web.repo.all")} line={t("web.repo.allLine")} />
+                <Each of={sorted()} key={(p) => p.name}>
+                  {(p) => {
+                    const recency = () => recencyText(recencyOf(p().last, now()));
+                    const health = () => healthFor(p());
+                    const line = () => {
+                      const last = p().last;
+                      const base = !p().git ? t("web.repo.notGit") : last !== undefined ? `${recency()} · ${since(last, now())}` : recency();
+                      const origin = p().external ? `${t("web.repo.badgeLocal")} · ${base}` : base;
+                      const h = health();
+                      return h ? `${t(`shared.repoHealth.${h.status}`)} · ${origin}` : origin;
+                    };
+                    return (
+                      <ListRow
+                        to={`/repos/${encodeURIComponent(p().name)}`}
+                        item={p().name}
+                        active={p().name === selected()?.name}
+                        title={p().name}
+                        line={line()}
+                        leading={<Plot recency={recencyOf(p().last, now())} size={40} />}
+                      />
+                    );
+                  }}
+                </Each>
+              </If>
             </If>
-          </View>
-          <If when={ready(list, undefined)} else={<Text class="px-2.5 pb-2 text-sm text-muted">{t("web.repo.finding")}</Text>}>
-            <If when={sorted().length > 0} else={<Text class="px-2.5 pb-2 text-sm text-muted">{t("web.repo.none")}</Text>}>
-              <ListRow to="/repos" item="" active={!selected()} title={t("web.repo.all")} line={t("web.repo.allLine")} />
-              <Each of={sorted()} key={(p) => p.name}>
-                {(p) => {
-                  const recency = () => recencyText(recencyOf(p().last, now()));
-                  const health = () => healthFor(p());
-                  const line = () => {
-                    const last = p().last;
-                    const base = !p().git ? t("web.repo.notGit") : last !== undefined ? `${recency()} · ${since(last, now())}` : recency();
-                    const origin = p().external ? `${t("web.repo.badgeLocal")} · ${base}` : base;
-                    const h = health();
-                    return h ? `${t(`shared.repoHealth.${h.status}`)} · ${origin}` : origin;
-                  };
-                  return (
-                    <ListRow
-                      to={`/repos/${encodeURIComponent(p().name)}`}
-                      item={p().name}
-                      active={p().name === selected()?.name}
-                      title={p().name}
-                      line={line()}
-                      leading={<Plot recency={recencyOf(p().last, now())} size={40} />}
-                    />
-                  );
-                }}
-              </Each>
-            </If>
+          </ListCard>
+        </Scroll>
+        <Scroll class="min-h-120 min-w-0 flex-1 bg-page md:min-h-0" contentClass="p-4">
+          {/* Keyed by the name, a plain value: the panel's queries ask about this one repo for its life. */}
+          <If when={selected()?.name} else={<ReposOverviewEmpty hasRepos={sorted().length > 0} onMountLocal={() => openAdd("local")} />}>
+            {(name) => <Keyed key={name()}>{() => <RepoPanel name={untrack(name)} repos={sorted} healthFor={healthFor} now={now()} />}</Keyed>}
           </If>
-        </ListCard>
-      </Scroll>
-      <Scroll class="min-h-120 min-w-0 flex-1 bg-page md:min-h-0" contentClass="p-4">
-        {/* Keyed by the name, a plain value: the panel's queries ask about this one repo for its life. */}
-        <If when={selected()?.name} else={<ReposOverviewEmpty hasRepos={sorted().length > 0} onMountLocal={() => openAdd("local")} />}>
-          {(name) => <Keyed key={name()}>{() => <RepoPanel name={untrack(name)} repos={sorted} healthFor={healthFor} now={now()} />}</Keyed>}
-        </If>
-      </Scroll>
+        </Scroll>
+      </View>
       <Dialog
         open={creating()}
         onClose={() => creating.set(false)}
@@ -224,22 +234,44 @@ function RepoPanel(props: { name: string; repos: () => RepoSummary[]; healthFor:
 
 function RepoHealthCard(props: { health: RepoHealth }) {
   const reasonText = () => list(props.health.reasons.map((r) => t(`shared.repoHealthReason.${r}`)));
+  const style = () => healthBadgeClasses(props.health.status);
+  const issuesHref = () => `/issues?repo=${encodeURIComponent(props.health.repo)}`;
   return (
     <Card title={t("web.repo.health.title")} testid="repo-health-card">
       <If when={props.health.status !== "on_track" && props.health.reasons.length > 0}>
-        <Text class="text-sm text-ink">{reasonText()}</Text>
+        <View testID="repo-health-verdict" class={`flex-row items-center gap-2 self-start rounded-md px-2 py-1 ${style().box}`}>
+          <Icon name="warn" size={14} tone={props.health.status === "off_track" ? "berry" : "wheat"} />
+          <Text class={`text-sm font-medium ${style().ink}`}>{reasonText()}</Text>
+        </View>
       </If>
       <View class="flex-row flex-wrap gap-x-6 gap-y-2">
         <Stat label={t("web.repo.health.open")} value={String(props.health.openIssues)} />
         <Stat label={t("web.repo.health.inProgress")} value={String(props.health.inProgressIssues)} />
         <Stat label={t("web.repo.health.inReview")} value={String(props.health.inReviewIssues)} />
-        <Stat label={t("web.repo.health.blocked")} value={String(props.health.blockedIssues)} />
-        <Stat label={t("web.repo.health.stuck")} value={String(props.health.stuckIssues)} />
+        <RiskStat testid="repo-risk-blocked" label={t("web.repo.health.blocked")} count={props.health.blockedIssues} href={issuesHref()} />
+        <RiskStat testid="repo-risk-stuck" label={t("web.repo.health.stuck")} count={props.health.stuckIssues} href={issuesHref()} />
         <Stat label={t("web.repo.health.asking")} value={String(props.health.askingIssues)} />
-        <Stat label={t("web.repo.health.failedChecks")} value={String(props.health.failedChecks)} />
-        <Stat label={t("web.repo.health.overdue")} value={String(props.health.overdueIssues)} />
+        <RiskStat testid="repo-risk-failed-checks" label={t("web.repo.health.failedChecks")} count={props.health.failedChecks} href={issuesHref()} />
+        <RiskStat testid="repo-risk-overdue" label={t("web.repo.health.overdue")} count={props.health.overdueIssues} href={issuesHref()} />
       </View>
     </Card>
+  );
+}
+
+/** A risk count: quiet at zero; otherwise warning-colored and a link to this repo's issues. */
+function RiskStat(props: { label: string; count: number; href: string; testid: string }) {
+  return (
+    <If when={props.count > 0} else={<Stat label={props.label} value={String(props.count)} />}>
+      <A
+        href={props.href}
+        testID={props.testid}
+        accessibilityLabel={t("web.repo.health.showIssues", { label: props.label, n: props.count })}
+        class="min-w-18 gap-0.5 rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <Text class="text-xs text-muted">{props.label}</Text>
+        <Text class="text-sm font-semibold tabular-nums text-warn-ink">{String(props.count)}</Text>
+      </A>
+    </If>
   );
 }
 
@@ -358,12 +390,10 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
     }
   };
   return (
-    <View testID="repo-overview" class="flex-row flex-wrap items-center gap-4 rounded-lg border border-line bg-page p-4">
-      <View class="h-24 w-24 shrink-0 items-center justify-center rounded-lg bg-hover">
-        <Plot recency={recency()} size={80} label={t("web.repo.recency.label", { label: recencyText(recency()) })} />
-      </View>
-      <View class="min-w-0 flex-1 gap-3">
-        <View class="flex-row flex-wrap items-center gap-2.5">
+    <View testID="repo-overview" class="gap-3 rounded-lg border border-line bg-page p-4">
+      <View class="flex-row items-center gap-3">
+        <Plot recency={recency()} size={40} label={t("web.repo.recency.label", { label: recencyText(recency()) })} />
+        <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-2.5">
           <Text role="header" class="truncate text-xl font-semibold text-ink">
             {props.repo.name}
           </Text>
@@ -377,6 +407,31 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
           </View>
           <If when={props.health}>{(h) => <RepoHealthBadge status={h().status} />}</If>
         </View>
+        <View testID="repo-count-row" class="shrink-0 flex-row items-center gap-1.5">
+          <If when={counted()}>{(c) => <Text class="text-xs tabular-nums text-faint">{t("web.repo.countedAgo", { ago: since(c().at, props.now) })}</Text>}</If>
+          <IconButton
+            icon="refresh"
+            testid="repo-recount"
+            label={busy() ? t("web.repo.counting") : t("web.repo.recount")}
+            disabled={busy()}
+            onClick={() => {
+              void Promise.allSettled([props.languages.refetch(), props.activity.refetch()]);
+            }}
+          />
+          <If when={props.repo.external}>
+            <ConfirmButton
+              testid="repo-unmount"
+              icon="close"
+              tone="danger"
+              label={unmountAct.busy() ? t("web.repo.unmounting") : t("web.repo.unmount")}
+              title={t("web.repo.unmountTip")}
+              disabled={unmountAct.busy()}
+              onConfirm={unmountRepo}
+            />
+          </If>
+        </View>
+      </View>
+      <View class="gap-3 pl-13">
         <View class="flex-row flex-wrap gap-x-6 gap-y-2">
           <Stat label={t("web.repo.firstCommit")} value={firstCommit()} />
           <Stat label={t("web.repo.commitCount")} value={commitTotal()} />
@@ -398,31 +453,6 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
             </Button>
           </If>
         </View>
-      </View>
-      <View class="items-end gap-1.5">
-        <View class="flex-row items-center gap-1.5">
-          <If when={props.repo.external}>
-            <ConfirmButton
-              testid="repo-unmount"
-              icon="close"
-              tone="danger"
-              label={unmountAct.busy() ? t("web.repo.unmounting") : t("web.repo.unmount")}
-              title={t("web.repo.unmountTip")}
-              disabled={unmountAct.busy()}
-              onConfirm={unmountRepo}
-            />
-          </If>
-          <IconButton
-            icon="refresh"
-            testid="repo-recount"
-            label={busy() ? t("web.repo.counting") : t("web.repo.recount")}
-            disabled={busy()}
-            onClick={() => {
-              void Promise.allSettled([props.languages.refetch(), props.activity.refetch()]);
-            }}
-          />
-        </View>
-        <If when={counted()}>{(c) => <Text class="text-xs tabular-nums text-faint">{t("web.repo.countedAgo", { ago: since(c().at, props.now) })}</Text>}</If>
       </View>
     </View>
   );

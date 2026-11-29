@@ -98,7 +98,7 @@ export function Compare(props: CompareProps) {
             >
               <Icon name={showAnnotations() ? "show" : "hide"} size={12} tone={showAnnotations() ? "ink" : "muted"} />
               <Text class={`text-xs font-medium ${showAnnotations() ? "text-ink" : "text-muted"}`}>{t("web.base.compare.annotations")}</Text>
-              <Text class="font-mono text-2xs text-muted tabular-nums">{String(annotations().length)}</Text>
+              <Text class="text-2xs text-muted tabular-nums">{String(annotations().length)}</Text>
             </View>
           </If>
           <If when={dual()}>

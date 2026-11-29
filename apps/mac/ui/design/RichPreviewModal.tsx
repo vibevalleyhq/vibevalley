@@ -131,7 +131,7 @@ function ChartTableView(props: { readonly chart: Extract<RichPreviewPayload, { k
           <View class={`flex-row border-b border-line px-3 py-1.5 ${rowIdx() % 2 === 1 ? "bg-side" : "bg-page"}`}>
             <Text class="w-40 shrink-0 truncate text-xs text-ink">{label()}</Text>
             <Each of={table().series} key={(_, sIdx) => String(sIdx)}>
-              {(s) => <Text class="w-28 shrink-0 text-right font-mono text-xs text-ink tabular-nums">{String(s().data[rowIdx()] ?? 0)}</Text>}
+              {(s) => <Text class="w-28 shrink-0 text-right text-xs text-ink tabular-nums">{String(s().data[rowIdx()] ?? 0)}</Text>}
             </Each>
           </View>
         )}
@@ -322,7 +322,7 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
                       onPress={zoomReset}
                       class="h-7 min-w-12 items-center justify-center rounded-sm px-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                     >
-                      <Text testID="rich-preview-zoom-label" class="font-mono text-xs font-medium text-ink tabular-nums">
+                      <Text testID="rich-preview-zoom-label" class="text-xs font-medium text-ink tabular-nums">
                         {zoomLabel()}
                       </Text>
                     </View>

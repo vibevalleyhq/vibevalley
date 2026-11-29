@@ -12,10 +12,22 @@ import { createAct } from "../../../infra/act";
 import { createMemo } from "../../../infra/solid";
 import type { MarkWrong } from "./model";
 
-/** Mark round wrong floats over a message it heard. */
-export function Markable(props: { step: number; send: MarkWrong; file?: string | undefined; onMarked: (file: string) => void; children: JSX.Element }) {
+/**
+ * Mark round wrong floats over a message it heard, just left of the row's timestamp. `row` gets the width the
+ * button needs while it shows, so the row can make room and ellipsize instead of being covered.
+ */
+export function Markable(props: {
+  step: number;
+  send: MarkWrong;
+  file?: string | undefined;
+  onMarked: (file: string) => void;
+  row: (reserve: () => number) => JSX.Element;
+}) {
   const writing = signal(false);
   const over = signal(false);
+  const focused = signal(false);
+  const buttonWidth = signal(0);
+  const reserve = () => (!props.file && !writing() && (over() || focused()) ? buttonWidth() : 0);
   const act = createAct();
   const busy = act.busy;
   const want = signal("");
@@ -32,13 +44,16 @@ export function Markable(props: { step: number; send: MarkWrong; file?: string |
   };
   return (
     <View testID="round" onMouseEnter={() => over.set(true)} onMouseLeave={() => over.set(false)}>
-      {props.children}
+      {props.row(reserve)}
       <If when={!props.file && !writing()}>
         <View
           role="button"
           testID="mark-wrong"
           onPress={() => writing.set(true)}
-          class={`absolute top-1 right-2 flex-row items-center gap-1 rounded-md border border-line bg-page px-2 py-0.5 shadow-raise ${motionClass("transition-transform duration-120 ease-out")} focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover active:translate-y-px`}
+          onFocus={() => focused.set(true)}
+          onBlur={() => focused.set(false)}
+          onLayout={(e) => buttonWidth.set(e.bounds.size.width)}
+          class={`absolute top-1 right-20 flex-row items-center gap-1 rounded-md border border-line bg-page px-2 py-0.5 shadow-raise ${motionClass("transition-transform duration-120 ease-out")} focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover active:translate-y-px`}
           style={{ opacity: over() ? 1 : 0 }}
           focusStyle={{ opacity: 1 }}
         >

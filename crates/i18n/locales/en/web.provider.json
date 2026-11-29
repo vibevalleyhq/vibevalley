@@ -118,5 +118,8 @@
   "listSeparator": ", ",
   "speakersHint": "Multi-voice dialogue for podcast-style summaries and read-alouds.",
   "voiceDesignHint": "Create a new voice from a one-line description.",
+  "sceneGroupTitle": "{group} · {capabilities}",
+  "addProviderFirst": "Add a provider first",
+  "verifyNeedsKey": "Enter an API key to verify",
   "visionHint": "Understands camera and screen during live calls."
 }

@@ -18,7 +18,7 @@ export const SettingsSearch = context<() => string>(() => "");
 // The first row matching a query scrolls into view once per query, so a search hit below the fold is not missed.
 let revealedQuery = "";
 
-/** A section's page: crisp title + 1-line description, optional right action, and grouped cards in a 720px reading column. */
+/** A section's page: crisp title + 1-line description, optional right action, and grouped cards in a centred 720px reading column (reading pages centre; work surfaces go full width). */
 export function SettingsPage(props: {
   title: string;
   description?: string | undefined;
@@ -28,7 +28,7 @@ export function SettingsPage(props: {
 }) {
   const subtitle = () => props.description ?? props.hint;
   return (
-    <View class="w-full max-w-180 gap-6 pb-10">
+    <View class="w-full max-w-180 gap-6 self-center pb-10">
       <View class="flex-row items-start justify-between gap-4">
         <View class="min-w-0 flex-1 gap-1">
           <Text role="header" class="text-xl font-semibold text-ink">
@@ -88,6 +88,8 @@ export function SettingRow(props: {
   testid?: string | undefined;
   /** The last row of its group draws no line under it. */
   last?: boolean;
+  /** Under the hint, in the label column: a secondary switch, an inline link, or a problem to act on; keeps the control column to one control. */
+  below?: JSX.Element | undefined;
   children?: JSX.Element;
 }) {
   const designHost = useDesignHost();
@@ -126,6 +128,9 @@ export function SettingRow(props: {
             <If when={props.tip}>{(tip) => <Hint text={tip()} />}</If>
           </View>
           <If when={props.hint}>{(hint) => <Text class="text-xs leading-snug text-muted">{hint()}</Text>}</If>
+          <If when={props.below}>
+            <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1.5 pt-1">{props.below}</View>
+          </If>
         </View>
       </View>
       <If when={props.children}>
@@ -151,10 +156,14 @@ export function KeyRow(props: {
   after?: JSX.Element;
   testid?: string;
   last?: boolean;
+  /** False where a heading above already says whether a key is set, so the state is not said twice. */
+  mark?: boolean;
 }) {
   return (
     <SettingRow label={props.label} hint={props.hint} tip={props.tip} testid={props.testid} last={props.last}>
-      <KeyMark status={props.status} removing={props.removing} />
+      <If when={props.mark !== false || props.removing}>
+        <KeyMark status={props.status} removing={props.removing} />
+      </If>
       <View class="w-64 max-w-full" style={{ opacity: props.removing ? 0.4 : 1, pointerEvents: props.removing ? "none" : "auto" }}>
         <SecretInput
           testID="secret"

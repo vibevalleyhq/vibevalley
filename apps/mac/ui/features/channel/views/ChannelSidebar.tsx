@@ -2,10 +2,10 @@ import { computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { type Channel, isHumanParticipant, localUserParticipant, type SessionView } from "@vibevalley/protocol";
+import { type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
 import { isFreeUserSession, sessionProfile } from "@vibevalley/protocol/rules";
 
-import { OrchestratorFace, UserFace } from "../../../design/domain/Face";
+import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { ActiveBar, Kbd, SidebarSection } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
@@ -65,9 +65,8 @@ export function BarButton(props: {
   );
 }
 
-type CollageSlot = { readonly kind: "user"; readonly id: string } | { readonly kind: "orchestrator"; readonly id: string };
-
-/** Avatar for a chat row: agent face with presence dot for directs, or a compact member collage / chat icon for channels. */
+/** Avatar for a chat row: a direct shows its peer's face with a presence dot; a channel a tinted tile with the chat icon, its
+ * orchestrator's face in the corner when the tile is big enough to read it. */
 export function ChannelAvatar(props: { channel: Channel | undefined; size?: number | undefined; dot?: DotTone | undefined }) {
   const orchestrators = useOrchestrators();
   const size = () => props.size ?? 36;
@@ -76,41 +75,29 @@ export function ChannelAvatar(props: { channel: Channel | undefined; size?: numb
     const id = peerId();
     return id !== undefined && orchestrators().some((a) => a.id === id);
   };
-  const slots = computed((): readonly CollageSlot[] => {
+  const lead = computed((): string | undefined => {
     const ch = props.channel;
-    if (!ch || ch.type === "direct") return [];
+    if (!ch || ch.type === "direct" || size() < 32) return undefined;
     const orcIds = new Set(orchestrators().map((a) => a.id));
-    const explicit = (ch.members ?? []).filter((id) => orcIds.has(id));
-    const fallback = ch.orchestrator && orcIds.has(ch.orchestrator) ? [ch.orchestrator] : [];
-    const picked = (explicit.length > 0 ? explicit : fallback).slice(0, 3);
-    if (picked.length === 0) return [];
-    return [{ kind: "user", id: localUserParticipant }, ...picked.map((id): CollageSlot => ({ kind: "orchestrator", id }))];
+    if (ch.orchestrator && orcIds.has(ch.orchestrator)) return ch.orchestrator;
+    return (ch.members ?? []).find((id) => orcIds.has(id));
   });
   return (
     <If
       when={props.channel?.type === "direct"}
       else={
-        <If
-          when={size() >= 32 && slots().length >= 2}
-          else={
-            <View class="shrink-0 items-center justify-center rounded-md border border-line bg-page" style={{ width: size(), height: size() }}>
-              <Icon name="chat" size={size() >= 32 ? 16 : 14} tone="muted" />
-            </View>
-          }
-        >
-          <View
-            class="shrink-0 flex-row flex-wrap items-center justify-center gap-0.5 overflow-hidden rounded-md border border-line bg-page p-0.5"
-            style={{ width: size(), height: size() }}
-          >
-            <Each of={slots()} key={(slot) => `${slot.kind}:${slot.id}`}>
-              {(slot) => (
-                <If when={slot().kind === "user"} else={<OrchestratorFace size={14} agent={slot().id} />}>
-                  <UserFace size={14} />
-                </If>
-              )}
-            </Each>
+        <View testID="channel-avatar-tile" class="relative shrink-0" style={{ width: size(), height: size() }}>
+          <View class="h-full w-full items-center justify-center rounded-md bg-ok-soft">
+            <Icon name="chat" size={size() >= 32 ? 18 : 14} tone="ok-ink" />
           </View>
-        </If>
+          <If when={lead()}>
+            {(agent) => (
+              <View testID="channel-avatar-lead" class="absolute -right-1 -bottom-1 overflow-hidden rounded-full">
+                <OrchestratorFace size={16} agent={agent()} />
+              </View>
+            )}
+          </If>
+        </View>
       }
     >
       <View class="relative shrink-0" style={{ width: size(), height: size() }}>
@@ -350,7 +337,8 @@ function ChannelRow(props: {
     const session = workerSession();
     return session ? phaseDot(session.phase) : undefined;
   });
-  const timeText = () => channelTime(props.channel.last?.at ?? props.channel.at, now());
+  // A channel nobody has written in has no time: its creation would read as activity.
+  const timeText = () => channelTime(props.channel.last?.at, now());
   const preview = computed((): PreviewLine => {
     if (props.channel.type === "direct" && isOrc()) {
       if (mood() === "thinking" || mood() === "speaking") return { text: orchestratorMoodLabels[mood()], tone: "accent" };
@@ -405,31 +393,27 @@ function ChannelRow(props: {
       </If>
       <ChannelAvatar channel={props.channel} size={36} dot={dotTone()} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <View class="flex-row items-center gap-1.5">
-          <Text
-            class={`min-w-0 flex-1 truncate text-sm ${props.unread > 0 ? "font-semibold" : "font-medium"} ${
-              quiet() && !props.here ? "text-muted" : "text-ink"
-            }`}
-          >
-            {channelName(props.channel)}
-          </Text>
-          <If when={timeText()}>{(label) => <Text class="shrink-0 font-mono text-2xs text-faint">{label()}</Text>}</If>
+        <Text class={`truncate text-sm ${props.unread > 0 ? "font-semibold" : "font-medium"} ${quiet() && !props.here ? "text-muted" : "text-ink"}`}>
+          {channelName(props.channel)}
+        </Text>
+        <Text class={`truncate text-xs ${previewToneClass()}`}>{preview().text}</Text>
+      </View>
+      <View testID="channel-row-meta" class="shrink-0 items-end gap-0.5 self-stretch">
+        <View class="h-5 justify-center">
+          <If when={timeText()}>{(label) => <Text class="text-2xs text-faint tabular-nums">{label()}</Text>}</If>
         </View>
-        <View class="flex-row items-center gap-1.5">
-          <Text class={`min-w-0 flex-1 truncate text-xs ${previewToneClass()}`}>{preview().text}</Text>
-          <View class="shrink-0 flex-row items-center gap-1">
-            <If when={props.channel.notify === "none"}>
-              <View tooltip={<Bubble text={t("web.channel.manage.muted")} />}>
-                <Icon name="hide" size={12} tone="faint" />
-              </View>
-            </If>
-            <If when={props.channel.notify === "mentions"}>
-              <Text class="text-2xs text-faint">{t("web.channel.manage.mentionsOnly")}</Text>
-            </If>
-            <If when={props.unread > 0}>
-              <Count n={props.unread} />
-            </If>
-          </View>
+        <View class="h-4 flex-row items-center gap-1">
+          <If when={props.channel.notify === "none"}>
+            <View tooltip={<Bubble text={t("web.channel.manage.muted")} />}>
+              <Icon name="hide" size={12} tone="faint" />
+            </View>
+          </If>
+          <If when={props.channel.notify === "mentions"}>
+            <Text class="text-2xs text-faint">{t("web.channel.manage.mentionsOnly")}</Text>
+          </If>
+          <If when={props.unread > 0}>
+            <Count n={props.unread} />
+          </If>
         </View>
       </View>
     </View>

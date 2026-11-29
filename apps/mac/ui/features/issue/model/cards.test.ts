@@ -59,7 +59,8 @@ test("cardUrgencyTone maps user-blocking stages to wheat/berry and non-blocking 
   });
 
   expect(cardUrgencyTone(issueCard("asking"))).toBe("wheat");
-  expect(cardUrgencyTone(issueCard("reviewing"))).toBe("wheat");
+  expect(cardUrgencyTone(issueCard("reviewing"))).toBeUndefined();
+  expect(cardUrgencyTone({ ...issueCard("reviewing"), lane: "in_progress" })).toBe("wheat");
   expect(cardUrgencyTone(issueCard("stuck"))).toBe("berry");
   expect(cardUrgencyTone(issueCard("working"))).toBeUndefined();
   expect(cardUrgencyTone(issueCard("draft"))).toBeUndefined();
@@ -70,7 +71,8 @@ test("cardUrgencyTone maps user-blocking stages to wheat/berry and non-blocking 
   expect(cardUrgencyTone({ kind: "todo", id: "t1", lane: "todo", issue: makeIssue("t1", "asking") })).toBeUndefined();
   expect(cardUrgencyTone({ kind: "orchestrator", id: "o1", lane: "in_progress", issue: makeIssue("o1", "working") })).toBeUndefined();
   expect(cardUrgencyTone({ kind: "missing", id: "m1", lane: "in_progress", issue: makeIssue("m1", "working"), missing: ["s1"] })).toBe("berry");
-  expect(cardUrgencyTone({ kind: "family", id: "f1", lane: "in_review", issue: makeIssue("f1", "reviewing"), children: [] })).toBe("wheat");
+  expect(cardUrgencyTone({ kind: "family", id: "f1", lane: "in_review", issue: makeIssue("f1", "reviewing"), children: [] })).toBeUndefined();
+  expect(cardUrgencyTone({ kind: "family", id: "f2", lane: "in_review", issue: makeIssue("f2", "stuck"), children: [] })).toBe("berry");
 });
 
 test("cardLook and issueState preserve full titles over 40 chars and quiet draft flags", () => {

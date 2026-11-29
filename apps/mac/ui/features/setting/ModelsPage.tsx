@@ -26,7 +26,6 @@ import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { providerQuery, ready, settingsQuery, useQuery, useQueryClient } from "../../infra/query";
-import { Link } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
   discoveredModelsForCapability,
@@ -86,6 +85,15 @@ const SCENE_GROUPS: readonly {
     ],
   },
 ];
+
+/** "Chat & Text · Chat": the capability a group's pickers need is said once in its heading, not on every row. */
+function sceneGroupTitle(group: (typeof SCENE_GROUPS)[number]): string {
+  const caps = [...new Set(group.scenes.map((x) => requiredCapabilityForScene(x.scene)))];
+  return t("web.provider.sceneGroupTitle", {
+    group: t(`web.provider.${group.title}`),
+    capabilities: caps.map((c) => t(`web.provider.capability.${c}`)).join(" / "),
+  });
+}
 
 export function ModelsPage(props: { embedded?: boolean }) {
   useVdpNode({ testId: "settings-models-page", role: "region" });
@@ -349,7 +357,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
       >
         <Each of={SCENE_GROUPS} key={(g) => g.title}>
           {(group) => (
-            <SettingsGroup title={t(`web.provider.${group().title}`)}>
+            <SettingsGroup title={sceneGroupTitle(group())} testid={`scene-group-${group().title}`}>
               <Each of={group().scenes} key={(entry) => entry.scene}>
                 {(entry, idx) => {
                   const scene = () => entry().scene;
@@ -359,7 +367,6 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                     return h ? t(`web.provider.${h}`) : undefined;
                   };
                   const cap = () => requiredCapabilityForScene(scene());
-                  const capLabel = () => t(`web.provider.capability.${cap()}`);
                   const sceneOptions = () => optionsForScene(scene());
                   const selected = () => encodeBindingValue(draft()[scene()] ?? undefined);
                   const fbs = () => fallbacksFor(scene());
@@ -372,39 +379,51 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
 
                   return (
                     <View testID={`scene-row-${scene()}`} class={isLastRow() ? "" : "border-b border-line"}>
-                      <SettingRow label={label()} hint={hintText()} last>
-                        <View class="shrink-0 flex-row items-center gap-2">
-                          <If when={scene() === "orchestrator"}>
-                            <Toggle
-                              testid="scene-web-search-orchestrator"
-                              label={t("web.provider.webSearchToggle")}
-                              tip={t("web.provider.webSearchHint")}
-                              checked={webSearchFor("orchestrator")}
+                      <SettingRow
+                        label={label()}
+                        hint={hintText()}
+                        last
+                        below={
+                          <>
+                            <If when={scene() === "orchestrator"}>
+                              <Toggle
+                                testid="scene-web-search-orchestrator"
+                                label={t("web.provider.webSearchToggle")}
+                                tip={t("web.provider.webSearchHint")}
+                                checked={webSearchFor("orchestrator")}
+                                disabled={act.busy()}
+                                onChange={(on) => setSceneWebSearch("orchestrator", on)}
+                              />
+                            </If>
+                            <If when={scene() === "speech"}>
+                              <TextLink href="/library?make=speech" testid="provider-speech-open">
+                                {t("web.provider.openSpeechShort")}
+                              </TextLink>
+                            </If>
+                          </>
+                        }
+                      >
+                        <If
+                          when={sceneOptions().length > 0 || Boolean(selected())}
+                          else={
+                            // Nothing can serve this scene yet: say what to do next instead of a disabled, truncated picker.
+                            <ButtonLink href="/settings/providers" size="compact" icon="key" testID={`scene-add-provider-${scene()}`}>
+                              {t("web.provider.addProviderFirst")}
+                            </ButtonLink>
+                          }
+                        >
+                          <View class="w-56 max-w-full">
+                            <Select
+                              testid={`scene-select-${scene()}`}
+                              label={t("web.provider.modelFor", { use: label() })}
+                              placeholder={t("web.provider.unbound")}
                               disabled={act.busy()}
-                              onChange={(on) => setSceneWebSearch("orchestrator", on)}
+                              value={selected()}
+                              options={sceneOptions()}
+                              onChange={(val) => setSceneBinding(scene(), val)}
                             />
-                          </If>
-                          <If when={scene() === "speech"}>
-                            <Link
-                              href="/library?make=speech"
-                              testID="provider-speech-open"
-                              class="shrink-0 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                            >
-                              <Text class="text-xs font-medium text-water underline">{t("web.provider.openSpeechShort")}</Text>
-                            </Link>
-                          </If>
-                        </View>
-                        <View class="w-56 max-w-full">
-                          <Select
-                            testid={`scene-select-${scene()}`}
-                            label={t("web.provider.modelFor", { use: label() })}
-                            placeholder={sceneOptions().length === 0 ? t("web.provider.emptyScene", { capability: capLabel() }) : t("web.provider.unbound")}
-                            disabled={act.busy() || (sceneOptions().length === 0 && !selected())}
-                            value={selected()}
-                            options={sceneOptions()}
-                            onChange={(val) => setSceneBinding(scene(), val)}
-                          />
-                        </View>
+                          </View>
+                        </If>
                         <If when={Boolean(selected())}>
                           <Button
                             size="compact"

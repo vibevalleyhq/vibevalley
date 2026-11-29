@@ -60,6 +60,8 @@
     "thoughtFor": "想了 {took} · 用了 {n} 个工具"
   },
   "trajectory": {
+    "laneNoModel": "本次无模型调用",
+    "laneNoTool": "本次无工具调用",
     "lane": {
       "asked": "收到",
       "model": "模型",

@@ -306,7 +306,8 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   fake.clearCalls();
   await app.press("id:content-nav-note-doc");
   await fake.pump(app);
-  expect(app.count("id:content-nav-templates")).toBe(1);
+  // The template center opens from the library toolbar and the New menu; the sidebar has no second entry.
+  expect(app.count("id:content-nav-templates")).toBe(0);
   await app.press("id:content-new-btn");
   await fake.pumpUntil(app, () => app.count("id:content-new-from-template") === 1);
   expect(app.count("id:content-new-doc")).toBe(1);
@@ -323,7 +324,9 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   expect(createCall?.payload).toMatchObject({ noteType: "doc" });
   expect(app.texts()).toContain(created[0]?.title);
 
-  await app.press("id:content-nav-templates");
+  await app.press("id:content-new-btn");
+  await fake.pumpUntil(app, () => app.count("id:content-new-from-template") === 1);
+  await app.press("id:content-new-from-template");
   await fake.pumpUntil(app, () => app.count("id:content-template-modal") === 1);
   await app.keyboard.press("escape");
   await fake.pumpUntil(app, () => app.count("id:content-template-modal") === 0);

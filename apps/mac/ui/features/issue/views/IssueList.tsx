@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, windowSize, type ViewRef } from "nsh";
+import { computed, Scroll, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ActorRef, Issue } from "@vibevalley/protocol";
@@ -84,7 +84,6 @@ export function IssueList(props: {
   const isOrchestrator = (id: string) => orchestratorIds().has(id);
   const box = useWidth();
   const wide = computed(() => box.width() === 0 || box.width() >= 640);
-  const showParentTitle = computed(() => (box.width() === 0 ? windowSize().width >= 1080 : box.width() >= 1000));
   const compact = computed(() => props.density === "compact");
   const activeGroupBy = computed<GroupBy>(() => props.groupBy ?? "none");
   const groups = computed<ListGroupSection[]>(() => {
@@ -291,7 +290,6 @@ export function IssueList(props: {
                               density={props.density}
                               fields={props.fields}
                               wide={wide()}
-                              showParentTitle={showParentTitle()}
                               selected={c().id === props.selected}
                               showRepo={activeGroupBy() !== "repo" && props.grouping !== "repo"}
                               divider={i() < rows().length - 1 || showOlder()}
@@ -325,7 +323,6 @@ function Row(props: {
   density?: BoardDensity | undefined;
   fields?: IssueFieldVisibility | undefined;
   wide: boolean;
-  showParentTitle: boolean;
   selected: boolean;
   showRepo: boolean;
   divider: boolean;
@@ -355,10 +352,6 @@ function Row(props: {
     return true;
   });
   const attachmentCount = computed(() => props.card.issue.attachments?.length ?? 0);
-  const hasTrailingMarks = computed(
-    () =>
-      Boolean(showProgress()) || blockerIssues().length > 0 || tags().length > 0 || Boolean(dateLabel()) || shownFlags().length > 0 || attachmentCount() > 0,
-  );
   let rowEl: ViewRef | undefined;
   createEffect(
     () => props.selected,
@@ -412,63 +405,64 @@ function Row(props: {
         <View class="min-w-0 flex-1 gap-0.5 overflow-hidden">
           <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
             <Text class={`min-w-0 shrink truncate ${compact() ? "text-xs" : "text-sm"} font-medium text-ink`}>{look().title}</Text>
-            <If when={parentIssue()}>
-              {(p) => <ParentBadge parent={p()} showTitle={props.showParentTitle} onOpen={props.onOpen} testid="row-parent-badge" />}
+            <If when={parentIssue()}>{(p) => <ParentBadge parent={p()} onOpen={props.onOpen} testid="row-parent-badge" />}</If>
+            <If when={props.wide}>
+              <>
+                <BlockedByChips blockers={blockerIssues()} max={2} onOpen={props.onOpen} testid="row-blocked-by" />
+                <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                <If when={attachmentCount() > 0}>
+                  <View
+                    testID="row-attachments"
+                    accessibilityLabel={t("web.issue.attachments.count", { n: attachmentCount() })}
+                    tooltip={<Bubble text={t("web.issue.attachments.count", { n: attachmentCount() })} />}
+                    class="shrink-0 flex-row items-center gap-0.5"
+                  >
+                    <Icon name="attach" size={12} tone="muted" />
+                    <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
+                  </View>
+                </If>
+                <Each of={shownFlags()} key={(f) => `${f.tone}:${f.text}`}>
+                  {(f) => <FlagChip text={f().text} tone={f().tone} />}
+                </Each>
+              </>
             </If>
           </View>
           <If when={look().wait}>{(wait) => <Text class="truncate text-xs text-water">{wait()}</Text>}</If>
         </View>
-        <If when={props.wide && hasTrailingMarks()}>
-          <View class="shrink-0 flex-row items-center gap-1.5">
-            <BlockedByChips blockers={blockerIssues()} max={2} onOpen={props.onOpen} testid="row-blocked-by" />
-            <TagPills tags={tags()} max={3} testid="row-tags" />
-            <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+        {/* Fixed columns from here on, empty cells keep their width, so the rows compare top to bottom. */}
+        <If when={props.wide && fields().tags}>
+          <View testID="row-tags-cell" class="w-40 shrink-0 flex-row overflow-hidden">
+            <TagPills tags={tags()} max={2} testid="row-tags" />
+          </View>
+        </If>
+        <If when={props.wide && fields().dates}>
+          <View class="w-14 shrink-0 flex-row items-center gap-1">
             <If when={dateLabel()}>
               {(dt) => (
-                <View testID="row-date" class="flex-row items-center gap-1 rounded-sm border border-transparent bg-side px-1.5 py-px">
+                <View testID="row-date" class="flex-row items-center gap-1">
                   <Icon name="calendar" size={10} tone="muted" />
-                  <Text class="font-mono text-2xs leading-3.5 text-faint tabular-nums">{dt()}</Text>
+                  <Text class="text-2xs leading-3.5 text-faint tabular-nums">{dt()}</Text>
                 </View>
               )}
             </If>
-            <If when={attachmentCount() > 0}>
-              <View
-                testID="row-attachments"
-                accessibilityLabel={t("web.issue.attachments.count", { n: attachmentCount() })}
-                tooltip={<Bubble text={t("web.issue.attachments.count", { n: attachmentCount() })} />}
-                class="flex-row items-center gap-0.5"
-              >
-                <Icon name="attach" size={12} tone="muted" />
-                <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
-              </View>
-            </If>
-            <Each of={shownFlags()} key={(f) => `${f.tone}:${f.text}`}>
-              {(f) => <FlagChip text={f().text} tone={f().tone} />}
-            </Each>
           </View>
         </If>
         <If when={props.showRepo && props.wide && fields().repo}>
-          <View class="w-28 shrink-0 flex-row justify-end">
-            <If when={repo()}>
-              {(r) => (
-                <View class="max-w-28 rounded-sm border border-transparent bg-side px-1.5 py-px">
-                  <Text class="truncate text-2xs leading-3.5 text-muted">{r()}</Text>
+          <View testID="row-repo-cell" class="w-28 shrink-0 flex-row">
+            <If when={repo()}>{(r) => <Text class="min-w-0 truncate text-2xs leading-3.5 text-muted">{r()}</Text>}</If>
+          </View>
+        </If>
+        <If when={fields().agent || fields().owner}>
+          <View testID="row-who-cell" class="w-20 shrink-0 flex-row items-center gap-1">
+            <If when={showOwner() ? props.card.issue.owner : undefined}>
+              {(owner) => (
+                <View testID="row-owner" class="shrink-0">
+                  <OwnerMark owner={owner()} size={15} showIdentity={owner().kind === "agent" && !showAgent()} showName={false} />
                 </View>
               )}
             </If>
-          </View>
-        </If>
-        <If when={showOwner() ? props.card.issue.owner : undefined}>
-          {(owner) => (
-            <View testID="row-owner" class="max-w-44 shrink-0 flex-row items-center justify-center">
-              <OwnerMark owner={owner()} size={15} showIdentity={owner().kind === "agent"} />
-            </View>
-          )}
-        </If>
-        <If when={fields().agent}>
-          <View class="max-w-36 shrink-0 flex-row items-center justify-center">
             <If when={showAgent()}>
-              <CardFace card={props.card} size={18} showIdentity />
+              <CardFace card={props.card} size={18} showIdentity showName={false} />
             </If>
           </View>
         </If>

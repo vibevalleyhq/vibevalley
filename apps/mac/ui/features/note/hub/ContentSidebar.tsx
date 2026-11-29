@@ -27,7 +27,6 @@ import {
   openTemplatePicker,
   pinnedKeys,
   templatePickerContextFor,
-  templatePickerState,
 } from "../../../infra/state/contentNav";
 import { defineStored } from "../../../infra/state/stored";
 import { isVdpEnabled, useVdpNode } from "../../../infra/vdpProbe";
@@ -251,17 +250,6 @@ export function ContentSidebar() {
           onMoved={(n) => router.navigate(noteHref(n.id))}
         />
       </Scroll>
-
-      <View class="shrink-0 border-t border-line p-2">
-        <NavRow
-          testID="content-nav-templates"
-          icon="skill"
-          label={t("web.library.content.templates.title")}
-          count={0}
-          active={templatePickerState.get() !== undefined}
-          onPress={() => openTemplatePicker(templatePickerContextFor(bucket(), inBrowse() ? undefined : activeNoteType()))}
-        />
-      </View>
     </View>
   );
 }

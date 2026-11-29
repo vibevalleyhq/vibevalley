@@ -269,7 +269,7 @@ test("TodoDetail displays agent.validate readiness diagnostics and can mount a l
   expect(fake.calls.some((c) => c.op === "repo.mount")).toBe(true);
 });
 
-test("TodoDetail inspector scrolls smoothly at 900x720 so bottom delete button is never clipped", async () => {
+test("TodoDetail keeps delete out of the inspector: the top bar's more menu asks before it deletes", async () => {
   const baseTodo =
     scenarios.typical.state.board.issues.find((i) => i.status === "backlog") ?? scenarios.typical.state.board.issues.find((i) => i.status === "todo");
   if (!baseTodo) throw new Error("typical scenario must include a backlog or todo issue");
@@ -301,15 +301,15 @@ test("TodoDetail inspector scrolls smoothly at 900x720 so bottom delete button i
     await app.press("id:issue-inspector-toggle");
     await fake.pumpUntil(app, () => app.count("id:issue-inspector-scroll") === 1);
   }
+  expect(app.count("id:issue-remove")).toBe(0);
+
+  await app.press("id:issue-more-menu");
   await fake.pumpUntil(app, () => app.count("id:issue-remove") === 1);
-  await app.press("id:sheet-more");
-  await fake.pump(app);
-  await app.scroll("id:issue-inspector-scroll", 600);
-  await fake.pump(app);
-  const removeBox = app.layout("id:issue-remove");
-  expect(removeBox).toBeDefined();
-  expect(removeBox!.clipped).toBe(false);
-  expect(removeBox!.y + removeBox!.height).toBeLessThanOrEqual(720);
+  await app.press("id:issue-remove");
+  await fake.pumpUntil(app, () => app.count("id:issue-danger-confirm") === 1);
+  expect(fake.calls.some((c) => c.op === "issue.delete")).toBe(false);
+  await app.press("id:issue-remove-sure");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.delete"));
 });
 
 test("TodoDetail truncates long parent trail pill without colliding with #N and omits duplicate calendar icon in DatePropertyEditor", async () => {

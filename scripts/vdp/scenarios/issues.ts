@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineScenario, flattenLayoutDump } from "../dsl.ts";
-import { seedNoteShowcase } from "../fixtures/note.ts";
+import { buildWalkthroughMockupPngDataUri, seedNoteShowcase } from "../fixtures/note.ts";
 
 const IssueBodyRefSchema = z.object({
   bodyNoteId: z.string().min(1),
@@ -11,7 +11,8 @@ const CreatedAttachmentSchema = z.object({
   id: z.string().min(1),
 });
 
-const TINY_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAEklEQVR4nGPwajv6Hx9moL0CACDfUoE1x+FmAAAAAElFTkSuQmCC";
+// A realistic UI mockup, so card covers and attachment thumbnails look like real screenshots instead of a flat colour block.
+const COVER_PNG_BASE64 = buildWalkthroughMockupPngDataUri().replace(/^data:image\/png;base64,/u, "");
 
 export const issuesScenario = defineScenario({
   id: "issues",
@@ -24,7 +25,7 @@ export const issuesScenario = defineScenario({
     const includeDarkSample = v.defaultThemes.length > 1 && v.defaultThemes.includes("dark");
 
     const detailIssue = await v.rpc("issue.get", { id: detailIssueId }, IssueBodyRefSchema);
-    const createdAtt = await v.rpc("attachment.create", { name: "audit-shot.png", type: "image/png", data: TINY_PNG_BASE64 }, CreatedAttachmentSchema);
+    const createdAtt = await v.rpc("attachment.create", { name: "audit-shot.png", type: "image/png", data: COVER_PNG_BASE64 }, CreatedAttachmentSchema);
     const parentId = ids.issueIds[0]!;
     await v.rpc("issue.update", { id: parentId, attachments: [createdAtt.id] });
     const rfcDoc = {

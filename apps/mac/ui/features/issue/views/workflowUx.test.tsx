@@ -87,7 +87,7 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
   expect(cardMove(waitingTodo, "in_progress")).toBe("track");
   expect(cardMove(waitingTodo, "done")).toBe("close");
   expect(cardMove(waitingTodo, "canceled")).toBe("close");
-  expect(cardUrgencyTone(waitingTodo)).toBe("wheat");
+  expect(cardUrgencyTone(waitingTodo)).toBeUndefined();
   expect(cardLook(waitingTodo, (id) => id, [waitingTodo.issue], SCENARIO_NOW).flags).not.toContainEqual({
     text: t("shared.stage.reviewing"),
     tone: "wheat",

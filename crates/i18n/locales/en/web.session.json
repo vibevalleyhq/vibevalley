@@ -60,6 +60,8 @@
     "thoughtFor": "Thought for {took} · {n} tools"
   },
   "trajectory": {
+    "laneNoModel": "No model calls this time",
+    "laneNoTool": "No tool calls this time",
     "lane": {
       "asked": "Heard",
       "model": "Model",

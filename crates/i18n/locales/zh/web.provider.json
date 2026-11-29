@@ -118,5 +118,8 @@
   "listSeparator": "、",
   "speakersHint": "多角色对话合成，用于播客式摘要与多人朗读。",
   "voiceDesignHint": "用一句描述生成新的音色。",
+  "sceneGroupTitle": "{group} · {capabilities}",
+  "addProviderFirst": "先添加模型商",
+  "verifyNeedsKey": "先填入 API Key 再验证",
   "visionHint": "实时通话里理解摄像头与屏幕画面。"
 }

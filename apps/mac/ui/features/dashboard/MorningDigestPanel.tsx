@@ -1,14 +1,17 @@
 import { computed, Text, View } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
-import type { BacklogTriageSuggestion, MorningDigest, RepoHealthStatus } from "@vibevalley/protocol";
+import type { BacklogTriageSuggestion, MorningDigest, RepoHealth, RepoHealthStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { Icon } from "../../design/Icon";
 import { Quiet } from "../../design/layout";
 import { CountPill } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
+import { useNow } from "../../infra/base/dom";
+import { ago } from "../../infra/base/format";
 import { useRefreshSlice } from "../../infra/frame";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
@@ -25,7 +28,10 @@ const backlogTriageQuery = defineQuery({
   ...retryRead,
 });
 
-function healthToneClasses(status: RepoHealthStatus): { readonly box: string; readonly ink: string } {
+function healthToneClasses(status: RepoHealthStatus): {
+  readonly box: string;
+  readonly ink: string;
+} {
   switch (status) {
     case "on_track":
       return { box: "bg-ok-soft", ink: "text-ok-ink" };
@@ -72,11 +78,18 @@ function TriageSuggestionList(props: { suggestions: readonly BacklogTriageSugges
           {(s) => (
             <View testID={`triage-item-${s().id}`} class="flex-row flex-wrap items-center justify-between gap-3 rounded-lg bg-side px-3 py-2.5">
               <View class="min-w-0 flex-1 gap-0.5">
-                <A href={`/issues/${encodeURIComponent(s().issueId)}`} class="text-sm font-medium text-ink hover:underline">
-                  {`#${s().issueNumber} ${s().issueTitle}`}
-                </A>
-                <Text class="text-xs font-medium text-water">{s().summary}</Text>
+                <Text testID={`triage-summary-${s().id}`} class="text-sm font-medium text-ink">
+                  {s().summary}
+                </Text>
                 <Text class="text-xs text-muted">{s().reason}</Text>
+                <A
+                  href={`/issues/${encodeURIComponent(s().issueId)}`}
+                  testID={`triage-issue-${s().id}`}
+                  class="group -mx-1 flex-row items-center gap-1 self-start rounded-sm px-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <Text class="truncate text-xs text-muted group-hover:text-ink">{`#${s().issueNumber} ${s().issueTitle}`}</Text>
+                  <Icon name="open" size={11} tone="muted" />
+                </A>
               </View>
               <View class="shrink-0 flex-row items-center gap-1.5">
                 <Button size="compact" tone="primary" testID={`triage-confirm-${s().id}`} disabled={act.busy()} onPress={() => void confirm(s().id)}>
@@ -94,8 +107,19 @@ function TriageSuggestionList(props: { suggestions: readonly BacklogTriageSugges
   );
 }
 
+/** Every health row carries a right value: risk reasons when off track, otherwise the last commit or the current load. */
+function healthDetail(h: RepoHealth, now: number): string {
+  if (h.status !== "on_track" && h.reasons.length > 0) return list(h.reasons.map((r) => t(`shared.repoHealthReason.${r}`)));
+  if (h.lastCommitAt !== undefined) return t("web.issue.digest.healthLastCommit", { ago: ago(h.lastCommitAt, now) });
+  return t("web.issue.digest.healthProgress", {
+    working: h.inProgressIssues,
+    review: h.inReviewIssues,
+  });
+}
+
 /** Three-part Morning Digest card rendered on DashboardOverview. */
 export function MorningDigestPanel() {
+  const now = useNow();
   const query = useQuery(() => morningDigestQuery());
   const digest = computed<MorningDigest | undefined>(() => ready(query, undefined));
 
@@ -111,7 +135,7 @@ export function MorningDigestPanel() {
           </View>
           <Text class="text-xs text-faint">{t("web.issue.digest.subtitle")}</Text>
         </View>
-        <Button size="compact" tone="quiet" testID="digest-refresh" disabled={query.fetching()} onPress={() => void query.refetch()}>
+        <Button size="compact" icon="refresh" testID="digest-refresh" disabled={query.fetching()} onPress={() => void query.refetch()}>
           {t("web.issue.digest.refresh")}
         </Button>
       </View>
@@ -173,9 +197,9 @@ export function MorningDigestPanel() {
                                   <Text class={`text-2xs font-medium ${tone().ink}`}>{t(`shared.repoHealth.${h().status}`)}</Text>
                                 </View>
                               </View>
-                              <If when={h().status !== "on_track" && h().reasons.length > 0}>
-                                <Text class="truncate text-xs text-muted">{list(h().reasons.map((r) => t(`shared.repoHealthReason.${r}`)))}</Text>
-                              </If>
+                              <Text testID={`digest-health-detail-${h().repo}`} class="truncate text-right text-xs text-muted tabular-nums">
+                                {healthDetail(h(), now())}
+                              </Text>
                             </A>
                           </View>
                         );

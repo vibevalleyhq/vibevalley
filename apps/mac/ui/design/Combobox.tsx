@@ -156,7 +156,7 @@ export function Combobox<V extends string = string>(props: ComboboxProps<V>) {
       class={[
         "min-w-0 flex-row rounded-md border",
         isMulti()
-          ? "min-h-8 flex-wrap items-center gap-1 px-1.5 py-1"
+          ? `${props.size === "control" ? "min-h-7 py-0.5" : "min-h-8 py-1"} flex-wrap items-center gap-1 px-1.5`
           : props.size === "control"
             ? "h-7 items-center gap-1.5 px-2"
             : "h-8 items-center gap-1.5 px-2.5",

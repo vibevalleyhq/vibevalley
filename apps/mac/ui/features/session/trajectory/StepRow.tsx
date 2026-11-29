@@ -18,7 +18,15 @@ import { createEffect, createMemo } from "../../../infra/solid";
 import { collapsedStepSummary, farmToolText, localizeCollapsedSummary, readableInput, secondsText } from "../runs";
 import { compactTokenBadge, type RowSpec, stepTextOf, tagToneOf } from "./model";
 
-export function Row(props: { spec: RowSpec; open: boolean; marked: boolean; refTo: (el: ViewRef) => void; onToggle: () => void }) {
+export function Row(props: {
+  spec: RowSpec;
+  open: boolean;
+  marked: boolean;
+  /** Width a floating control left of the timestamp needs; the summary ellipsizes before it. */
+  reserveRight?: number;
+  refTo: (el: ViewRef) => void;
+  onToggle: () => void;
+}) {
   const step = () => props.spec.step;
   const tagTone = createMemo(() => tagToneOf(step()));
   const tool = () => step().type === "tool/call";
@@ -96,6 +104,9 @@ export function Row(props: { spec: RowSpec; open: boolean; marked: boolean; refT
             <Icon name="warn" size={12} />
           </If>
         </View>
+        <If when={(props.reserveRight ?? 0) > 0}>
+          <View class="shrink-0" style={{ width: props.reserveRight ?? 0 }} />
+        </If>
         <Text testID={`step-when-${String(step().seq)}`} class="min-w-16 shrink-0 whitespace-nowrap text-right text-2xs text-faint tabular-nums">
           {props.spec.when}
         </Text>

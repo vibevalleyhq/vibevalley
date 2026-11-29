@@ -85,6 +85,8 @@
         "byAgent": "By Agent",
         "empty": "No breakdown entries in this window.",
         "bucketMeta": "{done} done · {rework} rework · {overdue} overdue",
+        "showAll": "Show all {n}",
+        "showLess": "Show less",
         "medianShort": "P50 {median}",
         "noRepo": "No repository",
         "untagged": "Untagged",
@@ -168,6 +170,7 @@
     "name": "Variable name",
     "value": "Variable value",
     "valueHint": "Value",
+    "nameFirst": "Enter a name first",
     "add": "Add"
   },
   "toasts": "Notices",

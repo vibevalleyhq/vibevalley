@@ -278,6 +278,7 @@ export const catalogs = {
         makeOrchestrator: "新建主助手",
         orchestratorLine: "专职统筹：拆解任务、分配执行、跟踪进度、汇总结果。",
         orchestratorSummary: "常驻带队",
+        alwaysOn: "主助手常驻，不能停用",
         defaultBadge: "默认",
         disabledBadge: "已停用",
         disable: "停用",
@@ -437,6 +438,8 @@ export const catalogs = {
             byAgent: "按角色分布",
             empty: "当前窗口内暂无分布数据。",
             bucketMeta: "{done} 完成 · {rework} 返工 · {overdue} 逾期",
+            showAll: "展开全部 {n} 项",
+            showLess: "收起",
             medianShort: "中位 {median}",
             noRepo: "未关联仓库",
             untagged: "无标签",
@@ -488,7 +491,17 @@ export const catalogs = {
       farm: "回农场",
       update: "更新",
       working: "运行中 · {n} 个执行会话",
-      chips: { drop: "去掉 {v}", valueOf: "{k} 的值", removeKey: "删除 {k}", remove: "删除", name: "变量名", value: "变量的值", valueHint: "值", add: "添加" },
+      chips: {
+        drop: "去掉 {v}",
+        valueOf: "{k} 的值",
+        removeKey: "删除 {k}",
+        remove: "删除",
+        name: "变量名",
+        value: "变量的值",
+        valueHint: "值",
+        nameFirst: "先填变量名",
+        add: "添加",
+      },
       toasts: "提示",
       runtime: "运行工具：{name}",
       user: "你",
@@ -665,6 +678,12 @@ export const catalogs = {
       listenReportsActive: "正在听汇报（点击关闭）",
       inChannel: "频道里的",
       empty: "{label} 还没人说话：跟主助手说一件要做的事。",
+      sendToPeople: "发送消息至 {label}：主助手暂时回不了话，只有人能看到",
+      starterTitle: "试试这样说",
+      starterReview: "把今天的待验收工单列给我",
+      starterFix: "新建一个修复登录超时的工单",
+      starterWeekly: "总结本周进度",
+      orchestratorUnavailable: "暂不可用：{why}",
       sendTo: "发送消息至 {label}",
       side: "频道与执行会话",
       channelsTitle: "频道",
@@ -1553,6 +1572,8 @@ export const catalogs = {
         unsure: "待确认项",
         next: "后续建议",
         conflict: "合入 {base} 会冲突：{files}",
+        deleteIssue: "删除工单",
+        discardIssue: "废弃工单",
         properties: "属性",
         status: "状态",
         priority: "优先级",
@@ -1610,7 +1631,6 @@ export const catalogs = {
         unqueue: "取消排队",
         pickHelper: "请先选择角色",
         save: "保存更改",
-        remove: "删除",
         newRepo: "新建仓库",
         repoHint: "仓库名称，同时作为项目根目录下的文件夹名",
         repoName: "仓库名",
@@ -1765,7 +1785,11 @@ export const catalogs = {
       error: { missingApiKey: "未配置模型 API Key，请先在设置中配置后再重试。", goSettings: "去设置" },
       timeline: {
         today: "今天",
-        unscheduled: "未排期 {n}",
+        unscheduled: "未排期",
+        scheduled: "已排期",
+        scheduleFilter: "排期筛选",
+        expandChildren: "展开子工单",
+        collapseChildren: "收起子工单",
         scheduledCount: "已排期 {n}",
         rolledUp: "由子工单汇总",
         overdue: "已逾期",
@@ -1802,6 +1826,8 @@ export const catalogs = {
         title: "晨间简报",
         subtitle: "过夜进展、仓库健康度，以及需点击确认才生效的需求池梳理建议。",
         refresh: "刷新",
+        healthLastCommit: "最近提交 {ago}",
+        healthProgress: "进行中 {working} · 待验收 {review}",
         progressTitle: "一、过夜进展与待处理",
         healthTitle: "二、仓库健康度",
         triageTitle: "三、需求池梳理建议（点击确认后修改）",
@@ -3296,6 +3322,9 @@ export const catalogs = {
       listSeparator: "、",
       speakersHint: "多角色对话合成，用于播客式摘要与多人朗读。",
       voiceDesignHint: "用一句描述生成新的音色。",
+      sceneGroupTitle: "{group} · {capabilities}",
+      addProviderFirst: "先添加模型商",
+      verifyNeedsKey: "先填入 API Key 再验证",
       visionHint: "实时通话里理解摄像头与屏幕画面。",
     },
     "web.remote": {
@@ -3504,6 +3533,7 @@ export const catalogs = {
         stuck: "卡住",
         asking: "待回复",
         failedChecks: "检查失败",
+        showIssues: "{label} {n} 张，查看这个仓库的工单",
         overdue: "已逾期",
       },
     },
@@ -3723,6 +3753,8 @@ export const catalogs = {
         thoughtFor: "想了 {took} · 用了 {n} 个工具",
       },
       trajectory: {
+        laneNoModel: "本次无模型调用",
+        laneNoTool: "本次无工具调用",
         lane: { asked: "收到", model: "模型", tool: "工具" },
         runs: "{n} 轮",
         steps: "{n} 步",
@@ -4737,6 +4769,7 @@ export const catalogs = {
         makeOrchestrator: "Add assistant",
         orchestratorLine: "Not a helper: sends work, watches progress, passes on results.",
         orchestratorSummary: "Standing assistant",
+        alwaysOn: "The main assistant is always on and cannot be disabled",
         defaultBadge: "Default",
         disabledBadge: "Disabled",
         disable: "Disable",
@@ -4897,6 +4930,8 @@ export const catalogs = {
             byAgent: "By Agent",
             empty: "No breakdown entries in this window.",
             bucketMeta: "{done} done · {rework} rework · {overdue} overdue",
+            showAll: "Show all {n}",
+            showLess: "Show less",
             medianShort: "P50 {median}",
             noRepo: "No repository",
             untagged: "Untagged",
@@ -4963,6 +4998,7 @@ export const catalogs = {
         name: "Variable name",
         value: "Variable value",
         valueHint: "Value",
+        nameFirst: "Enter a name first",
         add: "Add",
       },
       toasts: "Notices",
@@ -5147,6 +5183,12 @@ export const catalogs = {
       listenReportsActive: "Listening to reports (click to turn off)",
       inChannel: "In the channel",
       empty: "Nobody has spoken in {label}: tell the assistant something to do.",
+      sendToPeople: "Message {label}: the assistant cannot answer now, only people will read it",
+      starterTitle: "Try saying",
+      starterReview: "List the tickets waiting for review today",
+      starterFix: "Open a ticket to fix the login timeout",
+      starterWeekly: "Summarize this week's progress",
+      orchestratorUnavailable: "Unavailable: {why}",
       sendTo: "Message {label}",
       side: "Channels and helpers",
       channelsTitle: "Channels",
@@ -6107,6 +6149,8 @@ export const catalogs = {
         unsure: "Uncertain items",
         next: "Suggested next",
         conflict: "Merging into {base} would conflict: {files}",
+        deleteIssue: "Delete issue",
+        discardIssue: "Discard issue",
         properties: "Properties",
         status: "Status",
         priority: "Priority",
@@ -6164,7 +6208,6 @@ export const catalogs = {
         unqueue: "Unqueue",
         pickHelper: "Pick a helper first",
         save: "Save",
-        remove: "Delete",
         newRepo: "New repo",
         repoHint: "The repo's name, which is also its folder under the projects root",
         repoName: "Repo name",
@@ -6319,7 +6362,11 @@ export const catalogs = {
       error: { missingApiKey: "No model API key is configured. Set it up in Settings and try again.", goSettings: "Settings" },
       timeline: {
         today: "Today",
-        unscheduled: "Unscheduled ({n})",
+        unscheduled: "Unscheduled",
+        scheduled: "Scheduled",
+        scheduleFilter: "Schedule filter",
+        expandChildren: "Expand sub-tickets",
+        collapseChildren: "Collapse sub-tickets",
         scheduledCount: "{n} scheduled",
         rolledUp: "Rolled up from sub-tickets",
         overdue: "Overdue",
@@ -6356,6 +6403,8 @@ export const catalogs = {
         title: "Morning Digest",
         subtitle: "Overnight progress, deterministic repo health, and backlog triage awaiting your click.",
         refresh: "Refresh",
+        healthLastCommit: "Last commit {ago}",
+        healthProgress: "{working} in progress · {review} in review",
         progressTitle: "1. Progress & Attention",
         healthTitle: "2. Repo Health",
         triageTitle: "3. Backlog Triage (Confirm to Apply)",
@@ -7900,6 +7949,9 @@ export const catalogs = {
       listSeparator: ", ",
       speakersHint: "Multi-voice dialogue for podcast-style summaries and read-alouds.",
       voiceDesignHint: "Create a new voice from a one-line description.",
+      sceneGroupTitle: "{group} · {capabilities}",
+      addProviderFirst: "Add a provider first",
+      verifyNeedsKey: "Enter an API key to verify",
       visionHint: "Understands camera and screen during live calls.",
     },
     "web.remote": {
@@ -8114,6 +8166,7 @@ export const catalogs = {
         stuck: "Stuck",
         asking: "Asking",
         failedChecks: "Failed checks",
+        showIssues: "{label}: {n}. Show this repository’s issues",
         overdue: "Overdue",
       },
     },
@@ -8353,6 +8406,8 @@ export const catalogs = {
         thoughtFor: "Thought for {took} · {n} tools",
       },
       trajectory: {
+        laneNoModel: "No model calls this time",
+        laneNoTool: "No tool calls this time",
         lane: { asked: "Heard", model: "Model", tool: "Tool" },
         runs: "{n, plural, one {# round} other {# rounds}}",
         steps: "{n, plural, one {# step} other {# steps}}",
@@ -9223,6 +9278,7 @@ export interface Messages {
   "web.agent.library": undefined;
   "web.agent.libraryTip": undefined;
   "web.agent.list.all": undefined;
+  "web.agent.list.alwaysOn": undefined;
   "web.agent.list.clearFilter": undefined;
   "web.agent.list.defaultBadge": undefined;
   "web.agent.list.disable": undefined;
@@ -9501,6 +9557,7 @@ export interface Messages {
   "web.base.chips.add": undefined;
   "web.base.chips.drop": { readonly v: string | number };
   "web.base.chips.name": undefined;
+  "web.base.chips.nameFirst": undefined;
   "web.base.chips.remove": undefined;
   "web.base.chips.removeKey": { readonly k: string | number };
   "web.base.chips.value": undefined;
@@ -9559,6 +9616,8 @@ export interface Messages {
   "web.base.dashboard.retro.breakdown.empty": undefined;
   "web.base.dashboard.retro.breakdown.medianShort": { readonly median: string | number };
   "web.base.dashboard.retro.breakdown.noRepo": undefined;
+  "web.base.dashboard.retro.breakdown.showAll": { readonly n: string | number };
+  "web.base.dashboard.retro.breakdown.showLess": undefined;
   "web.base.dashboard.retro.breakdown.unassigned": undefined;
   "web.base.dashboard.retro.breakdown.untagged": undefined;
   "web.base.dashboard.retro.copiedReport": undefined;
@@ -9995,6 +10054,7 @@ export interface Messages {
   "web.channel.newChat": undefined;
   "web.channel.nobodyOnIt": undefined;
   "web.channel.orchestrator": undefined;
+  "web.channel.orchestratorUnavailable": { readonly why: string | number };
   "web.channel.pins.failed": { readonly why: string | number };
   "web.channel.pins.none": undefined;
   "web.channel.pins.open": undefined;
@@ -10013,8 +10073,13 @@ export interface Messages {
   "web.channel.runsEntry": undefined;
   "web.channel.sayInThread": { readonly name: string | number };
   "web.channel.sendTo": { readonly label: string | number };
+  "web.channel.sendToPeople": { readonly label: string | number };
   "web.channel.settings": undefined;
   "web.channel.side": undefined;
+  "web.channel.starterFix": undefined;
+  "web.channel.starterReview": undefined;
+  "web.channel.starterTitle": undefined;
+  "web.channel.starterWeekly": undefined;
   "web.channel.switcher.direct": undefined;
   "web.channel.switcher.hint": undefined;
   "web.channel.switcher.newDirect": undefined;
@@ -10613,7 +10678,9 @@ export interface Messages {
   "web.issue.detail.copyPath": undefined;
   "web.issue.detail.crew": undefined;
   "web.issue.detail.cwd": undefined;
+  "web.issue.detail.deleteIssue": undefined;
   "web.issue.detail.deliver": undefined;
+  "web.issue.detail.discardIssue": undefined;
   "web.issue.detail.evidence": undefined;
   "web.issue.detail.fileCount": { readonly n: string | number };
   "web.issue.detail.from": undefined;
@@ -10669,6 +10736,8 @@ export interface Messages {
   "web.issue.detail.who": undefined;
   "web.issue.detail.yours": undefined;
   "web.issue.digest.emptyHealth": undefined;
+  "web.issue.digest.healthLastCommit": { readonly ago: string | number };
+  "web.issue.digest.healthProgress": { readonly review: string | number; readonly working: string | number };
   "web.issue.digest.healthTitle": undefined;
   "web.issue.digest.pendingCount": { readonly n: string | number };
   "web.issue.digest.progressTitle": undefined;
@@ -10910,8 +10979,10 @@ export interface Messages {
   "web.issue.tags.remove": { readonly tag: string | number };
   "web.issue.task.repo": undefined;
   "web.issue.task.written": undefined;
+  "web.issue.timeline.collapseChildren": undefined;
   "web.issue.timeline.emptyScheduled": undefined;
   "web.issue.timeline.emptyScheduledHint": undefined;
+  "web.issue.timeline.expandChildren": undefined;
   "web.issue.timeline.issuesColumn": undefined;
   "web.issue.timeline.overdue": undefined;
   "web.issue.timeline.rolledUp": undefined;
@@ -10919,10 +10990,12 @@ export interface Messages {
   "web.issue.timeline.scale.month": undefined;
   "web.issue.timeline.scale.quarter": undefined;
   "web.issue.timeline.scale.week": undefined;
+  "web.issue.timeline.scheduleFilter": undefined;
   "web.issue.timeline.scheduleToday": undefined;
+  "web.issue.timeline.scheduled": undefined;
   "web.issue.timeline.scheduledCount": { readonly n: string | number };
   "web.issue.timeline.today": undefined;
-  "web.issue.timeline.unscheduled": { readonly n: string | number };
+  "web.issue.timeline.unscheduled": undefined;
   "web.issue.timeline.unscheduledTitle": undefined;
   "web.issue.timeline.weekday.fri": undefined;
   "web.issue.timeline.weekday.mon": undefined;
@@ -10974,7 +11047,6 @@ export interface Messages {
   "web.issue.todo.redraft": undefined;
   "web.issue.todo.refining": { readonly who: string | number };
   "web.issue.todo.refiningLine": undefined;
-  "web.issue.todo.remove": undefined;
   "web.issue.todo.removeQuestion": { readonly n: string | number };
   "web.issue.todo.repoActions": undefined;
   "web.issue.todo.repoHint": undefined;
@@ -12424,6 +12496,7 @@ export interface Messages {
   "web.provider.addConnection": undefined;
   "web.provider.addFallback": undefined;
   "web.provider.addProvider": undefined;
+  "web.provider.addProviderFirst": undefined;
   "web.provider.baseUrl": undefined;
   "web.provider.baseUrlPlaceholder": { readonly url: string | number };
   "web.provider.baseUrlToggle": undefined;
@@ -12479,6 +12552,7 @@ export interface Messages {
   "web.provider.removeFallback": undefined;
   "web.provider.saveAndVerify": undefined;
   "web.provider.saveFirst": undefined;
+  "web.provider.sceneGroupTitle": { readonly capabilities: string | number; readonly group: string | number };
   "web.provider.scenesLater": undefined;
   "web.provider.searchBaseUrl": undefined;
   "web.provider.searchEngine.auto": undefined;
@@ -12525,6 +12599,7 @@ export interface Messages {
   "web.provider.vendorHint.siliconflow": undefined;
   "web.provider.vendorHint.zhipu": undefined;
   "web.provider.verifiedBadge": { readonly n: string | number };
+  "web.provider.verifyNeedsKey": undefined;
   "web.provider.verifying": undefined;
   "web.provider.visionHint": undefined;
   "web.provider.voiceDesignHint": undefined;
@@ -12676,6 +12751,7 @@ export interface Messages {
   "web.repo.health.inReview": undefined;
   "web.repo.health.open": undefined;
   "web.repo.health.overdue": undefined;
+  "web.repo.health.showIssues": { readonly label: string | number; readonly n: string | number };
   "web.repo.health.stuck": undefined;
   "web.repo.health.title": undefined;
   "web.repo.how": undefined;
@@ -13057,6 +13133,8 @@ export interface Messages {
   "web.session.trajectory.lane.asked": undefined;
   "web.session.trajectory.lane.model": undefined;
   "web.session.trajectory.lane.tool": undefined;
+  "web.session.trajectory.laneNoModel": undefined;
+  "web.session.trajectory.laneNoTool": undefined;
   "web.session.trajectory.marked": undefined;
   "web.session.trajectory.modelTime": { readonly took: string | number };
   "web.session.trajectory.noMatch": undefined;

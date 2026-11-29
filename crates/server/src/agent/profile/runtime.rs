@@ -497,7 +497,8 @@ impl RuntimeFleet {
                     Installation::Available(InstallationAvailable {
                         via: Via::Bundled,
                         command: id.into(),
-                        version: None,
+                        // A built-in engine ships with this binary, so its version is the app's.
+                        version: Some(env!("CARGO_PKG_VERSION").into()),
                     })
                 } else {
                     Installation::Available(InstallationAvailable {

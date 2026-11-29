@@ -366,8 +366,22 @@ function PageTreeRow(props: {
     <View
       testID={`page-tree-row-${props.row.note.id}`}
       class={`group relative h-7 flex-row items-center gap-1 rounded-md pr-7 ${props.active ? "bg-selected" : "hover:bg-hover"}`}
-      style={{ paddingLeft: 8 + props.row.depth * 14 }}
+      style={{ paddingLeft: 22 + props.row.depth * 14 }}
     >
+      {/* The disclosure sits left of the icon, as in the issue tree, and shows on hover. */}
+      <If when={props.row.hasChildren}>
+        <View
+          role="button"
+          testID={`page-tree-toggle-${props.row.note.id}`}
+          accessibilityLabel={props.row.note.title}
+          accessibilityState={{ expanded: props.row.expanded }}
+          onPress={() => props.onToggleExpand(props.row.note.id)}
+          class="absolute top-1.5 size-4 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-selected"
+          style={{ left: 4 + props.row.depth * 14 }}
+        >
+          <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="muted" />
+        </View>
+      </If>
       <View
         role="button"
         testID={`page-tree-item-${props.row.note.id}`}
@@ -381,19 +395,6 @@ function PageTreeRow(props: {
         </View>
         <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.row.note.title}</Text>
       </View>
-
-      <If when={props.row.hasChildren}>
-        <View
-          role="button"
-          testID={`page-tree-toggle-${props.row.note.id}`}
-          accessibilityLabel={props.row.note.title}
-          accessibilityState={{ expanded: props.row.expanded }}
-          onPress={() => props.onToggleExpand(props.row.note.id)}
-          class="size-5 shrink-0 items-center justify-center rounded-sm hover:bg-selected"
-        >
-          <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="faint" />
-        </View>
-      </If>
 
       <Menu
         open={menuOpen()}

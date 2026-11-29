@@ -5,23 +5,20 @@ import { type Agent, type AgentExecutionMode, defaultOrchestrator, type Look, ty
 
 import { orchestratorPortraitUrl, ownerPortraitUrl, ROLE_AVATARS, roleAvatarUrl, speciesPortraitUrl, useAssetsDir } from "../art";
 import { useDesignAttachmentUrl, useDesignHost } from "../host";
-import { mix, tone } from "../tone";
+import { tone } from "../tone";
 import { castOf, hexColor, orchestratorLooks } from "./cast";
 import { initialOf, RuntimeBadge } from "./RuntimeBadge";
 
 const orchestratorLookOf = (agents: readonly Agent[], id = defaultOrchestrator): OrchestratorLook =>
   agents.find((a) => a.id === id)?.look.orchestrator ?? "farmer";
 
-/** Compact monospace badge showing a teammate's permanent `O-XX` / `W-XX` code. */
+/** Compact monospace badge showing a teammate's permanent `O-XX` / `W-XX` code; always neutral, since water blue means "in progress". */
 export function AgentCodeBadge(props: { code?: string | undefined; external?: boolean | undefined; compact?: boolean | undefined }) {
   return (
     <If when={props.code?.trim()}>
       {(code) => (
-        <View
-          class={`shrink-0 rounded-sm px-1 ${props.compact === true ? "py-0" : "py-px"}`}
-          style={{ backgroundColor: props.external === true ? mix("water", 0.14) : tone("hover") }}
-        >
-          <Text class={`font-mono text-2xs tabular-nums ${props.external === true ? "text-water" : "text-muted"}`}>{code()}</Text>
+        <View class={`shrink-0 rounded-sm px-1 ${props.compact === true ? "py-0" : "py-px"}`} style={{ backgroundColor: tone("hover") }}>
+          <Text class="font-mono text-2xs tabular-nums text-muted">{code()}</Text>
         </View>
       )}
     </If>
@@ -32,11 +29,8 @@ export function AgentCodeBadge(props: { code?: string | undefined; external?: bo
 export function AgentModeBadge(props: { mode?: AgentExecutionMode | undefined; compact?: boolean | undefined }) {
   const isExternal = () => props.mode === "external";
   return (
-    <View
-      class={`shrink-0 rounded-full px-1.5 ${props.compact === true ? "py-0" : "py-px"}`}
-      style={{ backgroundColor: isExternal() ? mix("water", 0.14) : tone("hover") }}
-    >
-      <Text class={`text-2xs font-medium ${isExternal() ? "text-water" : "text-muted"}`}>
+    <View class={`shrink-0 rounded-full px-1.5 ${props.compact === true ? "py-0" : "py-px"}`} style={{ backgroundColor: tone("hover") }}>
+      <Text class={`text-2xs font-medium ${isExternal() ? "text-ink" : "text-muted"}`}>
         {isExternal() ? t("web.agent.mode.external") : t("web.agent.mode.managed")}
       </Text>
     </View>

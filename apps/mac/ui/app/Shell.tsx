@@ -7,6 +7,7 @@ import { hasOpenModal } from "../design/Dialog";
 import { UserAvatar } from "../design/domain/Face";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
+import { PageHeader } from "../design/layout";
 import { motionClass } from "../design/motion";
 import { ShortcutSheet } from "../design/ShortcutSheet";
 import { Bubble } from "../design/Tip";
@@ -390,22 +391,20 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
 
 function Desk(props: { place?: Place | undefined }) {
   return (
-    <View testID="desk" desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center justify-between gap-3 border-b border-line px-3.5">
-      <If when={props.place} else={<View class="flex-1" />}>
+    <PageHeader testid="desk">
+      <If when={props.place}>
         {(place) => (
-          <View class="min-w-0 flex-1 flex-row items-center gap-2.5 overflow-hidden">
-            <View class="min-w-0 shrink flex-row items-center gap-2">
-              <View class="shrink-0">
-                <Keyed key={place().icon}>{() => <Icon name={place().icon} size={16} />}</Keyed>
-              </View>
-              <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
-                {place().label}
-              </Text>
+          <View class="min-w-0 shrink flex-row items-center gap-2">
+            <View class="shrink-0">
+              <Keyed key={place().icon}>{() => <Icon name={place().icon} size={16} />}</Keyed>
             </View>
+            <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
+              {place().label}
+            </Text>
           </View>
         )}
       </If>
-    </View>
+    </PageHeader>
   );
 }
 
@@ -439,6 +438,7 @@ export function Shell(props: { children: JSX.Element }) {
             here()?.id !== "content" &&
             here()?.id !== "runtimes" &&
             here()?.id !== "team" &&
+            here()?.id !== "workspace" &&
             here()?.id !== "settings" &&
             location().pathname !== "/workspace"
           }

@@ -155,24 +155,16 @@ test("IssuesPage wraps toolbar into two non-overlapping rows at 560px and 720px 
   expect(wide.app.count("id:issue-scope")).toBe(1);
 });
 
-test("IssueList renders compact #N ParentBadge below 1080px without bleeding over TagPills, and restores title at 1280px", async () => {
-  const narrow = await mountIssuesAt(900, 720, "en");
-  await narrow.app.press("id:issue-view-list");
-  await narrow.fake.pumpUntil(narrow.app, () => narrow.app.count("id:row-parent-badge") === 1);
+test("IssueList ParentBadge shows only #N and sits left of the fixed tag column at every width", async () => {
+  for (const width of [900, 1280]) {
+    const at = await mountIssuesAt(width, 800, "en");
+    await at.app.press("id:issue-view-list");
+    await at.fake.pumpUntil(at.app, () => at.app.count("id:row-parent-badge") === 1);
 
-  expect(narrow.app.shows("id:row-parent-badge >> text:↳ #10")).toBe(true);
-  expect(narrow.app.shows("id:row-parent-badge >> text:↳ #10 Extremely long parent initiative title for layout verification")).toBe(false);
-
-  const badgeNarrow = narrow.app.layout("id:row-parent-badge")!;
-  const tagsNarrow = narrow.app.layout("id:row-tags")!;
-  expect(badgeNarrow.x + badgeNarrow.width).toBeLessThanOrEqual(tagsNarrow.x);
-
-  const wide = await mountIssuesAt(1280, 800, "en");
-  await wide.app.press("id:issue-view-list");
-  await wide.fake.pumpUntil(wide.app, () => wide.app.count("id:row-parent-badge") === 1);
-
-  expect(wide.app.shows("id:row-parent-badge >> text:↳ #10 Extremely long parent initiative title for layout verification")).toBe(true);
-  const badgeWide = wide.app.layout("id:row-parent-badge")!;
-  const tagsWide = wide.app.layout("id:row-tags")!;
-  expect(badgeWide.x + badgeWide.width).toBeLessThanOrEqual(tagsWide.x);
+    expect(at.app.shows("id:row-parent-badge >> text:#10")).toBe(true);
+    expect(at.app.shows("id:row-parent-badge >> text:#10 Extremely long parent initiative title for layout verification")).toBe(false);
+    const badge = at.app.layout("id:row-parent-badge")!;
+    const tags = at.app.layout("id:row-tags")!;
+    expect(badge.x + badge.width).toBeLessThanOrEqual(tags.x);
+  }
 });

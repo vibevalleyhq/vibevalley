@@ -112,6 +112,7 @@
     "stuck": "卡住",
     "asking": "待回复",
     "failedChecks": "检查失败",
+    "showIssues": "{label} {n} 张，查看这个仓库的工单",
     "overdue": "已逾期"
   }
 }

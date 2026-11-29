@@ -405,7 +405,13 @@ function stageUrgencyTone(stage: IssueStageKind): "wheat" | "berry" | undefined 
 }
 
 /** Left accent border tone for user-blocking board cards (`wheat` for waiting, `berry` for stuck/missing). */
+/** Only an emphasis the lane does not already say: a card waiting for review in the review lane is just that lane's card. */
 export function cardUrgencyTone(card: BoardCard): "wheat" | "berry" | undefined {
+  const tone = laneNeutralUrgency(card);
+  return tone === "wheat" && card.lane === "in_review" ? undefined : tone;
+}
+
+function laneNeutralUrgency(card: BoardCard): "wheat" | "berry" | undefined {
   switch (card.kind) {
     case "issue":
     case "family":

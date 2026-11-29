@@ -297,7 +297,6 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
   const isMenuOpen = computed(() => props.ctx.openMenuKey() === newMenuKey());
   const showActions = computed(() => isHovered() || isMenuOpen());
   const summary = computed(() => summarizeRepo(props.repo));
-  const showActiveCard = computed(() => props.repo.active && expandable() && expanded());
   const isRepoSelected = computed(() => props.repo.active && (!expandable() || !expanded()));
   const mainSessionRunning = computed(() => !hasMultipleWorktrees() && mainGroup().sessionRunning);
   const mainSessionLogo = () => (mainSessionRunning() ? props.ctx.engineLogoSrc(mainGroup().sessionAgent) : undefined);
@@ -315,7 +314,8 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
   });
 
   return (
-    <View class={`gap-px rounded-lg border py-0.5 ${showActiveCard() ? "border-line bg-elevated" : "border-transparent"}`}>
+    // Every repo draws the same row; the current one shows by its selected tint and its expanded branches and sessions, not a card.
+    <View testID={`workspace-repo-${props.repo.name}`} class="gap-px py-0.5">
       <RepoContextMenu
         repo={props.repo}
         ctx={props.ctx}

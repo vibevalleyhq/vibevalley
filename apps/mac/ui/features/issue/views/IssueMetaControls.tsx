@@ -47,21 +47,22 @@ export function TagPills(props: { tags: readonly string[]; max?: number | undefi
   );
 }
 
-/** Clickable parent issue reference badge (`↳ #10` or `↳ #10 标题`) for cards and list rows. */
-export function ParentBadge(props: { parent: Issue; showTitle?: boolean | undefined; onOpen: (id: string) => void; testid?: string | undefined }) {
-  const text = () => (props.showTitle === true ? `↳ #${props.parent.number} ${props.parent.title}` : `↳ #${props.parent.number}`);
+/** Clickable parent issue reference (`#10`) for cards and list rows; the title is in the tooltip. */
+export function ParentBadge(props: { parent: Issue; onOpen: (id: string) => void; testid?: string | undefined }) {
+  const full = () => `#${props.parent.number} ${props.parent.title}`;
   return (
     <View
       role="button"
       testID={props.testid ?? "issue-parent-badge"}
-      accessibilityLabel={`#${props.parent.number} ${props.parent.title}`}
-      tooltip={<Bubble text={`#${props.parent.number} ${props.parent.title}`} />}
+      accessibilityLabel={full()}
+      tooltip={<Bubble text={full()} />}
       onPress={() => {
         props.onOpen(props.parent.id);
       }}
-      class="min-w-0 max-w-44 shrink flex-row items-center overflow-hidden rounded-sm border border-line bg-side px-1.5 py-px hover:border-line-strong hover:bg-hover"
+      class="shrink-0 flex-row items-center gap-0.5 rounded-sm border border-line bg-side px-1.5 py-px hover:border-line-strong hover:bg-hover"
     >
-      <Text class="min-w-0 flex-1 truncate font-mono text-2xs leading-3.5 text-water">{text()}</Text>
+      <Icon name="indent" size={10} tone="muted" />
+      <Text class="text-2xs leading-3.5 text-muted tabular-nums">{`#${props.parent.number}`}</Text>
     </View>
   );
 }
@@ -110,15 +111,18 @@ export function TagEditor(props: {
                 {(tag) => (
                   <View class="flex-row items-center gap-1 rounded-sm border border-line bg-page px-1.5 py-px">
                     <Text class="text-2xs leading-3.5 font-medium text-ink">{tag()}</Text>
-                    <View
-                      role="button"
-                      testID={`tag-remove-${tag()}`}
-                      accessibilityLabel={t("web.issue.tags.remove", { tag: tag() })}
-                      onPress={() => toggle(tag())}
-                      class="size-3.5 items-center justify-center rounded-xs hover:bg-hover"
-                    >
-                      <Icon name="close" size={9} tone="muted" />
-                    </View>
+                    {/* Removing is part of editing: without the cross the narrow panel fits more pills per line. */}
+                    <If when={expanded()}>
+                      <View
+                        role="button"
+                        testID={`tag-remove-${tag()}`}
+                        accessibilityLabel={t("web.issue.tags.remove", { tag: tag() })}
+                        onPress={() => toggle(tag())}
+                        class="size-3.5 items-center justify-center rounded-xs hover:bg-hover"
+                      >
+                        <Icon name="close" size={9} tone="muted" />
+                      </View>
+                    </If>
                   </View>
                 )}
               </Each>
@@ -253,25 +257,25 @@ export function BlockedByChips(props: {
         <Each of={shown()} key={(b) => b.id}>
           {(b) => {
             const active = () => isActive(b());
-            const chipText = () => t("web.issue.deps.blockedByChip", { n: b().number });
+            const label = () => `${t("web.issue.deps.blockedByChip", { n: b().number })} ${b().title}`;
             return (
               <View
                 role="button"
                 testID={props.testid ? `${props.testid}-${b().id}` : `issue-blocker-chip-${b().id}`}
-                accessibilityLabel={`#${b().number} ${b().title}`}
-                tooltip={<Bubble text={`#${b().number} ${b().title} · ${t(`shared.status.${b().status}`)}`} />}
+                accessibilityLabel={label()}
+                tooltip={<Bubble text={`${label()} · ${t(`shared.status.${b().status}`)}`} />}
                 onPress={() => {
                   props.onBeforePress?.();
                   props.onOpen(b().id);
                 }}
-                class={`shrink-0 flex-row items-center gap-1 rounded-sm border px-1.5 py-px ${
+                class={`shrink-0 flex-row items-center gap-0.5 rounded-sm border px-1.5 py-px ${
                   active() ? "bg-warn-soft hover:border-line-strong" : "border-line bg-side opacity-75 hover:border-line-strong hover:bg-hover"
                 }`}
                 style={active() ? { borderColor: mix("wheat", 0.45) } : undefined}
               >
                 <Icon name="lock" size={props.compact === true ? 9 : 10} tone={active() ? "warn-ink" : "muted"} />
-                <Text class={`truncate font-mono text-2xs font-medium leading-3.5 ${active() ? "text-warn-ink" : "text-muted line-through"}`}>
-                  {chipText()}
+                <Text class={`text-2xs font-medium leading-3.5 tabular-nums ${active() ? "text-warn-ink" : "text-muted line-through"}`}>
+                  {`#${b().number}`}
                 </Text>
               </View>
             );
@@ -378,7 +382,7 @@ export function RelationChips(props: {
                 class="shrink-0 flex-row items-center gap-1 rounded-sm border border-line bg-side px-1.5 py-px hover:border-line-strong hover:bg-hover"
               >
                 <Icon name="branch" size={props.compact === true ? 9 : 10} tone="muted" />
-                <Text class="truncate font-mono text-2xs leading-3.5 text-water">{chipText()}</Text>
+                <Text class="truncate text-2xs leading-3.5 text-muted">{chipText()}</Text>
               </View>
             );
           }}

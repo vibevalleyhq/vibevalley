@@ -6,12 +6,10 @@ import { channelOf } from "@vibevalley/protocol/rules";
 
 import { Dialog } from "../../../design/Dialog";
 import { TextInput } from "../../../design/Field";
-import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { Splitter, usePaneWidth } from "../../../design/Splitter";
 import { Tabs } from "../../../design/Tabs";
-import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, settingsQuery, useQuery } from "../../../infra/query";
@@ -290,19 +288,13 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
               filter={search()}
               point={props.point}
               emptyText={t("web.channel.empty", { label: channelLabel(props.channel) })}
+              starters
             />
-            <If when={lacks()}>
-              {(fix) => (
-                <View testID="channel-readiness-alert" class="shrink-0 flex-row items-center gap-2 border-t border-line bg-bad-soft px-4 py-2">
-                  <Icon name="warn" size={14} tone="berry" />
-                  <Text class="min-w-0 flex-1 truncate text-xs font-medium text-berry">{t("web.channel.lacks", { why: fix().words })}</Text>
-                  <TextLink href={fix().href} testid="orchestrator-fix" danger>
-                    {t("web.channel.lacksFix")}
-                  </TextLink>
-                </View>
-              )}
-            </If>
-            <Composer channel={props.channel} placeholder={t("web.channel.sendTo", { label: channelLabel(props.channel) })} />
+            <Composer
+              channel={props.channel}
+              unavailable={lacks()}
+              placeholder={t(lacks() ? "web.channel.sendToPeople" : "web.channel.sendTo", { label: channelLabel(props.channel) })}
+            />
           </FileDrop>
           <If when={md() && membersOpen() ? props.channel : undefined}>{(c) => <Members channel={c()} />}</If>
         </View>

@@ -6,6 +6,7 @@ import { type Channel, type HostAsrState as AsrSnapshot, isHumanParticipant, typ
 import { sessionProfile } from "@vibevalley/protocol/rules";
 import { HostAsrState } from "@vibevalley/protocol/schema";
 
+import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
 import { AttachmentTile } from "../../../design/domain/AttachmentTile";
 import { OrchestratorFace } from "../../../design/domain/Face";
@@ -29,7 +30,19 @@ import { useIntents } from "../../../infra/state/intent";
 import { transport } from "../../../infra/transport";
 import { activeNoteViewContext, clearActiveNoteViewContext, noteChatFocus } from "../../note";
 import { MicWaveform } from "../../voice";
-import { attachFiles, chatMarks, chatSay, createComposer, draftOf, drafts, setEditingId, uploadsIn, useReplying, type ComposerKey } from "../model/composing";
+import {
+  attachFiles,
+  chatMarks,
+  chatSay,
+  createComposer,
+  draftOf,
+  drafts,
+  prefilled,
+  setEditingId,
+  uploadsIn,
+  useReplying,
+  type ComposerKey,
+} from "../model/composing";
 import { EmojiPopover } from "./EmojiPicker";
 import { HelperFace } from "./presence";
 
@@ -115,7 +128,13 @@ function spliceDictated(before: string, dictated: string, after: string): { next
   return { next: `${prefix}${after}`, caret: prefix.length };
 }
 
-export function Composer(props: { channel: Channel | undefined; placeholder: string; replyTo?: number | undefined }) {
+export function Composer(props: {
+  channel: Channel | undefined;
+  placeholder: string;
+  replyTo?: number | undefined;
+  /** Why the orchestrator cannot answer now and where that is fixed; shown atop the box so the @ menu never covers it. */
+  unavailable?: { readonly words: string; readonly href: string } | undefined;
+}) {
   const collab = useCollabSlice();
   const sessions = useSessionsSlice();
   const problem = signal<string | undefined>(undefined);
@@ -385,6 +404,13 @@ export function Composer(props: { channel: Channel | undefined; placeholder: str
     return () => offs.forEach((off) => off());
   });
   let inputRef: InputRef | undefined;
+  const initialPrefill = untracked(prefilled)?.seq ?? 0;
+  effect(() => {
+    const req = prefilled();
+    if (!req || req.seq <= initialPrefill || req.channel !== props.channel?.id) return;
+    put(req.text, req.text.length);
+    queueMicrotask(() => inputRef?.focus());
+  });
   const initialChatFocusSeq = untracked(noteChatFocus);
   effect(() => {
     const req = noteChatFocus();
@@ -405,7 +431,7 @@ export function Composer(props: { channel: Channel | undefined; placeholder: str
           role="listbox"
           accessibilityLabel={t("web.channel.composer.who")}
           testID="mentions"
-          class="absolute right-4 bottom-full left-4 z-30 -mb-2 max-h-72 rounded-lg border border-line bg-elevated p-1 shadow-float"
+          class="absolute right-4 bottom-full left-4 z-30 -mb-2 max-h-72 max-w-90 rounded-lg border border-line bg-elevated p-1 shadow-float"
         >
           <Each of={box.offered()} key={(n) => n.token}>
             {(n, i) => (
@@ -444,7 +470,16 @@ export function Composer(props: { channel: Channel | undefined; placeholder: str
                 <If when={n().session !== undefined || n().args !== undefined}>
                   <Text class="text-sm text-ink">{n().name}</Text>
                 </If>
-                <Text class="min-w-0 flex-1 truncate text-xs text-muted">{n().note}</Text>
+                <If
+                  when={n().orchestrator !== undefined ? props.unavailable : undefined}
+                  else={<Text class="min-w-0 flex-1 truncate text-xs text-muted">{n().note}</Text>}
+                >
+                  {(why) => (
+                    <Text testID="mention-unavailable" class="min-w-0 flex-1 truncate text-xs text-berry">
+                      {t("web.channel.orchestratorUnavailable", { why: why().words })}
+                    </Text>
+                  )}
+                </If>
               </View>
             )}
           </Each>
@@ -518,7 +553,18 @@ export function Composer(props: { channel: Channel | undefined; placeholder: str
           </Each>
         </View>
       </If>
-      <View class={`rounded-lg border bg-page ${focused() ? "border-focus" : "border-line"}`}>
+      <View class={`overflow-hidden rounded-lg border bg-page ${focused() ? "border-focus" : "border-line"}`}>
+        <If when={props.unavailable}>
+          {(fix) => (
+            <View testID="channel-readiness-alert" class="flex-row items-center gap-2 bg-bad-soft py-1 pr-1 pl-3">
+              <Icon name="warn" size={14} tone="berry" />
+              <Text class="min-w-0 flex-1 truncate text-xs font-medium text-berry">{t("web.channel.lacks", { why: fix().words })}</Text>
+              <ButtonLink href={fix().href} testID="orchestrator-fix" tone="danger" size="compact">
+                {t("web.channel.lacksFix")}
+              </ButtonLink>
+            </View>
+          )}
+        </If>
         <Input
           ref={(el) => {
             inputRef = el;

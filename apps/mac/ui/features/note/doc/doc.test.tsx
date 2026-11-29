@@ -1057,7 +1057,7 @@ describe("BlockDocView UI: format bar turn into", () => {
       platform: "macos",
     });
 
-    await app.type("id:doc-block-input-b_prose_edit", "Shipping plan");
+    await app.type("id:doc-block-input-b_prose_edit", "Shipping notes");
     await app.keyboard.press("shift+home");
     await app.waitFor("id:doc-format-bar-b_prose_edit");
     expect(app.count("id:doc-fmt-bold-b_prose_edit")).toBe(1);
@@ -1067,6 +1067,6 @@ describe("BlockDocView UI: format bar turn into", () => {
     expect(app.count("id:doc-fmt-turn-into-code-b_prose_edit")).toBe(0);
     await app.press("id:doc-fmt-turn-into-heading-2-b_prose_edit");
     await app.waitFor("id:doc-heading-b_prose_edit");
-    expect(app.texts()).toContain("Shipping plan");
+    expect(app.texts()).toContain("Shipping notes");
   });
 });

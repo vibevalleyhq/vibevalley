@@ -217,7 +217,7 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
           </If>
         </View>
         <If when={countsText() !== ""}>
-          <Text class="shrink-0 text-right font-mono text-2xs text-faint tabular-nums">{countsText()}</Text>
+          <Text class="shrink-0 text-right text-2xs text-faint tabular-nums">{countsText()}</Text>
         </If>
       </View>
     </View>
@@ -343,7 +343,7 @@ function CanvasPreview(props: {
       </View>
       <If when={props.data.nodeCount > 0}>
         <View class="absolute right-2.5 bottom-1.5 rounded-xs bg-side px-1">
-          <Text class="font-mono text-2xs text-faint tabular-nums">{t("web.note.whiteboard.elements", { n: props.data.nodeCount })}</Text>
+          <Text class="text-2xs text-faint tabular-nums">{t("web.note.whiteboard.elements", { n: props.data.nodeCount })}</Text>
         </View>
       </If>
     </View>

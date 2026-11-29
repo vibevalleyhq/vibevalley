@@ -54,7 +54,7 @@ import {
   TagPills,
 } from "./IssueMetaControls";
 import { StatusMark } from "./Marks";
-import { IssueChromeContext, IssueSheet, IssueTrail, Property, SheetLabel, StagePill } from "./Sheet";
+import { IssueChromeContext, IssueSheet, IssueTrail, Property, SheetLabel, StagePill, useIssueDanger } from "./Sheet";
 import { criteriaList, TodoCriteriaSection, TodoTitle, toggleCriterionLine } from "./TodoSections";
 
 type FamilyGroupMode = "status" | "owner" | "blocker";
@@ -464,6 +464,13 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     </>
   );
 
+  // Close is destructive and sits in the top bar's more menu, not among the panel's acts.
+  const panelActs = computed(() => props.issue.stage.acts.filter((action) => action.act !== "close"));
+  useIssueDanger(() =>
+    props.issue.stage.acts.some((action) => action.act === "close")
+      ? { label: t("web.issue.detail.discardIssue"), testid: "issue-discard", disabled: acts.disabled("close"), run: () => acts.go("close") }
+      : undefined,
+  );
   const side = (
     <>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
@@ -556,16 +563,11 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           </Property>
         )}
       </If>
-      <If when={props.issue.stage.acts.length > 0}>
+      <If when={panelActs().length > 0}>
         <View class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Each of={props.issue.stage.acts} key={(action) => action.act}>
+          <Each of={panelActs()} key={(action) => action.act}>
             {(action) => (
-              <Button
-                testID={`act-${action().act}`}
-                disabled={acts.disabled(action().act)}
-                tone={action().act === "close" ? "danger" : "plain"}
-                onPress={() => acts.go(action().act)}
-              >
+              <Button testID={`act-${action().act}`} disabled={acts.disabled(action().act)} tone="plain" onPress={() => acts.go(action().act)}>
                 {acts.label(action().act)}
               </Button>
             )}

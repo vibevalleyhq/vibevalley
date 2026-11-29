@@ -376,6 +376,12 @@ const editing = defineAtom<string | undefined>(undefined);
 export const editingId = editing.get;
 export const setEditingId = editing.set;
 
+/** Words put into a channel's box from outside it (an empty channel's starters); `seq` tells a repeat apart. */
+const prefill = defineAtom<{ readonly channel: string; readonly text: string; readonly seq: number } | undefined>(undefined);
+export const prefilled = prefill.get;
+let prefillSeq = 0;
+export const prefillComposer = (channel: string, text: string) => prefill.set({ channel, text, seq: ++prefillSeq });
+
 async function upload(file: File, progress: (percent: number) => void = () => {}): Promise<Attachment> {
   const data = await attachmentData(file);
   const made = await api.attachment.create({ name: file.name || "file", type: file.type || "application/octet-stream", data });

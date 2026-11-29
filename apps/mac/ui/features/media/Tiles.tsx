@@ -289,10 +289,13 @@ export function NoteTiles(props: {
         {(n) => {
           const pinned = () => props.isPinned(n().id);
           const installed = () => props.installedApplets?.get(n().id);
+          const hovered = signal(false);
           return (
             <View
               role="button"
               testID={`library-note-${n().id}`}
+              onMouseEnter={() => hovered.set(true)}
+              onMouseLeave={() => hovered.set(false)}
               accessibilityLabel={n().title}
               tooltip={<Bubble text={n().title} />}
               onPress={() => props.onOpen(n().id)}
@@ -301,8 +304,33 @@ export function NoteTiles(props: {
             >
               <View class="relative overflow-hidden border-b border-line bg-side" style={{ width: stageWidth(), height: stageHeight() }}>
                 <NotePreview note={n()} width={stageWidth()} height={stageHeight()} notesById={props.notesById} issuesById={props.issuesById} />
+              </View>
+              {/* Actions sit on the title row, not over the preview; the title gives up their width while they show. */}
+              <View class="relative gap-1 px-3 py-2.5">
+                <View testID={`library-note-title-row-${n().id}`} class={`flex-row items-center gap-1.5 ${hovered() || pinned() ? "pr-22" : ""}`}>
+                  <Text testID={`library-note-title-${n().id}`} class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+                    {n().title}
+                  </Text>
+                  <If when={installed()}>
+                    <View
+                      role="button"
+                      testID={`library-note-open-app-${n().id}`}
+                      accessibilityLabel={t("web.note.applet.openApp")}
+                      tooltip={<Bubble text={t("web.note.applet.openApp")} />}
+                      onPress={() => props.onOpenApplet?.(n().id)}
+                      class="size-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ok-soft hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <Icon name="open" size={12} tone="ok-ink" />
+                    </View>
+                  </If>
+                </View>
+                <View class="flex-row items-center gap-1.5">
+                  <Icon name={noteIcon(n())} size={12} tone="faint" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(n(), now())}</Text>
+                </View>
                 <View
-                  class={`absolute top-2 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 shadow-raise ${pinned() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
+                  testID={`library-note-actions-${n().id}`}
+                  class={`absolute top-1.5 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 shadow-raise ${pinned() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
                 >
                   <If
                     when={installed()}
@@ -336,27 +364,6 @@ export function NoteTiles(props: {
                   </If>
                   <CardPinButton testid={`library-note-pin-${n().id}`} pinned={pinned()} onToggle={() => props.onTogglePin(n().id)} />
                   <If when={props.onDelete}>{(onDel) => <DeleteNoteButton note={n()} onDelete={onDel()} />}</If>
-                </View>
-              </View>
-              <View class="gap-1 px-3 py-2.5">
-                <View class="flex-row items-center gap-1.5">
-                  <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{n().title}</Text>
-                  <If when={installed()}>
-                    <View
-                      role="button"
-                      testID={`library-note-open-app-${n().id}`}
-                      accessibilityLabel={t("web.note.applet.openApp")}
-                      tooltip={<Bubble text={t("web.note.applet.openApp")} />}
-                      onPress={() => props.onOpenApplet?.(n().id)}
-                      class="size-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ok-soft hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Icon name="open" size={12} tone="ok-ink" />
-                    </View>
-                  </If>
-                </View>
-                <View class="flex-row items-center gap-1.5">
-                  <Icon name={noteIcon(n())} size={12} tone="faint" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(n(), now())}</Text>
                 </View>
               </View>
             </View>

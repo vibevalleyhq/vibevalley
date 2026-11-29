@@ -1,9 +1,11 @@
 import { Clipboard, context, effect, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
-import { Menu, MenuItem } from "nsh/base";
+import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
 
+import { Button } from "../../../design/Button";
+import { Dialog } from "../../../design/Dialog";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -17,6 +19,24 @@ import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import type { Tone } from "../model/cards";
 
+/** The one destructive act of an issue, offered at the bottom of the top bar's more menu instead of in the panel. */
+export interface IssueDangerAction {
+  readonly label: string;
+  readonly testid: string;
+  /** Asked in a dialog first; left out when the act opens a dialog of its own. */
+  readonly question?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly run: () => unknown;
+}
+
+/** The parent an issue sits under, shown as a step of the top bar's breadcrumb. */
+export interface IssueParentCrumb {
+  readonly id: string;
+  readonly number?: number | undefined;
+  readonly title?: string | undefined;
+  readonly open: (id: string) => void;
+}
+
 export interface IssueChrome {
   readonly hasSheet: () => boolean;
   readonly wide: () => boolean;
@@ -25,6 +45,8 @@ export interface IssueChrome {
   readonly inspectorVisible: () => boolean;
   readonly bodyNoteHref: () => string | undefined;
   readonly trajectoryHref: () => string | undefined;
+  readonly danger: () => IssueDangerAction | undefined;
+  readonly parentCrumb: () => IssueParentCrumb | undefined;
   readonly mountSheet: () => void;
   readonly unmountSheet: () => void;
   readonly setWide: (on: boolean) => void;
@@ -32,6 +54,8 @@ export interface IssueChrome {
   readonly closeDrawer: () => void;
   readonly setBodyNoteHref: (href: string | undefined) => void;
   readonly setTrajectoryHref: (href: string | undefined) => void;
+  readonly setDanger: (action: IssueDangerAction | undefined) => void;
+  readonly setParentCrumb: (crumb: IssueParentCrumb | undefined) => void;
 }
 
 export const IssueChromeContext = context<IssueChrome | undefined>(undefined);
@@ -44,6 +68,8 @@ export function createIssueChrome(): IssueChrome {
   const drawerOpen = signal(false);
   const bodyNoteHref = signal<string | undefined>(undefined);
   const trajectoryHref = signal<string | undefined>(undefined);
+  const danger = signal<IssueDangerAction | undefined>(undefined);
+  const parentCrumb = signal<IssueParentCrumb | undefined>(undefined);
   return {
     hasSheet: () => sheetCount() > 0,
     wide,
@@ -52,6 +78,8 @@ export function createIssueChrome(): IssueChrome {
     inspectorVisible: () => (wide() ? desktopOpen() : drawerOpen()),
     bodyNoteHref,
     trajectoryHref,
+    danger,
+    parentCrumb,
     mountSheet: () => sheetCount.set(untracked(sheetCount) + 1),
     unmountSheet: () => sheetCount.set(Math.max(0, untracked(sheetCount) - 1)),
     setWide: (on) => {
@@ -67,7 +95,19 @@ export function createIssueChrome(): IssueChrome {
     },
     setBodyNoteHref: (href) => bodyNoteHref.set(href),
     setTrajectoryHref: (href) => trajectoryHref.set(href),
+    setDanger: (action) => danger.set(action),
+    setParentCrumb: (crumb) => parentCrumb.set(crumb),
   };
+}
+
+/** Puts the issue's destructive act in the top bar's more menu while the panel is up. */
+export function useIssueDanger(action: () => IssueDangerAction | undefined) {
+  const chrome = IssueChromeContext();
+  effect(() => {
+    if (!chrome) return;
+    chrome.setDanger(action());
+    return () => chrome.setDanger(undefined);
+  });
 }
 
 const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
@@ -77,7 +117,14 @@ const issueMoreItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hove
 export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
   const chrome = IssueChromeContext();
   const router = useRouter();
-  const hasAny = () => chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || props.issueNumber !== undefined;
+  const hasAny = () =>
+    chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || chrome?.danger() !== undefined || props.issueNumber !== undefined;
+  const asking = signal<IssueDangerAction | undefined>(undefined);
+  const pickDanger = (action: IssueDangerAction) => {
+    if (action.disabled === true) return;
+    if (action.question === undefined) void action.run();
+    else asking.set(action);
+  };
   return (
     <If when={hasAny()}>
       <Menu
@@ -130,7 +177,48 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
             </MenuItem>
           )}
         </If>
+        <If when={chrome?.danger()}>
+          {(action) => (
+            <>
+              <MenuSeparator class="my-1 h-px bg-line" />
+              <MenuItem
+                testID={action().testid}
+                onSelect={() => pickDanger(action())}
+                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft"
+              >
+                <Icon name="delete" size={13} tone="berry" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-berry">{action().label}</Text>
+              </MenuItem>
+            </>
+          )}
+        </If>
       </Menu>
+      <Dialog
+        open={asking() !== undefined}
+        onClose={() => asking.set(undefined)}
+        title={asking()?.label ?? ""}
+        testid="issue-danger-confirm"
+        footer={
+          <View class="flex-row items-center justify-end gap-2">
+            <Button tone="quiet" onPress={() => asking.set(undefined)}>
+              {t("web.base.form.never")}
+            </Button>
+            <Button
+              tone="danger"
+              testID={`${asking()?.testid ?? "issue-danger"}-sure`}
+              onPress={() => {
+                const action = asking();
+                asking.set(undefined);
+                if (action) void action.run();
+              }}
+            >
+              {asking()?.label ?? ""}
+            </Button>
+          </View>
+        }
+      >
+        <Text class="text-sm leading-relaxed text-ink">{asking()?.question ?? ""}</Text>
+      </Dialog>
     </If>
   );
 }
@@ -380,9 +468,19 @@ export function Pick<V extends string>(props: {
       }
     >
       <View testID={props.testid} accessibilityLabel={props.label} class="min-h-7 flex-row items-center px-2">
-        <Text class={`min-w-0 truncate text-sm ${props.value === "" ? "text-faint" : "text-ink"}`}>{shown()}</Text>
+        <ReadOnlyValue empty={props.value === ""}>{shown()}</ReadOnlyValue>
       </View>
     </If>
+  );
+}
+
+/** A property value that cannot be changed here: muted, with a lock where an editable row has its arrow. */
+export function ReadOnlyValue(props: { children: string; empty?: boolean | undefined }) {
+  return (
+    <View testID="readonly-value" class="min-h-7 min-w-0 flex-1 flex-row items-center gap-1">
+      <Text class={`min-w-0 flex-1 truncate text-sm ${props.empty === true ? "text-faint" : "text-muted"}`}>{props.children}</Text>
+      <Icon name="lock" size={11} tone="faint" />
+    </View>
   );
 }
 
@@ -420,29 +518,47 @@ export function IssueNumberPill(props: { number: number }) {
   );
 }
 
-/** Parent issue link shown above the issue title when nested under a parent issue. */
+/** The parent step of the top bar's breadcrumb (`Issues › #4 › #5`); the title is in the tooltip. */
+export function IssueParentCrumbView() {
+  const chrome = IssueChromeContext();
+  return (
+    <If when={chrome?.parentCrumb()}>
+      {(crumb) => {
+        const full = () => (crumb().number !== undefined ? `#${crumb().number} ${crumb().title ?? ""}`.trim() : t("web.issue.family.parent"));
+        return (
+          <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="shrink-0 flex-row items-center gap-2">
+            <View
+              role="button"
+              testID="parent-issue"
+              accessibilityLabel={full()}
+              tooltip={<Bubble text={full()} />}
+              onPress={() => crumb().open(crumb().id)}
+              class="h-6 shrink-0 flex-row items-center rounded-md px-1.5 hover:bg-hover"
+            >
+              <Text class="text-sm font-medium text-muted tabular-nums">{crumb().number !== undefined ? `#${crumb().number}` : full()}</Text>
+            </View>
+            <Icon name="next" size={10} tone="faint" />
+          </View>
+        );
+      }}
+    </If>
+  );
+}
+
+/** Hands the issue's parent to the top bar's breadcrumb, so the page body keeps only the title. */
 export function IssueTrail(props: {
   parentId?: string | undefined;
   parent?: Pick<Issue, "number" | "title"> | undefined;
   onOpenParent?: ((id: string) => void) | undefined;
 }) {
-  return (
-    <If when={props.parentId}>
-      {(parentId) => (
-        <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="mb-2.5 min-w-0 flex-row flex-wrap items-center gap-1.5">
-          <View
-            role="button"
-            testID="parent-issue"
-            onPress={() => props.onOpenParent?.(parentId())}
-            class="h-6 min-w-0 max-w-64 shrink flex-row items-center gap-1 overflow-hidden rounded-md border border-line bg-side px-2 hover:border-line-strong hover:bg-hover"
-          >
-            <Icon name="indent" size={12} tone="water" />
-            <Text class="min-w-0 flex-1 truncate text-xs text-water">
-              {props.parent ? `#${props.parent.number} ${props.parent.title}` : t("web.issue.family.parent")}
-            </Text>
-          </View>
-        </View>
-      )}
-    </If>
-  );
+  const chrome = IssueChromeContext();
+  effect(() => {
+    if (!chrome) return;
+    const id = props.parentId;
+    chrome.setParentCrumb(
+      id === undefined ? undefined : { id, number: props.parent?.number, title: props.parent?.title, open: (target) => props.onOpenParent?.(target) },
+    );
+    return () => chrome.setParentCrumb(undefined);
+  });
+  return <></>;
 }

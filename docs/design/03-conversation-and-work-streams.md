@@ -29,7 +29,7 @@
 - **运行中心（`RunsPage.tsx` 与 `runsView.ts`）**：路由 `/runs`，通过查询参数 `?session=&scope=&agent=&issue=` 过滤与定位（搜索框输入保留为页面本地状态）。左侧列表顶部内置搜索框与 `<Segmented testid="runs-scope">` 切换组（`all` 全部 / `active` 进行中配 `water` 计数 / `orchestrator` 助手 / `worker` 帮工）；`RunListRow` 将 `6px` 状态圆点置于状态标签前，不遮挡 30px 像素头像；详情区内容收束在 `w-full max-w-5xl` 内，支持 `RunStatusBadge` 七态（`working`、`listening`、`resting`、`done`、`failed`、`interrupted`、`closed`）与活动时间 `runActivityAt`。
 - **助手代批栏（`PendingApprovals.tsx`）**：处于等待批准/确认的阻塞请求以醒目条带浮于顶部/详情区，用户可直接完成同意或驳回流转。
 - **瀑布时间线（`Trajectory.tsx` 内的 `WaterfallView`）**：
-  - 按每轮次拆分横排，清除轮间空闲空白（轮次间以 `4px` 固定间距衔接），纵向按 `asked`（收到）/ `model`（模型）/ `tool`（工具）顺序划分为三道固定泳道（`lane = 12px`、`gap = 3px`）；各轮宽度由 `apps/mac/ui/features/session/runs.ts` 的 `waterfallWidths(durations, room)` 分配：正时长极差比 `<= 8` 时按线性比例切分，`> 8` 时按 `Math.sqrt(d)` 阻尼缩放并为每个正时长轮次保留 `minRunPx = Math.min(44, room / durations.length)` 保底宽度，避免长轮次将短轮次压成细缝。
+  - 按每轮次拆分横排，清除轮间空闲空白（轮次间以 `4px` 固定间距衔接），纵向按 `asked`（收到）/ `model`（模型）/ `tool`（工具）顺序划分泳道（`lane = 12px`、`gap = 3px`），只画有标记的泳道，空的模型/工具泳道折叠成一行「本次无模型调用 / 本次无工具调用」，没有任何标记时整张图不画；轨道是 `4px` 的 `line` 色细线，标记占满 `12px` 泳道高，保证对比；各轮宽度由 `apps/mac/ui/features/session/runs.ts` 的 `waterfallWidths(durations, room)` 分配：正时长极差比 `<= 8` 时按线性比例切分，`> 8` 时按 `Math.sqrt(d)` 阻尼缩放并为每个正时长轮次保留 `minRunPx = Math.min(44, room / durations.length)` 保底宽度，避免长轮次将短轮次压成细缝。
   - 用颜色区分通道：`asked` 使用 `tone("wheat")`，`model` 使用 `tone("leaf")`，工具步骤按步骤颜色映射；单击任意色块（最小兜底 `2px` 宽）立即滚动定位到下方详情流对应步骤；搜索框提示文案指向步骤、工具与参数过滤。
 - **结构化工作日志与重连补读（`WorkLog.tsx` 与 `runs.ts`）**：
   - 服务端按会话保留最近 `240` 步日志；工作台断线或延迟打开时，通过 `runs.ts` 按步骤序号 `seq` 与修订号 `revision` 合并重连前后的历史轨迹与实时增量事件。

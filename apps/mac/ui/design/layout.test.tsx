@@ -38,3 +38,24 @@ test("Empty supports 4-state hierarchy, dual-layer microcopy, shortcut caps, sec
   expect(app.count("id:empty-gated")).toBe(1);
   expect(app.texts()).toContain("No issues yet");
 });
+
+test("PageHeader is one 44pt bar with its right-slot control centred on it; a long Tag stays inside its box", async () => {
+  const app = await open("./layout.story.tsx", {
+    width: 900,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+  });
+  const bar = app.layout("id:page-header")!;
+  expect(bar.height).toBe(44);
+  const right = app.layout("id:page-header-right")!;
+  const top = right.y - bar.y;
+  const bottom = bar.y + bar.height - (right.y + right.height);
+  expect(Math.abs(top - bottom)).toBeLessThanOrEqual(1);
+
+  const box = app.layout("id:narrow-tag")!;
+  const tag = app.layout("id:narrow-tag-pill")!;
+  expect(tag.width).toBeGreaterThan(0);
+  expect(tag.x + tag.width).toBeLessThanOrEqual(box.x + box.width);
+});

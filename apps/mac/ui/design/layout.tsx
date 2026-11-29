@@ -29,6 +29,38 @@ export function PageBody(props: { width?: PageWidth | undefined; class?: string 
   );
 }
 
+/**
+ * The one top bar of a first-level page: 44pt tall with a hairline under it, so switching pages keeps the bar's bottom edge
+ * still. Drags the window. `right` holds page-level controls (segments, filters), centred on the bar.
+ */
+export function PageHeader(props: {
+  title?: JSX.Element | undefined;
+  right?: JSX.Element | undefined;
+  testid?: string | undefined;
+  class?: string | undefined;
+  children?: JSX.Element | undefined;
+}) {
+  return (
+    <View
+      testID={props.testid}
+      desktop={{ windowDrag: true }}
+      class={`h-11 shrink-0 flex-row items-center gap-2 border-b border-line px-4 ${props.class ?? ""}`}
+    >
+      <View class="min-w-0 flex-1 flex-row items-center gap-2 overflow-hidden">
+        <If when={typeof props.title === "string"} else={props.title}>
+          <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
+            {props.title}
+          </Text>
+        </If>
+        {props.children}
+      </View>
+      <If when={props.right}>
+        <View class="shrink-0 flex-row items-center gap-1.5">{props.right}</View>
+      </If>
+    </View>
+  );
+}
+
 type KbdSize = "sm" | "md";
 
 const kbdClasses: Record<KbdSize, { box: string; text: string }> = {
