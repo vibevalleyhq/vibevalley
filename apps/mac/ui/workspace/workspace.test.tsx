@@ -2269,3 +2269,90 @@ test("Sidebar distinguishes mounted external repos from managed repos and refres
   expect(app.count("id:workspace-repo-detail")).toBe(1);
   expect(app.texts()).toContain(t("web.shell.repoDetail.badgeMounted"));
 });
+
+test("regression: Sidebar renders active session worktree and issue label while RepoDetailPanel is closed", async () => {
+  const host = workspaceHost({ view: "sidebar" }, { "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true }] });
+  const app = await open("../ShellApp.story.tsx", {
+    width: 280,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    host: host.options,
+  });
+  await host.pump(app);
+
+  await host.pushFrame(app, "slice:board", {
+    seq: 1,
+    issues: [
+      {
+        id: "iss-42",
+        number: 42,
+        bodyNoteId: "note_iss-42",
+        title: "Keep sidebar sessions live",
+        description: "",
+        repo: "vibevalley",
+        mandate: { strength: "explicit", maxBotReviewRounds: 1, autoSubmitPr: false },
+        assignments: [
+          {
+            id: "a-42",
+            issue: "iss-42",
+            agent: "worker-1",
+            assignedAt: 1_700_000_000_000,
+            executions: [{ kind: "worker", session: "sess-wt-42", startedAt: 1_700_000_000_000 }],
+          },
+        ],
+        priority: "high",
+        createdAt: 1_700_000_000_000,
+        blockedBy: [],
+        status: "in_progress",
+        moves: [],
+        deliver: "change",
+        findings: [],
+        questions: [],
+        criteria: [],
+        checks: [],
+        stage: { state: "working", acts: [] },
+      },
+    ],
+  });
+  await host.pushFrame(app, "slice:sessions", {
+    seq: 1,
+    sessions: [
+      {
+        id: "sess-wt-42",
+        name: "worker-1",
+        brief: "Keep sidebar sessions live",
+        controller: "daemon",
+        role: "worker",
+        runtime: "claude",
+        profile: "worker-1",
+        cwd: "/work/vibevalley-wt-42",
+        policy: { kind: "directCwd", repo: "vibevalley" },
+        bindings: [{ kind: "issue", id: "iss-42" }],
+        actions: [],
+        createdAt: 1_700_000_000_000,
+        phase: { _tag: "working", since: 1_700_000_000_000 },
+      },
+    ],
+    machines: [],
+  });
+  await host.pushFrame(app, "rail", {
+    panel: "files",
+    projects: [
+      {
+        id: 1,
+        name: "vibevalley",
+        path: "/work/vibevalley",
+        initials: "VV",
+        active: true,
+        attention: false,
+        terminals: 1,
+        branch: "main",
+        tabs: [{ id: 101, title: "zsh", active: true, kind: "terminal" }],
+      },
+    ],
+  });
+
+  expect(app.count("id:workspace-repo-detail")).toBe(0);
+  expect(app.texts()).toContain("#42 Keep sidebar sessions live");
+});

@@ -4,7 +4,7 @@
 // their own.
 import { LiveEvent as LiveEventSchema, sliceDecoders } from "@vibevalley/protocol/schema";
 
-import { call, onLive, subscribe, watchSlice } from "./bridge";
+import { call, isTrustedLiveEvent, isTrustedSlice, onLive, subscribe, watchSlice } from "./bridge";
 import { setTransport, type Transport } from "./transport";
 
 interface ZodIssueLike {
@@ -44,6 +44,10 @@ const bridged: Transport = {
   call: (op, payload) => call(op, payload ?? null),
   slice: (kind, listener) =>
     watchSlice(kind, (data) => {
+      if (isTrustedSlice(kind, data)) {
+        listener(data);
+        return;
+      }
       const parsed = sliceDecoders[kind].safeParse(data);
       if (parsed.success) {
         listener(parsed.data);
@@ -53,6 +57,10 @@ const bridged: Transport = {
     }),
   live: (listener) =>
     onLive((event) => {
+      if (isTrustedLiveEvent(event)) {
+        listener(event);
+        return;
+      }
       const parsed = LiveEventSchema.safeParse(event);
       if (parsed.success) {
         listener(parsed.data);

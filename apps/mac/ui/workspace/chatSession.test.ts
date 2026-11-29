@@ -292,9 +292,18 @@ test("regression: setWorkspaceConfig and watchWorkspaceSession log and report ma
 
     const received: unknown[] = [];
     const stop = watchWorkspaceSession("sess-bad", (ev) => received.push(ev));
+    const validEvent = {
+      kind: "event",
+      session: "sess-bad",
+      event: step(1, "assistant/message", { text: "hello" }),
+    };
+    pushWatchFrame?.(validEvent);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toBe(validEvent);
+
     pushWatchFrame?.({ kind: "not-a-valid-watch-event" });
     stop();
-    expect(received).toHaveLength(0);
+    expect(received).toHaveLength(1);
     expect(logged).toHaveLength(2);
     expect(String(logged[1]?.[0])).toContain("session.watch");
   } finally {

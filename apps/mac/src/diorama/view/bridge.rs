@@ -38,10 +38,10 @@ pub(super) fn attach_diorama_bridge(
     (client, rx)
 }
 
-fn decode_slice_frame<'a>(event: &'a str, envelope: &Value) -> Option<(&'a str, u64, Value)> {
+fn decode_slice_frame<'a>(event: &'a str, envelope: &mut Value) -> Option<(&'a str, u64, Value)> {
     let topic = event.strip_prefix("frame:")?;
-    let rev = envelope["rev"].as_u64().unwrap_or(0);
-    let data = envelope["data"].clone();
+    let rev = envelope.get("rev").and_then(Value::as_u64).unwrap_or(0);
+    let data = envelope.get_mut("data").map(Value::take).unwrap_or(Value::Null);
     Some((topic, rev, data))
 }
 
@@ -50,8 +50,8 @@ pub(super) async fn pump_diorama_slices(
     ack_client: Weak<vibevalley_server::gateway::bridge::Client>,
     mut apply: impl FnMut(&str, Value) -> bool,
 ) {
-    while let Some((event, envelope)) = rx.recv().await {
-        let Some((topic, rev, data)) = decode_slice_frame(&event, &envelope) else {
+    while let Some((event, mut envelope)) = rx.recv().await {
+        let Some((topic, rev, data)) = decode_slice_frame(&event, &mut envelope) else {
             continue;
         };
         if !apply(topic, data) {
@@ -67,7 +67,7 @@ impl DioramaView {
     pub(super) fn on_scene_ready(&mut self, cx: &mut Context<Self>) {
         if let SceneState::Ready(d) = &mut self.scene {
             if self.frames_seen > 0 {
-                d.apply_frame(self.frame.clone());
+                d.apply_frame(std::mem::take(&mut self.frame));
                 d.phone.feed(&d.frame.inbox, Instant::now());
             }
             if let Some(repo) = self.props["repo"].as_str() {
@@ -86,40 +86,45 @@ impl DioramaView {
         match topic {
             "slice:farm" => {
                 let Ok(farm) = serde_json::from_value::<FarmFrame>(value) else { return };
-                self.frame.apply_farm(farm.clone());
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_farm(farm);
+                } else {
+                    self.frame.apply_farm(farm);
                 }
             }
             "slice:board" => {
                 let Ok(board) = serde_json::from_value::<BoardSlice>(value) else { return };
-                self.frame.apply_board(board.clone());
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_board(board);
+                } else {
+                    self.frame.apply_board(board);
                 }
             }
             "slice:sessions" => {
                 let Ok(sessions) = serde_json::from_value::<SessionsSlice>(value) else {
                     return;
                 };
-                self.frame.apply_sessions(sessions.clone());
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_sessions(sessions);
+                } else {
+                    self.frame.apply_sessions(sessions);
                 }
             }
             "slice:inbox" => {
                 let Ok(inbox) = serde_json::from_value::<InboxSlice>(value) else { return };
-                self.frame.apply_inbox(inbox.clone());
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_inbox(inbox);
                     d.phone.feed(&d.frame.inbox, Instant::now());
+                } else {
+                    self.frame.apply_inbox(inbox);
                 }
             }
             "slice:collab" => {
                 let Ok(collab) = serde_json::from_value::<CollabSlice>(value) else { return };
-                self.frame.apply_collab(collab.clone());
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_collab(collab);
+                } else {
+                    self.frame.apply_collab(collab);
                 }
             }
             _ => return,

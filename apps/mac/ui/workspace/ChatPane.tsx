@@ -95,9 +95,11 @@ export function WorkspaceChatPane() {
   const shownSteps = computed(() => activeProjection()?.visibleSteps ?? []);
   const feedItems = computed((): readonly ChatFeedItem[] => {
     const base = activeProjection()?.feedItems;
+    const current = steps();
+    const hasLocal = current.length > 0 && current[0].seq < 0;
     if (base !== undefined) {
-      if (serverProjection() !== undefined) {
-        const localOnly = steps().filter((s) => s.seq < 0);
+      if (serverProjection() !== undefined && hasLocal) {
+        const localOnly = current.filter((s) => s.seq < 0);
         if (localOnly.length > 0) {
           return [
             ...base.map((item) => ({ ...item, trailing: false })),
@@ -107,7 +109,8 @@ export function WorkspaceChatPane() {
       }
       return base;
     }
-    const localOnly = steps().filter((s) => s.seq < 0);
+    if (!hasLocal) return [];
+    const localOnly = current.filter((s) => s.seq < 0);
     return localOnly.map((step, idx): ChatFeedItem => ({ kind: "step", key: `s:${step.seq}`, step, trailing: idx === localOnly.length - 1 }));
   });
   const latestTodos = computed(() => activeProjection()?.latestTodos);
@@ -171,15 +174,23 @@ export function WorkspaceChatPane() {
         }
         case "event": {
           const step = ev.event;
-          const prev = untracked(steps).filter((s) => {
-            if (s.seq < 0 && step.type === "user/message" && s.text === step.text) {
-              inFlightOptimistic.delete(s.seq);
-              return false;
+          const currentSteps = untracked(steps);
+          let prev = currentSteps;
+          if (step.type === "user/message" && currentSteps.length > 0 && currentSteps[0].seq < 0) {
+            const hasMatchingLocal = currentSteps.some((s) => s.seq < 0 && s.text === step.text);
+            if (hasMatchingLocal) {
+              prev = currentSteps.filter((s) => {
+                if (s.seq < 0 && s.text === step.text) {
+                  inFlightOptimistic.delete(s.seq);
+                  return false;
+                }
+                return true;
+              });
             }
-            return true;
-          });
+          }
           serverProjection.set(ev.projection);
-          steps.set(mergeChatSteps(prev, [step]));
+          const nextSteps = mergeChatSteps(prev, [step]);
+          if (nextSteps !== currentSteps) steps.set(nextSteps);
           switch (step.type) {
             case "run/start":
               phase.set("working");

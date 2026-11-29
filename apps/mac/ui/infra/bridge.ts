@@ -2,7 +2,7 @@
 import { cleanup, host, signal, type Signal } from "nsh";
 import { z } from "zod";
 
-import type { ConnectionSaveRequest, Envelope, SliceKind, SliceMap } from "@vibevalley/protocol";
+import type { ConnectionSaveRequest, Envelope, LiveEvent, SessionWatchEvent, SliceKind, SliceMap } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 import {
   type AppletInstallInput,
@@ -35,10 +35,75 @@ export type Decoder<T> = {
 let counter = 0;
 const nextId = () => `${Date.now().toString(36)}.${(++counter).toString(36)}`;
 
-const FrameEnvelopeSchema = z.object({
-  rev: z.number(),
-  data: z.unknown(),
-});
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeFrameEnvelope(payload: unknown): FrameEnvelope<unknown> | null {
+  if (!isRecord(payload)) return null;
+  const rev = payload.rev;
+  if (typeof rev !== "number" || !Number.isFinite(rev)) return null;
+  return { rev, data: payload.data };
+}
+
+/**
+ * Shallow O(1) header guard for slice snapshots arriving over the trusted in-process Rust host bridge.
+ * Avoids recursive Zod deep-cloning on every slice push; callers fall back to `sliceDecoders[kind]` on mismatch.
+ */
+export function isTrustedSlice<K extends SliceKind>(kind: K, data: unknown): data is SliceMap[K] {
+  if (!isRecord(data) || typeof data.seq !== "number") return false;
+  switch (kind) {
+    case "board":
+      return Array.isArray(data.issues);
+    case "sessions":
+      return Array.isArray(data.sessions) && Array.isArray(data.machines);
+    case "collab":
+      return Array.isArray(data.connectors);
+    case "inbox":
+      return Array.isArray(data.items) && typeof data.call === "string" && typeof data.callReason === "string";
+    case "ops":
+      return Array.isArray(data.crons);
+    case "farm":
+      return isRecord(data.view) && Array.isArray(data.effects);
+  }
+}
+
+/** Shallow O(1) header guard for `LiveEvent` payloads from the trusted in-process Rust host bridge. */
+export function isTrustedLiveEvent(event: unknown): event is LiveEvent {
+  if (!isRecord(event) || typeof event.at !== "number") return false;
+  switch (event.type) {
+    case "event":
+      return typeof event.id === "string" && isRecord(event.activity);
+    case "notice":
+      return typeof event.level === "string" && typeof event.text === "string";
+    case "runtime":
+      return isRecord(event.info);
+    default:
+      return false;
+  }
+}
+
+/** Shallow O(1) header guard for `SessionWatchEvent` payloads from the trusted in-process Rust host bridge. */
+export function isTrustedSessionWatchEvent(event: unknown): event is SessionWatchEvent {
+  if (!isRecord(event)) return false;
+  switch (event.kind) {
+    case "state":
+      return (
+        isRecord(event.session) &&
+        typeof event.permissionMode === "string" &&
+        Array.isArray(event.pendingPermissions) &&
+        Array.isArray(event.pendingInteractions)
+      );
+    case "history":
+      return typeof event.session === "string" && Array.isArray(event.events);
+    case "event":
+      return typeof event.session === "string" && isRecord(event.event);
+    case "missing":
+      return typeof event.session === "string";
+    default:
+      return false;
+  }
+}
 
 const EndEnvelopeSchema = EnvelopeSchema.nullable();
 
@@ -142,16 +207,16 @@ function ensureEntry(name: string): TopicEntry {
 
 function attachTopicListener(name: string, entry: TopicEntry): () => void {
   return listenDetached(`frame:${name}`, (payload) => {
-    const parsed = FrameEnvelopeSchema.safeParse(payload);
-    if (!parsed.success) {
-      console.error(`[bridge] dropped malformed frame envelope (${name})`, { issues: parsed.error.issues });
+    const env = decodeFrameEnvelope(payload);
+    if (env === null) {
+      console.error(`[bridge] dropped malformed frame envelope (${name})`, { payload });
       return;
     }
-    entry.latest = parsed.data;
-    entry.store.set(parsed.data);
+    entry.latest = env;
+    entry.store.set(env);
     // A slice receipt releases the next snapshot. Other non-live receipts feed the debug dump.
-    if (name !== "live") host.post("action", { type: "applied", topic: name, rev: parsed.data.rev });
-    for (const listener of [...entry.listeners]) listener(parsed.data.data);
+    if (name !== "live") host.post("action", { type: "applied", topic: name, rev: env.rev });
+    for (const listener of [...entry.listeners]) listener(env.data);
   });
 }
 
@@ -236,9 +301,33 @@ export function frame<T>(name: string, decoder: Decoder<T>): () => T | null {
   return cachedDecode(() => store()?.data, decoder);
 }
 
-/** Reactive decoded slice reader backed by `@vibevalley/protocol`'s `sliceDecoders`. */
+/** Reactive slice reader using the trusted in-process fast path with Zod fallback on malformed frames. */
 export function sliceFrame<K extends SliceKind>(kind: K): () => SliceMap[K] | null {
-  return frame(`${SLICE_PREFIX}${kind}`, sliceDecoders[kind]);
+  const { entry, release } = acquireSlice(`${SLICE_PREFIX}${kind}`);
+  cleanup(release);
+  let hasLast = false;
+  let lastRaw: unknown;
+  let lastValue: SliceMap[K] | null = null;
+  return () => {
+    const raw = entry.store()?.data;
+    if (hasLast && raw === lastRaw) return lastValue;
+    hasLast = true;
+    lastRaw = raw;
+    if (raw === undefined || raw === null) {
+      lastValue = null;
+      return null;
+    }
+    if (isTrustedSlice(kind, raw)) {
+      lastValue = raw;
+      return raw;
+    }
+    const parsed = sliceDecoders[kind].safeParse(raw);
+    if (!parsed.success) {
+      console.error(`[bridge] dropped malformed slice frame (${kind})`);
+    }
+    lastValue = parsed.success ? parsed.data : null;
+    return lastValue;
+  };
 }
 
 /** The frame's revision (reactive): goes up by one per frame this view received. */

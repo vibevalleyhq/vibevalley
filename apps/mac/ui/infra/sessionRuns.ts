@@ -16,7 +16,6 @@ export type { ChatTelemetry, ToolTarget };
 export const stepLimit = 240;
 
 const EventArraySchema = z.array(SessionEventSchema);
-const EventArrayJsonSchema = jsonString(EventArraySchema);
 const ShownEventsJsonSchema = jsonString(z.object({ shown: EventArraySchema }));
 const ToolTargetJsonSchema = jsonString(ToolTargetSchema);
 const TelemetryWrapJsonSchema = jsonString(z.object({ telemetry: ChatTelemetrySchema }));
@@ -36,7 +35,23 @@ const emptyChatTelemetry = (defaultWindow = 200_000): ChatTelemetry => ({
   hasData: false,
 });
 
-/** Merges incoming steps by `(seq, revision)` via Rust `VvCore`, capping to `limit` when set. */
+function isStrictlyAscending(events: readonly SessionEvent[]): boolean {
+  for (let i = 1; i < events.length; i++) {
+    if (events[i].seq <= events[i - 1].seq) return false;
+  }
+  return true;
+}
+
+function capTail(events: SessionEvent[], limit: number | null): SessionEvent[] {
+  if (limit === null || events.length <= limit) return events;
+  if (limit <= 0) return [];
+  return events.slice(events.length - limit);
+}
+
+/**
+ * Merges incoming steps by `(seq, revision)` in JS (matching `vibevalley_core::trajectory::merge_steps`),
+ * fast-pathing O(1) append/tail-revision deltas without FFI JSON round-trips.
+ */
 export function mergeSteps(
   log: SessionEvent[],
   incoming: readonly SessionEvent[],
@@ -45,13 +60,66 @@ export function mergeSteps(
   if (incoming.length === 0) return log;
   const limit = options?.limit === undefined ? stepLimit : options.limit;
   const replaceSameRevision = options?.replaceSameRevision ?? false;
-  const json = coreBridge()?.mergeSteps?.(JSON.stringify(log), JSON.stringify(incoming), limit, replaceSameRevision);
-  if (json !== undefined) {
-    const parsed = EventArrayJsonSchema.safeParse(json);
-    if (parsed.success) return parsed.data;
+
+  if (incoming.length === 1) {
+    const s = incoming[0];
+    if (log.length === 0) {
+      return limit !== null && limit <= 0 ? [] : [s];
+    }
+    const last = log[log.length - 1];
+    if (s.seq > last.seq) {
+      if (limit !== null && log.length >= limit) {
+        if (limit <= 0) return [];
+        const next = log.slice(log.length - limit + 1);
+        next.push(s);
+        return next;
+      }
+      return [...log, s];
+    }
+    if (s.seq === last.seq) {
+      const stale = replaceSameRevision ? s.revision < last.revision : s.revision <= last.revision;
+      if (stale) return log;
+      const next = limit !== null && log.length > limit ? log.slice(log.length - limit) : log.slice();
+      if (next.length > 0) next[next.length - 1] = s;
+      return next;
+    }
+  } else if (isStrictlyAscending(incoming)) {
+    const lastSeq = log.length > 0 ? log[log.length - 1].seq : undefined;
+    if (lastSeq === undefined) {
+      return capTail(incoming.slice(), limit);
+    }
+    if (incoming[0].seq > lastSeq) {
+      const total = log.length + incoming.length;
+      if (limit !== null && total > limit) {
+        if (limit <= 0) return [];
+        const drop = total - limit;
+        if (drop >= log.length) {
+          return incoming.slice(drop - log.length);
+        }
+        return [...log.slice(drop), ...incoming];
+      }
+      return [...log, ...incoming];
+    }
   }
-  const combined = [...log, ...incoming];
-  return limit !== null && combined.length > limit ? combined.slice(combined.length - limit) : combined;
+
+  const bySeq = new Map<number, SessionEvent>();
+  for (let i = 0; i < log.length; i++) {
+    const item = log[i];
+    bySeq.set(item.seq, item);
+  }
+  let changed = false;
+  for (let i = 0; i < incoming.length; i++) {
+    const s = incoming[i];
+    const before = bySeq.get(s.seq);
+    const shouldReplace = before === undefined || (replaceSameRevision ? s.revision >= before.revision : s.revision > before.revision);
+    if (shouldReplace) {
+      bySeq.set(s.seq, s);
+      changed = true;
+    }
+  }
+  if (!changed && (limit === null || log.length <= limit)) return log;
+  const all = [...bySeq.values()].toSorted((a, b) => a.seq - b.seq);
+  return capTail(all, limit);
 }
 
 /** Folds `tool/result` onto its matching `tool/call` and drops hidden step types via Rust `VvCore`. */

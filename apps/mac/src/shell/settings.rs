@@ -231,13 +231,13 @@ impl Shell {
                                 true
                             }
                             maybe_msg = rx.recv() => {
-                                let Some((event, envelope)) = maybe_msg else {
+                                let Some((event, mut envelope)) = maybe_msg else {
                                     break;
                                 };
                                 let mut updated = false;
                                 if let Some(topic) = event.strip_prefix("frame:") {
-                                    let rev = envelope["rev"].as_u64().unwrap_or(0);
-                                    let data = envelope["data"].clone();
+                                    let rev = envelope.get("rev").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                                    let data = envelope.get_mut("data").map(serde_json::Value::take).unwrap_or(serde_json::Value::Null);
                                     match topic {
                                         "slice:board" => {
                                             if let Ok(board) = serde_json::from_value::<vibevalley_protocol::BoardSlice>(data) {

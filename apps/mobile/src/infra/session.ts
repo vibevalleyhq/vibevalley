@@ -1,4 +1,4 @@
-import { computed, effect, lifecycle, platform, signal, untracked, UrlScheme, wakeCount, type Accessor } from "nsh";
+import { computed, effect, lifecycle, platform, signal, untracked, UrlScheme, wakeCount, type Accessor, type Signal } from "nsh";
 import { Haptics, type HapticImpact, type HapticNotification } from "nsh/mobile";
 import { z } from "zod";
 
@@ -9,6 +9,7 @@ import type {
   InboxItem,
   InboxSlice,
   RemotePlatform,
+  SessionEvent,
   SessionInteractionRequest,
   SessionPermissionRequest,
   SessionsSlice,
@@ -25,7 +26,7 @@ import {
   type RemoteEnvelope,
 } from "@vibevalley/protocol/remote";
 import { SessionWatchEvent as SessionWatchEventSchema } from "@vibevalley/protocol/schema";
-import { applySessionWatchEvent, EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
+import { EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
 
 import {
   clearAllNotifications,
@@ -83,6 +84,124 @@ export interface RemoteSession {
 }
 
 const EMPTY_WATCH_STATE: SessionWatchState = EMPTY_SESSION_WATCH_STATE;
+
+function isStrictlyAscendingEvents(events: readonly SessionEvent[]): boolean {
+  for (let i = 1; i < events.length; i++) {
+    if (events[i].seq <= events[i - 1].seq) return false;
+  }
+  return true;
+}
+
+/**
+ * Merges session transcript events by `(seq, revision)`, fast-pathing append-only
+ * and tail-revision streaming deltas without `O(M log M)` sorting.
+ */
+export function mergeSessionEventsFast(existing: readonly SessionEvent[], incoming: readonly SessionEvent[]): readonly SessionEvent[] {
+  if (incoming.length === 0) return existing;
+  if (incoming.length === 1) {
+    const ev = incoming[0];
+    if (existing.length === 0) return [ev];
+    const last = existing[existing.length - 1];
+    if (ev.seq > last.seq) {
+      return [...existing, ev];
+    }
+    if (ev.seq === last.seq) {
+      if (ev.revision < last.revision) return existing;
+      const next = existing.slice();
+      next[next.length - 1] = ev;
+      return next;
+    }
+  } else if (isStrictlyAscendingEvents(incoming)) {
+    if (existing.length === 0) return incoming;
+    if (incoming[0].seq > existing[existing.length - 1].seq) {
+      return [...existing, ...incoming];
+    }
+  }
+
+  const bySeq = new Map<number, SessionEvent>();
+  for (let i = 0; i < existing.length; i++) {
+    const ev = existing[i];
+    bySeq.set(ev.seq, ev);
+  }
+  let changed = false;
+  for (let i = 0; i < incoming.length; i++) {
+    const ev = incoming[i];
+    const prev = bySeq.get(ev.seq);
+    if (!prev || ev.revision >= prev.revision) {
+      bySeq.set(ev.seq, ev);
+      changed = true;
+    }
+  }
+  if (!changed) return existing;
+  return [...bySeq.values()].toSorted((a, b) => a.seq - b.seq);
+}
+
+function upsertByRequestId<T extends { readonly requestId: string }>(list: readonly T[], req: T): T[] {
+  const next = list.filter((item) => item.requestId !== req.requestId);
+  next.push(req);
+  return next;
+}
+
+function sameRequestList<T extends { readonly requestId: string }>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].requestId !== b[i].requestId) return false;
+  }
+  return true;
+}
+
+function applySessionWatchEventFast(prev: SessionWatchState, event: SessionWatchEvent): SessionWatchState {
+  switch (event.kind) {
+    case "state":
+      return {
+        ...prev,
+        session: event.session,
+        pendingPermissions: event.pendingPermissions,
+        pendingInteractions: event.pendingInteractions,
+        missing: false,
+      };
+    case "history": {
+      const nextEvents = mergeSessionEventsFast(prev.events, event.events);
+      if (nextEvents === prev.events) return prev;
+      return {
+        ...prev,
+        events: nextEvents,
+      };
+    }
+    case "event": {
+      const nextEvents = mergeSessionEventsFast(prev.events, [event.event]);
+      let nextPermissions = prev.pendingPermissions;
+      let nextInteractions = prev.pendingInteractions;
+      if (event.event.type === "permission/request" && event.event.permission) {
+        nextPermissions = upsertByRequestId(nextPermissions, event.event.permission);
+      } else if (event.event.type === "permission/resolved" && event.event.permission) {
+        const resolvedId = event.event.permission.requestId;
+        if (nextPermissions.some((item) => item.requestId === resolvedId)) {
+          nextPermissions = nextPermissions.filter((item) => item.requestId !== resolvedId);
+        }
+      } else if (event.event.type === "interaction/request" && event.event.interaction) {
+        nextInteractions = upsertByRequestId(nextInteractions, event.event.interaction);
+      } else if (event.event.type === "interaction/resolved" && event.event.interactionResolution) {
+        const resolvedId = event.event.interactionResolution.requestId;
+        if (nextInteractions.some((item) => item.requestId === resolvedId)) {
+          nextInteractions = nextInteractions.filter((item) => item.requestId !== resolvedId);
+        }
+      }
+      if (nextEvents === prev.events && nextPermissions === prev.pendingPermissions && nextInteractions === prev.pendingInteractions) {
+        return prev;
+      }
+      return {
+        ...prev,
+        events: nextEvents,
+        pendingPermissions: nextPermissions,
+        pendingInteractions: nextInteractions,
+      };
+    }
+    case "missing":
+      return prev.missing ? prev : { ...prev, missing: true };
+  }
+}
 
 export const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -164,7 +283,9 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
   const collab = signal<CollabSlice | undefined>(undefined);
   const sessions = signal<SessionsSlice | undefined>(undefined);
   const board = signal<BoardSlice | undefined>(undefined);
-  const watchMap = signal<Readonly<Record<string, SessionWatchState>>>({});
+  const watchStates = new Map<string, SessionWatchState>();
+  const watchSignals = new Map<string, Signal<SessionWatchState>>();
+  const attentionVersion = signal(0);
 
   let transport: HttpRemoteTransport | undefined;
   let pairController: AbortController | undefined;
@@ -179,6 +300,15 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
   let disposed = false;
   let deepLinkStarted = false;
 
+  const ensureWatchSignal = (sessionId: string): Signal<SessionWatchState> => {
+    let sig = watchSignals.get(sessionId);
+    if (!sig) {
+      sig = signal<SessionWatchState>(watchStates.get(sessionId) ?? EMPTY_WATCH_STATE);
+      watchSignals.set(sessionId, sig);
+    }
+    return sig;
+  };
+
   const trackTask = <T>(promise: Promise<T>): Promise<T> => {
     pendingTasks.add(promise);
     void promise.finally(() => {
@@ -188,7 +318,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
   };
 
   const sessionNameFor = (sessionId: string): string => {
-    const watchName = watchMap()[sessionId]?.session?.name;
+    const watchName = watchStates.get(sessionId)?.session?.name;
     if (watchName) return watchName;
     const listName = (sessions()?.sessions ?? []).find((s) => s.id === sessionId)?.name;
     return listName ?? sessionId;
@@ -266,10 +396,19 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
   };
 
   const updateWatchState = (sessionId: string, updater: (prev: SessionWatchState) => SessionWatchState) => {
-    watchMap.update((current) => {
-      const prev = current[sessionId] ?? EMPTY_WATCH_STATE;
-      return { ...current, [sessionId]: updater(prev) };
-    });
+    const prev = watchStates.get(sessionId) ?? EMPTY_WATCH_STATE;
+    const next = updater(prev);
+    if (next === prev) return;
+    watchStates.set(sessionId, next);
+    watchSignals.get(sessionId)?.set(next);
+
+    const permsChanged = !sameRequestList(prev.pendingPermissions, next.pendingPermissions);
+    const interactionsChanged = !sameRequestList(prev.pendingInteractions, next.pendingInteractions);
+    const hasPending = next.pendingPermissions.length > 0 || next.pendingInteractions.length > 0;
+    const nameChanged = hasPending && prev.session?.name !== next.session?.name;
+    if (permsChanged || interactionsChanged || nameChanged) {
+      attentionVersion.update((v) => v + 1);
+    }
   };
 
   const ensureSessionWatch = (sessionId: string): (() => void) => {
@@ -286,7 +425,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
           if (disposed || transport !== activeTransport) return;
           const parsed = SessionWatchEventSchema.safeParse(raw);
           if (parsed.success) {
-            updateWatchState(sessionId, (prev) => applySessionWatchEvent(prev, parsed.data));
+            updateWatchState(sessionId, (prev) => applySessionWatchEventFast(prev, parsed.data));
             processWatchNotifications(sessionId, parsed.data);
           } else {
             console.warn("[mobile/session] dropped malformed session.watch event", sessionId, parsed.error.issues);
@@ -366,7 +505,15 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     collab.set(undefined);
     sessions.set(undefined);
     board.set(undefined);
-    watchMap.set({});
+    const hadWatchStates = watchStates.size > 0;
+    watchStates.clear();
+    for (const sig of watchSignals.values()) {
+      sig.set(EMPTY_WATCH_STATE);
+    }
+    watchSignals.clear();
+    if (hadWatchStates) {
+      attentionVersion.update((v) => v + 1);
+    }
   };
 
   const connectWith = (creds: StoredCredentials) => {
@@ -552,10 +699,11 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
   };
 
   const pendingPermissions = computed<readonly PendingPermissionItem[]>(() => {
-    const map = watchMap();
+    void attentionVersion();
     const names = sessionNames();
     const items: PendingPermissionItem[] = [];
-    for (const [sessionId, state] of Object.entries(map)) {
+    for (const [sessionId, state] of watchStates) {
+      if (state.pendingPermissions.length === 0) continue;
       const sessionName = state.session?.name ?? names.get(sessionId) ?? sessionId;
       for (const request of state.pendingPermissions) {
         items.push({ sessionId, sessionName, request });
@@ -565,10 +713,11 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
   });
 
   const pendingInteractions = computed<readonly PendingInteractionItem[]>(() => {
-    const map = watchMap();
+    void attentionVersion();
     const names = sessionNames();
     const items: PendingInteractionItem[] = [];
-    for (const [sessionId, state] of Object.entries(map)) {
+    for (const [sessionId, state] of watchStates) {
+      if (state.pendingInteractions.length === 0) continue;
       const sessionName = state.session?.name ?? names.get(sessionId) ?? sessionId;
       for (const request of state.pendingInteractions) {
         items.push({ sessionId, sessionName, request });
@@ -615,7 +764,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     }
   });
 
-  const sessionWatchState = (sessionId: string): SessionWatchState => watchMap()[sessionId] ?? EMPTY_WATCH_STATE;
+  const sessionWatchState = (sessionId: string): SessionWatchState => ensureWatchSignal(sessionId)();
 
   const stopUrlScheme = UrlScheme.on("open", ({ url }) => {
     const parsed = parsePairUrl(url);

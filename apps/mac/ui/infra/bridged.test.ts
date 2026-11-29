@@ -80,9 +80,17 @@ describe("infra/bridged", () => {
     });
 
     try {
-      // Valid frames pass through with zero errors.
-      await fake.emit("frame:slice:board", { rev: 1, data: { seq: 1, issues: [] } });
+      // Valid frames pass through by exact reference (trusted bridge fast path, zero Zod cloning) with zero errors.
+      const validBoard = { seq: 1, issues: [] };
+      await fake.emit("frame:slice:board", { rev: 1, data: validBoard });
       expect(receivedSlices).toHaveLength(1);
+      expect(receivedSlices[0]).toBe(validBoard);
+      expect(logged).toHaveLength(0);
+
+      const validLive = { type: "notice", at: 1, level: "info", text: "ok" };
+      await fake.emit("frame:live", { rev: 1, data: validLive });
+      expect(receivedLive).toHaveLength(1);
+      expect(receivedLive[0]).toBe(validLive);
       expect(logged).toHaveLength(0);
 
       // Malformed slice frame is dropped but emits a structured diagnostic instead of failing silently.
@@ -99,8 +107,8 @@ describe("infra/bridged", () => {
       expect(sliceMeta.issues).toContain("seq");
 
       // Malformed live frame is dropped and emits a structured diagnostic with event summary.
-      await fake.emit("frame:live", { rev: 1, data: { _tag: "bogusEvent", extra: 42 } });
-      expect(receivedLive).toHaveLength(0);
+      await fake.emit("frame:live", { rev: 2, data: { _tag: "bogusEvent", extra: 42 } });
+      expect(receivedLive).toHaveLength(1);
       expect(logged).toHaveLength(2);
       expect(String(logged[1]?.[0])).toContain("live frame (live)");
       const liveMeta = logged[1]?.[1] as { channel?: string; target?: string; payloadSummary?: string; issues?: string };

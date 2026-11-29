@@ -107,11 +107,14 @@
 | `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
+| `isTrustedSlice` | `bridge.ts` | Shallow O(1) header guard for slice snapshots arriving over the trusted in-process Rust host bridge. |
+| `isTrustedLiveEvent` | `bridge.ts` | Shallow O(1) header guard for `LiveEvent` payloads from the trusted in-process Rust host bridge. |
+| `isTrustedSessionWatchEvent` | `bridge.ts` | Shallow O(1) header guard for `SessionWatchEvent` payloads from the trusted in-process Rust host bridge. |
 | `call` | `bridge.ts` | One endpoint by name. Never rejects: failures are envelopes with a non-zero bizCode. |
 | `callDecoded` | `bridge.ts` | One endpoint by name whose `data` payload is decoded at the bridge boundary with `decoder`. |
 | `watchSlice` | `bridge.ts` | A listener joining an active topic gets the newest cached frame at once. |
 | `frame` | `bridge.ts` | `null` until the first frame arrives and decodes against `decoder`. |
-| `sliceFrame` | `bridge.ts` | Reactive decoded slice reader backed by `@vibevalley/protocol`'s `sliceDecoders`. |
+| `sliceFrame` | `bridge.ts` | Reactive slice reader using the trusted in-process fast path with Zod fallback on malformed frames. |
 | `frameRev` | `bridge.ts` | The frame's revision (reactive): goes up by one per frame this view received. |
 | `onLive` | `bridge.ts` | Every LiveEvent from now on. Returns how to stop listening. |
 | `subscribe` | `bridge.ts` | One of api.ts's subscriptions (`channel.follow`, ...). `ended` gets `null` when the server ended it, |
@@ -234,7 +237,7 @@
 | `search` | `router/search.ts` |  |
 | `localizeRuntimeError` | `runtimeError.ts` | Maps raw English runtime API-key errors (e.g. `no API key is set for the model`) into localized copy with a Settings link. |
 | `stepLimit` | `sessionRuns.ts` | The steps kept for one session's log in the page. |
-| `mergeSteps` | `sessionRuns.ts` | Merges incoming steps by `(seq, revision)` via Rust `VvCore`, capping to `limit` when set. |
+| `mergeSteps` | `sessionRuns.ts` | Merges incoming steps by `(seq, revision)` in JS (matching `vibevalley_core::trajectory::merge_steps`), |
 | `shownEvents` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops hidden step types via Rust `VvCore`. |
 | `extractToolTarget` | `sessionRuns.ts` | Extracts the target file path, line number, and diff capability from a tool step via Rust `VvCore`. |
 | `computeTelemetry` | `sessionRuns.ts` | Aggregates token usage, context fill, turns, and tool counts across a session's steps via Rust `VvCore`. |

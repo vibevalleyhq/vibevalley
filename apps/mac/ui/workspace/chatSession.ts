@@ -39,6 +39,7 @@ import {
   ToolDetails as ToolDetailsSchema,
 } from "@vibevalley/protocol/schema";
 
+import { isTrustedSessionWatchEvent } from "../infra/bridge";
 import { coreBridge } from "../infra/rich";
 import { computeTelemetry, extractToolTarget, formatTokens, mergeSteps } from "../infra/sessionRuns";
 import { transport } from "../infra/transport";
@@ -180,20 +181,39 @@ export async function fetchWorkspaceRuntimes(): Promise<readonly WorkspaceRuntim
   return parsed.success ? parsed.data.map(toWorkspaceRuntime) : [];
 }
 
-/** Merges chat transcript events uncapped via Rust `VvCore`, replacing equal revisions. */
-export function mergeChatSteps(existing: readonly SessionEvent[], incoming: readonly SessionEvent[]): SessionEvent[] {
-  return mergeSteps([...existing], incoming, { limit: null, replaceSameRevision: true });
+/** Merges chat transcript events uncapped by `(seq, revision)`, replacing equal revisions. */
+export function mergeChatSteps(existing: SessionEvent[], incoming: readonly SessionEvent[]): SessionEvent[] {
+  return mergeSteps(existing, incoming, { limit: null, replaceSameRevision: true });
 }
 
-const ChatSessionProjectionJsonSchema = jsonString(ChatSessionProjectionSchema);
 const TodoChecklistJsonSchema = jsonString(TodoChecklistSchema);
 const ToolDetailsJsonSchema = jsonString(ToolDetailsSchema);
+
+function isTrustedChatSessionProjection(value: unknown): value is ChatSessionProjection {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const telemetry: unknown = Reflect.get(value, "telemetry");
+  return (
+    Array.isArray(Reflect.get(value, "visibleSteps")) &&
+    Array.isArray(Reflect.get(value, "feedItems")) &&
+    Array.isArray(Reflect.get(value, "toolEntries")) &&
+    typeof telemetry === "object" &&
+    telemetry !== null &&
+    !Array.isArray(telemetry)
+  );
+}
 
 /** Projects the full workspace chat state (`visibleSteps`, `feedItems`, `latestTodos`, `telemetry`, `toolEntries`) via Rust `VvCore`. */
 export function projectChatSession(steps: readonly SessionEvent[], latestTokens?: EventTokens, defaultWindow = 200_000): ChatSessionProjection | undefined {
   const json = coreBridge()?.projectChatSession?.(JSON.stringify(steps), latestTokens !== undefined ? JSON.stringify(latestTokens) : null, defaultWindow);
   if (!json) return undefined;
-  const parsed = ChatSessionProjectionJsonSchema.safeParse(json);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  if (isTrustedChatSessionProjection(raw)) return raw;
+  const parsed = ChatSessionProjectionSchema.safeParse(raw);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -390,6 +410,10 @@ export function watchWorkspaceSession(id: string, onEvent: (event: SessionWatchE
     "session.watch",
     payload,
     (raw) => {
+      if (isTrustedSessionWatchEvent(raw)) {
+        onEvent(raw);
+        return;
+      }
       const parsed = SessionWatchEventSchema.safeParse(raw);
       if (!parsed.success) {
         console.error("[chatSession] dropped malformed session.watch event", { id, issues: parsed.error.issues });
