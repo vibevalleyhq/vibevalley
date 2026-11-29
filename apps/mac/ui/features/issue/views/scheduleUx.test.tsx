@@ -9,7 +9,7 @@ import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { addUtcDays, computeTimelineDrag, DAY_MS, timelineScaleSpec, utcDayStart } from "../model/schedule";
-import { createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
+import { computeViewportWindow, createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
@@ -574,4 +574,12 @@ test("visibleTreeRows hides only descendants of collapsed parents", () => {
 test("estimateLabelWidth counts CJK wider than Latin so bar titles move out of bars they would overflow", () => {
   expect(estimateLabelWidth("核对首批")).toBeGreaterThan(estimateLabelWidth("abcd"));
   expect(estimateLabelWidth("")).toBe(0);
+});
+
+test("computeViewportWindow slices visible timeline ticks/rows with overscan and safe boundaries", () => {
+  expect(computeViewportWindow(0, 0, 28, 120, 4)).toEqual({ start: 0, end: 120 });
+  expect(computeViewportWindow(0, 280, 28, 0, 4)).toEqual({ start: 0, end: 0 });
+  expect(computeViewportWindow(0, 280, 28, 120, 4)).toEqual({ start: 0, end: 14 });
+  expect(computeViewportWindow(280, 280, 28, 120, 4)).toEqual({ start: 6, end: 24 });
+  expect(computeViewportWindow(3200, 280, 28, 120, 4)).toEqual({ start: 110, end: 120 });
 });

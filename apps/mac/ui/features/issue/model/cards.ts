@@ -259,7 +259,7 @@ export const filterShows = (f: BoardFilter, c: BoardCard) =>
   matches(f.query, cardWords(c));
 
 /** What a card and a list row both show. `detail` is everything else: it is the hover tip. */
-interface CardLook {
+export interface CardLook {
   /** The issue's display number, such as #12. */
   number?: string;
   title: string;
@@ -274,7 +274,7 @@ interface CardLook {
 
 const numberOf = (i: Issue) => `#${i.number}`;
 
-export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues: Issue[], now: number): CardLook {
+export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues: readonly Issue[] | ReadonlyMap<string, Issue>, now: number): CardLook {
   const flags: CardLook["flags"] = [];
   const lines: string[] = [];
   switch (c.kind) {

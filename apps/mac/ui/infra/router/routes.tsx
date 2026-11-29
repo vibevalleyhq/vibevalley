@@ -1,7 +1,10 @@
-import { context, untracked, type Accessor, type JSX } from "nsh";
+import { computed, context, untracked, View, type Accessor, type JSX } from "nsh";
 
+import { ActivityContext, useActive } from "../base/activity";
 import { createMemo } from "../solid";
-import { useLocation } from "./context";
+import { ScopedRouter, useLocation } from "./context";
+import type { Location } from "./history";
+import { emptyKeepAlive, type KeepAlive, showKept } from "./keepAlive";
 import { ambiguousRoutes, compareRoutes, pathSegments, route, type RoutePath } from "./matching";
 
 type Pattern = Pick<RoutePath, "path" | "segments" | "resolve">;
@@ -71,10 +74,18 @@ export function Routes(props: { routes: readonly RouteDefinition[]; fallback: Vi
   );
 }
 
-export function Outlet() {
+/**
+ * The matched route at this depth. With `keepAlive`, the last `keepAlive` routes shown whose `meta.keepAlive` is
+ * `true` stay mounted while another shows: hidden, frozen at the place they were last shown at (their location and
+ * matched branch stop following the address) and inactive (`useActive()` is `false`, so their clocks stop). Routes
+ * without the flag (a redirect, a native surface) mount and unmount as before.
+ */
+export function Outlet(props: { keepAlive?: number }) {
   const branch = RoutesContext();
   const depth = DepthContext();
   const node = createMemo(() => branch()?.chain[depth]);
+  const max = untracked(() => props.keepAlive ?? 0);
+  if (max > 1) return <KeptOutlet branch={branch} depth={depth} node={node} max={max} />;
   const rows = () => {
     const n = node();
     return n ? [n] : [];
@@ -88,6 +99,47 @@ export function Outlet() {
           <DepthContext.Provider value={depth + 1}>
             <Page />
           </DepthContext.Provider>
+        );
+      }}
+    </Each>
+  );
+}
+
+function KeptOutlet(props: { branch: Accessor<Branch | undefined>; depth: number; node: Accessor<RouteDefinition | undefined>; max: number }) {
+  const { branch, depth, node, max } = untracked(() => ({ branch: props.branch, depth: props.depth, node: props.node, max: props.max }));
+  const location = useLocation();
+  const parentActive = useActive();
+  const kept = computed<KeepAlive<RouteDefinition>>((previous) => {
+    const shown = node();
+    const state = previous ?? emptyKeepAlive;
+    return shown?.meta?.keepAlive === true ? showKept(state, shown, max) : state;
+  });
+  const rows = computed(() => {
+    const shown = node();
+    const mounted = kept().mounted;
+    return shown === undefined || mounted.includes(shown) ? mounted : [...mounted, shown];
+  });
+  return (
+    <Each of={rows()} key={(d) => d}>
+      {(definition) => {
+        const d = untracked(definition);
+        const Page = d.layout ?? d.component;
+        const shown = createMemo(() => node() === d);
+        const active = createMemo(() => shown() && parentActive());
+        const scopedBranch = computed<Branch | undefined>((previous) => (shown() ? branch() : previous));
+        const scopedLocation = computed<Location>((previous) => (shown() || previous === undefined ? location() : previous));
+        return (
+          <ActivityContext.Provider value={active}>
+            <ScopedRouter location={scopedLocation}>
+              <RoutesContext.Provider value={scopedBranch}>
+                <DepthContext.Provider value={depth + 1}>
+                  <View class={shown() ? "min-h-0 min-w-0 flex-1" : "hidden"}>
+                    <Page />
+                  </View>
+                </DepthContext.Provider>
+              </RoutesContext.Provider>
+            </ScopedRouter>
+          </ActivityContext.Provider>
         );
       }}
     </Each>

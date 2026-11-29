@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { LeakRouteRecordSchema, ScenarioManifestSchema } from "./dsl.ts";
+import type { VdpDriver, VdpPerfReport } from "./client.ts";
+import { formatPerfSummary, LeakRouteRecordSchema, ScenarioManifestSchema, summarizePerf, VdpScenarioContext, type VdpRpcTransport } from "./dsl.ts";
 
 const leak = { name: "canvas", route: "/notes/n1", visits: 10, startHeapMB: 300, endHeapMB: 317, mbPerVisit: 1.7, thresholdMB: 2, passed: true };
 
@@ -46,5 +47,106 @@ describe("ScenarioManifestSchema memory fields", () => {
     expect(LeakRouteRecordSchema.safeParse({ ...leak, passed: undefined }).success).toBe(false);
     expect(LeakRouteRecordSchema.safeParse({ ...leak, visits: 0 }).success).toBe(false);
     expect(ScenarioManifestSchema.safeParse(manifest({ memoryEndMB: -1 })).success).toBe(false);
+  });
+});
+
+function createPerfContext(perfReport: VdpPerfReport | null): VdpScenarioContext {
+  const transport: VdpRpcTransport = {
+    async call() {
+      return {};
+    },
+    async callDecoded<T>(_method: string, _params: Record<string, unknown>, schema: { parse(v: unknown): T }) {
+      return schema.parse({});
+    },
+  };
+  const driver: VdpDriver = {
+    async navigate() {},
+    async resize() {},
+    async setTheme() {},
+    async getState() {
+      return { loaded: true, load_error: null };
+    },
+    async uiQuery() {
+      return { view: "workbench", count: 0, nodes: [] };
+    },
+    async uiPress() {
+      return { pressed: true };
+    },
+    async uiWaitFor() {
+      return { found: false };
+    },
+    async uiGetTree() {
+      return { view: "workbench", nodes: [], ...(perfReport !== null ? { perf: perfReport } : {}) };
+    },
+    async uiPerf() {
+      return perfReport;
+    },
+    async captureScreenshot(outPath) {
+      return { path: outPath, mime: "image/png", width: 100, height: 100, bytes: 1 };
+    },
+    async settle() {},
+  };
+  return new VdpScenarioContext({
+    scenarioId: "perf-test",
+    transport,
+    driver,
+    outDir: "/tmp/vdp-perf-test",
+    themes: ["light"],
+    viewport: { width: 1440, height: 900 },
+  });
+}
+
+describe("VDP perf observability DSL", () => {
+  const sampleReport: VdpPerfReport = {
+    seq: 6,
+    heartbeatMs: 16,
+    longTaskThresholdMs: 50,
+    viewCommits: [
+      { seq: 1, route: "/dashboard", fromRoute: "/", at: 1000, viewCommitMs: 10, firstFrameMs: 14 },
+      { seq: 2, route: "/issues", fromRoute: "/dashboard", at: 1100, viewCommitMs: 25, firstFrameMs: 31 },
+      { seq: 4, route: "/chat", fromRoute: "/issues", at: 1200, viewCommitMs: 40, firstFrameMs: 48 },
+      { seq: 5, route: "/library", fromRoute: "/chat", at: 1300, viewCommitMs: 90 },
+    ],
+    longTasks: [
+      { seq: 3, route: "/issues", at: 1120, durationMs: 65.5 },
+      { seq: 6, route: "/library", at: 1350, durationMs: 112.25 },
+    ],
+  };
+
+  it("summarizes view-commit percentiles and long-task metrics and validates manifest perf field", () => {
+    const summary = summarizePerf(sampleReport);
+    expect(summary).toEqual({
+      commitCount: 4,
+      p50ViewCommitMs: 25,
+      p95ViewCommitMs: 90,
+      maxViewCommitMs: 90,
+      longTaskCount: 2,
+      maxLongTaskMs: 112.25,
+      totalLongTaskMs: 177.75,
+    });
+    expect(formatPerfSummary(summary)).toBe("viewCommit p50=25ms p95=90ms max=90ms (n=4) | longTasks=2 (max=112.25ms, total=177.75ms)");
+
+    const parsed = ScenarioManifestSchema.parse(manifest({ perf: summary }));
+    expect(parsed.scenarios[0]?.perf).toEqual(summary);
+  });
+
+  it("filters samples with perfSince and enforces expectViewCommitUnder / expectLongTasksUnder", async () => {
+    const ctx = createPerfContext(sampleReport);
+
+    const delta = await ctx.perfSince(3);
+    expect(delta?.viewCommits.map((c) => c.seq)).toEqual([4, 5]);
+    expect(delta?.longTasks.map((t) => t.seq)).toEqual([6]);
+
+    const okCommits = await ctx.expectViewCommitUnder(50, { route: "/chat" });
+    expect(okCommits).toHaveLength(1);
+    await expect(ctx.expectViewCommitUnder(50)).rejects.toThrow(/max=90ms on \/library/u);
+
+    const okTasks = await ctx.expectLongTasksUnder({ maxCount: 2, maxDurationMs: 120 });
+    expect(okTasks).toHaveLength(2);
+    await expect(ctx.expectLongTasksUnder({ maxCount: 1 })).rejects.toThrow(/count=2/u);
+    await expect(ctx.expectLongTasksUnder({ maxDurationMs: 80 })).rejects.toThrow(/max=112\.25ms/u);
+
+    const missingCtx = createPerfContext(null);
+    await expect(missingCtx.expectViewCommitUnder(50)).rejects.toThrow(/no perf report/u);
   });
 });

@@ -1,4 +1,4 @@
-import { computed, effect, Image, signal, Text, View } from "nsh";
+import { computed, effect, Image, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type Note } from "@vibevalley/protocol";
@@ -12,6 +12,7 @@ import { verb } from "../../design/verbs";
 import { useAttachmentUrl } from "../../infra/attachmentFile";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
+import { createSelector } from "../../infra/base/selector";
 import { kindLabel, noteIcon } from "../note";
 import { durationText, extOf, justify, kindOf, type Placed } from "./items";
 import { NotePreview } from "./NotePreview";
@@ -100,21 +101,16 @@ export function MakingTiles(props: { jobs: readonly MediaJob[]; width: number; h
   );
 }
 
-const stacked = ({
-  rows,
-  gap,
-}: {
-  readonly rows: readonly Placed[][];
-  readonly gap: number;
-}): { readonly at: ReadonlyMap<number, Placed & { readonly y: number }>; readonly height: number } => {
-  const at = new Map<number, Placed & { readonly y: number }>();
-  let y = 0;
-  for (const [i, row] of rows.entries()) {
-    for (const p of row) at.set(p.index, { ...p, y });
-    y += (row[0]?.height ?? 0) + captionPx + (i < rows.length - 1 ? gap : 0);
-  }
-  return { at, height: y };
-};
+interface TileRowEntry {
+  readonly item: LibraryItem;
+  readonly placed: Placed;
+}
+
+interface TileRow {
+  readonly key: string;
+  readonly height: number;
+  readonly cells: readonly TileRowEntry[];
+}
 
 export function Tiles(props: {
   items: readonly LibraryItem[];
@@ -128,41 +124,62 @@ export function Tiles(props: {
   onPick: (id: string, how: { readonly add: boolean; readonly range: boolean }) => void;
   onLook: (id: string) => void;
 }) {
-  const layout = computed(() => stacked({ rows: props.rows, gap: tileGap }));
   const pickedSet = computed(() => new Set(props.picked));
+  const isActive = createSelector(() => props.active);
+  const tileRows = computed((): readonly TileRow[] => {
+    const out: TileRow[] = [];
+    for (const row of props.rows) {
+      const cells: TileRowEntry[] = [];
+      for (const placed of row) {
+        const item = props.items[placed.index];
+        if (item !== undefined) cells.push({ item, placed });
+      }
+      if (cells.length === 0) continue;
+      out.push({
+        key: cells.map((c) => c.item.attachment.id).join("|"),
+        height: row[0]?.height ?? 160,
+        cells,
+      });
+    }
+    return out;
+  });
+  const estimatedRowHeight = computed(() => (tileRows()[0]?.height ?? 160) + captionPx);
   return (
-    <View class="relative" style={{ height: layout().height }}>
-      <Each of={props.items} key={(item) => item.attachment.id}>
-        {(item, index) => (
-          <If when={layout().at.get(index())}>
-            {(p) => (
+    <List
+      testID="library-media-list"
+      viewport="parent"
+      each={tileRows()}
+      keyExtractor={(row) => row.key}
+      estimatedItemSize={estimatedRowHeight()}
+      contentClass="gap-3"
+    >
+      {(row) => (
+        <View class="flex-row gap-3" style={{ height: row().height + captionPx }}>
+          <Each of={row().cells} key={(cell) => cell.item.attachment.id}>
+            {(cell) => (
               <Tile
-                item={item()}
-                x={p().x}
-                y={p().y}
-                width={p().width}
-                height={p().height}
-                picked={pickedSet().has(item().attachment.id)}
-                active={props.active === item().attachment.id}
-                pinned={props.isPinned?.(item().attachment.id) === true}
-                onTogglePin={props.onTogglePin ? () => props.onTogglePin?.(item().attachment.id) : undefined}
-                seen={props.seen(item().attachment.id)}
-                onSeen={(s) => props.onSeen(item().attachment.id, s)}
-                onPick={(how) => props.onPick(item().attachment.id, how)}
-                onLook={() => props.onLook(item().attachment.id)}
+                item={cell().item}
+                width={cell().placed.width}
+                height={cell().placed.height}
+                picked={pickedSet().has(cell().item.attachment.id)}
+                active={isActive(cell().item.attachment.id)}
+                pinned={props.isPinned?.(cell().item.attachment.id) === true}
+                onTogglePin={props.onTogglePin ? () => props.onTogglePin?.(cell().item.attachment.id) : undefined}
+                seen={props.seen(cell().item.attachment.id)}
+                onSeen={(s) => props.onSeen(cell().item.attachment.id, s)}
+                onPick={(how) => props.onPick(cell().item.attachment.id, how)}
+                onLook={() => props.onLook(cell().item.attachment.id)}
               />
             )}
-          </If>
-        )}
-      </Each>
-    </View>
+          </Each>
+        </View>
+      )}
+    </List>
   );
 }
 
 function Tile(props: {
   item: LibraryItem;
-  x: number;
-  y: number;
   width: number;
   height: number;
   picked: boolean;
@@ -205,8 +222,8 @@ function Tile(props: {
         }
         props.onPick({ add: e.modifiers.platform || e.modifiers.control, range: e.modifiers.shift });
       }}
-      class="group absolute shrink-0 min-w-0"
-      style={{ left: props.x, top: props.y, width: props.width, height: props.height + captionPx }}
+      class="group shrink-0 min-w-0"
+      style={{ width: props.width, height: props.height + captionPx }}
     >
       <View
         class={`relative flex-1 min-h-0 items-center justify-center overflow-hidden rounded-md border bg-side ${
@@ -260,6 +277,11 @@ export function noteMetaLine(note: Note, nowMs: number): string {
   return parts.join(" · ");
 }
 
+interface NoteTileRow {
+  readonly key: string;
+  readonly notes: readonly Note[];
+}
+
 export function NoteTiles(props: {
   notes: readonly Note[];
   notesById?: ReadonlyMap<string, Pick<Note, "title">> | undefined;
@@ -275,107 +297,153 @@ export function NoteTiles(props: {
   onOpenApplet?: ((noteId: string) => void) | undefined;
 }) {
   const now = useNow();
+  const hoveredNoteId = signal<string | undefined>(undefined);
+  const deletingNoteId = signal<string | undefined>(undefined);
+  const isHovered = createSelector(() => hoveredNoteId());
+  const isDeleting = createSelector(() => deletingNoteId());
+
+  const cols = computed(() => {
+    const w = props.width;
+    if (w === undefined || w <= 0) return 1;
+    return Math.max(1, Math.floor((w + tileGap) / (noteCardMinWidth + tileGap)));
+  });
   const cardWidth = computed(() => {
     const w = props.width;
     if (w === undefined || w <= 0) return noteCardMinWidth;
-    const cols = Math.max(1, Math.floor((w + tileGap) / (noteCardMinWidth + tileGap)));
-    return Math.floor((w - tileGap * (cols - 1)) / cols);
+    const c = cols();
+    return Math.floor((w - tileGap * (c - 1)) / c);
   });
   const stageWidth = computed(() => Math.max(0, cardWidth() - 2));
   const stageHeight = computed(() => Math.round((stageWidth() * 10) / 16));
+  const noteRows = computed((): readonly NoteTileRow[] => {
+    const c = cols();
+    const list = props.notes;
+    const out: NoteTileRow[] = [];
+    for (let i = 0; i < list.length; i += c) {
+      const slice = list.slice(i, i + c);
+      out.push({ key: slice.map((n) => n.id).join("|"), notes: slice });
+    }
+    return out;
+  });
+
   return (
-    <View testID="library-notes" class="flex-row flex-wrap gap-3">
-      <Each of={props.notes} key={(n) => n.id}>
-        {(n) => {
-          const pinned = () => props.isPinned(n().id);
-          const installed = () => props.installedApplets?.get(n().id);
-          const hovered = signal(false);
-          return (
-            <View
-              role="button"
-              testID={`library-note-${n().id}`}
-              onMouseEnter={() => hovered.set(true)}
-              onMouseLeave={() => hovered.set(false)}
-              accessibilityLabel={n().title}
-              tooltip={<Bubble text={n().title} />}
-              onPress={() => props.onOpen(n().id)}
-              style={{ width: cardWidth() }}
-              class="group relative shrink-0 overflow-hidden rounded-lg border border-line bg-page hover:border-faint focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <View class="relative overflow-hidden border-b border-line bg-side" style={{ width: stageWidth(), height: stageHeight() }}>
-                <NotePreview note={n()} width={stageWidth()} height={stageHeight()} notesById={props.notesById} issuesById={props.issuesById} />
-              </View>
-              {/* Actions sit on the title row, not over the preview; the title gives up their width while they show. */}
-              <View class="relative gap-1 px-3 py-2.5">
-                <View testID={`library-note-title-row-${n().id}`} class={`flex-row items-center gap-1.5 ${hovered() || pinned() ? "pr-22" : ""}`}>
-                  <Text testID={`library-note-title-${n().id}`} class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-                    {n().title}
-                  </Text>
-                  <If when={installed()}>
-                    <View
-                      role="button"
-                      testID={`library-note-open-app-${n().id}`}
-                      accessibilityLabel={t("web.note.applet.openApp")}
-                      tooltip={<Bubble text={t("web.note.applet.openApp")} />}
-                      onPress={() => props.onOpenApplet?.(n().id)}
-                      class="size-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ok-soft hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Icon name="open" size={12} tone="ok-ink" />
-                    </View>
-                  </If>
-                </View>
-                <View class="flex-row items-center gap-1.5">
-                  <Icon name={noteIcon(n())} size={12} tone="faint" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(n(), now())}</Text>
-                </View>
-                <View
-                  testID={`library-note-actions-${n().id}`}
-                  class={`absolute top-1.5 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 shadow-raise ${pinned() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
-                >
-                  <If
-                    when={installed()}
-                    else={
-                      <If when={props.canInstallApplet === true}>
-                        <View
-                          role="button"
-                          testID={`library-note-install-app-${n().id}`}
-                          accessibilityLabel={t("web.note.applet.button")}
-                          tooltip={<Bubble text={t("web.note.applet.button")} />}
-                          onPress={() => props.onInstallApplet?.(n())}
-                          class="size-6 shrink-0 items-center justify-center rounded-xs hover:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
-                        >
-                          <Icon name="devices" size={12} tone="muted" />
-                        </View>
-                      </If>
-                    }
+    <View testID="library-notes">
+      <List
+        testID="library-notes-list"
+        viewport="parent"
+        each={noteRows()}
+        keyExtractor={(row) => row.key}
+        estimatedItemSize={stageHeight() + 68}
+        contentClass="gap-3"
+      >
+        {(row) => (
+          <View class="flex-row gap-3">
+            <Each of={row().notes} key={(n) => n.id}>
+              {(n) => {
+                const pinned = () => props.isPinned(n().id);
+                const installed = () => props.installedApplets?.get(n().id);
+                const hovered = () => isHovered(n().id);
+                return (
+                  <View
+                    role="button"
+                    testID={`library-note-${n().id}`}
+                    onMouseEnter={() => hoveredNoteId.set(n().id)}
+                    onMouseLeave={() => {
+                      if (untracked(hoveredNoteId) === n().id) hoveredNoteId.set(undefined);
+                    }}
+                    accessibilityLabel={n().title}
+                    tooltip={<Bubble text={n().title} />}
+                    onPress={() => props.onOpen(n().id)}
+                    style={{ width: cardWidth() }}
+                    class="group relative shrink-0 overflow-hidden rounded-lg border border-line bg-page hover:border-faint focus-visible:outline-2 focus-visible:outline-focus"
                   >
-                    {(info) => (
-                      <View
-                        role="button"
-                        testID={`library-note-manage-app-${n().id}`}
-                        accessibilityLabel={t("web.note.applet.manageApp")}
-                        tooltip={<Bubble text={`${info().appName} · ${t("web.note.applet.manageApp")}`} />}
-                        onPress={() => props.onInstallApplet?.(n())}
-                        class="size-6 shrink-0 items-center justify-center rounded-xs hover:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
-                      >
-                        <Icon name="devices" size={12} tone="ok-ink" />
+                    <View class="relative overflow-hidden border-b border-line bg-side" style={{ width: stageWidth(), height: stageHeight() }}>
+                      <NotePreview note={n()} width={stageWidth()} height={stageHeight()} notesById={props.notesById} issuesById={props.issuesById} />
+                    </View>
+                    {/* Actions sit on the title row, not over the preview; the title gives up their width while they show. */}
+                    <View class="relative gap-1 px-3 py-2.5">
+                      <View testID={`library-note-title-row-${n().id}`} class={`flex-row items-center gap-1.5 ${hovered() || pinned() ? "pr-22" : ""}`}>
+                        <Text testID={`library-note-title-${n().id}`} class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+                          {n().title}
+                        </Text>
+                        <If when={installed()}>
+                          <View
+                            role="button"
+                            testID={`library-note-open-app-${n().id}`}
+                            accessibilityLabel={t("web.note.applet.openApp")}
+                            tooltip={<Bubble text={t("web.note.applet.openApp")} />}
+                            onPress={() => props.onOpenApplet?.(n().id)}
+                            class="size-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ok-soft hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                          >
+                            <Icon name="open" size={12} tone="ok-ink" />
+                          </View>
+                        </If>
                       </View>
-                    )}
-                  </If>
-                  <CardPinButton testid={`library-note-pin-${n().id}`} pinned={pinned()} onToggle={() => props.onTogglePin(n().id)} />
-                  <If when={props.onDelete}>{(onDel) => <DeleteNoteButton note={n()} onDelete={onDel()} />}</If>
-                </View>
-              </View>
-            </View>
-          );
-        }}
-      </Each>
+                      <View class="flex-row items-center gap-1.5">
+                        <Icon name={noteIcon(n())} size={12} tone="faint" />
+                        <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(n(), now())}</Text>
+                      </View>
+                      <View
+                        testID={`library-note-actions-${n().id}`}
+                        class={`absolute top-1.5 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 shadow-raise ${pinned() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
+                      >
+                        <If
+                          when={installed()}
+                          else={
+                            <If when={props.canInstallApplet === true}>
+                              <View
+                                role="button"
+                                testID={`library-note-install-app-${n().id}`}
+                                accessibilityLabel={t("web.note.applet.button")}
+                                tooltip={<Bubble text={t("web.note.applet.button")} />}
+                                onPress={() => props.onInstallApplet?.(n())}
+                                class="size-6 shrink-0 items-center justify-center rounded-xs hover:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
+                              >
+                                <Icon name="devices" size={12} tone="muted" />
+                              </View>
+                            </If>
+                          }
+                        >
+                          {(info) => (
+                            <View
+                              role="button"
+                              testID={`library-note-manage-app-${n().id}`}
+                              accessibilityLabel={t("web.note.applet.manageApp")}
+                              tooltip={<Bubble text={`${info().appName} · ${t("web.note.applet.manageApp")}`} />}
+                              onPress={() => props.onInstallApplet?.(n())}
+                              class="size-6 shrink-0 items-center justify-center rounded-xs hover:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
+                            >
+                              <Icon name="devices" size={12} tone="ok-ink" />
+                            </View>
+                          )}
+                        </If>
+                        <CardPinButton testid={`library-note-pin-${n().id}`} pinned={pinned()} onToggle={() => props.onTogglePin(n().id)} />
+                        <If when={props.onDelete}>
+                          {(onDel) => (
+                            <DeleteNoteButton
+                              note={n()}
+                              open={isDeleting(n().id)}
+                              onOpenChange={(v) =>
+                                deletingNoteId.set(v ? n().id : untracked(deletingNoteId) === n().id ? undefined : untracked(deletingNoteId))
+                              }
+                              onDelete={onDel()}
+                            />
+                          )}
+                        </If>
+                      </View>
+                    </View>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        )}
+      </List>
     </View>
   );
 }
 
-function DeleteNoteButton(props: { note: Note; onDelete: (note: Note) => void }) {
-  const open = signal(false);
+function DeleteNoteButton(props: { note: Note; open: boolean; onOpenChange: (open: boolean) => void; onDelete: (note: Note) => void }) {
   return (
     <View>
       <View
@@ -383,16 +451,16 @@ function DeleteNoteButton(props: { note: Note; onDelete: (note: Note) => void })
         testID={`library-note-delete-${props.note.id}`}
         accessibilityLabel={t("web.note.page.delete")}
         tooltip={<Bubble text={t("web.note.page.delete")} />}
-        onPress={() => open.set(true)}
+        onPress={() => props.onOpenChange(true)}
         class={`size-6 shrink-0 items-center justify-center rounded-sm border border-line shadow-raise focus-visible:outline-2 focus-visible:outline-focus ${
-          open() ? "bg-bad-soft" : "bg-elevated hover:bg-bad-soft"
+          props.open ? "bg-bad-soft" : "bg-elevated hover:bg-bad-soft"
         }`}
       >
         <Icon name="delete" size={12} tone="berry" />
       </View>
       <ConfirmDialog
-        open={open()}
-        onClose={() => open.set(false)}
+        open={props.open}
+        onClose={() => props.onOpenChange(false)}
         question={t("web.note.page.deleteAsk", { title: props.note.title })}
         confirm={verb("delete")}
         testid="library-note-delete"

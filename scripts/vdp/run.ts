@@ -18,7 +18,7 @@ import {
   VdpWsClient,
   withVdpWsSandbox,
 } from "../release/vdp-client.ts";
-import { runScenarios, type VdpScenario, writeScenarioArtifacts } from "./dsl.ts";
+import { formatPerfSummary, runScenarios, type VdpScenario, writeScenarioArtifacts } from "./dsl.ts";
 import { DEFAULT_LEAK_THRESHOLD_MB, formatLeak, largestTraceSteps, processMemoryProbe, readProcessFootprint, type ProcessFootprint } from "./memory.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 import { createLeaksScenario } from "./scenarios/leaks.ts";
@@ -193,16 +193,16 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
   };
 }
 
-/** `leaks` measures instead of capturing and takes minutes, so `all` leaves it out; name it to run it. */
-const MEASUREMENT_ONLY_SCENARIO = "leaks";
+/** Measurement-only scenarios are excluded from `all`; name them explicitly to run them. */
+const MEASUREMENT_ONLY_SCENARIOS = new Set(["leaks", "route-switch"]);
 
 export function resolveRequestedScenarios(ids: readonly string[], leakThresholdMB: number = DEFAULT_LEAK_THRESHOLD_MB): VdpScenario[] {
   if (ids.length === 1 && ids[0] === "all") {
-    return listScenarios().filter((s) => s.id !== MEASUREMENT_ONLY_SCENARIO);
+    return listScenarios().filter((s) => !MEASUREMENT_ONLY_SCENARIOS.has(s.id));
   }
   const resolved: VdpScenario[] = [];
   for (const id of ids) {
-    const found = id === MEASUREMENT_ONLY_SCENARIO ? createLeaksScenario(leakThresholdMB) : SCENARIOS[id];
+    const found = id === "leaks" ? createLeaksScenario(leakThresholdMB) : SCENARIOS[id];
     if (found === undefined) {
       const available = listScenarios()
         .map((s) => s.id)
@@ -344,6 +344,7 @@ async function main(argv: readonly string[]): Promise<void> {
   }
   for (const s of manifest.scenarios) {
     if (s.memoryEndMB !== undefined) console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB`);
+    if (s.perf !== undefined) console.log(`vdp: perf ${s.id.padEnd(13)} ${formatPerfSummary(s.perf)}`);
     for (const leak of s.leaks ?? []) {
       const line = `vdp: leak ${leak.name.padEnd(13)} ${formatLeak(leak)}`;
       if (leak.passed) console.log(line);

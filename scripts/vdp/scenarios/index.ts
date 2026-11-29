@@ -7,6 +7,7 @@ import { issuesScenario } from "./issues.ts";
 import { leaksScenario } from "./leaks.ts";
 import { libraryScenario } from "./library.ts";
 import { noteScenario } from "./note.ts";
+import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
 
 export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
@@ -19,6 +20,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [settingsScenario.id]: settingsScenario,
   [agentPlayScenario.id]: agentPlayScenario,
   [leaksScenario.id]: leaksScenario,
+  [routeSwitchScenario.id]: routeSwitchScenario,
 };
 
 export function listScenarios(): readonly VdpScenario[] {

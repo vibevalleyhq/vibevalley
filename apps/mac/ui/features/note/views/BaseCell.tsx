@@ -181,6 +181,19 @@ export function BaseCellControl(props: BaseCellContext) {
   const draft = signal("");
   const draftTotal = signal("100");
 
+  // Reset transient editor/popover state when a recycled `<List>` row binds to another cell.
+  createEffect(
+    () => `${props.rowId}:${props.col.id}`,
+    () => {
+      editing.set(false);
+      popoverOpen.set(false);
+      query.set("");
+      draft.set("");
+      draftTotal.set("100");
+    },
+    { defer: true },
+  );
+
   const textVal = computed(() => baseCellAsText(props.cell));
   const numVal = computed(() => (props.cell?._tag === "number" ? formatBaseNumber(props.cell.value) : textVal()));
   const boolVal = computed(() => baseCellAsBool(props.cell));

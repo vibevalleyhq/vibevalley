@@ -391,7 +391,11 @@ export function createDrag(board: () => BoardProps) {
     },
     card: (id: string, lane: () => Lane, laneKey: () => string, ref: ViewRef, placeable: () => boolean) => {
       cardRefs.set(id, { lane, laneKey, ref, placeable });
-      cleanup(() => cardRefs.get(id)?.ref === ref && cardRefs.delete(id));
+      const off = () => {
+        if (cardRefs.get(id)?.ref === ref) cardRefs.delete(id);
+      };
+      cleanup(off);
+      return off;
     },
     async start(card: BoardCard, number: string | undefined, title: string, x0: number, y0: number) {
       const started = dispatch({ kind: "start", card, ...(number !== undefined ? { number } : {}), title, at: { x: x0, y: y0 } });

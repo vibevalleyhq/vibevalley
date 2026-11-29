@@ -11,6 +11,7 @@ import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { Splitter, usePaneWidth } from "../../../design/Splitter";
 import { Tabs } from "../../../design/Tabs";
 import { Bubble } from "../../../design/Tip";
+import { useActive } from "../../../infra/base/activity";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, settingsQuery, useQuery } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
@@ -49,6 +50,10 @@ function Chat() {
   const drawer = signal(false);
   /** The one dialog over the page: a new channel or the search; opening one closes the other. */
   const dialog = signal<"none" | "new" | "search">("none");
+  const routeActive = useActive();
+  effect(() => {
+    if (!routeActive()) dialog.set("none");
+  });
   // A message's address (?m=) lights it up in the pane it is in: the thread's, or the channel's.
   const point = () => pointedAt(router.path());
   // A note opened beside the talk that made it (?note=).
@@ -147,6 +152,13 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
   const pinsOpen = () => overlay() === "pins";
   const search = signal<string | undefined>(undefined);
   const settings = signal(false);
+  const paneActive = useActive();
+  effect(() => {
+    if (!paneActive()) {
+      overlay.set("none");
+      settings.set(false);
+    }
+  });
   const membersOpen = signal(false);
   const mainWidth = signal(0);
   const wideHead = computed(() => isWideChannelHead(windowSize().width, mainWidth(), search() !== undefined));

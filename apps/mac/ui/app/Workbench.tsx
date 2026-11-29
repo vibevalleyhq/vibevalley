@@ -45,7 +45,7 @@ function page(path: string, place: string, render: (rest: () => string) => JSX.E
   const pattern = route(`${path}/*`, search ? { search } : undefined);
   return {
     path: pattern,
-    meta: { place },
+    meta: { place, keepAlive: true },
     component: () => {
       const params = useParams(pattern);
       return render(() => params().rest);
@@ -122,6 +122,9 @@ function dashboardTabOf(rest: string): DashboardTab {
   return seg === "runs" ? "runs" : seg === "retro" ? "retro" : "overview";
 }
 
+/** Top-level pages kept mounted (hidden, clocks stopped) after the user leaves them; the oldest shown goes first. */
+const KEPT_TOP_LEVEL_ROUTES = 4;
+
 const routes: readonly RouteDefinition[] = [
   {
     path: "/",
@@ -137,7 +140,7 @@ const routes: readonly RouteDefinition[] = [
   {
     layout: () => (
       <Shell>
-        <Outlet />
+        <Outlet keepAlive={KEPT_TOP_LEVEL_ROUTES} />
       </Shell>
     ),
     children: [
@@ -163,9 +166,10 @@ const routes: readonly RouteDefinition[] = [
         ),
       },
       {
+        meta: { keepAlive: true },
         layout: () => (
           <ContentShell>
-            <Outlet />
+            <Outlet keepAlive={2} />
           </ContentShell>
         ),
         children: [page("/library", "content", () => <LibraryPage />), page("/notes", "content", (rest) => <NotePage rest={rest()} chat={ChannelSidePane} />)],

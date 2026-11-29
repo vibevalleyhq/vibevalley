@@ -1,4 +1,4 @@
-import { cleanup, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
@@ -8,6 +8,7 @@ import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { useOrchestrators } from "../../../infra/agents";
 import { api, reasonOf } from "../../../infra/api";
+import { useActive } from "../../../infra/base/activity";
 import { useBoardSlice, useRefreshSlice, useSessionsSlice } from "../../../infra/frame";
 import { writeIssue } from "../../../infra/issueActions";
 import { useQueryClient } from "../../../infra/query";
@@ -124,6 +125,10 @@ export function IssuesPage(props: { rest: string }) {
   const dispatchOverlay = (event: IssueOverlayEvent) => {
     overlay.set(issueOverlayTransition(untracked(overlay), event));
   };
+  const routeActive = useActive();
+  effect(() => {
+    if (!routeActive()) dispatchOverlay({ kind: "clear" });
+  });
   const history = useIssueHistory(older);
 
   const look = boardLook.get;

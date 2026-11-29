@@ -10,11 +10,14 @@ import {
   type ReviewTheme,
   type VdpDriver,
   type VdpLayoutDump,
+  type VdpLongTaskSample,
   type VdpPageMetrics,
+  type VdpPerfReport,
   type VdpUiBounds,
   type VdpUiNode,
   type VdpUiQueryResult,
   type VdpUiTreeResult,
+  type VdpViewCommitSample,
 } from "./client.ts";
 import { renderScenarioGalleryHtml } from "./gallery.ts";
 import {
@@ -100,6 +103,57 @@ export const MemoryTracePointSchema = z.object({
 
 export type MemoryTracePoint = z.infer<typeof MemoryTracePointSchema>;
 
+/** Aggregated view-commit latency and main-thread long-task summary recorded for a scenario. */
+export const ScenarioPerfSummarySchema = z.object({
+  commitCount: z.number().int().nonnegative(),
+  p50ViewCommitMs: z.number().nonnegative().nullable(),
+  p95ViewCommitMs: z.number().nonnegative().nullable(),
+  maxViewCommitMs: z.number().nonnegative().nullable(),
+  longTaskCount: z.number().int().nonnegative(),
+  maxLongTaskMs: z.number().nonnegative().nullable(),
+  totalLongTaskMs: z.number().nonnegative(),
+});
+
+export type ScenarioPerfSummary = z.infer<typeof ScenarioPerfSummarySchema>;
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function nearestRankPercentile(sorted: readonly number[], percentile: number): number | null {
+  if (sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((percentile / 100) * sorted.length) - 1));
+  return round2(sorted[idx]!);
+}
+
+/** Summarizes view-commit latencies (p50/p95/max) and long-task count/max/total from a VDP perf report. */
+export function summarizePerf(report: Pick<VdpPerfReport, "viewCommits" | "longTasks">): ScenarioPerfSummary {
+  const commits = report.viewCommits.map((c) => c.viewCommitMs).toSorted((a, b) => a - b);
+  const longDurations = report.longTasks.map((t) => t.durationMs);
+  const maxLongTaskMs = longDurations.length > 0 ? round2(Math.max(...longDurations)) : null;
+  const totalLongTaskMs = round2(longDurations.reduce((sum, ms) => sum + ms, 0));
+  return {
+    commitCount: commits.length,
+    p50ViewCommitMs: nearestRankPercentile(commits, 50),
+    p95ViewCommitMs: nearestRankPercentile(commits, 95),
+    maxViewCommitMs: commits.length > 0 ? round2(commits[commits.length - 1]!) : null,
+    longTaskCount: longDurations.length,
+    maxLongTaskMs,
+    totalLongTaskMs,
+  };
+}
+
+/** Formats a ScenarioPerfSummary as a compact single-line report string. */
+export function formatPerfSummary(summary: ScenarioPerfSummary): string {
+  const commitPart =
+    summary.commitCount > 0
+      ? `viewCommit p50=${summary.p50ViewCommitMs}ms p95=${summary.p95ViewCommitMs}ms max=${summary.maxViewCommitMs}ms (n=${summary.commitCount})`
+      : "viewCommit n=0";
+  const longPart =
+    summary.longTaskCount > 0 ? `longTasks=${summary.longTaskCount} (max=${summary.maxLongTaskMs}ms, total=${summary.totalLongTaskMs}ms)` : "longTasks=0";
+  return `${commitPart} | ${longPart}`;
+}
+
 export const ScenarioResultSchema = z.object({
   id: z.string(),
   description: z.string(),
@@ -113,6 +167,7 @@ export const ScenarioResultSchema = z.object({
   memoryEndMB: z.number().nonnegative().optional(),
   leaks: z.array(LeakRouteRecordSchema).optional(),
   memoryTrace: z.array(MemoryTracePointSchema).optional(),
+  perf: ScenarioPerfSummarySchema.optional(),
 });
 
 export type ScenarioResult = z.infer<typeof ScenarioResultSchema>;
@@ -224,6 +279,7 @@ export class VdpScenarioContext {
   private readonly traceEnabled: boolean;
   private readonly tracePoints: MemoryTracePoint[] = [];
   private readonly leakRecords: LeakRouteRecord[] = [];
+  private recordedPerfSummary: ScenarioPerfSummary | undefined;
   private activeTheme: ReviewTheme;
   private activeRoute: string;
   private readonly capturedShots: ScenarioShotRecord[] = [];
@@ -271,6 +327,10 @@ export class VdpScenarioContext {
     return this.tracePoints;
   }
 
+  get perfSummary(): ScenarioPerfSummary | undefined {
+    return this.recordedPerfSummary;
+  }
+
   /** Records a check without throwing, so a scenario can report every measurement before it fails. */
   check(name: string, passed: boolean, detail: string): void {
     this.recordedChecks.push({ name, passed, detail });
@@ -278,6 +338,10 @@ export class VdpScenarioContext {
 
   recordLeak(record: LeakRouteRecord): void {
     this.leakRecords.push(record);
+  }
+
+  recordPerfSummary(summary: ScenarioPerfSummary): void {
+    this.recordedPerfSummary = summary;
   }
 
   private trace(step: string): void {
@@ -349,6 +413,85 @@ export class VdpScenarioContext {
 
   async tree(view = "workbench", maxDepth = 10): Promise<VdpUiTreeResult> {
     return this.driver.uiGetTree(view, maxDepth);
+  }
+
+  /** Reads the UI probe's view-commit and long-task ring buffers from `UI.getTree(maxDepth: 0)`. */
+  async perf(view = "workbench"): Promise<VdpPerfReport | null> {
+    if (this.driver.uiPerf !== undefined) {
+      return this.driver.uiPerf(view);
+    }
+    const tree = await this.driver.uiGetTree(view, 0);
+    return tree.perf ?? null;
+  }
+
+  /** Reads only view-commit and long-task samples recorded strictly after `afterSeq`. */
+  async perfSince(afterSeq: number, view = "workbench"): Promise<VdpPerfReport | null> {
+    const report = await this.perf(view);
+    if (report === null) return null;
+    return {
+      ...report,
+      viewCommits: report.viewCommits.filter((sample) => sample.seq > afterSeq),
+      longTasks: report.longTasks.filter((sample) => sample.seq > afterSeq),
+    };
+  }
+
+  /** Asserts that view-commit latency for matched route switches stays at or below `maxMs`. */
+  async expectViewCommitUnder(
+    maxMs: number,
+    opts?: { readonly afterSeq?: number; readonly route?: string; readonly view?: string; readonly label?: string },
+  ): Promise<readonly VdpViewCommitSample[]> {
+    const label = opts?.label ?? `view-commit<=${maxMs}ms`;
+    const report = opts?.afterSeq !== undefined ? await this.perfSince(opts.afterSeq, opts.view) : await this.perf(opts?.view);
+    if (report === null) {
+      const detail = "UI probe returned no perf report";
+      this.recordedChecks.push({ name: label, passed: false, detail });
+      throw new Error(`expectViewCommitUnder(${maxMs}ms) failed: ${detail}`);
+    }
+    const commits = opts?.route !== undefined ? report.viewCommits.filter((c) => c.route === opts.route) : report.viewCommits;
+    if (commits.length === 0) {
+      const detail = opts?.route !== undefined ? `no view-commit samples recorded for route "${opts.route}"` : "no view-commit samples recorded";
+      this.recordedChecks.push({ name: label, passed: false, detail });
+      throw new Error(`expectViewCommitUnder(${maxMs}ms) failed: ${detail}`);
+    }
+    const worst = commits.reduce((prev, cur) => (cur.viewCommitMs > prev.viewCommitMs ? cur : prev), commits[0]!);
+    const passed = worst.viewCommitMs <= maxMs;
+    const detail = `max=${worst.viewCommitMs}ms on ${worst.route} (limit=${maxMs}ms, n=${commits.length})`;
+    this.recordedChecks.push({ name: label, passed, detail });
+    if (!passed) {
+      throw new Error(`expectViewCommitUnder(${maxMs}ms) failed: ${detail}`);
+    }
+    return commits;
+  }
+
+  /** Asserts that main-thread long tasks (>50ms) stay within the requested count and/or max duration budget. */
+  async expectLongTasksUnder(opts: {
+    readonly maxCount?: number;
+    readonly maxDurationMs?: number;
+    readonly afterSeq?: number;
+    readonly view?: string;
+    readonly label?: string;
+  }): Promise<readonly VdpLongTaskSample[]> {
+    const label = opts.label ?? "long-tasks-budget";
+    const report = opts.afterSeq !== undefined ? await this.perfSince(opts.afterSeq, opts.view) : await this.perf(opts.view);
+    if (report === null) {
+      const detail = "UI probe returned no perf report";
+      this.recordedChecks.push({ name: label, passed: false, detail });
+      throw new Error(`expectLongTasksUnder failed: ${detail}`);
+    }
+    const tasks = report.longTasks;
+    const maxObserved = tasks.length > 0 ? Math.max(...tasks.map((t) => t.durationMs)) : 0;
+    const countOk = opts.maxCount === undefined || tasks.length <= opts.maxCount;
+    const durationOk = opts.maxDurationMs === undefined || maxObserved <= opts.maxDurationMs;
+    const passed = countOk && durationOk;
+    const limits: string[] = [];
+    if (opts.maxCount !== undefined) limits.push(`maxCount=${opts.maxCount}`);
+    if (opts.maxDurationMs !== undefined) limits.push(`maxDurationMs=${opts.maxDurationMs}`);
+    const detail = `count=${tasks.length} max=${round2(maxObserved)}ms (${limits.join(", ") || "no-limit"})`;
+    this.recordedChecks.push({ name: label, passed, detail });
+    if (!passed) {
+      throw new Error(`expectLongTasksUnder failed: ${detail}`);
+    }
+    return tasks;
   }
 
   async dumpLayout(view?: string, maxDepth = 16): Promise<VdpLayoutDump> {
@@ -754,6 +897,7 @@ export async function runScenarios(
       ...(endSample !== undefined ? { memoryEndMB: Math.round(endSample.footprintMB) } : {}),
       ...(ctx.leaks.length > 0 ? { leaks: [...ctx.leaks] } : {}),
       ...(ctx.memoryTrace.length > 0 ? { memoryTrace: [...ctx.memoryTrace] } : {}),
+      ...(ctx.perfSummary !== undefined ? { perf: ctx.perfSummary } : {}),
     });
     if (!passed && opts.keepGoing !== true) {
       break;

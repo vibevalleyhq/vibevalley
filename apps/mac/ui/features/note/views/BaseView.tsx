@@ -1,4 +1,4 @@
-import { computed, keymap, PanResponder, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, keymap, List, PanResponder, Scroll, signal, Text, untracked, View } from "nsh";
 import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -35,6 +35,7 @@ import { CountPill } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { reasonOf } from "../../../infra/api";
+import { createSelector } from "../../../infra/base/selector";
 import { ready, useAgents } from "../../../infra/query";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
@@ -130,7 +131,19 @@ export function BaseView(props: BaseViewProps) {
   const timelineTrackWidth = signal(600);
   const timelineDraft = signal<{ readonly rowId: string; readonly leftPct: number; readonly widthPct: number } | undefined>(undefined);
 
-  const rowLayouts = new Map<string, BoxBounds>();
+  const isRowSelected = createSelector(() => selectedRowId());
+  const isCellFocused = createSelector(() => {
+    const f = focusedCell();
+    return f === undefined ? undefined : `${f.rowId}:${f.colId}`;
+  });
+  const isCellEditRequested = createSelector(() => editRequestKey());
+  const isRowDropTarget = createSelector(() => {
+    const dst = dropRowTargetId();
+    const src = draggingRowId();
+    return dst !== undefined && dst !== src ? dst : undefined;
+  });
+
+  let estimatedRowHeight = 36;
   const colLayouts = new Map<string, BoxBounds>();
   const laneLayouts = new Map<string, BoxBounds>();
 
@@ -976,9 +989,10 @@ export function BaseView(props: BaseViewProps) {
                               </Each>
                             </View>
 
-                            <Each of={filteredRows()} key={(r) => r.id}>
+                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={36}>
                               {(row, idx) => {
-                                const selected = () => selectedRowId() === row().id;
+                                const selected = () => isRowSelected(row().id);
+                                const isDropTarget = () => isRowDropTarget(row().id);
                                 const rowDragPan = PanResponder.create({
                                   onStartShouldSetPanResponder: () => props.onMutateRow !== undefined,
                                   onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
@@ -987,17 +1001,11 @@ export function BaseView(props: BaseViewProps) {
                                     dropRowTargetId.set(undefined);
                                   },
                                   onPanResponderMove: (_, g) => {
-                                    const own = rowLayouts.get(row().id);
-                                    if (!own) return;
-                                    const cy = own.y + own.height / 2 + g.dy;
-                                    let bestId: string | undefined;
-                                    for (const [rid, b] of rowLayouts) {
-                                      if (cy >= b.y && cy <= b.y + b.height) {
-                                        bestId = rid;
-                                        break;
-                                      }
-                                    }
-                                    dropRowTargetId.set(bestId);
+                                    const list = untracked(filteredRows);
+                                    if (list.length === 0) return;
+                                    const step = Math.max(24, estimatedRowHeight);
+                                    const targetIdx = Math.max(0, Math.min(list.length - 1, untracked(idx) + Math.round(g.dy / step)));
+                                    dropRowTargetId.set(list[targetIdx]?.id);
                                   },
                                   onPanResponderRelease: () => {
                                     const src = untracked(draggingRowId);
@@ -1012,16 +1020,11 @@ export function BaseView(props: BaseViewProps) {
                                   <View
                                     testID={`base-table-row-${row().id}`}
                                     onLayout={(e) => {
-                                      rowLayouts.set(row().id, {
-                                        x: e.bounds.origin.x,
-                                        y: e.bounds.origin.y,
-                                        width: e.bounds.size.width,
-                                        height: e.bounds.size.height,
-                                      });
+                                      if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
                                     }}
                                     class={`group relative flex-row items-center border-t border-line px-2 py-1 ${
                                       selected() ? "bg-selected" : "bg-page hover:bg-hover"
-                                    } ${dropRowTargetId() === row().id && draggingRowId() !== row().id ? "border-t-2 border-t-focus" : ""}`}
+                                    } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
                                   >
                                     <View class="relative w-10 shrink-0 flex-row items-center justify-center">
                                       <If when={props.onMutateRow !== undefined}>
@@ -1067,12 +1070,12 @@ export function BaseView(props: BaseViewProps) {
                                               agents={agents()}
                                               busy={isGlobalBusy() || (col().kind === "agentAction" && runningColumnId() === col().id)}
                                               dense
-                                              focused={focusedCell()?.rowId === row().id && focusedCell()?.colId === col().id}
+                                              focused={isCellFocused(`${row().id}:${col().id}`)}
                                               errorMessage={cellErrors().get(`${row().id}:${col().id}`)}
                                               onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
                                               onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
                                               onEditingChange={(v) => cellEditing.set(v)}
-                                              editRequested={editRequestKey() === `${row().id}:${col().id}`}
+                                              editRequested={isCellEditRequested(`${row().id}:${col().id}`)}
                                               onEditRequestHandled={() => editRequestKey.set(undefined)}
                                               onCommitCell={(colId, next) => commitCell(row(), colId, next)}
                                               onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
@@ -1100,7 +1103,7 @@ export function BaseView(props: BaseViewProps) {
                                   </View>
                                 );
                               }}
-                            </Each>
+                            </List>
 
                             <View
                               role="button"
@@ -1289,7 +1292,7 @@ export function BaseView(props: BaseViewProps) {
                                             {...cardPan.panHandlers}
                                             onPress={() => selectedRowId.set(r().id)}
                                             class={`gap-2 rounded-lg border p-2.5 ${
-                                              selectedRowId() === r().id ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
+                                              isRowSelected(r().id) ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
                                             }`}
                                           >
                                             <View class="flex-row items-center justify-between gap-2">
@@ -1442,7 +1445,7 @@ export function BaseView(props: BaseViewProps) {
 
                         <Each of={timelineData().bars} key={(b) => b.row.id}>
                           {(bar) => {
-                            const selected = () => selectedRowId() === bar().row.id;
+                            const selected = () => isRowSelected(bar().row.id);
                             const activeDraft = () => {
                               const d = timelineDraft();
                               return d && d.rowId === bar().row.id ? d : undefined;

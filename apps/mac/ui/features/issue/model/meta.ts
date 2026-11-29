@@ -50,6 +50,57 @@ export function normalizeTagList(tags: readonly string[]): string[] {
   return out;
 }
 
+const EMPTY_ISSUES: readonly Issue[] = [];
+
+/** Container-level O(N) pre-index so cards/rows look up parents, children, and blockers in O(1). */
+export interface IssueIndex {
+  readonly byId: ReadonlyMap<string, Issue>;
+  readonly childrenByParentId: ReadonlyMap<string, readonly Issue[]>;
+  readonly blockersByIssueId: ReadonlyMap<string, readonly Issue[]>;
+}
+
+/** Builds `byId`, `childrenByParentId` (sorted by number), and `blockersByIssueId` (deduped in order) in one pass. */
+export function buildIssueIndex(allIssues: readonly Issue[]): IssueIndex {
+  const byId = new Map<string, Issue>();
+  const childrenByParentId = new Map<string, Issue[]>();
+  for (const item of allIssues) {
+    byId.set(item.id, item);
+    if (item.parent) {
+      let list = childrenByParentId.get(item.parent);
+      if (!list) {
+        list = [];
+        childrenByParentId.set(item.parent, list);
+      }
+      list.push(item);
+    }
+  }
+  for (const list of childrenByParentId.values()) {
+    if (list.length > 1) list.sort((a, b) => a.number - b.number);
+  }
+  const blockersByIssueId = new Map<string, Issue[]>();
+  for (const item of allIssues) {
+    if (item.blockedBy.length === 0) continue;
+    const out: Issue[] = [];
+    const seen = new Set<string>();
+    for (const id of item.blockedBy) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const found = byId.get(id);
+      if (found) out.push(found);
+    }
+    if (out.length > 0) blockersByIssueId.set(item.id, out);
+  }
+  return { byId, childrenByParentId, blockersByIssueId };
+}
+
+export function indexedChildrenOf(index: IssueIndex, issueId: string): readonly Issue[] {
+  return index.childrenByParentId.get(issueId) ?? EMPTY_ISSUES;
+}
+
+export function indexedBlockersOf(index: IssueIndex, issueId: string): readonly Issue[] {
+  return index.blockersByIssueId.get(issueId) ?? EMPTY_ISSUES;
+}
+
 /** Direct child issues of `issueId`, sorted by issue number ascending. */
 export function childIssuesOf(issueId: string, allIssues: readonly Issue[]): Issue[] {
   return allIssues.filter((item) => item.parent === issueId).toSorted((a, b) => a.number - b.number);

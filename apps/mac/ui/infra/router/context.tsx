@@ -32,6 +32,17 @@ export function Router(props: { history?: RouterHistory; children: JSX.Element }
   return <RouterContext.Provider value={controller}>{props.children}</RouterContext.Provider>;
 }
 
+/**
+ * The router as seen from a subtree that reads `location` instead of the app's: a route kept alive while hidden
+ * passes the place it was last shown at, so its pages do not follow the address to another page.
+ */
+export function ScopedRouter(props: { location: Accessor<Location>; children: JSX.Element }) {
+  const parent = useRouter();
+  const location = untracked(() => props.location);
+  const path = createMemo(() => location().pathname + location().search);
+  return <RouterContext.Provider value={{ ...parent, location, path }}>{props.children}</RouterContext.Provider>;
+}
+
 export const useLocation = (): Accessor<Location> => useRouter().location;
 
 export function useParams<const P extends string, T extends object>(definition: RoutePath<P, T>): Accessor<T> {

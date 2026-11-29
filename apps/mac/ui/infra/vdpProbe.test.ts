@@ -2,7 +2,8 @@ import "./polyfill";
 import { host, type ViewRef } from "nsh";
 import { afterEach, describe, expect, open, test } from "nsh/test";
 
-import { installVdpProbe, isVdpEnabled, registerVdpNode } from "./vdpProbe";
+import { appHistory } from "./router";
+import { createVdpPerfTracker, installVdpProbe, isVdpEnabled, registerVdpNode, type VdpPerfClock, type VdpPerfReport } from "./vdpProbe";
 
 const origParams = Object.getOwnPropertyDescriptor(host, "params");
 const origAvailable = Object.getOwnPropertyDescriptor(host, "available");
@@ -85,6 +86,188 @@ function createFakeHost(params: Record<string, unknown>) {
 }
 
 let activeDispose: (() => void) | undefined;
+
+/** A hand-driven clock: `block` stalls the thread, `advance` runs timers as they come due, `frame` delivers one display frame. */
+function createManualPerfClock() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  const frames = new Map<number, () => void>();
+  const microtasks: (() => void)[] = [];
+
+  const flushMicrotasks = () => {
+    while (microtasks.length > 0) microtasks.shift()?.();
+  };
+  const runDue = () => {
+    flushMicrotasks();
+    for (;;) {
+      let dueId: number | undefined;
+      let dueAt = Number.POSITIVE_INFINITY;
+      for (const [id, timer] of timers) {
+        if (timer.at <= now && timer.at < dueAt) {
+          dueId = id;
+          dueAt = timer.at;
+        }
+      }
+      if (dueId === undefined) return;
+      const timer = timers.get(dueId);
+      timers.delete(dueId);
+      timer?.fn();
+      flushMicrotasks();
+    }
+  };
+
+  const clock: VdpPerfClock = {
+    now: () => now,
+    wallNow: () => NOW + now,
+    setTimeout: (fn, ms) => {
+      const id = nextId++;
+      timers.set(id, { at: now + ms, fn });
+      return id;
+    },
+    clearTimeout: (id) => void timers.delete(id),
+    queueMicrotask: (fn) => void microtasks.push(fn),
+    requestFrame: (fn) => {
+      const id = nextId++;
+      frames.set(id, fn);
+      return id;
+    },
+    cancelFrame: (id) => void frames.delete(id),
+  };
+
+  return {
+    clock,
+    /** Moves time forward one millisecond at a time, running timers when they come due. */
+    advance(ms: number) {
+      for (let i = 0; i < ms; i++) {
+        now += 1;
+        runDue();
+      }
+    },
+    /** Holds the thread: time moves, nothing runs until the next `advance`. */
+    block(ms: number) {
+      now += ms;
+    },
+    runDue,
+    frame() {
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const fn of pending) fn();
+      flushMicrotasks();
+    },
+    pendingTimers: () => timers.size,
+  };
+}
+
+describe("infra/vdpProbe perf tracker", () => {
+  test("measures view commit to the macrotask after the flush and the first frame after it", () => {
+    const manual = createManualPerfClock();
+    const tracker = createVdpPerfTracker({ clock: manual.clock, initialRoute: "/agents" });
+
+    tracker.routeChanged("/issues");
+    manual.block(30);
+    manual.runDue();
+    expect(tracker.report().viewCommits).toHaveLength(0);
+    manual.block(8);
+    manual.frame();
+
+    const report = tracker.report();
+    expect(report.viewCommits).toEqual([{ seq: 1, route: "/issues", fromRoute: "/agents", at: NOW, viewCommitMs: 30, firstFrameMs: 38 }]);
+    expect(report.seq).toBe(1);
+    tracker.dispose();
+  });
+
+  test("coalesces a redirect into one switch and keeps samples without a frame after the guard", () => {
+    const manual = createManualPerfClock();
+    const tracker = createVdpPerfTracker({ clock: manual.clock, initialRoute: "/" });
+
+    tracker.routeChanged("/settings");
+    tracker.routeChanged("/settings/models");
+    tracker.routeChanged("/settings/models");
+    manual.block(12);
+    manual.runDue();
+    manual.advance(1_000);
+
+    const commits = tracker.report().viewCommits;
+    expect(commits).toHaveLength(1);
+    expect(commits[0]).toMatchObject({ route: "/settings/models", fromRoute: "/", viewCommitMs: 12 });
+    expect(commits[0]?.firstFrameMs).toBeUndefined();
+    tracker.dispose();
+  });
+
+  test("records heartbeats late by more than 50ms as long tasks with the route and caps the ring buffers", () => {
+    const manual = createManualPerfClock();
+    const tracker = createVdpPerfTracker({ clock: manual.clock, initialRoute: "/chat", capacity: 3 });
+
+    manual.advance(100);
+    expect(tracker.report().longTasks).toHaveLength(0);
+
+    manual.block(40);
+    manual.advance(20);
+    expect(tracker.report().longTasks).toHaveLength(0);
+
+    manual.block(120);
+    manual.runDue();
+    const first = tracker.report().longTasks;
+    expect(first).toHaveLength(1);
+    expect(first[0]?.route).toBe("/chat");
+    expect(first[0]?.durationMs).toBeGreaterThan(50);
+    expect(first[0]?.durationMs).toBeLessThanOrEqual(120);
+
+    for (const route of ["/a", "/b", "/c", "/d"]) {
+      tracker.routeChanged(route);
+      manual.block(80);
+      manual.runDue();
+      manual.frame();
+    }
+    const report = tracker.report();
+    expect(report.viewCommits.map((c) => c.route)).toEqual(["/b", "/c", "/d"]);
+    expect(report.longTasks).toHaveLength(3);
+    expect(report.longTasks.map((t) => t.route)).toEqual(["/b", "/c", "/d"]);
+    const seqs = [...report.viewCommits, ...report.longTasks].map((s) => s.seq);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(report.seq).toBe(Math.max(...seqs));
+    expect(report.heartbeatMs).toBe(16);
+    expect(report.longTaskThresholdMs).toBe(50);
+
+    tracker.dispose();
+    expect(manual.pendingTimers()).toBe(0);
+  });
+
+  test("UI.getTree on the routed view carries perf after a history change; other views carry none", async () => {
+    const manual = createManualPerfClock();
+    const fake = createFakeHost({ view: "vibevalley", vdpEnabled: true });
+    activeDispose = installVdpProbe({ perfClock: manual.clock });
+    await fake.drainMicrotasks();
+
+    const from = appHistory.read().pathname;
+    const target = from === "/vdp-perf-a" ? "/vdp-perf-b" : "/vdp-perf-a";
+    appHistory.navigate(target);
+    manual.block(25);
+    manual.runDue();
+    manual.frame();
+
+    await fake.emit("vdp_ui_req", { type: "vdp_ui_req", reqId: "perf-1", method: "UI.getTree", params: { maxDepth: 0 } });
+    const res = fake.responses().find((r) => r.reqId === "perf-1");
+    const data = res?.result as { nodes: { children?: unknown }[]; perf?: VdpPerfReport };
+    expect(data.nodes[0]?.children).toBeUndefined();
+    expect(data.perf?.viewCommits).toHaveLength(1);
+    expect(data.perf?.viewCommits[0]).toMatchObject({ route: target, fromRoute: from, viewCommitMs: 25 });
+    expect(data.perf?.longTasks).toEqual([]);
+
+    activeDispose();
+    activeDispose = undefined;
+    expect(manual.pendingTimers()).toBe(0);
+
+    const devtools = createFakeHost({ view: "devtools", vdpEnabled: true });
+    activeDispose = installVdpProbe({ perfClock: manual.clock });
+    await devtools.drainMicrotasks();
+    expect(manual.pendingTimers()).toBe(0);
+    await devtools.emit("vdp_ui_req", { type: "vdp_ui_req", reqId: "perf-2", method: "UI.getTree", params: {} });
+    const devtoolsResult = devtools.responses().find((r) => r.reqId === "perf-2")?.result as { perf?: unknown } | undefined;
+    expect(devtoolsResult?.perf).toBeUndefined();
+  });
+});
 
 afterEach(() => {
   activeDispose?.();

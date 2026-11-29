@@ -39,10 +39,10 @@ export const tagOpen = (tag: IssueTag) => tag !== "closed";
 
 export const tagText = (issue: Issue) => (tagOpen(issueTag(issue)) ? t(`shared.status.${issue.status}`) : closedText(issue));
 
-export function issueTitle(issue: Issue, issues: Issue[] = []) {
+export function issueTitle(issue: Issue, issues: readonly Issue[] | ReadonlyMap<string, Issue> = []) {
   const title = issue.title.trim();
   if (!title) return issue.id;
-  const parent = issue.parent ? issues.find((item) => item.id === issue.parent) : undefined;
+  const parent = issue.parent ? ("get" in issues ? issues.get(issue.parent) : issues.find((item) => item.id === issue.parent)) : undefined;
   if (parent) return `${parent.title} · ${title}`;
   return (title.split("\n")[0] ?? title).trim();
 }

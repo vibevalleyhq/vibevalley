@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { computed, List, Scroll, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ActorRef, Issue } from "@vibevalley/protocol";
@@ -15,6 +15,7 @@ import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { useOrchestrators } from "../../../infra/agents";
 import { ago } from "../../../infra/base/format";
+import { createSelector } from "../../../infra/base/selector";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { type BoardCard, cardAgent, cardLook, cardRepo, closedShown, laneLabel, laneStatus } from "../model/cards";
@@ -35,7 +36,7 @@ import {
   rowKeys,
 } from "../model/display";
 import { useIssues, useNameOf } from "../model/history";
-import { blockerIssuesOf, childIssuesOf } from "../model/meta";
+import { buildIssueIndex, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../model/meta";
 import { EmptyNote, OlderLink } from "./Board";
 import { BlockedByChips, CardChildRows, IssueGroupHeader, OwnerMark, ParentBadge, TagPills, useGroupLabel } from "./IssueMetaControls";
 import { AgentFaceOf, CardFace, FlagChip, NoFaceMark, PriorityMark, ProgressMark, StatusMark } from "./Marks";
@@ -76,7 +77,9 @@ export function IssueList(props: {
   useVdpNode({ testId: "issue-list", role: "region" });
   const folded = signal<ReadonlySet<string>>(new Set());
   const issues = useIssues();
-  const resolvedIssues = computed(() => [...(props.allIssues ?? issues())]);
+  const resolvedIssues = computed(() => props.allIssues ?? issues());
+  const issueIndex = computed(() => buildIssueIndex(resolvedIssues()));
+  const isSelected = createSelector(() => props.selected);
   const nameOf = useNameOf();
   const groupLabel = useGroupLabel();
   const orchestrators = useOrchestrators();
@@ -281,23 +284,23 @@ export function IssueList(props: {
                     </View>
                     <If when={showBody()}>
                       <View testID="issue-group-body">
-                        <Each of={rows()} key={(c) => c.id}>
+                        <List viewport="parent" each={rows()} keyExtractor={(c) => c.id} estimatedItemSize={compact() ? 32 : 40}>
                           {(c, i) => (
                             <Row
                               card={c()}
-                              allIssues={resolvedIssues()}
+                              issueIndex={issueIndex()}
                               hierarchy={props.hierarchy}
                               density={props.density}
                               fields={props.fields}
                               wide={wide()}
-                              selected={c().id === props.selected}
+                              selected={isSelected(c().id)}
                               showRepo={activeGroupBy() !== "repo" && props.grouping !== "repo"}
                               divider={i() < rows().length - 1 || showOlder()}
                               onOpen={props.onOpen}
                               nameOf={nameOf()}
                             />
                           )}
-                        </Each>
+                        </List>
                         <If when={showOlder()}>
                           <View class="py-1.5">
                             <OlderLink hidden={hidden()} onClick={props.onOlder} />
@@ -318,7 +321,7 @@ export function IssueList(props: {
 
 function Row(props: {
   card: BoardCard;
-  allIssues?: readonly Issue[] | undefined;
+  issueIndex: IssueIndex;
   hierarchy?: HierarchyMode | undefined;
   density?: BoardDensity | undefined;
   fields?: IssueFieldVisibility | undefined;
@@ -329,18 +332,16 @@ function Row(props: {
   onOpen: (id: string) => void;
   nameOf: (id: string) => string;
 }) {
-  const issues = useIssues();
-  const resolvedIssues = computed(() => [...(props.allIssues ?? issues())]);
   const now = () => Date.now();
-  const look = computed(() => cardLook(props.card, props.nameOf, resolvedIssues(), now()));
+  const look = computed(() => cardLook(props.card, props.nameOf, props.issueIndex.byId, now()));
   const repo = computed(() => cardRepo(props.card));
   const fields = computed(() => props.fields ?? defaultFields);
   const compact = computed(() => props.density === "compact");
   const shownFlags = computed(() => (props.wide ? look().flags : look().flags.slice(0, 1)));
-  const parentIssue = computed(() => (props.card.issue.parent ? resolvedIssues().find((item) => item.id === props.card.issue.parent) : undefined));
-  const blockerIssues = computed(() => blockerIssuesOf(props.card.issue, resolvedIssues()));
+  const parentIssue = computed(() => (props.card.issue.parent ? props.issueIndex.byId.get(props.card.issue.parent) : undefined));
+  const blockerIssues = computed(() => indexedBlockersOf(props.issueIndex, props.card.issue.id));
   const childIssues = computed(() =>
-    props.hierarchy === "top_level" || props.hierarchy === "parents_only" ? childIssuesOf(props.card.issue.id, resolvedIssues()) : [],
+    props.hierarchy === "top_level" || props.hierarchy === "parents_only" ? indexedChildrenOf(props.issueIndex, props.card.issue.id) : [],
   );
   const tags = computed(() => (fields().tags ? (props.card.issue.tags ?? []) : []));
   const showProgress = computed(() => (fields().progress ? look().progress : undefined));

@@ -53,13 +53,13 @@ function showsWorkers(filter: RoleFilter): boolean {
   }
 }
 
-function matchesProfileQuery(agent: Agent, runtime: RuntimeInfo | undefined, needle: string): boolean {
-  if (!needle) return true;
+const EMPTY_ERRORS: readonly LocalizedAgentProblem[] = [];
+
+function profileHaystack(agent: Agent, runtime: RuntimeInfo | undefined): string {
   const modeLabel = agent.mode === "external" ? t("web.agent.mode.external") : t("web.agent.mode.managed");
-  const hay = [agent.code, agent.name, agent.duty, agent.runtime, runtime?.preset.label ?? "", agent.model, agent.effort, agent.mode, modeLabel, ...agent.tags]
+  return [agent.code, agent.name, agent.duty, agent.runtime, runtime?.preset.label ?? "", agent.model, agent.effort, agent.mode, modeLabel, ...agent.tags]
     .join(" ")
     .toLowerCase();
-  return hay.includes(needle);
 }
 
 /** `rest` is the path after /agents/. */
@@ -104,17 +104,49 @@ function AgentsPage() {
   const needle = createMemo(() => query().trim().toLowerCase());
   const totalCount = createMemo(() => orchestrators().length + agents().length);
 
-  const visibleOrchestrators = createMemo(() =>
-    showsOrchestrators(roleFilter()) ? orchestrators().filter((a) => matchesProfileQuery(a, runtimeById().get(a.runtime), needle())) : [],
-  );
-  const visibleWorkers = createMemo(() =>
-    showsWorkers(roleFilter()) ? agents().filter((a) => matchesProfileQuery(a, runtimeById().get(a.runtime), needle())) : [],
-  );
+  const orchestratorHaystacks = createMemo(() => {
+    const byId = runtimeById();
+    return new Map(orchestrators().map((a) => [a.id, profileHaystack(a, byId.get(a.runtime))]));
+  });
+  const workerHaystacks = createMemo(() => {
+    const byId = runtimeById();
+    return new Map(agents().map((a) => [a.id, profileHaystack(a, byId.get(a.runtime))]));
+  });
+  const visibleOrchestrators = createMemo(() => {
+    if (!showsOrchestrators(roleFilter())) return [];
+    const q = needle();
+    if (!q) return orchestrators();
+    const hay = orchestratorHaystacks();
+    return orchestrators().filter((a) => (hay.get(a.id) ?? "").includes(q));
+  });
+  const visibleWorkers = createMemo(() => {
+    if (!showsWorkers(roleFilter())) return [];
+    const q = needle();
+    if (!q) return agents();
+    const hay = workerHaystacks();
+    return agents().filter((a) => (hay.get(a.id) ?? "").includes(q));
+  });
   const roleMatchedTemplates = createMemo(() =>
     ready(templates, []).filter(
       (tpl) => (tpl.role === "orchestrator" ? showsOrchestrators(roleFilter()) : showsWorkers(roleFilter())) && matchesTemplateQuery(tpl, needle()),
     ),
   );
+  const categoryOptions = createMemo(() => {
+    const matched = roleMatchedTemplates();
+    const counts = new Map<string, number>();
+    for (const tpl of matched) {
+      const cat = templateCategoryOf(tpl);
+      counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    return [
+      { value: "all" as const, label: categoryLabel("all"), count: matched.length },
+      ...TemplateCategoryValues.map((cat) => ({
+        value: cat,
+        label: categoryLabel(cat),
+        count: counts.get(cat) ?? 0,
+      })),
+    ];
+  });
   const visibleTemplates = createMemo(() =>
     category() === "all" ? roleMatchedTemplates() : roleMatchedTemplates().filter((tpl) => templateCategoryOf(tpl) === category()),
   );
@@ -264,7 +296,7 @@ function AgentsPage() {
                         agent={a()}
                         defaultAvatar={defaultWorkerAvatars().get(a().id)}
                         runtime={runtimeById().get(a().runtime)}
-                        errors={workerErrorsById().get(a().id) ?? []}
+                        errors={workerErrorsById().get(a().id) ?? EMPTY_ERRORS}
                         first={i() === 0}
                         wide={wide()}
                       />
@@ -311,14 +343,7 @@ function AgentsPage() {
                     label={t("web.agent.templates.galleryTitle")}
                     value={category()}
                     onChange={(v) => category.set(v)}
-                    options={[
-                      { value: "all", label: categoryLabel("all"), count: roleMatchedTemplates().length },
-                      ...TemplateCategoryValues.map((cat) => ({
-                        value: cat,
-                        label: categoryLabel(cat),
-                        count: roleMatchedTemplates().filter((tpl) => templateCategoryOf(tpl) === cat).length,
-                      })),
-                    ]}
+                    options={categoryOptions()}
                   />
                   <View class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <Each of={visibleTemplates()} key={(tpl) => tpl.id}>

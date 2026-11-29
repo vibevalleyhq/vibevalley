@@ -10,7 +10,7 @@ import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
-import { createMemo } from "../../../infra/solid";
+import { createEffect, createMemo } from "../../../infra/solid";
 import type { MarkWrong } from "./model";
 
 /** `row` gets the width the button needs while it shows, so the row can make room and ellipsize instead of being covered. */
@@ -29,6 +29,16 @@ export function Markable(props: {
   const act = createAct();
   const busy = act.busy;
   const want = signal("");
+  createEffect(
+    () => props.step,
+    () => {
+      writing.set(false);
+      over.set(false);
+      focused.set(false);
+      want.set("");
+    },
+    { defer: true },
+  );
   const canSubmit = createMemo(() => !busy() && Boolean(want().trim()));
   const submit = async () => {
     const w = want().trim();
