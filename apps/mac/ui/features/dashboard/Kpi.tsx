@@ -38,10 +38,6 @@ function KpiBody(props: { icon: IconName; label: string; value: string; alert?: 
   );
 }
 
-/**
- * One metric card for every dashboard tab: body-font tabular figure in neutral ink, berry only when `alert`
- * says a threshold is crossed, unit set small right after the number. With `href` the whole card is a link.
- */
 export function KpiCard(props: {
   testid: string;
   icon: IconName;

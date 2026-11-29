@@ -73,7 +73,7 @@ const GROUPS: readonly { readonly id: Group; readonly title: () => string }[] = 
   { id: "system", title: () => t("web.setting.nav.groupSystem") },
 ];
 
-/** Which page each search row lives on; the catalog below keeps its copy, this keeps the routing single-sourced. */
+// The catalog below carries these ids too: move a row's page in both places.
 function sectionOfRow(rowId: string): SectionId {
   if (rowId.startsWith("profile-")) return "profile";
   if (rowId === "language" || rowId === "startup" || rowId === "island") return "general";
@@ -340,7 +340,6 @@ const settingRowCatalog = (): readonly Omit<SettingRowEntry, "section">[] => {
   ];
 };
 
-/** Nested routes from the five-section layout fold into the flat pages. */
 function legacyRedirect(parts: readonly string[]): string | undefined {
   const [head, sub, ...rest] = parts;
   const tail = rest.length > 0 ? `/${rest.join("/")}` : "";
@@ -448,7 +447,6 @@ export function SettingsPage(props: { rest: string }) {
     if (term === "") return [];
     return searchCatalog().filter((entry) => matches(term, [entry.label, entry.hint, entry.words]));
   });
-  /** While searching, the nav keeps its groups and pages, filtered to the pages with hits, each hit listed under its page. */
   const searchNav = computed(() => {
     const hits = searchHits();
     const term = q();

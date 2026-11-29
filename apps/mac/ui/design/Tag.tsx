@@ -30,7 +30,6 @@ export function Tag(props: { icon?: IconName | undefined; label: string; tone: T
       style={bgStyle()}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={look().iconTone} />}</If>
-      {/* A tag in a narrow card ends in an ellipsis instead of being cut mid-glyph. */}
       <Text class={`min-w-0 truncate text-xs font-medium ${look().textClass}`}>{props.label}</Text>
     </View>
   );

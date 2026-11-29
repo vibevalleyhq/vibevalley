@@ -215,7 +215,6 @@ export function AgentFaceOf(props: {
   runtime?: string | undefined;
   size?: number;
   showIdentity?: boolean | undefined;
-  /** With showIdentity, also print the name; cards keep only face + code and leave the name to the tooltip. */
   showName?: boolean | undefined;
   showMode?: boolean | undefined;
 }) {

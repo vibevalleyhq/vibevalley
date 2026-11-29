@@ -107,7 +107,6 @@ function TriageSuggestionList(props: { suggestions: readonly BacklogTriageSugges
   );
 }
 
-/** Every health row carries a right value: risk reasons when off track, otherwise the last commit or the current load. */
 function healthDetail(h: RepoHealth, now: number): string {
   if (h.status !== "on_track" && h.reasons.length > 0) return list(h.reasons.map((r) => t(`shared.repoHealthReason.${r}`)));
   if (h.lastCommitAt !== undefined) return t("web.issue.digest.healthLastCommit", { ago: ago(h.lastCommitAt, now) });

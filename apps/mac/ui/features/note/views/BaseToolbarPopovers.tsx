@@ -200,7 +200,6 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
     >
       <View testID="base-filter-popover" class="gap-2">
         <View class="flex-row items-center justify-between">
-          {/* And / or only means something once there are two rules to join. */}
           <If when={rules().length >= 2} else={<View />}>
             <View class="flex-row items-center gap-1">
               <View

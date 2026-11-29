@@ -12,7 +12,7 @@ import { initialOf, RuntimeBadge } from "./RuntimeBadge";
 const orchestratorLookOf = (agents: readonly Agent[], id = defaultOrchestrator): OrchestratorLook =>
   agents.find((a) => a.id === id)?.look.orchestrator ?? "farmer";
 
-/** Compact monospace badge showing a teammate's permanent `O-XX` / `W-XX` code; always neutral, since water blue means "in progress". */
+/** A teammate's permanent `O-XX` / `W-XX` code; always neutral, since water blue means "in progress". */
 export function AgentCodeBadge(props: { code?: string | undefined; external?: boolean | undefined; compact?: boolean | undefined }) {
   return (
     <If when={props.code?.trim()}>

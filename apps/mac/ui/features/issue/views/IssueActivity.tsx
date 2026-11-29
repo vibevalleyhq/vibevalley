@@ -142,7 +142,6 @@ function MessageRow(props: { message: ChatMessage; notes: readonly Note[]; now: 
   );
 }
 
-/** A routine milestone as one quiet line: dot, who and what, then the time. */
 function QuietMilestoneRow(props: { item: Extract<ActivityItem, { kind: "milestone" }>; now: number }) {
   const m = () => props.item.milestone;
   return (

@@ -22,7 +22,7 @@ function normalizeRepoArg(arg: string | undefined): string {
   return arg;
 }
 
-export const mcpHostsQuery = defineQuery({
+const mcpHostsQuery = defineQuery({
   key: (arg?: string) => ["runtime", "mcp", normalizeRepoArg(arg)],
   fetch: (arg: string | undefined, context) => {
     const repoPath = normalizeRepoArg(arg);

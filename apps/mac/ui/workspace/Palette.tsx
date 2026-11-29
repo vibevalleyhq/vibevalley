@@ -54,7 +54,7 @@ const recentSchema = z
   .array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), route: z.string().optional() }))
   .max(MAX_RECENT * 2)
   .catch([]);
-/** What the palette opened lately; icons not on today's list fall back to the row's own. */
+// Survives launches: it may name icons this version no longer has.
 const recentPalette = defineStored("palette.recent", recentSchema, []);
 
 const noteListSchema = z.array(NoteSchema);

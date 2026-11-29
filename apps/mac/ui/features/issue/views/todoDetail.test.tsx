@@ -226,12 +226,10 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
   await app.press("id:issue-edit-criteria-done");
   await fake.pumpUntil(app, () => app.count("id:issue-criteria-preview") === 1 && app.count("id:todo-criterion") === 3);
 
-  // Inspector TagEditor keeps its suggestions and input behind the click-to-edit toggle in resting state (#143).
   expect(app.count("id:issue-tag-toggle")).toBe(1);
   expect(app.count("id:issue-tag-input")).toBe(0);
   await app.press("id:issue-tag-toggle");
   await fake.pumpUntil(app, () => app.count("id:issue-tag-input") === 1);
-  // A tag nobody uses yet is offered by name (#222 U13.4).
   await app.type("id:issue-tag-input", "brand-new-tag");
   await fake.pumpUntil(app, () => app.count("id:tag-create") === 1);
   await app.press("id:issue-tag-toggle");
@@ -312,7 +310,6 @@ test("TodoDetail keeps delete out of the inspector: the top bar's more menu asks
   await fake.pumpUntil(app, () => app.count("id:issue-remove") === 1);
   await app.press("id:issue-remove");
   await fake.pumpUntil(app, () => app.count("id:issue-remove-dialog") === 1);
-  // The dialog asks about this issue and lists what goes with it.
   setLocale("zh");
   expect(app.texts()).toContain(t("web.issue.todo.removeBody"));
   expect(fake.calls.some((c) => c.op === "issue.delete")).toBe(false);

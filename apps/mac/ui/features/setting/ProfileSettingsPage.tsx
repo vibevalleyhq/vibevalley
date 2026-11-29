@@ -24,11 +24,11 @@ function presetImageUrl(dir: string | undefined, preset: string): string | undef
   return roleAvatarUrl(dir, preset);
 }
 
-/** One avatar tile's footprint: 44pt square plus an 8pt gap. */
+// Points: a tile's side and the gap between tiles.
 const AVATAR_TILE = 44;
 const AVATAR_GAP = 8;
 
-/** Columns that split `count` tiles into rows as even as the width allows, so the grid never ends in a lone short row. */
+/** Row lengths as even as the width allows, so the last row is never a lone tile. */
 export function avatarGridColumns(width: number, count: number): number {
   const fit = Math.max(1, Math.floor((width + AVATAR_GAP) / (AVATAR_TILE + AVATAR_GAP)));
   const rows = Math.ceil(count / fit);
@@ -47,7 +47,7 @@ function ProfileForm(props: { status: SettingsStatus }) {
   const assetsDir = useAssetsDir();
   const initial = untracked(() => props.status.profile);
 
-  // What the server holds; every change is saved as soon as it is made (a picked tile, an upload, a field left).
+  // The state the server confirmed; the signals below are the draft on top of it.
   const saved = signal<ProfileValues>({
     displayName: initial?.displayName ?? "",
     tagline: initial?.tagline ?? "",

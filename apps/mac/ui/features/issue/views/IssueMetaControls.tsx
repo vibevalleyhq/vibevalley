@@ -48,7 +48,6 @@ export function TagPills(props: { tags: readonly string[]; max?: number | undefi
   );
 }
 
-/** Clickable parent issue reference (`#10`) for cards and list rows; the title is in the tooltip. */
 export function ParentBadge(props: { parent: Issue; onOpen: (id: string) => void; testid?: string | undefined }) {
   const full = () => `#${props.parent.number} ${props.parent.title}`;
   return (
@@ -68,7 +67,6 @@ export function ParentBadge(props: { parent: Issue; onOpen: (id: string) => void
   );
 }
 
-/** Tag editor suggesting the tags already in use (most used first, narrowed as you type); a new one is offered by name. */
 export function TagEditor(props: {
   tags: readonly string[];
   disabled?: boolean | undefined;

@@ -87,7 +87,6 @@ function HarvestList(props: { copy: Copy["harvest"]["card"] }) {
         </span>
       </div>
 
-      {/* KPI summary row */}
       <dl class="mt-4 grid grid-cols-3 gap-2.5 text-center">
         <div class="rounded-sm border border-border-soft/30 bg-cream-100 px-2 py-2.5">
           <dt class="[clip-path:inset(50%)] whitespace-nowrap border-0 w-px h-px -m-px p-0 absolute overflow-hidden">{props.copy.commits}</dt>
@@ -117,7 +116,6 @@ function HarvestList(props: { copy: Copy["harvest"]["card"] }) {
         </div>
       </dl>
 
-      {/* Visual Harvest proofs: Before/After comparison slider + SVG flow + clean commit chain */}
       <div class="mt-3 grid grid-cols-[minmax(0,1fr)] sm:grid-cols-2 gap-2.5">
         <div class="rounded-sm border border-border-soft/30 bg-cream-100 p-2.5">
           <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-bark-800">

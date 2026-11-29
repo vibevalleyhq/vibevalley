@@ -60,7 +60,7 @@ export function estimateLabelWidth(text: string): number {
   return Math.ceil(w);
 }
 
-/** Hides rows below collapsed parents; rows arrive in depth-first order with `depth` set. */
+/** Rows arrive in depth-first order with `depth` set. */
 export function visibleTreeRows<R extends { readonly issue: { readonly id: string }; readonly depth: number; readonly isParent: boolean }>(
   rows: readonly R[],
   collapsed: ReadonlySet<string>,
@@ -214,7 +214,7 @@ export function IssueTimeline(props: {
     else next.add(id);
     collapsedParents.set(next);
   };
-  /** Whether a label centred on `centerX` (grid coordinates) sits fully inside the visible part of the grid. */
+  /** `centerX` is in grid coordinates; `half` is half the label's width. */
   const labelInView = (centerX: number, half: number) => {
     const vw = gridViewportWidth();
     if (vw <= 0) return true;

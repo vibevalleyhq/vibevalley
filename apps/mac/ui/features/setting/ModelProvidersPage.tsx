@@ -139,7 +139,6 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
   const draft = signal<ProviderUpdate>(editableProviderUpdate(start));
   const verifying = signal<string | undefined>(undefined);
   const baseUrlOpen = signal<Record<string, boolean>>({});
-  // Unconfigured vendors stay one compact line each until the user chooses to connect one.
   const expanded = signal<ReadonlySet<string>>(new Set());
   const error = signal<string | undefined>(undefined);
   const assetsDir = useAssetsDir();

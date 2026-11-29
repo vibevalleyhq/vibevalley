@@ -16,6 +16,10 @@ export const menuSeparatorClass = "my-1 h-px bg-line";
 
 export const startEllipsis: TextStyle = { textOverflow: "ellipsis-start" };
 
+export function formatDisplayPath(path: string): string {
+  return path.replace(/^\/(?:Users|home)\/[^/]+/u, "~");
+}
+
 function gitTonePair(tone: string | undefined): readonly [textClass: string, iconTone: string] {
   switch (tone) {
     case "modified":

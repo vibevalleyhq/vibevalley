@@ -159,11 +159,10 @@ export function CollaboratorCursor(props: {
 }
 
 /** A margin-pill label is 16px avatar + 2px padding each side + 1px border each side. */
-export const CARET_LABEL_HEIGHT = 22;
+const CARET_LABEL_HEIGHT = 22;
 /** How long a remote caret may sit still before its name label settles into a thin colored bar. */
-export const CARET_LABEL_IDLE_MS = 3000;
+const CARET_LABEL_IDLE_MS = 3000;
 
-/** Places a remote caret's name label just above the caret, flipping below it when there is no room above. */
 export function caretLabelPlacement(caret: { readonly top: number; readonly left: number; readonly height: number }): {
   top: number;
   left: number;
@@ -174,11 +173,7 @@ export function caretLabelPlacement(caret: { readonly top: number; readonly left
   return above >= 0 ? { top: above, left, below: false } : { top: caret.top + caret.height + 2, left, below: true };
 }
 
-/**
- * A remote caret's name label that sits above the caret and, after `CARET_LABEL_IDLE_MS` without movement,
- * fades into a thin bar in the peer's color so a parked collaborator does not cover the text being read.
- * `motionKey` changes whenever the caret moves (block, offset, selection end).
- */
+/** `motionKey` changes whenever the caret moves (block, offset, selection end). */
 export function CollaboratorCaretLabel(props: {
   readonly peer: PresenceBadgePeer;
   readonly testIdPrefix: string;

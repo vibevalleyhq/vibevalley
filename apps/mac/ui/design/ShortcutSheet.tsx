@@ -8,7 +8,6 @@ import { keyCap, shortcutPlaces, shortcuts } from "./shortcuts";
 
 const open = signal(false);
 
-/** Opens the shortcut sheet, as ? does: for a "keyboard shortcuts" entry in a page's menu or empty state. */
 export function openShortcutSheet() {
   open.set(true);
 }

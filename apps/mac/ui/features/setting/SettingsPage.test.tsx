@@ -30,13 +30,11 @@ test("SettingsPage lays out two levels: grouped nav entries, one page each, no i
     expect(app.count(`id:settings-section-${id}`)).toBe(1);
   }
   for (const gone of ["capabilities", "integrations", "data"]) expect(app.count(`id:settings-section-${gone}`)).toBe(0);
-  // Single-page groups (Personal, System) show no heading; multi-page groups do.
   expect(app.texts()).not.toContain("Personal");
   expect(app.texts()).not.toContain("System");
   expect(app.texts()).toContain("Preferences");
   expect(app.texts()).toContain("Connections");
 
-  // The old /settings/capabilities/skills lands on the flat Skills page.
   expect(app.count("id:settings-skills")).toBe(1);
   expect(app.count("id:skills-book")).toBe(1);
   expect(app.count("id:capabilities-subtab-memory")).toBe(0);
@@ -66,7 +64,6 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   await app.type("id:settings-search", "EverOS");
   expect(app.count("id:settings-search-results")).toBe(1);
   expect(app.count("id:settings-search-hit-memory-sources")).toBe(1);
-  // The nav stays: pages without hits go, the hit sits under its own page.
   expect(app.count("id:settings-section-general")).toBe(0);
   expect(app.count("id:settings-section-memory")).toBe(1);
 
@@ -84,7 +81,6 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   await fake.pumpUntil(app, () => app.count("id:appearance-specimen") === 1);
   expect(app.value("id:settings-search")).toBe("Theme");
 
-  // Arrow keys move the pick through hits; Escape clears the query and brings the whole nav back.
   await app.press("id:settings-search-clear");
   await app.type("id:settings-search", "font");
   const hitIds = () => ["mono-font", "terminal-font-size"].filter((id) => app.count(`id:settings-search-hit-${id}`) === 1);
@@ -124,7 +120,6 @@ test("SettingsPage splits Profile, General and Appearance into their own pages u
   for (const label of ["偏好", "模型", "能力", "连接", "个人资料", "通用", "外观", "模型商", "模型分配", "语音", "记忆", "技能", "数据与关于"]) {
     expect(zhTexts).toContain(label);
   }
-  // Profile no longer shares a page with General or Appearance.
   expect(zh.app.count("id:start-workbench")).toBe(0);
   expect(zh.app.count("id:theme-dark")).toBe(0);
 
@@ -305,12 +300,10 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
   });
   await fake.pumpUntil(app, () => app.count("id:readiness") === 1);
 
-  // The Voice page collapses the 3 identical MOSS account warnings into a single concise row.
   expect(app.count("id:readiness-row-lacking")).toBe(1);
   expect(app.count("id:readiness-fix")).toBe(1);
   expect(app.texts()).toContain("MOSS Live、实时视觉、通话：还没有 MOSS 账号");
 
-  // The fix link opens /settings/providers, which omits the redundant self-pointing 去设置 link.
   await app.press("id:readiness-fix");
   await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1);
   expect(app.count("id:readiness-row-ready")).toBe(1);
@@ -318,7 +311,6 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
   expect(app.count("id:readiness-fix")).toBe(0);
   expect(app.texts()).toContain("通话：还没有 MOSS 账号");
 
-  // Switching to another entry keeps only the target page selected.
   await app.press("id:settings-section-general");
   await fake.pumpUntil(app, () => app.count("id:settings-general") === 1);
   expect(app.count("id:model-providers-form")).toBe(0);
@@ -499,14 +491,11 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
   await fake.pumpUntil(app, () => app.count("id:models-empty-cta") === 1);
   expect(app.count("id:models-scene-summary")).toBe(1);
   expect(app.count("id:scene-select-orchestrator-trigger")).toBe(0);
-  // Model routing and Providers are separate nav entries now, not tabs of one page.
   expect(app.count("id:models-subtab")).toBe(0);
   expect(app.count("id:settings-section-models")).toBe(1);
   expect(app.count("id:settings-section-providers")).toBe(1);
 
-  // Clicking CTA on empty Scene Policy navigates to /settings/models/providers.
   await app.press("id:models-go-providers");
-  // No scene pickers are shown before any model exists; the page lists the routable scenes instead.
   await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-row-deepseek") === 1);
   for (const id of ["moss", "minimax", "kimi", "openrouter", "openai", "anthropic", "gemini", "custom"]) {
     expect(app.count(`id:provider-row-${id}`)).toBe(1);

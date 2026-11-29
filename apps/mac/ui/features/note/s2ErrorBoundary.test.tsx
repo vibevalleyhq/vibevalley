@@ -39,7 +39,6 @@ function probeHost(nodes: Map<string, DesignProbeNode>, rich?: () => undefined):
 test("ErrorBoundary isolates crashes in WidgetBlockView, SvgArtifactBlockView, DollyMotionBlockView, and NoteCanvas and recovers on retry", () => {
   setLocale("en");
 
-  // 1. WidgetBlockView containment + retry recovery + healthy sibling unaffected
   const widgetNodes = new Map<string, DesignProbeNode>();
   let failWidget = true;
   let siblingMounted = false;
@@ -78,7 +77,6 @@ test("ErrorBoundary isolates crashes in WidgetBlockView, SvgArtifactBlockView, D
   expect(widgetNodes.has("doc-widget-reset-w_crash")).toBe(true);
   widgetDispose();
 
-  // 2. SvgArtifactBlockView containment + retry recovery
   const svgNodes = new Map<string, DesignProbeNode>();
   let failSvg = true;
   const svgDispose = mount(() => (
@@ -107,7 +105,6 @@ test("ErrorBoundary isolates crashes in WidgetBlockView, SvgArtifactBlockView, D
   expect(svgNodes.has("doc-svg-toggle-edit-svg_crash")).toBe(true);
   svgDispose();
 
-  // 3. DollyMotionBlockView containment + retry recovery
   const dollyNodes = new Map<string, DesignProbeNode>();
   let failDolly = true;
   const dollyBlock = {
@@ -137,7 +134,6 @@ test("ErrorBoundary isolates crashes in WidgetBlockView, SvgArtifactBlockView, D
   expect(dollyNodes.has("doc-dolly-play-dolly_crash")).toBe(true);
   dollyDispose();
 
-  // 4. NoteCanvas containment + retry recovery
   const canvasNodes = new Map<string, DesignProbeNode>();
   let failCanvas = true;
   const canvasProps = {} as { readonly id: string };

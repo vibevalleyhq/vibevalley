@@ -86,7 +86,7 @@ const SCENE_GROUPS: readonly {
   },
 ];
 
-/** "Chat & Text · Chat": the capability a group's pickers need is said once in its heading, not on every row. */
+/** <group> · <capabilities>, the capabilities every scene in the group needs. */
 function sceneGroupTitle(group: (typeof SCENE_GROUPS)[number]): string {
   const caps = [...new Set(group.scenes.map((x) => requiredCapabilityForScene(x.scene)))];
   return t("web.provider.sceneGroupTitle", {

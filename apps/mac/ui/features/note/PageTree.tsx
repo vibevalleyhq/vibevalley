@@ -57,7 +57,7 @@ function isDescendant(byId: ReadonlyMap<string, Note>, candidateId: string, ance
 }
 
 /** Collapsible hierarchical PageTree with search, 3+1 root/subpage creation, and cycle-safe `note.tree.move`. */
-/** Same inset as the sidebar's other rows (`px-2`), so tree icons line up with "All recent". */
+/** The same inset as the sidebar's other rows, so tree icons line up with "All recent". */
 const TREE_INSET = 8;
 const TREE_STEP = 12;
 
@@ -374,7 +374,7 @@ function PageTreeRow(props: {
       class={`group relative h-7 flex-row items-center gap-1 rounded-md pr-7 ${props.active ? "bg-selected" : "hover:bg-hover"}`}
       style={{ paddingLeft: TREE_INSET + props.row.depth * TREE_STEP }}
     >
-      {/* Rows line up with the sidebar's other items; on a parent the disclosure takes the icon's place on hover instead of reserving a column. */}
+      {/* On a parent the disclosure takes the icon's place on hover instead of reserving a column. */}
       <If when={props.row.hasChildren}>
         <View
           role="button"

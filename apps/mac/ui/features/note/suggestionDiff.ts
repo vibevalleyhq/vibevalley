@@ -1,4 +1,4 @@
-/** Splits a before/after pair into a shared prefix, the changed middles and a shared suffix (by code point). */
+// By code point: an emoji or surrogate pair is never cut in half.
 export function splitSuggestionDiff(before: string, after: string): { pre: string; del: string; ins: string; suf: string } {
   const a = Array.from(before);
   const b = Array.from(after);
@@ -21,11 +21,6 @@ export interface SuggestionDiffLine {
   readonly suf: string;
 }
 
-/**
- * The rows a suggestion card shows, read top to bottom as before → after:
- * `removed` is the current text with the span that goes away (red), `added` is the suggested text with the span that comes in (green).
- * A whole-block delete removes everything and adds nothing.
- */
 export function suggestionDiffLines(before: string, after: string, isDelete: boolean): { removed?: SuggestionDiffLine; added?: SuggestionDiffLine } {
   if (isDelete) return before === "" ? {} : { removed: { pre: "", changed: before, suf: "" } };
   const d = splitSuggestionDiff(before, after);

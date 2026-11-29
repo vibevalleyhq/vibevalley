@@ -189,7 +189,6 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
   expect(third!.x).toBeGreaterThan(second!.x);
   expect(app.count("id:library-note-cover-p-doc-covered-scrim")).toBe(0);
 
-  // Card actions sit on the title row below the preview, and the title row yields their width on hover.
   const preview = app.layout("id:library-note-preview-p-doc")!;
   const actions = app.layout("id:library-note-actions-p-doc")!;
   expect(actions.y).toBeGreaterThanOrEqual(preview.y + preview.height);

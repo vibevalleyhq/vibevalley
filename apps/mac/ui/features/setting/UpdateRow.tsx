@@ -361,7 +361,7 @@ export function CommandLineRow(props: { state: Accessor<CommandLineState | undef
           hint={hint(s())}
           last={props.last}
           below={
-            // A file already at the link is a problem to clear, not a description: say so in the warning tone and offer where to find it.
+            // A file already at the link is a problem to clear, not a description.
             <If when={s().taken}>
               <>
                 <View testID="cli-taken" role="alert" class="min-w-0 flex-1 flex-row items-start gap-1.5">

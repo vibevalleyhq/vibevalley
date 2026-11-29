@@ -231,7 +231,6 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   expect(app.count("id:timeline-lane-i-extra-a >> id:timeline-bar >> text:Calendar overlap A")).toBe(0);
   expect(app.count("id:timeline-lane-i-extra-a >> id:timeline-bar-external-label >> text:Calendar overlap A")).toBe(1);
 
-  // Only the parent row gets a disclosure toggle; collapsing it hides the child row and its bar (#210 U4.3).
   expect(app.count("id:timeline-row-toggle")).toBe(1);
   await app.press("id:timeline-row-toggle");
   await fake.pumpUntil(app, () => app.count("id:timeline-row") === 3);
@@ -239,7 +238,6 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   await app.press("id:timeline-row-toggle");
   await fake.pumpUntil(app, () => app.count("id:timeline-row") === 4);
 
-  // Today is marked by its own chip on the axis, not by breaking the tick step (#210 U4.1 / U4.6).
   expect(app.count("id:timeline-today-chip")).toBe(1);
   expect(app.shows("id:timeline-today-chip >> text:今天")).toBe(true);
 
@@ -328,7 +326,6 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   expect(app.texts()).toContain("2026 年 11 月");
   expect(app.count("id:calendar-today-badge")).toBe(1);
 
-  // Weekday headings share the day numbers' left edge, and today's badge does not push its pills down (#210 U4.7 / U4.8).
   const monHead = app.layout("text:周一");
   const firstDayNum = app.layout("id:calendar-day-num-2026-10-26");
   expect(monHead && firstDayNum ? Math.abs(monHead.x - firstDayNum.x) <= 1 : false).toBe(true);

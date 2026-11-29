@@ -187,7 +187,6 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
             onRemove={(id) => dispatch({ kind: "removeAttachment", id })}
             testid="issue-new-attachments"
           />
-          {/* One control language: each field a quiet pill (mark, value, arrow) that names itself on hover. */}
           <View class="flex-row flex-wrap items-center gap-1">
             <FieldPill label={t("web.issue.new.statusHint")}>
               <View testID="issue-new-status" accessibilityLabel={t("web.issue.detail.status")} class="h-7 flex-row items-center gap-1.5 px-2">
@@ -349,7 +348,6 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
   );
 }
 
-/** A form field as a quiet pill: an optional leading mark, then the control; hovering names the field. */
 function FieldPill(props: { label: string; icon?: JSX.Element; class?: string; children: JSX.Element }) {
   return (
     <View tooltip={<Bubble text={props.label} />} class={`min-w-0 flex-row items-center ${props.class ?? ""}`}>

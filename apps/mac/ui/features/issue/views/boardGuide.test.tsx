@@ -384,7 +384,6 @@ test("regression: Board cards and List rows omit full-body hover tooltips while 
   );
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1 && app.count("id:card-attachments") === 1);
 
-  // Hovering the Board card past the tooltip delay must not pop up cardLook.detail ("写于 …").
   await app.hover("id:issue-card");
   await app.wait(TOOLTIP_DELAY_MS + 100);
   const boardHoverTexts = app.texts().join("\n");

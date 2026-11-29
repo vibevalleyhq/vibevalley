@@ -71,7 +71,7 @@ export function MessageList(props: {
   filter?: string | undefined;
   point?: number | undefined;
   emptyText: string;
-  /** An empty channel offers a few first things to say; pressing one puts it in the box. */
+  /** A few first things to say, offered in an empty channel. */
   starters?: boolean | undefined;
 }) {
   const collab = useCollabSlice();

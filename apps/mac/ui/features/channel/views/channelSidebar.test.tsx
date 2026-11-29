@@ -340,7 +340,6 @@ test("Missing orchestrator keys sit inside the composer, retitle its placeholder
   const menu = app.layout("id:mentions");
   const alert = app.layout("id:channel-readiness-alert");
   expect(menu!.width).toBeLessThanOrEqual(360);
-  // The menu opens above the box, so the alert inside the box stays in view.
   expect(menu!.y + menu!.height).toBeLessThanOrEqual(alert!.y + 8);
 });
 

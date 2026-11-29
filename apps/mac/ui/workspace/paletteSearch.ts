@@ -19,7 +19,6 @@ export interface PaletteEntryMeta {
   readonly target?: string;
 }
 
-/** Something opened from the palette lately, remembered on this machine. */
 export interface RecentPaletteEntry {
   readonly id: string;
   readonly label: string;
@@ -29,7 +28,6 @@ export interface RecentPaletteEntry {
 
 export const MAX_RECENT = 5;
 
-/** Puts `entry` first, once, keeping at most MAX_RECENT. */
 export function rememberRecent(list: readonly RecentPaletteEntry[], entry: RecentPaletteEntry): readonly RecentPaletteEntry[] {
   return [entry, ...list.filter((e) => e.id !== entry.id)].slice(0, MAX_RECENT);
 }
@@ -218,7 +216,6 @@ export function buildStaticPaletteEntries(baseItems: readonly PaletteEntryInput[
   return { items, metaById };
 }
 
-/** The id a row stands for: a recent row's own entry, or the row itself. */
 export function paletteTarget(id: string, meta: PaletteEntryMeta | undefined): string {
   return meta?.target ?? id;
 }

@@ -65,8 +65,6 @@ export function BarButton(props: {
   );
 }
 
-/** Avatar for a chat row: a direct shows its peer's face with a presence dot; a channel a tinted tile with the chat icon, its
- * orchestrator's face in the corner when the tile is big enough to read it. */
 export function ChannelAvatar(props: { channel: Channel | undefined; size?: number | undefined; dot?: DotTone | undefined }) {
   const orchestrators = useOrchestrators();
   const size = () => props.size ?? 36;

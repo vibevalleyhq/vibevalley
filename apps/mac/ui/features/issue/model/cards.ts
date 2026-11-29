@@ -125,7 +125,7 @@ export type BoardCard = (
 
 export const cardRepo = (c: BoardCard) => c.issue.repo;
 export const cardAgent = (c: BoardCard) => assignedAgentOf(c.issue);
-export const cardTags = (c: BoardCard) => c.issue.tags ?? [];
+const cardTags = (c: BoardCard) => c.issue.tags ?? [];
 
 export function buildCards(
   rows: IssueHistory[],

@@ -92,7 +92,6 @@ test("AgentsPage uses unified top bar, localizes API-key readiness errors with c
   expect(app.texts().some((line) => line.includes("no DeepSeek API key is set"))).toBe(false);
   expect(app.count("id:agent-card-fix-laozhou")).toBe(1);
 
-  // A short roster previews one row of starter templates; the toggle expands the full gallery with its category filter.
   expect(app.count("id:agents-templates-preview")).toBe(1);
   expect(app.count("id:templates-category-filter")).toBe(0);
   await app.press("id:agents-templates-toggle");
@@ -212,7 +211,6 @@ test("AgentsPage renders O-XX/W-XX codes, Managed vs External mode badges, and s
   expect(app.texts()).toContain("本机调度");
   expect(app.texts()).toContain("外部接入");
   expect(app.count("id:agent-card-error")).toBe(1);
-  // The main assistant row keeps the toggle column with an always-on marker so every row has the same columns.
   expect(app.count("id:orchestrator-always-on")).toBe(1);
 
   await app.type("id:agents-search", "W-04");

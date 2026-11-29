@@ -205,7 +205,6 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
   const toDone = fake.calls.findLast((c) => c.op === "issue.status.update");
   expect((toDone?.payload as { status?: string } | undefined)?.status).toBe("done");
 
-  // A closed issue says why its panel is read-only, with reopen right there (to do first, the backlog in its menu).
   expect(app.texts()).toContain(t("web.issue.todo.closedDone"));
   expect(app.count("id:todo-reopen")).toBe(1);
   await app.press("id:todo-reopen-where");
@@ -215,7 +214,6 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
   await fake.pumpUntil(app, () => (fake.calls.findLast((c) => c.op === "issue.status.update")?.payload as { status?: string } | undefined)?.status === "todo");
   await fake.pumpUntil(app, () => app.count("id:todo-closed-note") === 0);
 
-  // Each one-click status change says what it became and can be undone from its toast.
   expect(app.texts()).toContain(t("web.issue.changedTo", { field: t("web.issue.todo.status"), value: t("shared.status.todo") }));
   const undos = app.count("id:toast-undo");
   expect(undos).toBeGreaterThan(0);

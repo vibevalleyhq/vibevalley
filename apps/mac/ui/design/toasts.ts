@@ -2,7 +2,6 @@ import { signal, untracked } from "nsh";
 
 export type Tone = "info" | "bad";
 
-/** One button on a toast: the way back from what the toast reports. */
 export interface ToastAction {
   readonly label: string;
   readonly run: () => unknown;
@@ -31,9 +30,9 @@ export const toasts = {
   },
 };
 
-/** A plain toast is read in four seconds; one with a way back stays a beat longer so the hand can reach it. */
-export const TOAST_MS = 4000;
-export const TOAST_ACTION_MS = 5000;
+/** A toast with a way back stays a beat longer, so the hand can reach it. */
+const TOAST_MS = 4000;
+const TOAST_ACTION_MS = 5000;
 
 let last = 0;
 
@@ -41,7 +40,6 @@ function drop(id: number) {
   toasts.update((items) => items.filter((t) => t.id !== id));
 }
 
-/** A line at the bottom: what happened, or why it did not; with `undo`, the way back for five seconds. */
 export function toast(text: string, tone: Tone = "info", options?: ToastOptions) {
   const id = ++last;
   const action = options?.undo
@@ -54,7 +52,7 @@ export function toast(text: string, tone: Tone = "info", options?: ToastOptions)
   return id;
 }
 
-/** Runs a toast's way back once and takes the toast down, so a second press cannot undo twice. */
+/** Drops the toast before running it, so a second press cannot undo twice. */
 export function runToastAction(id: number) {
   const item = untracked(list).find((t) => t.id === id);
   if (!item?.action) return;

@@ -18,19 +18,16 @@ import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import type { Tone } from "../model/cards";
 
-/** The one destructive act of an issue, offered at the bottom of the top bar's more menu instead of in the panel. */
 export interface IssueDangerAction {
   readonly label: string;
   readonly testid: string;
   /** Asked in a dialog first; left out when the act opens a dialog of its own. */
   readonly question?: string | undefined;
-  /** What else goes with it, listed under the question (sub-issues unlinked, attachments, the body note). */
   readonly consequences?: readonly string[] | undefined;
   readonly disabled?: boolean | undefined;
   readonly run: () => unknown;
 }
 
-/** The parent an issue sits under, shown as a step of the top bar's breadcrumb. */
 export interface IssueParentCrumb {
   readonly id: string;
   readonly number?: number | undefined;
@@ -101,7 +98,6 @@ export function createIssueChrome(): IssueChrome {
   };
 }
 
-/** Puts the issue's destructive act in the top bar's more menu while the panel is up. */
 export function useIssueDanger(action: () => IssueDangerAction | undefined) {
   const chrome = IssueChromeContext();
   effect(() => {
@@ -277,11 +273,7 @@ export function IssueSheet(props: { heading: JSX.Element; main: JSX.Element; sid
   );
 }
 
-/** A label and its value, the label in a narrow muted column. */
-/**
- * One label/value row. Every row ends in a 28px slot so value controls line up: rows whose control already
- * ends in a clear/add button (`trailing`) fill it themselves, the rest get an empty spacer.
- */
+/** Every row ends in a 28px slot so value controls line up: rows whose control already ends in a clear/add button (`trailing`) fill it themselves, the rest get an empty spacer. */
 export function Property(props: { label: string; icon?: JSX.Element; align?: "center" | "start"; inset?: boolean; trailing?: boolean; children: JSX.Element }) {
   const start = () => props.align === "start";
   return (
@@ -437,12 +429,11 @@ export function Pick<V extends string>(props: {
   searchable?: boolean | undefined;
   searchPlaceholder?: string | undefined;
   emptyText?: string | undefined;
-  /** A mark before each choice, the same one the board shows for it (a status's ring, a priority's bars). */
+  /** The same mark the board shows for the value. */
   optionMark?: ((value: V) => JSX.Element) | undefined;
 }) {
   const shown = () => props.options.find((o) => o.value === props.value)?.label ?? props.placeholder ?? "";
   const known = (v: string): v is V => props.options.some((o) => o.value === v);
-  // A choice's value is fixed for its row, so its mark is drawn once.
   const markOf = (v: string) => (known(v) ? props.optionMark?.(v) : undefined);
   return (
     <If
@@ -481,7 +472,6 @@ export function Pick<V extends string>(props: {
   );
 }
 
-/** A property value that cannot be changed here: muted, with a lock where an editable row has its arrow. */
 export function ReadOnlyValue(props: { children: string; empty?: boolean | undefined }) {
   return (
     <View testID="readonly-value" class="min-h-7 min-w-0 flex-1 flex-row items-center gap-1">
@@ -525,7 +515,6 @@ export function IssueNumberPill(props: { number: number }) {
   );
 }
 
-/** The parent step of the top bar's breadcrumb (`Issues › #4 › #5`); the title is in the tooltip. */
 export function IssueParentCrumbView() {
   const chrome = IssueChromeContext();
   return (
@@ -552,7 +541,6 @@ export function IssueParentCrumbView() {
   );
 }
 
-/** Hands the issue's parent to the top bar's breadcrumb, so the page body keeps only the title. */
 export function IssueTrail(props: {
   parentId?: string | undefined;
   parent?: Pick<Issue, "number" | "title"> | undefined;

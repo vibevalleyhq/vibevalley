@@ -158,10 +158,6 @@ export const groupFoldKey = (group: WorktreeGroup) => `wt:${group.path}`;
 export const isRepoExpandable = (repo: RepoNode) => repo.groups.length > 1 || (repo.groups[0]?.tabs.length ?? 0) > 0;
 export const isGroupExpandable = (group: WorktreeGroup) => group.tabs.length > 0;
 
-export function formatDisplayPath(path: string): string {
-  return path.replace(/^\/(?:Users|home)\/[^/]+/u, "~");
-}
-
 export function normPath(p: string | undefined): string {
   if (!p) return "";
   const trimmed = p.replace(/\/+$/u, "");

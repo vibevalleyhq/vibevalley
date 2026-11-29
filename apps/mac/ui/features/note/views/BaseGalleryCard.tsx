@@ -49,7 +49,7 @@ export function BaseDecorationBanner(props: {
     },
   });
 
-  // Only a cover earns its own band; a tinted subtitle strip under the title bar read as a taller title bar. The subtitle sits in the toolbar instead.
+  // Only a cover earns its own band: a subtitle strip under the title bar read as a taller title bar.
   return (
     <If when={coverSrc() !== undefined}>
       <View testID="base-decoration-banner" class="relative shrink-0 overflow-hidden border-b border-line">

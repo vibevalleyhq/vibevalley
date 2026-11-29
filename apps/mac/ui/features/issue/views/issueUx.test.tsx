@@ -648,7 +648,6 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
   await app.press("text:+3d");
   await fake.pumpUntil(app, () => app.count("id:issue-new-dates") === 1);
 
-  // The form shows where the issue lands and takes a priority up front, in the same quiet pills (#222 U13.2/U13.3).
   expect(app.shows(`id:issue-new-status >> text:${t("shared.status.backlog")}`)).toBe(true);
   await app.press("id:issue-new-priority-trigger");
   await fake.pumpUntil(app, () => app.count(`text:${t("shared.priority.high")}`) >= 1);
@@ -827,7 +826,6 @@ test("Searchable OwnerPicker sets owner on NewIssue, TodoDetail, and IssueDetail
     owner: { kind: "agent", id: "xiaolin" },
   });
 
-  // The one-click owner change offers its way back: undo sets the owner it had before (#220 U11.1).
   await fake.pumpUntil(app, () => app.count("id:toast-undo") >= 1);
   const updatesBeforeUndo = fake.calls.filter((c) => c.op === "issue.update").length;
   await app.press(`id:toast-undo >> nth=${app.count("id:toast-undo") - 1}`);
@@ -912,7 +910,6 @@ test("Group By renders collapsible groups across Kanban & List, and hierarchy mo
 
   await app.press("id:display");
   await fake.pumpUntil(app, () => app.count("id:display-menu") === 1);
-  // The board's keys are listed where people tune the board (#221 U12.1).
   expect(app.shows(`id:display-keys >> text:${t("web.issue.display.keyMove")}`)).toBe(true);
   await pickGroupBy("owner");
   await fake.pumpUntil(app, () => app.count("id:issue-group-user:self") === 1);
@@ -1494,7 +1491,6 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
   expect(app.count("id:card-tags")).toBe(0);
   expect(app.count("id:card-date")).toBe(0);
   expect(app.count("id:card-owner")).toBe(0);
-  // The child's parent badge still names #701; only the card's own number is hidden.
   expect(app.texts().filter((text) => text === "#701")).toHaveLength(1);
 
   const compactCardBox = app.layout("id:issue-card >> nth=0")!;
@@ -1600,11 +1596,9 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   });
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
 
-  // Kanban card owner keeps the face only; code and name live in the tooltip and the detail page.
   expect(app.shows("id:card-owner >> text:W-04")).toBe(false);
   expect(app.shows("id:card-owner >> text:Antigravity")).toBe(false);
 
-  // List row owner shows face + code only; the name is in the tooltip so the title keeps its room.
   await app.press("id:issue-view-list");
   await fake.pumpUntil(app, () => app.count("id:issue-list") === 1);
   expect(app.shows("id:row-owner >> text:W-04")).toBe(true);

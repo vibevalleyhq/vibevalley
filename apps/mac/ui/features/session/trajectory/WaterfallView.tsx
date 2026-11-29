@@ -24,7 +24,6 @@ export function WaterfallView(props: {
   const gap = 3;
   const between = 4;
   const fall = createMemo(() => props.waterfall ?? projectTrajectory(props.steps, props.end)?.waterfall ?? { runs: [], spans: [] });
-  // Empty lanes fold away; a quiet note says which kind of call this session never made.
   const shownLanes = createMemo(() => lanes.filter((l) => fall().spans.some((span) => span.lane === l)));
   const missingNotes = createMemo(() => {
     const shown = shownLanes();

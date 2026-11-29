@@ -104,7 +104,6 @@ test("ModelProvidersPage lists unconfigured providers compactly, connects deepse
   });
   await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1 && app.count("id:provider-row-deepseek") === 1);
 
-  // Unconfigured vendors are one compact row each (card only once connected); every adapter appears exactly once.
   for (const adapter of ProviderConnectionAdapterValues) {
     expect(app.count(`id:provider-card-${adapter}`) + app.count(`id:provider-row-${adapter}`)).toBe(1);
   }
@@ -205,12 +204,10 @@ test("ModelsPage scene rows: capability in the group heading, switch under the h
   expect(app.shows("id:scene-group-groupChat >> text:Chat & Text · Chat")).toBe(true);
   expect(app.shows("id:scene-group-groupVoice >> text:Voice & Dictation · ASR / TTS")).toBe(true);
 
-  // Chat has a model: a picker. Speech has none: one action to the next step, no disabled picker.
   expect(app.count("id:scene-select-orchestrator-trigger")).toBe(1);
   expect(app.count("id:scene-select-speech-trigger")).toBe(0);
   expect(app.count("id:scene-add-provider-speech")).toBe(1);
 
-  // Secondary controls sit under the row's words, not between them and the picker.
   const toggle = app.layout("id:scene-web-search-orchestrator")!;
   const picker = app.layout("id:scene-select-orchestrator-trigger")!;
   expect(toggle.x + toggle.width).toBeLessThan(picker.x);

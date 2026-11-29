@@ -23,7 +23,7 @@ import {
   toggleBoardField,
 } from "../model/display";
 
-// The keys IssuesPage binds on the board (c, j/k or arrows, enter, e) plus the global sheet.
+// As the board's keymap in IssuesPage binds them plus the global sheet: change the two together.
 const boardKeys = [
   { say: "web.issue.display.keyNew", keys: ["C"] },
   { say: "web.issue.display.keyMove", keys: ["J", "K"] },
@@ -168,7 +168,6 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
             </Each>
           </View>
         </View>
-        {/* The board's keys, where people look to change how it works; ? opens every shortcut. */}
         <View testID="display-keys" class="gap-1 border-t border-line pt-2.5">
           <Text class="text-xs font-medium text-muted">{t("web.issue.display.keys")}</Text>
           <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1.5">

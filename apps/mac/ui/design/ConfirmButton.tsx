@@ -12,12 +12,7 @@ import { Bubble } from "./Tip";
 import { mix, tone as toneColor } from "./tone";
 import { verb } from "./verbs";
 
-/**
- * A press that asks first.
- * tone="danger" is a destructive act: it asks in a small dialog titled `question` that lists `consequences`,
- * with a solid confirm bottom-right, away from the trigger, so a double click cannot fall through.
- * Other tones ask in a light bubble under the trigger.
- */
+/** Danger asks in a dialog with the confirm bottom-right, away from the trigger so a double click cannot fall through; other tones ask in a bubble under the trigger. */
 export function ConfirmButton(props: {
   label: string;
   question?: string;
@@ -94,11 +89,7 @@ export function ConfirmButton(props: {
   );
 }
 
-/**
- * The ask before a destructive act, for a trigger of your own (a "···" item, an icon): a small dialog titled `question`
- * that lists `consequences`, says it cannot be undone, and keeps 取消 and a solid confirm bottom-right.
- * Confirming closes it (onClose) and then runs onConfirm. Test ids: `${testid}-dialog`, `${testid}-sure`.
- */
+/** For a trigger of your own (a "···" item, an icon): confirming closes it (onClose) and then runs onConfirm. Test ids: `${testid}-dialog`, `${testid}-sure`. */
 export function ConfirmDialog(props: {
   open: boolean;
   onClose: () => void;

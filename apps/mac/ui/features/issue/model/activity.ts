@@ -133,12 +133,26 @@ export function mergeIssueActivity(milestones: readonly Milestone[], messages: r
     .map((entry) => entry.item);
 }
 
-/** Milestones that only record routine progress; they render as one quiet line and fold when consecutive. */
-const QUIET_MILESTONES = new Set<Milestone["kind"]>(["opened", "refined", "started", "accepted", "closed", "stopped"]);
+/** Routine progress milestones render as one quiet line and fold when consecutive. */
+function isQuietMilestoneKind(kind: Milestone["kind"]): boolean {
+  switch (kind) {
+    case "opened":
+    case "refined":
+    case "started":
+    case "accepted":
+    case "closed":
+    case "stopped":
+      return true;
+    case "reported":
+    case "asked":
+    case "failed":
+    case "rejected":
+      return false;
+  }
+}
 
-/** True for a routine milestone with nothing extra to show (no run summary, no attached run steps). */
-export function isQuietMilestone(item: ActivityItem): boolean {
-  return item.kind === "milestone" && QUIET_MILESTONES.has(item.milestone.kind) && !item.milestone.said && !item.attachRunSteps;
+function isQuietMilestone(item: ActivityItem): boolean {
+  return item.kind === "milestone" && isQuietMilestoneKind(item.milestone.kind) && !item.milestone.said && !item.attachRunSteps;
 }
 
 export type ActivityRow =
@@ -151,10 +165,6 @@ const dayKeyOf = (at: number) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
-/**
- * Lays the merged activity out for reading: a day header whenever the date changes, `comments` keeps
- * only messages, and runs of three or more quiet milestones collapse into one fold unless expanded.
- */
 export function arrangeActivity(
   items: readonly ActivityItem[],
   opts: { readonly filter: "all" | "comments"; readonly expanded: ReadonlySet<string> },

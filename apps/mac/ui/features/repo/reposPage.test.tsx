@@ -166,14 +166,12 @@ test("ReposPage displays SSOT repo health status badge and breakdown card", asyn
   expect(app.texts().some((line) => line.includes("Stuck issues need attention"))).toBe(true);
   expect(app.texts().some((line) => line.includes("Overdue issues past due date"))).toBe(true);
 
-  // The verdict carries the status color; non-zero risk counts are links, zero counts stay plain.
   expect(app.count("id:repo-health-verdict")).toBe(1);
   expect(app.count("id:repo-risk-blocked")).toBe(1);
   expect(app.count("id:repo-risk-stuck")).toBe(1);
   expect(app.count("id:repo-risk-overdue")).toBe(1);
   expect(app.count("id:repo-risk-failed-checks")).toBe(0);
 
-  // Add is the primary action in the page's own top bar, and the count time shares the refresh row.
   expect(app.count("id:repos-toolbar")).toBe(1);
   expect(app.count("id:desk")).toBe(0);
   const toolbar = app.layout("id:repos-toolbar")!;

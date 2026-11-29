@@ -132,8 +132,6 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-view-switcher-table");
   await app.waitFor("id:base-table-view");
 
-  // Row = Page drawer: one cycling layout control (side → modal → full → side), close stays reachable,
-  // linked row opens existing page; unlinked row creates page.
   await app.press("id:base-row-peek-r1");
   await app.waitFor("id:base-row-drawer");
   expect(app.count("id:base-row-mode-cycle")).toBe(1);
@@ -221,7 +219,6 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
   await app.waitFor("id:note-base-view");
 
-  // First press on an unselected cell only selects it; the second press opens the picker.
   await app.press("id:base-cell-select-r1-c_status");
   expect(app.count("id:base-cell-select-opt-r1-c_status-todo")).toBe(0);
   await app.press("id:base-cell-select-r1-c_status");
@@ -229,19 +226,16 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   expect(app.count("id:base-cell-select-clear-r1-c_status")).toBe(1);
   await app.press("id:base-cell-select-opt-r1-c_status-done");
 
-  // Header → quick menu → sort writes a single-rule view and the toolbar names it.
   await app.press("id:base-col-header-c_score");
   await app.waitFor("id:base-col-menu-c_score");
   await app.press("id:base-col-menu-desc-c_score");
   await app.waitFor("text:Sort: Score descending");
 
-  // Edit field… → a kind change asks once more before saving.
   await app.press("id:base-col-header-c_score");
   await app.press("id:base-col-menu-edit-c_score");
   await app.waitFor("id:base-schema-popover-c_score");
   expect(app.count("id:base-schema-kind-warning-c_score")).toBe(0);
 
-  // Delete from the menu asks in a dialog that says what goes with it; cancel keeps the column.
   await app.press("id:base-col-header-c_url");
   await app.press("id:base-col-menu-delete-c_url");
   await app.waitFor("id:base-col-delete-c_url-dialog");
@@ -249,7 +243,6 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   await app.press(`id:base-col-delete-c_url-dialog >> text:${t("web.base.verb.cancel")}`);
   expect(app.count("id:base-col-delete-c_url-dialog")).toBe(0);
 
-  // The inline footer row adds a row and opens its empty title for typing.
   await app.press("id:base-add-row-inline");
   await app.waitFor("text:upsert:new");
   await app.waitFor("id:base-cell-input-r-3-c_title");
@@ -259,7 +252,6 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   await app.press("id:base-col-delete-c_url-sure");
   await app.waitFor("text:mutateCol:delete:c_url");
 
-  // A row's rare actions sit behind ⋯; deleting asks in a dialog before the row and its page go.
   await app.press("id:base-row-peek-r1");
   await app.waitFor("id:base-row-drawer");
   expect(app.count("id:base-row-delete")).toBe(0);

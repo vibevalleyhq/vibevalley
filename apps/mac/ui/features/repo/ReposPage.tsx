@@ -260,7 +260,6 @@ function RepoHealthCard(props: { health: RepoHealth }) {
   );
 }
 
-/** A risk count: quiet at zero; otherwise warning-colored and a link to this repo's issues. */
 function RiskStat(props: { label: string; count: number; href: string; testid: string }) {
   return (
     <If when={props.count > 0} else={<Stat label={props.label} value={String(props.count)} />}>

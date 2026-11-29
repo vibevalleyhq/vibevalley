@@ -1482,7 +1482,6 @@ const tooltipRepeatsLabel = defineRule({
   },
 });
 
-/** True when every child is an `<Icon>` (blank text aside), and there is at least one. */
 function onlyIcons(children: readonly ESTree.JSXElement["children"][number][]): boolean {
   let icons = 0;
   for (const c of children) {

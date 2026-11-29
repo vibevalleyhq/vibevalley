@@ -130,7 +130,6 @@ test("RemoteAccessPage: disabled -> enable -> pair/QR/copy -> revoke device -> d
   if (!clock) throw new Error("virtual clock required");
 
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
-  // Two-level settings: every connection is its own nav entry, no sub-tabs inside the page.
   for (const id of ["profile", "general", "appearance", "providers", "models", "voice", "memory", "skills", "mcp", "github", "chat", "remote", "about"]) {
     expect(app.count(`id:settings-section-${id}`)).toBe(1);
   }
@@ -227,7 +226,6 @@ test("SettingsPage: legacy /settings/integrations/remote redirects, search words
   });
 
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
-  // The old nested route lands on the flat Remote page.
   expect(app.count("id:settings-section-remote")).toBe(1);
   expect(app.count("id:integrations-back")).toBe(0);
 

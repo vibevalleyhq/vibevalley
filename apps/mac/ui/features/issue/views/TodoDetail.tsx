@@ -257,7 +257,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       return done?.replied !== undefined;
     });
   };
-  // A status set in one click says what it became, with the way back to the one it left.
   const markStatusUndoable = (status: IssueStatus) => {
     const before = liveStatus();
     void markStatus(status).then((took) => {
@@ -803,7 +802,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   return <IssueSheet heading={heading} main={main} side={side} />;
 }
 
-/** Reopen at once into the first place (to do), or pick the place from the menu beside it. */
 function ReopenControl(props: { targets: readonly IssueStatus[]; busy: boolean; onReopen: (status: IssueStatus) => void }) {
   return (
     <View class="shrink-0 flex-row items-center">

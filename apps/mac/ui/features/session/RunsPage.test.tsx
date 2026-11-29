@@ -37,7 +37,6 @@ test("RunsPage copies session ID and Trajectory supports outcome filters, empty-
   const clock = app.clock;
   if (!clock) throw new Error("RunsPage.test.tsx requires a manual virtual clock");
 
-  // 1. Copy session/run ID from the header's more menu: Clipboard and a toast.
   expect(app.count("id:more-copy-id")).toBe(0);
   await app.press("id:run-detail-more");
   await fake.pumpUntil(app, () => app.count("id:more-copy-id") === 1);
@@ -628,7 +627,6 @@ test("RunsPage exposes manual context compaction and CodeMode dialog for durable
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:run-detail-more") === 1);
-  // Low-frequency run actions sit in the header's more menu, not as standing buttons.
   expect(app.count("id:more-compact-context")).toBe(0);
   await app.press("id:run-detail-more");
   await fake.pumpUntil(app, () => app.count("id:more-compact-context") === 1);
@@ -717,7 +715,6 @@ test("Trajectory folds empty waterfall lanes into a note and the hover-only mark
   const button = app.layout("id:mark-wrong")!;
   const when = app.layout("id:step-when-1")!;
   const after = app.layout(summary)!;
-  // The button floats left of the timestamp and the summary ellipsizes before it instead of running underneath.
   expect(button.x + button.width).toBeLessThanOrEqual(when.x);
   expect(after.x + after.width).toBeLessThanOrEqual(button.x);
   expect(app.shows("id:step-when-1")).toBe(true);

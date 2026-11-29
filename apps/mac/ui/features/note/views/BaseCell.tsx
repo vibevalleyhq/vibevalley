@@ -223,7 +223,7 @@ export function BaseCellControl(props: BaseCellContext) {
     return q ? list.filter((opt) => (opt.label ?? opt.value).toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)) : list;
   });
 
-  // In the grid a press on an unselected cell only selects it; Enter or a second press edits. Drawer and gallery cells have no grid focus and edit at once.
+  // A grid press only selects: the grid has a focus to move, drawer and gallery cells don't.
   const selectFirst = (): boolean => {
     if (props.onFocusCell === undefined || props.focused === true) return false;
     props.onFocusCell();

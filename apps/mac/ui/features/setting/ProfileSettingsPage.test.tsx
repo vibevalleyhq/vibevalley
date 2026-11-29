@@ -36,7 +36,6 @@ test("ProfileSettingsPage edits name, tagline, preset, uploads custom avatar via
   await app.type("id:profile-tagline", "Papertrails architect");
   expect(app.shows("id:profile-preview >> text:Lucas")).toBe(true);
   expect(app.shows("id:profile-preview >> text:Papertrails architect")).toBe(true);
-  // Saved as it goes: no save button, a field is committed when submitted.
   expect(app.count("id:save")).toBe(0);
   await app.submit("id:profile-tagline");
   await fake.pump(app);
@@ -69,7 +68,6 @@ test("ProfileSettingsPage edits name, tagline, preset, uploads custom avatar via
 });
 
 test("avatarGridColumns splits tiles into even rows instead of leaving a short last row", () => {
-  // 16 tiles at 688pt fit 13 a row; two even rows of 8 read as one tray.
   expect(avatarGridColumns(688, 16)).toBe(8);
   expect(avatarGridColumns(300, 16)).toBe(4);
   expect(avatarGridColumns(2000, 16)).toBe(16);
@@ -95,7 +93,6 @@ test("ProfileSettingsPage wraps avatar presets cleanly within container at 900x7
   expect(monogram.x).toBeGreaterThanOrEqual(pageBox.x);
   expect(monogram.x + monogram.width).toBeLessThanOrEqual(pageBox.x + pageBox.width);
 
-  // The monogram tile is the same square as the portraits, not a wide pill.
   expect(monogram.width).toBe(monogram.height);
   const user = app.layout("id:profile-preset-user")!;
   expect(monogram.width).toBe(user.width);

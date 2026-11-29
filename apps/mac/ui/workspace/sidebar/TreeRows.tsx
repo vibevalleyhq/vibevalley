@@ -11,10 +11,9 @@ import { middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { act, hostApi } from "../../infra/bridge";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
+import { formatDisplayPath, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { NewAtMenu, RepoContextMenu, WorktreeContextMenu } from "./ContextMenus";
 import {
-  formatDisplayPath,
   formatSummaryTooltip,
   formatTabTooltip,
   groupFoldKey,

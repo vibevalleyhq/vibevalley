@@ -209,7 +209,6 @@ test("PageTree shows the expand toggle over the page icon, indents children one 
   });
   await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 1);
 
-  // No reserved disclosure column: the toggle sits on the icon, so pages line up with the sidebar's other rows.
   const toggle = app.layout("id:page-tree-toggle-tree-parent")!;
   const item = app.layout("id:page-tree-item-tree-parent")!;
   const childItem = app.layout("id:page-tree-item-tree-child")!;

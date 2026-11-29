@@ -60,7 +60,6 @@ const glyphs: Record<string, string> = {
 export const keyCap = (key: Key) => glyphs[key] ?? key;
 
 /** Keys as one cap string ("⌘Z", "⇧↵"). */
-export const keysCap = (keys: readonly Key[]) => keys.map(keyCap).join("");
+const keysCap = (keys: readonly Key[]) => keys.map(keyCap).join("");
 
-/** A tooltip's words for a control that has a shortcut: its name, then its keys ("新建工单 · C"). */
 export const labelWithKeys = (label: string, keys: readonly Key[]) => `${label} · ${keysCap(keys)}`;

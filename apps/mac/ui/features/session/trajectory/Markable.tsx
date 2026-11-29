@@ -13,10 +13,7 @@ import { createAct } from "../../../infra/act";
 import { createMemo } from "../../../infra/solid";
 import type { MarkWrong } from "./model";
 
-/**
- * Mark round wrong floats over a message it heard, just left of the row's timestamp. `row` gets the width the
- * button needs while it shows, so the row can make room and ellipsize instead of being covered.
- */
+/** `row` gets the width the button needs while it shows, so the row can make room and ellipsize instead of being covered. */
 export function Markable(props: {
   step: number;
   send: MarkWrong;

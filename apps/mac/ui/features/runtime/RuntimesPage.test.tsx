@@ -724,7 +724,6 @@ test("RuntimesPage quota bar runs up to its remaining value on the same row", as
 
   const row = app.layout("id:runtime-quota-row-5 小时")!;
   const value = app.layout("text:62% left")!;
-  // The value sits at the end of the bar's row and the bar fills the rest, not a fixed third of the row.
   expect(Math.abs(value.y + value.height / 2 - (row.y + row.height / 2))).toBeLessThan(4);
   expect(Math.abs(row.x + row.width - (value.x + value.width))).toBeLessThan(4);
   expect(value.x - row.x).toBeGreaterThan(row.width * 0.7);

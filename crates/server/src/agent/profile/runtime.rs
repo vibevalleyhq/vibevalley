@@ -1185,11 +1185,7 @@ mod usage_tests {
             }
             fn account_usage(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::AccountUsage>> {
                 self.started.fetch_add(1, AtomicOrdering::SeqCst);
-                Box::pin(async {
-                    Ok(vibevalley_runtime::oar::AccountUsage::Unsupported {
-                        reason: "stub".into(),
-                    })
-                })
+                Box::pin(async { Ok(vibevalley_runtime::oar::AccountUsage::Unsupported { reason: "stub".into() }) })
             }
             fn open(
                 &self,
@@ -1230,7 +1226,11 @@ mod usage_tests {
 
         let relisted = fleet.lookup_async("antigravity", ProbeIntent::Background).await;
         assert_eq!(started.load(AtomicOrdering::SeqCst), 2);
-        assert_eq!(relisted.models.as_ref().map(Vec::len), Some(1), "a later background probe keeps the models already read");
+        assert_eq!(
+            relisted.models.as_ref().map(Vec::len),
+            Some(1),
+            "a later background probe keeps the models already read"
+        );
         fleet.close();
         service.close().await;
     }

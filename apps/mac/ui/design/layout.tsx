@@ -29,10 +29,7 @@ export function PageBody(props: { width?: PageWidth | undefined; class?: string 
   );
 }
 
-/**
- * The one top bar of a first-level page: 44pt tall with a hairline under it, so switching pages keeps the bar's bottom edge
- * still. Drags the window. `right` holds page-level controls (segments, filters), centred on the bar.
- */
+/** 44pt and a hairline, so the bar's bottom edge stays put when pages switch; `right` holds page-level controls. */
 export function PageHeader(props: {
   title?: JSX.Element | undefined;
   right?: JSX.Element | undefined;

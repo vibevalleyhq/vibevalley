@@ -306,7 +306,6 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   fake.clearCalls();
   await app.press("id:content-nav-note-doc");
   await fake.pump(app);
-  // The template center opens from the library toolbar and the New menu; the sidebar has no second entry.
   expect(app.count("id:content-nav-templates")).toBe(0);
   await app.press("id:content-new-btn");
   await fake.pumpUntil(app, () => app.count("id:content-new-from-template") === 1);
@@ -417,7 +416,6 @@ test("presence & file suggestions: NoteDirectoryView renders live peer faces and
   });
   await fake.pump(app);
   expect(app.count("id:note-presence-pill")).toBe(1);
-  // The face shows the initial; the full name and status live in its tooltip and accessibility label.
   expect(app.count("id:collab-peer-session:w1")).toBe(1);
   expect(app.texts()).toContain("老");
 
@@ -616,7 +614,6 @@ test("settings: general settings route renders controls and persists updates", a
   expect(fake.calls.find((c) => c.op === "setting.update")?.payload).toMatchObject({ locale: "en" });
   expect(fake.calls.find((c) => c.op === "host.locale")?.payload).toBe("en");
 
-  // Theme lives on its own Appearance page in the two-level settings layout.
   await app.press("id:settings-section-appearance");
   await app.waitFor("id:theme-dark");
   await app.press("id:theme-dark");

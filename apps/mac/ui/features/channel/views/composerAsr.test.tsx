@@ -247,7 +247,6 @@ test("Composer recording strip renders rolling multi-bar waveform, live timer, a
     if (variant.motion !== "off") {
       const clock = app.clock;
       if (!clock) throw new Error("composerAsr.test.tsx requires a virtual clock");
-      // Advance clock with silence (0.0), pump it, then advance with speech (0.72) and verify rolling bars + timer 0:02.
       level = 0.0;
       await clock.fastForward(160);
       await fake.pump(app);
@@ -264,7 +263,6 @@ test("Composer recording strip renders rolling multi-bar waveform, live timer, a
       expect(quietBar!.height).toBe(3);
       expect(activeBar!.height).toBeGreaterThan(8);
     } else {
-      // With reduceMotion off, waveform renders static quantized envelope without rolling timer.
       expect(app.layout("id:composer-waveform-bar-16")!.height).toBeGreaterThan(app.layout("id:composer-waveform-bar-0")!.height);
     }
 

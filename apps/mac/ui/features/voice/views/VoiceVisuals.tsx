@@ -88,10 +88,7 @@ export function VoiceOrb(props: { phase: HostLiveVoicePhase; muted: boolean; mic
 
 export type WaveformVariant = "default" | "compact" | "strip";
 
-/**
- * Live microphone amplitude bars showing a rolling historical energy window (`0..1`),
- * resting as low dots on silence and respecting semantic theme tokens and `reduceMotion`.
- */
+/** `level` is 0..1: live microphone amplitude, resting near 0 on silence. */
 export function MicWaveform(props: {
   level: number;
   active: boolean;

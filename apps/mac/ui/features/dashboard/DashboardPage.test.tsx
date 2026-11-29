@@ -409,7 +409,6 @@ test("Retro breakdown cards share one height and fold long lists to the first 8 
   expect(app.shows("id:retro-breakdown-tag >> text:tag-08")).toBe(true);
   expect(app.shows("id:retro-breakdown-tag >> text:tag-09")).toBe(false);
   expect(app.shows("id:retro-breakdown-tag-toggle >> text:Show all 12")).toBe(true);
-  // Short lists have nothing to fold.
   expect(app.count("id:retro-breakdown-agent-toggle")).toBe(0);
 
   const repo = app.layout("id:retro-breakdown-repo")!;
@@ -423,7 +422,6 @@ test("Retro breakdown cards share one height and fold long lists to the first 8 
   await app.waitUntil(() => app.shows("id:retro-breakdown-tag >> text:tag-12"));
   expect(app.shows("id:retro-breakdown-tag-toggle >> text:Show less")).toBe(true);
 
-  // KPI cards stay neutral unless a threshold is crossed; the rework sub line is no longer cut to one line.
   expect(app.shows("id:retro-kpi-rework >> text:1 issues · 2 findings (1 open)")).toBe(true);
 });
 

@@ -566,7 +566,6 @@ export function BaseView(props: BaseViewProps) {
     return avail > 0 && need > avail + 2;
   });
 
-  // Gallery fills the row: as many columns as fit at the configured minimum card width, then the cards stretch to share the rest.
   const GALLERY_GAP = 12;
   const galleryCardWidth = computed((): number | undefined => {
     const avail = galleryViewportWidth() - 2 * GALLERY_GAP;

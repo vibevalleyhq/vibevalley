@@ -545,7 +545,7 @@ export function IssueDetail(props: {
     </>
   );
 
-  // The acts the block above does not offer: a word, a stop. Close is destructive and sits in the top bar's more menu.
+  // Close is destructive and sits in the top bar's more menu; an asking issue offers only the stop.
   const sideActs = createMemo(() => {
     const all = s()
       .stage.acts.map((a) => a.act)

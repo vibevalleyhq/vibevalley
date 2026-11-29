@@ -18,10 +18,9 @@ export const SettingsSearch = context<() => string>(() => "");
 /** The row a search result was picked for, by its label; it scrolls to the middle and flashes once. "" when none. */
 export const SettingsTarget = context<() => string>(() => "");
 
-/** How long a picked row keeps its flash. */
-export const SETTINGS_FLASH_MS = 1600;
+const SETTINGS_FLASH_MS = 1600;
 
-/** `text` cut where `query` (lower-cased) appears, for a result to mark the words it matched. */
+/** `query` must already be lower-cased; `text` is cut where it matches. */
 export function matchParts(text: string, query: string): readonly { readonly text: string; readonly hit: boolean }[] {
   const at = query === "" ? -1 : text.toLowerCase().indexOf(query);
   if (at < 0) return [{ text, hit: false }];
@@ -35,7 +34,6 @@ export function matchParts(text: string, query: string): readonly { readonly tex
 // The first row matching a query scrolls into view once per query, so a search hit below the fold is not missed.
 let revealedQuery = "";
 
-/** A section's page: crisp title + 1-line description, optional right action, and grouped cards in a centred 720px reading column (reading pages centre; work surfaces go full width). */
 export function SettingsPage(props: {
   title: string;
   description?: string | undefined;
