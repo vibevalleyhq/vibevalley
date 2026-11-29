@@ -1,6 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::UNIX_EPOCH;
+
+use parking_lot::Mutex;
 
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -257,12 +261,106 @@ pub async fn contributions_of_async(root: PathBuf, extra: Vec<String>) -> Vec<vi
     contributions_for_dirs_async(dirs, extra).await
 }
 
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+const COMMIT_COUNT_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(512).expect("non-zero capacity");
+const MAX_REFS_DEPTH: usize = 16;
+
+fn fnv_write(hash: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *hash ^= u64::from(b);
+        *hash = hash.wrapping_mul(FNV_PRIME);
+    }
+}
+
+async fn hash_metadata_async(hash: &mut u64, tag: &str, path: &Path) {
+    fnv_write(hash, tag.as_bytes());
+    fnv_write(hash, &[0]);
+    match tokio::fs::metadata(path).await {
+        Ok(meta) => {
+            fnv_write(hash, &[1]);
+            fnv_write(hash, &meta.len().to_le_bytes());
+            if let Ok(mtime) = meta.modified()
+                && let Ok(dur) = mtime.duration_since(UNIX_EPOCH)
+            {
+                fnv_write(hash, &dur.as_secs().to_le_bytes());
+                fnv_write(hash, &dur.subsec_nanos().to_le_bytes());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt as _;
+                fnv_write(hash, &meta.ino().to_le_bytes());
+            }
+        }
+        Err(_) => fnv_write(hash, &[0]),
+    }
+}
+
+async fn hash_refs_tree_async(hash: &mut u64, root: PathBuf, max_depth: usize) {
+    let mut stack = vec![(root, max_depth)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth == 0 {
+            continue;
+        }
+        let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        let mut entries = Vec::new();
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            entries.push(entry);
+        }
+        entries.sort_by_key(|e| e.file_name());
+        let mut subdirs = Vec::new();
+        for entry in entries {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            let path = entry.path();
+            hash_metadata_async(hash, &name_str, &path).await;
+            if entry.file_type().await.is_ok_and(|ft| ft.is_dir()) {
+                subdirs.push((path, depth - 1));
+            }
+        }
+        for sub in subdirs.into_iter().rev() {
+            stack.push(sub);
+        }
+    }
+}
+
+async fn git_refs_fingerprint_async(common_dir: &Path) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    hash_metadata_async(&mut hash, "HEAD", &common_dir.join("HEAD")).await;
+    hash_metadata_async(&mut hash, "packed-refs", &common_dir.join("packed-refs")).await;
+    hash_metadata_async(&mut hash, "config", &common_dir.join("config")).await;
+    hash_metadata_async(&mut hash, "reftable", &common_dir.join("reftable")).await;
+    hash_refs_tree_async(&mut hash, common_dir.join("refs"), MAX_REFS_DEPTH).await;
+    hash
+}
+
+#[derive(Clone)]
+struct CachedCommitCount {
+    fingerprint: u64,
+    email_key: Vec<String>,
+    repo: vibevalley_protocol::Repo,
+}
+
+fn commit_count_cache() -> &'static Mutex<vibevalley_kit::cache::LruCache<PathBuf, CachedCommitCount>> {
+    static CACHE: OnceLock<Mutex<vibevalley_kit::cache::LruCache<PathBuf, CachedCommitCount>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(vibevalley_kit::cache::LruCache::new(COMMIT_COUNT_CACHE_CAPACITY)))
+}
+
 async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
     if dirs.is_empty() {
         return vec![];
     }
     let global = global_email();
     let extra_lower: Arc<Vec<String>> = Arc::new(extra.into_iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect());
+    let mut email_key: Vec<String> = std::iter::once(global.clone())
+        .chain(extra_lower.iter().cloned())
+        .filter(|e| !e.is_empty())
+        .collect();
+    email_key.sort();
+    email_key.dedup();
+    let email_key = Arc::new(email_key);
 
     let sem = Arc::new(Semaphore::new(REPO_CONCURRENCY));
     let mut set = JoinSet::new();
@@ -293,33 +391,51 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
 
     // Worktrees share their repository's history: one count per repository.
     let mut seen = HashSet::new();
-    let unique: Vec<(usize, PathBuf)> = commons
+    let unique: Vec<(usize, PathBuf, PathBuf)> = commons
         .into_iter()
-        .filter_map(|(idx, dir, common)| seen.insert(common).then_some((idx, dir)))
+        .filter_map(|(idx, dir, common)| seen.insert(common.clone()).then_some((idx, dir, common)))
         .collect();
 
     let sem = Arc::new(Semaphore::new(REPO_CONCURRENCY));
     let mut set = JoinSet::new();
-    for (idx, dir) in unique {
+    for (idx, dir, common) in unique {
         let sem = sem.clone();
         let global = global.clone();
         let extra_lower = extra_lower.clone();
+        let email_key = email_key.clone();
         set.spawn(
             async move {
                 let Ok(_permit) = sem.acquire_owned().await else { return None };
+                let fingerprint = git_refs_fingerprint_async(&common).await;
+                let cached = {
+                    commit_count_cache()
+                        .lock()
+                        .get(&common)
+                        .filter(|c| c.fingerprint == fingerprint && c.email_key == *email_key)
+                        .map(|c| c.repo.clone())
+                };
+                if let Some(repo) = cached {
+                    return Some((idx, repo));
+                }
                 crate::log::spawn_blocking_traced(move || {
                     let own = git_quiet(&dir, &["config", "user.email"]).to_lowercase();
                     let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
                     let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]);
                     let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
                     let top = vibevalley_git::read::discover_root(&dir).ok().flatten();
-                    (
-                        idx,
-                        vibevalley_protocol::Repo {
-                            path: top.unwrap_or(dir).display().to_string(),
-                            commits,
+                    let repo = vibevalley_protocol::Repo {
+                        path: top.unwrap_or(dir).display().to_string(),
+                        commits,
+                    };
+                    commit_count_cache().lock().insert(
+                        common,
+                        CachedCommitCount {
+                            fingerprint,
+                            email_key: (*email_key).clone(),
+                            repo: repo.clone(),
                         },
-                    )
+                    );
+                    (idx, repo)
                 })
                 .await
                 .ok()

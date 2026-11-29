@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
-use vibevalley_core::{Clock, derive_issues};
+use vibevalley_core::Clock;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BacklogTriageConfirmInput, Caller, HumanPauseSource, Issue, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
@@ -175,30 +175,24 @@ impl IssueWorkflow {
 
     /// `issue.watch`: streams derived issue state, last 8 sessions, trajectories, and live events.
     pub async fn watch_issue_async(&self, input: <subscriptions::IssueWatch as Subscription>::Payload, sink: Sink) -> Result<(), ApiError> {
-        let raw_issues = self
-            .ctx
-            .service
-            .issue
-            .all()
+        let found = self
+            .board
+            .issue_async(&input.id)
             .await
-            .map_err(|e| ApiError::new(vibevalley_protocol::BizCode::InternalError, e.to_string()))?;
-        let sessions = self.runtime.list_async().await;
-        let issues = self.enrich_issues(derive_issues(&raw_issues, &sessions)).await;
-        let initial = issues
-            .into_iter()
-            .find(|i| i.id == input.id || i.number.to_string() == input.id.trim_start_matches('#'))
+            .map_err(ApiError::from)?
             .ok_or_else(|| missing(t("server.issue.issueRef", &[("ref", input.id.clone().into())]), LookIn::Issue))?;
+        let initial = self.enrich_issue(found).await;
         let live = self.ctx.live.subscribe_live();
         let board_sub = self.ctx.feed.subscribe(SliceKind::Board);
         let sessions_sub = self.ctx.feed.subscribe(SliceKind::Sessions);
         let cancel = self.ctx.task.child_token();
-        let ctx = self.ctx.clone();
+        let board = self.board.clone();
         let runtime = self.runtime.clone();
         let cron = self.cron.clone();
         let pull = self.pull.clone();
         self.ctx.spawn(
             "issue.watch",
-            watch_issue(initial, ctx, runtime, cron, pull, board_sub, sessions_sub, live, cancel, sink),
+            watch_issue(initial, board, runtime, cron, pull, board_sub, sessions_sub, live, cancel, sink),
         );
         Ok(())
     }
@@ -315,8 +309,7 @@ async fn collect_issue_history_rows_async(
         if state.loaded && state.ids.contains(id) && !(settled && !state.was_settled) {
             continue;
         }
-        let history = tr.events_async(id, None).await.unwrap_or_default();
-        let history = history[history.len().saturating_sub(HISTORY)..].to_vec();
+        let history = tr.events_tail_async(id, None, HISTORY).await.unwrap_or_default();
         if let Some(gap) = session_history_gap(id, history.first().map(|e| e.seq), all_sessions) {
             rows.push(gap);
         }
@@ -331,17 +324,14 @@ async fn collect_issue_history_rows_async(
 #[allow(clippy::too_many_arguments)]
 async fn emit_issue_watch_state_async(
     initial: &Issue,
-    ctx: &Context,
+    board: &Board,
     runtime: &Runtime,
     cron: &CronScheduler,
     pull: &Pull,
     sink: &Sink,
     state: &mut IssueWatchState,
 ) -> bool {
-    let raw_issues = ctx.service.issue.all().await.unwrap_or_default();
-    let all_sessions = runtime.list_async().await;
-    let issues = derive_issues(&raw_issues, &all_sessions);
-    let found = issues.into_iter().find(|i| i.id == initial.id);
+    let found = board.issue_async(&initial.id).await.ok().flatten();
     let issue = match found {
         Some(mut i) => {
             let (cron_id, pull_request) = tokio::join!(cron.cron_of_async(&i.id), pull.of_issue_async(&i.id));
@@ -358,9 +348,16 @@ async fn emit_issue_watch_state_async(
     let all = session_ids_of(&issue);
     let total = all.len();
     let selected = last_shown_sessions(&all);
+    let mut selected_sessions = Vec::with_capacity(selected.len());
+    for sid in &selected {
+        if let Some(s) = runtime.session_async(sid).await {
+            selected_sessions.push(s);
+        }
+    }
+    selected_sessions.sort_by(|a, b| a.hired_at.cmp(&b.hired_at).then_with(|| a.id.cmp(&b.id)));
     let settled = issue.stage.state.wants_user() || matches!(issue.stage.state, IssueStageKind::Done | IssueStageKind::Canceled);
     let watch_state = IssueWatch::State {
-        sessions: all_sessions.iter().filter(|s| selected.contains(&s.id)).cloned().collect(),
+        sessions: selected_sessions.clone(),
         session_ids: selected.clone(),
         settled,
         omitted_sessions: (total - selected.len()) as i64,
@@ -371,7 +368,7 @@ async fn emit_issue_watch_state_async(
     }
     state.previous = Some(watch_state.clone());
 
-    let mut rows = collect_issue_history_rows_async(runtime, &all_sessions, &selected, state, settled).await;
+    let mut rows = collect_issue_history_rows_async(runtime, &selected_sessions, &selected, state, settled).await;
     state.ids = selected.into_iter().collect();
     state.loaded = true;
     state.was_settled = settled;
@@ -383,7 +380,7 @@ async fn emit_issue_watch_state_async(
 #[allow(clippy::too_many_arguments)]
 async fn watch_issue(
     initial: Issue,
-    ctx: Arc<Context>,
+    board: Arc<Board>,
     runtime: Arc<Runtime>,
     cron: Arc<CronScheduler>,
     pull: Arc<Pull>,
@@ -408,7 +405,7 @@ async fn watch_issue(
         let keep_going = match step {
             WatchStep::Stop => false,
             WatchStep::Live(ev) => forward_issue_live_event(&sink, &state.ids, *ev),
-            WatchStep::State => emit_issue_watch_state_async(&initial, &ctx, &runtime, &cron, &pull, &sink, &mut state).await,
+            WatchStep::State => emit_issue_watch_state_async(&initial, &board, &runtime, &cron, &pull, &sink, &mut state).await,
         };
         if !keep_going {
             return;

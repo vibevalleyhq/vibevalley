@@ -174,6 +174,8 @@ pub(super) struct Inner {
     /// Per-session issue attribution seeded on boot and updated on dispatch.
     pub(super) issue_ids: Mutex<HashMap<String, String>>,
     pub(super) helper_modes: Mutex<HashMap<String, RunMode>>,
+    /// Cached `cwd` for live sessions so high-frequency step recording avoids SQLite reads.
+    pub(super) cwds: Mutex<HashMap<String, String>>,
 }
 
 impl SessionEngine {
@@ -231,6 +233,7 @@ impl SessionEngine {
             workspaces: Mutex::new(workspaces),
             issue_ids: Mutex::new(issue_ids),
             helper_modes: Mutex::new(helper_modes),
+            cwds: Mutex::new(HashMap::new()),
         })))
     }
 
@@ -317,8 +320,13 @@ impl SessionEngine {
 
     pub async fn session_async(&self, id: &str) -> Option<Session> {
         let stored = self.0.ctx.service.session.get(id).await.ok().flatten()?;
-        let overlays = self.0.ctx.live.core_session_overlays();
-        overlay_sessions(&[stored], &overlays).into_iter().next()
+        match self.0.ctx.live.session_overlay(id) {
+            Some(overlay) => {
+                let overlays = std::collections::BTreeMap::from([(stored.id.clone(), overlay)]);
+                overlay_sessions(&[stored], &overlays).into_iter().next()
+            }
+            None => Some(stored),
+        }
     }
 
     pub(crate) async fn session_with_telemetry_async(&self, id: &str) -> Option<Session> {
@@ -326,8 +334,24 @@ impl SessionEngine {
         if let Ok(Some(tel)) = self.0.ctx.service.session.telemetry_for_session(id).await {
             stored.telemetry = Some(tel);
         }
-        let overlays = self.0.ctx.live.core_session_overlays();
-        overlay_sessions(&[stored], &overlays).into_iter().next()
+        match self.0.ctx.live.session_overlay(id) {
+            Some(overlay) => {
+                let overlays = std::collections::BTreeMap::from([(stored.id.clone(), overlay)]);
+                overlay_sessions(&[stored], &overlays).into_iter().next()
+            }
+            None => Some(stored),
+        }
+    }
+
+    pub(super) async fn session_cwd_async(&self, id: &str) -> String {
+        if let Some(cwd) = self.0.cwds.lock().get(id).cloned() {
+            return cwd;
+        }
+        let cwd = self.session_async(id).await.and_then(|s| s.cwd).unwrap_or_default();
+        if self.is_live(id) {
+            self.0.cwds.lock().insert(id.to_owned(), cwd.clone());
+        }
+        cwd
     }
 
     pub async fn get_async(&self, id: &str) -> Option<Session> {
@@ -894,6 +918,7 @@ impl SessionEngine {
             };
             self.0.ctx.mark_dirty(written_dirty);
         }
+        self.0.cwds.lock().insert(id.clone(), session.cwd.clone().unwrap_or_default());
         self.0.door.finish_opening(&id);
         self.emit_lifecycle(SessionLifecycleEvent::Changed(Box::new(session)));
         if let Some(before) = previous {
@@ -1134,6 +1159,9 @@ impl SessionEngine {
             snap.brief = (!session.brief.is_empty()).then(|| session.brief.clone());
             snap.last_event_at = Some(now());
         });
+        if self.is_live(&session.id) {
+            self.0.cwds.lock().insert(session.id.clone(), session.cwd.clone().unwrap_or_default());
+        }
         self.0.ctx.mark_dirty(written_dirty);
         self.emit_lifecycle(SessionLifecycleEvent::Changed(Box::new(session.clone())));
         Ok(())
@@ -1187,7 +1215,11 @@ impl SessionEngine {
         self.0.extras.lock().remove(session_id);
         self.0.issue_ids.lock().remove(session_id);
         self.0.helper_modes.lock().remove(session_id);
+        self.0.cwds.lock().remove(session_id);
         self.remove_workspace_meta(session_id);
+        if let Some(tr) = &self.0.trajectory {
+            tr.finish_async(session_id).await;
+        }
         Ok(())
     }
 
@@ -1253,6 +1285,9 @@ impl SessionEngine {
                     }
                 } else {
                     self.on_workspace_pump_exited_async(&session_id).await;
+                }
+                if !self.is_live(&session_id) {
+                    self.0.cwds.lock().remove(&session_id);
                 }
             }
         }
@@ -1524,9 +1559,7 @@ impl SessionEngine {
     }
 
     async fn working_async(&self, session_id: &str) -> Option<PhaseWorking> {
-        if let Some(live) = self.0.ctx.live.session(session_id)
-            && let Some(phase) = live.phase
-        {
+        if let Some(phase) = self.0.ctx.live.session_phase(session_id) {
             return match phase {
                 Phase::Working(p) => Some(p),
                 _ => None,

@@ -11,7 +11,7 @@ use arc_swap::ArcSwap;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use vibevalley_core::LiveSessionOverlay;
 use vibevalley_protocol::{
@@ -199,6 +199,7 @@ pub struct LiveState {
     write_lock: Mutex<()>,
     effects: Mutex<EffectRing>,
     live_tx: broadcast::Sender<LiveEvent>,
+    connector_version: watch::Sender<u64>,
 }
 
 impl LiveState {
@@ -210,11 +211,13 @@ impl LiveState {
     /// Creates a [`LiveState`] with explicit broadcast and farm-effect ring capacities.
     fn with_capacities(live_capacity: usize, farm_effect_capacity: usize) -> Self {
         let (live_tx, _) = broadcast::channel(live_capacity.max(1));
+        let (connector_version, _) = watch::channel(0u64);
         Self {
             data: ArcSwap::from_pointee(LiveData::default()),
             write_lock: Mutex::new(()),
             effects: Mutex::new(EffectRing::new(farm_effect_capacity)),
             live_tx,
+            connector_version,
         }
     }
 
@@ -262,6 +265,16 @@ impl LiveState {
     /// Returns a cloned live snapshot for `session_id`, if active.
     pub fn session(&self, session_id: &str) -> Option<LiveSessionSnapshot> {
         self.data.load().sessions.get(session_id).cloned()
+    }
+
+    /// Returns the `vibevalley_core` overlay for `session_id` without cloning the entire live session map.
+    pub fn session_overlay(&self, session_id: &str) -> Option<LiveSessionOverlay> {
+        self.data.load().sessions.get(session_id).map(LiveSessionSnapshot::to_core_overlay)
+    }
+
+    /// Returns the live phase for `session_id` without cloning telemetry or subagent trees.
+    pub fn session_phase(&self, session_id: &str) -> Option<Phase> {
+        self.data.load().sessions.get(session_id).and_then(|s| s.phase.clone())
     }
 
     /// Returns a consistent clone of all active live session snapshots.
@@ -321,10 +334,19 @@ impl LiveState {
 
     /// Upserts a connector status into `connectors` and returns whether it changed.
     pub fn upsert_connector(&self, status: ConnectorStatus) -> bool {
-        self.mutate_data(|data| {
+        let changed = self.mutate_data(|data| {
             let changed = upsert_arc_vec_by_id(&mut data.connectors, status, |c| c.id.as_str());
             (changed, changed)
-        })
+        });
+        if changed {
+            self.connector_version.send_modify(|v| *v = v.wrapping_add(1));
+        }
+        changed
+    }
+
+    /// Subscribes to connector status change notifications without holding a `StateFeed` slice watcher.
+    pub fn subscribe_connector_changes(&self) -> watch::Receiver<u64> {
+        self.connector_version.subscribe()
     }
 
     pub fn connectors_snapshot(&self) -> Vec<ConnectorStatus> {
@@ -544,6 +566,10 @@ mod tests {
         let s1 = live.session("sess-1").unwrap();
         assert_eq!(s1.run_id.as_deref(), Some("run-1"));
         assert!(matches!(s1.phase, Some(Phase::Working(ref w)) if w.doing.label == "src/lib.rs"));
+        assert_eq!(live.session_overlay("sess-1").unwrap().phase, s1.phase);
+        assert_eq!(live.session_phase("sess-1"), s1.phase);
+        assert!(live.session_overlay("missing").is_none());
+        assert!(live.session_phase("missing").is_none());
 
         live.set_session(
             "sess-2".into(),

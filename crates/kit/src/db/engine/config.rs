@@ -9,6 +9,7 @@ use crate::db::telemetry::DEFAULT_SLOW_QUERY_THRESHOLD;
 pub const DEFAULT_SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 pub const DEFAULT_SQLITE_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_SQLITE_CACHE_SIZE_KIB: &str = "-32000";
+pub const DEFAULT_SQLITE_READER_CACHE_SIZE_KIB: &str = "-4000";
 pub const DEFAULT_SQLITE_TEMP_STORE: &str = "MEMORY";
 pub const DEFAULT_SQLITE_MMAP_SIZE_BYTES: &str = "134217728";
 
@@ -182,8 +183,15 @@ impl SqlitePoolConfig {
     }
 
     /// Enables server-grade SQLite memory/mmap pragmas (`cache_size`, `temp_store`, `mmap_size`).
+    /// Read-only connections use a smaller per-connection page cache (`-4000`, ~4 MiB) and rely on
+    /// the shared 128 MiB `mmap_size` window to keep multi-reader memory bounded.
     pub fn with_server_pragmas(mut self) -> Self {
-        self.cache_size_kib = Some(DEFAULT_SQLITE_CACHE_SIZE_KIB.to_owned());
+        let cache = if self.read_only {
+            DEFAULT_SQLITE_READER_CACHE_SIZE_KIB
+        } else {
+            DEFAULT_SQLITE_CACHE_SIZE_KIB
+        };
+        self.cache_size_kib = Some(cache.to_owned());
         self.temp_store = Some(DEFAULT_SQLITE_TEMP_STORE.to_owned());
         self.mmap_size_bytes = Some(DEFAULT_SQLITE_MMAP_SIZE_BYTES.to_owned());
         self
@@ -368,5 +376,15 @@ mod tests {
         pg.min_connections = 8;
         assert_eq!(pg.clamped_max_connections(), 1);
         assert_eq!(pg.clamped_min_connections(), 1);
+    }
+
+    #[test]
+    fn sqlite_server_pragmas_use_smaller_reader_cache_size() {
+        let writer = SqlitePoolConfig::writer("/tmp/test.db").with_server_pragmas();
+        let reader = SqlitePoolConfig::reader("/tmp/test.db", 6).with_server_pragmas();
+        assert_eq!(writer.cache_size_kib.as_deref(), Some(DEFAULT_SQLITE_CACHE_SIZE_KIB));
+        assert_eq!(reader.cache_size_kib.as_deref(), Some(DEFAULT_SQLITE_READER_CACHE_SIZE_KIB));
+        assert_eq!(writer.mmap_size_bytes.as_deref(), Some(DEFAULT_SQLITE_MMAP_SIZE_BYTES));
+        assert_eq!(reader.mmap_size_bytes.as_deref(), Some(DEFAULT_SQLITE_MMAP_SIZE_BYTES));
     }
 }

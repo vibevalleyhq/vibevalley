@@ -15,6 +15,8 @@ use super::types::{helper_ref, session_error};
 use crate::context::feed::SliceSubscription;
 use crate::storage::Storage;
 
+const WATCH_HISTORY_LIMIT: usize = 2_000;
+
 fn send_watch_event<T: serde::Serialize>(sink: &crate::context::Sink, event: &T) -> bool {
     sink.send(event)
 }
@@ -146,6 +148,38 @@ async fn workspace_state_event_async(session: Session, sessions: &SessionEngine)
     }
 }
 
+async fn emit_watch_state_async(
+    id: &str,
+    sessions: &SessionEngine,
+    sink: &crate::context::Sink,
+    cancel: &CancellationToken,
+    previous: &mut Option<SessionWatchEvent>,
+) -> bool {
+    let current = sessions.session_async(id).await;
+    let Some(session) = current else {
+        let missing = SessionWatchEvent::Missing { session: id.to_owned() };
+        if previous.as_ref() != Some(&missing) {
+            if !send_watch_event(sink, &missing) {
+                return false;
+            }
+            *previous = Some(missing);
+        }
+        return true;
+    };
+    let state = workspace_state_event_async(session, sessions).await;
+    if watch_stopped(sink) || cancel.is_cancelled() {
+        return false;
+    }
+    if previous.as_ref() == Some(&state) {
+        return true;
+    }
+    if !send_watch_event(sink, &state) {
+        return false;
+    }
+    *previous = Some(state);
+    true
+}
+
 #[allow(clippy::too_many_arguments, reason = "watch task carries engine, streams, cancel token, and channels")]
 async fn watch_session(
     initial: Session,
@@ -159,13 +193,10 @@ async fn watch_session(
 ) {
     let id = initial.id.clone();
     let history: Vec<_> = match &sessions.0.trajectory {
-        Some(tr) => tr
-            .events_async(&id, None)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|e| after_seq.is_none_or(|after| e.seq > after))
-            .collect(),
+        Some(tr) => match after_seq {
+            Some(after) => tr.events_after_async(&id, None, after, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
+            None => tr.events_tail_async(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
+        },
         None => Vec::new(),
     };
     let snap_tokens = sessions.workspace_snapshot(&id).tokens;
@@ -188,6 +219,7 @@ async fn watch_session(
     let mut workspace_open = true;
     enum Msg {
         State,
+        SwarmTick,
         WorkspaceDropped,
         Live(Box<LiveEvent>),
         Stop,
@@ -196,6 +228,9 @@ async fn watch_session(
         if watch_stopped(&sink) || cancel.is_cancelled() {
             return;
         }
+        let poll_swarm = sessions
+            .live_agent(&id)
+            .is_some_and(|agent| matches!(agent.runtime_id(), "antigravity" | "acp:antigravity"));
         let got = tokio::select! {
             biased;
             _ = cancel.cancelled() => Msg::Stop,
@@ -212,8 +247,8 @@ async fn watch_session(
                 }
                 Err(broadcast::error::RecvError::Closed) => Msg::Stop,
             },
-            // Poll mtime-cached swarm snapshots on the 500 ms tick; identical states are skipped.
-            _ = tokio::time::sleep(Duration::from_millis(500)) => Msg::State,
+            // Poll mtime-cached native-swarm snapshots on the 500 ms tick only while a native-swarm agent is live.
+            _ = tokio::time::sleep(Duration::from_millis(500)), if poll_swarm => Msg::SwarmTick,
         };
         match got {
             Msg::Stop => return,
@@ -232,32 +267,22 @@ async fn watch_session(
                     return;
                 }
             }
+            Msg::SwarmTick => {
+                let next_swarm = sessions.swarm_snapshot(&id);
+                if matches!(&previous, Some(SessionWatchEvent::State { swarm, .. }) if *swarm == next_swarm) {
+                    continue;
+                }
+                if !emit_watch_state_async(&id, &sessions, &sink, &cancel, &mut previous).await {
+                    return;
+                }
+            }
             Msg::State | Msg::WorkspaceDropped => {
                 if matches!(got, Msg::WorkspaceDropped) {
                     workspace_open = false;
                 }
-                let current = sessions.session_async(&id).await;
-                let Some(session) = current else {
-                    let missing = SessionWatchEvent::Missing { session: id.clone() };
-                    if previous.as_ref() != Some(&missing) {
-                        if !send_watch_event(&sink, &missing) {
-                            return;
-                        }
-                        previous = Some(missing);
-                    }
-                    continue;
-                };
-                let state = workspace_state_event_async(session, &sessions).await;
-                if watch_stopped(&sink) || cancel.is_cancelled() {
+                if !emit_watch_state_async(&id, &sessions, &sink, &cancel, &mut previous).await {
                     return;
                 }
-                if previous.as_ref() == Some(&state) {
-                    continue;
-                }
-                if !send_watch_event(&sink, &state) {
-                    return;
-                }
-                previous = Some(state);
             }
         }
     }

@@ -22,6 +22,7 @@ use crate::context::{Context, now};
 use crate::runtime::Step;
 
 const KEEP_EVENTS: usize = 240;
+const MAX_STARTED_CALLS: usize = 512;
 const TEXT_MAX: usize = 6000;
 pub const ASKED_MAX: usize = 2000;
 const INPUT_MAX: usize = 4000;
@@ -188,7 +189,7 @@ impl Journal {
         self.pushing = None;
         let dirty = std::mem::take(&mut self.dirty);
         let draft = self.current_draft().cloned();
-        dirty
+        let out = dirty
             .into_iter()
             .filter_map(|n| {
                 self.steps
@@ -199,7 +200,9 @@ impl Journal {
                     .or_else(|| draft.clone().filter(|d| d.seq == n))
                     .or_else(|| self.evicted_dirty.get(&n).cloned())
             })
-            .collect()
+            .collect();
+        self.evicted_dirty.retain(|seq, _| self.dirty_store.contains(seq));
+        out
     }
 
     /// Collects events modified since the last DB flush (respecting `SAVE_AFTER` when `only_if_due` is set).
@@ -213,10 +216,11 @@ impl Journal {
         self.saving = None;
         let dirty = std::mem::take(&mut self.dirty_store);
         if dirty.is_empty() {
+            self.evicted_dirty.retain(|seq, _| self.dirty.contains(seq));
             return vec![];
         }
         let draft = self.current_draft().cloned();
-        dirty
+        let out = dirty
             .into_iter()
             .filter_map(|n| {
                 self.steps
@@ -227,7 +231,9 @@ impl Journal {
                     .or_else(|| draft.clone().filter(|d| d.seq == n))
                     .or_else(|| self.evicted_dirty.get(&n).cloned())
             })
-            .collect()
+            .collect();
+        self.evicted_dirty.retain(|seq, _| self.dirty.contains(seq));
+        out
     }
 
     fn next_deadline(&self) -> Option<Instant> {
@@ -275,7 +281,7 @@ impl Journal {
         if self.steps.len() > self.keep {
             let drop = self.steps.len() - self.keep;
             for ev in self.steps.drain(..drop) {
-                if self.dirty_store.contains(&ev.seq) {
+                if self.dirty_store.contains(&ev.seq) || self.dirty.contains(&ev.seq) {
                     self.evicted_dirty.insert(ev.seq, ev);
                 }
             }
@@ -312,6 +318,7 @@ impl Journal {
         let text = outcome.as_str().to_string();
         self.add(blank(SessionEventType::RunEnd, text), &[]);
         self.run = None;
+        self.started.retain(|k, _| self.calls.contains_key(k));
     }
 
     pub fn asked(&mut self, text: &str, from: From) {
@@ -354,6 +361,26 @@ impl Journal {
         self.run_on(SessionEventType::AssistantThinking, text, from);
     }
 
+    fn prune_started(&mut self) {
+        if self.started.len() <= MAX_STARTED_CALLS {
+            return;
+        }
+        let mut finished: Vec<(i64, String)> = self
+            .started
+            .iter()
+            .filter(|(k, _)| !self.calls.contains_key(*k))
+            .map(|(k, &seq)| (seq, k.clone()))
+            .collect();
+        if finished.is_empty() {
+            return;
+        }
+        let excess = self.started.len().saturating_sub(MAX_STARTED_CALLS / 2);
+        finished.sort_unstable_by_key(|(seq, _)| *seq);
+        for (_, key) in finished.into_iter().take(excess) {
+            self.started.remove(&key);
+        }
+    }
+
     pub fn tool_started(&mut self, call: &str, text: String, action: ToolAction, tool: &str, input: Option<String>, from: From) {
         let mut step = blank(SessionEventType::ToolCall, text);
         step.action_text = Some(t(&format!("shared.action.{}", action.as_str()), &[]));
@@ -369,6 +396,7 @@ impl Journal {
         };
         self.calls.insert(key.clone(), n);
         self.started.insert(key, n);
+        self.prune_started();
     }
 
     pub fn tool_ended(&mut self, call: &str, output: &str, ok: bool, from: From) {
@@ -381,6 +409,7 @@ impl Journal {
             step.output = Some(clip_output(output.trim_end()));
         }
         self.add(step, from);
+        self.prune_started();
     }
 
     pub fn note(&mut self, kind: SessionEventType, text: &str, from: From) {
@@ -689,6 +718,11 @@ impl Trajectory {
 
     /// A session's log, oldest first; a run's only when `run` is given.
     pub async fn events_async(&self, id: &str, run: Option<&str>) -> Option<Vec<SessionEvent>> {
+        self.events_tail_async(id, run, 1_000_000).await
+    }
+
+    /// Bounded tail of a session's log, oldest first (up to `limit` most recent events).
+    pub async fn events_tail_async(&self, id: &str, run: Option<&str>, limit: usize) -> Option<Vec<SessionEvent>> {
         if !known_id(id) {
             return None;
         }
@@ -699,7 +733,25 @@ impl Trajectory {
         if max_seq < 0 && !is_open {
             return None;
         }
-        let rows = self.ctx.service.session.list_events_tail(id, run_id, 1_000_000).await.ok()?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = self.ctx.service.session.list_events_tail(id, run_id, limit).await.ok()?;
+        Some(rows)
+    }
+
+    /// Bounded slice of a session's log with `seq > after_seq`, oldest first (up to `limit` events).
+    pub async fn events_after_async(&self, id: &str, run: Option<&str>, after_seq: i64, limit: usize) -> Option<Vec<SessionEvent>> {
+        if !known_id(id) {
+            return None;
+        }
+        self.flush_session_async(id).await;
+        let is_open = self.open.lock().contains_key(id);
+        let run_id = run.filter(|r| !r.is_empty()).unwrap_or("");
+        let max_seq = self.ctx.service.session.max_event_seq(id).await.ok()?;
+        if max_seq < 0 && !is_open {
+            return None;
+        }
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = self.ctx.service.session.list_events_after(id, run_id, after_seq, limit).await.ok()?;
         Some(rows)
     }
 
@@ -973,6 +1025,31 @@ mod tests {
             assert_eq!(tool_detail(&input, cwd), "src/main.rs", "failed for key {key}");
         }
         assert_eq!(tool_detail(&json!({ "TargetFile": "/other/file.rs" }), cwd), "/other/file.rs");
+    }
+
+    #[test]
+    fn evicted_dirty_prunes_after_flush_and_started_calls_stay_bounded() {
+        let mut j = Journal::new(vec![]);
+        for i in 0..(KEEP_EVENTS + 40) {
+            j.asked(&format!("msg-{i}"), &[]);
+        }
+        assert!(!j.evicted_dirty.is_empty(), "evicted unsaved events must be retained until flushed");
+        let pushed = j.due(true);
+        assert_eq!(pushed.len(), KEEP_EVENTS + 40);
+        assert!(!j.evicted_dirty.is_empty(), "evicted events remain until saved to store");
+        let saved = j.take_dirty_for_save(false);
+        assert_eq!(saved.len(), KEEP_EVENTS + 40);
+        assert!(j.evicted_dirty.is_empty(), "evicted_dirty must be empty once pushed and saved");
+
+        j.run_started("r-bound");
+        for i in 0..(MAX_STARTED_CALLS + 100) {
+            let call_id = format!("c-{i}");
+            j.tool_started(&call_id, call_id.clone(), ToolAction::ReadFile, "read", Some("{}".into()), &[]);
+            j.tool_ended(&call_id, "ok", true, &[]);
+        }
+        assert!(j.started.len() <= MAX_STARTED_CALLS, "started map grew unbounded: {}", j.started.len());
+        j.run_ended("r-bound", Outcome::Completed);
+        assert!(j.started.is_empty(), "finished calls must clear from started on run_ended");
     }
 
     #[tokio::test]

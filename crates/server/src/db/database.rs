@@ -676,7 +676,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
 
-        for conn in [db.write_conn(), db.read_conn()] {
+        for (conn, expected_cache) in [(db.write_conn(), -32000), (db.read_conn(), -4000)] {
             let cache_size: i64 = conn
                 .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "PRAGMA cache_size;"))
                 .await
@@ -684,7 +684,7 @@ mod tests {
                 .unwrap()
                 .try_get_by_index(0)
                 .unwrap();
-            assert_eq!(cache_size, -32000, "cache_size must be tuned to -32000 KiB");
+            assert_eq!(cache_size, expected_cache, "cache_size must be tuned to {expected_cache} KiB");
 
             let temp_store: i64 = conn
                 .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "PRAGMA temp_store;"))
