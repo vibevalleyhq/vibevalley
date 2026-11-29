@@ -192,7 +192,7 @@ async fn watch_session(
     sink: crate::context::Sink,
 ) {
     let id = initial.id.clone();
-    let history: Vec<_> = match &sessions.0.trajectory {
+    let mut history: Vec<_> = match &sessions.0.trajectory {
         Some(tr) => match after_seq {
             Some(after) => tr.events_after_async(&id, None, after, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
             None => tr.events_tail_async(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
@@ -205,7 +205,7 @@ async fn watch_session(
         &sink,
         &SessionWatchEvent::History {
             session: id.clone(),
-            events: history,
+            events: history.clone(),
             projection,
         },
     ) {
@@ -255,16 +255,20 @@ async fn watch_session(
             Msg::Live(ev) => {
                 if let LiveEvent::Event(e) = *ev
                     && e.id == id
-                    && !send_watch_event(
+                {
+                    history = vibevalley_core::trajectory::merge_steps(history, std::slice::from_ref(&e.activity), Some(WATCH_HISTORY_LIMIT), true);
+                    let snap_tokens = sessions.workspace_snapshot(&id).tokens;
+                    let projection = Some(vibevalley_core::trajectory::project_chat_session(&history, snap_tokens.as_ref(), 200_000));
+                    if !send_watch_event(
                         &sink,
                         &SessionWatchEvent::Event {
                             session: e.id.clone(),
                             event: e.activity,
-                            projection: None,
+                            projection,
                         },
-                    )
-                {
-                    return;
+                    ) {
+                        return;
+                    }
                 }
             }
             Msg::SwarmTick => {

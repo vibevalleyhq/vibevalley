@@ -1,24 +1,28 @@
-import { z } from "zod";
-// Thin UI bindings over Rust session trajectory projections (`SessionEventPage.trajectory` and `VvCore`), plus i18n copy/tones and `SessionLogs`.
+// Thin UI bindings over Rust session trajectory projections (`SessionEventPage.trajectory`), plus local live-delta projection, i18n copy/tones, and `SessionLogs`.
 
 import { t } from "@vibevalley/i18n";
 import {
   type LiveEvent,
   type SessionEvent,
   type SessionEventPage,
+  type SessionTelemetry,
   type SessionTrajectoryProjection,
   type TrajectoryRunView,
+  type TrajectoryStepMeta,
   type TrajectorySummary,
+  type TrajectoryWaterfall,
   type TrajectoryWaterfallLane,
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
 import { oneLine } from "@vibevalley/protocol/rules";
-import { jsonString, SessionTrajectoryProjection as SessionTrajectoryProjectionSchema } from "@vibevalley/protocol/schema";
+
+type TrajectoryLaneSpan = TrajectoryWaterfall["spans"][number];
+type TrajectoryStepDuration = SessionTrajectoryProjection["stepDurations"][number];
 
 import { big, tookText } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";
 import { localizeRuntimeError } from "../../infra/runtimeError";
-import { mergeSteps, shownEvents, stepLimit } from "../../infra/sessionRuns";
+import { mergeSteps, parseJsonObject, shownEvents, stepLimit } from "../../infra/sessionRuns";
 
 export { shownEvents };
 export type { TrajectorySummary };
@@ -33,7 +37,8 @@ export interface SessionProjectionState {
 
 const emptySteps: SessionEvent[] = [];
 const emptyProjectionState: SessionProjectionState = { steps: emptySteps };
-const NumberArraySchema = z.array(z.number());
+const WATERFALL_RATIO_THRESHOLD = 8;
+const WATERFALL_MIN_RUN_PX = 44;
 
 function groupByRun(steps: readonly SessionEvent[]): Map<string, SessionEvent[]> {
   const byRun = new Map<string, SessionEvent[]>();
@@ -60,14 +65,231 @@ function stepsEqual(a: readonly SessionEvent[], b: readonly SessionEvent[]): boo
   return true;
 }
 
-const SessionTrajectoryProjectionJsonSchema = jsonString(SessionTrajectoryProjectionSchema);
+function runsOf(steps: readonly SessionEvent[]): TrajectoryRunView[] {
+  const views: TrajectoryRunView[] = [];
+  for (const s of steps) {
+    const last = views.at(-1);
+    if (last === undefined || last.run !== s.run) {
+      views.push(s.run !== undefined ? { run: s.run, steps: [] } : { steps: [] });
+    }
+    const view = views[views.length - 1];
+    if (view.asked === undefined && view.steps.length === 0 && s.type === "user/message" && s.under === undefined) {
+      view.asked = s;
+    } else {
+      view.steps.push(s);
+    }
+  }
+  return views;
+}
 
-/** Projects a full `SessionTrajectoryProjection` from raw events via Rust `VvCore` (used for live/unprojected updates). */
-export function projectTrajectory(steps: readonly SessionEvent[], end: number): SessionTrajectoryProjection | undefined {
-  const json = coreBridge()?.projectTrajectory?.(JSON.stringify(steps), end);
-  if (!json) return undefined;
-  const parsed = SessionTrajectoryProjectionJsonSchema.safeParse(json);
-  return parsed.success ? parsed.data : undefined;
+function stepDurationsOf(
+  log: readonly SessionEvent[],
+  shown: readonly SessionEvent[],
+  views: readonly TrajectoryRunView[],
+  endMs: number,
+): TrajectoryStepDuration[] {
+  const durations = new Map<number, number>();
+  for (let idx = 0; idx < views.length; idx++) {
+    const all = allOf(views[idx]);
+    const lastTime = all.at(-1)?.time ?? endMs;
+    const runEnd = idx + 1 === views.length ? Math.max(endMs, lastTime) : lastTime;
+    for (let i = 0; i < all.length; i++) {
+      const step = all[i];
+      if (step.type === "llm/usage" || step.type === "run/error" || step.type === "tool/call") continue;
+      const until = all[i + 1]?.time ?? runEnd;
+      durations.set(step.seq, Math.max(0, until - step.time));
+    }
+  }
+
+  const openCalls = new Map<number, { time: number; run: string | undefined }>();
+  const runEnds = new Map<string | undefined, number>();
+  for (const e of log) {
+    if (e.type === "run/start" || e.type === "run/end") continue;
+    const prevEnd = runEnds.get(e.run) ?? 0;
+    if (e.time > prevEnd) runEnds.set(e.run, e.time);
+    if (e.type === "tool/call") {
+      openCalls.set(e.seq, { time: e.time, run: e.run });
+    } else if (e.type === "tool/result" && e.call !== undefined) {
+      const opened = openCalls.get(e.call);
+      if (opened !== undefined) {
+        openCalls.delete(e.call);
+        durations.set(e.call, Math.max(0, e.time - opened.time));
+      }
+    }
+  }
+
+  const lastRun = views.at(-1)?.run;
+  for (const [seq, { time: callTime, run: callRun }] of openCalls) {
+    const observedEnd = runEnds.get(callRun) ?? callTime;
+    const fallbackEnd = callRun === lastRun ? Math.max(endMs, observedEnd) : observedEnd;
+    durations.set(seq, Math.max(0, fallbackEnd - callTime));
+  }
+
+  return [...durations.entries()].toSorted((a, b) => a[0] - b[0]).map(([seq, durationMs]) => ({ seq, durationMs }));
+}
+
+function waterfallOf(log: readonly SessionEvent[], endMs: number): TrajectoryWaterfall {
+  const top = log.filter((e) => e.under === undefined && e.type !== "run/start" && e.type !== "run/end");
+  const views = runsOf(top);
+  const runs: [number, number][] = [];
+  const spans: TrajectoryLaneSpan[] = [];
+
+  for (let g = 0; g < views.length; g++) {
+    const steps = allOf(views[g]);
+    const first = steps[0];
+    const last = steps.at(-1);
+    if (first === undefined || last === undefined) continue;
+    const from = first.time;
+    const to = g + 1 === views.length && endMs > last.time ? endMs : last.time;
+    runs.push([from, to]);
+
+    const calls = new Map<number, number>();
+    let waiting = from;
+    let open: { start: number; seq: number } | undefined;
+    let prev = from;
+
+    const closeOpen = (at: number): void => {
+      if (open === undefined) return;
+      spans.push({ lane: "model", start: open.start, end: at < open.start ? open.start : at, seq: open.seq });
+      open = undefined;
+    };
+
+    for (let i = 0; i < steps.length; i++) {
+      const e = steps[i];
+      switch (e.type) {
+        case "user/message":
+          spans.push({ lane: "asked", start: e.time, end: steps[i + 1]?.time ?? to, seq: e.seq });
+          waiting = e.time;
+          break;
+        case "assistant/thinking":
+        case "assistant/message":
+        case "tool/call":
+          open ??= { start: waiting, seq: e.seq };
+          if (e.type === "tool/call") calls.set(e.seq, e.time);
+          break;
+        case "llm/usage":
+        case "run/error":
+          closeOpen(e.time);
+          waiting = e.time;
+          break;
+        case "tool/result": {
+          closeOpen(prev);
+          if (e.call !== undefined) {
+            const start = calls.get(e.call);
+            if (start !== undefined) {
+              calls.delete(e.call);
+              spans.push({ lane: "tool", start, end: e.time, seq: e.call });
+            }
+          }
+          waiting = e.time;
+          break;
+        }
+        case "memory/recalled":
+          if (open === undefined) waiting = e.time;
+          break;
+        case "llm/retry":
+        case "permission/request":
+        case "permission/resolved":
+        case "interaction/request":
+        case "interaction/resolved":
+        case "run/start":
+        case "run/end":
+          break;
+      }
+      prev = e.time;
+    }
+    closeOpen(to);
+    for (const [seq, start] of [...calls.entries()].toSorted((a, b) => a[0] - b[0])) {
+      spans.push({ lane: "tool", start, end: to, seq });
+    }
+  }
+
+  return { runs, spans };
+}
+
+function foldSessionTelemetry(events: readonly SessionEvent[]): SessionTelemetry {
+  const dst: SessionTelemetry = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 0 };
+  for (const event of events) {
+    if (event.type === "llm/retry") dst.llmRetries += 1;
+    else if (event.type === "run/error") dst.runErrors += 1;
+    const tok = event.tokens;
+    if (tok === undefined) continue;
+    const input = Math.max(0, tok.input);
+    const cacheRead = Math.max(0, tok.cacheRead);
+    const output = Math.max(0, tok.output);
+    dst.inputTokens += input;
+    dst.cacheReadTokens += cacheRead;
+    dst.outputTokens += output;
+    if (tok.cacheWrite !== undefined && tok.cacheWrite > 0) {
+      dst.cacheWriteTokens = (dst.cacheWriteTokens ?? 0) + tok.cacheWrite;
+    }
+    if (tok.reasoning !== undefined && tok.reasoning > 0) {
+      dst.reasoningTokens = (dst.reasoningTokens ?? 0) + tok.reasoning;
+    }
+    if (tok.contextUsed !== undefined && tok.contextUsed > 0) {
+      dst.contextUsed = tok.contextUsed;
+    } else {
+      const fallback = Math.max(input, cacheRead);
+      if (fallback > 0) dst.contextUsed = fallback;
+    }
+    if (tok.contextWindow !== undefined && tok.contextWindow > 0) {
+      dst.contextWindow = tok.contextWindow;
+    }
+  }
+  return dst;
+}
+
+/** Projects a full `SessionTrajectoryProjection` from raw events (used for live/unprojected updates, matching `vibevalley_core::trajectory::project_trajectory`). */
+export function projectTrajectory(steps: readonly SessionEvent[], end: number): SessionTrajectoryProjection {
+  const shown = shownEvents(steps);
+  const runs = runsOf(shown);
+  const waterfall = waterfallOf(steps, end);
+  let modelMs = 0;
+  let toolMs = 0;
+  for (const s of waterfall.spans) {
+    if (s.lane === "model") modelMs += s.end - s.start;
+    else if (s.lane === "tool") toolMs += s.end - s.start;
+  }
+  let input = 0;
+  let cacheRead = 0;
+  let output = 0;
+  for (const e of steps) {
+    if (e.tokens !== undefined) {
+      input += e.tokens.input;
+      cacheRead += e.tokens.cacheRead;
+      output += e.tokens.output;
+    }
+  }
+  const summary: TrajectorySummary = {
+    runs: runs.length,
+    steps: shown.filter((e) => e.type !== "llm/usage").length,
+    modelMs,
+    toolMs,
+    input,
+    cacheRead,
+    output,
+  };
+  const stepDurations = stepDurationsOf(steps, shown, runs, end);
+  const durationMap = new Map(stepDurations.map((d) => [d.seq, d.durationMs]));
+  const nativeCollapsed = coreBridge()?.collapsedStepSummary;
+  const stepMeta: TrajectoryStepMeta[] = shown.map((s) => {
+    const readable = readableInput(s);
+    const meta: TrajectoryStepMeta = { seq: s.seq, durationMs: durationMap.get(s.seq) ?? 0 };
+    if (readable.length > 0) meta.readableInput = readable;
+    if (s.type === "user/message") {
+      meta.collapsedSummary = nativeCollapsed !== undefined ? nativeCollapsed(s.type, s.text) : oneLine(s.text).trim();
+    }
+    return meta;
+  });
+  return {
+    shown,
+    runs,
+    waterfall,
+    summary,
+    stepDurations,
+    stepMeta,
+    telemetry: foldSessionTelemetry(steps),
+  };
 }
 
 /** The last top-level thing it said, if any. */
@@ -195,10 +417,16 @@ export function spanTone(step: SessionEvent): string {
   }
 }
 
-/** A call's input formatted by Rust `VvCore`. */
+/** A call's input formatted as `$ <command>`, pretty-printed JSON, or trimmed text (matching `vibevalley_core::trajectory::readable_input`). */
 export function readableInput(step: SessionEvent): string {
-  if (step.input === undefined || step.input.trim() === "") return "";
-  return coreBridge()?.readableInput?.(JSON.stringify(step)) ?? step.input.trim();
+  const raw = step.input?.trim() ?? "";
+  if (raw === "") return "";
+  const obj = parseJsonObject(raw);
+  if (obj !== undefined) {
+    if (typeof obj.command === "string") return `$ ${obj.command}`;
+    return JSON.stringify(obj, null, 2);
+  }
+  return raw;
 }
 
 /** Localizes a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
@@ -237,17 +465,32 @@ export function runLabel(steps: SessionEvent[], orchestrator: boolean) {
   return tools > 0 ? t("web.session.runs.usedTools", { n: tools }) : t("web.session.runs.process");
 }
 
-const NumberArrayJsonSchema = jsonString(NumberArraySchema);
-
-/** Allocates damped horizontal pixel widths for waterfall runs via Rust `VvCore`. */
+/** Allocates damped horizontal pixel widths for waterfall runs (matching `vibevalley_core::trajectory::waterfall_widths`). */
 export function waterfallWidths(durations: readonly number[], room: number): number[] {
-  if (room <= 0 || durations.length === 0) return [];
-  const json = coreBridge()?.waterfallWidths?.(JSON.stringify(durations), room);
-  if (json !== undefined) {
-    const parsed = NumberArrayJsonSchema.safeParse(json);
-    if (parsed.success) return parsed.data;
+  if (room <= 0 || !Number.isFinite(room) || durations.length === 0) return [];
+  const safe = durations.map((d) => (Number.isFinite(d) && d > 0 ? d : 0));
+  let total = 0;
+  let positiveCount = 0;
+  let minPos = Number.POSITIVE_INFINITY;
+  let maxPos = 0;
+  for (const d of safe) {
+    total += d;
+    if (d > 0) {
+      positiveCount += 1;
+      if (d < minPos) minPos = d;
+      if (d > maxPos) maxPos = d;
+    }
   }
-  return durations.map(() => room / durations.length);
+  if (total <= 0) return safe.map(() => room / safe.length);
+  if (maxPos / minPos <= WATERFALL_RATIO_THRESHOLD) {
+    return safe.map((d) => (room * d) / total);
+  }
+  const minRunPx = Math.min(WATERFALL_MIN_RUN_PX, room / safe.length);
+  const extraRoom = room - positiveCount * minRunPx;
+  const weights = safe.map((d) => (d > 0 ? Math.sqrt(d) : 0));
+  let weightTotal = 0;
+  for (const w of weights) weightTotal += w;
+  return safe.map((d, i) => (d > 0 ? minRunPx + (extraRoom * weights[i]) / weightTotal : 0));
 }
 
 /** null with no usage recorded. */

@@ -339,6 +339,28 @@ export default defineConfig({
         rules: { "vibevalley/icon-button-needs-tooltip": "error" },
       },
       {
+        // A page hands the native side values, not JSON it just made from them (scripts/audit/oxlint-plugin.ts, no-bridge-stringify-boomerang).
+        files: ["apps/mac/ui/**"],
+        excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**", "**/fixtures/**"],
+        rules: { "vibevalley/no-bridge-stringify-boomerang": "error" },
+      },
+      {
+        // Which issue statuses are closed is the Rust contract's, read from the protocol rules (no-hardcoded-closed-statuses).
+        files: ["apps/**", "packages/**", "scripts/**"],
+        excludeFiles: [
+          "packages/protocol/src/rules/**",
+          "**/*.gen.ts",
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*.story.tsx",
+          "**/story.tsx",
+          "**/stories/**",
+          "**/fixtures/**",
+          "packages/*/src/testing/**",
+        ],
+        rules: { "vibevalley/no-hardcoded-closed-statuses": "error" },
+      },
+      {
         // nsh fine-grained reactivity & UI rules across all native UI views (docs/style/nsh-tsx.md; scripts/audit/oxlint-plugin.ts).
         files: ["apps/mac/ui/**/*.tsx", "apps/mobile/src/**/*.tsx"],
         excludeFiles: ["**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**"],

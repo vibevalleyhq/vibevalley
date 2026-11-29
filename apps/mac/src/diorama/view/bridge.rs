@@ -1,64 +1,128 @@
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::Context;
 use serde_json::{Value, json};
-use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, SessionsSlice, SliceKind};
+use tokio::sync::watch;
+use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, SessionsSlice};
+use vibevalley_server::gateway::bridge::Server;
 
 use crate::hosted::BridgeHub;
 
 use super::{DioramaView, SceneState};
 
-struct SliceOutlet(tokio::sync::mpsc::UnboundedSender<(String, Value)>);
-
-impl vibevalley_server::gateway::bridge::Outlet for SliceOutlet {
-    fn send(&self, event: &str, data: Value) {
-        let _ = self.0.send((event.to_string(), data));
-    }
+/// One typed slice update for the diorama, shared with the server's feed (no JSON in between).
+pub(super) enum DioramaSlice {
+    Farm(Arc<FarmFrame>),
+    Board(Arc<BoardSlice>),
+    Sessions(Arc<SessionsSlice>),
+    Inbox(Arc<InboxSlice>),
+    Collab(Arc<CollabSlice>),
 }
 
-pub(super) const DIORAMA_SLICES: &[SliceKind] = &[SliceKind::Farm, SliceKind::Board, SliceKind::Sessions, SliceKind::Inbox, SliceKind::Collab];
+/// The five typed slice feeds the diorama draws from; a feed the server cannot
+/// provide, or one that closed, is `None`.
+pub(super) struct DioramaFeeds {
+    farm: Option<watch::Receiver<Arc<FarmFrame>>>,
+    board: Option<watch::Receiver<Arc<BoardSlice>>>,
+    sessions: Option<watch::Receiver<Arc<SessionsSlice>>>,
+    inbox: Option<watch::Receiver<Arc<InboxSlice>>>,
+    collab: Option<watch::Receiver<Arc<CollabSlice>>>,
+}
 
-pub(super) fn attach_diorama_bridge(
-    bridge: &vibevalley_server::gateway::bridge::Bridge,
-    kind: &str,
-) -> (
-    Arc<vibevalley_server::gateway::bridge::Client>,
-    tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
-) {
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(String, Value)>();
-    let identity = crate::hosted::next_client_identity(vibevalley_server::ClientKind::GpuiPixel, kind);
-    let client = Arc::new(bridge.attach(identity, Arc::new(SliceOutlet(tx))));
-    for slice in DIORAMA_SLICES {
-        let topic = format!("slice:{}", slice.as_str());
-        if let Err(error) = client.watch(&topic) {
-            eprintln!("diorama watch {topic}: {error}");
+impl DioramaFeeds {
+    /// Waits for a late-starting server, then subscribes to the five typed feeds.
+    pub(super) async fn subscribe(server: &dyn Server) -> Self {
+        if let Some(ready) = server.ready_async() {
+            ready.await;
+        }
+        Self {
+            farm: server.subscribe_farm_typed(),
+            board: server.subscribe_board_typed(),
+            sessions: server.subscribe_sessions_typed(),
+            inbox: server.subscribe_inbox_typed(),
+            collab: server.subscribe_collab_typed(),
         }
     }
-    (client, rx)
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.farm.is_none() && self.board.is_none() && self.sessions.is_none() && self.inbox.is_none() && self.collab.is_none()
+    }
+
+    /// Current value of every present feed, marked seen. The farm's one-shot
+    /// effects are dropped so a re-attached view does not replay old sounds.
+    pub(super) fn current(&mut self) -> Vec<DioramaSlice> {
+        let mut out = Vec::with_capacity(5);
+        if let Some(rx) = self.farm.as_mut() {
+            let farm = rx.borrow_and_update().clone();
+            let farm = if farm.effects.is_empty() {
+                farm
+            } else {
+                let mut clean = FarmFrame::clone(&farm);
+                clean.effects.clear();
+                Arc::new(clean)
+            };
+            out.push(DioramaSlice::Farm(farm));
+        }
+        if let Some(rx) = self.board.as_mut() {
+            out.push(DioramaSlice::Board(rx.borrow_and_update().clone()));
+        }
+        if let Some(rx) = self.sessions.as_mut() {
+            out.push(DioramaSlice::Sessions(rx.borrow_and_update().clone()));
+        }
+        if let Some(rx) = self.inbox.as_mut() {
+            out.push(DioramaSlice::Inbox(rx.borrow_and_update().clone()));
+        }
+        if let Some(rx) = self.collab.as_mut() {
+            out.push(DioramaSlice::Collab(rx.borrow_and_update().clone()));
+        }
+        out
+    }
+
+    /// Next update on any feed; `None` once every feed has closed.
+    pub(super) async fn next(&mut self) -> Option<DioramaSlice> {
+        while !self.is_empty() {
+            let slice = tokio::select! {
+                farm = next_value(&mut self.farm) => farm.map(DioramaSlice::Farm),
+                board = next_value(&mut self.board) => board.map(DioramaSlice::Board),
+                sessions = next_value(&mut self.sessions) => sessions.map(DioramaSlice::Sessions),
+                inbox = next_value(&mut self.inbox) => inbox.map(DioramaSlice::Inbox),
+                collab = next_value(&mut self.collab) => collab.map(DioramaSlice::Collab),
+            };
+            if slice.is_some() {
+                return slice;
+            }
+        }
+        None
+    }
 }
 
-fn decode_slice_frame<'a>(event: &'a str, envelope: &mut Value) -> Option<(&'a str, u64, Value)> {
-    let topic = event.strip_prefix("frame:")?;
-    let rev = envelope.get("rev").and_then(Value::as_u64).unwrap_or(0);
-    let data = envelope.get_mut("data").map(Value::take).unwrap_or(Value::Null);
-    Some((topic, rev, data))
+/// Next value of one feed; drops the feed and yields `None` when its sender closes,
+/// and parks forever when the feed is already gone.
+async fn next_value<T>(rx: &mut Option<watch::Receiver<Arc<T>>>) -> Option<Arc<T>> {
+    let Some(feed) = rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    if feed.changed().await.is_ok() {
+        return Some(feed.borrow_and_update().clone());
+    }
+    *rx = None;
+    None
 }
 
-pub(super) async fn pump_diorama_slices(
-    mut rx: tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
-    ack_client: Weak<vibevalley_server::gateway::bridge::Client>,
-    mut apply: impl FnMut(&str, Value) -> bool,
-) {
-    while let Some((event, mut envelope)) = rx.recv().await {
-        let Some((topic, rev, data)) = decode_slice_frame(&event, &mut envelope) else {
-            continue;
-        };
-        if !apply(topic, data) {
+/// Feeds the current value and then every update of the diorama's typed slices
+/// to `apply` until it returns `false` or every feed closes.
+pub(super) async fn pump_diorama_slices(server: Arc<dyn Server>, mut apply: impl FnMut(DioramaSlice) -> bool) {
+    let mut feeds = DioramaFeeds::subscribe(server.as_ref()).await;
+    drop(server);
+    for slice in feeds.current() {
+        if !apply(slice) {
+            return;
+        }
+    }
+    while let Some(slice) = feeds.next().await {
+        if !apply(slice) {
             break;
-        }
-        if let Some(client) = ack_client.upgrade() {
-            client.applied_slice(topic, rev);
         }
     }
 }
@@ -78,40 +142,35 @@ impl DioramaView {
         }
     }
 
-    pub(super) fn on_slice(&mut self, topic: &str, value: Value, cx: &mut Context<Self>) {
-        if value.is_null() {
-            return;
-        }
+    pub(super) fn on_slice(&mut self, slice: DioramaSlice, cx: &mut Context<Self>) {
         self.frames_seen += 1;
-        match topic {
-            "slice:farm" => {
-                let Ok(farm) = serde_json::from_value::<FarmFrame>(value) else { return };
+        match slice {
+            DioramaSlice::Farm(farm) => {
+                let farm = Arc::unwrap_or_clone(farm);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_farm(farm);
                 } else {
                     self.frame.apply_farm(farm);
                 }
             }
-            "slice:board" => {
-                let Ok(board) = serde_json::from_value::<BoardSlice>(value) else { return };
+            DioramaSlice::Board(board) => {
+                let board = Arc::unwrap_or_clone(board);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_board(board);
                 } else {
                     self.frame.apply_board(board);
                 }
             }
-            "slice:sessions" => {
-                let Ok(sessions) = serde_json::from_value::<SessionsSlice>(value) else {
-                    return;
-                };
+            DioramaSlice::Sessions(sessions) => {
+                let sessions = Arc::unwrap_or_clone(sessions);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_sessions(sessions);
                 } else {
                     self.frame.apply_sessions(sessions);
                 }
             }
-            "slice:inbox" => {
-                let Ok(inbox) = serde_json::from_value::<InboxSlice>(value) else { return };
+            DioramaSlice::Inbox(inbox) => {
+                let inbox = Arc::unwrap_or_clone(inbox);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_inbox(inbox);
                     d.phone.feed(&d.frame.inbox, Instant::now());
@@ -119,15 +178,14 @@ impl DioramaView {
                     self.frame.apply_inbox(inbox);
                 }
             }
-            "slice:collab" => {
-                let Ok(collab) = serde_json::from_value::<CollabSlice>(value) else { return };
+            DioramaSlice::Collab(collab) => {
+                let collab = Arc::unwrap_or_clone(collab);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_collab(collab);
                 } else {
                     self.frame.apply_collab(collab);
                 }
             }
-            _ => return,
         }
         cx.notify();
     }

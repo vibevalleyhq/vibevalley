@@ -5,7 +5,6 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowHandle, WindowOptions, div, px, size,
 };
 use serde_json::json;
-use vibevalley_protocol::{SessionsSlice, SliceKind};
 
 use crate::hosted::{BridgeHub, HostedEvent, HostedView, ShellDebugHandle};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
@@ -218,9 +217,13 @@ impl Shell {
                         if !server_ready {
                             return (port, 0, active_subs, 0);
                         }
-                        let raw = bridge.server().clone().slice_snapshot_json_async(SliceKind::Sessions).await;
-                        let (active_sessions, latest_seq) = serde_json::from_str::<SessionsSlice>(&raw)
-                            .map(|slice| (slice.sessions.len() as u32, slice.seq))
+                        let (active_sessions, latest_seq) = bridge
+                            .server()
+                            .subscribe_sessions_typed()
+                            .map(|rx| {
+                                let slice = rx.borrow();
+                                (slice.sessions.len() as u32, slice.seq)
+                            })
                             .unwrap_or((0, 0));
                         (port, active_sessions, active_subs, latest_seq)
                     })

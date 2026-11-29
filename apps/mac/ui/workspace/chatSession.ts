@@ -5,6 +5,7 @@ import type {
   BoardTextToken,
   ChatFeedItem,
   ChatSessionProjection,
+  ChatToolStepProjection,
   EventTokens,
   Priority,
   RuntimeInfo as ProtocolRuntimeInfo,
@@ -26,22 +27,33 @@ import type {
   TodoStep,
   ToolDetails,
 } from "@vibevalley/protocol";
+
+type ActivityCommandPreview = NonNullable<ActivitySummary["latestCommand"]>;
+type ActivityEditedFile = ActivitySummary["editedFiles"][number];
+type ActivityStep = Extract<ChatFeedItem, { kind: "activity" }>["steps"][number];
+type TodoStepStatus = TodoStep["status"];
 import { PriorityValues } from "@vibevalley/protocol";
 import {
   BoardTextToken as BoardTextTokenSchema,
-  ChatSessionProjection as ChatSessionProjectionSchema,
   jsonString,
   RuntimeInfo as RuntimeInfoSchema,
   SessionChildTranscript as SessionChildTranscriptSchema,
   SessionWatchEvent as SessionWatchEventSchema,
   SessionWorkspace as SessionWorkspaceSchema,
-  TodoChecklist as TodoChecklistSchema,
-  ToolDetails as ToolDetailsSchema,
 } from "@vibevalley/protocol/schema";
 
 import { isTrustedSessionWatchEvent } from "../infra/bridge";
 import { coreBridge } from "../infra/rich";
-import { computeTelemetry, extractToolTarget, formatTokens, mergeSteps } from "../infra/sessionRuns";
+import {
+  computeTelemetry,
+  extractToolTarget,
+  firstPositiveInt,
+  firstStringField,
+  formatTokens,
+  mergeSteps,
+  parseJsonObject,
+  visibleChatSteps,
+} from "../infra/sessionRuns";
 import { transport } from "../infra/transport";
 
 export {
@@ -186,50 +198,264 @@ export function mergeChatSteps(existing: SessionEvent[], incoming: readonly Sess
   return mergeSteps(existing, incoming, { limit: null, replaceSameRevision: true });
 }
 
-const TodoChecklistJsonSchema = jsonString(TodoChecklistSchema);
-const ToolDetailsJsonSchema = jsonString(ToolDetailsSchema);
-
-function isTrustedChatSessionProjection(value: unknown): value is ChatSessionProjection {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const telemetry: unknown = Reflect.get(value, "telemetry");
-  return (
-    Array.isArray(Reflect.get(value, "visibleSteps")) &&
-    Array.isArray(Reflect.get(value, "feedItems")) &&
-    Array.isArray(Reflect.get(value, "toolEntries")) &&
-    typeof telemetry === "object" &&
-    telemetry !== null &&
-    !Array.isArray(telemetry)
-  );
-}
-
-/** Projects the full workspace chat state (`visibleSteps`, `feedItems`, `latestTodos`, `telemetry`, `toolEntries`) via Rust `VvCore`. */
-export function projectChatSession(steps: readonly SessionEvent[], latestTokens?: EventTokens, defaultWindow = 200_000): ChatSessionProjection | undefined {
-  const json = coreBridge()?.projectChatSession?.(JSON.stringify(steps), latestTokens !== undefined ? JSON.stringify(latestTokens) : null, defaultWindow);
-  if (!json) return undefined;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(json);
-  } catch {
-    return undefined;
+function normalizeTodoStatus(raw: unknown): TodoStepStatus | undefined {
+  if (typeof raw !== "string") return undefined;
+  switch (raw.trim().toLowerCase()) {
+    case "done":
+    case "completed":
+    case "complete":
+      return "done";
+    case "in_progress":
+    case "in-progress":
+    case "working":
+    case "running":
+      return "in_progress";
+    case "pending":
+    case "todo":
+    case "not_started":
+      return "pending";
+    case "skipped":
+    case "cancelled":
+    case "canceled":
+      return "skipped";
+    case "failed":
+    case "error":
+      return "failed";
+    default:
+      return undefined;
   }
-  if (isTrustedChatSessionProjection(raw)) return raw;
-  const parsed = ChatSessionProjectionSchema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
 }
 
-/** Parses `update_steps` / `TodoWrite` / `update_plan` payloads into a structured checklist via Rust `VvCore`. */
+/** Parses `update_steps` / `TodoWrite` / `update_plan` payloads into a structured checklist (matching `vibevalley_core::trajectory::parse_todo_checklist`). */
 export function parseTodoChecklist(step: Pick<SessionEvent, "seq" | "type" | "tool" | "input">): TodoChecklist | undefined {
-  const json = coreBridge()?.parseTodoChecklist?.(
-    JSON.stringify({
-      revision: 0,
-      time: 0,
-      text: "",
-      ...step,
-    }),
-  );
-  if (!json) return undefined;
-  const parsed = TodoChecklistJsonSchema.safeParse(json);
-  return parsed.success ? parsed.data : undefined;
+  if (step.type !== "tool/call") return undefined;
+  const obj = parseJsonObject(step.input);
+  if (obj === undefined) return undefined;
+  const toolLower = (step.tool ?? "").toLowerCase();
+  const isTodoTool = toolLower.includes("todo") || toolLower.includes("plan") || toolLower.includes("steps");
+
+  const rawCandidates: readonly unknown[] | undefined =
+    (Array.isArray(obj.steps) ? obj.steps : undefined) ??
+    (isTodoTool && Array.isArray(obj.todos) ? obj.todos : undefined) ??
+    (isTodoTool && Array.isArray(obj.plan) ? obj.plan : undefined);
+  if (rawCandidates === undefined || rawCandidates.length === 0) return undefined;
+
+  const steps: TodoStep[] = [];
+  for (const item of rawCandidates) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const map = Object.fromEntries(Object.entries(item));
+    const title = firstStringField(map, ["title", "content", "step", "label"]);
+    if (title === undefined) continue;
+    const status = normalizeTodoStatus(map.status) ?? "pending";
+    steps.push({ title, status });
+  }
+  if (steps.length === 0) return undefined;
+
+  let doneCount = 0;
+  let inProgressCount = 0;
+  let failedCount = 0;
+  for (const s of steps) {
+    if (s.status === "done") doneCount += 1;
+    else if (s.status === "in_progress") inProgressCount += 1;
+    else if (s.status === "failed") failedCount += 1;
+  }
+  const activeStep = steps.find((s) => s.status === "in_progress") ?? steps.find((s) => s.status === "pending");
+  return activeStep !== undefined
+    ? { seq: step.seq, steps, doneCount, inProgressCount, failedCount, totalCount: steps.length, activeStep }
+    : { seq: step.seq, steps, doneCount, inProgressCount, failedCount, totalCount: steps.length };
+}
+
+function isIntermediateStep(step: SessionEvent): boolean {
+  return step.type === "assistant/thinking" || step.type === "tool/call" || step.type === "memory/recalled";
+}
+
+function extractCommandText(step: SessionEvent): string | undefined {
+  if (step.type !== "tool/call" || step.action !== "run_command") return undefined;
+  const obj = parseJsonObject(step.input);
+  if (obj !== undefined) {
+    const cmd = firstStringField(obj, ["command", "CommandLine", "cmd"]);
+    if (cmd !== undefined) return cmd.replaceAll(/\s+/gu, " ").trim();
+  }
+  const collapsed = step.text.replaceAll(/\s+/gu, " ").trim();
+  const fallback = collapsed.startsWith("$") ? collapsed.slice(1).trimStart() : collapsed;
+  return fallback.length > 0 ? fallback : undefined;
+}
+
+function summarizeActivity(run: readonly ActivityStep[], endTime: number): ActivitySummary {
+  let thinkingCount = 0;
+  let readCount = 0;
+  let searchCount = 0;
+  let editCount = 0;
+  let commandCount = 0;
+  let otherToolCount = 0;
+  let runningCount = 0;
+  let failedCount = 0;
+  const editedOrder: string[] = [];
+  const editedByPath = new Map<string, ActivityEditedFile>();
+  let latestRunningCmd: ActivityCommandPreview | undefined;
+  let latestAnyCmd: ActivityCommandPreview | undefined;
+
+  for (const { step } of run) {
+    if (step.type === "assistant/thinking") {
+      thinkingCount += 1;
+      continue;
+    }
+    if (step.type !== "tool/call") continue;
+    if (step.ok === undefined) runningCount += 1;
+    else if (!step.ok) failedCount += 1;
+
+    switch (step.action) {
+      case "read_file":
+        readCount += 1;
+        break;
+      case "search":
+      case "web":
+        searchCount += 1;
+        break;
+      case "edit_file":
+        editCount += 1;
+        break;
+      case "run_command": {
+        commandCount += 1;
+        const command = extractCommandText(step);
+        if (command !== undefined) {
+          const preview: ActivityCommandPreview = {
+            seq: step.seq,
+            command,
+            running: step.ok === undefined,
+            failed: step.ok === false,
+          };
+          if (preview.running) latestRunningCmd = preview;
+          latestAnyCmd = preview;
+        }
+        break;
+      }
+      case "mcp":
+      case "wait":
+      case "other":
+      case undefined:
+        otherToolCount += 1;
+        break;
+    }
+
+    const target = extractToolTarget(step);
+    if (target !== undefined && target.canDiff) {
+      const existing = editedByPath.get(target.path);
+      if (existing !== undefined) {
+        if (target.line !== undefined) existing.line = target.line;
+      } else {
+        editedOrder.push(target.path);
+        editedByPath.set(
+          target.path,
+          target.line !== undefined ? { path: target.path, line: target.line, canDiff: true } : { path: target.path, canDiff: true },
+        );
+      }
+    }
+  }
+
+  const first = run[0];
+  const last = run.at(-1);
+  const startedAt = first !== undefined ? first.step.time : endTime;
+  const durationMs = first !== undefined && last !== undefined ? Math.max(0, endTime - startedAt) : 0;
+  const editedFiles: ActivityEditedFile[] = [];
+  for (const p of editedOrder) {
+    const file = editedByPath.get(p);
+    if (file !== undefined) editedFiles.push(file);
+  }
+  const latestCommand = latestRunningCmd ?? latestAnyCmd;
+  const base: ActivitySummary = {
+    totalSteps: run.length,
+    thinkingCount,
+    readCount,
+    searchCount,
+    editCount,
+    commandCount,
+    otherToolCount,
+    totalTools: readCount + searchCount + editCount + commandCount + otherToolCount,
+    runningCount,
+    failedCount,
+    startedAt,
+    durationMs,
+    editedFiles,
+  };
+  return latestCommand !== undefined ? { ...base, latestCommand } : base;
+}
+
+function groupChatSteps(steps: readonly SessionEvent[]): ChatFeedItem[] {
+  const items: ChatFeedItem[] = [];
+  let buffer: ActivityStep[] = [];
+  let bufferEndIdx: number | undefined;
+
+  const flush = (): void => {
+    if (bufferEndIdx === undefined || buffer.length === 0) {
+      buffer = [];
+      bufferEndIdx = undefined;
+      return;
+    }
+    const idx = bufferEndIdx;
+    const first = buffer[0];
+    const last = buffer[buffer.length - 1];
+    const trailing = idx + 1 === steps.length;
+    if (buffer.length === 1) {
+      items.push(
+        first.durationMs !== undefined
+          ? { kind: "step", key: `s:${first.step.seq}`, step: first.step, durationMs: first.durationMs, trailing }
+          : { kind: "step", key: `s:${first.step.seq}`, step: first.step, trailing },
+      );
+    } else {
+      const endTime = steps[idx + 1]?.time ?? last.step.time;
+      const summary = summarizeActivity(buffer, endTime);
+      items.push({ kind: "activity", key: `g:${first.step.seq}`, steps: buffer, summary, trailing });
+    }
+    buffer = [];
+    bufferEndIdx = undefined;
+  };
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const next = steps[i + 1];
+    const durationMs = next !== undefined ? Math.max(0, next.time - step.time) : undefined;
+    if (isIntermediateStep(step)) {
+      buffer.push(durationMs !== undefined ? { step, durationMs } : { step });
+      bufferEndIdx = i;
+    } else {
+      flush();
+      items.push(
+        durationMs !== undefined
+          ? { kind: "step", key: `s:${step.seq}`, step, durationMs, trailing: i + 1 === steps.length }
+          : { kind: "step", key: `s:${step.seq}`, step, trailing: i + 1 === steps.length },
+      );
+    }
+  }
+  flush();
+  return items;
+}
+
+/** Projects the full workspace chat state (`visibleSteps`, `feedItems`, `latestTodos`, `telemetry`, `toolEntries`) when no server projection is present. */
+export function projectChatSession(steps: readonly SessionEvent[], latestTokens?: EventTokens, defaultWindow = 200_000): ChatSessionProjection | undefined {
+  const visibleSteps = visibleChatSteps(steps);
+  const feedItems = groupChatSteps(visibleSteps);
+  let latestTodos: TodoChecklist | undefined;
+  for (let i = visibleSteps.length - 1; i >= 0; i--) {
+    const parsed = parseTodoChecklist(visibleSteps[i]);
+    if (parsed !== undefined) {
+      latestTodos = parsed;
+      break;
+    }
+  }
+  const telemetry = computeTelemetry(steps, latestTokens, defaultWindow);
+  const toolEntries: ChatToolStepProjection[] = [];
+  for (const s of visibleSteps) {
+    if (s.type !== "tool/call") continue;
+    const target = extractToolTarget(s);
+    const details = formatToolDetails(s);
+    const todo = parseTodoChecklist(s);
+    const entry: ChatToolStepProjection = { seq: s.seq, details };
+    if (target !== undefined) entry.target = target;
+    if (todo !== undefined) entry.todo = todo;
+    toolEntries.push(entry);
+  }
+  return latestTodos !== undefined ? { visibleSteps, feedItems, latestTodos, telemetry, toolEntries } : { visibleSteps, feedItems, telemetry, toolEntries };
 }
 
 /** Compact wall-clock duration label (`320ms`, `4.2s`, `1m 12s`). */
@@ -251,19 +477,49 @@ export function thinkingPreview(text: string, maxChars = 96): string {
   return `${collapsed.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 }
 
-/** Extracts a scannable headline, formatted input, and output line count for a tool step via Rust `VvCore`. */
+/** Extracts a scannable headline, formatted input, and output line count for a tool step (matching `vibevalley_core::trajectory::format_tool_details`). */
 export function formatToolDetails(step: SessionEvent): ToolDetails {
-  const json = coreBridge()?.formatToolDetails?.(JSON.stringify(step));
-  if (json !== undefined) {
-    const parsed = ToolDetailsJsonSchema.safeParse(json);
-    if (parsed.success) return parsed.data;
-  }
+  const raw = step.input?.trim() ?? "";
+  const obj = parseJsonObject(raw);
+  const target = extractToolTarget(step);
   const output = step.output ?? "";
-  return {
-    headline: step.text || step.tool || "",
-    formattedInput: step.input?.trim() ?? "",
-    outputLines: output.length > 0 ? output.split(/\r?\n/u).length : 0,
-  };
+  const outputLines = output.length === 0 ? 0 : output.split("\n").length;
+
+  let formattedInput = obj !== undefined ? JSON.stringify(obj, null, 2) : raw;
+  let headline = target?.path ?? (step.text.length > 0 ? step.text : (step.tool ?? ""));
+
+  const todo = parseTodoChecklist(step);
+  if (todo !== undefined) {
+    headline = todo.activeStep !== undefined ? `${todo.doneCount}/${todo.totalCount} · ${todo.activeStep.title}` : `${todo.doneCount}/${todo.totalCount}`;
+  } else if (step.action === "run_command" && obj !== undefined) {
+    const cmd = firstStringField(obj, ["command", "CommandLine", "cmd"]);
+    if (cmd !== undefined) {
+      headline = `$ ${cmd}`;
+      const cwd = firstStringField(obj, ["cwd", "Cwd", "workdir", "WorkDir"]);
+      formattedInput = cwd !== undefined ? `$ ${cmd}\ncwd: ${cwd}` : `$ ${cmd}`;
+    }
+  } else if (step.action === "search" && obj !== undefined) {
+    const query = firstStringField(obj, ["query", "Query", "pattern", "Pattern"]);
+    if (query !== undefined) {
+      const inPath = firstStringField(obj, ["path", "SearchPath", "directory", "dir", "Directory"]);
+      headline = inPath !== undefined ? `${query} in ${inPath}` : query;
+    }
+  } else if ((step.action === "read_file" || step.action === "edit_file") && target !== undefined) {
+    const startLine = target.line ?? (obj !== undefined ? firstPositiveInt(obj, ["StartLine", "start_line", "line"]) : undefined);
+    const endLine = obj !== undefined ? firstPositiveInt(obj, ["EndLine", "end_line"]) : undefined;
+    if (startLine !== undefined && endLine !== undefined && endLine > startLine) {
+      headline = `${target.path}:${startLine}-${endLine}`;
+    } else if (startLine !== undefined) {
+      headline = `${target.path}:${startLine}`;
+    } else {
+      headline = target.path;
+    }
+  } else if (step.action === "web" && obj !== undefined) {
+    const webTarget = firstStringField(obj, ["url", "Url", "query", "Query"]);
+    if (webTarget !== undefined) headline = webTarget;
+  }
+
+  return { headline, formattedInput, outputLines };
 }
 
 export interface OpenWorkspaceParams {

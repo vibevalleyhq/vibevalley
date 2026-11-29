@@ -82,6 +82,18 @@ pub const SERVER_SYNC_PROCESS_CEILING: usize = 0;
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const BLOCKING_REQWEST_CEILING: usize = 0;
 
+/// Shrink-only ceiling for non-test `serde_json::from_value` / `from_str` decoding into
+/// slice/feed types (`BoardSlice`, `SessionsSlice`, `CollabSlice`, `InboxSlice`, `OpsSlice`,
+/// `FarmFrame`, `LiveEvent`) under `apps/mac/src/{island*.rs,diorama/**,shell/**}`.
+/// Initialized to 0: desktop consumers subscribe to typed `StateFeed` slices directly.
+pub const MAC_JSON_SLICE_DECODE_CEILING: usize = 0;
+
+/// Shrink-only ceiling for non-test `rasterize_svg_to_png_data_url(` calls or
+/// `"data:image/png;base64"` construction outside functions whose name contains `export`
+/// (and outside the `rasterize_svg_to_png_data_url` helper definition itself).
+/// Ratcheted at 1 (`crates/rich/src/typst.rs::render_typst_svg_json`); Wave 3 tightens to 0.
+pub const NON_EXPORT_PNG_DATA_URL_CEILING: usize = 1;
+
 /// Default non-test code line ceiling for `mod.rs` facade files across `crates/**/src/` and `apps/mac/src/`.
 pub const MOD_RS_NON_TEST_LINE_CEILING: usize = 200;
 
@@ -167,6 +179,7 @@ const WELL_KNOWN_MODULES: &[&str] = &[
     "lib",
 ];
 const NON_JSON_VALUE_PREFIXES: &[&str] = &["sea_orm", "sea_query", "sqlx", "toml", "yaml", "serde_yaml"];
+const MAC_FORBIDDEN_JSON_SLICE_TYPES: &[&str] = &["BoardSlice", "SessionsSlice", "CollabSlice", "InboxSlice", "OpsSlice", "FarmFrame", "LiveEvent"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -187,10 +200,12 @@ pub enum ArchAuditRule {
     NoBlockingReqwest,
     ThinModRs,
     FileSizeRatchet,
+    NoJsonSliceDecodeInMac,
+    NoNonExportPngDataUrl,
 }
 
 impl ArchAuditRule {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::NoGatewayReverseImport,
         Self::ServerDomainDag,
         Self::NoSeaOrmOutsideService,
@@ -207,6 +222,8 @@ impl ArchAuditRule {
         Self::NoBlockingReqwest,
         Self::ThinModRs,
         Self::FileSizeRatchet,
+        Self::NoJsonSliceDecodeInMac,
+        Self::NoNonExportPngDataUrl,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -227,6 +244,8 @@ impl ArchAuditRule {
             Self::NoBlockingReqwest => "no-blocking-reqwest",
             Self::ThinModRs => "thin-mod-rs",
             Self::FileSizeRatchet => "file-size-ratchet",
+            Self::NoJsonSliceDecodeInMac => "no-json-slice-decode-in-mac",
+            Self::NoNonExportPngDataUrl => "no-non-export-png-data-url",
         }
     }
 }
@@ -283,6 +302,8 @@ pub struct ArchAuditConfig {
     pub raw_git_command_ceiling: usize,
     pub server_sync_process_ceiling: usize,
     pub blocking_reqwest_ceiling: usize,
+    pub mac_json_slice_decode_ceiling: usize,
+    pub non_export_png_data_url_ceiling: usize,
 }
 
 impl ArchAuditConfig {
@@ -302,6 +323,8 @@ impl ArchAuditConfig {
             raw_git_command_ceiling: RAW_GIT_COMMAND_CEILING,
             server_sync_process_ceiling: SERVER_SYNC_PROCESS_CEILING,
             blocking_reqwest_ceiling: BLOCKING_REQWEST_CEILING,
+            mac_json_slice_decode_ceiling: MAC_JSON_SLICE_DECODE_CEILING,
+            non_export_png_data_url_ceiling: NON_EXPORT_PNG_DATA_URL_CEILING,
         }
     }
 }
@@ -336,6 +359,10 @@ pub struct ArchAuditReport {
     pub server_sync_process_ceiling: usize,
     pub blocking_reqwest_count: usize,
     pub blocking_reqwest_ceiling: usize,
+    pub mac_json_slice_decode_count: usize,
+    pub mac_json_slice_decode_ceiling: usize,
+    pub non_export_png_data_url_count: usize,
+    pub non_export_png_data_url_ceiling: usize,
     pub app_rs_non_test_lines: Option<usize>,
     pub router_rs_non_test_lines: Option<usize>,
     pub lock_inventory: Vec<DomainLockInventory>,
@@ -1191,6 +1218,331 @@ fn collect_blocking_reqwest_sites(file_path: &str, tokens: &[Token], refs: &[Pat
     }
 }
 
+fn is_mac_typed_slice_consumer_path(path: &str) -> bool {
+    (path.starts_with("apps/mac/src/island") && path.ends_with(".rs")) || path.starts_with("apps/mac/src/diorama/") || path.starts_with("apps/mac/src/shell/")
+}
+
+fn tokens_mention_forbidden_slice_type(slice: &[Token]) -> bool {
+    slice
+        .iter()
+        .any(|t| t.kind == TokenKind::Ident && MAC_FORBIDDEN_JSON_SLICE_TYPES.contains(&t.text.as_str()))
+}
+
+fn typed_let_targets_forbidden_slice(tokens: &[Token], call_start: usize) -> bool {
+    let mut k = call_start;
+    let mut eq_idx = None;
+    while k > 0 {
+        k -= 1;
+        if matches!(tokens[k].text.as_str(), ";" | "{" | "}") {
+            break;
+        }
+        if tokens[k].text == "=" {
+            eq_idx = Some(k);
+            break;
+        }
+    }
+    let Some(eq_pos) = eq_idx else {
+        return false;
+    };
+
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut colon_idx = None;
+    let mut found_let = false;
+    let mut m = eq_pos;
+    while m > 0 {
+        m -= 1;
+        match tokens[m].text.as_str() {
+            ";" | "{" | "}" => break,
+            ")" => paren_depth += 1,
+            "(" => paren_depth = paren_depth.saturating_sub(1),
+            "]" => bracket_depth += 1,
+            "[" => bracket_depth = bracket_depth.saturating_sub(1),
+            ":" if paren_depth == 0 && bracket_depth == 0 && colon_idx.is_none() => {
+                colon_idx = Some(m);
+            }
+            "let" if tokens[m].kind == TokenKind::Ident && paren_depth == 0 && bracket_depth == 0 => {
+                found_let = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    if !found_let {
+        return false;
+    }
+    colon_idx.is_some_and(|c| tokens_mention_forbidden_slice_type(&tokens[c + 1..eq_pos]))
+}
+
+fn collect_mac_json_slice_decode_sites(file_path: &str, tokens: &[Token], refs: &[PathRef], index: &LineIndex, out: &mut Vec<CodeSite>) {
+    let mut seen_line = BTreeSet::new();
+    let mut imports_from_value = false;
+    let mut imports_from_str = false;
+
+    for path_ref in refs {
+        let segs = path_ref.segments.as_slice();
+        if segs.len() >= 2 && segs[0] == "serde_json" {
+            match segs[1].as_str() {
+                "from_value" => imports_from_value = true,
+                "from_str" => imports_from_str = true,
+                "*" => {
+                    imports_from_value = true;
+                    imports_from_str = true;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    for i in 0..tokens.len() {
+        if tokens[i].kind != TokenKind::Ident {
+            continue;
+        }
+        let is_from_value = tokens[i].text == "from_value";
+        let is_from_str = tokens[i].text == "from_str";
+        if !is_from_value && !is_from_str {
+            continue;
+        }
+        if i > 0 && tokens[i - 1].kind == TokenKind::Ident && tokens[i - 1].text == "fn" {
+            continue;
+        }
+        let is_qualified = i >= 2 && tokens[i - 1].text == "::" && tokens[i - 2].kind == TokenKind::Ident && tokens[i - 2].text == "serde_json";
+        let is_unqualified_imported =
+            !(i > 0 && matches!(tokens[i - 1].text.as_str(), "::" | ".")) && ((is_from_value && imports_from_value) || (is_from_str && imports_from_str));
+        if !is_qualified && !is_unqualified_imported {
+            continue;
+        }
+
+        let after_turbofish = skip_turbofish(tokens, i + 1);
+        if !tokens.get(after_turbofish).is_some_and(|t| t.text == "(") {
+            continue;
+        }
+
+        let turbofish_hit = after_turbofish > i + 1 && tokens_mention_forbidden_slice_type(&tokens[i + 1..after_turbofish]);
+        let call_start = if is_qualified { i - 2 } else { i };
+        if turbofish_hit || typed_let_targets_forbidden_slice(tokens, call_start) {
+            let line = index.line_at(tokens[i].offset);
+            if seen_line.insert(line) {
+                out.push(CodeSite {
+                    file: file_path.to_owned(),
+                    line,
+                    snippet: index.snippet_at(line).to_owned(),
+                });
+            }
+        }
+    }
+}
+
+fn collect_fn_body_spans(tokens: &[Token]) -> Vec<(&str, usize, usize)> {
+    let mut spans = Vec::new();
+    for i in 0..tokens.len() {
+        if tokens[i].kind != TokenKind::Ident || tokens[i].text != "fn" {
+            continue;
+        }
+        let Some(name_tok) = tokens.get(i + 1).filter(|t| t.kind == TokenKind::Ident) else {
+            continue;
+        };
+        let mut j = i + 2;
+        let mut paren_depth = 0usize;
+        let mut bracket_depth = 0usize;
+        let mut open_idx = None;
+        while j < tokens.len() {
+            match tokens[j].text.as_str() {
+                "(" => paren_depth += 1,
+                ")" => paren_depth = paren_depth.saturating_sub(1),
+                "[" => bracket_depth += 1,
+                "]" => bracket_depth = bracket_depth.saturating_sub(1),
+                "{" if paren_depth == 0 && bracket_depth == 0 => {
+                    open_idx = Some(j);
+                    break;
+                }
+                ";" if paren_depth == 0 && bracket_depth == 0 => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        let Some(open) = open_idx else {
+            continue;
+        };
+        let mut depth = 1usize;
+        let mut k = open + 1;
+        while k < tokens.len() && depth > 0 {
+            if tokens[k].text == "{" {
+                depth += 1;
+            } else if tokens[k].text == "}" {
+                depth -= 1;
+                if depth == 0 {
+                    spans.push((name_tok.text.as_str(), tokens[open].offset, tokens[k].offset));
+                    break;
+                }
+            }
+            k += 1;
+        }
+    }
+    spans
+}
+
+fn enclosing_fn_name<'a>(spans: &[(&'a str, usize, usize)], offset: usize) -> Option<&'a str> {
+    spans
+        .iter()
+        .filter(|&&(_, start, end)| start <= offset && offset <= end)
+        .min_by_key(|&&(_, start, end)| end - start)
+        .map(|&(name, _, _)| name)
+}
+
+fn scan_rust_string_literals_with_offsets(source: &str) -> Vec<(usize, &str)> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+
+    while i < len {
+        let ch = bytes[i];
+        let next = bytes.get(i + 1).copied();
+
+        if ch == b'/' && next == Some(b'/') {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && next == Some(b'*') {
+            i += 2;
+            let mut depth = 1usize;
+            while i < len && depth > 0 {
+                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if ch == b'\'' {
+            if next == Some(b'\\') {
+                i += 2;
+                while i < len && bytes[i] != b'\'' && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                if i < len && bytes[i] == b'\'' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes.get(i + 2) == Some(&b'\'') {
+                i += 3;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'r' || (ch == b'b' && next == Some(b'r')) {
+            let prefix_len = if ch == b'b' { 2 } else { 1 };
+            let mut j = i + prefix_len;
+            while j < len && bytes[j] == b'#' {
+                j += 1;
+            }
+            if j < len && bytes[j] == b'"' {
+                let hashes = j - (i + prefix_len);
+                let content_start = j + 1;
+                let mut k = content_start;
+                while k < len {
+                    if bytes[k] == b'"' {
+                        let mut h = 0usize;
+                        while h < hashes && bytes.get(k + 1 + h) == Some(&b'#') {
+                            h += 1;
+                        }
+                        if h == hashes {
+                            out.push((i, &source[content_start..k]));
+                            i = k + 1 + hashes;
+                            break;
+                        }
+                    }
+                    k += 1;
+                }
+                if k >= len {
+                    break;
+                }
+                continue;
+            }
+        }
+        if ch == b'"' {
+            let start = i;
+            i += 1;
+            let content_start = i;
+            while i < len {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    out.push((start, &source[content_start..i]));
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+
+    out
+}
+
+fn collect_non_export_png_data_url_sites(file_path: &str, raw_source: &str, non_test_code: &str, tokens: &[Token], index: &LineIndex, out: &mut Vec<CodeSite>) {
+    let mut seen_line = BTreeSet::new();
+    let fn_spans = collect_fn_body_spans(tokens);
+
+    for i in 0..tokens.len() {
+        if tokens[i].kind == TokenKind::Ident && tokens[i].text == "rasterize_svg_to_png_data_url" {
+            if i > 0 && tokens[i - 1].kind == TokenKind::Ident && tokens[i - 1].text == "fn" {
+                continue;
+            }
+            let call_idx = skip_turbofish(tokens, i + 1);
+            if tokens.get(call_idx).is_some_and(|t| t.text == "(") {
+                let allowed = enclosing_fn_name(&fn_spans, tokens[i].offset).is_some_and(|name| name.contains("export"));
+                if !allowed {
+                    let line = index.line_at(tokens[i].offset);
+                    if seen_line.insert(line) {
+                        out.push(CodeSite {
+                            file: file_path.to_owned(),
+                            line,
+                            snippet: index.snippet_at(line).to_owned(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if raw_source.contains("data:image/png;base64") {
+        let non_test_lines: Vec<&str> = non_test_code.split('\n').collect();
+        for (offset, content) in scan_rust_string_literals_with_offsets(raw_source) {
+            if !content.contains("data:image/png;base64") {
+                continue;
+            }
+            let line = index.line_at(offset);
+            let flagged = match enclosing_fn_name(&fn_spans, offset) {
+                Some(name) => !name.contains("export") && name != "rasterize_svg_to_png_data_url",
+                None => non_test_lines.get(line.saturating_sub(1)).is_some_and(|l| !l.trim().is_empty()),
+            };
+            if flagged && seen_line.insert(line) {
+                out.push(CodeSite {
+                    file: file_path.to_owned(),
+                    line,
+                    snippet: index.snippet_at(line).to_owned(),
+                });
+            }
+        }
+    }
+}
+
 fn collect_sync_async_dup_sites(file_path: &str, tokens: &[Token], index: &LineIndex, out: &mut Vec<SyncAsyncDupSite>) {
     let mut sync_fns: BTreeMap<String, usize> = BTreeMap::new();
     let mut async_fns: BTreeMap<String, usize> = BTreeMap::new();
@@ -1482,7 +1834,10 @@ fn is_audited_rust_path(path: &str) -> bool {
 fn push_ratchet_ceiling_violation(out: &mut Vec<ArchViolation>, rule: ArchAuditRule, sites: &[CodeSite], ceiling: usize, zone: &str, subject: &str, fix: &str) {
     if sites.len() > ceiling {
         let first = &sites[0];
-        let see = if rule == ArchAuditRule::NoRawGitCommand { ARCH_DOC } else { CONCURRENCY_DOC };
+        let see = match rule {
+            ArchAuditRule::NoRawGitCommand | ArchAuditRule::NoJsonSliceDecodeInMac | ArchAuditRule::NoNonExportPngDataUrl => ARCH_DOC,
+            _ => CONCURRENCY_DOC,
+        };
         out.push(ArchViolation {
             rule,
             file: first.file.clone(),
@@ -1544,6 +1899,8 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
     let mut raw_git_command_sites = Vec::new();
     let mut server_sync_process_sites = Vec::new();
     let mut blocking_reqwest_sites = Vec::new();
+    let mut mac_json_slice_decode_sites = Vec::new();
+    let mut non_export_png_data_url_sites = Vec::new();
     let mut locks_by_domain: BTreeMap<String, DomainLockInventory> = BTreeMap::new();
     let mut app_rs_non_test_lines = None;
     let mut router_rs_non_test_lines = None;
@@ -1583,6 +1940,14 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
 
         // Rule 16: file-size-ratchet (prevents mega single-file regressions across rich/engines/terminal/diorama)
         check_file_size_ratchet(&file.path, &non_test_code, &mut violations);
+
+        // Rule 17: no-json-slice-decode-in-mac (island/diorama/shell consume typed StateFeed slices, not JSON)
+        if is_mac_typed_slice_consumer_path(&file.path) {
+            collect_mac_json_slice_decode_sites(&file.path, &tokens, &refs, &index, &mut mac_json_slice_decode_sites);
+        }
+
+        // Rule 18: no-non-export-png-data-url (only explicit export paths may rasterize SVG to base64 PNG)
+        collect_non_export_png_data_url_sites(&file.path, &file.text, &non_test_code, &tokens, &index, &mut non_export_png_data_url_sites);
 
         if is_runtime_family_src(&file.path) {
             // Standalone test fixture binaries under `crates/{runtime,oar}/src/bin/` are excluded from production runtime ceilings.
@@ -2011,6 +2376,28 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         "Use async `reqwest::Client` on the Tokio runtime instead of `reqwest::blocking`.",
     );
 
+    // Rule 17: no-json-slice-decode-in-mac
+    push_ratchet_ceiling_violation(
+        &mut violations,
+        ArchAuditRule::NoJsonSliceDecodeInMac,
+        &mac_json_slice_decode_sites,
+        config.mac_json_slice_decode_ceiling,
+        "apps/mac/src/{island*.rs,diorama/**,shell/**}",
+        "`serde_json::from_value`/`from_str` slice/feed decode site(s)",
+        "Subscribe to typed `StateFeed` slices (`subscribe_*_typed`) or typed server snapshot accessors instead of JSON-decoding `BoardSlice`/`SessionsSlice`/`CollabSlice`/`InboxSlice`/`OpsSlice`/`FarmFrame`/`LiveEvent`.",
+    );
+
+    // Rule 18: no-non-export-png-data-url
+    push_ratchet_ceiling_violation(
+        &mut violations,
+        ArchAuditRule::NoNonExportPngDataUrl,
+        &non_export_png_data_url_sites,
+        config.non_export_png_data_url_ceiling,
+        "workspace production source",
+        "non-export `rasterize_svg_to_png_data_url` / `data:image/png;base64` site(s)",
+        "Keep SVG-to-PNG base64 rasterization strictly inside explicit `export` paths; render SVG natively on preview paths and lower `NON_EXPORT_PNG_DATA_URL_CEILING` to 0.",
+    );
+
     violations.sort_by(|a, b| {
         a.rule
             .cmp(&b.rule)
@@ -2064,6 +2451,10 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         server_sync_process_ceiling: config.server_sync_process_ceiling,
         blocking_reqwest_count: blocking_reqwest_sites.len(),
         blocking_reqwest_ceiling: config.blocking_reqwest_ceiling,
+        mac_json_slice_decode_count: mac_json_slice_decode_sites.len(),
+        mac_json_slice_decode_ceiling: config.mac_json_slice_decode_ceiling,
+        non_export_png_data_url_count: non_export_png_data_url_sites.len(),
+        non_export_png_data_url_ceiling: config.non_export_png_data_url_ceiling,
         app_rs_non_test_lines,
         router_rs_non_test_lines,
         lock_inventory,
@@ -2089,13 +2480,13 @@ pub fn audit_server_architecture_with_config(repo_root: &Path, config: ArchAudit
     Ok(run_arch_audit_on_files(&files, &existing_legacy_dirs, config))
 }
 
-/// Runs all 16 deterministic architecture & full-stack concurrency rules and returns
+/// Runs all 18 deterministic architecture & full-stack concurrency rules and returns
 /// the full structured report (per-rule violation lists, counts, ratchet metrics, and lock inventory).
 pub fn audit_server_architecture_report(repo_root: &Path) -> Result<ArchAuditReport, String> {
     audit_server_architecture_with_config(repo_root, ArchAuditConfig::strict())
 }
 
-/// Strict architecture gate (all 16 rules using exported shrink-only ceilings).
+/// Strict architecture gate (all 18 rules using exported shrink-only ceilings).
 pub fn audit_server_architecture_strict(repo_root: &Path) -> Result<ArchAuditReport, String> {
     audit_server_architecture_with_config(repo_root, ArchAuditConfig::strict())
 }
@@ -2136,7 +2527,7 @@ pub fn format_lock_inventory(report: &ArchAuditReport) -> String {
 
 fn format_metrics_summary(report: &ArchAuditReport) -> String {
     format!(
-        "server(flume={}/{}, sync/async-dup={}/{}, sync-fs={}/{}, sync-process={}/{}, internal-value={}/{}), runtime(flume={}/{}, block_on={}/{}, os-thread={}/{}), mac(block_on={}/{}, os-thread={}/{}), workspace(raw-git={}/{}, blocking-reqwest={}/{})",
+        "server(flume={}/{}, sync/async-dup={}/{}, sync-fs={}/{}, sync-process={}/{}, internal-value={}/{}), runtime(flume={}/{}, block_on={}/{}, os-thread={}/{}), mac(block_on={}/{}, os-thread={}/{}, json-slice-decode={}/{}), workspace(raw-git={}/{}, blocking-reqwest={}/{}, non-export-png={}/{})",
         report.flume_count,
         report.flume_ceiling,
         report.sync_async_dup_count,
@@ -2157,10 +2548,14 @@ fn format_metrics_summary(report: &ArchAuditReport) -> String {
         report.mac_block_on_ceiling,
         report.mac_os_thread_count,
         report.mac_os_thread_ceiling,
+        report.mac_json_slice_decode_count,
+        report.mac_json_slice_decode_ceiling,
         report.raw_git_command_count,
         report.raw_git_command_ceiling,
         report.blocking_reqwest_count,
         report.blocking_reqwest_ceiling,
+        report.non_export_png_data_url_count,
+        report.non_export_png_data_url_ceiling,
     )
 }
 
@@ -3135,6 +3530,163 @@ mod tests {
                 "file-size-ratchet@crates/rich/src/whiteboard/state.rs:1",
             ]
         );
+    }
+
+    #[test]
+    fn rule_17_no_json_slice_decode_in_mac_detects_turbofish_and_typed_let() {
+        let dir = TempDir::new("vv-arch-mac-slice-decode");
+        // Allowed: non-slice types, test-only decodes, and files outside island/diorama/shell.
+        dir.write(
+            "apps/mac/src/island.rs",
+            r#"
+pub fn parse_open(line: &str) -> Option<bool> {
+    let open = serde_json::from_str::<Open>(line).ok()?.open;
+    Some(open)
+}
+#[cfg(test)]
+mod tests {
+    fn decode_in_test(raw: &str) {
+        let _ = serde_json::from_str::<BoardSlice>(raw);
+    }
+}
+"#,
+        );
+        dir.write(
+            "apps/mac/src/shell/settings.rs",
+            r#"
+pub fn parse_agents(data: serde_json::Value) {
+    let _ = serde_json::from_value::<Vec<vibevalley_protocol::Agent>>(data);
+    let _ = serde_json::from_value(serde_json::json!({"detached": true}));
+}
+"#,
+        );
+        dir.write(
+            "apps/mac/src/hosted/remote.rs",
+            "pub fn remote_fallback(raw: &str) { let _ = serde_json::from_str::<BoardSlice>(raw); }\n",
+        );
+
+        let clean = audit_server_architecture_strict(&dir.0).unwrap();
+        assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
+        assert_eq!(clean.mac_json_slice_decode_count, 0);
+
+        // Positive rejections across island, diorama, and shell (turbofish, typed-let, and imported unqualified calls).
+        dir.write(
+            "apps/mac/src/island_glance.rs",
+            "pub fn bad_turbofish(raw: &str) { let _ = serde_json::from_str::<SessionsSlice>(raw); }\n",
+        );
+        dir.write(
+            "apps/mac/src/diorama/view/bridge.rs",
+            r#"use serde_json::from_value;
+pub fn bad_diorama(v: serde_json::Value) -> Result<(), serde_json::Error> {
+    let _f: FarmFrame = serde_json::from_value(v.clone())?;
+    let _i: InboxSlice = from_value(v)?;
+    Ok(())
+}
+"#,
+        );
+        dir.write(
+            "apps/mac/src/shell/palette.rs",
+            r#"pub fn bad_shell(raw: &str, v: serde_json::Value) {
+    let _ = serde_json::from_value::<vibevalley_protocol::BoardSlice>(v);
+    let _ev: Result<LiveEvent, _> = serde_json::from_str(raw);
+}
+"#,
+        );
+
+        let dirty = audit_server_architecture_strict(&dir.0).unwrap();
+        assert_eq!(dirty.mac_json_slice_decode_count, 5);
+        assert_eq!(
+            tags(&dirty.violations),
+            vec!["no-json-slice-decode-in-mac@apps/mac/src/diorama/view/bridge.rs:3"]
+        );
+        let details = &dirty.violations[0].details;
+        assert_eq!(details.len(), 5);
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/diorama/view/bridge.rs:3")));
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/diorama/view/bridge.rs:4")));
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/island_glance.rs:1")));
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/shell/palette.rs:2")));
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/shell/palette.rs:3")));
+    }
+
+    #[test]
+    fn rule_18_no_non_export_png_data_url_enforces_export_boundary_and_ratchet() {
+        let dir = TempDir::new("vv-arch-non-export-png");
+        // Allowed: helper definition itself, functions containing `export`, and #[cfg(test)] fixtures.
+        dir.write(
+            "crates/rich/src/chart_hit.rs",
+            r#"
+pub fn rasterize_svg_to_png_data_url(svg: &str, _scale: f32) -> Result<String, String> {
+    Ok(format!("data:image/png;base64,{}", svg))
+}
+pub fn export_chart(svg: &str) -> Option<String> {
+    rasterize_svg_to_png_data_url(svg, 2.0).ok()
+}
+pub fn export_inline_png(b64: &str) -> String {
+    format!("data:image/png;base64,{b64}")
+}
+#[cfg(test)]
+mod tests {
+    const TINY: &str = "data:image/png;base64,AAAA";
+    fn test_helper() {
+        let _ = super::rasterize_svg_to_png_data_url("", 1.0);
+        let _ = TINY;
+    }
+}
+"#,
+        );
+
+        let clean = audit_server_architecture_with_config(
+            &dir.0,
+            ArchAuditConfig {
+                non_export_png_data_url_ceiling: 0,
+                ..ArchAuditConfig::strict()
+            },
+        )
+        .unwrap();
+        assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
+        assert_eq!(clean.non_export_png_data_url_count, 0);
+
+        // One non-export site matches the Wave 2 ratchet ceiling (1) under strict(), but fails ceiling 0.
+        dir.write(
+            "crates/rich/src/typst.rs",
+            r#"use crate::chart_hit::rasterize_svg_to_png_data_url;
+pub fn render_typst_svg_json(svg: &str) -> Option<String> {
+    rasterize_svg_to_png_data_url(svg, 2.0).ok()
+}
+"#,
+        );
+        let at_ratchet = audit_server_architecture_strict(&dir.0).unwrap();
+        assert_eq!(at_ratchet.non_export_png_data_url_count, 1);
+        assert!(
+            at_ratchet.violations.is_empty(),
+            "expected 0 violations at ceiling 1, got: {:?}",
+            at_ratchet.violations
+        );
+
+        let zero_fail = audit_server_architecture_with_config(
+            &dir.0,
+            ArchAuditConfig {
+                non_export_png_data_url_ceiling: 0,
+                ..ArchAuditConfig::strict()
+            },
+        )
+        .unwrap();
+        assert_eq!(tags(&zero_fail.violations), vec!["no-non-export-png-data-url@crates/rich/src/typst.rs:3"]);
+
+        // Adding a second non-export site (direct data:image/png;base64 construction) exceeds strict ceiling 1.
+        dir.write(
+            "crates/rich/src/preview.rs",
+            r#"pub fn build_preview_uri(b64: &str) -> String {
+    format!("data:image/png;base64,{b64}")
+}
+"#,
+        );
+        let dirty = audit_server_architecture_strict(&dir.0).unwrap();
+        assert_eq!(dirty.non_export_png_data_url_count, 2);
+        assert_eq!(tags(&dirty.violations), vec!["no-non-export-png-data-url@crates/rich/src/preview.rs:2"]);
+        assert_eq!(dirty.violations[0].details.len(), 2);
+        assert!(dirty.violations[0].details.iter().any(|d| d.contains("crates/rich/src/preview.rs:2")));
+        assert!(dirty.violations[0].details.iter().any(|d| d.contains("crates/rich/src/typst.rs:3")));
     }
 
     #[test]

@@ -87,6 +87,26 @@ test("buildScheduleForCards generates scale ticks and month bands across week, m
   expect(quarterGrid.ticks[0]?.isMonday).toBe(true);
 });
 
+test("buildScheduleForCards without a board summary lays out flat local spans", () => {
+  const now = Date.UTC(2026, 10, 20);
+  const dated = issueStub({ id: "i-dated", number: 2, startAt: Date.UTC(2026, 10, 10), dueAt: Date.UTC(2026, 10, 12) });
+  const undated = issueStub({ id: "i-undated", number: 3 });
+  const cards = buildCards(
+    [
+      { issue: dated, sessions: [], missingSessions: [] },
+      { issue: undated, sessions: [], missingSessions: [] },
+    ],
+    { seq: 1, issues: [dated, undated] },
+    undefined,
+    new Set(),
+  );
+  const grid = buildScheduleForCards(cards, [dated, undated], "month", now);
+  expect(grid.rows.map((r) => r.issue.id)).toEqual([dated.id]);
+  expect(grid.rows[0]?.span.durationDays).toBe(3);
+  expect(grid.rows[0]?.span.overdue).toBe(true);
+  expect(grid.unscheduled.map((c) => c.issue.id)).toEqual([undated.id]);
+});
+
 test("buildMonthGrid creates Mon-Sun calendar grids and groupScheduledByDay maps multi-day spans", () => {
   // November 2026 starts on Sunday (Nov 1, 2026 -> 6 leading days Mon..Sat of Oct).
   const now = Date.UTC(2026, 10, 26);

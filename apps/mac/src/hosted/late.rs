@@ -11,11 +11,22 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
+use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, OpsSlice, SessionsSlice};
 use vibevalley_server::SliceSubscription;
 use vibevalley_server::gateway::api::{BoxFuture, GatewayPorts, refusal};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, LiveEvent, Server, SliceKind};
 
 type ReadyNotifier = Arc<Mutex<Option<watch::Sender<bool>>>>;
+
+/// Forwards the typed slice subscriptions to the attached server so the embedded
+/// router's zero-JSON feeds reach in-process consumers; `None` until attached.
+macro_rules! delegate_typed {
+    ($($name:ident: $ty:ty),* $(,)?) => {
+        $(fn $name(&self) -> Option<watch::Receiver<Arc<$ty>>> {
+            self.cell.get().and_then(|s| s.$name())
+        })*
+    };
+}
 
 #[derive(Clone)]
 pub struct LateServer {
@@ -143,6 +154,15 @@ impl Server for LateServer {
 
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
         self.cell.get().and_then(|s| s.subscribe_slice(slice))
+    }
+
+    delegate_typed! {
+        subscribe_board_typed: BoardSlice,
+        subscribe_sessions_typed: SessionsSlice,
+        subscribe_collab_typed: CollabSlice,
+        subscribe_inbox_typed: InboxSlice,
+        subscribe_ops_typed: OpsSlice,
+        subscribe_farm_typed: FarmFrame,
     }
 
     fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
@@ -466,6 +486,20 @@ mod tests {
             assert_eq!(frame.seq, 4);
             let val: Value = serde_json::from_str(&frame.json).unwrap();
             assert_eq!(val["seq"], 4);
+        });
+    }
+
+    #[test]
+    fn typed_slices_are_absent_before_attach_and_forwarded_after() {
+        let late = LateServer::new();
+        assert!(late.subscribe_board_typed().is_none());
+        assert!(late.subscribe_farm_typed().is_none());
+        late.attach(Arc::new(FakeServer::from_bundle(empty_bundle(9))));
+        vibevalley_kit::rt::block_on(async {
+            let board = late.subscribe_board_typed().expect("typed board after attach");
+            assert_eq!(board.borrow().seq, 9);
+            let sessions = late.subscribe_sessions_typed().expect("typed sessions after attach");
+            assert_eq!(sessions.borrow().seq, 9);
         });
     }
 

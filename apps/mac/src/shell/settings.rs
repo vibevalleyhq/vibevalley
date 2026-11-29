@@ -150,29 +150,22 @@ impl Shell {
             Ok(Some((island, mut opened))) => {
                 let mut settings_rx = island.subscribe_settings();
                 self.overlays.island = Some(island);
-                struct IslandOutlet(tokio::sync::mpsc::UnboundedSender<(String, serde_json::Value)>);
-                impl vibevalley_server::gateway::bridge::Outlet for IslandOutlet {
-                    fn send(&self, event: &str, data: serde_json::Value) {
-                        let _ = self.0.send((event.to_string(), data));
-                    }
-                }
-                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, serde_json::Value)>();
-                let identity = crate::hosted::next_client_identity(vibevalley_server::ClientKind::GpuiShell, "island");
-                let bridge = cx.global::<crate::hosted::BridgeHub>().0.clone();
-                let server = bridge.server().clone();
-                let client = std::sync::Arc::new(bridge.attach(identity, std::sync::Arc::new(IslandOutlet(tx))));
-                for topic in ["slice:board", "slice:sessions", "slice:ops", "live"] {
-                    if let Err(error) = client.watch(topic) {
-                        eprintln!("island watch {topic}: {error}");
-                    }
-                }
-                self.overlays.island_client = Some(client.clone());
+                let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
                 let routes = std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::<String, String>::new()));
                 let routes_for_click = routes.clone();
                 let (glance_tx, mut glance_rx) = tokio::sync::mpsc::unbounded_channel::<crate::island::Glance>();
 
+                // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
                 vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                    if let Some(ready) = server.ready_async() {
+                        ready.await;
+                    }
+                    let mut board_rx = server.subscribe_board_typed();
+                    let mut sessions_rx = server.subscribe_sessions_typed();
+                    let mut ops_rx = server.subscribe_ops_typed();
+                    let mut live_rx = server.subscribe_live();
+
                     let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();
                     let spawn_agent_fetch =
                         |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
@@ -196,6 +189,15 @@ impl Shell {
                     spawn_agent_fetch(server.clone(), agents_tx.clone());
 
                     let mut state = crate::island::IslandState::default();
+                    if let Some(rx) = board_rx.as_mut() {
+                        state.apply_board(rx.borrow_and_update().clone());
+                    }
+                    if let Some(rx) = sessions_rx.as_mut() {
+                        state.apply_sessions(rx.borrow_and_update().clone());
+                    }
+                    if let Some(rx) = ops_rx.as_mut() {
+                        state.apply_ops(rx.borrow_and_update().clone());
+                    }
                     let mut current_settings = initial_settings;
                     let mut last_agent_fetch = std::time::Instant::now();
 
@@ -208,77 +210,66 @@ impl Shell {
                         let _ = tx.send(glance);
                     };
 
-                    // Emit initial frame immediately if triggerMode is `always`.
                     if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
                         emit(&mut state, &current_settings, &routes, &glance_tx);
                     }
 
                     loop {
-                        let dirty = tokio::select! {
+                        let updated = tokio::select! {
                             biased;
                             changed = settings_rx.changed() => {
                                 if changed.is_err() {
                                     break;
                                 }
                                 current_settings = settings_rx.borrow_and_update().clone();
-                                true
+                                emit(&mut state, &current_settings, &routes, &glance_tx);
+                                continue;
                             }
                             maybe_agents = agents_rx.recv() => {
                                 let Some(agents) = maybe_agents else {
                                     break;
                                 };
                                 state.set_agents(agents);
-                                true
+                                emit(&mut state, &current_settings, &routes, &glance_tx);
+                                continue;
                             }
-                            maybe_msg = rx.recv() => {
-                                let Some((event, mut envelope)) = maybe_msg else {
-                                    break;
-                                };
-                                let mut updated = false;
-                                if let Some(topic) = event.strip_prefix("frame:") {
-                                    let rev = envelope.get("rev").and_then(serde_json::Value::as_u64).unwrap_or(0);
-                                    let data = envelope.get_mut("data").map(serde_json::Value::take).unwrap_or(serde_json::Value::Null);
-                                    match topic {
-                                        "slice:board" => {
-                                            if let Ok(board) = serde_json::from_value::<vibevalley_protocol::BoardSlice>(data) {
-                                                state.apply_board(board);
-                                                updated = true;
-                                            }
-                                            client.applied_slice("slice:board", rev);
-                                        }
-                                        "slice:sessions" => {
-                                            if let Ok(sessions) = serde_json::from_value::<vibevalley_protocol::SessionsSlice>(data) {
-                                                state.apply_sessions(sessions);
-                                                updated = true;
-                                            }
-                                            client.applied_slice("slice:sessions", rev);
-                                        }
-                                        "slice:ops" => {
-                                            if let Ok(ops) = serde_json::from_value::<vibevalley_protocol::OpsSlice>(data) {
-                                                state.apply_ops(ops);
-                                                updated = true;
-                                            }
-                                            client.applied_slice("slice:ops", rev);
-                                        }
-                                        "live" => {
-                                            if let Ok(live) = serde_json::from_value::<vibevalley_protocol::LiveEvent>(data) {
-                                                state.apply_live(&live);
-                                                updated = true;
-                                            }
-                                        }
-                                        _ => {}
-                                    }
-                                    if updated && state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
-                                        last_agent_fetch = std::time::Instant::now();
-                                        spawn_agent_fetch(server.clone(), agents_tx.clone());
-                                    }
+                            board = next_typed(&mut board_rx) => match board {
+                                Some(board) => {
+                                    state.apply_board(board);
+                                    true
                                 }
-                                updated
-                            }
+                                None => false,
+                            },
+                            sessions = next_typed(&mut sessions_rx) => match sessions {
+                                Some(sessions) => {
+                                    state.apply_sessions(sessions);
+                                    true
+                                }
+                                None => false,
+                            },
+                            ops = next_typed(&mut ops_rx) => match ops {
+                                Some(ops) => {
+                                    state.apply_ops(ops);
+                                    true
+                                }
+                                None => false,
+                            },
+                            live = next_live(&mut live_rx) => match live {
+                                Some(live) => {
+                                    state.apply_live(&live);
+                                    true
+                                }
+                                None => false,
+                            },
                         };
-                        if dirty {
-                            emit(&mut state, &current_settings, &routes, &glance_tx);
+                        if !updated {
+                            continue;
                         }
+                        if state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
+                            last_agent_fetch = std::time::Instant::now();
+                            spawn_agent_fetch(server.clone(), agents_tx.clone());
+                        }
+                        emit(&mut state, &current_settings, &routes, &glance_tx);
                     }
                 });
 
@@ -318,11 +309,6 @@ impl Shell {
     }
 
     pub(super) fn stop_island(&mut self) {
-        if let Some(client) = self.overlays.island_client.take() {
-            for topic in ["slice:board", "slice:sessions", "slice:ops", "live"] {
-                client.unwatch(topic);
-            }
-        }
         self.overlays.island = None;
     }
 
@@ -464,6 +450,33 @@ impl Shell {
         }
         if self.chrome.dragging_split.take().is_some() {
             self.schedule_save(cx);
+        }
+    }
+}
+
+/// Next value of a typed slice feed; parks forever once the feed is absent or closed.
+async fn next_typed<T>(rx: &mut Option<tokio::sync::watch::Receiver<std::sync::Arc<T>>>) -> Option<std::sync::Arc<T>> {
+    let Some(feed) = rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    if feed.changed().await.is_ok() {
+        return Some(feed.borrow_and_update().clone());
+    }
+    *rx = None;
+    None
+}
+
+/// Next live event; a lagged receiver skips ahead, a closed one parks forever.
+async fn next_live(rx: &mut Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>) -> Option<vibevalley_protocol::LiveEvent> {
+    let Some(live) = rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    match live.recv().await {
+        Ok(event) => Some(event),
+        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+            *rx = None;
+            None
         }
     }
 }

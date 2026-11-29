@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
@@ -56,9 +57,9 @@ impl AssetPathCache {
 
 #[derive(Debug, Default)]
 pub struct IslandState {
-    pub board: Option<BoardSlice>,
-    pub sessions: Option<SessionsSlice>,
-    pub ops: Option<OpsSlice>,
+    pub board: Option<Arc<BoardSlice>>,
+    pub sessions: Option<Arc<SessionsSlice>>,
+    pub ops: Option<Arc<OpsSlice>>,
     pub agents: HashMap<String, Agent>,
     pub live_sessions: HashMap<String, LiveActivity>,
     pub routes: HashMap<String, String>,
@@ -70,17 +71,17 @@ impl IslandState {
         self.agents = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
     }
 
-    pub fn apply_board(&mut self, board: BoardSlice) {
+    pub fn apply_board(&mut self, board: Arc<BoardSlice>) {
         self.board = Some(board);
     }
 
-    pub fn apply_sessions(&mut self, sessions: SessionsSlice) {
+    pub fn apply_sessions(&mut self, sessions: Arc<SessionsSlice>) {
         let active_ids: HashSet<&str> = sessions.sessions.iter().map(|s| s.id.as_str()).collect();
         self.live_sessions.retain(|id, _| active_ids.contains(id.as_str()));
         self.sessions = Some(sessions);
     }
 
-    pub fn apply_ops(&mut self, ops: OpsSlice) {
+    pub fn apply_ops(&mut self, ops: Arc<OpsSlice>) {
         self.ops = Some(ops);
     }
 
@@ -236,7 +237,7 @@ impl IslandState {
 #[cfg(test)]
 pub fn glance(board: &BoardSlice) -> Glance {
     let mut state = IslandState {
-        board: Some(board.clone()),
+        board: Some(Arc::new(board.clone())),
         ..IslandState::default()
     };
     state.build_glance(&IslandSettings::default())
@@ -771,12 +772,12 @@ mod tests {
 
         let mut state = IslandState::default();
         state.set_agents(vec![test_agent("fox-1", "阿狐", "W-01", Some("avatar-frontend"), "claude")]);
-        state.apply_board(BoardSlice {
+        state.apply_board(Arc::new(BoardSlice {
             seq: 1,
             issues: vec![issue],
             ..Default::default()
-        });
-        state.apply_sessions(SessionsSlice {
+        }));
+        state.apply_sessions(Arc::new(SessionsSlice {
             seq: 1,
             sessions: vec![test_session(
                 "s-1",
@@ -786,7 +787,7 @@ mod tests {
                 "cargo test -p vibevalley-mac",
             )],
             machines: vec![],
-        });
+        }));
         state.apply_live(&LiveEvent::Event(LiveEventSession {
             at: 20_000,
             id: "s-1".into(),
@@ -918,11 +919,11 @@ mod tests {
         });
 
         let mut state = IslandState::default();
-        state.apply_board(BoardSlice {
+        state.apply_board(Arc::new(BoardSlice {
             seq: 1,
             issues: vec![i_working_pinned, i_waiting_normal, i_working_alerts_only, i_waiting_muted],
             ..Default::default()
-        });
+        }));
 
         let mut policies = BTreeMap::new();
         policies.insert(

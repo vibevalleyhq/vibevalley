@@ -1045,6 +1045,24 @@ mod tests {
         assert_eq!(updated_val["issues"][0]["id"], "i-remote");
         drop(sub);
 
+        // 4b. subscribe_board_typed adapts remote SSE JSON into typed Arc<BoardSlice>.
+        let mut typed_board = remote.subscribe_board_typed().expect("remote typed board subscription");
+        let typed_snap = vibevalley_kit::rt::block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let current = typed_board.borrow_and_update().clone();
+                    if current.seq >= 2 {
+                        return current;
+                    }
+                    assert!(typed_board.changed().await.is_ok());
+                }
+            })
+            .await
+        })
+        .expect("timed out waiting for typed remote board slice");
+        assert_eq!(typed_snap.issues[0].id, "i-remote");
+        drop(typed_board);
+
         // 5. subscribe_slice + subscribe_live drive BridgeHub via zero-thread async fast paths.
         let hub = BridgeHub::new(remote.clone(), 2);
         let rec = Arc::new(Recorder::default());

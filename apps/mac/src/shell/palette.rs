@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gpui::{App, AppContext as _, Context, Focusable, Window};
 use serde_json::Map;
 use vibevalley_files::SearchOptions;
-use vibevalley_protocol::{BoardSlice, Issue, IssueStageKind, IssueStatus, SliceKind};
+use vibevalley_protocol::{Issue, IssueStageKind, IssueStatus};
 use vibevalley_workspace::Axis;
 
 use crate::hosted::frames::{self, PaletteMode};
@@ -230,12 +230,12 @@ impl Shell {
     }
 
     fn next_reviewable_issue_route(&self, cx: &App) -> String {
-        let issues = cx
+        let board = cx
             .try_global::<BridgeHub>()
-            .and_then(|hub| serde_json::from_str::<BoardSlice>(&hub.0.server().slice_snapshot_json(SliceKind::Board)).ok())
-            .map(|board| board.issues)
-            .unwrap_or_default();
-        match next_reviewable_issue_id(&issues, self.chrome.last_route.as_deref()) {
+            .and_then(|hub| hub.0.server().subscribe_board_typed())
+            .map(|rx| rx.borrow().clone());
+        let issues = board.as_deref().map_or(&[][..], |b| b.issues.as_slice());
+        match next_reviewable_issue_id(issues, self.chrome.last_route.as_deref()) {
             Some(id) => format!("/issues/{id}"),
             None => "/issues".to_string(),
         }

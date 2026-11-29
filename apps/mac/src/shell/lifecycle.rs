@@ -71,7 +71,6 @@ impl Shell {
             this.chrome.inspector = None;
             this.overlays.palette = None;
             this.overlays.island = None;
-            this.overlays.island_client = None;
             crate::live_voice::stop(None);
             crate::voice_asr::stop(None);
             crate::speech_audio::stop(None);
@@ -181,7 +180,6 @@ impl Shell {
             },
             overlays: NativeOverlays {
                 island: None,
-                island_client: None,
                 launch: (std::env::var_os("VIBEVALLEY_NO_OPENING").is_none()
                     && ui_settings.effective_motion() != MotionChoice::Off
                     && !matches!(already_settled, Some(Err(_))))

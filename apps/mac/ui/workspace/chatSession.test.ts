@@ -42,35 +42,22 @@ test("thin chatSession bindings forward to Rust VvCore bridge cleanly", () => {
   expect(thinkingPreview("a".repeat(20), 10)).toBe("aaaaaaaaa…");
 
   const restore = setCoreBridgeForTest({
-    extractToolTarget: () => JSON.stringify({ path: "src/lib.rs", line: 42, canDiff: true }),
     parseBoardTokens: () => JSON.stringify([{ kind: "mention", value: "@verifier" }]),
-    formatToolDetails: () => JSON.stringify({ headline: "$ cargo test", formattedInput: "$ cargo test", outputLines: 2 }),
-    projectChatSession: () =>
-      JSON.stringify({
-        visibleSteps: [],
-        feedItems: [],
-        toolEntries: [],
-        telemetry: {
-          cachedRead: 62_400,
-          uncachedInput: 13_600,
-          totalInput: 76_000,
-          output: 6_800,
-          reasoning: 2_100,
-          contextUsed: 76_000,
-          contextWindow: 200_000,
-          contextPct: 38,
-          cacheHitPct: 82,
-          turns: 1,
-          toolCount: 1,
-          hasData: true,
-        },
-      }),
   });
   try {
-    expect(extractToolTarget(step(1, "tool/call", { action: "edit_file" }))).toEqual({ path: "src/lib.rs", line: 42, canDiff: true });
+    expect(extractToolTarget(step(1, "tool/call", { action: "edit_file", input: JSON.stringify({ path: "src/lib.rs", line: 42 }) }))).toEqual({
+      path: "src/lib.rs",
+      line: 42,
+      canDiff: true,
+    });
     expect(parseBoardTokens("@verifier")).toEqual([{ kind: "mention", value: "@verifier" }]);
-    expect(formatToolDetails(step(2, "tool/call", { action: "run_command" })).headline).toBe("$ cargo test");
-    expect(computeTelemetry([]).contextPct).toBe(38);
+    expect(
+      formatToolDetails(step(2, "tool/call", { action: "run_command", input: JSON.stringify({ command: "cargo test" }), output: "line1\nline2" })),
+    ).toEqual({ headline: "$ cargo test", formattedInput: "$ cargo test", outputLines: 2 });
+    expect(
+      computeTelemetry([step(3, "llm/usage", { tokens: { input: 76_000, cacheRead: 62_400, output: 6_800, reasoning: 2_100, contextWindow: 200_000 } })])
+        .contextPct,
+    ).toBe(38);
   } finally {
     restore();
   }

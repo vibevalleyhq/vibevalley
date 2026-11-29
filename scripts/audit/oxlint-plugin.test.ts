@@ -5,7 +5,7 @@ import { RuleTester } from "vite-plus/lint/plugins-dev";
 import { describe, expect, it } from "vite-plus/test";
 
 import { refused } from "../../vite.config.ts";
-import plugin, { catalogOf } from "./oxlint-plugin.ts";
+import plugin, { catalogOf, stringifyBoomerangAllowed } from "./oxlint-plugin.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -575,6 +575,73 @@ tester.run("nsh-scroll-horizontal-flex-row", rule("nsh-scroll-horizontal-flex-ro
 });
 
 const root = resolve(import.meta.dirname, "../..");
+
+tester.run("no-bridge-stringify-boomerang", rule("no-bridge-stringify-boomerang"), {
+  valid: [
+    "coreBridge()?.markdownToBlocks?.(markdown);",
+    "coreBridge()?.waterfallWidths?.(durations, room);",
+    "const key = JSON.stringify(path); cache.get(key);",
+    "localStorage.setItem(key, JSON.stringify(value));",
+    "let json = JSON.stringify(a); json = other; coreBridge()?.f?.(json);",
+    "otherBridge()?.f?.(JSON.stringify(a));",
+    { code: "const v = <VvGenUi spec={props.spec} stateJson={props.stateJson} />;", filename: "a.tsx" },
+    { code: "const v = <Text>{JSON.stringify(entry)}</Text>;", filename: "a.tsx" },
+    { code: "const v = <Viewer data={JSON.stringify(entry)} />;", filename: "a.tsx" },
+    { code: "const v = <VvWhiteboard entriesJson={JSON.stringify(e)} />;", filename: inRepo("apps/mac/ui/features/note/WhiteboardView.tsx") },
+  ],
+  invalid: [
+    { code: "coreBridge()?.computeSchedule?.(JSON.stringify(issues), now);", errors: [{ messageId: "bridge" }] },
+    { code: "coreBridge().readableInput(JSON.stringify(step));", errors: [{ messageId: "bridge" }] },
+    { code: "coreBridge()!.formatToolDetails(JSON.stringify(step) as string);", filename: "a.ts", errors: [{ messageId: "bridge" }] },
+    { code: "getDesignCoreBridge()?.formatCompareBlock?.(JSON.stringify(spec));", errors: [{ messageId: "bridge" }] },
+    {
+      code: "coreBridge()?.projectChatSession?.(JSON.stringify(steps), tokens !== undefined ? JSON.stringify(tokens) : null, w);",
+      errors: [{ messageId: "bridge" }, { messageId: "bridge" }],
+    },
+    { code: "const json = JSON.stringify(log); coreBridge()?.projectTrajectory?.(json, 0);", errors: [{ messageId: "bridge" }] },
+    { code: "const bridge = coreBridge(); bridge?.projectTrajectory?.(JSON.stringify(log), 0);", errors: [{ messageId: "bridge" }] },
+    { code: "const v = <VvSvgStage stateJson={JSON.stringify(state)} />;", filename: "a.tsx", errors: [{ messageId: "attr" }] },
+    {
+      code: "const json = computed(() => JSON.stringify(presences())); const v = <VvWhiteboard presencesJson={json()} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "attr" }],
+    },
+    {
+      code: "const json = computed(() => { const s = state(); return JSON.stringify(s); }); const v = <VvGenUi stateJson={json()} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "attr" }],
+    },
+  ],
+});
+
+tester.run("no-hardcoded-closed-statuses", rule("no-hardcoded-closed-statuses"), {
+  valid: [
+    "const open = ['todo', 'in_progress'];",
+    "const finished = ['done'];",
+    "if (status === 'done' || status === 'canceled') close();",
+    "const kinds = ['done', 'failed'];",
+  ],
+  invalid: [
+    { code: "const closed = ['done', 'canceled'];", errors: [{ messageId: "closed" }] },
+    { code: "const closed = new Set<IssueStatus>(['canceled', 'done']);", filename: "a.ts", errors: [{ messageId: "closed" }] },
+    { code: "if (['done', 'cancelled'].includes(s)) close();", errors: [{ messageId: "closed" }] },
+    {
+      code: "const order = ['backlog', 'todo', 'in_progress', 'in_review', 'done' as const, 'canceled' as const];",
+      filename: "a.ts",
+      errors: [{ messageId: "closed" }],
+    },
+  ],
+});
+
+describe("the stringify boomerang allowlist", () => {
+  it("names only files that still exist and still stringify (ratchet: Wave 3/4 empties it)", () => {
+    for (const path of stringifyBoomerangAllowed) {
+      const file = resolve(root, path);
+      expect(existsSync(file), path).toBe(true);
+      expect(readFileSync(file, "utf8"), path).toContain("JSON.stringify");
+    }
+  });
+});
 
 describe("what a rule says", () => {
   const messages = [
