@@ -73,7 +73,7 @@ import {
 import { buildDocAnnotationIndex, type DocAnnotationRef } from "./doc/mediaAnnotationModel";
 import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
-import { CollaboratorCaretLine, CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
+import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
 import { createTypedNote, useNoteSuggestions } from "./store";
 
 interface BlockBoxLayout {
@@ -1344,6 +1344,9 @@ export function BlockDocView(props: BlockDocViewProps) {
 
                   return { caretTop, caretLeft, caretHeight };
                 });
+                const labelPlacement = computed(() =>
+                  caretLabelPlacement({ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft, height: resolvedPlacement().caretHeight }),
+                );
                 return (
                   <>
                     <CollaboratorCaretLine
@@ -1353,12 +1356,12 @@ export function BlockDocView(props: BlockDocViewProps) {
                       class="pointer-events-none absolute"
                       style={{ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft }}
                     />
-                    <CollaboratorCursor
+                    <CollaboratorCaretLabel
                       peer={p()}
                       testIdPrefix="doc-presence-badge"
-                      variant="margin-pill"
-                      class="pointer-events-none absolute"
-                      style={{ top: Math.max(0, resolvedPlacement().caretTop - 2), right: 4 }}
+                      motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
+                      below={labelPlacement().below}
+                      style={{ top: labelPlacement().top, left: labelPlacement().left }}
                     />
                   </>
                 );

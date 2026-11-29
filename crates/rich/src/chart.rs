@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, RenderOptions, ThemeMode as ChartThemeMode};
+use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
@@ -248,10 +248,13 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                 let hidden = hidden_series.get();
                 let all_hidden = series_count > 1 && hidden.len() >= series_count;
 
-                let active_rendered = if !hidden.is_empty() && !all_hidden {
+                // With 2+ series the interactive legend pills replace the SVG's own legend, so the chart never shows two.
+                let interactive_legend = series_count > 1;
+                let active_rendered = if interactive_legend && !all_hidden {
                     if let Ok(mut parsed) = crate::engine::chart::parse_spec(spec.as_str()) {
                         inject_chart_title(&mut parsed, title.as_deref());
-                        let filtered = filter_chart_spec(&parsed, &hidden, &base_series);
+                        let mut filtered = filter_chart_spec(&parsed, &hidden, &base_series);
+                        filtered.legend = LegendPosition::None;
                         render_parsed_chart_arc(&filtered, is_dark).unwrap_or_else(|_| Arc::clone(&base_rendered))
                     } else {
                         Arc::clone(&base_rendered)
@@ -261,6 +264,14 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                 };
 
                 let mut root = view().flex_col().max_w(relative(1.0));
+                if interactive_legend {
+                    root = root.child(render_chart_legend(&base_series, &hidden, move |idx, alt_solo| {
+                        let mut next = hidden_series.get_untracked();
+                        toggle_series_visibility(&mut next, idx, series_count, alt_solo);
+                        hidden_series.set(next);
+                        hover_norm.set(None);
+                    }));
+                }
                 if all_hidden {
                     root = root.child(render_chart_all_hidden_placeholder());
                 } else {
@@ -320,15 +331,6 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                         canvas_box = canvas_box.child(overlay);
                     }
                     root = root.child(canvas_box);
-                }
-
-                if series_count > 1 {
-                    root = root.child(render_chart_legend(&base_series, &hidden, move |idx, alt_solo| {
-                        let mut next = hidden_series.get_untracked();
-                        toggle_series_visibility(&mut next, idx, series_count, alt_solo);
-                        hidden_series.set(next);
-                        hover_norm.set(None);
-                    }));
                 }
 
                 root.into_element()

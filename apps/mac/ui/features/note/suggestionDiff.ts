@@ -13,3 +13,24 @@ export function splitSuggestionDiff(before: string, after: string): { pre: strin
     suf: a.slice(a.length - s).join(""),
   };
 }
+
+/** One side of a suggestion diff: unchanged context around the changed span. */
+export interface SuggestionDiffLine {
+  readonly pre: string;
+  readonly changed: string;
+  readonly suf: string;
+}
+
+/**
+ * The rows a suggestion card shows, read top to bottom as before → after:
+ * `removed` is the current text with the span that goes away (red), `added` is the suggested text with the span that comes in (green).
+ * A whole-block delete removes everything and adds nothing.
+ */
+export function suggestionDiffLines(before: string, after: string, isDelete: boolean): { removed?: SuggestionDiffLine; added?: SuggestionDiffLine } {
+  if (isDelete) return before === "" ? {} : { removed: { pre: "", changed: before, suf: "" } };
+  const d = splitSuggestionDiff(before, after);
+  return {
+    ...(before !== "" ? { removed: { pre: d.pre, changed: d.del, suf: d.suf } } : {}),
+    ...(after !== "" ? { added: { pre: d.pre, changed: d.ins, suf: d.suf } } : {}),
+  };
+}

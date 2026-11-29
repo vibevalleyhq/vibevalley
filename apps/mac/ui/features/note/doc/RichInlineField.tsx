@@ -1,4 +1,4 @@
-import { computed, cleanup, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { computed, cleanup, effect, keymap, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import {
   Bold,
   Code,
@@ -33,14 +33,25 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import { hasOpenModal } from "../../../design/Dialog";
 import { Icon } from "../../../design/Icon";
 import { Dot } from "../../../design/Tag";
+import { Bubble } from "../../../design/Tip";
 import { useTimeout } from "../../../infra/base/timer";
 import { createContext, useContext } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import type { BlockEditorCaretRect, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
-import { computeFormatBarPlacement, ISSUE_STATUS_DOT_TONE, parseMarkdownToBlocks, resolveIssueRef, shouldAutoSplitPasteMarkdown } from "./docOps";
+import {
+  computeFormatBarPlacement,
+  FORMAT_BAR_TURN_INTO_OPTIONS,
+  isTurnIntoActive,
+  ISSUE_STATUS_DOT_TONE,
+  parseMarkdownToBlocks,
+  resolveIssueRef,
+  shouldAutoSplitPasteMarkdown,
+  slashCommandLabel,
+  turnBlockInto,
+} from "./docOps";
 import { createVvRefNode, markdownToRichDoc, richDocToMarkdown, splitRichDocToParagraphMarkdowns, type VvRefAttrs } from "./richInlineCodec";
 
-function FormatBarBox(props: { readonly testId?: string | undefined; readonly children: JSX.Element }) {
+function FormatBarBox(props: { readonly testId?: string | undefined; readonly column?: boolean | undefined; readonly children: JSX.Element }) {
   let barRef: ViewRef | undefined;
   const tid = untracked(() => props.testId);
   if (tid !== undefined) {
@@ -56,7 +67,7 @@ function FormatBarBox(props: { readonly testId?: string | undefined; readonly ch
         barRef = el;
       }}
       testID={props.testId}
-      class="flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 shadow-float"
+      class={`rounded-md border border-line bg-elevated shadow-float ${props.column === true ? "w-44 gap-px p-1" : "flex-row items-center gap-0.5 px-1 py-0.5"}`}
     >
       {props.children}
     </View>
@@ -263,6 +274,9 @@ export function RichInlineField(props: {
   readonly focusRequest?: FocusRequest | undefined;
   readonly popupOpen?: boolean | undefined;
   readonly showBubbleMenu?: boolean | undefined;
+  /** The block the format bar's "turn into" converts; without it the bar has marks only. */
+  readonly turnIntoBlock?: DocBlock | undefined;
+  readonly onTurnInto?: ((next: DocBlock) => void) | undefined;
   readonly gapFromPrevBlockBottom?: number | undefined;
   readonly enterBehavior?: "split" | "submit" | undefined;
   readonly lineHeightPx?: number | undefined;
@@ -356,6 +370,8 @@ export function RichInlineField(props: {
     else if (props.blockId) bridge?.onExtendSelection?.(props.blockId, "next");
   });
 
+  // With a doc-level history, Mod-z always goes there: the editor's own History would undo
+  // first, and its undo would reach the doc as a fresh edit that the next Mod-z re-applies.
   const undoFallbackPlugin = new RichEditorPlugin(`vv-undo-${pluginPrefix}`);
   undoFallbackPlugin.captureKeys(["Mod-z"], () => {
     if (props.onUndoFallback) props.onUndoFallback();
@@ -561,8 +577,8 @@ export function RichInlineField(props: {
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
     shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
     shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
-    undoFallbackPlugin.capturing = isFocused && editor.undoDepth === 0 && hasUndo;
-    redoFallbackPlugin.capturing = isFocused && editor.redoDepth === 0 && hasRedo;
+    undoFallbackPlugin.capturing = isFocused && hasUndo;
+    redoFallbackPlugin.capturing = isFocused && hasRedo;
   };
 
   effect(() => {
@@ -582,8 +598,8 @@ export function RichInlineField(props: {
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
     shiftUpPlugin.capturing = isFocused && !isOpen && ctx.onFirstLine && hasExtend;
     shiftDownPlugin.capturing = isFocused && !isOpen && ctx.onLastLine && hasExtend;
-    undoFallbackPlugin.capturing = isFocused && editor.undoDepth === 0 && hasUndo;
-    redoFallbackPlugin.capturing = isFocused && editor.redoDepth === 0 && hasRedo;
+    undoFallbackPlugin.capturing = isFocused && hasUndo;
+    redoFallbackPlugin.capturing = isFocused && hasRedo;
   });
 
   effect(() => {
@@ -781,6 +797,12 @@ export function RichInlineField(props: {
     () => (props.showBubbleMenu ?? true) && focused() && props.popupOpen !== true && !selState().empty && selState().to > selState().from,
   );
 
+  const canTurnInto = computed(() => props.turnIntoBlock !== undefined && props.onTurnInto !== undefined);
+  const turnIntoOpen = signal(false);
+  effect(() => {
+    if (!showBubble()) turnIntoOpen.set(false);
+  });
+
   const bubblePlacement = computed((): "top" | "bottom" => {
     if (!showBubble()) return "bottom";
     const sel = selState();
@@ -838,59 +860,122 @@ export function RichInlineField(props: {
         bubbleMenuOffset={6}
         bubbleMenu={
           <If when={showBubble()}>
-            <FormatBarBox testId={props.blockId ? `doc-format-bar-${props.blockId}` : undefined}>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-bold-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.bold")}
-                onPress={() => api.applyMark("bold")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isBoldActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`text-xs font-bold ${isBoldActive() ? "text-accent" : "text-ink"}`}>B</Text>
-              </View>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-italic-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.italic")}
-                onPress={() => api.applyMark("italic")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isItalicActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`text-xs italic ${isItalicActive() ? "text-accent" : "text-ink"}`}>I</Text>
-              </View>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-code-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.inlineCode")}
-                onPress={() => api.applyMark("code")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isCodeActive() ? "bg-selected" : ""}`}
-              >
-                <Icon name="terminal" size={13} tone={isCodeActive() ? "accent" : "ink"} />
-              </View>
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-strike-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.strike")}
-                onPress={() => api.applyMark("strike")}
-                class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isStrikeActive() ? "bg-selected" : ""}`}
-              >
-                <Text class={`text-xs line-through ${isStrikeActive() ? "text-accent" : "text-ink"}`}>S</Text>
-              </View>
-              <View class="mx-0.5 h-3.5 w-px bg-line" />
-              <View
-                role="button"
-                focusable={false}
-                testID={props.blockId ? `doc-fmt-link-${props.blockId}` : undefined}
-                accessibilityLabel={t("web.note.doc.link")}
-                onPress={() => api.insertText("[[")}
-                class="h-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover"
-              >
-                <Icon name="link" size={13} tone="accent" />
-              </View>
-            </FormatBarBox>
+            <If
+              when={turnIntoOpen() ? props.turnIntoBlock : undefined}
+              else={
+                <FormatBarBox testId={props.blockId ? `doc-format-bar-${props.blockId}` : undefined}>
+                  <If when={canTurnInto()}>
+                    <View
+                      role="button"
+                      focusable={false}
+                      testID={props.blockId ? `doc-fmt-turn-into-${props.blockId}` : undefined}
+                      onPress={() => turnIntoOpen.set(true)}
+                      class="h-6 flex-row items-center gap-1 rounded-xs px-1.5 hover:bg-hover"
+                    >
+                      <Text class="text-xs text-ink">{t("web.note.doc.turnInto")}</Text>
+                      <Icon name="choose" size={10} tone="muted" />
+                    </View>
+                    <View class="mx-0.5 h-3.5 w-px bg-line" />
+                  </If>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-bold-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.bold")}
+                    tooltip={<Bubble text={`${t("web.note.doc.bold")} (${keymap.label("mod+b")})`} />}
+                    onPress={() => api.applyMark("bold")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isBoldActive() ? "bg-selected" : ""}`}
+                  >
+                    <Text class={`text-xs font-bold ${isBoldActive() ? "text-accent" : "text-ink"}`}>B</Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-italic-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.italic")}
+                    tooltip={<Bubble text={`${t("web.note.doc.italic")} (${keymap.label("mod+i")})`} />}
+                    onPress={() => api.applyMark("italic")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isItalicActive() ? "bg-selected" : ""}`}
+                  >
+                    <Text class={`text-xs italic ${isItalicActive() ? "text-accent" : "text-ink"}`}>I</Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-strike-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.strike")}
+                    tooltip={<Bubble text={`${t("web.note.doc.strike")} (${keymap.label("mod+shift+s")})`} />}
+                    onPress={() => api.applyMark("strike")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isStrikeActive() ? "bg-selected" : ""}`}
+                  >
+                    <Text class={`text-xs line-through ${isStrikeActive() ? "text-accent" : "text-ink"}`}>S</Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-code-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.inlineCode")}
+                    tooltip={<Bubble text={`${t("web.note.doc.inlineCode")} (${keymap.label("mod+e")})`} />}
+                    onPress={() => api.applyMark("code")}
+                    class={`h-6 min-w-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover ${isCodeActive() ? "bg-selected" : ""}`}
+                  >
+                    <Icon name="terminal" size={13} tone={isCodeActive() ? "accent" : "ink"} />
+                  </View>
+                  <View class="mx-0.5 h-3.5 w-px bg-line" />
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-link-${props.blockId}` : undefined}
+                    accessibilityLabel={t("web.note.doc.link")}
+                    tooltip={<Bubble text={t("web.note.doc.link")} />}
+                    onPress={() => api.insertText("[[")}
+                    class="h-6 items-center justify-center rounded-xs px-1.5 hover:bg-hover"
+                  >
+                    <Icon name="link" size={13} tone="accent" />
+                  </View>
+                </FormatBarBox>
+              }
+            >
+              {(block) => (
+                <FormatBarBox column testId={props.blockId ? `doc-fmt-turn-into-menu-${props.blockId}` : undefined}>
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={props.blockId ? `doc-fmt-turn-into-back-${props.blockId}` : undefined}
+                    onPress={() => turnIntoOpen.set(false)}
+                    class="h-6 flex-row items-center gap-1.5 rounded-xs px-1.5 hover:bg-hover"
+                  >
+                    <Icon name="back" size={11} tone="muted" />
+                    <Text class="text-2xs font-semibold text-faint">{t("web.note.doc.turnInto")}</Text>
+                  </View>
+                  <Each of={FORMAT_BAR_TURN_INTO_OPTIONS} key={(opt) => opt.key}>
+                    {(opt) => {
+                      const active = computed(() => isTurnIntoActive(block(), opt()));
+                      return (
+                        <View
+                          role="button"
+                          focusable={false}
+                          testID={props.blockId ? `doc-fmt-turn-into-${opt().key}-${props.blockId}` : undefined}
+                          accessibilityState={{ selected: active() }}
+                          onPress={() => {
+                            turnIntoOpen.set(false);
+                            if (active()) return;
+                            props.onTurnInto?.(turnBlockInto(block(), opt().type, { headingLevel: opt().headingLevel, listOrdered: opt().listOrdered }));
+                          }}
+                          class={`h-7 flex-row items-center gap-2 rounded-xs px-1.5 hover:bg-hover ${active() ? "bg-selected" : ""}`}
+                        >
+                          <Icon name={opt().icon} size={13} tone={active() ? "accent" : "muted"} />
+                          <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
+                          <If when={active()}>
+                            <Icon name="check" size={12} tone="accent" />
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </FormatBarBox>
+              )}
+            </If>
           </If>
         }
         classes={{

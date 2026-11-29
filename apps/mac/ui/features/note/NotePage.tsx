@@ -13,6 +13,8 @@ import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";
+import { Tag } from "../../design/Tag";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, newSendKey, reasonOf } from "../../infra/api";
@@ -42,7 +44,7 @@ import {
   useNoteSuggestions,
   useReportViewContext,
 } from "./store";
-import { suggestionAuthorName } from "./suggestionAuthor";
+import { isOwnSuggestionAuthor, suggestionAuthorName } from "./suggestionAuthor";
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
@@ -246,6 +248,8 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const installedApplet = useInstalledNoteApplet(() => props.note.id);
   const suggestions = useNoteSuggestions(() => props.note.id);
   const presence = useNotePresence(() => props.note.id, { enabled: () => !isHistorical() });
+  // Your own open suggestions are edits not yet in the doc; the header says so, not only each block card.
+  const suggestingOwnEdits = computed(() => !isHistorical() && suggestions.open().some((s) => isOwnSuggestionAuthor(s.author)));
   // Docs review suggestions inline on each block; the strip is for note types without inline cards. No Tab/Esc shortcuts: a habitual key must not resolve someone else's suggestion.
   const topSuggestion = computed((): Suggestion | undefined => (!isHistorical() && props.note.noteType !== "doc" ? suggestions.open()[0] : undefined));
 
@@ -418,9 +422,20 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
               </>
             )}
           </Each>
-          <Text testID="note-title" class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+          <Text testID="note-title" class="min-w-0 shrink truncate text-sm font-semibold text-ink">
             {props.note.title}
           </Text>
+          <If when={suggestingOwnEdits()}>
+            <View
+              testID="note-suggest-mode"
+              focusable
+              accessibilityLabel={t("web.note.page.suggestModeHint")}
+              tooltip={<Bubble text={t("web.note.page.suggestModeHint")} />}
+              class="shrink-0"
+            >
+              <Tag icon="diff" label={t("web.note.page.suggestMode")} tone="neutral" />
+            </View>
+          </If>
         </View>
 
         <View class="shrink-0 flex-row items-center gap-1.5">

@@ -1,7 +1,7 @@
 import "../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
-import { setLocale } from "@vibevalley/i18n";
+import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { localUserParticipant, type Note, type NoteId } from "@vibevalley/protocol";
 
@@ -131,4 +131,31 @@ test("PresenterPage renders styled callout, quote, todo, toggle, and code blocks
   expect(texts).toContain("Key Win");
   expect(texts).toContain("— Dijkstra");
   expect(texts).toContain("fn main() {}");
+});
+
+test("NotePage header tags suggestion mode only while your own edits wait as open suggestions", async () => {
+  setLocale("en");
+  const nid = "art-login" as NoteId;
+  const sug = (id: string, author: string) => ({
+    id,
+    noteId: nid,
+    path: "structure/doc.json",
+    author,
+    baseRev: 1,
+    change: { content: "x" },
+    status: "open",
+    createdAt: SCENARIO_NOW,
+  });
+
+  const peerOnly = await mountNoteRoute(`/notes/${nid}`, (fake) => {
+    fake.respond("note.suggestion.list", () => [sug("sug-peer", "agent:frontend")]);
+  });
+  await peerOnly.fake.pump(peerOnly.app);
+  expect(peerOnly.app.count("id:note-suggest-mode")).toBe(0);
+
+  const own = await mountNoteRoute(`/notes/${nid}`, (fake) => {
+    fake.respond("note.suggestion.list", () => [sug("sug-own", localUserParticipant), sug("sug-peer", "agent:frontend")]);
+  });
+  await own.fake.pumpUntil(own.app, () => own.app.count("id:note-suggest-mode") === 1);
+  expect(own.app.count(`id:note-suggest-mode >> text:${t("web.note.page.suggestMode")}`)).toBe(1);
 });

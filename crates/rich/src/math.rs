@@ -73,7 +73,7 @@ fn typeset_cached(tex: &str, display: bool) -> Option<Arc<DisplayList>> {
     {
         return cached;
     }
-    let computed = typeset_display_list(tex, display).map(Arc::new);
+    let computed = typeset_display_list(tex, display).ok().map(Arc::new);
     let key = FormulaKey { tex: tex.to_owned(), display };
     formula_cache()
         .lock()
@@ -82,17 +82,29 @@ fn typeset_cached(tex: &str, display: bool) -> Option<Arc<DisplayList>> {
     computed
 }
 
-fn typeset_display_list(tex: &str, display: bool) -> Option<DisplayList> {
-    let nodes = ratex_parser::parse(tex).ok()?;
+fn typeset_display_list(tex: &str, display: bool) -> Result<DisplayList, String> {
+    let nodes = ratex_parser::parse(tex).map_err(|err| err.to_string())?;
     let options = LayoutOptions {
         style: if display { MathStyle::Display } else { MathStyle::Text },
         color: TexColor::BLACK,
         ..LayoutOptions::default()
     };
     let root = layout(&nodes, &options);
-    validate_layout(&root).ok()?;
+    validate_layout(&root)?;
     let list = to_display_list(&root);
-    (list.width.is_finite() && list.height.is_finite() && list.depth.is_finite()).then_some(list)
+    if list.width.is_finite() && list.height.is_finite() && list.depth.is_finite() {
+        Ok(list)
+    } else {
+        Err("formula layout has no finite size".to_owned())
+    }
+}
+
+/// Why `tex` cannot be typeset, or `None` when [`render_math_element`] draws it instead of the source fallback.
+pub(crate) fn math_render_error(tex: &str, display: bool) -> Option<String> {
+    if typeset_cached(tex, display).is_some() {
+        return None;
+    }
+    typeset_display_list(tex, display).err()
 }
 
 fn katex_face(font: &str) -> Option<&'static ttf_parser::Face<'static>> {
@@ -323,5 +335,23 @@ fn render_math_fallback(tex: &SharedString, display: bool, selectable: bool) -> 
             .px(px(4.0))
             .rounded(px(4.0))
             .into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::math_render_error;
+
+    #[test]
+    fn regression_text_thin_space_and_le_typeset_instead_of_falling_back_to_source() {
+        let tex = r"\text{Gateway}_{p99} = 6.4\,\text{ms} \le 12.0\,\text{ms}";
+        assert_eq!(math_render_error(tex, true), None);
+        assert_eq!(math_render_error(tex, false), None);
+    }
+
+    #[test]
+    fn unbalanced_formula_reports_why_it_stays_source() {
+        let error = math_render_error(r"\frac{1}{", true).expect("unbalanced braces must not typeset");
+        assert!(!error.trim().is_empty());
     }
 }

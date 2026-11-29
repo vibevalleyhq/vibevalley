@@ -970,6 +970,21 @@ export const TURN_INTO_OPTIONS: readonly TurnIntoOption[] = TURN_INTO_KEYS.flatM
   ];
 });
 
+const FORMAT_BAR_TURN_INTO_KEYS: ReadonlySet<string> = new Set([
+  "prose",
+  "heading-1",
+  "heading-2",
+  "heading-3",
+  "list-bullet",
+  "list-ordered",
+  "todo",
+  "quote",
+  "callout",
+]);
+
+/** The text blocks the inline format bar converts between; code, math and toggles stay in the gutter menu. */
+export const FORMAT_BAR_TURN_INTO_OPTIONS: readonly TurnIntoOption[] = TURN_INTO_OPTIONS.filter((opt) => FORMAT_BAR_TURN_INTO_KEYS.has(opt.key));
+
 function extractBlockText(block: DocBlock): string {
   switch (block.type) {
     case "prose":
@@ -3486,14 +3501,31 @@ interface UndoEntry {
   readonly afterFocus?: BlockFocusTarget | undefined;
 }
 
+/** Typing within this window of the previous keystroke in the same block undoes as one step, as ProseMirror's history groups it. */
+const UNDO_TYPING_GROUP_MS = 500;
+
+function typingBlockIdOf(ops: readonly DocMutationOp[]): string | undefined {
+  let blockId: string | undefined;
+  for (const op of ops) {
+    if (op.op !== "textDiff" || (blockId !== undefined && op.blockId !== blockId)) return undefined;
+    blockId = op.blockId;
+  }
+  return blockId;
+}
+
+/** The doc's one undo history: text fields route Mod-z here instead of keeping their own, so a field's undo is never recorded back as a new edit. */
 export class LocalDocUndoStack {
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
   private readonly maxEntries = 100;
+  private typingGroup: { readonly blockId: string; readonly at: number } | undefined;
+
+  constructor(private readonly now: () => number = Date.now) {}
 
   clear(): void {
     this.undoStack = [];
     this.redoStack = [];
+    this.typingGroup = undefined;
   }
 
   canUndo(): boolean {
@@ -3512,6 +3544,21 @@ export class LocalDocUndoStack {
     const redoOps = computeDocMutationOps(prevBlocks, nextBlocks);
     if (redoOps.length === 0) return;
     const undoOps = computeDocMutationOps(nextBlocks, prevBlocks);
+    this.redoStack = [];
+    const at = this.now();
+    const typingBlockId = typingBlockIdOf(redoOps);
+    const group = this.typingGroup;
+    const last = this.undoStack.at(-1);
+    this.typingGroup = typingBlockId !== undefined ? { blockId: typingBlockId, at } : undefined;
+    if (last !== undefined && group !== undefined && group.blockId === typingBlockId && at - group.at <= UNDO_TYPING_GROUP_MS) {
+      this.undoStack[this.undoStack.length - 1] = {
+        undoOps: [...undoOps, ...last.undoOps],
+        redoOps: [...last.redoOps, ...redoOps],
+        beforeFocus: last.beforeFocus,
+        afterFocus: focus?.after ?? last.afterFocus,
+      };
+      return;
+    }
     this.undoStack.push({
       undoOps,
       redoOps,
@@ -3521,10 +3568,10 @@ export class LocalDocUndoStack {
     if (this.undoStack.length > this.maxEntries) {
       this.undoStack.shift();
     }
-    this.redoStack = [];
   }
 
   undo(currentBlocks: readonly DocBlock[]): { readonly blocks: DocBlock[]; readonly focus?: BlockFocusTarget | undefined } | undefined {
+    this.typingGroup = undefined;
     const entry = this.undoStack.pop();
     if (!entry) return undefined;
     this.redoStack.push(entry);
@@ -3535,6 +3582,7 @@ export class LocalDocUndoStack {
   }
 
   redo(currentBlocks: readonly DocBlock[]): { readonly blocks: DocBlock[]; readonly focus?: BlockFocusTarget | undefined } | undefined {
+    this.typingGroup = undefined;
     const entry = this.redoStack.pop();
     if (!entry) return undefined;
     this.undoStack.push(entry);

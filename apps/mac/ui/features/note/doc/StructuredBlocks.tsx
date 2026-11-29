@@ -53,7 +53,6 @@ type CodeBlockData = Extract<DocBlock, { type: "code" }>;
 type TableBlockData = Extract<DocBlock, { type: "table" }>;
 type BookmarkBlockData = Extract<DocBlock, { type: "bookmark" }>;
 type TocBlockData = Extract<DocBlock, { type: "toc" }>;
-type MathBlockData = Extract<DocBlock, { type: "math" }>;
 type ColumnsBlockData = Extract<DocBlock, { type: "columns" }>;
 type PageBreakBlockData = Extract<DocBlock, { type: "pageBreak" }>;
 
@@ -231,6 +230,7 @@ export function CodeBlockView(props: {
   readonly onUpdate: (next: CodeBlockData) => void;
 }) {
   const copied = signal(false);
+  const editing = signal(false);
   const copyTimer = useTimeout();
   let editorRef: EditorRef | undefined;
   let lastFocusSeq = -1;
@@ -268,7 +268,13 @@ export function CodeBlockView(props: {
         folding={false}
         scrollBeyondLastLine={false}
         softWrap
-        onFocus={() => props.onFocus?.()}
+        activeLine={editing()}
+        indentGuides={editing()}
+        onFocus={() => {
+          editing.set(true);
+          props.onFocus?.();
+        }}
+        onBlur={() => editing.set(false)}
         onChange={(e) => props.onUpdate({ ...props.block, code: e.value })}
         class="w-full"
       />
@@ -992,69 +998,7 @@ export function TocBlockView(props: {
   );
 }
 
-export function MathBlockView(props: { readonly block: MathBlockData; readonly onUpdate: (next: MathBlockData) => void }) {
-  const editing = signal(false);
-  const isDisplay = () => props.block.display !== false;
-
-  return (
-    <View testID={`doc-math-${props.block.id}`} class="group relative min-w-0 py-1">
-      <View
-        role="button"
-        testID={`doc-math-preview-${props.block.id}`}
-        onPress={() => editing.set(true)}
-        class={`min-w-0 overflow-hidden rounded-md bg-side px-4 py-3 hover:bg-hover ${isDisplay() ? "items-center" : ""}`}
-      >
-        <Text class="max-w-full font-mono text-base font-medium text-ink">{props.block.expression || "\\sum_{i=1}^n x_i"}</Text>
-      </View>
-
-      <View class="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
-          open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-math-edit-${props.block.id}`}
-              class="rounded-md border border-line bg-elevated px-1.5 py-0.5 shadow-float hover:bg-hover"
-            >
-              <Text class="font-mono text-2xs text-muted">{isDisplay() ? "LaTeX $$" : "LaTeX $"}</Text>
-            </View>
-          }
-        >
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="text-2xs font-semibold text-muted">{isDisplay() ? "LaTeX $$...$$" : "LaTeX $...$"}</Text>
-            <Button
-              size="compact"
-              tone="quiet"
-              testID={`doc-math-display-${props.block.id}`}
-              onPress={() => props.onUpdate({ ...props.block, display: !isDisplay() })}
-            >
-              {isDisplay() ? "Display" : "Inline"}
-            </Button>
-          </View>
-          <Editor
-            testID={`doc-math-input-${props.block.id}`}
-            value={props.block.expression}
-            language="markdown"
-            placeholder="E = mc^2"
-            minRows={2}
-            maxRows={8}
-            lineNumbers={false}
-            folding={false}
-            scrollBeyondLastLine={false}
-            softWrap
-            onChange={(e) => props.onUpdate({ ...props.block, expression: e.value })}
-            class="w-full rounded-sm border border-line bg-page"
-          />
-        </Popover>
-      </View>
-    </View>
-  );
-}
+export { MathBlockView } from "./MathBlockView";
 
 const MIN_COLUMN_WIDTH_PX = 160;
 const SPLITTER_WIDTH_PX = 8;

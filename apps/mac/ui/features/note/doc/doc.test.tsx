@@ -991,3 +991,82 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     }
   });
 });
+
+describe("BlockDocView UI: undo inside a focused text field", () => {
+  test("regression: mod+z after typing '/' reverts only the slash, and a second mod+z never re-applies it", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+    });
+    const field = "id:doc-block-input-b_prose_slash";
+    // `app.value` keeps the last typed input; the rendered texts follow the doc after an undo.
+    const shows = (text: string) => app.texts().includes(text);
+
+    await app.type(field, "ab ");
+    await app.clock?.runFor(1000);
+    await app.keyboard.press("/");
+    await app.waitFor("id:doc-slash-menu-b_prose_slash");
+    expect(app.value(field)).toBe("ab /");
+
+    await app.keyboard.press("mod+z");
+    await app.waitFor("id:doc-slash-menu-b_prose_slash", { state: "gone" });
+    await app.waitUntil(() => shows("ab ") && !shows("ab /"));
+
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => !shows("ab ") && !shows("ab /"));
+
+    // Nothing left to undo in this block: another mod+z must not bring the undone text back.
+    await app.keyboard.press("mod+z");
+    await app.wait(50);
+    expect(shows("ab ") || shows("ab /")).toBe(false);
+
+    await app.keyboard.press("mod+shift+z");
+    await app.waitUntil(() => shows("ab "));
+  });
+
+  test("regression: mod+z groups quick typing in one block into one step", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+    });
+    const field = "id:doc-block-input-b_prose_edit";
+
+    await app.type(field, "dr");
+    await app.type(field, "aft");
+    expect(app.value(field)).toBe("draft");
+
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => !app.texts().includes("draft"));
+  });
+});
+
+describe("BlockDocView UI: format bar turn into", () => {
+  test("format bar converts the selected text's block and keeps its text", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+    });
+
+    await app.type("id:doc-block-input-b_prose_edit", "Shipping plan");
+    await app.keyboard.press("shift+home");
+    await app.waitFor("id:doc-format-bar-b_prose_edit");
+    expect(app.count("id:doc-fmt-bold-b_prose_edit")).toBe(1);
+
+    await app.press("id:doc-fmt-turn-into-b_prose_edit");
+    await app.waitFor("id:doc-fmt-turn-into-menu-b_prose_edit");
+    expect(app.count("id:doc-fmt-turn-into-code-b_prose_edit")).toBe(0);
+    await app.press("id:doc-fmt-turn-into-heading-2-b_prose_edit");
+    await app.waitFor("id:doc-heading-b_prose_edit");
+    expect(app.texts()).toContain("Shipping plan");
+  });
+});

@@ -132,6 +132,9 @@ fn vv_chart_injects_title_fallback_and_toggles_legend_series_cleanly() {
 
     let legend_0 = harness.find_test_id("chart-legend-item-0").expect("legend 0");
     let legend_1 = harness.find_test_id("chart-legend-item-1").expect("legend 1");
+    let legend_top = harness.screen_bounds(legend_0).expect("legend bounds").origin.y.0;
+    let chart_top = harness.screen_bounds(img_id).expect("chart bounds").origin.y.0;
+    assert!(legend_top < chart_top, "the single interactive legend sits above the chart");
     assert!(harness.press(legend_0), "toggling first series should succeed");
     assert!(harness.find_test_id("chart-image").is_some(), "second series remains visible");
     assert!(harness.press(legend_1), "toggling last series shows empty placeholder");

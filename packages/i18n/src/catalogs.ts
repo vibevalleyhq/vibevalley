@@ -2585,6 +2585,8 @@ export const catalogs = {
         filesTab: "文件",
         viewMode: "视图模式",
         liveVersion: "实时",
+        suggestMode: "建议模式",
+        suggestModeHint: "你的修改正以建议形式记录，接受后才写入正文",
         directory: "目录",
         newFileLabel: "新文件路径",
         discard: "放弃更改",
@@ -2690,6 +2692,10 @@ export const catalogs = {
         chartBindBase: "绑定多维库数据源",
         chartNoBase: "静态内联数据",
         chartLegendSolo: "点击显隐，Alt+点击单选",
+        mathEmpty: "点击输入公式",
+        mathRenderError: "公式无法渲染：{error}",
+        mathDisplay: "独行",
+        mathInline: "行内",
         diagramFitView: "适应窗口",
         diagramCopySource: "复制源码",
         diagramEditSplit: "编辑图谱",
@@ -2725,6 +2731,8 @@ export const catalogs = {
         suggestionAccept: "接受 ⌥↵",
         suggestionReject: "拒绝 ⌥⌫",
         suggestionDiffLabel: "协同建议",
+        suggestionYours: "你的建议",
+        suggestionWithdraw: "撤回",
         calloutTones: { info: "信息", tip: "提示", warn: "注意", danger: "危险", note: "备注" },
         slashCat: { basic: "基础块", structure: "结构与富文本", data: "数据与协作" },
         slash: {
@@ -7167,6 +7175,8 @@ export const catalogs = {
         filesTab: "Files",
         viewMode: "View mode",
         liveVersion: "Live",
+        suggestMode: "Suggesting",
+        suggestModeHint: "Your edits are recorded as suggestions and reach the doc once accepted",
         directory: "Directory",
         newFileLabel: "New file path",
         discard: "Discard",
@@ -7272,6 +7282,10 @@ export const catalogs = {
         chartBindBase: "Bind Base source",
         chartNoBase: "Inline static data",
         chartLegendSolo: "Click to toggle, Alt+Click to isolate",
+        mathEmpty: "Click to add a formula",
+        mathRenderError: "Formula could not render: {error}",
+        mathDisplay: "Display",
+        mathInline: "Inline",
         diagramFitView: "Fit view",
         diagramCopySource: "Copy source",
         diagramEditSplit: "Edit diagram",
@@ -7307,6 +7321,8 @@ export const catalogs = {
         suggestionAccept: "Accept ⌥↵",
         suggestionReject: "Reject ⌥⌫",
         suggestionDiffLabel: "Suggested Edit",
+        suggestionYours: "Your suggestion",
+        suggestionWithdraw: "Withdraw",
         calloutTones: { info: "Info", tip: "Tip", warn: "Warn", danger: "Danger", note: "Note" },
         slashCat: { basic: "Basic", structure: "Structure & Rich Writing", data: "Data & VibeValley" },
         slash: {
@@ -12024,6 +12040,10 @@ export interface Messages {
   "web.note.doc.italic": undefined;
   "web.note.doc.link": undefined;
   "web.note.doc.listItemPlaceholder": undefined;
+  "web.note.doc.mathDisplay": undefined;
+  "web.note.doc.mathEmpty": undefined;
+  "web.note.doc.mathInline": undefined;
+  "web.note.doc.mathRenderError": { readonly error: string | number };
   "web.note.doc.mediaKind.audio": undefined;
   "web.note.doc.mediaKind.image": undefined;
   "web.note.doc.mediaKind.video": undefined;
@@ -12139,6 +12159,8 @@ export interface Messages {
   "web.note.doc.suggestionDiffLabel": undefined;
   "web.note.doc.suggestionReject": undefined;
   "web.note.doc.suggestionSameText": undefined;
+  "web.note.doc.suggestionWithdraw": undefined;
+  "web.note.doc.suggestionYours": undefined;
   "web.note.doc.tableAlign": undefined;
   "web.note.doc.tableDeleteCol": undefined;
   "web.note.doc.tableDeleteRow": undefined;
@@ -12244,6 +12266,8 @@ export interface Messages {
   "web.note.page.railHide": undefined;
   "web.note.page.railShow": undefined;
   "web.note.page.snapshotNote": undefined;
+  "web.note.page.suggestMode": undefined;
+  "web.note.page.suggestModeHint": undefined;
   "web.note.page.syncPending": undefined;
   "web.note.page.syncing": undefined;
   "web.note.page.title": undefined;
