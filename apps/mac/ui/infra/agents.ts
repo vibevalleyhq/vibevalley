@@ -40,19 +40,21 @@ export interface AgentReadinessSummary {
 /** All worker teammates on the roster (both locally dispatched and externally registered). */
 export function useWorkAgents(enabled = false) {
   const all = useAgents();
-  return (): Agent[] =>
+  return createMemo((): Agent[] =>
     ready(all, [])
       .filter((a) => a.role === "worker" && (!enabled || a.enabled))
-      .toSorted((a, b) => Number(b.enabled) - Number(a.enabled));
+      .toSorted((a, b) => Number(b.enabled) - Number(a.enabled)),
+  );
 }
 
 /** Only locally dispatched (`managed`) worker teammates eligible for VibeValley OAR execution sessions. */
 export function useManagedWorkAgents(enabled = false) {
   const all = useAgents();
-  return (): Agent[] =>
+  return createMemo((): Agent[] =>
     ready(all, [])
       .filter((a) => a.role === "worker" && (a.mode ?? "managed") === "managed" && (!enabled || a.enabled))
-      .toSorted((a, b) => Number(b.enabled) - Number(a.enabled));
+      .toSorted((a, b) => Number(b.enabled) - Number(a.enabled)),
+  );
 }
 
 const runtimeOrder = (r: RuntimeInfo) => (r.installation.status === "available" ? (r.settings.enabled ? 0 : 1) : 2);
@@ -63,38 +65,58 @@ export const sortRuntimes = (runtimes: readonly RuntimeInfo[]): RuntimeInfo[] =>
 /** The orchestrators' profiles, the default one first. */
 export function useOrchestrators() {
   const all = useAgents();
-  return (): Agent[] =>
+  return createMemo((): Agent[] =>
     ready(all, [])
       .filter((a) => a.role === "orchestrator")
-      .toSorted((a, b) => (a.id === defaultOrchestrator ? -1 : b.id === defaultOrchestrator ? 1 : 0));
+      .toSorted((a, b) => (a.id === defaultOrchestrator ? -1 : b.id === defaultOrchestrator ? 1 : 0)),
+  );
 }
 
 /** A profile by its id, once the profiles are read; undefined for none or one gone. */
 export function useAgent(id: () => string | undefined) {
   const all = useAgents();
-  return (): Agent | undefined => {
+  return createMemo((): Agent | undefined => {
     const want = id();
     return want ? ready(all, []).find((a) => a.id === want) : undefined;
-  };
+  });
+}
+
+/** Deterministic cache key over all agent & runtime fields that affect `agent.validate`. */
+export function agentValidationSignature(agents: readonly Agent[], runtimes: readonly RuntimeInfo[] = []): string {
+  const a = agents
+    .map(
+      (item) =>
+        `${item.id}:${item.mode ?? "managed"}:${item.runtime}:${item.model ?? ""}:${item.effort ?? ""}:${item.personaMode ?? ""}:${item.persona ?? ""}:${String(item.enabled)}`,
+    )
+    .join("|");
+  const r = runtimes.map((rt) => `${rt.id}:${rt.installation.status}:${String(rt.settings.enabled)}`).join("|");
+  return `${a}::${r}`;
 }
 
 /** What the server says is wrong with each of these drafts (agent.validate), by id; empty until it answers. */
 const problemsQuery = defineQuery({
-  key: (input: { agents: readonly Agent[]; token: string }) => ["agent-check", input.token],
-  fetch: (input, context) => api.agent.validate({ agents: [...input.agents] }, context),
-  gcTime: 0,
+  key: (input: { agents: readonly Agent[]; sig: string }) => ["agent-check", input.sig],
+  fetch: (input, context) => (input.agents.length === 0 ? Promise.resolve([]) : api.agent.validate({ agents: [...input.agents] }, context)),
+  staleTime: 30_000,
   ...retryRead,
 });
 
 export function useAgentProblems(agents: () => readonly Agent[]) {
   const settled = createSettled(agents);
-  const got = useQuery(() => problemsQuery({ agents: settled(), token: crypto.randomUUID() }));
-  return (): Record<string, AgentProblem[]> => Object.fromEntries(ready(got, []).map((c) => [c.id, c.problems]));
+  const effective = createMemo(() => {
+    const current = settled();
+    return current.length > 0 ? current : agents();
+  });
+  const runtimes = useRuntimes();
+  const sig = createMemo(() => agentValidationSignature(effective(), ready(runtimes, [])));
+  const got = useQuery(() => problemsQuery({ agents: effective(), sig: sig() }));
+  return createMemo((): Record<string, AgentProblem[]> => Object.fromEntries(ready(got, []).map((c) => [c.id, c.problems])));
 }
 
 const workValidateQuery = defineQuery({
   key: (input: { agents: readonly Agent[]; sig: string }) => ["agent-work-validate", input.sig],
   fetch: (input, context) => (input.agents.length === 0 ? Promise.resolve([]) : api.agent.validate({ agents: [...input.agents] }, context)),
+  staleTime: 30_000,
   ...retryRead,
 });
 
@@ -102,15 +124,7 @@ const workValidateQuery = defineQuery({
 export function useWorkAgentReadiness(enabled = true) {
   const agents = useManagedWorkAgents(enabled);
   const runtimes = useRuntimes();
-  const sig = createMemo(() => {
-    const a = agents()
-      .map((item) => `${item.id}:${item.runtime}:${item.model ?? ""}:${item.effort ?? ""}:${String(item.enabled)}`)
-      .join("|");
-    const r = ready(runtimes, [])
-      .map((rt) => `${rt.id}:${rt.installation.status}:${String(rt.settings.enabled)}`)
-      .join("|");
-    return `${a}::${r}`;
-  });
+  const sig = createMemo(() => agentValidationSignature(agents(), ready(runtimes, [])));
   const got = useQuery(() => workValidateQuery({ agents: agents(), sig: sig() }));
 
   return createMemo((): Record<string, AgentReadinessSummary> => {

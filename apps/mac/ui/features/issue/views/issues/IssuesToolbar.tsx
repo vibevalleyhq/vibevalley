@@ -188,9 +188,11 @@ export function IssuesToolbar(props: {
         props.refreshing ? "bg-selected px-2" : "w-7 bg-page hover:bg-hover"
       } ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
     >
-      <View class={props.refreshing ? motionClass("animate-spin") : ""}>
-        <Icon name="refresh" size={14} tone={props.refreshing ? "water" : "muted"} />
-      </View>
+      <If when={props.refreshing} else={<Icon name="refresh" size={14} tone="muted" />}>
+        <View class={motionClass("animate-spin")}>
+          <Icon name="refresh" size={14} tone="water" />
+        </View>
+      </If>
       <If when={props.refreshing}>
         <Text testID="issue-syncing" class="whitespace-nowrap text-xs font-medium text-muted">
           {t("web.issue.page.refreshing")}

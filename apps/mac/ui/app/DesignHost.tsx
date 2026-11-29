@@ -45,9 +45,10 @@ const assetsDirQuery = defineQuery({
 });
 
 function useHostAssetsDir(): () => string | undefined {
-  const query = useQuery(assetsDirQuery);
   const paramDir = readHostParams().assetsDir;
-  return () => ready(query, undefined)?.path ?? paramDir;
+  if (paramDir) return () => paramDir;
+  const query = useQuery(assetsDirQuery);
+  return () => ready(query, undefined)?.path;
 }
 
 export function installMotionReporter(): void {
@@ -115,7 +116,20 @@ export function WorkbenchDesignHost(props: { children: JSX.Element }) {
   installMotionReporter();
   installModalOverlayReporter();
   const router = useRouter();
-  const designHost = createAppDesignHost((path, options) => router.navigate(path, options));
+  const assetsDir = useHostAssetsDir();
+  const agentsQuery = useAgents();
+  const agents = () => ready(agentsQuery, []);
+  const runtimesQuery = useRuntimes();
+  const runtimes = () => ready(runtimesQuery, []);
+  const settingsQuery = useSettings();
+  const settings = () => ready(settingsQuery, undefined);
+  const designHost: DesignHost = {
+    ...createAppDesignHost((path, options) => router.navigate(path, options)),
+    useAssetsDir: () => assetsDir,
+    useAgents: () => agents,
+    useRuntimes: () => runtimes,
+    useSettings: () => settings,
+  };
   return <DesignHostProvider host={designHost}>{props.children}</DesignHostProvider>;
 }
 

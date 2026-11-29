@@ -370,9 +370,11 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           {(status) => (
             <View class="mb-2">
               <View class="flex-row items-center gap-2">
-                <View class={drafting() ? motionClass("animate-pulse") : ""}>
-                  <Icon name={drafting() ? "bolt" : "idea"} size={14} tone={talkHighlight() ?? "muted"} />
-                </View>
+                <If when={drafting()} else={<Icon name="idea" size={14} tone={talkHighlight() ?? "muted"} />}>
+                  <View class={motionClass("animate-pulse")}>
+                    <Icon name="bolt" size={14} tone={talkHighlight() ?? "muted"} />
+                  </View>
+                </If>
                 <Text class="min-w-0 flex-1 text-sm font-semibold text-ink">{status()[0]}</Text>
               </View>
               <Text class="mt-0.5 text-xs leading-relaxed text-muted">{status()[1]}</Text>

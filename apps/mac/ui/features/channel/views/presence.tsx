@@ -6,6 +6,7 @@ import { actorRoleOf, sessionProfile, spanText } from "@vibevalley/protocol/rule
 import { AgentFace, OrchestratorFace, UserFace } from "../../../design/domain/Face";
 import { Icon, type IconSize } from "../../../design/Icon";
 import { actionIcon, type IconName } from "../../../design/icons";
+import { motionOff } from "../../../design/motion";
 import { useAgent } from "../../../infra/agents";
 import { useNow } from "../../../infra/base/dom";
 import { useSession } from "../../../infra/frame";
@@ -112,7 +113,7 @@ export function SenderFace(props: { m: ChatMessage; size?: number }) {
   );
 }
 
-export function ThinkingDots() {
+function AnimatedThinkingDots() {
   const now = useNow(300);
   return (
     <View class="flex-row items-center gap-1" accessible={false}>
@@ -120,6 +121,23 @@ export function ThinkingDots() {
         {(d) => <View class="h-1.5 w-1.5 rounded-full bg-faint" style={{ opacity: Math.floor(now() / 300) % 3 === d() ? 1 : 0.4 }} />}
       </Each>
     </View>
+  );
+}
+
+export function ThinkingDots() {
+  return (
+    <If
+      when={!motionOff()}
+      else={
+        <View class="flex-row items-center gap-1" accessible={false}>
+          <Each of={[0, 1, 2]} key={(d) => d}>
+            {() => <View class="h-1.5 w-1.5 rounded-full bg-faint opacity-60" />}
+          </Each>
+        </View>
+      }
+    >
+      <AnimatedThinkingDots />
+    </If>
   );
 }
 

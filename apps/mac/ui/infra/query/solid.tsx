@@ -24,6 +24,19 @@ export type QueryResult<T> = {
   previous: Accessor<{ key: QueryKey; value: T } | undefined>;
   refetch: () => Promise<QuerySnapshot<T>>;
 };
+function sameKey(a: QueryKey, b: QueryKey): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameSnapshot<T>(a: QuerySnapshot<T>, b: QuerySnapshot<T>): boolean {
+  return a.status === b.status && a.record === b.record && a.error === b.error && a.fetching === b.fetching && a.stale === b.stale;
+}
+
 export function useQuery<T>(
   descriptor: Accessor<QueryDescriptor<T>>,
   options: { enabled?: Accessor<boolean>; interval?: Accessor<number | false>; keepPrevious?: boolean } = {},
@@ -35,7 +48,7 @@ export function useQuery<T>(
   const snapshot = computed(() => {
     const next = query();
     const current = observed();
-    return JSON.stringify(next.key) === JSON.stringify(current.key) ? current.value : client.read(next);
+    return sameKey(next.key, current.key) ? current.value : client.read(next);
   });
   const previous = signal<{ key: QueryKey; value: T } | undefined>(undefined);
   let bound: { query: QueryDescriptor<T>; subscription: ReturnType<QueryClient["subscribe"]> } | undefined;
@@ -43,7 +56,7 @@ export function useQuery<T>(
     () => ({ query: query(), enabled: options.enabled?.() ?? true, interval: options.interval?.() ?? false }),
     (next) => {
       client.read(next.query);
-      if (bound && JSON.stringify(bound.query.key) === JSON.stringify(next.query.key)) {
+      if (bound && sameKey(bound.query.key, next.query.key)) {
         bound.subscription.update(next);
         return;
       }
@@ -52,7 +65,12 @@ export function useQuery<T>(
         if (record) previous.set({ key: bound.query.key, value: record.value });
       }
       bound?.subscription.stop();
-      const update = () => observed.set({ key: next.query.key, value: client.read(next.query) });
+      const update = () => {
+        const value = client.read(next.query);
+        const current = untracked(observed);
+        if (sameKey(current.key, next.query.key) && sameSnapshot(current.value, value)) return;
+        observed.set({ key: next.query.key, value });
+      };
       bound = { query: next.query, subscription: client.subscribe(next.query, update, next) };
       update();
     },

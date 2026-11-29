@@ -58,6 +58,7 @@
 | `sortRuntimes` | `agents.ts` |  |
 | `useOrchestrators` | `agents.ts` | The orchestrators' profiles, the default one first. |
 | `useAgent` | `agents.ts` | A profile by its id, once the profiles are read; undefined for none or one gone. |
+| `agentValidationSignature` | `agents.ts` | Deterministic cache key over all agent & runtime fields that affect `agent.validate`. |
 | `useAgentProblems` | `agents.ts` |  |
 | `useWorkAgentReadiness` | `agents.ts` | Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. |
 | `ApiConnectionError` | `api.ts` | The server could not be reached at all. |

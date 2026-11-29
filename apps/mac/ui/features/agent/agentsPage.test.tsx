@@ -7,6 +7,7 @@ import type { Agent } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
+import { agentValidationSignature } from "../../infra/agents";
 import { assignWorkerAvatars, defaultWorkerAvatar, withDefaultWorkerAvatar } from "./AgentLook";
 import { localizeAgentProblem } from "./readiness";
 
@@ -217,4 +218,14 @@ test("AgentsPage renders O-XX/W-XX codes, Managed vs External mode badges, and s
   await fake.pump(app);
   expect(app.texts()).toContain("Antigravity");
   expect(app.texts()).not.toContain("老周");
+});
+
+test("agentValidationSignature is deterministic and sensitive to validation-affecting fields", () => {
+  const baseAgents = scenarios.typical.responses["agent.list"] as Agent[];
+  const first = agentValidationSignature(baseAgents);
+  const second = agentValidationSignature([...baseAgents]);
+  expect(first).toBe(second);
+
+  const edited = baseAgents.map((a, idx) => (idx === 1 ? { ...a, model: "claude-opus-4-6" } : a));
+  expect(agentValidationSignature(edited)).not.toBe(first);
 });

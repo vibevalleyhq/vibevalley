@@ -218,3 +218,41 @@ test("PageTree shows the expand toggle over the page icon, indents children one 
   await app.press("id:page-tree-toggle-tree-parent");
   await fake.pumpUntil(app, () => app.count("id:page-tree-item-tree-child") === 0);
 });
+
+test("PageTree mounts row menu and reparent submenus lazily only when a row menu opens", async () => {
+  setLocale("en");
+  const base = {
+    noteType: "doc" as const,
+    by: localUserParticipant,
+    byName: "You",
+    version: 0,
+    seq: 1,
+    versions: [],
+    at: SCENARIO_NOW - 60_000,
+    updated: SCENARIO_NOW - 60_000,
+  };
+  const notes: Note[] = ["n1", "n2", "n3", "n4"].map((id, idx) => ({
+    ...base,
+    id: id as NoteId,
+    title: `Page ${idx + 1}`,
+    sortOrder: idx,
+  }));
+  const { app, fake } = await mountNoteRoute(`/notes/${notes[0].id}`, (f) => {
+    f.respond("note.get", () => notes[0]);
+    f.respond("note.list", () => notes);
+  });
+  await fake.pumpUntil(app, () => app.count("id:page-tree-item-n4") === 1);
+
+  // While closed, zero row menu items or reparent submenus should be mounted.
+  for (const n of notes) {
+    expect(app.count(`id:page-tree-add-child-${n.id}`)).toBe(0);
+    expect(app.count(`id:page-tree-reparent-${n.id}`)).toBe(0);
+  }
+
+  // Opening n1's menu mounts only n1's menu items and reparent submenu.
+  await app.press("id:page-tree-more-n1");
+  await fake.pumpUntil(app, () => app.count("id:page-tree-reparent-n1") === 1);
+  expect(app.count("id:page-tree-add-child-n1")).toBe(1);
+  expect(app.count("id:page-tree-reparent-n2")).toBe(0);
+  expect(app.count("id:page-tree-add-child-n2")).toBe(0);
+});

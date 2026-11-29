@@ -1,7 +1,7 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
-import type { AgentTemplate, RuntimeInfo, TemplateCategory } from "@vibevalley/protocol";
+import type { AgentTemplate, RuntimeInfo, Skill, TemplateCategory } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { ConfirmDialog } from "../../design/ConfirmButton";
@@ -46,13 +46,17 @@ export function matchesTemplateQuery(template: AgentTemplate, needle: string): b
   return hay.includes(needle);
 }
 
-function resolveTargetRuntime(template: AgentTemplate, runtimes: readonly RuntimeInfo[]): { runtime: string; label: string; ready: boolean } {
+function resolveTargetRuntime(
+  template: AgentTemplate,
+  runtimes: readonly RuntimeInfo[],
+  sortedRuntimes?: readonly RuntimeInfo[],
+): { runtime: string; label: string; ready: boolean } {
   if (template.role === "orchestrator") {
     return { runtime: template.runtime, label: t("web.agent.templates.onServer"), ready: true };
   }
   const isUsable = (r: RuntimeInfo) => r.installation.status === "available" && r.settings.enabled;
   const preferred = runtimes.find((r) => r.id === template.runtime);
-  const chosen = preferred && isUsable(preferred) ? preferred : sortRuntimes(runtimes).find(isUsable);
+  const chosen = preferred && isUsable(preferred) ? preferred : (sortedRuntimes ?? sortRuntimes(runtimes)).find(isUsable);
   if (chosen) {
     return { runtime: chosen.id, label: t("web.agent.templates.willUse", { runtime: runtimeName(runtimes, chosen.id) }), ready: true };
   }
@@ -74,19 +78,25 @@ function resolveTargetRuntime(template: AgentTemplate, runtimes: readonly Runtim
   }
 }
 
-export function TemplateCard(props: { template: AgentTemplate; runtimes: readonly RuntimeInfo[]; navigateOnAdopt?: boolean | undefined }) {
+export function TemplateCard(props: {
+  template: AgentTemplate;
+  runtimes: readonly RuntimeInfo[];
+  sortedRuntimes?: readonly RuntimeInfo[] | undefined;
+  skillMap?: ReadonlyMap<string, Skill> | undefined;
+  navigateOnAdopt?: boolean | undefined;
+}) {
   const open = signal(false);
   const confirmingDelete = signal(false);
   const act = createAct();
 
   const router = useRouter();
   const client = useQueryClient();
-  const library = useSkills();
+  const fallbackSkills = untracked(() => props.skillMap === undefined) ? useSkills() : undefined;
   const template = () => props.template;
   const orchestrator = () => template().role === "orchestrator";
-  const target = computed(() => resolveTargetRuntime(template(), props.runtimes));
+  const target = computed(() => resolveTargetRuntime(template(), props.runtimes, props.sortedRuntimes));
   const skills = computed(() => {
-    const known = new Map(ready(library, []).map((s) => [s.id, s]));
+    const known = props.skillMap ?? new Map(ready(fallbackSkills!, []).map((s) => [s.id, s]));
     return template().skills.map((id) => known.get(id) ?? { id, name: id, description: "" });
   });
   const capabilities = computed(() => {

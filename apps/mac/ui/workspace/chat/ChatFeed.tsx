@@ -78,7 +78,7 @@ export function ChatFeed(props: {
                       <View class="rounded-lg px-1 py-0.5">
                         <ChatMarkdown
                           text={single().step.text}
-                          streaming={props.effectivePhase === "working"}
+                          streaming={single().trailing && props.effectivePhase === "working"}
                           onDiagramPress={props.onDiagramPress}
                           onGenUiAction={props.onGenUiAction}
                         />

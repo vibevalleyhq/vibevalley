@@ -360,13 +360,15 @@ function PageTreeRow(props: {
   readonly onReorder: (row: TreeRow, delta: -1 | 1) => void;
 }) {
   const menuOpen = signal(false);
-  const reparentCandidates = computed(() =>
-    props.allNotes.filter((candidate) => {
-      const ownId = props.row.note.id;
-      if (candidate.id === ownId || candidate.id === props.row.note.parentId) return false;
+  const reparentCandidates = computed(() => {
+    if (!menuOpen()) return [];
+    const ownId = props.row.note.id;
+    const ownParentId = props.row.note.parentId;
+    return props.allNotes.filter((candidate) => {
+      if (candidate.id === ownId || candidate.id === ownParentId) return false;
       return !isDescendant(props.byId, candidate.id, ownId);
-    }),
-  );
+    });
+  });
 
   return (
     <View
@@ -426,96 +428,98 @@ function PageTreeRow(props: {
           </View>
         }
       >
-        <Submenu
-          offset={4}
-          trigger={
-            <View testID={`page-tree-add-child-${props.row.note.id}`} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover">
-              <Icon name="add" size={13} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.newChild")}</Text>
-              <Icon name="expand" size={10} tone="muted" />
-            </View>
-          }
-        >
-          <Each of={NOTE_TYPES} key={(nt) => nt}>
-            {(nt) => (
-              <MenuItem
-                testID={`page-tree-add-child-${props.row.note.id}-${nt()}`}
-                disabled={props.busy}
-                onSelect={() => props.onCreateChild(props.row.note.id, nt())}
-                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-              >
-                <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
-              </MenuItem>
-            )}
-          </Each>
-        </Submenu>
-
-        <If when={props.row.note.parentId !== undefined}>
-          <MenuItem
-            testID={`page-tree-move-root-${props.row.note.id}`}
-            disabled={props.busy}
-            onSelect={() => props.onMoveToRoot(props.row.note.id)}
-            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-          >
-            <Icon name="back" size={13} tone="muted" />
-            <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveToRoot")}</Text>
-          </MenuItem>
-        </If>
-
-        <If when={reparentCandidates().length > 0}>
+        <If when={menuOpen()}>
           <Submenu
             offset={4}
             trigger={
-              <View testID={`page-tree-reparent-${props.row.note.id}`} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover">
-                <Icon name="indent" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.title")}</Text>
+              <View testID={`page-tree-add-child-${props.row.note.id}`} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover">
+                <Icon name="add" size={13} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.newChild")}</Text>
                 <Icon name="expand" size={10} tone="muted" />
               </View>
             }
           >
-            <Each of={reparentCandidates()} key={(c) => c.id}>
-              {(cand) => (
+            <Each of={NOTE_TYPES} key={(nt) => nt}>
+              {(nt) => (
                 <MenuItem
-                  testID={`page-tree-reparent-${props.row.note.id}-${cand().id}`}
+                  testID={`page-tree-add-child-${props.row.note.id}-${nt()}`}
                   disabled={props.busy}
-                  onSelect={() => props.onMoveUnder(props.row.note.id, cand().id)}
+                  onSelect={() => props.onCreateChild(props.row.note.id, nt())}
                   class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
                 >
-                  <Icon name={noteIcon(cand())} size={12} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{cand().title}</Text>
+                  <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
                 </MenuItem>
               )}
             </Each>
           </Submenu>
-        </If>
 
-        <If when={props.row.siblingCount > 1}>
-          <>
-            <MenuSeparator class={menuSeparatorClass} />
-            <If when={props.row.siblingIndex > 0}>
-              <MenuItem
-                testID={`page-tree-move-up-${props.row.note.id}`}
-                disabled={props.busy}
-                onSelect={() => props.onReorder(props.row, -1)}
-                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-              >
-                <Icon name="moveUp" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.prev")}</Text>
-              </MenuItem>
-            </If>
-            <If when={props.row.siblingIndex < props.row.siblingCount - 1}>
-              <MenuItem
-                testID={`page-tree-move-down-${props.row.note.id}`}
-                disabled={props.busy}
-                onSelect={() => props.onReorder(props.row, 1)}
-                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-              >
-                <Icon name="moveDown" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.next")}</Text>
-              </MenuItem>
-            </If>
-          </>
+          <If when={props.row.note.parentId !== undefined}>
+            <MenuItem
+              testID={`page-tree-move-root-${props.row.note.id}`}
+              disabled={props.busy}
+              onSelect={() => props.onMoveToRoot(props.row.note.id)}
+              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+            >
+              <Icon name="back" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveToRoot")}</Text>
+            </MenuItem>
+          </If>
+
+          <If when={reparentCandidates().length > 0}>
+            <Submenu
+              offset={4}
+              trigger={
+                <View testID={`page-tree-reparent-${props.row.note.id}`} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover">
+                  <Icon name="indent" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.title")}</Text>
+                  <Icon name="expand" size={10} tone="muted" />
+                </View>
+              }
+            >
+              <Each of={reparentCandidates()} key={(c) => c.id}>
+                {(cand) => (
+                  <MenuItem
+                    testID={`page-tree-reparent-${props.row.note.id}-${cand().id}`}
+                    disabled={props.busy}
+                    onSelect={() => props.onMoveUnder(props.row.note.id, cand().id)}
+                    class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                  >
+                    <Icon name={noteIcon(cand())} size={12} tone="muted" />
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{cand().title}</Text>
+                  </MenuItem>
+                )}
+              </Each>
+            </Submenu>
+          </If>
+
+          <If when={props.row.siblingCount > 1}>
+            <>
+              <MenuSeparator class={menuSeparatorClass} />
+              <If when={props.row.siblingIndex > 0}>
+                <MenuItem
+                  testID={`page-tree-move-up-${props.row.note.id}`}
+                  disabled={props.busy}
+                  onSelect={() => props.onReorder(props.row, -1)}
+                  class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                >
+                  <Icon name="moveUp" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.prev")}</Text>
+                </MenuItem>
+              </If>
+              <If when={props.row.siblingIndex < props.row.siblingCount - 1}>
+                <MenuItem
+                  testID={`page-tree-move-down-${props.row.note.id}`}
+                  disabled={props.busy}
+                  onSelect={() => props.onReorder(props.row, 1)}
+                  class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                >
+                  <Icon name="moveDown" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.next")}</Text>
+                </MenuItem>
+              </If>
+            </>
+          </If>
         </If>
       </Menu>
     </View>

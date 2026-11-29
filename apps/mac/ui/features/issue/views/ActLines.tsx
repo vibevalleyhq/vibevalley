@@ -36,9 +36,18 @@ export function ActLines(props: {
                 class={`flex-row items-center gap-2 rounded-lg border px-3 py-2 ${failed() ? "bg-bad-soft" : "border-line bg-side"}`}
                 style={failed() ? { borderColor: mix("berry", 0.25) } : undefined}
               >
-                <View class={`shrink-0 ${failed() ? "" : motionClass("animate-spin")}`}>
-                  <Icon name={failed() ? "cross" : "wait"} size={14} tone={failed() ? "berry" : "muted"} />
-                </View>
+                <If
+                  when={m().state === "moving"}
+                  else={
+                    <View class="shrink-0">
+                      <Icon name="cross" size={14} tone="berry" />
+                    </View>
+                  }
+                >
+                  <View class={`shrink-0 ${motionClass("animate-spin")}`}>
+                    <Icon name="wait" size={14} tone="muted" />
+                  </View>
+                </If>
                 <Text class={`min-w-0 flex-1 truncate text-sm ${failed() ? "font-medium text-berry" : "text-muted"}`}>
                   {m().state === "moving" ? t("web.issue.acts.moving") : (moveErr()?.text ?? t("web.issue.board.moveFailed"))}
                 </Text>
@@ -69,9 +78,18 @@ export function ActLines(props: {
                 class={`flex-row items-start gap-2 rounded-lg border px-3 py-2 ${failed() ? "bg-bad-soft" : "border-line bg-side"}`}
                 style={failed() ? { borderColor: mix("berry", 0.25) } : undefined}
               >
-                <View class={`mt-0.5 shrink-0 ${failed() ? "" : motionClass("animate-spin")}`}>
-                  <Icon name={failed() ? "cross" : "wait"} size={14} tone={failed() ? "berry" : "muted"} />
-                </View>
+                <If
+                  when={w().state === "sending"}
+                  else={
+                    <View class="mt-0.5 shrink-0">
+                      <Icon name="cross" size={14} tone="berry" />
+                    </View>
+                  }
+                >
+                  <View class={`mt-0.5 shrink-0 ${motionClass("animate-spin")}`}>
+                    <Icon name="wait" size={14} tone="muted" />
+                  </View>
+                </If>
                 <View class="min-w-0 flex-1 gap-0.5">
                   <Text class="line-clamp-3 text-sm text-ink">{w().text}</Text>
                   <If when={failed()}>

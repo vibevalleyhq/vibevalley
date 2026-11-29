@@ -68,6 +68,8 @@ function wait(signal: AbortSignal): Promise<void> {
 
 class Entry<T> implements EntryBase {
   readonly watchers = new Map<{ notify: () => void }, QueryDemand>();
+  private activeCount = 0;
+  private intervalCount = 0;
   private record: QueryRecord<T> | undefined;
   private error: Error | undefined;
   private failed = false;
@@ -79,7 +81,9 @@ class Entry<T> implements EntryBase {
   private running: { controller: AbortController; promise: Promise<T> } | undefined;
   private gc: ReturnType<typeof setTimeout> | undefined;
   private poll: ReturnType<typeof setTimeout> | undefined;
+  private pollInterval: number | undefined;
   private expiry: ReturnType<typeof setTimeout> | undefined;
+  private expiryTarget: number | undefined;
   readonly key: QueryKey;
   readonly definition: object;
   private readonly scope: Scope;
@@ -116,40 +120,100 @@ class Entry<T> implements EntryBase {
     stale: this.dirty || !this.record || Date.now() - this.record.updatedAt >= (this.policy.staleTime ?? 0),
   });
   private keep = (value: T): T => (this.record && this.same(this.record.value, value) ? this.record.value : value);
-  private active = () => [...this.watchers.values()].some((d) => d.enabled);
+  private active = () => this.activeCount > 0;
   hasActiveError = () => this.active() && this.failed;
   private notify = () => {
     for (const observer of this.watchers.keys()) observer.notify();
   };
-  private schedule() {
+  private clearTimers() {
     clearTimeout(this.gc);
     clearTimeout(this.poll);
     clearTimeout(this.expiry);
-    if (this.closed) return;
-    if (this.watchers.size === 0 && this.leases === 0) this.gc = timed(() => this.dispose(), this.policy.gcTime ?? 300_000);
+    this.gc = undefined;
+    this.poll = undefined;
+    this.pollInterval = undefined;
+    this.expiry = undefined;
+    this.expiryTarget = undefined;
+  }
+  private schedule() {
+    if (this.closed) {
+      this.clearTimers();
+      return;
+    }
+    if (this.watchers.size === 0 && this.leases === 0) {
+      this.gc ??= timed(() => this.dispose(), this.policy.gcTime ?? 300_000);
+    } else if (this.gc !== undefined) {
+      clearTimeout(this.gc);
+      this.gc = undefined;
+    }
     this.expire();
-    const intervals = [...this.watchers.values()].flatMap((d) => (d.enabled && d.interval !== false ? [d.interval] : []));
-    if (!this.running && intervals.length > 0) this.poll = timed(() => this.background(), Math.min(...intervals));
+    if (this.running || this.intervalCount === 0) {
+      if (this.poll !== undefined) {
+        clearTimeout(this.poll);
+        this.poll = undefined;
+        this.pollInterval = undefined;
+      }
+      return;
+    }
+    let minInterval = Infinity;
+    for (const d of this.watchers.values()) {
+      if (d.enabled && d.interval !== false && d.interval < minInterval) minInterval = d.interval;
+    }
+    if (!Number.isFinite(minInterval)) {
+      if (this.poll !== undefined) {
+        clearTimeout(this.poll);
+        this.poll = undefined;
+        this.pollInterval = undefined;
+      }
+      return;
+    }
+    if (this.poll !== undefined && this.pollInterval === minInterval) return;
+    clearTimeout(this.poll);
+    this.pollInterval = minInterval;
+    this.poll = timed(() => {
+      this.poll = undefined;
+      this.pollInterval = undefined;
+      this.background();
+    }, minInterval);
   }
   private expire() {
+    if (this.closed || !this.record || this.snapshot().stale || this.watchers.size === 0) {
+      if (this.expiry !== undefined) {
+        clearTimeout(this.expiry);
+        this.expiry = undefined;
+        this.expiryTarget = undefined;
+      }
+      return;
+    }
+    const target = this.record.updatedAt + (this.policy.staleTime ?? 0);
+    if (!Number.isFinite(target)) {
+      if (this.expiry !== undefined) {
+        clearTimeout(this.expiry);
+        this.expiry = undefined;
+        this.expiryTarget = undefined;
+      }
+      return;
+    }
+    if (this.expiry !== undefined && this.expiryTarget === target) return;
     clearTimeout(this.expiry);
-    if (this.closed || !this.record || this.snapshot().stale || this.watchers.size === 0) return;
-    this.expiry = timed(
-      () => {
-        this.notify();
-        this.expire();
-      },
-      this.record.updatedAt + (this.policy.staleTime ?? 0) - Date.now(),
-    );
+    this.expiryTarget = target;
+    this.expiry = timed(() => {
+      this.expiry = undefined;
+      this.expiryTarget = undefined;
+      this.notify();
+      this.expire();
+    }, target - Date.now());
   }
-  private cancel() {
+  private cancel(): boolean {
     this.generation++;
     this.running?.controller.abort();
     if (this.running) {
       this.running = undefined;
       this.scope.active--;
       notifyActivity(this.scope);
+      return true;
     }
+    return false;
   }
   private settled(work: Promise<T>): Promise<QuerySnapshot<T>> {
     return work.then(this.snapshot, this.snapshot);
@@ -164,22 +228,35 @@ class Entry<T> implements EntryBase {
     const update = (next: QueryDemand) => {
       if (this.closed) throw new Error("Query entry is disposed");
       if (next.interval !== false && (!Number.isFinite(next.interval) || next.interval <= 0)) throw new Error("Query interval must be positive and finite");
-      const before = this.watchers.get(observer)?.enabled;
+      const prev = this.watchers.get(observer);
+      const wasEnabled = prev?.enabled === true;
+      const hadInterval = wasEnabled && prev.interval !== false;
+      const hasInterval = next.enabled && next.interval !== false;
       this.watchers.set(observer, next);
-      if (next.enabled && before !== true && this.snapshot().stale) this.background();
-      if (!this.active() && this.leases === 0) this.cancel();
+      if (!wasEnabled && next.enabled) this.activeCount++;
+      else if (wasEnabled && !next.enabled) this.activeCount--;
+      if (!hadInterval && hasInterval) this.intervalCount++;
+      else if (hadInterval && !hasInterval) this.intervalCount--;
+      if (next.enabled && !wasEnabled && this.snapshot().stale) this.background();
+      const cancelled = !this.active() && this.leases === 0 ? this.cancel() : false;
       this.schedule();
-      this.notify();
+      if (cancelled) this.notify();
     };
     update(demand);
     return {
       update,
       stop: () => {
         if (this.closed) return;
+        const prev = this.watchers.get(observer);
+        if (!prev) return;
         this.watchers.delete(observer);
-        if (!this.active() && this.leases === 0) this.cancel();
+        if (prev.enabled) {
+          this.activeCount--;
+          if (prev.interval !== false) this.intervalCount--;
+        }
+        const cancelled = !this.active() && this.leases === 0 ? this.cancel() : false;
         this.schedule();
-        this.notify();
+        if (cancelled) this.notify();
       },
     };
   }
@@ -278,6 +355,8 @@ class Entry<T> implements EntryBase {
     if (this.closed) return;
     this.closed = true;
     this.watchers.clear();
+    this.activeCount = 0;
+    this.intervalCount = 0;
     this.clear();
     this.remove();
   };

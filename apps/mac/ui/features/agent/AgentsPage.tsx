@@ -14,12 +14,13 @@ import { CountPill, Dot } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
 import { Bubble } from "../../design/Tip";
 import { createAct } from "../../infra/act";
-import { useAgentProblems, useOrchestrators, useWorkAgents } from "../../infra/agents";
+import { sortRuntimes, useAgentProblems, useOrchestrators, useWorkAgents } from "../../infra/agents";
 import { api } from "../../infra/api";
 import { ready, useAgentTemplates, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { createMemo } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
+import { useSkills } from "../runtime";
 import { assignWorkerAvatars, withDefaultWorkerAvatar } from "./AgentLook";
 import { AgentPage } from "./AgentPage";
 import { orchestratorHref } from "./OrchestratorProfile";
@@ -85,6 +86,7 @@ function AgentsPage() {
   const orchestrators = useOrchestrators();
   const templates = useAgentTemplates();
   const runtimes = useRuntimes();
+  const library = useSkills();
   const problems = useAgentProblems(agents);
 
   const roleFilter = signal<RoleFilter>("all");
@@ -95,7 +97,10 @@ function AgentsPage() {
   const wide = createMemo(() => width() === 0 || width() >= 720);
   const compactToolbar = createMemo(() => (width() > 0 ? width() < 980 : windowSize().width < 1060));
 
-  const runtimeById = createMemo(() => new Map(ready(runtimes, []).map((r) => [r.id, r])));
+  const runtimeList = createMemo(() => ready(runtimes, []));
+  const sortedRuntimes = createMemo(() => sortRuntimes(runtimeList()));
+  const runtimeById = createMemo(() => new Map(runtimeList().map((r) => [r.id, r])));
+  const skillMap = createMemo(() => new Map(ready(library, []).map((s) => [s.id, s])));
   const needle = createMemo(() => query().trim().toLowerCase());
   const totalCount = createMemo(() => orchestrators().length + agents().length);
 
@@ -296,7 +301,7 @@ function AgentsPage() {
                 <If when={templatePreview().length > 0}>
                   <View testID="agents-templates-preview" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <Each of={templatePreview()} key={(tpl) => tpl.id}>
-                      {(tpl) => <TemplateCard template={tpl()} runtimes={ready(runtimes, [])} />}
+                      {(tpl) => <TemplateCard template={tpl()} runtimes={runtimeList()} sortedRuntimes={sortedRuntimes()} skillMap={skillMap()} />}
                     </Each>
                   </View>
                 </If>
@@ -317,7 +322,7 @@ function AgentsPage() {
                   />
                   <View class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <Each of={visibleTemplates()} key={(tpl) => tpl.id}>
-                      {(tpl) => <TemplateCard template={tpl()} runtimes={ready(runtimes, [])} />}
+                      {(tpl) => <TemplateCard template={tpl()} runtimes={runtimeList()} sortedRuntimes={sortedRuntimes()} skillMap={skillMap()} />}
                     </Each>
                   </View>
                 </If>

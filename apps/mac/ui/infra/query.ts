@@ -20,19 +20,24 @@ export function refetchOnRelink(source: SlicesSource, client: QueryClient) {
     was = now;
   });
 }
+const METADATA_STALE_MS = 30_000;
+
 export const agentsQuery = defineQuery({
   key: () => ["agents"],
   fetch: (_: void, context) => api.agent.list(context),
+  staleTime: METADATA_STALE_MS,
   ...retryRead,
 });
 const templatesQuery = defineQuery({
   key: () => ["agent-templates"],
   fetch: (_: void, context) => api.agent.template.list(context),
+  staleTime: METADATA_STALE_MS,
   ...retryRead,
 });
 const reposQuery = defineQuery({
   key: () => ["repos"],
   fetch: (_: void, context) => api.repo.list(context),
+  staleTime: METADATA_STALE_MS,
   ...retryRead,
 });
 export const providerVoicesQuery = defineQuery({
@@ -43,16 +48,19 @@ export const providerVoicesQuery = defineQuery({
 export const providerQuery = defineQuery({
   key: () => ["providers"],
   fetch: (_: void, context) => api.provider.get(context),
+  staleTime: METADATA_STALE_MS,
   ...retryRead,
 });
 export const settingsQuery = defineQuery({
   key: () => ["settings"],
   fetch: (_: void, context) => api.setting.get(context),
+  staleTime: METADATA_STALE_MS,
   ...retryRead,
 });
 export const runtimesQuery = defineQuery({
   key: () => ["runtimes"],
   fetch: (_: void, context) => api.runtime.list(context),
+  staleTime: METADATA_STALE_MS,
   ...retryRead,
 });
 
