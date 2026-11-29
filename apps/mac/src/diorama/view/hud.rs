@@ -237,6 +237,38 @@ impl DioramaView {
         let palette = HudPalette::for_scene(ui_dark, active_tod);
         let hover_bg = palette.hover;
 
+        let active_preset = d.world.camera.preset;
+        let region_buttons = [
+            (vibevalley_diorama::CameraPreset::Village, "web.farm.hud.village"),
+            (vibevalley_diorama::CameraPreset::Town, "web.farm.hud.town"),
+            (vibevalley_diorama::CameraPreset::Overview, "web.farm.hud.overview"),
+        ]
+        .into_iter()
+        .map(|(preset, label_key)| {
+            let selected = active_preset == preset;
+            let button = div()
+                .px(px(7.0))
+                .py(px(3.0))
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .text_size(px(11.5))
+                .bg(if selected { palette.active_bg } else { gpui::rgba(0x00000000).into() })
+                .text_color(if selected { palette.active_fg } else { palette.ink })
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        if let SceneState::Ready(d) = &mut v.scene {
+                            d.set_camera_preset(preset);
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(t(label_key, &[]));
+            if selected { button } else { button.hover(move |s| s.bg(hover_bg)) }
+        });
+
         let tod_buttons = [
             vibevalley_diorama::TimeOfDay::Dawn,
             vibevalley_diorama::TimeOfDay::Noon,
@@ -304,6 +336,8 @@ impl DioramaView {
             .border_color(palette.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(region_buttons)
+            .child(hud_divider(&palette))
             .children(tod_buttons)
             .child(hud_divider(&palette))
             .child(cutaway_button)

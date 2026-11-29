@@ -343,10 +343,6 @@ impl Chat {
         model.channel(id).map(|r| model.place_of(r))
     }
 
-    pub async fn mark_seen_async(&self, participant: &str, message: &str) -> Result<(), ApiError> {
-        self.ctx.service.channel.mark_seen(participant, message, now()).await.q()
-    }
-
     pub async fn read_up_to_async(&self, participant: &str, channel: &str, number: i64) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let mut wtx = WriteTx::begin(&mut inner, &self.ctx.service).await?;
@@ -454,6 +450,20 @@ impl Chat {
                 ..ChannelRow::empty(&id, "channel", at)
             });
             wtx.add_member(&id, DEFAULT_ORCHESTRATOR, "manual", 0).await?;
+            if let Some(proj_id) = proj.as_deref() {
+                self.ctx
+                    .service
+                    .link
+                    .sync_primary_project_in_tx(
+                        &wtx.tx,
+                        &vibevalley_protocol::EntityRef::Channel { id: id.clone() },
+                        Some(proj_id),
+                        "user:self",
+                        at,
+                    )
+                    .await
+                    .q()?;
+            }
             wtx.commit().await?;
         }
         self.publish_channel_async(&inner.model, &id).await?;
@@ -545,6 +555,20 @@ impl Chat {
             let channels = &self.ctx.service.channel;
             if row.r#type == "channel" {
                 channels.update_channel_in_tx(&wtx.tx, id, desc.as_deref(), proj.as_deref()).await.q()?;
+                if upd.repo.is_some() {
+                    self.ctx
+                        .service
+                        .link
+                        .sync_primary_project_in_tx(
+                            &wtx.tx,
+                            &vibevalley_protocol::EntityRef::Channel { id: id.to_owned() },
+                            proj.as_deref(),
+                            "user:self",
+                            now(),
+                        )
+                        .await
+                        .q()?;
+                }
             }
             if name != row.name {
                 channels.rename_channel_in_tx(&wtx.tx, id, name.as_deref()).await.q()?;
@@ -664,6 +688,12 @@ impl Chat {
         {
             let mut wtx = WriteTx::begin(&mut inner, &self.ctx.service).await?;
             self.ctx.service.channel.delete_channel_in_tx(&wtx.tx, id).await.q()?;
+            self.ctx
+                .service
+                .link
+                .delete_for_entity_in_tx(&wtx.tx, vibevalley_protocol::EntityKind::Channel, id)
+                .await
+                .q()?;
             wtx.model.removed(id);
             wtx.reach.channel_removed(id);
             wtx.model.last_read.retain(|_, target| !gone.contains(target));
@@ -671,6 +701,23 @@ impl Chat {
         }
         self.ctx.mark_dirty(SliceMask::COLLAB);
         Ok(())
+    }
+
+    pub async fn bind_issue_primary_thread_async(&self, issue_id: &str, channel_id: &str) -> Result<(), ApiError> {
+        let mut inner = self.locked().await;
+        if inner.model.channel(channel_id).is_none() {
+            return Err(no_channel(channel_id));
+        }
+        let at = now();
+        {
+            let mut wtx = WriteTx::begin(&mut inner, &self.ctx.service).await?;
+            crate::service::EntityLinkService::set_primary_thread_in_tx(&wtx.tx, issue_id, channel_id, at)
+                .await
+                .q()?;
+            wtx.model.set_thread_subject(channel_id, "issue", issue_id);
+            wtx.commit().await?;
+        }
+        self.publish_channel_async(&inner.model, channel_id).await
     }
 
     pub async fn set_notify_async(&self, id: &str, notify: Notify) -> Result<(), ApiError> {
@@ -708,7 +755,10 @@ impl Chat {
         {
             let model = self.model();
             if model.participant(peer).is_some_and(|p| p.kind == "agent")
-                && let Some(had) = model.channels("direct").into_iter().find(|c| c.peer_id.as_deref() == Some(peer))
+                && let Some(had) = model
+                    .channels("direct")
+                    .into_iter()
+                    .find(|c| model.direct_peer_of(&c.id).as_deref() == Some(peer))
             {
                 return Ok(had.id);
             }
@@ -717,18 +767,23 @@ impl Chat {
         if inner.model.participant(peer).is_none_or(|p| p.kind != "agent") {
             return Err(missing(t("server.channel.noProfileNamed", &[("key", peer.into())]), LookIn::Agent));
         }
-        if let Some(had) = inner.model.channels("direct").into_iter().find(|c| c.peer_id.as_deref() == Some(peer)) {
+        if let Some(had) = inner
+            .model
+            .channels("direct")
+            .into_iter()
+            .find(|c| inner.model.direct_peer_of(&c.id).as_deref() == Some(peer))
+        {
             return Ok(had.id);
         }
         let id = new_id();
         let at = now();
+        let local = local_user_id();
         {
             let mut wtx = WriteTx::begin(&mut inner, &self.ctx.service).await?;
-            self.ctx.service.channel.create_direct_in_tx(&wtx.tx, &id, peer, at).await.q()?;
-            wtx.model.created(ChannelRow {
-                peer_id: Some(peer.into()),
-                ..ChannelRow::empty(&id, "direct", at)
-            });
+            self.ctx.service.channel.create_direct_in_tx(&wtx.tx, &id, at).await.q()?;
+            wtx.model.created(ChannelRow::empty(&id, "direct", at));
+            wtx.add_member(&id, &local, "manual", 0).await?;
+            wtx.add_member(&id, peer, "manual", 0).await?;
             wtx.commit().await?;
         }
         self.publish_channel_async(&inner.model, &id).await?;
@@ -759,11 +814,8 @@ impl Chat {
             if peer.is_human() {
                 wtx.ensure_human(peer, None).await?;
             }
-            self.ctx.service.channel.create_direct_in_tx(&wtx.tx, &id, &peer_id, at).await.q()?;
-            wtx.model.created(ChannelRow {
-                peer_id: Some(peer_id.clone()),
-                ..ChannelRow::empty(&id, "direct", at)
-            });
+            self.ctx.service.channel.create_direct_in_tx(&wtx.tx, &id, at).await.q()?;
+            wtx.model.created(ChannelRow::empty(&id, "direct", at));
             wtx.add_member(&id, &from_id, "manual", 0).await?;
             wtx.add_member(&id, &peer_id, "manual", 0).await?;
             wtx.commit().await?;

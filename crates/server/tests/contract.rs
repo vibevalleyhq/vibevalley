@@ -12,16 +12,16 @@ use vibevalley_protocol::{Caller, CommitCount, GameEffect, GameEffectReward, Not
 use vibevalley_server::context::LiveState;
 use vibevalley_server::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, HostDebugBridge, InvokeObserver, Server};
 use vibevalley_server::gateway::bridge::Outlet;
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 fn app(dir: &std::path::Path) -> App {
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -36,7 +36,7 @@ fn envelopes_are_vibevalleys() {
     assert_eq!(health["data"]["ok"], true);
     assert_eq!(serde_json::to_value(router.call("no.such.op", json!({}))).unwrap()["bizCode"], 100005);
     assert_eq!(serde_json::to_value(router.call("issue.list", json!({}))).unwrap()["bizCode"], 0);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn input_is_decoded_by_the_endpoints_type() {
     let refused = serde_json::to_value(router.call("issue.get", json!({ "id": "i9" }))).unwrap();
     assert_eq!(refused["bizCode"], 300001);
     assert!(!refused["message"].as_str().unwrap().is_empty());
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn an_endpoint_without_a_result_answers_the_void_envelope_and_null_data_is_kept(
         serde_json::to_value(router.call("issue.delete", json!({ "id": id }))).unwrap(),
         json!({ "bizCode": 0, "message": "ok" })
     );
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn callers_are_held_to_can() {
     // server.health.get is for the user and remote callers only.
     let env = serde_json::to_value(started.router().call_as(Caller::Session, "server.health.get", Value::Null)).unwrap();
     assert_eq!(env["bizCode"], 200002);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn a_new_slice_watcher_gets_current_snapshot_then_coalesced_updates_only_when_di
 
     stop.cancel();
     watch.join().unwrap();
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn subscriptions_send_until_stopped_and_refuse_before_the_first_event() {
     let ended = vibevalley_runtime::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), async { while rx.recv().await.is_some() {} }).await });
     assert!(ended.is_ok());
     assert!(rx.is_closed());
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
     farm_stop.cancel();
     farm_thread.join().unwrap();
     drop(listener);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
 
     let dir = tempfile::tempdir().unwrap();
     let obs = Arc::new(TestObserver::default());
-    let started = create_app_blocking(Config {
+    let started = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
@@ -308,7 +308,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
         host_debug: Some(Arc::new(TestHostDebug)),
         invoke_observer: Some(obs.clone()),
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router = started.router();
     assert_eq!(
@@ -338,5 +338,5 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
     let ends = obs.ends.lock().unwrap();
     assert!(starts.contains(&("server.health.get".into(), Some(ClientKind::DevTools), 99)));
     assert!(ends.contains(&("server.health.get".into(), 0)));
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }

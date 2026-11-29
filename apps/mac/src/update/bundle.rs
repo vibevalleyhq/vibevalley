@@ -39,39 +39,28 @@ pub(super) fn merge_path_entries(existing: Option<&std::ffi::OsStr>, login: &std
     std::env::join_paths(merged).unwrap_or_else(|_| login.to_os_string())
 }
 
-fn resolve_login_shell_path(timeout: Duration) -> Option<String> {
-    use tokio::io::AsyncReadExt as _;
+fn read_command_output_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Option<String> {
+    use std::os::unix::process::CommandExt as _;
 
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+        .ok()?;
+    let bytes = crate::platform::objc_app::read_child_stdout_with_timeout(&mut child, timeout)?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn resolve_login_shell_path(timeout: Duration) -> Option<String> {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| Path::new(s).is_file())
         .unwrap_or_else(|| "/bin/zsh".into());
-    vibevalley_kit::rt::block_on(async move {
-        let mut child = tokio::process::Command::new(&shell)
-            .args(["-ilc", "printf '__VV_PATH__%s__VV_END__' \"$PATH\""])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .process_group(0)
-            .kill_on_drop(true)
-            .spawn()
-            .ok()?;
-        let mut stdout = child.stdout.take()?;
-        let reader = tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let _ = stdout.read_to_end(&mut buf).await;
-            buf
-        });
-        if tokio::time::timeout(timeout, child.wait()).await.is_err() {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            reader.abort();
-            return None;
-        }
-        let bytes = tokio::time::timeout(Duration::from_millis(200), reader).await.ok()?.ok()?;
-        let text = String::from_utf8_lossy(&bytes);
-        extract_login_path(&text).map(str::to_string)
-    })
+    let text = read_command_output_with_timeout(&shell, &["-ilc", "printf '__VV_PATH__%s__VV_END__' \"$PATH\""], timeout)?;
+    extract_login_path(&text).map(str::to_string)
 }
 
 pub fn enter_bundle() {
@@ -92,5 +81,24 @@ pub fn enter_bundle() {
         if std::env::var_os(key).is_none() && path.is_dir() {
             crate::platform::objc_app::set_startup_env(key, path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_path_reader_extracts_output_and_times_out_cleanly() {
+        let text = read_command_output_with_timeout(
+            "/bin/sh",
+            &["-c", "printf '__VV_PATH__/opt/homebrew/bin:/usr/bin__VV_END__'"],
+            Duration::from_secs(2),
+        )
+        .expect("stdout captured");
+        assert_eq!(extract_login_path(&text), Some("/opt/homebrew/bin:/usr/bin"));
+
+        let timed_out = read_command_output_with_timeout("/bin/sh", &["-c", "sleep 5"], Duration::from_millis(50));
+        assert!(timed_out.is_none(), "stalled child must abort after timeout");
     }
 }

@@ -50,7 +50,15 @@ pub fn ensure_main_window(cx: &mut App) {
     let window = cx
         .open_window(options, |window, cx| {
             let shell = cx.new(|cx| shell::Shell::new(window, cx));
-            window.focus(&shell.read(cx).focus_handle(cx), cx);
+            let initial_focus = {
+                let s = shell.read(cx);
+                if s.overlays.launch.is_some() {
+                    s.focus_handle(cx)
+                } else {
+                    s.chrome.workbench.read(cx).focus_handle(cx)
+                }
+            };
+            window.focus(&initial_focus, cx);
             built = Some(shell.clone());
             shell
         })
@@ -154,7 +162,7 @@ fn main() {
             let background = cx.background_executor().clone();
             async move {
                 if let Some(running) = running {
-                    background.spawn(async move { running.shutdown() }).await;
+                    background.spawn(async move { running.shutdown_async().await }).await;
                 }
             }
         })

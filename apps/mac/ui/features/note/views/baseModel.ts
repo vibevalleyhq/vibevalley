@@ -60,6 +60,12 @@ export function columnKindIcon(kind: BaseColumnKind): IconName {
       return "bolt";
     case "agentAction":
       return "play";
+    case "rating":
+      return "react";
+    case "progress":
+      return "partly";
+    case "url":
+      return "link";
   }
 }
 
@@ -86,6 +92,14 @@ export function summaryOpLabel(op: BaseSummaryOp): string {
   switch (op) {
     case "count":
       return t("web.note.base.summary.count");
+    case "countEmpty":
+      return t("web.note.base.summary.countEmpty");
+    case "countFilled":
+      return t("web.note.base.summary.countFilled");
+    case "percentFilled":
+      return t("web.note.base.summary.percentFilled");
+    case "unique":
+      return t("web.note.base.summary.unique");
     case "sum":
       return t("web.note.base.summary.sum");
     case "avg":
@@ -105,14 +119,20 @@ export function columnWidthPx(col: BaseColumn): number {
   switch (col.kind) {
     case "checkbox":
       return 88;
+    case "rating":
+      return 120;
     case "number":
       return 112;
+    case "progress":
+      return 140;
     case "select":
       return 128;
     case "date":
       return 140;
     case "formula":
       return 140;
+    case "url":
+      return 180;
     case "multiSelect":
       return 160;
     case "agentRef":
@@ -206,6 +226,12 @@ export function baseCellAsText(cell: BaseCellValue | undefined): string {
       return cell.value ? "true" : "false";
     case "strings":
       return cell.items.join(", ");
+    case "progress":
+      return cell.total !== undefined && cell.total > 0
+        ? `${formatBaseNumber(cell.current)} / ${formatBaseNumber(cell.total)}`
+        : `${formatBaseNumber(cell.current)}%`;
+    case "dateRange":
+      return cell.end ? `${cell.start} -> ${cell.end}` : cell.start;
     case "issueRef":
       return cell.issueId;
     case "noteRef":
@@ -222,6 +248,8 @@ export function baseCellAsNumber(cell: BaseCellValue | undefined): number {
   switch (cell._tag) {
     case "number":
       return cell.value;
+    case "progress":
+      return cell.total !== undefined && cell.total > 0 ? (cell.current / cell.total) * 100 : cell.current;
     case "text": {
       const parsed = Number(cell.value.trim());
       return Number.isFinite(parsed) ? parsed : 0;
@@ -229,6 +257,7 @@ export function baseCellAsNumber(cell: BaseCellValue | undefined): number {
     case "bool":
       return cell.value ? 1 : 0;
     case "strings":
+    case "dateRange":
     case "issueRef":
     case "noteRef":
     case "agentRef":
@@ -246,7 +275,10 @@ export function baseCellAsBool(cell: BaseCellValue | undefined): boolean {
       return cell.value.trim().toLowerCase() === "true";
     case "number":
       return cell.value !== 0;
+    case "progress":
+      return cell.current > 0;
     case "strings":
+    case "dateRange":
     case "issueRef":
     case "noteRef":
     case "agentRef":
@@ -260,13 +292,46 @@ export function baseCellAsStrings(cell: BaseCellValue | undefined): string[] {
   switch (cell._tag) {
     case "strings":
       return [...cell.items];
-    case "text":
-      return cell.value
+    case "text": {
+      const trimmed = cell.value.trim();
+      if (trimmed === "") return [];
+      if (/^data:/iu.test(trimmed)) return [trimmed];
+      return trimmed
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
+    }
     case "number":
     case "bool":
+    case "progress":
+    case "dateRange":
+    case "issueRef":
+    case "noteRef":
+    case "agentRef":
+    case "agentRun":
+      return [];
+  }
+}
+
+/** Extracts media URIs/paths from a `media` cell without splitting `data:` URIs at their payload comma. */
+export function baseCellAsMediaItems(cell: BaseCellValue | undefined): string[] {
+  if (!cell) return [];
+  switch (cell._tag) {
+    case "strings":
+      return cell.items.map((s) => s.trim()).filter(Boolean);
+    case "text": {
+      const trimmed = cell.value.trim();
+      if (trimmed === "") return [];
+      if (/^data:/iu.test(trimmed)) return [trimmed];
+      return trimmed
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    case "number":
+    case "bool":
+    case "progress":
+    case "dateRange":
     case "issueRef":
     case "noteRef":
     case "agentRef":
@@ -281,11 +346,15 @@ export function defaultCellForColumn(col: BaseColumn): BaseCellValue {
     case "date":
     case "media":
     case "formula":
+    case "url":
       return { _tag: "text", value: "" };
     case "select":
       return { _tag: "text", value: col.options?.[0]?.value ?? "" };
     case "number":
+    case "rating":
       return { _tag: "number", value: 0 };
+    case "progress":
+      return { _tag: "progress", current: 0, total: 100 };
     case "checkbox":
       return { _tag: "bool", value: false };
     case "multiSelect":
@@ -307,6 +376,7 @@ export function findSelectOption(col: BaseColumn, value: string): BaseSelectOpti
 
 export function rowTitleOf(row: BaseRow, columns: readonly BaseColumn[]): string {
   const titleCol =
+    columns.find((c) => c.isPrimary === true) ??
     columns.find((c) => c.kind === "text" && /title|name/iu.test(c.id)) ??
     columns.find((c) => c.kind === "text" && /title|name/iu.test(c.name)) ??
     columns.find((c) => c.kind === "text");
@@ -320,13 +390,11 @@ export function rowTitleOf(row: BaseRow, columns: readonly BaseColumn[]): string
 export function firstMediaOfRow(row: BaseRow, columns: readonly BaseColumn[], notesById: ReadonlyMap<string, Note>): string | undefined {
   for (const col of columns) {
     if (col.kind !== "media") continue;
-    const cell = row.cells[col.id];
-    if (cell === undefined) continue;
-    if (cell._tag === "text" && cell.value.trim() !== "") return cell.value.trim();
-    if (cell._tag === "strings" && cell.items[0]) return cell.items[0];
+    const first = baseCellAsMediaItems(row.cells[col.id])[0];
+    if (first) return first;
   }
-  if (row.pageNoteId) {
-    const coverPath = notesById.get(row.pageNoteId)?.cover?.path;
+  if (String(row.noteId) !== "") {
+    const coverPath = notesById.get(row.noteId)?.cover?.path;
     if (coverPath) return coverPath;
   }
   return undefined;

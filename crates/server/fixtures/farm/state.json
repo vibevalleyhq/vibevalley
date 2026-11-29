@@ -46,7 +46,8 @@
           "state": "working",
           "since": 1794499940000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-101"
       },
       {
         "id": "i-102",
@@ -91,7 +92,8 @@
           "state": "working",
           "since": 1794499880000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-102"
       },
       {
         "id": "i-103",
@@ -136,7 +138,8 @@
           "state": "working",
           "since": 1794499820000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-103"
       },
       {
         "id": "i-104",
@@ -201,7 +204,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_i-104"
       },
       {
         "id": "i-105",
@@ -246,7 +250,8 @@
           "state": "reviewing",
           "since": 1794499700000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-105"
       },
       {
         "id": "i-106",
@@ -291,7 +296,8 @@
           "state": "stuck",
           "since": 1794499640000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-106"
       },
       {
         "id": "i-107",
@@ -336,7 +342,8 @@
           "state": "working",
           "since": 1794499580000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-107"
       },
       {
         "id": "i-108",
@@ -368,7 +375,8 @@
           "state": "queued",
           "since": 1794499999000,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_i-108"
       }
     ]
   },
@@ -388,12 +396,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-101"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499940000,
         "runs": 1,
         "phase": {
@@ -420,12 +423,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-102"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499880000,
         "runs": 1,
         "phase": {
@@ -452,12 +450,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-103"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499820000,
         "runs": 1,
         "phase": {
@@ -484,12 +477,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-104"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499760000,
         "runs": 1,
         "phase": {
@@ -516,12 +504,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-105"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499700000,
         "runs": 1,
         "phase": {
@@ -547,12 +530,7 @@
           "repo": "notes",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-106"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499640000,
         "runs": 1,
         "phase": {
@@ -578,12 +556,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i-107"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1794499580000,
         "runs": 1,
         "phase": {

@@ -4,12 +4,13 @@ import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../../../design/Icon";
 import { Kbd } from "../../../design/layout";
-import { filterSlashCommands, groupSlashCommands, slashCommandDesc, slashCommandLabel, type SlashCommandItem } from "./docOps";
+import { filterSlashCommands, groupSlashCommands, setPendingSlashColumnCount, slashCommandDesc, slashCommandLabel, type SlashCommandItem } from "./docOps";
 
 interface SlashMenuProps {
   readonly open: boolean;
   readonly query: string;
   readonly placement?: "bottom" | "top" | undefined;
+  readonly excludeColumns?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onSelect: (item: SlashCommandItem) => void;
   readonly onClose: () => void;
@@ -18,9 +19,21 @@ interface SlashMenuProps {
 export function SlashMenu(props: SlashMenuProps) {
   const activeIndex = signal(0);
 
-  const filtered = computed(() => filterSlashCommands(props.query));
+  const filtered = computed(() => {
+    const base = filterSlashCommands(props.query);
+    return props.excludeColumns === true ? base.filter((item) => item.type !== "columns") : base;
+  });
   const grouped = computed(() => groupSlashCommands(filtered()));
   const flatItems = computed(() => grouped().flatMap((g) => g.items));
+
+  effect(() => {
+    if (!props.open) {
+      setPendingSlashColumnCount(undefined);
+      return;
+    }
+    const active = flatItems()[activeIndex()];
+    setPendingSlashColumnCount(active?.columnCount);
+  });
 
   effect(() => {
     const len = flatItems().length;
@@ -55,7 +68,10 @@ export function SlashMenu(props: SlashMenuProps) {
         enter: () => {
           const list = untracked(flatItems);
           const chosen = list[untracked(activeIndex)];
-          if (chosen !== undefined) props.onSelect(chosen);
+          if (chosen !== undefined) {
+            setPendingSlashColumnCount(chosen.columnCount);
+            props.onSelect(chosen);
+          }
         },
         escape: () => props.onClose(),
       },
@@ -107,7 +123,10 @@ export function SlashMenu(props: SlashMenuProps) {
                           focusable={false}
                           testID={`doc-slash-item-${item().key}`}
                           accessibilityState={{ selected: isActive() }}
-                          onPress={() => props.onSelect(item())}
+                          onPress={() => {
+                            setPendingSlashColumnCount(item().columnCount);
+                            props.onSelect(item());
+                          }}
                           class={`flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover ${isActive() ? "bg-selected" : ""}`}
                         >
                           <View class="size-7 shrink-0 items-center justify-center rounded-sm border border-line bg-page">

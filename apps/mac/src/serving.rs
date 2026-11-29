@@ -38,11 +38,11 @@ impl Running {
     }
 
     /// Removes `server.json`, stops the loopback HTTP listener, and closes background workers.
-    pub fn shutdown(self) {
+    pub async fn shutdown_async(self) {
         drop(self.wake_observer);
         drop(self.announced);
         drop(self.listener);
-        self.app.close_blocking();
+        self.app.close().await;
     }
 }
 

@@ -3,6 +3,8 @@ import { computed, Scroll, signal, Text, untracked, View, windowSize, type Scrol
 import { t } from "@vibevalley/i18n";
 
 import { Button } from "../../../design/Button";
+import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
+import { Empty } from "../../../design/layout";
 import { type BoardCard, type Lane, laneCountOf, laneLabel, lanes } from "../model/cards";
 import { type GroupBy, groupCards } from "../model/display";
 import { useIssues } from "../model/history";
@@ -209,13 +211,26 @@ export function IssueBoard(props: BoardProps) {
                 <If
                   when={groups().length > 0}
                   else={
-                    <View testID="board-grouped-empty" class="items-start gap-2 rounded-lg border border-line bg-side px-4 py-6">
-                      <Text class="text-xs text-muted">{props.filtered === true ? t("web.issue.board.emptyGuide.filtered") : t("web.issue.list.empty")}</Text>
-                      <If when={props.filtered === true && props.onClearFilter !== undefined}>
-                        <Button size="compact" tone="plain" icon="close" testID="board-clear-filter" onPress={() => props.onClearFilter?.()}>
-                          {t("web.issue.page.clear")}
-                        </Button>
-                      </If>
+                    <View class="py-4">
+                      <Empty
+                        testid="board-grouped-empty"
+                        icon={props.filtered === true ? "search" : "issues"}
+                        variant={props.filtered === true ? "filtered" : "firstRun"}
+                        illustration={
+                          <If when={props.filtered === true} else={<IssueBoardArt />}>
+                            <FilterEmptyArt />
+                          </If>
+                        }
+                        title={props.filtered === true ? t("web.issue.list.emptyFilteredTitle") : t("web.issue.list.emptyTitle")}
+                        description={props.filtered === true ? t("web.issue.board.emptyGuide.filtered") : t("web.issue.list.empty")}
+                        action={
+                          <If when={props.filtered === true && props.onClearFilter !== undefined}>
+                            <Button size="compact" tone="plain" icon="close" testID="board-clear-filter" onPress={() => props.onClearFilter?.()}>
+                              {t("web.issue.page.clear")}
+                            </Button>
+                          </If>
+                        }
+                      />
                     </View>
                   }
                 >

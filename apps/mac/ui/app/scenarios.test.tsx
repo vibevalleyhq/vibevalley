@@ -195,7 +195,8 @@ test("typical scenario verifies multi-stage BDD transitions and virtual-clock po
   await visit(app, fake, "/issues/i18", row, () => {
     expect(app.count("id:issue")).toBe(1);
     expect(app.count("id:subagent-progress")).toBe(1);
-    expect(app.count("id:issue-open-trajectory")).toBe(1);
+    expect(app.count("id:issue-more-menu")).toBe(1);
+    expect(app.count("id:issue-open-trajectory")).toBe(0);
   });
 
   fake.clearCalls();
@@ -652,7 +653,7 @@ test("english locale renders issues, chat, and settings cleanly with zero crashe
   await fake.pump(app);
   expect(app.count("id:settings-nav")).toBe(1);
   const settingsTexts = app.texts();
-  expect(settingsTexts).toContain("General");
+  expect(settingsTexts).toContain("General & Appearance");
   expect(settingsTexts).toContain("Appearance");
   expect(settingsTexts).toContain("Page language");
 

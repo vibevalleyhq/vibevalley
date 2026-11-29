@@ -1,5 +1,5 @@
 // What the desktop app and the island say to each other: one JSON object a line, the app's on the island's stdin, the
-// island's on its stdout. The shapes are apps/desktop src/island.ts's (Glance, IslandRow); keep the two the same.
+// island's on its stdout. The shapes mirror apps/mac/src/island_glance.rs (Glance, Row); keep the two the same.
 
 import Foundation
 
@@ -10,22 +10,121 @@ public enum Tone: String, Codable, Sendable {
   case stuck
 }
 
-/** One issue in flight: who works it and what it is doing this moment, said by the app. */
+/** Fine-grained real-time agent activity kind shown in compact wings and expanded rows. */
+public enum ActivityKind: String, Codable, Sendable {
+  case editing
+  case runningCmd
+  case thinking
+  case searching
+  case asking
+  case reviewing
+  case error
+  case working
+}
+
+/** Visual presentation of the collapsed notch wings. */
+public enum CompactStyle: String, Codable, Sendable {
+  case avatarsAndAction
+  case countDots
+  case minimalBar
+}
+
+/** When the Dynamic Island automatically shows itself. */
+public enum TriggerMode: String, Codable, Sendable {
+  case always
+  case activeOrWaiting
+  case alertsOnly
+}
+
+/** One issue or active session in flight: who works it, its Papertrails avatar, and live activity verb. */
 public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
   public var issue: String
   public var number: Int
   public var title: String
   public var doing: String
   public var tone: Tone
+  public var agentId: String?
+  public var agentName: String?
+  public var agentCode: String?
+  public var avatarPath: String?
+  public var runtimeIconPath: String?
+  public var activityKind: ActivityKind
+  public var activityDetail: String
+  public var elapsedSec: Int?
+  public var needsHuman: Bool
+  public var ringTone: String?
+  public var showRuntimeBadge: Bool
 
   public var id: String { issue }
 
-  public init(issue: String, number: Int, title: String, doing: String, tone: Tone) {
+  public init(
+    issue: String,
+    number: Int,
+    title: String,
+    doing: String,
+    tone: Tone,
+    agentId: String? = nil,
+    agentName: String? = nil,
+    agentCode: String? = nil,
+    avatarPath: String? = nil,
+    runtimeIconPath: String? = nil,
+    activityKind: ActivityKind? = nil,
+    activityDetail: String? = nil,
+    elapsedSec: Int? = nil,
+    needsHuman: Bool? = nil,
+    ringTone: String? = nil,
+    showRuntimeBadge: Bool = true
+  ) {
     self.issue = issue
     self.number = number
     self.title = title
     self.doing = doing
     self.tone = tone
+    self.agentId = agentId
+    self.agentName = agentName
+    self.agentCode = agentCode
+    self.avatarPath = avatarPath
+    self.runtimeIconPath = runtimeIconPath
+    self.activityKind = activityKind ?? Self.defaultActivityKind(for: tone)
+    self.activityDetail = activityDetail ?? doing
+    self.elapsedSec = elapsedSec
+    self.needsHuman = needsHuman ?? (tone != .working)
+    self.ringTone = ringTone
+    self.showRuntimeBadge = showRuntimeBadge
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case issue, number, title, doing, tone
+    case agentId, agentName, agentCode, avatarPath, runtimeIconPath
+    case activityKind, activityDetail, elapsedSec, needsHuman, ringTone, showRuntimeBadge
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    issue = try c.decode(String.self, forKey: .issue)
+    number = try c.decode(Int.self, forKey: .number)
+    title = try c.decode(String.self, forKey: .title)
+    doing = try c.decode(String.self, forKey: .doing)
+    tone = try c.decode(Tone.self, forKey: .tone)
+    agentId = try c.decodeIfPresent(String.self, forKey: .agentId)
+    agentName = try c.decodeIfPresent(String.self, forKey: .agentName)
+    agentCode = try c.decodeIfPresent(String.self, forKey: .agentCode)
+    avatarPath = try c.decodeIfPresent(String.self, forKey: .avatarPath)
+    runtimeIconPath = try c.decodeIfPresent(String.self, forKey: .runtimeIconPath)
+    activityKind = try c.decodeIfPresent(ActivityKind.self, forKey: .activityKind) ?? Self.defaultActivityKind(for: tone)
+    activityDetail = try c.decodeIfPresent(String.self, forKey: .activityDetail) ?? doing
+    elapsedSec = try c.decodeIfPresent(Int.self, forKey: .elapsedSec)
+    needsHuman = try c.decodeIfPresent(Bool.self, forKey: .needsHuman) ?? (tone != .working)
+    ringTone = try c.decodeIfPresent(String.self, forKey: .ringTone)
+    showRuntimeBadge = try c.decodeIfPresent(Bool.self, forKey: .showRuntimeBadge) ?? true
+  }
+
+  private static func defaultActivityKind(for tone: Tone) -> ActivityKind {
+    switch tone {
+    case .working: .working
+    case .waiting: .asking
+    case .stuck: .error
+    }
   }
 }
 
@@ -40,19 +139,43 @@ public struct Strip: Codable, Equatable, Sendable {
   }
 }
 
-/** The farm at a glance: how many at work, how many wait on the owner, the strip's words, and the rows, those waiting
- * first. */
+/** The farm at a glance: how many at work, how many wait on the owner, the strip's words, style, and the rows. */
 public struct Glance: Codable, Equatable, Sendable {
   public var working: Int
   public var waiting: Int
   public var strip: Strip
   public var rows: [IslandRow]
+  public var compactStyle: CompactStyle
+  public var triggerMode: TriggerMode
 
-  public init(working: Int, waiting: Int, strip: Strip, rows: [IslandRow]) {
+  public init(
+    working: Int,
+    waiting: Int,
+    strip: Strip,
+    rows: [IslandRow],
+    compactStyle: CompactStyle = .avatarsAndAction,
+    triggerMode: TriggerMode = .activeOrWaiting
+  ) {
     self.working = working
     self.waiting = waiting
     self.strip = strip
     self.rows = rows
+    self.compactStyle = compactStyle
+    self.triggerMode = triggerMode
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case working, waiting, strip, rows, compactStyle, triggerMode
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    working = try c.decode(Int.self, forKey: .working)
+    waiting = try c.decode(Int.self, forKey: .waiting)
+    strip = try c.decodeIfPresent(Strip.self, forKey: .strip) ?? Strip(working: "", waiting: "")
+    rows = try c.decode([IslandRow].self, forKey: .rows)
+    compactStyle = try c.decodeIfPresent(CompactStyle.self, forKey: .compactStyle) ?? .avatarsAndAction
+    triggerMode = try c.decodeIfPresent(TriggerMode.self, forKey: .triggerMode) ?? .activeOrWaiting
   }
 
   public static let empty = Glance(working: 0, waiting: 0, strip: Strip(working: "", waiting: ""), rows: [])

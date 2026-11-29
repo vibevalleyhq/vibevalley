@@ -4,7 +4,7 @@ import type { Copy } from "../i18n/zh";
 import { Icon } from "../ui/icons";
 import { Presence } from "../ui/Presence";
 import { createReveal } from "../ui/scroll";
-import { Section } from "../ui/ui";
+import { Heading, Section } from "../ui/ui";
 
 interface Props {
   copy: Pick<Copy, "start" | "safety">;
@@ -57,11 +57,32 @@ export default function Start(props: Props) {
           </pre>
           <p class="mt-3.5 text-[length:15px] text-bark-800">
             {props.copy.start.more}{" "}
-            <a href={props.readme} class="underline decoration-border-soft/60 underline-offset-4 hover:text-bark-900">
+            <a href={props.readme} data-testid="readme-link" class="underline decoration-border-soft/60 underline-offset-4 hover:text-bark-900">
               {props.copy.start.readme}
             </a>
           </p>
         </div>
+      </div>
+      <Heading class="mt-16">{props.copy.start.contribute.title}</Heading>
+      <div class="grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 gap-6">
+        <article data-reveal class="rounded-lg border border-border-soft/45 bg-card [box-shadow:var(--inset-shadow-rim),_var(--shadow-card)] p-6">
+          <div class="flex items-center gap-3">
+            <span class="grid h-10 w-10 flex-none place-items-center rounded-md border border-border-soft/35 bg-cream-100 text-leaf-700">
+              <Icon name="spark" class="w-5 h-5" />
+            </span>
+            <h3 class="text-xl text-bark-900">{props.copy.start.contribute.ideaTitle}</h3>
+          </div>
+          <p class="mt-3 text-[length:15px] leading-relaxed text-bark-800">{props.copy.start.contribute.ideaText}</p>
+        </article>
+        <article data-reveal="70" class="rounded-lg border border-border-soft/45 bg-card [box-shadow:var(--inset-shadow-rim),_var(--shadow-card)] p-6">
+          <div class="flex items-center gap-3">
+            <span class="grid h-10 w-10 flex-none place-items-center rounded-md border border-border-soft/35 bg-cream-100 text-bark-800">
+              <Icon name="branch" class="w-5 h-5" />
+            </span>
+            <h3 class="text-xl text-bark-900">{props.copy.start.contribute.forkTitle}</h3>
+          </div>
+          <p class="mt-3 text-[length:15px] leading-relaxed text-bark-800">{props.copy.start.contribute.forkText}</p>
+        </article>
       </div>
     </Section>
   );

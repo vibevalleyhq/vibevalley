@@ -63,11 +63,38 @@
     "image": "Image 生图"
   },
   "vendorHint": {
-    "deepseek": "DeepSeek 大模型（主助手对话、文本润色）",
+    "deepseek": "DeepSeek 大模型（主助手对话、思考链与文本润色）",
     "minimax": "MiniMax 文本、语音与多模态模型",
     "moss": "MOSS 语音听写（ASR）、语音合成（TTS）、实时通话、视觉与生图",
+    "kimi": "Kimi (Moonshot) 长上下文与 $web_search 联网模型",
+    "openrouter": "OpenRouter 多模型聚合路由与在线检索通道",
+    "qwen": "阿里百炼通义千问（Qwen / Qwen-VL / 万相）",
+    "zhipu": "智谱 GLM 大模型（GLM-4 / CogView / 推理模型）",
+    "siliconflow": "硅基流动（SiliconFlow）国内开源模型高速推理网关",
+    "doubao": "字节跳动豆包（火山方舟 Ark）对话与视觉模型",
     "openai": "OpenAI GPT、Whisper、TTS 与图像模型",
-    "anthropic": "Anthropic Claude 对话与视觉理解模型"
+    "anthropic": "Anthropic Claude 对话与视觉理解模型",
+    "gemini": "Google Gemini 原生思考与检索增强模型",
+    "grok": "xAI Grok 对话与推理模型",
+    "custom": "任意兼容 OpenAI Chat Completions 协议的自建或中转接口"
+  },
+  "addConnection": "添加连接",
+  "removeConnection": "移除连接",
+  "connectionName": "连接名称",
+  "connectionNamePlaceholder": "例如：官方主线路 / 备用网关",
+  "webSearchToggle": "原生联网",
+  "webSearchHint": "对话时开启模型商原生联网搜索（DeepSeek / Kimi / OpenRouter / Gemini）",
+  "searchSectionTitle": "深度搜索（Deep Search）检索源",
+  "searchSectionIntro": "为自研 Agent 的多跳检索与网页正文化抓取配置独立搜索服务；未配置密钥时默认使用零配置公开检索回退。",
+  "searchEngineLabel": "检索服务",
+  "searchBaseUrl": "自托管或兼容接口地址",
+  "searchEngine": {
+    "auto": "自动选择可用检索源",
+    "tavily": "Tavily 联网检索",
+    "exa": "Exa 语义检索",
+    "brave": "Brave 网页检索",
+    "bocha": "博查 Bocha 中文检索",
+    "searxng": "SearXNG 自托管检索"
   },
   "use": {
     "orchestrator": "主助手对话",

@@ -70,11 +70,20 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
         },
         3,
     );
-    worker.profile = Some("backend".into());
-    worker.attach_binding(vibevalley_protocol::ContextRef::Issue {
-        id: "i1".into(),
-        refining: None,
+    let mut linked_issue = vibevalley_protocol::Issue::new("i1", 1, "fix bug", 1);
+    linked_issue.assignments.push(vibevalley_protocol::Assignment {
+        id: "asgn-1".into(),
+        issue: "i1".into(),
+        agent: "backend".into(),
+        assigned_at: 3,
+        ended_at: None,
+        executions: vec![vibevalley_protocol::Execution::Worker {
+            session: "w1".into(),
+            started_at: 3,
+        }],
     });
+    ctx.service.issue.put(&linked_issue).await.unwrap();
+    worker.profile = Some("backend".into());
     worker.brief = "fix bug".into();
     worker.runs = 1;
     worker.last_run = Some(LastRun {

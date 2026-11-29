@@ -2,15 +2,16 @@
 //! `note type ...`, `note file ...`, `note suggestion ...`, and `note history ...`.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
 use vibevalley_protocol::{
-    BaseCellValue, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, DocBlock, LinkEntityKind, Note, NoteCoverSetRequest, NoteDeleteInput,
-    NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest,
-    NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult, NoteGetInput, NoteHistoryCompactRequest, NoteHistoryForkRequest, NoteHistoryListRequest,
-    NoteHistoryPreviewRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteLinkListRequest, NoteListRequest, NoteReadRequest, NoteRequest,
-    NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteSuggestionListInput, NoteTreeMoveRequest, NoteType, NoteTypeReadRequest, NoteUpdateRequest,
-    NoteVersionRequest, Suggestion, SuggestionChange, ops,
+    BaseCellValue, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, DocBlock, EntityKind, EntityLinkListRequest, Note, NoteCoverSetRequest,
+    NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteExportPdfRequest, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileEncoding,
+    NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult, NoteGetInput, NoteHistoryCompactRequest,
+    NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteListRequest,
+    NotePdfPreset, NoteReadRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteSuggestionListInput, NoteTreeMoveRequest, NoteType,
+    NoteTypeReadRequest, NoteUpdateRequest, NoteVersionRequest, Suggestion, SuggestionChange, ops,
 };
 
 use crate::client::{Client, Done, Failure};
@@ -52,15 +53,46 @@ impl From<FileEncodingArg> for NoteFileEncoding {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum LinkEntityKindArg {
-    Note,
+    Channel,
+    Message,
     Issue,
+    Project,
+    Note,
+    Session,
+    Pull,
 }
 
-impl From<LinkEntityKindArg> for LinkEntityKind {
+impl From<LinkEntityKindArg> for EntityKind {
     fn from(value: LinkEntityKindArg) -> Self {
         match value {
-            LinkEntityKindArg::Note => LinkEntityKind::Note,
-            LinkEntityKindArg::Issue => LinkEntityKind::Issue,
+            LinkEntityKindArg::Channel => EntityKind::Channel,
+            LinkEntityKindArg::Message => EntityKind::Message,
+            LinkEntityKindArg::Issue => EntityKind::Issue,
+            LinkEntityKindArg::Project => EntityKind::Project,
+            LinkEntityKindArg::Note => EntityKind::Note,
+            LinkEntityKindArg::Session => EntityKind::Session,
+            LinkEntityKindArg::Pull => EntityKind::Pull,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum NoteExportFormatArg {
+    Pdf,
+    Md,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum NotePdfPresetArg {
+    Doc,
+    Slides,
+}
+
+impl From<NotePdfPresetArg> for NotePdfPreset {
+    fn from(value: NotePdfPresetArg) -> Self {
+        match value {
+            NotePdfPresetArg::Doc => NotePdfPreset::Doc,
+            NotePdfPresetArg::Slides => NotePdfPreset::Slides,
         }
     }
 }
@@ -104,6 +136,29 @@ pub enum NoteAction {
         /// Optional immutable snapshot version number
         #[arg(long)]
         version: Option<i64>,
+    },
+    /// Export a `doc` note to vector PDF or Markdown
+    #[command(
+        after_help = "Examples:\n  vibevalley note export n1 --format pdf --preset doc -o report.pdf\n  vibevalley note export n1 --format pdf --preset slides --speaker-notes -o deck.pdf"
+    )]
+    Export {
+        /// Note id
+        note: String,
+        /// Export format (`pdf` or `md`)
+        #[arg(long, value_enum, default_value_t = NoteExportFormatArg::Pdf)]
+        format: NoteExportFormatArg,
+        /// PDF layout preset (`doc` or `slides`)
+        #[arg(long, value_enum, default_value_t = NotePdfPresetArg::Doc)]
+        preset: NotePdfPresetArg,
+        /// Include presenter speaker notes (when `--preset slides`)
+        #[arg(long)]
+        speaker_notes: bool,
+        /// Optional immutable snapshot version number
+        #[arg(long)]
+        version: Option<i64>,
+        /// Output file path
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
     },
     /// Create a new directory-backed note
     #[command(
@@ -534,7 +589,6 @@ pub enum NoteHistoryAction {
 }
 
 fn note_line(note: &Note) -> String {
-    let issue = note.issue.as_ref().map(|i| format!("issue {i}")).unwrap_or_default();
     let parent = note.parent_id.as_ref().map(|p| format!("parent {p}")).unwrap_or_default();
     line(&[
         &note.id,
@@ -543,7 +597,6 @@ fn note_line(note: &Note) -> String {
         &format!("seq {}", note.seq),
         &format!("@{}", note.by_name),
         &parent,
-        &issue,
     ])
 }
 
@@ -590,6 +643,43 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             client.output.show(&content, |c| c.content.clone());
             Ok(())
         }
+        NoteAction::Export {
+            note,
+            format,
+            preset,
+            speaker_notes,
+            version,
+            output,
+        } => match format {
+            NoteExportFormatArg::Pdf => {
+                let res = client
+                    .ask::<ops::NoteExportPdf>(&NoteExportPdfRequest {
+                        id: note,
+                        version,
+                        preset: Some(preset.into()),
+                        include_speaker_notes: speaker_notes.then_some(true),
+                    })
+                    .await?;
+                if let Some(out_path) = output {
+                    let (bytes, _) = client.get_bytes(&res.url).await?;
+                    std::fs::write(&out_path, &bytes)
+                        .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
+                }
+                client.output.show(&res, |r| {
+                    format!("{}  {} pages  {} bookmarks  {}B", r.path, r.page_count, r.bookmark_count, r.bytes)
+                });
+                Ok(())
+            }
+            NoteExportFormatArg::Md => {
+                let content = client.ask::<ops::NoteContentGet>(&NoteReadRequest { id: note, version }).await?;
+                if let Some(out_path) = output {
+                    std::fs::write(&out_path, content.content.as_bytes())
+                        .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
+                }
+                client.output.show(&content, |c| c.content.clone());
+                Ok(())
+            }
+        },
         NoteAction::Create {
             title,
             note_type,
@@ -607,6 +697,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 note_type: note_type.into(),
                 parent_id: parent,
                 sort_order,
+                in_tree: None,
                 content,
                 files: None,
                 announce: announce.then_some(true),
@@ -636,6 +727,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 title,
                 parent_id: parent,
                 sort_order,
+                in_tree: None,
                 issue: issue.map(|i| if i.is_empty() { i } else { issue_ref(&i) }),
             };
             client.mutate::<ops::NoteUpdate>("note update", &request, note_line).await
@@ -655,19 +747,26 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             client.mutate::<ops::NoteTreeMove>("note move", &request, note_line).await
         }
         NoteAction::Links { kind, id } => {
-            let entity_kind: LinkEntityKind = kind.into();
-            let entity_id = if matches!(entity_kind, LinkEntityKind::Issue) { issue_ref(&id) } else { id };
-            let links = client.ask::<ops::NoteLinkList>(&NoteLinkListRequest { entity_kind, entity_id }).await?;
+            let entity_kind: EntityKind = kind.into();
+            let entity_id = if matches!(entity_kind, EntityKind::Issue) { issue_ref(&id) } else { id };
+            let links = client
+                .ask::<ops::NoteLinkList>(&EntityLinkListRequest {
+                    entity_kind,
+                    entity_id,
+                    kind: None,
+                    origin: None,
+                })
+                .await?;
             client.output.show(&links, |res| {
                 let mut lines = res
                     .outgoing
                     .iter()
-                    .map(|l| format!("-> {}:{} ({})", l.target_kind.as_str(), l.target_id, l.relation.as_str()))
+                    .map(|l| format!("-> {}:{} ({} [{}])", l.target_kind.as_str(), l.target_id, l.kind.as_str(), l.origin.as_str()))
                     .collect::<Vec<_>>();
                 lines.extend(
                     res.backlinks
                         .iter()
-                        .map(|l| format!("<- {}:{} ({})", l.source_kind.as_str(), l.source_id, l.relation.as_str())),
+                        .map(|l| format!("<- {}:{} ({} [{}])", l.source_kind.as_str(), l.source_id, l.kind.as_str(), l.origin.as_str())),
                 );
                 lines.join("\n")
             });
@@ -766,11 +865,16 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             let id = note.clone();
             let request = NoteCoverSetRequest {
                 id: note,
-                seq,
-                mime,
-                data,
+                seq: Some(seq),
+                mime: Some(mime),
+                data: Some(data),
                 width,
                 height,
+                asset_path: None,
+                focal_y: None,
+                source: Some("cli".to_owned()),
+                prompt: None,
+                clear: None,
             };
             client
                 .mutate::<ops::NoteCoverSet>("note cover", &request, |_| format!("updated cover {id}"))

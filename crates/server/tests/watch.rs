@@ -20,12 +20,12 @@ fn the_watch_routes_the_chat_to_a_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let started = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let started = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let hub = started.router().clone();
     let chat = started.test_internals().channel.clone();
@@ -42,9 +42,10 @@ fn the_watch_routes_the_chat_to_a_session() {
     let id = issue["id"].as_str().unwrap().to_string();
     call("issue.status.update", json!({ "id": id, "status": "todo" }));
     let session = crate::support::wait_until_transition(started.ctx(), Duration::from_secs(30), "the session", || {
+        let issues = vibevalley_runtime::rt::block_on(started.test_internals().board.issues_async()).unwrap_or_default();
         crate::support::board_sessions(started.test_internals().board)
             .into_iter()
-            .find(|x| x.issue_id() == Some(id.as_str()))
+            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))
     });
     let runs = |sid: &str| -> usize {
         let events = hub
@@ -122,7 +123,7 @@ fn the_watch_routes_the_chat_to_a_session() {
         let preview = call("channel.message.previewDelete", json!({ "id": around_id }));
         (preview["does"].as_array()?.len() == 1).then_some(())
     });
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 struct BlockingRuntime {
@@ -180,14 +181,14 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
         entered: entered_tx,
         release: Arc::new(tokio::sync::Mutex::new(release_rx)),
     }));
-    let started = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let started = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
         tick_crons: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let hub = started.router().clone();
     let call = |op: &str, p: Value| {
@@ -256,7 +257,7 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
             .iter()
             .all(|d| d.channel_id != direct)
     );
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 struct ResumableTalkRuntime {
@@ -311,14 +312,14 @@ fn pr2_direct_talk_reopen_passes_resume() {
             inner: ScriptedRuntime::new("resumable", Script::new().turn(vec![ScriptStep::text(reply)])),
             resumes,
         }));
-        vibevalley_server::create_app_blocking(vibevalley_server::Config {
+        vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
             link_previews: false,
             tick_crons: false,
             orchestrator_listens: false,
             ..vibevalley_server::Config::under(dir.path())
-        })
+        }))
         .unwrap()
     };
 
@@ -344,7 +345,7 @@ fn pr2_direct_talk_reopen_passes_resume() {
     });
     let session = vibevalley_runtime::rt::block_on(s1.test_internals().runtime.session_engine().talker_async(&helper.id, &direct)).expect("talker session");
     assert_eq!(resumes.lock().unwrap().as_slice(), &[None]);
-    s1.close_blocking();
+    vibevalley_runtime::rt::block_on(s1.close());
     drop(s1);
 
     // Reopen server so live process map is empty and `talk` must call `open_talk` with `resume`.
@@ -364,7 +365,7 @@ fn pr2_direct_talk_reopen_passes_resume() {
         session.id,
         *recorded
     );
-    s2.close_blocking();
+    vibevalley_runtime::rt::block_on(s2.close());
 }
 
 #[test]
@@ -381,14 +382,14 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         entered: entered_tx,
         release: Arc::new(tokio::sync::Mutex::new(release_rx)),
     }));
-    let started = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let started = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
         tick_crons: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let call = |op: &str, p: Value| {
         let e = started.router().call_as(Caller::User, op, p);
@@ -448,7 +449,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
     );
     let entries = vibevalley_runtime::rt::block_on(started.test_internals().runtime.mailbox_entries_async(&owner)).unwrap();
     assert_eq!(entries.iter().find(|e| e.payload == "撤回这条").unwrap().status, MailboxStatus::Withdrawn);
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -459,14 +460,14 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let started = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let started = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
         tick_crons: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let call = |op: &str, p: Value| {
         let e = started.router().call_as(Caller::User, op, p);
@@ -526,7 +527,7 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
             (direct_w && issue_w && orch_w).then_some(())
         },
     );
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -541,14 +542,14 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
         .turn(vec![ScriptStep::text("Configured port 8797.")]);
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-    let started = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let started = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
         tick_crons: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let hub = started.router().clone();
     let call = |op: &str, p: Value| {
@@ -630,5 +631,5 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
         "expected first transition after comment to be (InProgress, Working), saw: {:?}",
         *seen
     );
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }

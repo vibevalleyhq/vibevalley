@@ -191,7 +191,7 @@ function DashboardOverview() {
               <Each of={workingSessions().slice(0, 6)} key={(s) => s.id}>
                 {(s, i) => {
                   const profileId = () => sessionProfile(s()) ?? "";
-                  const issueId = () => sessionIssueId(s());
+                  const issueId = () => sessionIssueId(s().id, board()?.issues ?? []);
                   const isOrch = () => isOrchestratorSession(s());
                   return (
                     <A

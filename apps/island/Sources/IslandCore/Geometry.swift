@@ -19,12 +19,16 @@ public struct ScreenShape: Equatable, Sendable {
 }
 
 public enum IslandLayout {
-  /** Each wing beside the notch: room for the count on the left and the waiting on the right. */
-  public static let wing: CGFloat = 72
+  /** Each wing beside the notch: room for Papertrails avatars on the left and live action on the right. */
+  public static let wing: CGFloat = 116
+  /** Slimmer wing width when compact style is minimalBar. */
+  public static let minimalWing: CGFloat = 64
   /** The tab on a screen without a notch. */
-  public static let tabWidth: CGFloat = 200
-  public static let openWidth: CGFloat = 420
-  public static let rowHeight: CGFloat = 28
+  public static let tabWidth: CGFloat = 250
+  /** Slimmer tab width on non-notch screens when compact style is minimalBar. */
+  public static let minimalTabWidth: CGFloat = 172
+  public static let openWidth: CGFloat = 440
+  public static let rowHeight: CGFloat = 44
   /** Space under the top strip and under the last row, when open. */
   public static let openPadding: CGFloat = 10
   /** At most this many rows are shown open; the rest are counted in the strip. */
@@ -37,18 +41,21 @@ public enum IslandLayout {
     return CGRect(x: frame.minX + leftWidth, y: frame.maxY - topInset, width: width, height: topInset)
   }
 
-  /** The strip at the top: the notch's height, or the menu bar's. */
+  /** The strip at the top: the notch's height, or the menu bar's (24–32pt). */
   public static func stripHeight(_ s: ScreenShape) -> CGFloat {
     s.notch?.height ?? max(s.menuBarHeight, 24)
   }
 
   /** The island's frame: closed, the strip; open, the strip and its rows, wider. Centred on the notch (or the screen). */
-  public static func frame(on s: ScreenShape, open: Bool, rows: Int) -> CGRect {
+  public static func frame(on s: ScreenShape, open: Bool, rows: Int, compactStyle: CompactStyle = .avatarsAndAction) -> CGRect {
     let strip = stripHeight(s)
-    let closedWidth = s.notch.map { $0.width + 2 * wing } ?? tabWidth
-    let width = open ? max(closedWidth, openWidth) : closedWidth
+    let activeWing = compactStyle == .minimalBar ? minimalWing : wing
+    let activeTab = compactStyle == .minimalBar ? minimalTabWidth : tabWidth
+    let closedWidth = s.notch.map { $0.width + 2 * activeWing } ?? activeTab
     let shown = min(max(rows, 0), maxRows)
-    let height = open && shown > 0 ? strip + openPadding + CGFloat(shown) * rowHeight + openPadding : strip
+    let isExpanded = open && shown > 0
+    let width = isExpanded ? max(closedWidth, openWidth) : closedWidth
+    let height = isExpanded ? strip + openPadding + CGFloat(shown) * rowHeight + openPadding : strip
     let midX = s.notch?.midX ?? s.frame.midX
     return CGRect(x: (midX - width / 2).rounded(), y: s.frame.maxY - height, width: width, height: height)
   }

@@ -14,7 +14,7 @@ use vibevalley_protocol::{
 use vibevalley_server::agent::profile::{Profile, ProfileStore, profile};
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::service::Service;
-use vibevalley_server::{Config, create_app_blocking};
+use vibevalley_server::{Config, create_app};
 
 fn starters() -> Vec<String> {
     profile::built_in_templates()
@@ -427,7 +427,7 @@ fn runtimes_over_the_hub() {
     let home = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = create_app_blocking(Config {
+    let app = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -435,7 +435,7 @@ fn runtimes_over_the_hub() {
         tick_crons: false,
         starters: starters(),
         ..Config::under(home.path())
-    })
+    }))
     .unwrap();
     let router = app.router();
     let mut live = app.ctx().live.subscribe_live();
@@ -508,7 +508,7 @@ fn runtimes_over_the_hub() {
     let designed: Agent = serde_json::from_value(installed_explicit.data.unwrap()).unwrap();
     assert_eq!(designed.runtime, "kimi");
     assert_eq!(designed.persona_mode, PersonaMode::Prompt);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 /// The scripted runtime with an account whose usage the test sets.
@@ -688,12 +688,12 @@ fn agent_optional_voice_persists_through_config_without_migration() {
 #[test]
 fn teammate_codes_external_registration_and_non_dispatch() {
     let dir = tempfile::tempdir().unwrap();
-    let app = create_app_blocking(Config {
+    let app = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let rt_app = app.test_internals();
     let router = app.router();
@@ -802,6 +802,7 @@ fn teammate_codes_external_registration_and_non_dispatch() {
             note_type: NoteType::Doc,
             parent_id: None,
             sort_order: None,
+            in_tree: None,
             content: None,
             files: None,
             announce: None,

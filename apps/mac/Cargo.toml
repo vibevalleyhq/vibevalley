@@ -69,6 +69,7 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
   "UNUserNotificationCenter",
 ] }
 hex = { workspace = true }
+libc = "0.2.191"
 quick-xml = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }

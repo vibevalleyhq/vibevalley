@@ -219,7 +219,7 @@ export function buildCommandsPaletteEntries(input: {
   const runGroup = t("web.shell.palette.groups.runs");
   const matchedRuns = [...mergedSessions.values()]
     .filter((s) => {
-      const issueId = sessionIssueId(s);
+      const issueId = sessionIssueId(s.id, input.issues);
       const linked = issueId !== undefined ? issueById.get(issueId) : undefined;
       return matches(q, [
         s.id,
@@ -242,7 +242,7 @@ export function buildCommandsPaletteEntries(input: {
 
   for (const s of matchedRuns) {
     const id = `run:${s.id}`;
-    const issueId = sessionIssueId(s);
+    const issueId = sessionIssueId(s.id, input.issues);
     const linked = issueId !== undefined ? issueById.get(issueId) : undefined;
     const issueLabel = linked ? `#${linked.number} ${linked.title}` : sessionRepo(s);
     const detail = [sessionProfile(s), s.runtime, issueLabel, runStatusLabel(s)].filter(Boolean).join(" · ");

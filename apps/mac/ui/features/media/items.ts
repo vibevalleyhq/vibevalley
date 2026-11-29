@@ -21,7 +21,7 @@ import { mediaKindOf, type NoteFacet, noteFacetOf } from "../../infra/state/cont
 export type NoteTypeFilter = NoteFacet;
 
 export interface ContentContextLookup {
-  readonly issuesById: ReadonlyMap<string, Pick<Issue, "id" | "number" | "title" | "repo" | "parent">>;
+  readonly issuesById: ReadonlyMap<string, Pick<Issue, "id" | "number" | "title" | "repo" | "parent" | "assignments">>;
   readonly channelsById: ReadonlyMap<string, Pick<Channel, "id" | "name" | "title" | "repo">>;
   readonly sessionsById: ReadonlyMap<string, Pick<Session, "id" | "bindings" | "policy">>;
   readonly jobsById: ReadonlyMap<string, Pick<MediaJob, "id" | "source">>;
@@ -90,13 +90,8 @@ function resolveIssueAndRepo(
   };
 }
 
-export function resolveNoteContext(note: Pick<Note, "channel" | "said" | "issue">, lookup: ContentContextLookup): ContentItemContext {
-  const channelId = note.channel ?? note.said?.channel;
-  const resolved = resolveIssueAndRepo(note.issue, channelId, lookup);
-  return {
-    ...resolved,
-    ...(channelId !== undefined && channelId !== "" ? { channelId } : {}),
-  };
+export function resolveNoteContext(_note: Pick<Note, "id">, _lookup: ContentContextLookup): ContentItemContext {
+  return {};
 }
 
 export function resolveMediaContext(item: Pick<LibraryItem, "origin">, lookup: ContentContextLookup): ContentItemContext {
@@ -121,7 +116,7 @@ export function resolveMediaContext(item: Pick<LibraryItem, "origin">, lookup: C
     case "fetched": {
       const session = item.origin.session !== undefined ? lookup.sessionsById.get(item.origin.session) : undefined;
       const channelId = session !== undefined ? sessionChannelId(session) : undefined;
-      const rawIssueId = session !== undefined ? sessionIssueId(session) : undefined;
+      const rawIssueId = session !== undefined ? sessionIssueId(session.id, [...lookup.issuesById.values()]) : undefined;
       const resolved = resolveIssueAndRepo(rawIssueId, channelId, lookup);
       const directRepo = session !== undefined ? sessionRepo(session) : undefined;
       const repo = directRepo ?? resolved.repo;
@@ -161,7 +156,7 @@ export function countCategoryFilters(filter: ContentCategoryFilter): number {
 }
 
 export function buildCategoryFilterOptions(input: {
-  readonly notes: readonly Pick<Note, "channel" | "said" | "issue">[];
+  readonly notes: readonly Pick<Note, "id">[];
   readonly media: readonly Pick<LibraryItem, "origin">[];
   readonly lookup: ContentContextLookup;
   readonly extraRepos?: readonly string[];

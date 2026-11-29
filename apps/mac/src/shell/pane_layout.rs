@@ -837,24 +837,21 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
         .size_full()
         .flex()
         .flex_col()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |shell, _, _, cx| {
-                let mut changed = shell.workspace.chat_menu_group.take().is_some();
-                if shell.workspace.terminal_hooks_menu_group.take().is_some() {
-                    changed = true;
-                }
-                if let Some(p) = shell.workspace.ws.active_mut()
-                    && p.layout.focused != group_id
-                {
-                    p.layout.focus_group(group_id);
-                    changed = true;
-                }
-                if changed {
-                    cx.notify();
-                }
-            }),
-        )
+        .capture_any_mouse_down(cx.listener(move |shell, _, _, cx| {
+            let mut changed = shell.workspace.chat_menu_group.take().is_some();
+            if shell.workspace.terminal_hooks_menu_group.take().is_some() {
+                changed = true;
+            }
+            if let Some(p) = shell.workspace.ws.active_mut()
+                && p.layout.focused != group_id
+            {
+                p.layout.focus_group(group_id);
+                changed = true;
+            }
+            if changed {
+                cx.notify();
+            }
+        }))
         .child(bar)
         .child(div().flex_1().min_h_0().child(content))
         .into_any_element()

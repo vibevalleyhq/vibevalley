@@ -2,9 +2,10 @@ import { z } from "zod";
 
 import type { Codec } from "../codec";
 import { EventTokens, SessionEvent } from "../session/schema";
-import * as T from "./shapes.gen";
+import { DebugTimelineLane, DebugTrajectoryKind } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const DebugTimelineLane = z.enum(T.DebugTimelineLaneValues) satisfies Codec<T.DebugTimelineLane>;
+export { DebugTimelineLane, DebugTrajectoryKind };
 
 export const DebugTimelineEvent = z.object({
   id: z.number(),
@@ -30,8 +31,6 @@ export const DebugTimelinePage = z.object({
   latestId: z.number(),
   dropped: z.number(),
 }) satisfies Codec<T.DebugTimelinePage>;
-
-export const DebugTrajectoryKind = z.enum(T.DebugTrajectoryKindValues) satisfies Codec<T.DebugTrajectoryKind>;
 
 export const DebugTrajectorySummary = z.object({
   id: z.string(),

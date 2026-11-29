@@ -2,11 +2,10 @@ import { z } from "zod";
 
 import type { Codec } from "../codec";
 import { ModelEntry, RuntimeCapability } from "../runtime/schema";
-import * as T from "./shapes.gen";
+import { MachineInputKind, MachinePlatform, MachineStatus } from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const MachinePlatform = z.enum(T.MachinePlatformValues) satisfies Codec<T.MachinePlatform>;
-
-export const MachineStatus = z.enum(T.MachineStatusValues) satisfies Codec<T.MachineStatus>;
+export { MachineInputKind, MachinePlatform, MachineStatus };
 
 export const RuntimeRef = z.object({
   machineId: z.string(),
@@ -32,8 +31,6 @@ export const MachineInfo = z.object({
   lastSeenAt: z.exactOptional(z.number()),
   runtimes: z.array(MachineRuntimeSummary),
 }) satisfies Codec<T.MachineInfo>;
-
-export const MachineInputKind = z.enum(T.MachineInputKindValues) satisfies Codec<T.MachineInputKind>;
 
 const MachineHello = z.object({
   type: z.literal("machine.hello"),

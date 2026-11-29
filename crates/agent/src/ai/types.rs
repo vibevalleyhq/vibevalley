@@ -152,6 +152,7 @@ pub struct ChatRequest {
     pub response_format: Option<ResponseFormat>,
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
+    pub web_search: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

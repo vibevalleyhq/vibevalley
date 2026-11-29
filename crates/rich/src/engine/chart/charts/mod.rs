@@ -9,12 +9,13 @@ pub mod stats;
 
 use std::fmt::Write as _;
 
+use crate::engine::chart::hit_map::ChartHitMap;
 use crate::engine::chart::layout::DrawCtx;
 use crate::engine::chart::spec::{ChartKind, ChartSpec, Interpolation};
 use crate::engine::chart::svg::{SvgBuilder, fmt_num};
 
 /// Dispatches rendering exhaustively across all closed `ChartKind` variants.
-pub(crate) fn render_kind(spec: &ChartSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render_kind(spec: &ChartSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     match &spec.kind {
         ChartKind::Bar(s) => bar::render(spec, s, ctx, svg),
         ChartKind::Line(s) => line::render_line(spec, s, ctx, svg),

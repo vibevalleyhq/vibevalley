@@ -51,12 +51,13 @@ export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
 
   const worktreeMetaMap = computed(() => {
     const map = new Map<string, GitWorktreeMeta>();
-    const issuesById = new Map((board()?.issues ?? []).map((i) => [i.id, i]));
+    const issues = board()?.issues ?? [];
+    const issuesById = new Map(issues.map((i) => [i.id, i]));
     for (const session of sessionsSlice()?.sessions ?? []) {
       if (session.phase._tag === "closed") continue;
       const target = normWtPath(session.cwd);
       if (!target || map.has(target)) continue;
-      const iid = sessionIssueId(session);
+      const iid = sessionIssueId(session.id, issues);
       const issue = iid ? issuesById.get(iid) : undefined;
       const running = session.phase._tag === "working";
       const parts = [issue ? `#${issue.number} ${issue.title}` : session.name, running ? t("web.shell.git.wtRunning") : ""].filter(Boolean);

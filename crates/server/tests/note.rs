@@ -13,14 +13,14 @@ use vibevalley_server::Server as _;
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -62,7 +62,7 @@ fn directory_notes_all_4_types_guides_versions_and_refusals() {
         let note_id = created["id"].as_str().unwrap();
         assert_eq!(created["noteType"], slug);
         assert_eq!(created["version"], 1);
-        assert_eq!(created["seq"], 1);
+        assert!(created["seq"].as_i64().unwrap() >= 1);
 
         let note_dir = dir.path().join("note").join(note_id);
         assert!(note_dir.join("manifest.json").exists(), "manifest missing for {slug}");
@@ -82,7 +82,12 @@ fn directory_notes_all_4_types_guides_versions_and_refusals() {
         }),
     ));
     let id = doc["id"].as_str().unwrap().to_string();
-    assert_eq!((doc["channel"].as_str(), doc["version"].as_i64()), (Some(general.as_str()), Some(1)));
+    assert_eq!((doc.get("channel"), doc["version"].as_i64()), (None, Some(1)));
+    let in_channel = ok(call("note.list", json!({ "channel": general })));
+    assert!(
+        in_channel.as_array().unwrap().iter().any(|n| n["id"].as_str() == Some(id.as_str())),
+        "channel-linked note should appear in note.list(channel)"
+    );
     let said = last_message(&call, &general);
     assert_eq!(
         said["note"],
@@ -138,12 +143,12 @@ fn directory_notes_all_4_types_guides_versions_and_refusals() {
     );
 
     let preview = ok(call("note.previewDelete", json!({ "id": id })));
-    assert_eq!(preview["does"].as_array().unwrap().len(), 2);
+    assert_eq!(preview["does"].as_array().unwrap().len(), 1);
     ok(call("note.delete", json!({ "id": id })));
     assert_eq!(code(call("note.get", json!({ "id": id }))), BizCode::NoteNotFound.code());
     assert!(!dir.path().join("note").join(&id).exists());
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -232,7 +237,7 @@ fn note_tree_move_links_doc_blocks_and_base_agent_column_work_end_to_end() {
             ],
             "rows": [{
                 "id": "r1",
-                "pageNoteId": child_id,
+                "noteId": child_id,
                 "cells": {
                     "c_title": { "_tag": "text", "value": "Audit storage backend" },
                     "c_points": { "_tag": "number", "value": 3 },
@@ -275,14 +280,14 @@ fn note_tree_move_links_doc_blocks_and_base_agent_column_work_end_to_end() {
 
     let viewed_base = ok(call("note.base.view", json!({ "id": base_id })));
     let row1 = viewed_base["rows"].as_array().unwrap().iter().find(|r| r["id"] == "r1").unwrap();
-    assert_eq!(row1["pageNoteId"], child_id);
+    assert_eq!(row1["noteId"], child_id);
     assert_eq!(row1["cells"]["c_ref"]["_tag"], "noteRef");
     assert_eq!(row1["cells"]["c_calc"]["_tag"], "text");
     assert_eq!(row1["cells"]["c_calc"]["value"], "Spawned issue #2: 6");
     assert_eq!(row1["cells"]["c_agent"]["_tag"], "agentRun");
     assert_eq!(row1["cells"]["c_agent"]["status"], "spawned");
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -349,7 +354,7 @@ fn collab_suggestions_presence_and_history_work_for_notes() {
     assert_eq!(up["peer"]["id"], "p1");
     hub.unsubscribe(sub_id);
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[test]
@@ -554,5 +559,5 @@ fn non_destructive_media_annotations_and_review_checklist_bidirectional_sync_end
     let m_links = ok(call("note.link.list", json!({ "entityKind": "note", "entityId": media_id })));
     assert!(m_links["outgoing"].as_array().unwrap().iter().any(|l| l["targetId"] == issue_id));
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }

@@ -5,21 +5,23 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use futures_util::stream::{self, StreamExt as _};
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
 use vibevalley_core::collab::{CommitMeta, encode_frontiers};
 use vibevalley_core::note::annotation::{extract_annotation_links, extract_media_doc_annotations};
 use vibevalley_core::note::base::extract_base_links;
-use vibevalley_core::note::doc::{blocks_to_markdown, parse_doc_document, project_doc_view};
+use vibevalley_core::note::doc::project_doc_view;
 use vibevalley_core::note::links::{dedup_links, extract_markdown_links};
-use vibevalley_core::note::{type_spec, validate_deletable_path, validate_note_path};
+use vibevalley_core::note::{extract_note_preview, type_spec, validate_deletable_path, validate_note_path};
 use vibevalley_i18n::{list, t};
 use vibevalley_protocol::{
-    ApiError, BizCode, Caller, LinkEntityKind, Note as Wire, NoteCollabImportRequest, NoteCollabImportResult, NoteContent, NoteCover, NoteCoverSetRequest,
-    NoteDocAppendBlockRequest, NoteEvent, NoteFileContent, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileEncoding, NoteFileGetRequest,
-    NoteFileListRequest, NoteFileListResult, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest,
-    NoteHistoryUndoOriginRequest, NoteLinkListRequest, NoteLinkListResult, NoteLinkRef, NoteListRequest, NotePresenceEvent, NoteRequest, NoteSaid,
+    ApiError, BizCode, Caller, EmbedMeta, EntityKind, EntityLinkListRequest, EntityLinkListResult, EntityRef, Note as Wire, NoteAssetImportRequest,
+    NoteAssetImportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteContent, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest,
+    NoteEmbedUnfurlRequest, NoteEvent, NoteExportPdfRequest, NoteExportPdfResult, NoteFileContent, NoteFileDeleteRequest, NoteFileDeleteResult,
+    NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileListResult, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult,
+    NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteLinkRef, NoteListRequest, NotePresenceEvent, NotePreview, NoteRequest,
     NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteType, NoteUpdateRequest, NoteVersion, NoteVersionRequest, Preview,
     Suggestion, SuggestionChange, SuggestionEvent,
 };
@@ -86,6 +88,7 @@ pub struct Manager {
     pub(crate) storage: Arc<Storage>,
     pub library: Arc<Library>,
     pub media: Arc<Media>,
+    pub embed: Arc<super::embed::Unfurler>,
     pub(super) changes: broadcast::Sender<(String, NoteEvent)>,
     pub(super) suggestion_events: broadcast::Sender<(String, SuggestionEvent)>,
     pub(super) presence_events: broadcast::Sender<(String, NotePresenceEvent)>,
@@ -98,6 +101,7 @@ impl Manager {
     pub async fn open_async(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<Arc<Self>, ApiError> {
         let media = Media::open_async(ctx.clone(), setting, storage.clone()).await?;
         let library = Library::open(ctx.clone(), storage.clone(), Some(media.subscribe_job_updates()));
+        let embed = Arc::new(super::embed::Unfurler::new(ctx.kit.clock.clone(), ctx.download.clone(), true));
         let (changes, _) = broadcast::channel(512);
         let (suggestion_events, _) = broadcast::channel(512);
         let (presence_events, _) = broadcast::channel(512);
@@ -107,6 +111,7 @@ impl Manager {
             storage,
             library,
             media,
+            embed,
             changes,
             suggestion_events,
             presence_events,
@@ -131,25 +136,6 @@ impl Manager {
 
     pub fn subscribe_media_announcements(&self) -> broadcast::Receiver<MediaAnnouncement> {
         self.media.subscribe_announcements()
-    }
-
-    pub async fn record_announced_message_async(&self, note_id: &str, version: Option<i64>, message_number: &str) {
-        if version == Some(1)
-            && let Err(err) = self.ctx.service.note.set_message_id(note_id, message_number).await
-        {
-            tracing::warn!(note_id = %note_id, message_id = %message_number, error = %err, "note.set_message_id backlink failed");
-        }
-        if let Some(v) = version
-            && let Err(err) = self.ctx.service.note.set_version_message_id(note_id, v, message_number).await
-        {
-            tracing::warn!(
-                note_id = %note_id,
-                version = v,
-                message_id = %message_number,
-                error = %err,
-                "note.set_version_message_id backlink failed"
-            );
-        }
     }
 
     pub fn say_for_note_event(key: &str, title: &str, note: &str) -> String {
@@ -185,10 +171,8 @@ impl Manager {
 
     async fn issue_id_for_ref_async(&self, issue_ref: &str) -> Result<String, ApiError> {
         let trimmed = issue_ref.trim();
-        let num_str = trimmed.trim_start_matches('#');
-        let issues = self.ctx.service.issue.all().await.map_err(q)?;
-        if let Some(found) = issues.into_iter().find(|i| i.id == trimmed || i.number.to_string() == num_str) {
-            return Ok(found.id);
+        if let Some(found) = self.ctx.service.issue.resolve_id_or_number(trimmed).await.map_err(q)? {
+            return Ok(found);
         }
         Err(missing(t("server.issue.notFound", &[("id", trimmed.into())]), LookIn::Issue))
     }
@@ -204,8 +188,8 @@ impl Manager {
         Ok(t_str.to_string())
     }
 
-    pub(super) async fn sync_note_links_async(&self, note_id: &str, title: &str, ty: NoteType, files: &BTreeMap<String, Vec<u8>>, at: i64) {
-        let links: Vec<NoteLinkRef> = match ty {
+    pub(super) fn extract_note_parsed_links(note_id: &str, title: &str, ty: NoteType, files: &BTreeMap<String, Vec<u8>>) -> Vec<NoteLinkRef> {
+        match ty {
             NoteType::Doc => project_doc_view(note_id, title, files).extracted_links,
             NoteType::Base => {
                 let mut acc = extract_base_links(files);
@@ -239,52 +223,55 @@ impl Manager {
                 }
                 dedup_links(acc)
             }
-        };
-        if let Err(err) = self.ctx.service.note.replace_links_for_source(LinkEntityKind::Note, note_id, &links, at).await {
-            tracing::warn!(note_id = %note_id, error = %err, "note.replace_links_for_source failed");
-        }
-        if ty == NoteType::Doc {
-            self.sync_issue_body_description_async(note_id, files).await;
         }
     }
 
-    async fn sync_issue_body_description_async(&self, note_id: &str, files: &BTreeMap<String, Vec<u8>>) {
-        let Ok(Some(mut issue)) = self.ctx.service.issue.find_by_body_note_id(note_id).await else {
-            return;
-        };
-        let Some(bytes) = files.get("structure/doc.json") else {
-            return;
-        };
-        let Ok(raw) = std::str::from_utf8(bytes) else {
-            return;
-        };
-        let Ok(doc) = parse_doc_document(raw) else {
-            return;
-        };
-        let markdown = blocks_to_markdown(&doc.blocks);
-        if issue.description == markdown {
-            return;
+    pub(super) fn extract_note_preview_json(ty: NoteType, files: &BTreeMap<String, Vec<u8>>) -> Option<String> {
+        serde_json::to_string(&extract_note_preview(ty, files)).ok()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn sync_note_links_in_tx(
+        svc_tx: &crate::service::Service,
+        tx: &crate::service::Tx,
+        note_id: &str,
+        ty: NoteType,
+        links: &[NoteLinkRef],
+        preview_json: Option<&str>,
+        actor: &str,
+        at: i64,
+    ) -> crate::service::DbResult<bool> {
+        svc_tx
+            .link
+            .replace_parsed_links_in_tx(tx, &EntityRef::Note { id: note_id.to_owned() }, links, actor, at)
+            .await?;
+        if let Some(encoded) = preview_json {
+            svc_tx.note.set_preview_json_in_tx(tx, note_id, Some(encoded), at).await?;
         }
-        issue.description = markdown;
-        if let Err(err) = self.ctx.service.issue.put(&issue).await {
-            tracing::warn!(issue_id = %issue.id, note_id = %note_id, error = %err, "sync_issue_body_description_async failed");
-            return;
+        if ty == NoteType::Doc
+            && let Some(owning_issue) = svc_tx.issue.find_by_body_note_id_in_tx(tx, note_id).await?
+        {
+            svc_tx
+                .link
+                .replace_parsed_links_in_tx(tx, &EntityRef::Issue { id: owning_issue.id }, links, actor, at)
+                .await?;
+            return Ok(true);
         }
-        self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+        Ok(false)
     }
 
     async fn wire_of_async(&self, row: NoteRow, versions: Vec<VersionRow>) -> Result<Wire, ApiError> {
         let ty = note_type_of(&row.note_type)?;
-        let preview = self.storage.note.preview_async(&row.id, ty, row.seq).await;
+        let preview = match row.preview_json.as_deref().and_then(|raw| serde_json::from_str::<NotePreview>(raw).ok()) {
+            Some(mut cached) => {
+                if matches!(cached, NotePreview::Media { .. }) {
+                    self.storage.note.hydrate_preview_async(&row.id, &mut cached).await;
+                }
+                cached
+            }
+            None => self.storage.note.preview_async(&row.id, ty, row.seq).await,
+        };
         let cover = self.storage.note.cover_async(&row.id).await;
-        let msg_num = row.message_id.as_deref().and_then(|s| s.parse::<i64>().ok());
-        let said = msg_num.and_then(|num| {
-            row.channel_id.as_ref().map(|ch| NoteSaid {
-                channel: ch.clone(),
-                number: num,
-            })
-        });
-        let channel = row.channel_id;
         let wire_versions = versions
             .into_iter()
             .map(|v| NoteVersion {
@@ -294,8 +281,6 @@ impl Manager {
                 by: v.by_id,
                 by_name: v.by_name,
                 at: v.created_at,
-                channel: channel.clone().unwrap_or_default(),
-                number: v.message_id.as_deref().and_then(|s| s.parse::<i64>().ok()),
             })
             .collect();
         Ok(Wire {
@@ -304,9 +289,7 @@ impl Manager {
             note_type: ty,
             parent_id: row.parent_id,
             sort_order: row.sort_order,
-            channel,
-            said,
-            issue: row.issue,
+            in_tree: Some(row.in_tree),
             by: row.by_id,
             by_name: row.by_name,
             version: row.version,
@@ -319,36 +302,131 @@ impl Manager {
         })
     }
 
-    /// Saves a derived auto-captured cover image outside the note directory and CRDT
-    /// without bumping `version` or `seq`.
-    pub async fn set_cover_async(&self, req: &NoteCoverSetRequest) -> Result<NoteCover, ApiError> {
+    /// Saves, repositions, or clears a note cover image (`asset/cover.<ext>` or derived capture).
+    pub async fn set_cover_async(&self, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
+        self.flush_pending_writes_async(&req.id).await;
+        let _guard = self.note_lock(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        self.storage.note.write_cover_async(&row.id, req).await
+        let ty = note_type_of(&row.note_type)?;
+        let mutation = self.storage.note.mutate_cover_async(&row.id, ty, &row.title, row.seq, req).await?;
+
+        if mutation.touched_directory {
+            let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+            let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+            for m in &mutation.written_files {
+                if let Some(bytes) = disk_files.get(&m.path) {
+                    upsert_file_for_write(&doc, &m.path, &m.mime, bytes)?;
+                }
+            }
+            for del in &mutation.deleted_files {
+                let _ = doc.entry_delete(del);
+            }
+            let at = self.ctx.now();
+            let meta = CommitMeta {
+                author: NOTE_USER_ORIGIN.to_owned(),
+                agent: None,
+                session_id: None,
+                turn: None,
+                origin: NOTE_USER_ORIGIN.to_owned(),
+                summary: Some(if req.clear == Some(true) {
+                    "Clear note cover".to_owned()
+                } else {
+                    "Set note cover".to_owned()
+                }),
+                at,
+            };
+            let frontiers = doc
+                .commit(&meta)
+                .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+            let frontiers_b64 = encode_frontiers(&frontiers);
+            let doc_bytes = export_doc_snapshot(&doc)?;
+            let new_seq = row.seq + 1;
+            let written_paths: Vec<String> = mutation.written_files.iter().map(|m| m.path.clone()).collect();
+            let deleted_paths = mutation.deleted_files.clone();
+            let updated_preview = serde_json::to_string(&extract_note_preview(ty, &disk_files)).ok();
+
+            let svc = self.ctx.service.clone();
+            let svc_tx = svc.clone();
+            let id_tx = row.id.clone();
+            let frontiers_b64_tx = frontiers_b64.clone();
+            svc.transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
+                    svc_tx.note.set_preview_json_in_tx(tx, &id_tx, updated_preview.as_deref(), at).await?;
+                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(
+                            tx,
+                            &id_tx,
+                            new_seq,
+                            NOTE_USER_ORIGIN,
+                            Some(&frontiers_b64_tx),
+                            &written_paths,
+                            &deleted_paths,
+                            at,
+                        )
+                        .await
+                })
+            })
+            .await
+            .map_err(q)?;
+
+            self.emit_change(
+                &row.id,
+                NoteEvent::Files {
+                    seq: new_seq,
+                    files: mutation.written_files,
+                    deleted: mutation.deleted_files,
+                    origin: Some(NOTE_USER_ORIGIN.into()),
+                    frontiers: Some(frontiers_b64),
+                },
+            );
+        }
+        self.ctx.mark_dirty(SliceMask::COLLAB);
+        Ok(mutation.cover)
+    }
+
+    pub async fn import_asset_async(&self, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
+        super::asset_import::import_asset_async(self, req).await
+    }
+
+    pub async fn export_pdf_async(&self, req: &NoteExportPdfRequest) -> Result<NoteExportPdfResult, ApiError> {
+        super::export::export_pdf_async(self, req).await
+    }
+
+    pub async fn unfurl_embed_async(&self, req: &NoteEmbedUnfurlRequest) -> Result<EmbedMeta, ApiError> {
+        super::embed::unfurl_embed_async(self, req).await
     }
 
     pub async fn list_async(&self, req: &NoteListRequest) -> Result<Vec<Wire>, ApiError> {
+        let type_filter = req.note_type.map(|t| t.as_str());
         let rows = if let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            self.ctx.service.note.list_in_channel(ch).await.map_err(q)?
+            self.ctx.service.note.list_in_channel(ch, type_filter).await.map_err(q)?
         } else if let Some(iss) = req.issue.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             let issue_id = self.issue_id_for_ref_async(iss).await?;
-            self.ctx.service.note.list_for_issue(&issue_id).await.map_err(q)?
+            self.ctx.service.note.list_for_issue(&issue_id, type_filter).await.map_err(q)?
         } else if let Some(pid) = req.parent_id.as_deref().map(str::trim) {
-            self.ctx.service.note.list_children((!pid.is_empty()).then_some(pid)).await.map_err(q)?
+            self.ctx
+                .service
+                .note
+                .list_children((!pid.is_empty()).then_some(pid), type_filter)
+                .await
+                .map_err(q)?
         } else {
-            self.ctx.service.note.list(LIST_LIMIT).await.map_err(q)?
+            self.ctx.service.note.list(type_filter, LIST_LIMIT).await.map_err(q)?
         };
-        let type_filter = req.note_type.map(|t| t.as_str());
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            if let Some(expected) = type_filter
-                && row.note_type != expected
-            {
-                continue;
-            }
-            let versions = self.ctx.service.note.versions(&row.id).await.map_err(q)?;
-            out.push(self.wire_of_async(row, versions).await?);
-        }
-        Ok(out)
+        let note_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        let mut versions_map = self.ctx.service.note.versions_by_note_ids(&note_ids).await.map_err(q)?;
+        stream::iter(rows.into_iter().map(|row| {
+            let versions = versions_map.remove(&row.id).unwrap_or_default();
+            self.wire_of_async(row, versions)
+        }))
+        .buffered(16)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect()
     }
 
     pub async fn get_async(&self, id: &str) -> Result<Wire, ApiError> {
@@ -422,9 +500,13 @@ impl Manager {
             Some(iss) => Some(self.issue_id_for_ref_async(iss).await?),
             None => None,
         };
+        let in_tree = req.in_tree.unwrap_or(true);
 
         let id = new_id("note");
         let (metas, raw_files) = self.storage.note.init_directory_async(&id, ty, &title, None, &initial_files).await?;
+        if !in_tree {
+            self.storage.note.set_manifest_in_tree_async(&id, ty, &title, Some(false)).await?;
+        }
         let (storage_id, size) = self.storage.note.snapshot_version_async(&id).await?;
 
         let at = self.ctx.now();
@@ -437,6 +519,8 @@ impl Manager {
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = export_doc_snapshot(&doc)?;
 
+        let preview = extract_note_preview(ty, &raw_files);
+        let preview_json = serde_json::to_string(&preview).ok();
         let by_name = self.actor_name(&maker.by);
         let note = req.note.clone().filter(|s| !s.is_empty());
         let paths_list: Vec<String> = metas.iter().map(|m| m.path.clone()).collect();
@@ -446,8 +530,8 @@ impl Manager {
             note_type: ty.as_str().to_string(),
             parent_id,
             sort_order,
-            channel_id,
-            issue,
+            in_tree,
+            preview_json,
             by_id: maker.by.clone(),
             by_name: by_name.clone(),
             version: 1,
@@ -469,6 +553,9 @@ impl Manager {
         let frontiers_b64_tx = frontiers_b64.clone();
         let paths_list_tx = paths_list.clone();
         let meta_author = meta.author.clone();
+        let _title_tx = title.clone();
+        let meta_author_link = meta_author.clone();
+        let parsed_links_tx = Self::extract_note_parsed_links(&id, &title, ty, &raw_files);
         if let Err(err) = svc
             .transaction::<_, DbError>(move |tx| {
                 Box::pin(async move {
@@ -477,10 +564,21 @@ impl Manager {
                     svc_tx.note.add_version_in_tx(tx, new_ver).await?;
                     svc_tx.note.upsert_collab_snapshot_in_tx(tx, &note_id, &doc_bytes, at).await?;
                     svc_tx.note.set_seq_in_tx(tx, &note_id, 1, at).await?;
+                    if let Some(iss) = issue {
+                        svc_tx
+                            .link
+                            .set_explicit_note_issue_in_tx(tx, &note_id, Some(&iss), &meta_author_link, at)
+                            .await?;
+                    }
+                    if let Some(ch) = channel_id {
+                        svc_tx.link.set_explicit_note_channel_in_tx(tx, &note_id, &ch, &meta_author_link, at).await?;
+                    }
                     svc_tx
                         .note
                         .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64_tx), &paths_list_tx, &[], at)
-                        .await
+                        .await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, None, &meta_author_link, at).await?;
+                    Ok(())
                 })
             })
             .await
@@ -490,7 +588,9 @@ impl Manager {
             return Err(err);
         }
 
-        self.sync_note_links_async(&id, &title, ty, &raw_files, at).await;
+        if ty == NoteType::Base {
+            self.ensure_base_row_pages_async(maker, &id, &title).await?;
+        }
 
         self.get_async(&id).await
     }
@@ -583,29 +683,46 @@ impl Manager {
         if new_title.is_some() {
             self.storage.note.sync_manifest_title_async(&row.id, ty, target_title).await?;
         }
+        if let Some(in_tree) = req.in_tree {
+            self.storage.note.set_manifest_in_tree_async(&row.id, ty, target_title, Some(in_tree)).await?;
+        }
 
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
         let new_title_tx = new_title.clone();
+        let next_parent_tx = next_parent.clone();
         let new_issue_tx = new_issue;
+        let in_tree_tx = req.in_tree;
         svc.transaction::<_, ApiError>(move |tx| {
             Box::pin(async move {
                 if let Some(t) = new_title_tx {
                     svc_tx.note.rename_in_tx(tx, &id_tx, &t, at).await?;
                 }
-                if touch_tree && let Err(msg) = svc_tx.note.set_parent_order_in_tx(tx, &id_tx, next_parent.as_deref(), next_sort, at).await? {
+                if let Some(in_tree) = in_tree_tx {
+                    svc_tx.note.set_in_tree_in_tx(tx, &id_tx, in_tree, at).await?;
+                }
+                if touch_tree && let Err(msg) = svc_tx.note.set_parent_order_in_tx(tx, &id_tx, next_parent_tx.as_deref(), next_sort, at).await? {
                     return Err(refused(msg));
                 }
                 if let Some(issue_opt) = new_issue_tx {
-                    svc_tx.note.set_issue_in_tx(tx, &id_tx, issue_opt.as_deref(), at).await?;
+                    svc_tx
+                        .link
+                        .set_explicit_note_issue_in_tx(tx, &id_tx, issue_opt.as_deref(), "user:self", at)
+                        .await?;
                 }
                 Ok(())
             })
         })
         .await?;
 
-        if new_title.is_some() {
+        if new_title.is_some() || req.in_tree.is_some() {
+            if let Some(ref updated_t) = new_title
+                && ty == NoteType::Doc
+                && let Some(ref pid) = next_parent
+            {
+                self.sync_row_page_title_to_parent_base_async(&row.id, pid, updated_t).await;
+            }
             let meta = self.storage.note.list_files_async(&row.id, Some("manifest.json")).await?;
             let seq = self.row_async(&row.id).await?.seq;
             self.emit_change(
@@ -642,13 +759,16 @@ impl Manager {
         self.get_async(&req.id).await
     }
 
-    pub async fn list_links_async(&self, req: &NoteLinkListRequest) -> Result<NoteLinkListResult, ApiError> {
-        self.ctx
-            .service
-            .note
-            .list_links_for_entity(req.entity_kind, req.entity_id.trim())
-            .await
-            .map_err(q)
+    pub async fn list_links_async(&self, req: &EntityLinkListRequest) -> Result<EntityLinkListResult, ApiError> {
+        let mut normalized = req.clone();
+        normalized.entity_id = req.entity_id.trim().to_owned();
+        if matches!(normalized.entity_kind, EntityKind::Issue)
+            && normalized.entity_id.starts_with('#')
+            && let Ok(resolved) = self.issue_id_for_ref_async(&normalized.entity_id).await
+        {
+            normalized.entity_id = resolved;
+        }
+        self.ctx.service.link.list_for_entity(&normalized).await.map_err(q)
     }
 
     pub async fn remove_async(&self, id: &str) -> Result<(), ApiError> {
@@ -665,10 +785,7 @@ impl Manager {
         let row = self.row_async(id).await?;
         let versions = self.ctx.service.note.versions(&row.id).await.map_err(q)?;
         let n = versions.len();
-        let mut does = vec![t("server.note.preview.remove", &[("title", row.title.as_str().into()), ("n", n.into())])];
-        if row.message_id.is_some() {
-            does.push(t("server.note.preview.cards", &[]));
-        }
+        let does = vec![t("server.note.preview.remove", &[("title", row.title.as_str().into()), ("n", n.into())])];
         Ok(Preview { does })
     }
 
@@ -894,26 +1011,31 @@ impl Manager {
         let actor = effective_meta.author.clone();
         let updated_title_tx = updated_title.clone();
         let old_title = row.title.clone();
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                if updated_title_tx != old_title {
-                    svc_tx.note.rename_in_tx(tx, &id_tx, &updated_title_tx, at).await?;
-                }
-                svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                if is_user_actor(&actor) {
-                    svc_tx.note.record_human_touched_paths_in_tx(tx, &id_tx, &written_paths_tx).await?;
-                }
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
-                    .await
+        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &updated_title, ty, &fresh_disk);
+        let preview_json_tx = Self::extract_note_preview_json(ty, &fresh_disk);
+        let dirty_issue = svc
+            .transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
+                    if updated_title_tx != old_title {
+                        svc_tx.note.rename_in_tx(tx, &id_tx, &updated_title_tx, at).await?;
+                    }
+                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
+                    if is_user_actor(&actor) {
+                        svc_tx.note.record_human_touched_paths_in_tx(tx, &id_tx, &written_paths_tx).await?;
+                    }
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
+                        .await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, preview_json_tx.as_deref(), &actor, at).await
+                })
             })
-        })
-        .await
-        .map_err(q)?;
-
-        self.sync_note_links_async(&row.id, &updated_title, ty, &fresh_disk, at).await;
+            .await
+            .map_err(q)?;
+        if dirty_issue {
+            self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+        }
 
         self.emit_change(
             &row.id,
@@ -961,27 +1083,32 @@ impl Manager {
         let new_seq = row.seq + 1;
         let at = self.ctx.now();
 
+        let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
+        let preview_json_tx = Self::extract_note_preview_json(ty, &fresh_disk);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
         let frontiers_b64_tx = frontiers_b64.clone();
         let actor = effective_meta.author.clone();
         let deleted = vec![path.clone()];
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &[], &deleted, at)
-                    .await
+        let dirty_issue = svc
+            .transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
+                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &[], &deleted, at)
+                        .await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, preview_json_tx.as_deref(), &actor, at).await
+                })
             })
-        })
-        .await
-        .map_err(q)?;
-
-        let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
-        self.sync_note_links_async(&row.id, &row.title, ty, &fresh_disk, at).await;
+            .await
+            .map_err(q)?;
+        if dirty_issue {
+            self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+        }
 
         self.emit_change(
             &row.id,

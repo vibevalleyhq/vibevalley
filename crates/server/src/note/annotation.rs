@@ -374,12 +374,13 @@ impl Manager {
                         note_type: NoteType::Base,
                         parent_id: Some(doc_row.id.clone()),
                         sort_order: None,
+                        in_tree: None,
                         content: Some(template_json),
                         files: None,
                         announce: Some(false),
                         note: None,
                         channel: None,
-                        issue: doc_row.issue.clone(),
+                        issue: None,
                     },
                 )
                 .await?;

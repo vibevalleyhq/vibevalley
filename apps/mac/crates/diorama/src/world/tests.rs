@@ -374,6 +374,8 @@ fn phase_a_interact_plot_domain_sync_focus_and_dynamic_repath() {
             stage: PlotStage::Asking,
             title: "#200 Sync Ticket".into(),
             locked: Some(false),
+            pos: None,
+            size: None,
         }],
         helpers: vec![],
         decorations: vec![DecorationSync {
@@ -442,4 +444,74 @@ fn phase_a_interact_plot_domain_sync_focus_and_dynamic_repath() {
     assert!(w.remove_entity_at_or_selected(Some(&bridge_hit)));
     assert!(w.helpers[0].path.is_empty());
     assert!(w.helpers[0].pos.y.abs() < 1e-4);
+}
+
+#[test]
+fn village_plot_grid_and_apply_domain_sync_expand_dynamically_on_dry_west_farm() {
+    use crate::camera::CameraPreset;
+    use crate::domain::{PlotTicketSync, YardSnapshotSync};
+    use crate::nav::{LandZone, is_in_canal, land_zone_at};
+
+    for count in [9usize, 10, 15, 16, 24] {
+        let grid = DioramaWorld::village_plot_grid(count);
+        assert_eq!(grid.len(), count);
+        for (i, (pos, size)) in grid.iter().enumerate() {
+            assert_eq!(
+                land_zone_at(pos[0], pos[2]),
+                LandZone::WestFarm,
+                "plot {i} ({}, {}) must be in WestFarm for count={count}",
+                pos[0],
+                pos[2]
+            );
+            assert!(
+                !is_in_canal(pos[0], pos[2]),
+                "plot {i} ({}, {}) must sit on dry land for count={count}",
+                pos[0],
+                pos[2]
+            );
+            assert!(size[0] > 0.8 && size[1] > 0.8);
+        }
+    }
+
+    let mut w = sample_world();
+    w.plots[0].crop_spring.pos = 0.77;
+    let grid12 = DioramaWorld::village_plot_grid(12);
+    let sync_plots: Vec<PlotTicketSync> = (0..12)
+        .map(|i| PlotTicketSync {
+            index: i,
+            stage: if i == 0 {
+                PlotStage::Reviewing
+            } else if i < 10 {
+                PlotStage::Leafy
+            } else {
+                PlotStage::Empty
+            },
+            title: format!("Plot #{i}"),
+            locked: Some(false),
+            pos: Some(grid12[i].0),
+            size: Some(grid12[i].1),
+        })
+        .collect();
+    w.apply_domain_sync(YardSnapshotSync {
+        plots: sync_plots,
+        ..Default::default()
+    });
+
+    assert_eq!(w.plots.len(), 12);
+    assert!((w.plots[0].crop_spring.pos - 0.77).abs() < 1e-5, "existing plot spring should be preserved");
+    assert!(w.plots.iter().all(|p| !p.locked));
+    for p in &w.plots {
+        assert_eq!(land_zone_at(p.pos.x, p.pos.z), LandZone::WestFarm);
+        assert!(!is_in_canal(p.pos.x, p.pos.z));
+    }
+    assert!(w.nav.node_by_tag("plot_9").is_some(), "nav graph must include expanded plot_9");
+    assert!(w.nav.node_by_tag("plot_11").is_some(), "nav graph must include expanded plot_11");
+
+    w.camera.set_preset(CameraPreset::Village, true);
+    let village_eye = w.camera.view_params(1.6).target;
+    assert!(village_eye.x < -1.5, "Village camera must frame WestFarm");
+
+    w.camera.set_preset(CameraPreset::Town, true);
+    let town_eye = w.camera.view_params(1.6).target;
+    assert!(town_eye.x > 3.0, "Town camera must frame EastBank");
 }

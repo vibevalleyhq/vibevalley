@@ -21,7 +21,7 @@ use crate::context::error::{LookIn, missing, refused};
 use crate::context::text::{format_note_view_context, head};
 use crate::context::{Context, now};
 use crate::issue::Board;
-use crate::runtime::{MailboxSource, OUTBOX_SESSION_REPORTED, OutboxSessionReported, SessionLifecycleEvent};
+use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, SessionLifecycleEvent};
 
 const HANDED_EMOJI: &str = "👀";
 pub(super) const REPORT_MAX: usize = 1500;
@@ -89,7 +89,7 @@ impl IssueChat {
         let cancel = ctx.task.child_token();
         let ic = Arc::new(Self {
             ctx: ctx.clone(),
-            board,
+            board: board.clone(),
             channel,
             opening: tokio::sync::Mutex::new(()),
             cancel: cancel.clone(),
@@ -97,6 +97,7 @@ impl IssueChat {
             next_waiter_id: AtomicU64::new(1),
             delivery_waiters: Mutex::new(HashMap::new()),
         });
+        board.set_thread_port(Arc::downgrade(&ic) as std::sync::Weak<dyn crate::issue::IssueThreadPort>);
 
         let w = Arc::downgrade(&ic);
         ctx.outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
@@ -278,7 +279,7 @@ impl IssueChat {
 
     /// Ensures an issue session has its thread opened and seat recorded.
     pub async fn ensure_session_thread_async(&self, h: &Session) {
-        if !h.is_board_worker() || h.issue_id().is_none() {
+        if !h.is_board_worker() || self.session_issue_async(&h.id).await.is_none() {
             return;
         }
         let _guard = self.opening.lock().await;
@@ -297,11 +298,12 @@ impl IssueChat {
                 None => return Ok(()),
             },
         };
-        if !(s.is_board_worker() || s.is_readonly_issue_helper()) || s.issue_id().is_none() {
+        if !(s.is_board_worker() || s.is_readonly_issue_helper()) || self.ctx.service.issue_for_session(&s.id).await.ok().flatten().is_none() {
             return Ok(());
         }
         if let Err(e) = self.post_report_async(&s, report).await {
             warn("the report", &e);
+            return Err(e);
         }
         Ok(())
     }
@@ -355,12 +357,13 @@ impl IssueChat {
     }
 
     async fn issue_sessions_async(&self) -> Vec<Session> {
+        let issues = self.board.issues_async().await.unwrap_or_default();
         self.board
             .sessions_async()
             .await
             .unwrap_or_default()
             .into_iter()
-            .filter(|x| x.is_board_worker() && x.issue_id().is_some())
+            .filter(|x| x.is_board_worker() && vibevalley_protocol::session_issue_id(&issues, &x.id).is_some())
             .collect()
     }
 
@@ -372,19 +375,22 @@ impl IssueChat {
         {
             return Some(session);
         }
-        self.issue_sessions_async()
+        let issues = self.board.issues_async().await.unwrap_or_default();
+        self.board
+            .sessions_async()
             .await
+            .unwrap_or_default()
             .into_iter()
-            .filter(|h| h.issue_id() == Some(issue) && !h.is_readonly_issue_helper())
+            .filter(|h| h.is_board_worker() && vibevalley_protocol::session_issue_id(&issues, &h.id) == Some(issue) && !h.is_readonly_issue_helper())
             .max_by_key(|h| h.hired_at)
     }
 
     pub(crate) async fn session_issue_async(&self, session_id: &str) -> Option<String> {
-        self.board
-            .session_async(session_id)
-            .await
-            .filter(|x| x.is_board_worker())
-            .and_then(|x| x.issue_id().map(str::to_string))
+        let s = self.board.session_async(session_id).await?;
+        if !s.is_board_worker() {
+            return None;
+        }
+        self.ctx.service.issue_for_session(session_id).await.ok().flatten().map(|i| i.id)
     }
 
     fn channel_of_session(&self, h: &Session) -> String {
@@ -404,12 +410,16 @@ impl IssueChat {
     }
 
     async fn open_thread_locked_async(&self, h: &Session) -> Result<(), ApiError> {
-        let Some(issue) = h.issue_id() else { return Ok(()) };
+        let Some(issue_item) = self.ctx.service.issue_for_session(&h.id).await.ok().flatten() else {
+            return Ok(());
+        };
+        let issue = &issue_item.id;
+        let refining = issue_item.refining.as_ref().is_some_and(|r| r.session == h.id);
         if let Some(thread) = self.channel.thread_about(SubjectKind::Issue, issue) {
-            return self.handed_on_async(h, &thread).await;
+            return self.handed_on_async(h, &thread, refining).await;
         }
         let channel = self.channel_of_session(h);
-        let what = if h.is_refining() {
+        let what = if refining {
             t("server.channel.dispatch.draft", &[])
         } else {
             head(&h.brief.split_whitespace().collect::<Vec<_>>().join(" "), 80)
@@ -459,7 +469,7 @@ impl IssueChat {
         Ok(())
     }
 
-    async fn handed_on_async(&self, h: &Session, thread: &str) -> Result<(), ApiError> {
+    async fn handed_on_async(&self, h: &Session, thread: &str, refining: bool) -> Result<(), ApiError> {
         self.channel
             .seat_async(&Seat {
                 id: h.id.clone(),
@@ -475,7 +485,7 @@ impl IssueChat {
         let latest = self.channel.latest_async(&channel).await?;
         self.channel.read_up_to_async(&h.id, &channel, latest).await?;
         let nth = self.channel.dispatch_count_async(thread).await? + 2;
-        let text = if h.is_refining() {
+        let text = if refining {
             t(
                 "server.channel.dispatch.redraft",
                 &[("id", h.id.clone().into()), ("name", h.name.clone().into())],
@@ -510,8 +520,11 @@ impl IssueChat {
     }
 
     async fn post_report_async(&self, h: &Session, f: &OutboxSessionReported) -> Result<(), ApiError> {
-        if h.is_refining() {
-            let Some(thread) = h.issue_id().and_then(|i| self.channel.issue_thread_id(i)) else {
+        let issue_item = self.ctx.service.issue_for_session(&h.id).await.ok().flatten();
+        let refining = issue_item.as_ref().is_some_and(|i| i.refining.as_ref().is_some_and(|r| r.session == h.id));
+        let issue_id = issue_item.as_ref().map(|i| i.id.as_str());
+        if refining {
+            let Some(thread) = issue_id.and_then(|i| self.channel.issue_thread_id(i)) else {
                 return Ok(());
             };
             self.channel
@@ -527,11 +540,7 @@ impl IssueChat {
         if f.outcome == Outcome::Interrupted {
             return Ok(());
         }
-        let Some(thread) = self
-            .channel
-            .home_of(&h.id)
-            .or_else(|| h.issue_id().and_then(|i| self.channel.issue_thread_id(i)))
-        else {
+        let Some(thread) = self.channel.home_of(&h.id).or_else(|| issue_id.and_then(|i| self.channel.issue_thread_id(i))) else {
             return Ok(());
         };
         if h.is_readonly_issue_helper() && self.channel.home_of(&h.id).is_none() {
@@ -583,7 +592,7 @@ impl IssueChat {
         };
 
         let sessions = self.board.session_engine();
-        let owner = self.on_issue_async(issue_id).await.map(|s| s.id).unwrap_or_else(|| format!("issue:{issue_id}"));
+        let on = self.on_issue_async(issue_id).await.map(|s| s.id);
         let c = match committed {
             Some(c) => Some(c),
             None => match self.channel.committed_of_async(&delivery.message_id).await {
@@ -599,12 +608,7 @@ impl IssueChat {
             let _ = self.channel.withdraw_delivery_async(delivery.id).await;
             return;
         };
-        let mail_key = format!("issue:{issue_id}:{}", delivery.message_id);
-        let _ = sessions
-            .enqueue_mailbox_async(&owner, &mail_key, MailboxSource::IssueComment, Some(&delivery.message_id), &c.row.body)
-            .await;
 
-        let on = self.on_issue_async(issue_id).await.map(|h| h.id);
         if let Some(suppressed) = self.dispatch_mentioned_collaborators_async(issue_id, &c, on.as_deref()).await
             && suppressed
         {
@@ -661,9 +665,6 @@ impl IssueChat {
                 }
                 if let Some(session_id) = on.as_deref() {
                     for m in std::iter::once(delivery.message_id).chain(earlier_ids.into_iter().map(|(_, mid)| mid)) {
-                        if let Err(e) = self.channel.mark_seen_async(session_id, &m).await {
-                            warn("seen", &e);
-                        }
                         if let Err(e) = self.channel.react_async(&m, session_id, HANDED_EMOJI, true).await {
                             warn("👀", &e);
                         }
@@ -680,13 +681,6 @@ impl IssueChat {
     /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for live worker session wakes.
     pub(crate) async fn deliver_session_async(&self, session_id: &str, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
         let sessions = self.board.session_engine();
-        if let Some(ref c) = committed {
-            let owner = self.on_issue_async(issue_id).await.map(|s| s.id).unwrap_or_else(|| session_id.to_string());
-            let mail_key = format!("issue:{issue_id}:{}", delivery.message_id);
-            let _ = sessions
-                .enqueue_mailbox_async(&owner, &mail_key, MailboxSource::IssueComment, Some(&delivery.message_id), &c.row.body)
-                .await;
-        }
         let pending = self
             .channel
             .pending_deliveries_for_async(&ParticipantId::session(session_id), delivery.id)
@@ -738,9 +732,6 @@ impl IssueChat {
                     let _ = self.channel.settle_delivery_async(*did, true).await;
                 }
                 for (_, mid) in settled_ids {
-                    if let Err(e) = self.channel.mark_seen_async(session_id, &mid).await {
-                        warn("seen", &e);
-                    }
                     if let Err(e) = self.channel.react_async(&mid, session_id, HANDED_EMOJI, true).await {
                         warn("👀", &e);
                     }
@@ -751,6 +742,33 @@ impl IssueChat {
                 self.ctx.live.publish_notice(now(), NoticeLevel::Warn, e.to_string());
             }
         }
+    }
+}
+
+impl crate::issue::IssueThreadPort for IssueChat {
+    fn record_pre_hire_words<'a>(
+        &'a self,
+        issue_id: &'a str,
+        issue_title: &'a str,
+        words: &'a str,
+        send_key: Option<&'a str>,
+    ) -> vibevalley_runtime::agent::durable::BoxFuture<'a, std::result::Result<(), String>> {
+        Box::pin(async move {
+            self.channel
+                .record_pre_hire_words_async(issue_id, issue_title, words, send_key.map(str::to_owned))
+                .await
+                .map_err(|e| e.message)
+        })
+    }
+
+    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_runtime::agent::durable::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let Some(thread_id) = self.channel.issue_thread_id(issue_id)
+                && let Err(e) = self.channel.mark_read_as_async(&ParticipantId::session(session_id), &thread_id, upto).await
+            {
+                warn("seat_worker_caught_up", &e);
+            }
+        })
     }
 }
 
@@ -875,39 +893,5 @@ mod tests {
         ic.close_async().await;
         board.close_async().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
-    }
-
-    #[test]
-    fn issue_report_doc_decodes_typed_and_omitted_fields() {
-        use crate::runtime::IssueReportDoc;
-        let minimal: IssueReportDoc = serde_json::from_value(serde_json::json!({
-            "issueId": "i-1",
-            "sessionId": "s-1",
-            "outcome": "completed"
-        }))
-        .unwrap();
-        assert_eq!(minimal.issue_id, "i-1");
-        assert_eq!(minimal.session_id, "s-1");
-        assert_eq!(minimal.run_id, "");
-        assert_eq!(minimal.outcome, Some(Outcome::Completed));
-        assert_eq!(minimal.summary, "");
-        assert_eq!(minimal.spent, None);
-
-        let full = IssueReportDoc {
-            issue_id: "i-2".into(),
-            session_id: "s-2".into(),
-            run_id: "r-2".into(),
-            outcome: Some(Outcome::Failed),
-            summary: "did not compile".into(),
-            spent: Some(vibevalley_protocol::Spent {
-                tokens: 42,
-                cny: Some(vibevalley_protocol::JsNumber(0.1)),
-            }),
-        };
-        let decoded: IssueReportDoc = serde_json::from_value(serde_json::to_value(&full).unwrap()).unwrap();
-        assert_eq!(decoded.run_id, "r-2");
-        assert_eq!(decoded.outcome, Some(Outcome::Failed));
-        assert_eq!(decoded.summary, "did not compile");
-        assert_eq!(decoded.spent.map(|s| s.tokens), Some(42));
     }
 }

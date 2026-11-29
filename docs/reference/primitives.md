@@ -15,12 +15,20 @@
 | `actorRoleOf` | `channel.ts` | The agent's role when an actor is an agent; undefined for the user or the system. |
 | `mentionLead` | `channel.ts` | What an @name may follow: anything but a Latin letter, a digit, _ or @, so a@b.com names no one while cjk@w3 does (Chinese runs on without spaces). |
 | `oneLine` | `cut.ts` | Runs of white space are one space. |
+| `visitBlocks` | `doc.ts` | Exhaustively visits every `DocBlock` in pre-order across top-level blocks, |
+| `mapBlocks` | `doc.ts` | Recursively transforms every `DocBlock` across `children` and `columns`, returning updated copies |
+| `findBlockById` | `doc.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
+| `collectBlockIds` | `doc.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
 | `freshOf` | `inbox.ts` | The items of now that are news to known: undefined known is the first look, which knows them all and has no news. An id is news once. |
 | `assignedAgentOf` | `issues.ts` |  |
 | `executionsOf` | `issues.ts` | Every execution, in assignment and start order. |
 | `sessionIdsOf` | `issues.ts` | The external helper contexts that executed it, in order. |
 | `latestSessionIdOf` | `issues.ts` |  |
 | `closedText` | `issues.ts` | What its close says: done with what it delivered, or canceled and why. |
+| `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. |
+| `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). |
+| `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
+| `resolveResourceUri` | `media.ts` | Resolves any attachment, note-relative asset, local path, or direct URI consistently across |
 | `omitUndefined` | `omit.ts` |  |
 | `isOneOf` | `oneOf.ts` |  |
 | `spanText` | `phase.ts` | A short span: seconds under a minute (at least one), else minutes. |

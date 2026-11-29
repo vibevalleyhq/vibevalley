@@ -122,7 +122,7 @@
 
 | 检查 / 脚本 | 守卫范围 | 触发方式 |
 |---|---|---|
-| [ratchets.rs](xtask/src/ratchets.rs) | 禁止引入 `pollster`、锁定服务端非测试 `rt::block_on(` 仅缩减上限（`SERVER_BLOCK_ON_CEILING = 3`）、禁止 `apps/mac/src` 使用 `rt::handle`、禁止零容忍区使用 `std::thread::sleep`、禁止 `crates/rich` 在 `highlight.rs` 外经 `Handle::try_current()` 回退同步执行，并锁死 `no-bespoke-key-lock`、`no-unbounded-resident-cache`、`no-raw-interval-or-unbounded-sink` 三条零天花板 `kit` 棘轮 | `cargo xtask audit --ratchets` |
+| [ratchets.rs](xtask/src/ratchets.rs) | 禁止引入 `pollster`、锁定服务端非测试 `rt::block_on(` 零天花板（`SERVER_BLOCK_ON_CEILING = 0`，仅保留 `main.rs` 根入口）、禁止 `apps/mac/src` 使用 `rt::handle`、禁止零容忍区使用 `std::thread::sleep`、禁止 `crates/rich` 在 `highlight.rs` 外经 `Handle::try_current()` 回退同步执行，并锁死 `no-bespoke-key-lock`、`no-unbounded-resident-cache`、`no-raw-interval-or-unbounded-sink` 三条零天花板 `kit` 棘轮 | `cargo xtask audit --ratchets` |
 | [boundaries.rs](xtask/src/boundaries.rs) | 守住 Ring 0 `crates/kit` 三条零天花板边界（`kit-zero-product-import`、`kit-zero-orm-entity`、`kit-no-global-state`）、服务端 `L0–L4` 无环 DAG、模块无循环依赖、零破环 trait 补丁，以及脊柱（`lib.rs` / `context/` / `gateway/`）与 `apps/mac/src` 不直接导入 `crate::<domain>::*` | `cargo xtask audit --boundaries` |
 | Rust 工作区全检 | `cargo fmt`、`cargo clippy --all-targets -- -D warnings`、工作区测试 | `cargo xtask check` |
 | Loom 状态机模型检验 | 4 个并发状态机内核穷举交错检查（`--features loom --profile loom`） | `cargo xtask loom` |

@@ -56,3 +56,14 @@ test("a command block that runs a script no longer there fails the check", () =>
   expect(result.stderr).toContain("docs/development.md:5: `vpx scripts/verify-server.ts`");
   expect(result.stderr).not.toContain("release/verify-server.ts`");
 });
+
+test("AGENTS.md directory tree check catches missing directories and undocumented crates", () => {
+  const result = checkDocs({
+    "docs/README.md": "",
+    "AGENTS.md": "# AGENTS\n\n## 目录\n\n```\ncrates/ghost/   missing\n```\n",
+    "crates/real/Cargo.toml": '[package]\nname = "real"\nversion = "0.1.0"\n',
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("`crates/ghost/` does not exist on disk");
+  expect(result.stderr).toContain("`crates/real/` exists on disk");
+});

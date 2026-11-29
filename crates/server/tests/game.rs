@@ -12,7 +12,7 @@ use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownloa
 use vibevalley_server::game::Game;
 use vibevalley_server::repo::Repo;
 use vibevalley_server::service::Service;
-use vibevalley_server::{Config, create_app_blocking};
+use vibevalley_server::{Config, create_app};
 
 #[test]
 fn a_harvest_pays_by_its_commits_and_the_streak() {
@@ -27,13 +27,13 @@ fn the_ledger_folds_back_through_a_restart_and_skips_what_it_cannot_read() {
     vibevalley_i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let before = {
-        let app = create_app_blocking(Config {
+        let app = vibevalley_runtime::rt::block_on(create_app(Config {
             probe_runtimes: false,
             orchestrator_listens: false,
             link_previews: false,
             tick_crons: false,
             ..Config::under(home.path())
-        })
+        }))
         .unwrap();
         let game = app.test_internals().game;
         game.record(LedgerEntry::Harvested(LedgerEntryHarvested {
@@ -59,23 +59,23 @@ fn the_ledger_folds_back_through_a_restart_and_skips_what_it_cannot_read() {
         });
         assert!(p.counts.get("farm_level").copied().unwrap_or(0) > 1, "{:?}", p.counts);
         let saved = game.progress();
-        app.close_blocking();
+        vibevalley_runtime::rt::block_on(app.close());
         saved
     };
     let ledger = home.path().join("ledger.jsonl");
     let mut body = std::fs::read_to_string(&ledger).unwrap();
     body.push_str("{\"kind\":\"level\",\"at\":2,\"level\":\"high\"}\nnot json\n");
     std::fs::write(&ledger, body).unwrap();
-    let app = create_app_blocking(Config {
+    let app = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         tick_crons: false,
         ..Config::under(home.path())
-    })
+    }))
     .unwrap();
     assert_eq!(app.test_internals().game.progress(), before);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -136,13 +136,13 @@ fn the_users_commits_are_counted_once_per_repository() {
 fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = create_app_blocking(Config {
+    let app = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         tick_crons: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -238,15 +238,15 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
     );
 
     let expected_progress = game.progress();
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 
-    let restarted = create_app_blocking(Config {
+    let restarted = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         tick_crons: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let replayed = restarted.test_internals().game.progress();
     assert_eq!(replayed.coins, expected_progress.coins);
@@ -257,20 +257,20 @@ fn farm_shop_persists_decorations_and_templates_without_forbidden_boosts() {
         .data
         .unwrap();
     assert!(after_templates["kinds"].as_array().unwrap().iter().any(|k| k["id"] == "purchased"));
-    restarted.close_blocking();
+    vibevalley_runtime::rt::block_on(restarted.close());
 }
 
 #[test]
 fn daily_tasks_track_quality_metrics_dedup_churn_and_auto_settle_into_ledger() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let app = create_app_blocking(Config {
+    let app = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         tick_crons: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -315,22 +315,22 @@ fn daily_tasks_track_quality_metrics_dedup_churn_and_auto_settle_into_ledger() {
     let coins_after = game.progress().coins;
     assert_eq!(coins_after, expected_reward, "churn must not settle any task twice");
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 
     let ledger_body = std::fs::read_to_string(dir.path().join("ledger.jsonl")).unwrap();
     let settled_lines = ledger_body.lines().filter(|l| l.contains("\"dailySettled\"")).count();
     assert_eq!(settled_lines, 3, "expected exactly 3 dailySettled ledger entries: {ledger_body}");
 
     // Restart replays exact settled coins and daily board without double-settling.
-    let restarted = create_app_blocking(Config {
+    let restarted = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         tick_crons: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let replayed_coins = restarted.test_internals().game.progress().coins;
     assert_eq!(replayed_coins, coins_after);
-    restarted.close_blocking();
+    vibevalley_runtime::rt::block_on(restarted.close());
 }

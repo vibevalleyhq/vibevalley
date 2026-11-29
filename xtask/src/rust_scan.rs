@@ -55,6 +55,276 @@ pub fn is_ident_char(b: u8) -> bool {
     is_ident_start(b) || b.is_ascii_digit()
 }
 
+pub fn is_snake_case_module_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    first.is_ascii_lowercase() && bytes[1..].iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RustTokenKind {
+    Ident,
+    Punct,
+}
+
+#[derive(Debug, Clone)]
+pub struct RustToken {
+    pub kind: RustTokenKind,
+    pub text: String,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct RustPathRef {
+    pub segments: Vec<String>,
+    pub offset: usize,
+    pub inline_mods: Vec<String>,
+}
+
+pub fn tokenize_rust(code: &str) -> Vec<RustToken> {
+    let bytes = code.as_bytes();
+    let len = bytes.len();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+
+    while i < len {
+        let b = bytes[i];
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
+            i += 1;
+            continue;
+        }
+        if b == b'r' && bytes.get(i + 1) == Some(&b'#') && bytes.get(i + 2).copied().is_some_and(is_ident_start) {
+            let start = i;
+            i += 2;
+            while i < len && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            tokens.push(RustToken {
+                kind: RustTokenKind::Ident,
+                text: code[start + 2..i].to_owned(),
+                offset: start,
+            });
+            continue;
+        }
+        if is_ident_start(b) {
+            let start = i;
+            i += 1;
+            while i < len && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            tokens.push(RustToken {
+                kind: RustTokenKind::Ident,
+                text: code[start..i].to_owned(),
+                offset: start,
+            });
+            continue;
+        }
+        if b == b':' && bytes.get(i + 1) == Some(&b':') {
+            tokens.push(RustToken {
+                kind: RustTokenKind::Punct,
+                text: "::".to_owned(),
+                offset: i,
+            });
+            i += 2;
+            continue;
+        }
+        let ch = code[i..].chars().next().expect("valid UTF-8 at token boundary");
+        tokens.push(RustToken {
+            kind: RustTokenKind::Punct,
+            text: ch.to_string(),
+            offset: i,
+        });
+        i += ch.len_utf8();
+    }
+
+    tokens
+}
+
+fn parse_use_tree(
+    tokens: &[RustToken],
+    start_index: usize,
+    prefix: &[String],
+    inline_mods: &[String],
+    use_keyword_offset: Option<usize>,
+    out: &mut Vec<RustPathRef>,
+) -> usize {
+    let mut i = start_index;
+    let mut segments = prefix.to_vec();
+    let mut first_offset: Option<usize> = None;
+
+    if tokens.get(i).is_some_and(|t| t.text == "::") {
+        i += 1;
+    }
+
+    while i < tokens.len() {
+        let tok = &tokens[i];
+        if tok.text == "{" {
+            i += 1;
+            while i < tokens.len() && tokens[i].text != "}" {
+                i = parse_use_tree(tokens, i, &segments, inline_mods, use_keyword_offset, out);
+                if tokens.get(i).is_some_and(|t| t.text == ",") {
+                    i += 1;
+                }
+            }
+            if tokens.get(i).is_some_and(|t| t.text == "}") {
+                i += 1;
+            }
+            return i;
+        }
+
+        if tok.text == "*" {
+            let mut star_segs = segments;
+            star_segs.push("*".to_owned());
+            out.push(RustPathRef {
+                segments: star_segs,
+                offset: use_keyword_offset.map_or_else(|| first_offset.unwrap_or(tok.offset), |_| tok.offset),
+                inline_mods: inline_mods.to_vec(),
+            });
+            return i + 1;
+        }
+
+        if tok.kind == RustTokenKind::Ident {
+            first_offset.get_or_insert(tok.offset);
+            if tok.text != "self" || segments.is_empty() {
+                segments.push(tok.text.clone());
+            }
+            let ref_offset = match use_keyword_offset {
+                Some(kw_off) if segments.len() > 1 => kw_off,
+                Some(_) => tok.offset,
+                None => first_offset.unwrap_or(tok.offset),
+            };
+            i += 1;
+            if tokens.get(i).is_some_and(|t| t.text == "::") {
+                i += 1;
+                continue;
+            }
+            if tokens.get(i).is_some_and(|t| t.kind == RustTokenKind::Ident && t.text == "as") {
+                i += 2;
+            }
+            if !segments.is_empty() {
+                out.push(RustPathRef {
+                    segments,
+                    offset: ref_offset,
+                    inline_mods: inline_mods.to_vec(),
+                });
+            }
+            return i;
+        }
+
+        break;
+    }
+
+    i
+}
+
+fn is_use_statement_position(tokens: &[RustToken], index: usize) -> bool {
+    if index == 0 {
+        return true;
+    }
+    let Some(prev) = tokens.get(index - 1) else {
+        return true;
+    };
+    if matches!(prev.text.as_str(), ";" | "{" | "}" | "]") {
+        return true;
+    }
+    if prev.kind == RustTokenKind::Ident && prev.text == "pub" {
+        return true;
+    }
+    if prev.text == ")" {
+        // Handle `pub(crate) use ...`, `pub(super) use ...`, `pub(in ...) use ...`.
+        let mut depth = 0usize;
+        for k in (0..index).rev() {
+            if tokens[k].text == ")" {
+                depth += 1;
+            } else if tokens[k].text == "(" {
+                depth -= 1;
+                if depth == 0 {
+                    return k > 0 && tokens[k - 1].kind == RustTokenKind::Ident && tokens[k - 1].text == "pub";
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Extracts `use` paths and inline qualified `crate::` / `super::` / `self::` (plus optional `extra_crate_root`) references.
+pub fn extract_rust_path_refs(tokens: &[RustToken], extra_crate_root: Option<&str>, prefer_use_keyword_offset: bool) -> Vec<RustPathRef> {
+    let mut refs = Vec::new();
+    let mut brace_stack: Vec<Option<String>> = Vec::new();
+    let active_inline_mods = |stack: &[Option<String>]| -> Vec<String> { stack.iter().filter_map(|m| m.clone()).collect() };
+
+    let mut i = 0usize;
+    while i < tokens.len() {
+        let tok = &tokens[i];
+
+        if tok.kind == RustTokenKind::Ident
+            && tok.text == "mod"
+            && tokens.get(i + 1).is_some_and(|t| t.kind == RustTokenKind::Ident)
+            && tokens.get(i + 2).is_some_and(|t| t.text == "{")
+        {
+            brace_stack.push(Some(tokens[i + 1].text.clone()));
+            i += 3;
+            continue;
+        }
+
+        if tok.text == "{" {
+            brace_stack.push(None);
+            i += 1;
+            continue;
+        }
+
+        if tok.text == "}" {
+            brace_stack.pop();
+            i += 1;
+            continue;
+        }
+
+        if tok.kind == RustTokenKind::Ident && tok.text == "use" && tokens.get(i + 1).is_none_or(|t| t.text != "<") && is_use_statement_position(tokens, i) {
+            let mods = active_inline_mods(&brace_stack);
+            let kw_off = prefer_use_keyword_offset.then_some(tok.offset);
+            i = parse_use_tree(tokens, i + 1, &[], &mods, kw_off, &mut refs);
+            while i < tokens.len() && tokens[i].text != ";" {
+                i += 1;
+            }
+            if tokens.get(i).is_some_and(|t| t.text == ";") {
+                i += 1;
+            }
+            continue;
+        }
+
+        let start_offset = tok.offset;
+        let mut cursor = i;
+        if tokens.get(cursor).is_some_and(|t| t.text == "::") {
+            cursor += 1;
+        }
+        if let Some(head) = tokens.get(cursor)
+            && head.kind == RustTokenKind::Ident
+            && (matches!(head.text.as_str(), "crate" | "super" | "self") || extra_crate_root == Some(head.text.as_str()))
+            && tokens.get(cursor + 1).is_some_and(|t| t.text == "::")
+        {
+            let mut segments = vec![head.text.clone()];
+            cursor += 1;
+            while tokens.get(cursor).is_some_and(|t| t.text == "::") && tokens.get(cursor + 1).is_some_and(|t| t.kind == RustTokenKind::Ident) {
+                segments.push(tokens[cursor + 1].text.clone());
+                cursor += 2;
+            }
+            refs.push(RustPathRef {
+                segments,
+                offset: start_offset,
+                inline_mods: active_inline_mods(&brace_stack),
+            });
+            i = cursor;
+            continue;
+        }
+
+        i += 1;
+    }
+
+    refs
+}
+
 fn blank_range(out: &mut Vec<u8>, source: &[u8], from: usize, to: usize) {
     let end = to.min(source.len());
     for &b in &source[from..end] {

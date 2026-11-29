@@ -15,28 +15,27 @@ use vibevalley_protocol::{
 
 use crate::context::http::{Fetch, FetchError, Request, read_max};
 pub use crate::setting::{
-    Account, Connection, IMAGE_MODELS, LIVE_MODELS, MOSS, Providers, SPEAKERS_MODELS, SPEECH_MODELS, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, Use,
-    VISION_MODELS, VOICE_DESIGN_MODELS,
+    Account, Connection, IMAGE_MODELS, LIVE_MODELS, MOSS, Providers, SPEAKERS_MODELS, SPEECH_MODELS, StoredWebSearch, TRANSCRIPTION_MODELS,
+    UNDERSTANDING_MODELS, Use, VISION_MODELS, VOICE_DESIGN_MODELS, default_base_url,
 };
 use crate::setting::{Secret, Setting};
-
-pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
-    match adapter {
-        ProviderConnectionAdapter::DeepSeek => "https://api.deepseek.com",
-        ProviderConnectionAdapter::MiniMax => "https://api.minimaxi.com/v1",
-        ProviderConnectionAdapter::Moss => MOSS,
-        ProviderConnectionAdapter::OpenAi => "https://api.openai.com/v1",
-        ProviderConnectionAdapter::Anthropic => "https://api.anthropic.com/v1",
-    }
-}
 
 pub fn provider_display_name(adapter: ProviderConnectionAdapter) -> &'static str {
     match adapter {
         ProviderConnectionAdapter::DeepSeek => "DeepSeek",
         ProviderConnectionAdapter::MiniMax => "MiniMax",
         ProviderConnectionAdapter::Moss => "MOSS",
+        ProviderConnectionAdapter::Kimi => "Kimi",
+        ProviderConnectionAdapter::OpenRouter => "OpenRouter",
+        ProviderConnectionAdapter::Qwen => "Qwen",
+        ProviderConnectionAdapter::Zhipu => "Zhipu",
+        ProviderConnectionAdapter::SiliconFlow => "SiliconFlow",
+        ProviderConnectionAdapter::Doubao => "Doubao",
         ProviderConnectionAdapter::OpenAi => "OpenAI",
         ProviderConnectionAdapter::Anthropic => "Anthropic",
+        ProviderConnectionAdapter::Gemini => "Gemini",
+        ProviderConnectionAdapter::Grok => "Grok",
+        ProviderConnectionAdapter::CustomOpenAi => "Custom",
     }
 }
 
@@ -92,6 +91,105 @@ pub fn infer_model_capabilities(adapter: ProviderConnectionAdapter, model_id: &s
                 push(ModelCapability::Chat);
             }
         }
+        ProviderConnectionAdapter::Kimi => {
+            push(ModelCapability::Chat);
+            if lower.contains("vision") || lower.contains("vl") || lower.contains("k2.5") || lower.contains("k2-5") {
+                push(ModelCapability::Vision);
+            }
+        }
+        ProviderConnectionAdapter::OpenRouter => {
+            if lower.contains("whisper") || lower.contains("transcribe") {
+                push(ModelCapability::Asr);
+            } else if lower.contains("tts") {
+                push(ModelCapability::Tts);
+            } else if (lower.contains("dall-e") || lower.contains("flux") || lower.contains("imagen") || lower.contains("/image")) && !lower.contains("vision")
+            {
+                push(ModelCapability::Image);
+            } else {
+                push(ModelCapability::Chat);
+                if lower.contains("vision")
+                    || lower.contains("-vl")
+                    || lower.contains("vl-")
+                    || lower.contains("4o")
+                    || lower.contains("4.1")
+                    || lower.contains("claude-")
+                    || lower.contains("gemini-")
+                    || lower.contains("gpt-5")
+                    || lower.contains("pixtral")
+                    || lower.contains("multimodal")
+                {
+                    push(ModelCapability::Vision);
+                }
+            }
+        }
+        ProviderConnectionAdapter::Qwen => {
+            if lower.contains("asr") || lower.contains("paraformer") || lower.contains("sensevoice") {
+                push(ModelCapability::Asr);
+            } else if lower.contains("tts") || lower.contains("cosyvoice") || lower.contains("sambert") {
+                push(ModelCapability::Tts);
+            } else if lower.contains("wanx") || lower.contains("qwen-image") || lower.contains("image") {
+                push(ModelCapability::Image);
+            } else if lower.contains("omni") || lower.contains("realtime") {
+                push(ModelCapability::Chat);
+                push(ModelCapability::Vision);
+                push(ModelCapability::Realtime);
+            } else if lower.contains("-vl") || lower.contains("vision") || lower.contains("qvq") {
+                push(ModelCapability::Chat);
+                push(ModelCapability::Vision);
+            } else {
+                push(ModelCapability::Chat);
+            }
+        }
+        ProviderConnectionAdapter::Zhipu => {
+            if lower.contains("cogview") || lower.contains("image") {
+                push(ModelCapability::Image);
+            } else if lower.contains("realtime") {
+                push(ModelCapability::Realtime);
+                push(ModelCapability::Chat);
+            } else if lower.contains("glm-4v") || lower.contains("glm-4.5v") || lower.contains("glm-4.6v") || lower.contains("-vl") || lower.contains("vision")
+            {
+                push(ModelCapability::Chat);
+                push(ModelCapability::Vision);
+            } else {
+                push(ModelCapability::Chat);
+            }
+        }
+        ProviderConnectionAdapter::SiliconFlow => {
+            if lower.contains("sensevoice") || lower.contains("whisper") || lower.contains("asr") {
+                push(ModelCapability::Asr);
+            } else if lower.contains("fish-speech") || lower.contains("cosyvoice") || lower.contains("tts") {
+                push(ModelCapability::Tts);
+            } else if lower.contains("flux")
+                || lower.contains("kolors")
+                || lower.contains("stable-diffusion")
+                || lower.contains("janus")
+                || lower.contains("image")
+            {
+                push(ModelCapability::Image);
+            } else if lower.contains("-vl") || lower.contains("vl-") || lower.contains("vision") || lower.contains("qvq") {
+                push(ModelCapability::Chat);
+                push(ModelCapability::Vision);
+            } else {
+                push(ModelCapability::Chat);
+            }
+        }
+        ProviderConnectionAdapter::Doubao => {
+            if lower.contains("seedream") || lower.contains("image") {
+                push(ModelCapability::Image);
+            } else if lower.contains("realtime") {
+                push(ModelCapability::Realtime);
+                push(ModelCapability::Chat);
+            } else if lower.contains("asr") {
+                push(ModelCapability::Asr);
+            } else if lower.contains("tts") {
+                push(ModelCapability::Tts);
+            } else if lower.contains("vision") || lower.contains("-vl") {
+                push(ModelCapability::Chat);
+                push(ModelCapability::Vision);
+            } else {
+                push(ModelCapability::Chat);
+            }
+        }
         ProviderConnectionAdapter::OpenAi => {
             if lower.contains("realtime") {
                 push(ModelCapability::Realtime);
@@ -117,6 +215,43 @@ pub fn infer_model_capabilities(adapter: ProviderConnectionAdapter, model_id: &s
             push(ModelCapability::Chat);
             if lower.starts_with("claude-") {
                 push(ModelCapability::Vision);
+            }
+        }
+        ProviderConnectionAdapter::Gemini => {
+            if lower.contains("imagen") || lower.contains("image-generation") {
+                push(ModelCapability::Image);
+            } else if !lower.contains("embedding") {
+                push(ModelCapability::Chat);
+                if lower.contains("gemini") || lower.contains("vision") {
+                    push(ModelCapability::Vision);
+                }
+                if lower.contains("live") || lower.contains("realtime") {
+                    push(ModelCapability::Realtime);
+                }
+            }
+        }
+        ProviderConnectionAdapter::Grok => {
+            if lower.contains("image") {
+                push(ModelCapability::Image);
+            } else {
+                push(ModelCapability::Chat);
+                if lower.contains("vision") || lower.contains("grok-2-vision") || lower.contains("grok-3") || lower.contains("grok-4") {
+                    push(ModelCapability::Vision);
+                }
+            }
+        }
+        ProviderConnectionAdapter::CustomOpenAi => {
+            if lower.contains("whisper") || lower.contains("asr") {
+                push(ModelCapability::Asr);
+            } else if lower.contains("tts") {
+                push(ModelCapability::Tts);
+            } else if lower.contains("dall-e") || lower.contains("image") {
+                push(ModelCapability::Image);
+            } else {
+                push(ModelCapability::Chat);
+                if lower.contains("vl") || lower.contains("vision") || lower.contains("4o") || lower.contains("claude") || lower.contains("gemini") {
+                    push(ModelCapability::Vision);
+                }
             }
         }
     }
@@ -183,14 +318,10 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
         return Err(refuse("server.provider.limit"));
     }
     let mut seen_ids = HashSet::new();
-    let mut seen_adapters = HashSet::new();
     let mut connections = Vec::new();
     for input in &update.connections {
         if !good_connection_id(&input.id) || !seen_ids.insert(input.id.clone()) {
             return Err(refuse("server.provider.id"));
-        }
-        if !seen_adapters.insert(input.adapter) {
-            return Err(refuse("server.provider.duplicateAdapter"));
         }
         let name = input.name.trim();
         if name.is_empty() || name.encode_utf16().count() > 80 {
@@ -240,6 +371,38 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
         }
     }
 
+    let web_search = match &update.web_search {
+        None => current.web_search.clone(),
+        Some(ws) => {
+            let prev = current.web_search.as_ref();
+            let key = match &ws.key {
+                None => prev.map(|p| p.key.clone()).unwrap_or_default(),
+                Some(None) => Secret::default(),
+                Some(Some(k)) => Secret::new(k.trim()),
+            };
+            let given_empty = matches!(&ws.key, Some(Some(_))) && key.is_empty();
+            if given_empty || key.expose().chars().any(char::is_whitespace) || key.expose().encode_utf16().count() > 4096 {
+                return Err(refuse("server.provider.key"));
+            }
+            let base_url = match &ws.base_url {
+                None => prev.and_then(|p| p.base_url.clone()),
+                Some(None) => None,
+                Some(Some(u)) => {
+                    let trimmed = u.trim().trim_end_matches('/').to_string();
+                    if trimmed.is_empty() || !good_base_url(&trimmed) {
+                        return Err(refuse("server.provider.baseUrl"));
+                    }
+                    Some(trimmed)
+                }
+            };
+            Some(StoredWebSearch {
+                engine: ws.engine,
+                key,
+                base_url,
+            })
+        }
+    };
+
     let next = Providers {
         revision: current.revision + 1,
         connections,
@@ -254,6 +417,7 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
         transcription: update.transcription.clone(),
         vision: update.vision.clone(),
         scene_policies: update.scene_policies.clone(),
+        web_search,
     };
     for u in Use::ALL {
         if let Some(b) = next.binding(u) {
@@ -295,11 +459,32 @@ async fn provider_get_async(
         target.query_pairs_mut().append_pair(k, v);
     }
     let mut headers = vec![("accept".into(), "application/json".into())];
-    if adapter == ProviderConnectionAdapter::Anthropic {
-        headers.push(("x-api-key".into(), key.to_string()));
-        headers.push(("anthropic-version".into(), "2023-06-01".into()));
-    } else {
-        headers.push(("authorization".into(), format!("Bearer {key}")));
+    match adapter {
+        ProviderConnectionAdapter::Anthropic => {
+            headers.push(("x-api-key".into(), key.to_string()));
+            headers.push(("anthropic-version".into(), "2023-06-01".into()));
+        }
+        ProviderConnectionAdapter::Gemini => {
+            headers.push(("x-goog-api-key".into(), key.to_string()));
+        }
+        ProviderConnectionAdapter::OpenRouter => {
+            headers.push(("authorization".into(), format!("Bearer {key}")));
+            headers.push(("http-referer".into(), "https://vibevalley.dev".into()));
+            headers.push(("x-title".into(), "VibeValley".into()));
+        }
+        ProviderConnectionAdapter::DeepSeek
+        | ProviderConnectionAdapter::MiniMax
+        | ProviderConnectionAdapter::Moss
+        | ProviderConnectionAdapter::Kimi
+        | ProviderConnectionAdapter::Qwen
+        | ProviderConnectionAdapter::Zhipu
+        | ProviderConnectionAdapter::SiliconFlow
+        | ProviderConnectionAdapter::Doubao
+        | ProviderConnectionAdapter::OpenAi
+        | ProviderConnectionAdapter::Grok
+        | ProviderConnectionAdapter::CustomOpenAi => {
+            headers.push(("authorization".into(), format!("Bearer {key}")));
+        }
     }
     let response = fetch
         .clone()
@@ -341,6 +526,19 @@ async fn provider_get_async(
     serde_json::from_slice(&bytes).map_err(|_| provider_refuse("server.provider.invalidResponse", adapter))
 }
 
+fn parse_price_per_million(val: Option<&Value>) -> Option<f64> {
+    let per_token = match val? {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    if !per_token.is_finite() || per_token < 0.0 {
+        return None;
+    }
+    let per_million = per_token * 1_000_000.0;
+    Some((per_million * 1_000_000.0).round() / 1_000_000.0)
+}
+
 async fn fetch_models_for_adapter_async(
     fetch: &Arc<dyn Fetch>,
     adapter: ProviderConnectionAdapter,
@@ -353,20 +551,48 @@ async fn fetch_models_for_adapter_async(
     let data = list["data"]
         .as_array()
         .filter(|_| object_ok)
+        .or_else(|| list["models"].as_array())
         .ok_or_else(|| provider_refuse("server.provider.invalidResponse", adapter))?;
     if data.len() > 1000 {
         return Err(provider_refuse("server.provider.tooLarge", adapter));
     }
     data.iter()
         .map(|m| {
-            let Some(id) = m["id"].as_str().filter(|s| !s.is_empty()) else {
+            let raw_id = if adapter == ProviderConnectionAdapter::Gemini {
+                m["name"].as_str().map(|s| s.strip_prefix("models/").unwrap_or(s)).or_else(|| m["id"].as_str())
+            } else {
+                m["id"].as_str()
+            };
+            let Some(id) = raw_id.filter(|s| !s.is_empty()) else {
                 return Err(provider_refuse("server.provider.invalidResponse", adapter));
             };
             let owner = m["owned_by"].as_str().unwrap_or_else(|| adapter.as_str());
+            let context_window = m["inputTokenLimit"]
+                .as_i64()
+                .or_else(|| m["context_length"].as_i64())
+                .or_else(|| m["context_window"].as_i64())
+                .filter(|&n| n > 0);
+            let input_price_usd = parse_price_per_million(m.pointer("/pricing/prompt"));
+            let output_price_usd = parse_price_per_million(m.pointer("/pricing/completion"));
+            if input_price_usd.is_some() || output_price_usd.is_some() {
+                let cache_read = parse_price_per_million(m.pointer("/pricing/input_cache_read")).unwrap_or(0.0);
+                vibevalley_runtime::agent::ai::models::register_dynamic_price(
+                    id,
+                    context_window.and_then(|w| usize::try_from(w).ok()),
+                    vibevalley_runtime::agent::ai::models::Price {
+                        input: input_price_usd.unwrap_or(0.0),
+                        output: output_price_usd.unwrap_or(0.0),
+                        cache_read,
+                    },
+                );
+            }
             Ok(ProviderModel {
                 id: id.into(),
                 owner: owner.into(),
                 capabilities: infer_model_capabilities(adapter, id),
+                context_window,
+                input_price_usd,
+                output_price_usd,
             })
         })
         .collect()

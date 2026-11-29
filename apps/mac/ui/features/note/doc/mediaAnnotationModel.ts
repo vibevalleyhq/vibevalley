@@ -6,6 +6,7 @@ import {
   MediaAnnotationSeverityValues,
   type MediaAnnotationStatus,
 } from "@vibevalley/protocol";
+import { visitBlocks } from "@vibevalley/protocol/rules";
 
 export interface ContainedImageFrame {
   readonly offsetX: number;
@@ -246,24 +247,17 @@ export function buildDocAnnotationIndex(blocks: readonly DocBlock[]): DocAnnotat
   const byAnnotationId = new Map<string, DocAnnotationRef>();
   const byBaseRowId = new Map<string, DocAnnotationRef>();
 
-  const walk = (list: readonly DocBlock[]) => {
-    for (const block of list) {
-      if ((block.type === "media" || block.type === "compare") && block.annotations !== undefined) {
-        for (const annotation of block.annotations) {
-          const ref: DocAnnotationRef = { blockId: block.id, annotation };
-          byAnnotationId.set(annotation.id, ref);
-          if (annotation.baseRowId !== undefined && annotation.baseRowId !== "") {
-            byBaseRowId.set(annotation.baseRowId, ref);
-          }
+  visitBlocks(blocks, (block) => {
+    if ((block.type === "media" || block.type === "compare") && block.annotations !== undefined) {
+      for (const annotation of block.annotations) {
+        const ref: DocAnnotationRef = { blockId: block.id, annotation };
+        byAnnotationId.set(annotation.id, ref);
+        if (annotation.baseRowId !== undefined && annotation.baseRowId !== "") {
+          byBaseRowId.set(annotation.baseRowId, ref);
         }
       }
-      if (block.type === "columns") {
-        for (const col of block.columns) walk(col.blocks);
-      }
-      if (block.children !== undefined) walk(block.children);
     }
-  };
-  walk(blocks);
+  });
 
   return { byAnnotationId, byBaseRowId };
 }

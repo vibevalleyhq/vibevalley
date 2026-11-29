@@ -13,6 +13,7 @@ function makeIssue(id: string, state: IssueStageKind): Issue {
   return {
     id: id as IssueId,
     number: 1,
+    bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
     title: id,
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

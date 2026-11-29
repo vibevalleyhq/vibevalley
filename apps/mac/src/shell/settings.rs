@@ -141,6 +141,232 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn start_island(&mut self, cx: &mut Context<Self>) {
+        if self.overlays.island.is_some() {
+            return;
+        }
+        let initial_settings = crate::island::IslandSettings::from_ui(&Ui::get(cx).settings);
+        match crate::island::Island::start(initial_settings.clone()) {
+            Ok(Some((island, mut opened))) => {
+                let mut settings_rx = island.subscribe_settings();
+                self.overlays.island = Some(island);
+                struct IslandOutlet(tokio::sync::mpsc::UnboundedSender<(String, serde_json::Value)>);
+                impl vibevalley_server::gateway::bridge::Outlet for IslandOutlet {
+                    fn send(&self, event: &str, data: serde_json::Value) {
+                        let _ = self.0.send((event.to_string(), data));
+                    }
+                }
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, serde_json::Value)>();
+                let identity = crate::hosted::next_client_identity(vibevalley_server::ClientKind::GpuiShell, "island");
+                let bridge = cx.global::<crate::hosted::BridgeHub>().0.clone();
+                let server = bridge.server().clone();
+                let client = std::sync::Arc::new(bridge.attach(identity, std::sync::Arc::new(IslandOutlet(tx))));
+                for topic in ["slice:board", "slice:sessions", "slice:ops", "live"] {
+                    if let Err(error) = client.watch(topic) {
+                        eprintln!("island watch {topic}: {error}");
+                    }
+                }
+                self.overlays.island_client = Some(client.clone());
+
+                let routes = std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::<String, String>::new()));
+                let routes_for_click = routes.clone();
+                let (glance_tx, mut glance_rx) = tokio::sync::mpsc::unbounded_channel::<crate::island::Glance>();
+
+                vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                    let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();
+                    let spawn_agent_fetch =
+                        |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
+                         tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
+                            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                                let env = srv
+                                    .call_with_async(
+                                        vibevalley_server::gateway::bridge::CallerContext::local(),
+                                        "agent.list".into(),
+                                        serde_json::json!({}),
+                                    )
+                                    .await;
+                                if env.error().is_none()
+                                    && let Some(data) = env.data
+                                    && let Ok(agents) = serde_json::from_value::<Vec<vibevalley_protocol::Agent>>(data)
+                                {
+                                    let _ = tx.send(agents);
+                                }
+                            });
+                        };
+                    spawn_agent_fetch(server.clone(), agents_tx.clone());
+
+                    let mut state = crate::island::IslandState::default();
+                    let mut current_settings = initial_settings;
+                    let mut last_agent_fetch = std::time::Instant::now();
+                    let mut tick = tokio::time::interval(Duration::from_secs(5));
+                    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+                    let emit = |state: &mut crate::island::IslandState,
+                                settings: &crate::island::IslandSettings,
+                                routes: &parking_lot::RwLock<std::collections::HashMap<String, String>>,
+                                tx: &tokio::sync::mpsc::UnboundedSender<crate::island::Glance>| {
+                        let glance = state.build_glance(settings, crate::island::now_millis());
+                        *routes.write() = state.routes.clone();
+                        let _ = tx.send(glance);
+                    };
+
+                    // Emit initial frame immediately if triggerMode is `always`.
+                    if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
+                        emit(&mut state, &current_settings, &routes, &glance_tx);
+                    }
+
+                    loop {
+                        let dirty = tokio::select! {
+                            biased;
+                            changed = settings_rx.changed() => {
+                                if changed.is_err() {
+                                    break;
+                                }
+                                current_settings = settings_rx.borrow_and_update().clone();
+                                true
+                            }
+                            maybe_agents = agents_rx.recv() => {
+                                let Some(agents) = maybe_agents else {
+                                    break;
+                                };
+                                state.set_agents(agents);
+                                true
+                            }
+                            maybe_msg = rx.recv() => {
+                                let Some((event, envelope)) = maybe_msg else {
+                                    break;
+                                };
+                                let mut updated = false;
+                                if let Some(topic) = event.strip_prefix("frame:") {
+                                    let rev = envelope["rev"].as_u64().unwrap_or(0);
+                                    let data = envelope["data"].clone();
+                                    match topic {
+                                        "slice:board" => {
+                                            if let Ok(board) = serde_json::from_value::<vibevalley_protocol::BoardSlice>(data) {
+                                                state.apply_board(board);
+                                                updated = true;
+                                            }
+                                            client.applied_slice("slice:board", rev);
+                                        }
+                                        "slice:sessions" => {
+                                            if let Ok(sessions) = serde_json::from_value::<vibevalley_protocol::SessionsSlice>(data) {
+                                                state.apply_sessions(sessions);
+                                                updated = true;
+                                            }
+                                            client.applied_slice("slice:sessions", rev);
+                                        }
+                                        "slice:ops" => {
+                                            if let Ok(ops) = serde_json::from_value::<vibevalley_protocol::OpsSlice>(data) {
+                                                state.apply_ops(ops);
+                                                updated = true;
+                                            }
+                                            client.applied_slice("slice:ops", rev);
+                                        }
+                                        "live" => {
+                                            if let Ok(live) = serde_json::from_value::<vibevalley_protocol::LiveEvent>(data) {
+                                                state.apply_live(&live);
+                                                updated = true;
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                    if updated && state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
+                                        last_agent_fetch = std::time::Instant::now();
+                                        spawn_agent_fetch(server.clone(), agents_tx.clone());
+                                    }
+                                }
+                                updated
+                            }
+                            _ = tick.tick() => {
+                                !state.routes.is_empty()
+                            }
+                        };
+                        if dirty {
+                            emit(&mut state, &current_settings, &routes, &glance_tx);
+                        }
+                    }
+                });
+
+                cx.spawn(async move |this, cx| {
+                    while let Some(glance) = glance_rx.recv().await {
+                        let alive = this.update(cx, |shell, _| {
+                            if let Some(island) = &shell.overlays.island {
+                                island.show(&glance);
+                            }
+                        });
+                        if alive.is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+
+                cx.spawn(async move |this, cx| {
+                    while let Some(id) = opened.recv().await {
+                        let route = routes_for_click.read().get(&id).cloned().unwrap_or_else(|| format!("/issues/{id}"));
+                        if this
+                            .update(cx, |shell, cx| {
+                                shell.navigate_workbench(&route, cx);
+                                cx.activate(true);
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            Ok(None) => {}
+            Err(error) => eprintln!("island: {error}"),
+        }
+    }
+
+    pub(super) fn stop_island(&mut self) {
+        if let Some(client) = self.overlays.island_client.take() {
+            for topic in ["slice:board", "slice:sessions", "slice:ops", "live"] {
+                client.unwatch(topic);
+            }
+        }
+        self.overlays.island = None;
+    }
+
+    pub(super) fn refresh_island(&self, cx: &Context<Self>) {
+        if let Some(island) = &self.overlays.island {
+            island.set_settings(crate::island::IslandSettings::from_ui(&Ui::get(cx).settings));
+        }
+    }
+
+    pub fn update_island_settings(&mut self, req: vibevalley_protocol::HostIslandPayload, cx: &mut Context<Self>) -> crate::theme::Settings {
+        let mut settings = Ui::get(cx).settings.clone();
+        if let Some(enabled) = req.enabled {
+            settings.island_enabled = enabled;
+        }
+        if let Some(trigger_mode) = req.trigger_mode {
+            settings.island_trigger_mode = trigger_mode;
+        }
+        if let Some(compact_style) = req.compact_style {
+            settings.island_compact_style = compact_style;
+        }
+        if let Some(redact_details) = req.redact_details {
+            settings.island_redact_details = redact_details;
+        }
+        if let Some(policies) = req.agent_policies {
+            settings.island_agent_policies = policies;
+        }
+        let enabled = settings.island_enabled;
+        Ui::apply(settings.clone(), cx);
+        if enabled {
+            self.start_island(cx);
+            self.refresh_island(cx);
+        } else {
+            self.stop_island();
+        }
+        self.save_settings(cx);
+        cx.notify();
+        settings
+    }
+
     pub(crate) fn for_each_hosted_view(&self, cx: &mut Context<Self>, mut f: impl FnMut(&mut HostedView, &mut Context<HostedView>)) {
         self.chrome.sidebar.update(cx, &mut f);
         if let Some(slot) = &self.chrome.inspector {
@@ -225,6 +451,10 @@ impl Shell {
                 }
             }
         }
+    }
+
+    pub(super) fn has_active_chrome_drag(&self) -> bool {
+        self.chrome.resizing_sidebar || self.chrome.resizing_inspector || self.chrome.dragging_split.is_some() || self.chrome.window_drag_origin.is_some()
     }
 
     pub(super) fn on_mouse_up(&mut self, cx: &mut Context<Self>) {

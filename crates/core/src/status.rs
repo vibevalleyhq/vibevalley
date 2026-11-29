@@ -31,11 +31,20 @@ pub(crate) fn session_of<'a>(state: &'a SpaceState, id: &str) -> Option<&'a Sess
 
 /// `sessionOnIssue`: the latest hired of those on the issue.
 pub(crate) fn session_on_issue<'a>(state: &'a SpaceState, issue: &str) -> Option<&'a Session> {
+    let item = state.issues.iter().find(|i| i.id == issue)?;
     let mut on: Option<&Session> = None;
-    for h in &state.sessions {
-        if h.issue_id() == Some(issue) && !h.is_readonly_issue_helper() && on.is_none_or(|o| h.hired_at >= o.hired_at) {
+    for exec in item.executions() {
+        if let Some(h) = session_of(state, exec.session())
+            && !h.is_readonly_issue_helper()
+            && on.is_none_or(|o| h.hired_at >= o.hired_at)
+        {
             on = Some(h);
         }
+    }
+    if on.is_none()
+        && let Some(latest) = item.latest_session_id()
+    {
+        on = session_of(state, latest).filter(|h| !h.is_readonly_issue_helper());
     }
     on
 }
@@ -197,20 +206,17 @@ struct Lookup<'a> {
 
 fn lookup_of<'a>(issues: &'a [Issue], sessions_slice: &'a [Session]) -> Lookup<'a> {
     let mut sessions = HashMap::new();
-    let mut refining = HashMap::new();
     for h in sessions_slice {
         sessions.insert(h.id.as_str(), h);
-        if h.is_refining()
-            && let Some(issue) = h.issue_id()
-        {
-            refining.entry(issue).or_insert_with(|| IssueRefining {
-                session: h.id.clone(),
-                name: h.name.clone(),
-            });
-        }
     }
+    let mut refining = HashMap::new();
     let mut children: HashMap<&str, Vec<&Issue>> = HashMap::new();
     for item in issues {
+        if let Some(ref r) = item.refining
+            && !sessions.get(r.session.as_str()).is_some_and(|h| matches!(h.phase, Phase::Closed(_)))
+        {
+            refining.insert(item.id.as_str(), r.clone());
+        }
         if let Some(parent) = &item.parent {
             children.entry(parent.as_str()).or_default().push(item);
         }

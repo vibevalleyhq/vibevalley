@@ -1,6 +1,7 @@
 {
   "panel": {
     "harvest": "Harvest {name}'s plot",
+    "helper": "{name} · Task guide",
     "sow": "Sow · plot {plot}",
     "water": "Water {name}",
     "shop": "Farm Shop"
@@ -29,6 +30,9 @@
     "liftRoof": "Lift roof",
     "closeRoof": "Close roof",
     "resetCamera": "Reset",
+    "village": "Village",
+    "town": "Town",
+    "overview": "Overview",
     "phone": "Phone",
     "enter": "Enter",
     "backToYard": "Back to yard",
@@ -91,6 +95,18 @@
     "letGo": "Let it go",
     "take": "Harvest, merge into {base}",
     "resolve": "Have it resolve the conflict"
+  },
+  "helper": {
+    "idle": "Currently idle and suited for {role} tasks. Sow a new ticket for it or open its profile.",
+    "orchestratorIdle": "The lead assistant breaks down requests, dispatches helpers and tracks reviews. Open chat to assign work.",
+    "workingOn": "Working on ticket",
+    "reviewReady": "Ready for your review and harvest",
+    "askingYou": "Waiting for your answer",
+    "openIssue": "Open ticket",
+    "goReview": "Review ticket",
+    "sowWith": "Sow a ticket",
+    "openChat": "Talk in chat",
+    "openAgents": "View teammate"
   },
   "plotOf": "{name}'s plot"
 }

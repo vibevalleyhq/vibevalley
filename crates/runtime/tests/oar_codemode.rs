@@ -492,7 +492,7 @@ async fn path3_codemode_combines_local_grep_and_oar_run_and_default_experiments_
     assert!(h_def.extension_names().is_empty());
     h_def.close().await;
 
-    // 2. Enabled flags mount codemode + oar + tree_branch and let run_code compose grep + oar_run.
+    // 2. Enabled flags mount codemode + oar and let run_code compose grep + oar_run.
     let mut reg = Registry::new();
     reg.register(Arc::new(ScriptedRuntime::new(
         "scripted",
@@ -511,13 +511,12 @@ async fn path3_codemode_combines_local_grep_and_oar_run_and_default_experiments_
     harness.with_experiments(
         &ExperimentFlags {
             codemode: true,
-            tree_branch: true,
             oar_delegate: true,
         },
         Some((Arc::new(reg), OarPolicy::default())),
     );
     harness.recover().await.unwrap();
-    assert_eq!(harness.extension_names(), vec!["governance", "codemode", "oar", "tree_branch"]);
+    assert_eq!(harness.extension_names(), vec!["governance", "codemode", "oar"]);
 
     let script = format!(
         r#"

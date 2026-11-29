@@ -343,7 +343,7 @@ export function buildRepoTree(args: {
       if (!wp || seenGroupPaths.has(wp)) continue;
       seenGroupPaths.add(wp);
       const wtProj = byPath.get(wp);
-      const iid = sessionIssueId(s);
+      const iid = sessionIssueId(s.id, issues);
       const issue = iid ? issueMap.get(iid) : undefined;
       const branch = wtProj?.branch;
       const label = issue ? `#${issue.number} ${issue.title}` : branch || s.brief || s.name;

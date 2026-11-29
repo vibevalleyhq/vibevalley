@@ -1,17 +1,28 @@
 import type { IconName } from "../ui/icons";
 
+const contribute = {
+  title: "怎么参与贡献",
+  ideaTitle: "提点子就够了，不用写代码 PR",
+  ideaText:
+    "如果你有好点子，直接在 GitHub 提交 Issue 说明场景即可。与 VibeValley 方向一致的点子，会由作者自费消耗 token 亲自实现，并把你的名字写进 README 的 Idea Contributors（点子贡献榜）。",
+  forkTitle: "方向不同或跨平台，欢迎直接 Fork",
+  forkText:
+    "如果你需要不一样的产品取舍——例如保留跨平台的 Rust 服务端与 @vibevalley/protocol 协议层，把原生桌面端从 apps/mac 换成 Windows 或 Linux 客户端——欢迎在 Apache 2.0 许可下直接 Fork 演进。",
+};
+
 export const zh = {
   lang: "zh-CN",
   home: "/",
   other: { label: "EN", href: "/en/", name: "English" },
   title: "码农场物语 · VibeValley",
-  description: "在 Mac 上把工单交给 Claude Code、Codex 等编码 agent。到纸艺农场看进度，在原生工作台查看改动、运行检查、合进主分支。",
+  description:
+    "原生 macOS 个人上下文与编码 Agent 工作台：把协同笔记、工单、频道、记忆与本机 Git 工作区收在同一处，在纸雕农场里看着 Claude Code、Codex 与 Antigravity 干活。",
   nav: { how: "怎么玩", features: "能做什么", screens: "看看农场", start: "开始种地", github: "GitHub" },
   hero: {
     name: "码农场物语",
     aka: "VibeValley",
     tagline: "写代码，如收菜。",
-    lead: "一群编码 agent，住在一座手作纸艺农场里，替你写代码、跑测试。",
+    lead: "面向 Mac 的个人上下文与编码 Agent 工作台，在手作纸雕农场里把笔记、工单、对话与 Git 工作区收在一起。",
     // A day on the farm, a line for each hour as the page goes down; every line ends on the same rhyme.
     verses: {
       morning: ["清早说一句，", "活儿派出来。"],
@@ -19,7 +30,7 @@ export const zh = {
       evening: ["傍晚田头坐，", "汇报一排排。"],
       night: ["夜里你睡下，", "它们接着栽。"],
     },
-    primary: "查看 Mac 版源码",
+    primary: "查看源码",
     secondary: "怎么玩",
     hours: "换个时辰",
     hour: { morning: "清晨", day: "白天", evening: "傍晚", night: "夜里" },
@@ -27,7 +38,7 @@ export const zh = {
   },
   parade: {
     title: "帮工上工了",
-    text: "七种小动物，四套衣服。每个帮工都是你电脑上真实的编码 agent：Claude Code、Codex、OpenCode，或 VibeValley 自带的那一台。",
+    text: "七种小动物，四套衣服。每个帮工都是你电脑上真实的编码环境：Claude Code、Codex、Antigravity，或 VibeValley 自带的那一台。",
   },
   harvest: {
     title: ["一觉醒过来，", "满园都是菜。"],
@@ -57,97 +68,100 @@ export const zh = {
     title: "能做什么",
     // The farm's numbers (src/base/facts.ts), what each counts.
     tally: {
-      views: "种视图：工作台和纸艺农场",
+      views: "种视图：工作台和纸雕农场",
       looks: "种帮工：7 种小动物 × 4 套衣服",
-      plots: "块地一起开工，每个仓库默认 3 块",
+      plots: "块庭院田地，前 6 块并发开工（每仓默认 3 块）",
       achievements: "个成就",
       games: "个农场掌机小游戏",
       connectors: "个聊天软件能派活：微信、飞书、QQ",
     },
     items: [
       {
-        icon: "board" as IconName,
-        title: "一句话，派出一队人",
-        text: "你只和助手说话，打字或按住说话都行。它把一句话拆成工单，按档案挑帮工、开分支，派出去；帮工在田头每件活的工单串里确认、提问、汇报，你随时插话。",
+        icon: "book" as IconName,
+        title: "统一个人上下文，不做重型编排",
+        text: "模型和编码手自己足够能干，VibeValley 把重心放在个人上下文：3+1 协同笔记（doc 文档、base 多维库、canvas 白板、media 工程）基于 Loro 实时共编，工单内嵌笔记正文、双向链接与持久记忆。",
       },
       {
         icon: "branch" as IconName,
-        title: "几块地一起种",
-        text: "最多 6 个帮工同时干活（每个仓库默认 3 个），各在自己工单的 worktree 和分支上，互不踩脚。派不出去的排队，空出地来自动接上。",
+        title: "分田隔离，并发不踩脚",
+        text: "最多 6 路并发（每个仓库默认 3 路），每件活独占分支与 Git worktree；庭院内共有 9 块地实时映出进度与解锁装饰，排不上的自动入队。",
       },
       {
         icon: "checklist" as IconName,
-        title: "收不收由你",
-        text: "做完的活先给你看提交、diff 和会不会冲突，你说「完成」才合进主分支。长任务拆成有先后的子工单；修 bug 先写一个会失败的验收测试，后面的子工单改不了它，最后一步要让它通过。",
+        title: "交付凭据清晰，由人掌闸",
+        text: "做完的活先给你看提交、Diff、冲突与交付凭据，确认后再合并或提 PR。长任务拆成带阻塞关系的子工单，逐步验收。",
       },
       {
         icon: "history" as IconName,
-        title: "重开后接着看",
-        text: "工单保留帮工的每轮记录。重新打开工作台，可以看上次汇报、还有哪条问题等你回答，也可以打开工作目录核对改动。",
+        title: "全轮次轨迹与跨轮记忆",
+        text: "工单保留每轮会话轨迹与思考、工具、耗时记录；关掉重开也能接上上次的汇报和待回答的问题，记住你的偏好与项目规范。",
       },
       {
         icon: "layout" as IconName,
-        title: "工作台和农场",
-        text: "工作台照 Linear：看板、工单详情、每一步的轨迹，哪一步不对就在那一步写评论。农场把同样的状态画出来：每个仓库是一座岛，在做的工单是一块地。",
+        title: "原生工作台与 3D 纸雕农场",
+        text: "工作台照 Linear 组织看板、工单、笔记、内置终端与文件查看；Rust wgpu 画出 3D Papertrails 江南院落，昼夜光影与庄稼都从同一份切片投影出来。",
       },
       {
         icon: "message" as IconName,
-        title: "在聊天里派活",
-        text: "在田头给助手分派工单，在工单串里回答帮工。配置微信、飞书或 QQ 连接后，也可以从对应聊天会话给助手发消息。",
+        title: "频道对话与微信 / 飞书 / QQ 派活",
+        text: "在频道与工单话题里和主助手、执行会话随时插话；接入微信、飞书或 QQ 后，出门也能在熟悉聊天工具里派单看汇报。",
       },
       {
-        icon: "clock" as IconName,
-        title: "少操心",
-        text: "「每天九点跑一遍测试」这样的定时任务；不调模型的巡查，提醒没人回的提问、没动静的帮工、做完没收的活；每台农机的额度和每日预算，用完了就不再派。",
+        icon: "spark" as IconName,
+        title: "C/S 就绪架构，手机也能配对",
+        text: "Rust 服务端（SQLite / PostgreSQL + 6 路切片流）与客户端清晰解耦，天然支持转为独立 C/S 部署；打开受认证远程门即可配对 iOS / Android 伴侣应用与命令行。",
       },
       {
         icon: "home" as IconName,
-        title: "全在你的电脑上",
-        text: "服务端只听 127.0.0.1，数据在你的家目录（~/.vibevalley）；帮工的记性、档案和笔记都在本机。",
+        title: "本机优先，低开销看护",
+        text: "默认仅监听 127.0.0.1，数据与记忆留在你的 ~/.vibevalley；内置定时任务、零模型巡查与每台环境的额度／每日预算上限。",
       },
     ],
   },
   runtimes: {
     title: "你的农机",
-    text: "帮工开的是你电脑上装好、登录好的编码 agent，由 oar 统一驱动，每台的额度和花费都看得见。VibeValley 也自带一台，只要 DeepSeek 的钥匙。",
+    text: "帮工开的是你电脑上装好、登录好的编码环境，由 oar 统一驱动，每台的额度和花费都看得见。VibeValley 也自带一台，只要 DeepSeek 的钥匙。",
     own: "VibeValley 自带",
   },
   devices: {
-    title: "在 Mac 上照看农场",
-    text: "每块地对应一张工单。点进地块看帮工的汇报，切到工作台审查改了哪些文件。",
-    note: "工作台内置终端。打开工单的工作目录，就能在同一个窗口查看 Git 改动或运行项目检查。",
-    shot: "Mac 原生应用里的纸艺农场与工作台导航",
+    title: "Mac 桌面工作台与移动远程伴侣",
+    text: "在 Mac 原生应用里照看纸雕院落、协同笔记、工单看板与内置终端；打开受认证的 Tailscale / 局域网远程门后，还能用原生移动客户端随时处理收件箱与频道消息。",
+    note: "服务端（vibevalley-server）与客户端天然分离，既可内嵌在本机 Mac 应用里零延迟启动，也能独立运行为个人中枢服务器。",
+    shot: "Mac 原生应用里的纸雕农场与工作台导航",
   },
   screens: {
     title: "看看农场",
     items: [
-      { image: "native-farm", caption: "Mac 上的农场：田地、帮工与工具栏" },
+      { image: "native-farm", caption: "Mac 上的农场：9 块庭院田地、帮工偶人与昼夜纸雕" },
       { image: "native-workbench", caption: "工单看板：待办、开工中、等着看和已完成" },
-      { image: "native-chat", caption: "Mac 工作台里的频道和田头消息" },
+      { image: "native-chat", caption: "Mac 工作台里的频道、工单话题与实时流输出" },
+      { image: "native-notes", caption: "3+1 协同笔记：块级文档、多维库、画布与双向链接" },
     ],
     open: "点开看大图",
     close: "关上",
   },
   safety: {
-    title: "先说清楚",
-    text: "帮工没有权限确认、不开沙箱，能在这台电脑上执行任意命令。服务端只听 127.0.0.1，不要把它暴露到网络上；只把你愿意交给编码 agent 的项目放进工作目录。",
-    wip: "代码还在密集调整：概念、接口和存盘格式都还会变，可能会有 bug。升级前先备份农场的数据，遇到问题欢迎在 GitHub 上提 issue。",
+    title: "先说清楚：0.1–0.4 极不稳定，风险自担",
+    text: "Use at your own risk：编码 Agent 会话没有逐条权限确认、不开沙箱，能在本机直接执行命令与读写文件。服务端默认只监听 127.0.0.1，切勿暴露到公网；仅将信任的仓库放入工作区。",
+    wip: "0.1–0.4 版本处于高频破坏性迭代期，概念、接口、数据库表与存盘格式都会大幅调整且内部不留兼容层，升级前请备份 $VIBEVALLEY_HOME；0.5+ 版本起将进入稳定期。",
   },
   start: {
     title: "开始种地",
     needs: "需要",
     list: [
-      "Apple 芯片 Mac，macOS 14 或更新版本",
+      "Apple 芯片 Mac，macOS 14 或更新版本（服务端与命令行也可独立运行）",
       "构建工具：Xcode（含 Swift 6）、Rust、Zig 和 Vite+（vp）",
-      "使用帮工：在 Mac 上安装并登录 Claude Code、Codex 等编码 agent",
-      "使用内置助手：配置 DeepSeek API 密钥",
+      "使用帮工：在 Mac 上安装并登录 Claude Code、Codex、Antigravity 等编码环境",
+      "使用内置助手与运行时：配置 DeepSeek API 密钥",
     ],
     build: "从源码构建 Mac 版",
-    more: "应用、DMG、更新用的 ZIP 和 release.json 都写入 apps/mac/dist。",
-    readme: "阅读原生版 README",
+    more: "应用、DMG、更新用的 ZIP 和 release.json 写入 apps/mac/dist；完整命令见",
+    readme: "阅读 README",
     copy: "复制",
     copied: "复制好了",
+    contribute,
   },
+  contribute,
   footer: {
     license: "Apache 2.0 开源",
     top: "回到顶上",

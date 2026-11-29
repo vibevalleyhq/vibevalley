@@ -11,7 +11,7 @@ use vibevalley_oar::{
 };
 
 use crate::ai::OpenAiClient;
-use crate::ai::models::{DEFAULT_MODEL, catalog, find_model};
+use crate::ai::models::{DEFAULT_MODEL, catalog, find_model, strip_provider_prefix};
 use crate::ai::types::ModelClient;
 use crate::core::events::Brain;
 use crate::extensions::budget::BudgetExtension;
@@ -23,7 +23,7 @@ use crate::extensions::todo::{TodoExtension, todo_tools};
 use crate::harness::{Harness, SharedExecution, WorkersOnly, worker_conversation};
 use crate::resources::mcp::{McpConfig, McpHub};
 use crate::resources::skills::{LoadSkill, default_skill_dirs, scan_skills, skill_index};
-use crate::tools::{TypedToolAdapter, Workspace, coding_tools, read_only_tools};
+use crate::tools::{SearchResolver, SearchSettings, TypedToolAdapter, Workspace, coding_tools, read_only_tools, web_tools};
 
 use super::driver::WorkerDriver;
 
@@ -47,6 +47,7 @@ pub struct VibeValleyRuntime {
     /// Directory of standalone worker data.
     dir: PathBuf,
     client: Option<Arc<dyn ModelClient>>,
+    search: SearchResolver,
     execution: Arc<OnceLock<SharedExecution>>,
     init: AsyncMutex<()>,
 }
@@ -72,9 +73,15 @@ impl VibeValleyRuntime {
             key,
             dir,
             client: None,
+            search: Arc::new(SearchSettings::from_env),
             execution: Default::default(),
             init: Default::default(),
         }
+    }
+
+    pub fn with_search(mut self, resolver: SearchResolver) -> Self {
+        self.search = resolver;
+        self
     }
 
     pub fn with_execution(mut self, execution: Arc<OnceLock<SharedExecution>>) -> Self {
@@ -200,14 +207,21 @@ impl Runtime for VibeValleyRuntime {
     fn open(&self, opts: SessionOptions) -> BoxFuture<'_, Result<Arc<dyn Session>>> {
         Box::pin(async move {
             check_cwd(&opts.cwd)?;
-            let requested_model = opts.model.as_deref().filter(|m| !m.is_empty()).unwrap_or(DEFAULT_MODEL);
-            let Some(model_spec) = find_model(requested_model) else {
+            let requested_raw = opts.model.as_deref().map(str::trim).unwrap_or("");
+            let model = if requested_raw.is_empty() {
+                find_model(DEFAULT_MODEL)
+                    .map(|spec| spec.id.to_string())
+                    .unwrap_or_else(|| DEFAULT_MODEL.to_string())
+            } else if let Some(spec) = requested_raw.strip_prefix("deepseek-official/").and_then(find_model) {
+                spec.id.to_string()
+            } else if strip_provider_prefix(requested_raw).trim().is_empty() {
                 return Err(AgentError::Unsupported {
                     option: "model".into(),
-                    reason: format!("{ID} has no model `{requested_model}`"),
+                    reason: format!("{ID} has no model `{requested_raw}`"),
                 });
+            } else {
+                requested_raw.to_string()
             };
-            let model = model_spec.id.to_string();
             let shared = self.execution().await?;
             if let Some(id) = &opts.resume {
                 if !id.starts_with("vv-") || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
@@ -256,6 +270,7 @@ impl Runtime for VibeValleyRuntime {
                 skills: Box::new(move || scan_skills(&dirs)),
             }));
             brain.tools.extend(todo_tools(Default::default()));
+            brain.tools.extend(web_tools(self.search.clone()));
             if opts.permission_mode != PermissionMode::Plan {
                 brain.tools.push(Box::new(TypedToolAdapter(SpawnAgent { parent: "VibeValley".into() })));
             }

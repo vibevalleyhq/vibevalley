@@ -32,6 +32,9 @@ pub struct VvGenUiProps {
     /// When true, streams incremental JSONL prefixes without finalizing an incomplete trailing line.
     #[prop(default)]
     pub streaming: Prop<bool>,
+    /// Optional external JSON object state patch synced bidirectionally into the runtime store.
+    #[prop(default)]
+    pub state_json: Prop<Option<SharedString>>,
 }
 
 /// Payload emitted when an interactive control inside [`VvGenUi`] triggers an action or state update.
@@ -41,6 +44,8 @@ pub struct VvGenUiActionEvent {
     pub action: SharedString,
     /// Serialized string payload associated with the action.
     pub payload: SharedString,
+    /// Serialized full JSON state object snapshot after the action.
+    pub state_json: SharedString,
 }
 
 /// Events emitted by [`VvGenUi`].
@@ -55,6 +60,7 @@ struct GenUiSession {
     initialized: bool,
     last_spec: SharedString,
     last_streaming: bool,
+    last_state_json: Option<SharedString>,
     is_single_doc: bool,
     runtime: GenUiRuntime,
     errors: Vec<String>,
@@ -67,6 +73,7 @@ impl GenUiSession {
             initialized: false,
             last_spec: SharedString::default(),
             last_streaming: false,
+            last_state_json: None,
             is_single_doc: false,
             runtime: GenUiRuntime::new(),
             errors: Vec::new(),
@@ -88,11 +95,33 @@ impl GenUiSession {
         doc
     }
 
-    /// Syncs `spec`/`streaming` into the incremental runtime, returning `true` only when
-    /// the resolved UI tree or fallback view needs re-rendering.
-    fn sync(&mut self, spec: &SharedString, streaming: bool) -> bool {
-        if self.initialized && *spec == self.last_spec && streaming == self.last_streaming {
+    fn apply_external_state_json(&mut self, state_json: Option<&SharedString>) -> bool {
+        if self.last_state_json.as_ref() == state_json {
             return false;
+        }
+        self.last_state_json = state_json.cloned();
+        let Some(raw) = state_json.map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+            return false;
+        };
+        let Ok(patch) = serde_json::from_str::<std::collections::BTreeMap<String, StateValue>>(raw) else {
+            return false;
+        };
+        let prev_rev = self.runtime.state_revision();
+        for (key, value) in patch {
+            let _ = self.runtime.set_state(key, value);
+        }
+        self.runtime.state_revision() != prev_rev
+    }
+
+    fn serialize_state_json(&self) -> SharedString {
+        SharedString::from(serde_json::to_string(self.runtime.state().entries()).unwrap_or_else(|_| "{}".to_owned()))
+    }
+
+    /// Syncs `spec`/`streaming`/`state_json` into the incremental runtime, returning `true` only when
+    /// the resolved UI tree or fallback view needs re-rendering.
+    fn sync(&mut self, spec: &SharedString, streaming: bool, state_json: Option<&SharedString>) -> bool {
+        if self.initialized && *spec == self.last_spec && streaming == self.last_streaming {
+            return self.apply_external_state_json(state_json);
         }
 
         // Preserve user state edits and incremental node generations while streaming JSONL prefixes.
@@ -113,6 +142,7 @@ impl GenUiSession {
             }
             self.last_spec = spec.clone();
             self.last_streaming = streaming;
+            let _ = self.apply_external_state_json(state_json);
 
             let tree_changed = self.runtime.doc().generation != prev_doc_gen
                 || self.runtime.state_revision() != prev_state_rev
@@ -127,6 +157,7 @@ impl GenUiSession {
         self.errors.clear();
         self.is_single_doc = false;
         self.resolved_cache = None;
+        self.last_state_json = None;
 
         let trimmed = spec.trim();
         if !trimmed.is_empty() {
@@ -151,6 +182,7 @@ impl GenUiSession {
             }
         }
 
+        let _ = self.apply_external_state_json(state_json);
         self.last_spec = spec.clone();
         self.last_streaming = streaming;
         true
@@ -185,7 +217,8 @@ pub fn VvGenUi(props: VvGenUiProps, cx: Scope<VvGenUiEvent>) -> impl IntoElement
     effect(move || {
         let spec = props.spec.get();
         let streaming = props.streaming.get();
-        if sync_session.borrow_mut().sync(&spec, streaming) {
+        let state_json = props.state_json.get();
+        if sync_session.borrow_mut().sync(&spec, streaming, state_json.as_ref()) {
             render_rev.update(|n| *n = n.wrapping_add(1));
         }
     });
@@ -195,10 +228,11 @@ pub fn VvGenUi(props: VvGenUiProps, cx: Scope<VvGenUiEvent>) -> impl IntoElement
         let _state_rev = revision.get();
         let spec = props.spec.get_untracked();
         let streaming = props.streaming.get_untracked();
+        let state_json = props.state_json.get_untracked();
 
         let (resolved, first_error) = {
             let mut guard = session.borrow_mut();
-            guard.sync(&spec, streaming);
+            guard.sync(&spec, streaming, state_json.as_ref());
             let doc = guard.resolve_cached();
             let err = guard.errors.first().cloned();
             (doc, err)
@@ -226,12 +260,17 @@ pub fn VvGenUi(props: VvGenUiProps, cx: Scope<VvGenUiEvent>) -> impl IntoElement
         let session_for_update = Rc::clone(&session);
         let updater: StateUpdater = Rc::new(move |key: &str, value: StateValue| {
             let summary = format_state_value_summary(&value);
-            let changed = session_for_update.borrow_mut().runtime.set_state(key.to_owned(), value).is_ok();
-            if changed {
+            let snapshot = {
+                let mut guard = session_for_update.borrow_mut();
+                let changed = guard.runtime.set_state(key.to_owned(), value).is_ok();
+                changed.then(|| guard.serialize_state_json())
+            };
+            if let Some(state_json) = snapshot {
                 revision.update(|n| *n = n.saturating_add(1));
                 cx.emit(VvGenUiEvent::Action(VvGenUiActionEvent {
                     action: SharedString::from("state_change"),
                     payload: SharedString::from(format!("{key}={summary}")),
+                    state_json,
                 }));
             }
         });

@@ -15,14 +15,14 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
         tick_crons: false,
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
     let ok = |op: &str, p: Value| {
@@ -63,9 +63,10 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     let id = issue["id"].as_str().unwrap().to_string();
     ok("issue.status.update", json!({ "id": id, "status": "todo" }));
     let session = crate::support::wait_until_transition(app.ctx(), Duration::from_secs(30), "the session", || {
+        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         crate::support::board_sessions(app.test_internals().board)
             .into_iter()
-            .find(|x| x.issue_id() == Some(id.as_str()))
+            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))
     });
     let asked = crate::support::wait_until_live(app.ctx(), Duration::from_secs(30), "the first words", || {
         let events = ok("session.event.list", json!({ "id": session.id }));
@@ -84,19 +85,19 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     ok("memory.delete", json!({ "agent": a, "memory": mid }));
     let gone = call("memory.delete", json!({ "agent": a, "memory": mid }));
     assert_eq!(gone.biz_code, BizCode::MemoryNotFound.code());
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
 fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
     use vibevalley_server::agent::memory::{By, Note};
     let home = tempfile::tempdir().unwrap();
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         ..vibevalley_server::Config::under(home.path())
-    })
+    }))
     .unwrap();
     let notes = &app.test_internals().agent.memory;
     crate::support::block_on(async {
@@ -122,7 +123,7 @@ fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
         let after: Vec<_> = notes.list_async("helper").await.unwrap().into_iter().map(|note| note.text).collect();
         assert_eq!(after, ["Replacement", "Keep my preference"]);
     });
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -195,7 +196,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
             }),
         ])),
     });
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         model_client: Some(model),
         probe_runtimes: false,
@@ -203,7 +204,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         tick_crons: false,
         orchestrator_listens: true,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
 
     let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
@@ -300,5 +301,5 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         "compaction episode must never be auto-injected into orchestrator prompt"
     );
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }

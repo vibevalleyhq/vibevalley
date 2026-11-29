@@ -2,25 +2,33 @@ import { Scroll, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence } from "@vibevalley/protocol";
+import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
 
+import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import type { Picture } from "../../../design/Lightbox";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
-import { type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
+import { type BlockEditorCaretRect, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
 import {
+  addTableColumn,
+  addTableRow,
+  type BlockDropTarget,
   type BlockFocusTarget,
+  type BlockSuggestionDiff,
   type BlockType,
   extractBlockTitle,
   isTurnIntoActive,
   makeBlockId,
+  resetColumnsRatio,
+  setColumnsCount,
   slashCommandLabel,
   TURN_INTO_OPTIONS,
   turnBlockInto,
 } from "./docOps";
+import { DollyMotionBlockView } from "./DollyMotionBlockView";
 import {
   BaseEmbedBlockView,
   ChartBlockView,
@@ -36,6 +44,8 @@ import { HeadingBlockView, TodoBlockView } from "./HeadingTodoBlocks";
 import { ListBlockView, QuoteBlockView } from "./ListQuoteBlocks";
 import type { DocAnnotationIndex, DocAnnotationRef } from "./mediaAnnotationModel";
 import { ProseBlockView } from "./ProseBlockView";
+import { RichEmbedBlockView } from "./RichEmbedBlockView";
+import { RichInlineBlockBridgeContext, type RichInlineBlockBridge } from "./RichInlineField";
 import {
   BookmarkBlockView,
   CalloutBlockView,
@@ -47,6 +57,9 @@ import {
   TocBlockView,
   ToggleBlockView,
 } from "./StructuredBlocks";
+import { SvgArtifactBlockView } from "./SvgArtifactBlockView";
+import { TypstBlockView } from "./TypstBlockView";
+import { WidgetBlockView } from "./WidgetBlockView";
 
 export type { BlockEditorProbeSnapshot, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 
@@ -61,20 +74,44 @@ interface BlockItemProps {
   readonly focusedBlockId?: string | undefined;
   readonly focusRequest?: FocusRequest | undefined;
   readonly highlighted?: boolean | undefined;
+  readonly selected?: boolean | undefined;
+  readonly dropTarget?: BlockDropTarget | undefined;
+  readonly blockSuggestion?: BlockSuggestionDiff | undefined;
   readonly presences?: readonly NotePresence[] | undefined;
   readonly depth?: number | undefined;
   readonly embedded?: boolean | undefined;
   readonly compactGutter?: boolean | undefined;
+  readonly isSelectedFn?: ((id: string) => boolean) | undefined;
+  readonly suggestionForFn?: ((id: string) => BlockSuggestionDiff | undefined) | undefined;
+  readonly getGapFromPrevBlockBottom?: ((blockId: string) => number) | undefined;
   readonly onFocusBlock?: ((id: string) => void) | undefined;
   readonly onRequestFocus?: ((target: BlockFocusTarget) => void) | undefined;
   readonly onFocusAdjacent?: ((id: string, dir: "prev" | "next") => void) | undefined;
+  readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
   readonly onSplitBlock?: ((id: string, selStart: number, selEnd: number) => void) | undefined;
   readonly onMergeBackward?: ((id: string) => void) | undefined;
   readonly onUpdateBlock: (id: string, next: DocBlock) => void;
+  readonly onInsertBefore?: ((beforeId: string, newBlock: DocBlock) => void) | undefined;
   readonly onInsertAfter: (afterId: string, newBlock: DocBlock) => void;
   readonly onMoveBlock: (id: string, direction: "up" | "down") => void;
   readonly onDuplicateBlock: (id: string) => void;
   readonly onDeleteBlock: (id: string) => void;
+  readonly onPasteMarkdownBlocks?: ((blockId: string, blocks: readonly DocBlock[], beforeText: string, afterText: string) => void) | undefined;
+  readonly onRegisterCaretResolver?: ((blockId: string, resolver: ((charOffset: number) => BlockEditorCaretRect | undefined) | undefined) => void) | undefined;
+  readonly onUndoFallback?: (() => boolean) | undefined;
+  readonly onRedoFallback?: (() => boolean) | undefined;
+  readonly onStartDragBlock?: ((blockId: string, pagePosition: { readonly x: number; readonly y: number }, shiftKey: boolean) => void) | undefined;
+  readonly onSelectBlockPress?: ((blockId: string, shiftKey: boolean) => void) | undefined;
+  readonly onRemoveColumn?: ((columnsBlockId: string, colIdx: number) => void) | undefined;
+  readonly onUnstackColumns?: ((columnsBlockId: string) => void) | undefined;
+  readonly onBlockLayout?:
+    | ((blockId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
+    | undefined;
+  readonly onColumnLayout?:
+    | ((columnsBlockId: string, colIdx: number, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
+    | undefined;
+  readonly onAcceptSuggestion?: ((suggestionId: SuggestionId) => void) | undefined;
+  readonly onRejectSuggestion?: ((suggestionId: SuggestionId) => void) | undefined;
   readonly onCreateIssueFromBlock?: ((title: string, blockId: string) => Promise<IssueId | undefined>) | undefined;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
@@ -88,11 +125,13 @@ interface BlockItemProps {
   readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
   readonly onSelectReviewRow?: ((rowId: string, ref?: DocAnnotationRef) => void) | undefined;
   readonly onCreateIssueFromAnnotation?: ((ann: MediaAnnotation, blockId: string) => Promise<IssueId | undefined>) | undefined;
+  readonly onRequestAiImage?: ((afterBlockId: string) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }
 
 const menuPopupClass = `min-w-52 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "list", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
 
 function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChild?: () => DocBlock | undefined): JSX.Element {
   return (
@@ -106,23 +145,44 @@ function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChi
       issues={props.issues}
       focusedBlockId={props.focusedBlockId}
       focusRequest={props.focusRequest}
+      selected={props.isSelectedFn?.(child().id)}
+      dropTarget={props.dropTarget}
+      blockSuggestion={props.suggestionForFn?.(child().id)}
       presences={props.presences}
       depth={(props.depth ?? 0) + 1}
       embedded={false}
       compactGutter={props.compactGutter}
+      isSelectedFn={props.isSelectedFn}
+      suggestionForFn={props.suggestionForFn}
+      getGapFromPrevBlockBottom={props.getGapFromPrevBlockBottom}
       onFocusBlock={props.onFocusBlock}
       onRequestFocus={props.onRequestFocus}
       onFocusAdjacent={props.onFocusAdjacent}
+      onExtendSelection={props.onExtendSelection}
       onSplitBlock={props.onSplitBlock}
       onMergeBackward={props.onMergeBackward}
       onUpdateBlock={props.onUpdateBlock}
+      onInsertBefore={props.onInsertBefore}
       onInsertAfter={props.onInsertAfter}
       onMoveBlock={props.onMoveBlock}
       onDuplicateBlock={props.onDuplicateBlock}
       onDeleteBlock={props.onDeleteBlock}
+      onPasteMarkdownBlocks={props.onPasteMarkdownBlocks}
+      onRegisterCaretResolver={props.onRegisterCaretResolver}
+      onUndoFallback={props.onUndoFallback}
+      onRedoFallback={props.onRedoFallback}
+      onStartDragBlock={props.onStartDragBlock}
+      onSelectBlockPress={props.onSelectBlockPress}
+      onRemoveColumn={props.onRemoveColumn}
+      onUnstackColumns={props.onUnstackColumns}
+      onBlockLayout={props.onBlockLayout}
+      onColumnLayout={props.onColumnLayout}
+      onAcceptSuggestion={props.onAcceptSuggestion}
+      onRejectSuggestion={props.onRejectSuggestion}
       onCreateIssueFromBlock={props.onCreateIssueFromBlock}
       onOpenNote={props.onOpenNote}
       onOpenIssue={props.onOpenIssue}
+      onRequestAiImage={props.onRequestAiImage}
       onScrollToBlock={props.onScrollToBlock}
       onOpenLightbox={props.onOpenLightbox}
       onOpenMediaLightbox={props.onOpenMediaLightbox}
@@ -159,6 +219,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               onDelete={() => props.onDeleteBlock(b().id)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
+              onRequestAiImage={props.onRequestAiImage}
               onEditorTelemetry={props.onEditorTelemetry}
             />
           )}
@@ -263,6 +324,8 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               notes={props.notes}
               issues={props.issues}
+              focusRequest={props.focusRequest}
+              onFocus={() => props.onFocusBlock?.(b().id)}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
@@ -279,6 +342,8 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               notes={props.notes}
               issues={props.issues}
+              focusRequest={props.focusRequest}
+              onFocus={() => props.onFocusBlock?.(b().id)}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
@@ -289,7 +354,14 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
     case "code":
       return (
         <If when={props.block.type === "code" ? props.block : undefined}>
-          {(b) => <CodeBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+          {(b) => (
+            <CodeBlockView
+              block={b()}
+              focusRequest={props.focusRequest}
+              onFocus={() => props.onFocusBlock?.(b().id)}
+              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+            />
+          )}
         </If>
       );
     case "table":
@@ -300,6 +372,8 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               notes={props.notes}
               issues={props.issues}
+              focusRequest={props.focusRequest}
+              onFocus={() => props.onFocusBlock?.(b().id)}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
@@ -332,16 +406,56 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => <MathBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
         </If>
       );
+    case "typst":
+      return (
+        <If when={props.block.type === "typst" ? props.block : undefined}>
+          {(b) => <TypstBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+        </If>
+      );
+    case "svgArtifact":
+      return (
+        <If when={props.block.type === "svgArtifact" ? props.block : undefined}>
+          {(b) => <SvgArtifactBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+        </If>
+      );
+    case "embed":
+      return (
+        <If when={props.block.type === "embed" ? props.block : undefined}>
+          {(b) => <RichEmbedBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+        </If>
+      );
+    case "motionScene":
+      return (
+        <If when={props.block.type === "motionScene" ? props.block : undefined}>
+          {(b) => <DollyMotionBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+        </If>
+      );
+    case "widget":
+      return (
+        <If when={props.block.type === "widget" ? props.block : undefined}>
+          {(b) => <WidgetBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
+        </If>
+      );
     case "columns":
       return (
         <If when={props.block.type === "columns" ? props.block : undefined}>
-          {(b) => (
-            <ColumnsBlockView
-              block={b()}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              renderChild={(child, prevChild) => renderNestedChild(child, props, prevChild)}
-            />
-          )}
+          {(b) => {
+            const dropCol = () => {
+              const dt = props.dropTarget;
+              return dt?.kind === "into-column" && dt.columnsBlockId === b().id ? dt.colIndex : undefined;
+            };
+            return (
+              <ColumnsBlockView
+                block={b()}
+                dropColumnIndex={dropCol()}
+                onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+                onRemoveColumn={props.onRemoveColumn ? (cIdx) => props.onRemoveColumn?.(b().id, cIdx) : undefined}
+                onUnstack={props.onUnstackColumns ? () => props.onUnstackColumns?.(b().id) : undefined}
+                onColumnLayout={props.onColumnLayout ? (cIdx, bounds) => props.onColumnLayout?.(b().id, cIdx, bounds) : undefined}
+                renderChild={(child, prevChild) => renderNestedChild(child, props, prevChild)}
+              />
+            );
+          }}
         </If>
       );
     case "pageBreak":
@@ -449,6 +563,21 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
   }
 }
 
+function gutterTopClass(block: DocBlock, compact: boolean): string {
+  if (block.type === "todo" || block.type === "list") {
+    return compact ? "top-1" : "top-0.5";
+  }
+  if (block.type === "prose") {
+    return compact ? "top-2" : "top-1.5";
+  }
+  if (block.type === "heading") {
+    if (block.level === 1) return compact ? "top-3" : "top-2.5";
+    if (block.level === 2) return compact ? "top-2.5" : "top-2";
+    return compact ? "top-2" : "top-1.5";
+  }
+  return compact ? "top-2.5" : "top-2";
+}
+
 export function BlockItem(props: BlockItemProps) {
   const rootEmbedded = () => props.embedded === true && (props.depth ?? 0) === 0;
   const compact = () => (props.depth ?? 0) > 0 || props.compactGutter === true;
@@ -456,6 +585,21 @@ export function BlockItem(props: BlockItemProps) {
   const blockPresences = () => filterRemotePresences(props.presences ?? []).filter((p) => p.nodeId === props.block.id || p.selector === props.block.id);
   const isSelectedSubtle = () =>
     !isCardLikeBlock(props.block.type) && (props.focusedBlockId === props.block.id || props.highlighted === true || blockPresences().length > 0);
+  const stripLeadingPlus = (label: string): string => label.replace(/^\+\s*/u, "");
+
+  const dropBefore = () => props.dropTarget?.kind === "before" && props.dropTarget.targetBlockId === props.block.id;
+  const dropAfter = () => props.dropTarget?.kind === "after" && props.dropTarget.targetBlockId === props.block.id;
+  const dropColLeft = () => props.dropTarget?.kind === "column-left" && props.dropTarget.targetBlockId === props.block.id;
+  const dropColRight = () => props.dropTarget?.kind === "column-right" && props.dropTarget.targetBlockId === props.block.id;
+
+  const inlineBridge: RichInlineBlockBridge = {
+    getGapFromPrevBlockBottom: () => props.getGapFromPrevBlockBottom?.(props.block.id) ?? 0,
+    onPasteMarkdownBlocks: (blockId, pastedBlocks, beforeText, afterText) => props.onPasteMarkdownBlocks?.(blockId, pastedBlocks, beforeText, afterText),
+    onRegisterCaretResolver: (blockId, resolver) => props.onRegisterCaretResolver?.(blockId, resolver),
+    onExtendSelection: (blockId, dir) => props.onExtendSelection?.(blockId, dir),
+    onUndoFallback: () => props.onUndoFallback?.() ?? false,
+    onRedoFallback: () => props.onRedoFallback?.() ?? false,
+  };
 
   let blockRef: ViewRef | undefined;
   useVdpNode({
@@ -470,22 +614,72 @@ export function BlockItem(props: BlockItemProps) {
         blockRef = el;
       }}
       testID={`doc-block-${props.block.id}`}
-      class={`group relative flex-row items-start rounded-md pr-1 ${compactLine() ? "py-0" : "py-0.5"} ${rootEmbedded() ? "pl-0" : compact() ? "pl-9" : "pl-14"} ${outerBlockSpacingClass(props.block, props.prevBlock)}`}
+      onLayout={(e) => {
+        props.onBlockLayout?.(props.block.id, {
+          x: e.bounds.origin.x,
+          y: e.bounds.origin.y,
+          width: e.bounds.size.width,
+          height: e.bounds.size.height,
+        });
+      }}
+      class={`group relative flex-row items-start rounded-md pr-1 ${compactLine() ? "py-0" : "py-0.5"} ${
+        rootEmbedded() ? "pl-0" : compact() ? "pl-7" : "pl-11"
+      } ${outerBlockSpacingClass(props.block, props.prevBlock)} ${props.selected === true ? "bg-selected/70" : ""}`}
     >
+      <If when={dropBefore()}>
+        <View testID={`doc-drop-guide-${props.block.id}-before`} class="pointer-events-none absolute top-0 right-1 left-9 z-30 h-0.5 rounded-full bg-accent" />
+      </If>
+      <If when={dropAfter()}>
+        <View
+          testID={`doc-drop-guide-${props.block.id}-after`}
+          class="pointer-events-none absolute right-1 bottom-0 left-9 z-30 h-0.5 rounded-full bg-accent"
+        />
+      </If>
+      <If when={dropColLeft()}>
+        <View
+          testID={`doc-drop-zone-${props.block.id}-left`}
+          class="pointer-events-none absolute top-0 bottom-0 left-9 z-30 w-6 items-center justify-center rounded-l-md border-l-2 border-accent bg-water/20"
+        />
+      </If>
+      <If when={dropColRight()}>
+        <View
+          testID={`doc-drop-zone-${props.block.id}-right`}
+          class="pointer-events-none absolute top-0 right-0 bottom-0 z-30 w-6 items-center justify-center rounded-r-md border-r-2 border-accent bg-water/20"
+        />
+      </If>
+
       <View
-        class={`absolute flex-row items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 ${
-          compactLine() ? "top-0.5" : "top-1"
-        } ${rootEmbedded() ? "-left-8 w-7 pr-0.5" : compact() ? "left-0 w-9 pr-0.5" : "left-0 w-12 pr-1"}`}
+        class={`absolute flex-row items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 ${gutterTopClass(
+          props.block,
+          compact(),
+        )} ${rootEmbedded() ? "-left-10 w-9 pr-0.5" : compact() ? "left-0 w-7 pr-0.5" : "left-0.5 w-10"}`}
       >
         <View
           role="button"
-          focusable={false}
-          testID={`doc-gutter-add-${props.block.id}`}
-          accessibilityLabel={t("web.note.doc.addBlock")}
-          onPress={() => props.onInsertAfter(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
-          class={`${compact() ? "size-4" : "size-5"} shrink-0 items-center justify-center rounded-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus`}
+          testID={`doc-drag-handle-${props.block.id}`}
+          accessibilityLabel={t("web.note.doc.columnsDropHere")}
+          onPressDown={(e) => props.onStartDragBlock?.(props.block.id, e.pagePosition, e.modifiers?.shift === true)}
+          onPress={(e) => {
+            if (e.modifiers?.shift) {
+              props.onSelectBlockPress?.(props.block.id, true);
+            }
+          }}
+          class={`${compact() ? "h-4 w-3.5" : "h-5 w-4"} shrink-0 items-center justify-center rounded-xs hover:bg-hover`}
         >
-          <Icon name="add" size={12} tone="muted" />
+          <View class="gap-0.5">
+            <View class="flex-row gap-0.5">
+              <View class="size-0.5 rounded-full bg-muted" />
+              <View class="size-0.5 rounded-full bg-muted" />
+            </View>
+            <View class="flex-row gap-0.5">
+              <View class="size-0.5 rounded-full bg-muted" />
+              <View class="size-0.5 rounded-full bg-muted" />
+            </View>
+            <View class="flex-row gap-0.5">
+              <View class="size-0.5 rounded-full bg-muted" />
+              <View class="size-0.5 rounded-full bg-muted" />
+            </View>
+          </View>
         </View>
         <Menu
           placement="bottom"
@@ -505,158 +699,235 @@ export function BlockItem(props: BlockItemProps) {
           }
         >
           <Scroll class="max-h-96" contentClass="gap-0.5">
-            <If when={props.block.type === "heading"}>
-              <Each of={[1, 2, 3] as const} key={(lv) => `h${lv}`}>
-                {(lv) => (
+            <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupInsert")}</Text>
+            <If when={props.onInsertBefore !== undefined}>
+              <MenuItem
+                testID={`doc-menu-insert-before-${props.block.id}`}
+                onSelect={() => props.onInsertBefore?.(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
+                class={menuItemClass}
+              >
+                <Icon name="add" size={13} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertBefore")}</Text>
+              </MenuItem>
+            </If>
+            <MenuItem
+              testID={`doc-menu-insert-after-${props.block.id}`}
+              onSelect={() => props.onInsertAfter(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
+              class={menuItemClass}
+            >
+              <Icon name="add" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertAfter")}</Text>
+            </MenuItem>
+            <MenuSeparator class="my-1 h-px bg-line" />
+            <If when={BLOCK_TYPES_WITH_OPTIONS.has(props.block.type)}>
+              <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupBlockOptions")}</Text>
+              <If when={props.block.type === "heading"}>
+                <Each of={[1, 2, 3] as const} key={(lv) => `h${lv}`}>
+                  {(lv) => (
+                    <MenuItem
+                      testID={`doc-menu-heading-${lv()}-${props.block.id}`}
+                      onSelect={() => {
+                        if (props.block.type === "heading") {
+                          props.onUpdateBlock(props.block.id, { ...props.block, level: lv() });
+                        }
+                      }}
+                      class={menuItemClass}
+                    >
+                      <Icon name="edit" size={13} tone="muted" />
+                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{`H${lv()}`}</Text>
+                    </MenuItem>
+                  )}
+                </Each>
+              </If>
+              <If when={props.block.type === "list"}>
+                <MenuItem
+                  testID={`doc-list-toggle-ordered-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "list") {
+                      props.onUpdateBlock(props.block.id, { ...props.block, ordered: !props.block.ordered });
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="indent" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">
+                    {props.block.type === "list" && props.block.ordered ? t("web.note.doc.bulletedList") : t("web.note.doc.orderedList")}
+                  </Text>
+                </MenuItem>
+                <MenuItem
+                  testID={`doc-list-add-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "list") {
+                      props.onUpdateBlock(props.block.id, { ...props.block, items: [...props.block.items, ""] });
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="add" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
+                </MenuItem>
+              </If>
+              <If when={props.block.type === "quote"}>
+                <MenuItem
+                  testID={`doc-quote-attr-toggle-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "quote") {
+                      props.onUpdateBlock(props.block.id, {
+                        ...props.block,
+                        attribution: props.block.attribution === undefined ? "" : undefined,
+                      });
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="reply" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.attributionPlaceholder")}</Text>
+                </MenuItem>
+              </If>
+              <If when={props.block.type === "toggle"}>
+                <MenuItem
+                  testID={`doc-toggle-add-child-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "toggle") {
+                      props.onUpdateBlock(props.block.id, {
+                        ...props.block,
+                        collapsed: false,
+                        children: [...(props.block.children ?? []), { id: makeBlockId(), type: "prose", text: "" }],
+                      });
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="add" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
+                </MenuItem>
+              </If>
+              <If when={props.block.type === "columns"}>
+                <Each of={[2, 3, 4] as const} key={(n) => `menu-cols-${n}`}>
+                  {(n) => (
+                    <MenuItem
+                      testID={`doc-columns-${n()}-${props.block.id}`}
+                      onSelect={() => {
+                        if (props.block.type === "columns") {
+                          props.onUpdateBlock(props.block.id, setColumnsCount(props.block, n()));
+                        }
+                      }}
+                      class={menuItemClass}
+                    >
+                      <Icon name="sidebar" size={13} tone="muted" />
+                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsCount", { n: n() })}</Text>
+                    </MenuItem>
+                  )}
+                </Each>
+                <MenuItem
+                  testID={`doc-columns-menu-reset-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "columns") {
+                      props.onUpdateBlock(props.block.id, resetColumnsRatio(props.block));
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="refresh" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsResetRatio")}</Text>
+                </MenuItem>
+                <If when={props.onUnstackColumns !== undefined}>
                   <MenuItem
-                    testID={`doc-menu-heading-${lv()}-${props.block.id}`}
-                    onSelect={() => {
-                      if (props.block.type === "heading") {
-                        props.onUpdateBlock(props.block.id, { ...props.block, level: lv() });
-                      }
-                    }}
+                    testID={`doc-columns-menu-unstack-${props.block.id}`}
+                    onSelect={() => props.onUnstackColumns?.(props.block.id)}
                     class={menuItemClass}
                   >
-                    <Icon name="edit" size={13} tone="muted" />
-                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{`H${lv()}`}</Text>
+                    <Icon name="indent" size={13} tone="muted" />
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsUnstack")}</Text>
                   </MenuItem>
-                )}
-              </Each>
+                </If>
+              </If>
+              <If when={props.block.type === "kpi"}>
+                <MenuItem
+                  testID={`doc-kpi-add-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "kpi") {
+                      props.onUpdateBlock(props.block.id, {
+                        ...props.block,
+                        items: [...props.block.items, { label: t("web.note.doc.slash.kpi.label"), value: "0", delta: "+0%", tone: "good" }],
+                      });
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="add" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.add")}</Text>
+                </MenuItem>
+              </If>
+              <If when={props.block.type === "pageBreak"}>
+                <MenuItem
+                  testID={`doc-page-break-notes-toggle-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "pageBreak") {
+                      props.onUpdateBlock(props.block.id, {
+                        ...props.block,
+                        speakerNotes: props.block.speakerNotes === undefined ? "" : undefined,
+                      });
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="notes" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.speakerNotesPlaceholder")}</Text>
+                </MenuItem>
+              </If>
+              <If when={props.block.type === "table"}>
+                <MenuItem
+                  testID={`doc-table-add-row-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "table") {
+                      props.onUpdateBlock(props.block.id, addTableRow(props.block));
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="add" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
+                </MenuItem>
+                <MenuItem
+                  testID={`doc-table-add-col-${props.block.id}`}
+                  onSelect={() => {
+                    if (props.block.type === "table") {
+                      props.onUpdateBlock(props.block.id, addTableColumn(props.block));
+                    }
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name="add" size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
+                </MenuItem>
+              </If>
               <MenuSeparator class="my-1 h-px bg-line" />
             </If>
-            <If when={props.block.type === "list"}>
-              <MenuItem
-                testID={`doc-list-toggle-ordered-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "list") {
-                    props.onUpdateBlock(props.block.id, { ...props.block, ordered: !props.block.ordered });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="indent" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">
-                  {props.block.type === "list" && props.block.ordered ? t("web.note.doc.bulletedList") : t("web.note.doc.orderedList")}
-                </Text>
-              </MenuItem>
-              <MenuItem
-                testID={`doc-list-add-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "list") {
-                    props.onUpdateBlock(props.block.id, { ...props.block, items: [...props.block.items, ""] });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="add" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
-              </MenuItem>
-              <MenuSeparator class="my-1 h-px bg-line" />
-            </If>
-            <If when={props.block.type === "quote"}>
-              <MenuItem
-                testID={`doc-quote-attr-toggle-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "quote") {
-                    props.onUpdateBlock(props.block.id, {
-                      ...props.block,
-                      attribution: props.block.attribution === undefined ? "" : undefined,
+            <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.turnInto")}</Text>
+            <Each of={TURN_INTO_OPTIONS} key={(opt) => opt.key}>
+              {(opt) => (
+                <MenuItem
+                  testID={`doc-turn-into-${opt().key}-${props.block.id}`}
+                  onSelect={() => {
+                    const next = turnBlockInto(props.block, opt().type, {
+                      headingLevel: opt().headingLevel,
+                      listOrdered: opt().listOrdered,
                     });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="reply" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.attributionPlaceholder")}</Text>
-              </MenuItem>
-              <MenuSeparator class="my-1 h-px bg-line" />
-            </If>
-            <If when={props.block.type === "toggle"}>
-              <MenuItem
-                testID={`doc-toggle-add-child-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "toggle") {
-                    props.onUpdateBlock(props.block.id, {
-                      ...props.block,
-                      collapsed: false,
-                      children: [...(props.block.children ?? []), { id: makeBlockId(), type: "prose", text: "" }],
-                    });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="add" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
-              </MenuItem>
-              <MenuSeparator class="my-1 h-px bg-line" />
-            </If>
-            <If when={props.block.type === "columns"}>
-              <MenuItem
-                testID={`doc-columns-2-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "columns") {
-                    const cols = props.block.columns;
-                    const next = cols.length === 3 ? [cols[0] ?? { blocks: [] }, { blocks: [...(cols[1]?.blocks ?? []), ...(cols[2]?.blocks ?? [])] }] : cols;
-                    props.onUpdateBlock(props.block.id, { ...props.block, columns: next });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="sidebar" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsCount", { n: 2 })}</Text>
-              </MenuItem>
-              <MenuItem
-                testID={`doc-columns-3-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "columns") {
-                    const cols = props.block.columns;
-                    const next = cols.length === 2 ? [cols[0] ?? { blocks: [] }, cols[1] ?? { blocks: [] }, { blocks: [] }] : cols;
-                    props.onUpdateBlock(props.block.id, { ...props.block, columns: next });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="sidebar" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsCount", { n: 3 })}</Text>
-              </MenuItem>
-              <MenuSeparator class="my-1 h-px bg-line" />
-            </If>
-            <If when={props.block.type === "kpi"}>
-              <MenuItem
-                testID={`doc-kpi-add-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "kpi") {
-                    props.onUpdateBlock(props.block.id, {
-                      ...props.block,
-                      items: [...props.block.items, { label: t("web.note.doc.slash.kpi.label"), value: "0", delta: "+0%", tone: "good" }],
-                    });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="add" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.add")}</Text>
-              </MenuItem>
-              <MenuSeparator class="my-1 h-px bg-line" />
-            </If>
-            <If when={props.block.type === "pageBreak"}>
-              <MenuItem
-                testID={`doc-page-break-notes-toggle-${props.block.id}`}
-                onSelect={() => {
-                  if (props.block.type === "pageBreak") {
-                    props.onUpdateBlock(props.block.id, {
-                      ...props.block,
-                      speakerNotes: props.block.speakerNotes === undefined ? "" : undefined,
-                    });
-                  }
-                }}
-                class={menuItemClass}
-              >
-                <Icon name="notes" size={13} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.speakerNotesPlaceholder")}</Text>
-              </MenuItem>
-              <MenuSeparator class="my-1 h-px bg-line" />
-            </If>
+                    props.onUpdateBlock(props.block.id, next);
+                  }}
+                  class={menuItemClass}
+                >
+                  <Icon name={opt().icon} size={13} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
+                  <If when={isTurnIntoActive(props.block, opt())}>
+                    <Icon name="check" size={12} tone="accent" />
+                  </If>
+                </MenuItem>
+              )}
+            </Each>
+            <MenuSeparator class="my-1 h-px bg-line" />
+            <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupActions")}</Text>
             <MenuItem testID={`doc-menu-up-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "up")} class={menuItemClass}>
               <Icon name="moveUp" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
@@ -683,29 +954,6 @@ export function BlockItem(props: BlockItemProps) {
               </MenuItem>
             </If>
             <MenuSeparator class="my-1 h-px bg-line" />
-            <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.turnInto")}</Text>
-            <Each of={TURN_INTO_OPTIONS} key={(opt) => opt.key}>
-              {(opt) => (
-                <MenuItem
-                  testID={`doc-turn-into-${opt().key}-${props.block.id}`}
-                  onSelect={() => {
-                    const next = turnBlockInto(props.block, opt().type, {
-                      headingLevel: opt().headingLevel,
-                      listOrdered: opt().listOrdered,
-                    });
-                    props.onUpdateBlock(props.block.id, next);
-                  }}
-                  class={menuItemClass}
-                >
-                  <Icon name={opt().icon} size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
-                  <If when={isTurnIntoActive(props.block, opt())}>
-                    <Icon name="check" size={12} tone="accent" />
-                  </If>
-                </MenuItem>
-              )}
-            </Each>
-            <MenuSeparator class="my-1 h-px bg-line" />
             <MenuItem
               testID={`doc-menu-delete-${props.block.id}`}
               onSelect={() => props.onDeleteBlock(props.block.id)}
@@ -719,14 +967,60 @@ export function BlockItem(props: BlockItemProps) {
       </View>
 
       <View class={`min-w-0 flex-1 rounded-sm ${isSelectedSubtle() ? "bg-hover" : ""}`}>
-        <Keyed key={props.block.type}>
-          {() =>
-            renderBlockContent(
-              untracked(() => props.block.type),
-              props,
-            )
-          }
-        </Keyed>
+        <RichInlineBlockBridgeContext.Provider value={inlineBridge}>
+          <Keyed key={props.block.type}>
+            {() =>
+              renderBlockContent(
+                untracked(() => props.block.type),
+                props,
+              )
+            }
+          </Keyed>
+        </RichInlineBlockBridgeContext.Provider>
+        <If when={props.blockSuggestion}>
+          {(sug) => (
+            <View
+              testID={`doc-block-suggestion-${sug().suggestion.id}`}
+              class="mt-1 gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-2 shadow-float"
+            >
+              <View class="flex-row items-center justify-between gap-2">
+                <View class="min-w-0 flex-row items-center gap-1.5">
+                  <Icon name="diff" size={12} tone="warn-ink" />
+                  <Text class="text-2xs font-semibold text-warn-ink">{t("web.note.doc.suggestionDiffLabel")}</Text>
+                  <Text class="truncate text-2xs text-muted">{sug().suggestion.author}</Text>
+                </View>
+                <View class="shrink-0 flex-row items-center gap-1">
+                  <Button
+                    size="compact"
+                    tone="quiet"
+                    testID={`doc-suggestion-reject-${sug().suggestion.id}`}
+                    onPress={() => props.onRejectSuggestion?.(sug().suggestion.id)}
+                  >
+                    {t("web.note.doc.suggestionReject")}
+                  </Button>
+                  <Button
+                    size="compact"
+                    tone="primary"
+                    testID={`doc-suggestion-accept-${sug().suggestion.id}`}
+                    onPress={() => props.onAcceptSuggestion?.(sug().suggestion.id)}
+                  >
+                    {t("web.note.doc.suggestionAccept")}
+                  </Button>
+                </View>
+              </View>
+              <If when={sug().beforeText !== ""}>
+                <View testID={`doc-suggestion-del-${sug().suggestion.id}`} class="rounded-xs bg-bad-soft px-2 py-0.5">
+                  <Text class="text-xs text-berry line-through">{sug().beforeText}</Text>
+                </View>
+              </If>
+              <If when={!sug().isDelete && sug().afterText !== ""}>
+                <View testID={`doc-suggestion-add-${sug().suggestion.id}`} class="rounded-xs bg-ok-soft px-2 py-0.5">
+                  <Text class="text-xs text-ok-ink">{sug().afterText}</Text>
+                </View>
+              </If>
+            </View>
+          )}
+        </If>
       </View>
     </View>
   );

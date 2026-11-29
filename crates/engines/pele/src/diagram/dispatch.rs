@@ -260,6 +260,7 @@ impl Registry {
         for link in &mut rendered.links {
             link.id = decode_entities(&link.id);
         }
+        let hit_map = crate::hit_map::build_diagram_hit_map(&parsed.model, &rendered.svg, rendered.width, rendered.height, &rendered.links);
         Ok(RenderResult {
             diagram_type: parsed.diagram_type,
             mermaid_type: parsed.mermaid_type,
@@ -267,6 +268,7 @@ impl Registry {
             width: rendered.width,
             height: rendered.height,
             links: rendered.links,
+            hit_map,
         })
     }
 

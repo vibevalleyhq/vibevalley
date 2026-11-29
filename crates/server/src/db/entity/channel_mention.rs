@@ -7,7 +7,6 @@ pub struct Model {
     pub message_id: String,
     #[sea_orm(primary_key, auto_increment = false)]
     pub target_id: String,
-    pub resolved: String,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

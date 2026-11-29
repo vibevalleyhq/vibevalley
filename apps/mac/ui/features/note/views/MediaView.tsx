@@ -323,6 +323,7 @@ export function MediaView(props: MediaViewProps) {
   );
 
   const tabMode = signal<MediaTabMode>("media");
+  const userPickedTab = signal(false);
   const storyboardAnimatic = signal(false);
   const activeShotIdx = signal(0);
   const shotPlaying = signal(false);
@@ -393,7 +394,7 @@ export function MediaView(props: MediaViewProps) {
       caption: obj?.caption ?? "",
       durationSec: obj?.durationSec,
       posterAsset: obj?.posterAsset,
-      issueId: obj?.issueId ? toIssueId(obj.issueId) : props.note.issue,
+      issueId: obj?.issueId ? toIssueId(obj.issueId) : undefined,
       items,
       topTranscript,
       topTranscriptExcerpt: (obj?.transcriptExcerpt ?? "") || (typeof obj?.transcript === "string" ? obj.transcript : ""),
@@ -487,6 +488,16 @@ export function MediaView(props: MediaViewProps) {
     if (!sc) return 1;
     const len = Math.max(0.1, sc.end - sc.start);
     return Math.max(0, Math.min(1, (clampedMotionHead() - sc.start) / len));
+  });
+
+  effect(() => {
+    if (userPickedTab()) return;
+    const kind = mediaJson()?.mediaKind?.toLowerCase();
+    if (kind === "storyboard" && storyboardModel().shots.length > 0) {
+      tabMode.set("storyboard");
+    } else if (kind === "motion" && motionModel().scenes.length > 0) {
+      tabMode.set("motion");
+    }
   });
 
   useInterval(() => {
@@ -607,7 +618,16 @@ export function MediaView(props: MediaViewProps) {
   return (
     <View testID="note-media-view" class="min-h-0 min-w-0 flex-1 bg-page">
       <View class="shrink-0 flex-row items-center justify-between gap-2 bg-page px-4 py-2">
-        <Segmented testid="media-mode-tabs" label={t("web.note.page.viewMode")} value={tabMode()} onChange={(m) => tabMode.set(m)} options={tabOptions()} />
+        <Segmented
+          testid="media-mode-tabs"
+          label={t("web.note.page.viewMode")}
+          value={tabMode()}
+          onChange={(m) => {
+            userPickedTab.set(true);
+            tabMode.set(m);
+          }}
+          options={tabOptions()}
+        />
         <View class="shrink-0 flex-row items-center gap-2">
           <If when={mediaDoc().durationSec !== undefined && (mediaDoc().durationSec ?? 0) > 0}>
             <Text class="font-mono text-2xs text-faint tabular-nums">{`${mediaDoc().durationSec ?? 0}s`}</Text>

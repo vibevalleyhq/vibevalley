@@ -68,7 +68,7 @@ export async function prepareImages() {
     );
     const shots = Object.fromEntries(
       await Promise.all(
-        ["native-farm.png", "native-workbench.png", "native-chat.png"].map(async (name) => {
+        ["native-farm.png", "native-workbench.png", "native-chat.png", "native-notes.png"].map(async (name) => {
           const file = resolve(root, "../../docs/images", name);
           const full = await convert(file, 80);
           const widths = [480, 720, 1080, full.width].filter((width, index, all) => width <= full.width && all.indexOf(width) === index);

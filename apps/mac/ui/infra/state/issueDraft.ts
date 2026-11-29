@@ -6,6 +6,7 @@ export interface PendingNewIssueDraft {
   readonly text: string;
   readonly attachmentFiles: readonly Attachment[];
   readonly repo?: string;
+  readonly originChannelId?: string;
 }
 
 /** Prefilled issue draft handed off from a channel message when promoting to an issue. */

@@ -50,8 +50,32 @@ impl LateServer {
         }
     }
 
-    /// Starts `make` on a thread of its own; the server it returns serves
-    /// from then on.
+    /// Starts `make` asynchronously on the shared Tokio runtime; returns a server
+    /// immediately while waiting callers suspend cleanly on readiness.
+    pub fn spawn_async<F>(make: F) -> LateServer
+    where
+        F: Future<Output = Arc<dyn Server>> + Send + 'static,
+    {
+        let late = LateServer::new();
+        let handle = late.clone();
+        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            // Drop `ready_tx` even if `make` unwinds/cancels so async waiters never hang.
+            struct CloseOnDrop(LateServer);
+            impl Drop for CloseOnDrop {
+                fn drop(&mut self) {
+                    let _ = self.0.ready_tx.lock().take();
+                }
+            }
+            let guard = CloseOnDrop(handle.clone());
+            let server = make.await;
+            handle.attach(server);
+            drop(guard);
+        });
+        late
+    }
+
+    /// Starts `make` on a thread of its own for synchronous unit tests.
+    #[cfg(test)]
     pub fn spawn(make: impl FnOnce() -> Arc<dyn Server> + Send + 'static) -> LateServer {
         let late = LateServer::new();
         let handle = late.clone();

@@ -80,6 +80,9 @@ pub struct NewIssue {
     /// Non-blocking links (`duplicate` / `related`), maintained bidirectionally.
     #[serde(default)]
     pub relations: Vec<IssueRelation>,
+    /// Optional existing NoteId to bind zero-copy as this issue's body note.
+    #[serde(default)]
+    pub body_note_id: Option<String>,
 }
 
 pub(super) fn resolve_blocked_by(all_issues: &[Issue], self_id: Option<&str>, refs: &[String]) -> Result<Vec<String>> {
@@ -120,40 +123,6 @@ pub(super) fn resolve_relations(all_issues: &[Issue], self_id: Option<&str>, ref
         }
     }
     Ok(out)
-}
-
-fn get_or_clone_peer<'a>(id: &str, all_issues: &[Issue], map: &'a mut HashMap<String, Issue>) -> Option<&'a mut Issue> {
-    if !map.contains_key(id)
-        && let Some(found) = all_issues.iter().find(|i| i.id == id)
-    {
-        map.insert(id.to_string(), found.clone());
-    }
-    map.get_mut(id)
-}
-
-pub(super) fn sync_bidirectional_relations(source_id: &str, old_rels: &[IssueRelation], new_rels: &[IssueRelation], all_issues: &[Issue]) -> Vec<Issue> {
-    let mut modified: HashMap<String, Issue> = HashMap::new();
-    for old in old_rels {
-        if !new_rels.contains(old)
-            && let Some(peer) = get_or_clone_peer(&old.issue, all_issues, &mut modified)
-        {
-            peer.relations.retain(|r| !(r.kind == old.kind && r.issue == source_id));
-        }
-    }
-    for next in new_rels {
-        if !old_rels.contains(next)
-            && let Some(peer) = get_or_clone_peer(&next.issue, all_issues, &mut modified)
-        {
-            let reverse = IssueRelation {
-                kind: next.kind,
-                issue: source_id.to_string(),
-            };
-            if !peer.relations.contains(&reverse) {
-                peer.relations.push(reverse);
-            }
-        }
-    }
-    modified.into_values().collect()
 }
 
 pub(super) fn clean_tags(tags: &[String]) -> Vec<String> {
@@ -244,6 +213,31 @@ pub(super) struct TriageStore {
     pub dismissed: HashSet<String>,
 }
 
+fn combine_words(mut parts: Vec<String>, extra: Option<String>) -> Option<String> {
+    if let Some(w) = extra {
+        let trimmed = w.trim();
+        if !trimmed.is_empty() && parts.last().map(|p| p.trim()) != Some(trimmed) {
+            parts.push(w);
+        }
+    }
+    let filtered: Vec<String> = parts.into_iter().filter(|s| !s.trim().is_empty()).collect();
+    (!filtered.is_empty()).then(|| filtered.join("\n\n"))
+}
+
+/// Optional orchestration hook allowing [`Board`] to record pre-hire words and
+/// advance worker cursors through live `Chat` without importing `crate::channel`.
+pub trait IssueThreadPort: Send + Sync {
+    fn record_pre_hire_words<'a>(
+        &'a self,
+        issue_id: &'a str,
+        issue_title: &'a str,
+        words: &'a str,
+        send_key: Option<&'a str>,
+    ) -> vibevalley_runtime::agent::durable::BoxFuture<'a, std::result::Result<(), String>>;
+
+    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_runtime::agent::durable::BoxFuture<'a, ()>;
+}
+
 /// Issue board domain service.
 pub struct Board {
     pub(super) ctx: Arc<Context>,
@@ -251,6 +245,7 @@ pub struct Board {
     pub(super) runtime: Arc<Runtime>,
     pub(super) repos: Option<Arc<Repo>>,
     storage: Option<Arc<Storage>>,
+    thread_port: parking_lot::RwLock<Option<Weak<dyn IssueThreadPort>>>,
     pub(super) create_keys: AsyncRequestKeys<AppliedIssue>,
     pub(super) status_keys: AsyncRequestKeys<AppliedIssue>,
     /// Held for short workflow state checks and room reservations so slow
@@ -361,6 +356,7 @@ impl Board {
             runtime,
             repos,
             storage,
+            thread_port: parking_lot::RwLock::new(None),
             create_keys: AsyncRequestKeys::default(),
             status_keys: AsyncRequestKeys::default(),
             work: AsyncMutex::new(()),
@@ -375,6 +371,7 @@ impl Board {
         for draft in opened.drafts {
             board.runtime.session_engine().dismiss_async(&draft).await?;
         }
+        board.hydrate_migrated_body_notes_async().await?;
         Ok(board)
     }
 
@@ -535,9 +532,50 @@ impl Board {
         self.state.past_session_async(id).await
     }
 
+    /// Wires the live channel bridge for pre-hire issue thread operations.
+    pub fn set_thread_port(&self, port: Weak<dyn IssueThreadPort>) {
+        *self.thread_port.write() = Some(port);
+    }
+
+    async fn record_pre_hire_words_async(&self, issue: &Issue, words: &str, send_key: Option<&str>) -> Result<()> {
+        let trimmed = words.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let port = self.thread_port.read().as_ref().and_then(Weak::upgrade);
+        if let Some(port) = port {
+            port.record_pre_hire_words(&issue.id, &issue.title, trimmed, send_key)
+                .await
+                .map_err(BoardError::Other)?;
+            return Ok(());
+        }
+        self.ctx
+            .service
+            .channel
+            .append_standalone_issue_thread_word(&issue.id, &issue.title, trimmed, send_key, now())
+            .await?;
+        Ok(())
+    }
+
     /// The issue's runs, oldest first.
     pub async fn runs_async(&self, issue: &str) -> Result<Vec<Run>> {
-        Ok(self.ctx.service.session.runs(issue).await?)
+        let Some(item) = self.issue_async(issue).await? else {
+            return Ok(Vec::new());
+        };
+        let mut sids: Vec<String> = item.executions().map(|e| e.session().to_owned()).collect();
+        if let Some(r) = &item.refining
+            && !sids.contains(&r.session)
+        {
+            sids.push(r.session.clone());
+        }
+        if let Ok(extra_sids) = self.ctx.service.link.helper_session_ids_for_issues(std::slice::from_ref(&item.id)).await {
+            for target_id in extra_sids {
+                if !sids.contains(&target_id) {
+                    sids.push(target_id);
+                }
+            }
+        }
+        Ok(self.ctx.service.session.runs_for_sessions(&sids).await?)
     }
 
     /// Evaluates whether an active built-in worker run has criteria ready for grading.
@@ -545,8 +583,10 @@ impl Board {
         let Some(snap) = self.runtime.active_run_snapshot_async(vendor, run_id).await? else {
             return Ok(None);
         };
-        let Some(issue_id) = snap.run.issue.as_deref() else { return Ok(None) };
-        let Some(issue) = self.issue_async(issue_id).await? else {
+        let Some(issue_id) = self.session_engine().session_issue_id_async(&snap.session.id).await else {
+            return Ok(None);
+        };
+        let Some(issue) = self.issue_async(&issue_id).await? else {
             return Ok(None);
         };
         if issue.criteria.iter().all(|line| line.trim().is_empty()) {
@@ -701,8 +741,23 @@ impl Board {
                 return Err(BoardError::Other(format!("the dependencies do not form a DAG: {problems:?}")));
             }
             let at = now();
+            let (resolved_body_note_id, body_summary) = if let Some(existing_id) = new.body_note_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let Some(existing_note) = self.ctx.service.note.get(existing_id).await? else {
+                    return Err(BoardError::Other(format!("note {existing_id} not found")));
+                };
+                let summary = existing_note
+                    .preview_json
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<vibevalley_protocol::NotePreview>(raw).ok())
+                    .map(|p| vibevalley_core::note::summary_from_note_preview(&p))
+                    .unwrap_or_default();
+                (existing_note.id, summary)
+            } else {
+                self.create_embedded_body_note_async(&title, &description, at).await?
+            };
             let mut issue = Issue::new(&id, number, title, at);
-            issue.description = description;
+            issue.body_note_id = resolved_body_note_id;
+            issue.description = if new.body_note_id.is_some() { body_summary } else { description.clone() };
             issue.criteria = vibevalley_core::refine::kept(&new.criteria);
             issue.deliver = new.deliver;
             issue.repo = repo_root;
@@ -712,6 +767,9 @@ impl Board {
             issue.parent = parent.map(|p| p.id);
             issue.blocked_by = blocked_by;
             issue.relations = relations.clone();
+            if let Some(ref repo_id) = issue.repo {
+                issue.projects = vec![repo_id.clone()];
+            }
             issue.constraints = new.constraints;
             issue.cron = new.cron;
             issue.attachments = attachments;
@@ -739,21 +797,43 @@ impl Board {
                     executions: vec![],
                 }];
             }
-            let mut to_put = vec![issue];
-            to_put.extend(sync_bidirectional_relations(&id, &[], &relations, &all_issues));
-            self.state.put_issues_async(&to_put).await?;
+            self.state.put_issues_async(std::slice::from_ref(&issue)).await?;
+            let link_svc = self.ctx.service.link.clone();
+            let created_id = id.clone();
+            let repo_id = issue.repo.clone();
+            if let Err(err) = self
+                .ctx
+                .service
+                .transaction::<_, crate::service::DbError>(move |tx| {
+                    Box::pin(async move {
+                        if !relations.is_empty() {
+                            link_svc.replace_issue_relations_in_tx(tx, &created_id, &relations, "user:self", at).await?;
+                        }
+                        if let Some(r) = repo_id.as_deref() {
+                            link_svc
+                                .sync_primary_project_in_tx(tx, &vibevalley_protocol::EntityRef::Issue { id: created_id.clone() }, Some(r), "user:self", at)
+                                .await?;
+                        }
+                        Ok(())
+                    })
+                })
+                .await
+            {
+                tracing::warn!(issue_id = %id, error = %err, "issue.create failed to persist canonical entity_links");
+            }
             id
         };
         let created = self.stored_async(&id).await?;
-        let links = vibevalley_core::note::links::extract_markdown_links(&created.description);
+        let prompt_markdown = self.read_body_note_markdown_async(&created).await;
+        let links = vibevalley_core::note::links::extract_markdown_links(&prompt_markdown);
         if let Err(err) = self
             .ctx
             .service
-            .note
-            .replace_links_for_source(vibevalley_protocol::LinkEntityKind::Issue, &created.id, &links, now())
+            .link
+            .replace_parsed_links(&vibevalley_protocol::EntityRef::Issue { id: created.id.clone() }, &links, "user:self", now())
             .await
         {
-            tracing::warn!(issue_id = %created.id, error = %err, "issue.create failed to sync markdown note links");
+            tracing::warn!(issue_id = %created.id, error = %err, "issue.create failed to sync markdown entity links");
         }
         Ok(created)
     }
@@ -814,7 +894,7 @@ impl Board {
                             self.change_async(&issue.id, IssueChange::Resumed).await?;
                         }
                         if let Some(w) = &words {
-                            self.keep_words_async(&issue.id, w).await?;
+                            self.record_pre_hire_words_async(&issue, w, None).await?;
                         }
                         self.change_async(&issue.id, IssueChange::Queued).await?;
                     }
@@ -943,7 +1023,7 @@ impl Board {
             match issue.status {
                 IssueStatus::Backlog | IssueStatus::Todo => {
                     let _work = self.work.lock().await;
-                    self.keep_words_async(&issue.id, words).await
+                    self.record_pre_hire_words_async(&issue, words, None).await
                 }
                 _ => {
                     {
@@ -982,71 +1062,61 @@ impl Board {
                 "工单已由人工暂停，仅用户明确回复或恢复后才能继续".to_string(),
             )));
         }
-        let sessions = self.session_engine();
-        let sub = sessions.submit_words_async(&issue.id, key, words).await?;
-        match sub.status {
-            vibevalley_runtime::agent::durable::SubmissionStatus::Done | vibevalley_runtime::agent::durable::SubmissionStatus::Placed => return Ok(()),
-            vibevalley_runtime::agent::durable::SubmissionStatus::Unanswered => return Err(BoardError::Other(sub.result.to_string())),
-            vibevalley_runtime::agent::durable::SubmissionStatus::Queued => (),
+        if issue.status.is_closed() {
+            return Err(BoardError::Api(ApiError::new(
+                BizCode::IssueRefused,
+                vibevalley_i18n::t("server.issue.closedReopen", &[]),
+            )));
         }
         if issue.mandate.is_paused() && from_user {
             let _work = self.work.lock().await;
             issue = self.change_async(&issue.id, IssueChange::Resumed).await?;
         }
+        let sessions = self.session_engine();
         let board_session = self.on_board_async(&issue).await;
-        let mail_owner = board_session.as_ref().map(|s| s.id.clone()).unwrap_or_else(|| format!("issue:{}", issue.id));
-        let mail_key = format!("issue:{}:{key}", issue.id);
-        let mail_entry = sessions
-            .enqueue_mailbox_async(&mail_owner, &mail_key, MailboxSource::IssueComment, Some(key), words)
-            .await?;
-        if mail_entry.status == MailboxStatus::Withdrawn {
-            return Ok(());
-        }
-        if issue.status.is_closed() {
-            let e = BoardError::Api(ApiError::new(BizCode::IssueRefused, vibevalley_i18n::t("server.issue.closedReopen", &[])));
-            if let Err(err) = sessions.settle_mailbox_async(mail_entry.id, false, Some(&e.to_string())).await {
-                tracing::warn!(issue_id = %issue.id, mailbox_id = mail_entry.id, error = %err, "issue.tell failed to settle closed-issue mailbox");
+        if let Some(worker_id) = issue.latest_session_id().cloned() {
+            let mail_key = format!("issue:{}:{key}", issue.id);
+            let mail_entry = sessions
+                .enqueue_mailbox_async(&worker_id, &mail_key, MailboxSource::IssueComment, Some(key), words)
+                .await?;
+            match mail_entry.status {
+                MailboxStatus::Done | MailboxStatus::Claimed | MailboxStatus::Withdrawn => return Ok(()),
+                MailboxStatus::Failed => {
+                    return Err(BoardError::Other(mail_entry.result.unwrap_or_default()));
+                }
+                MailboxStatus::Pending => {}
             }
-            sessions.settle_words_async(&sub.id, false, Some(&e.to_string())).await?;
-            return Err(e);
-        }
-        if let Some(session) = board_session
-            && session.phase.is_working()
-            && sessions.is_live(&session.id)
-            && sessions.bind_to_active_run_async(&session.id, &sub).await?
-        {
-            if let Err(err) = sessions.claim_mailbox_by_key_async(&mail_key).await {
-                tracing::warn!(issue_id = %issue.id, mail_key = %mail_key, error = %err, "issue.tell failed to claim active-run mailbox");
-            }
-            let result = sessions
-                .steer_async(&session, words)
-                .await
-                .unwrap_or_else(|| Err(crate::runtime::RuntimeError::Other("the active run ended during handoff".into())));
-            if let Err(err) = sessions
-                .settle_mailbox_async(mail_entry.id, result.is_ok(), result.as_ref().err().map(|e| e.to_string()).as_deref())
-                .await
+            if let Some(session) = board_session
+                && session.phase.is_working()
+                && sessions.is_live(&session.id)
+                && let Some(steered) = sessions.steer_async(&session, words).await
             {
-                tracing::warn!(issue_id = %issue.id, mailbox_id = mail_entry.id, error = %err, "issue.tell failed to settle steered mailbox");
+                if steered.is_ok()
+                    && let Err(err) = sessions.append_run_heard_async(&session.id, &[key.to_string()]).await
+                {
+                    tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.tell failed to record heard id on active run");
+                }
+                if let Err(err) = sessions.claim_mailbox_by_key_async(&mail_key).await {
+                    tracing::warn!(issue_id = %issue.id, mail_key = %mail_key, error = %err, "issue.tell failed to claim active-run mailbox");
+                }
+                let active_run = sessions.active_run_id(&session.id);
+                let steer_err = steered.as_ref().err().map(|e| e.to_string());
+                let result_text = if steered.is_ok() { active_run.as_deref() } else { steer_err.as_deref() };
+                if let Err(err) = sessions.settle_mailbox_async(mail_entry.id, steered.is_ok(), result_text).await {
+                    tracing::warn!(issue_id = %issue.id, mailbox_id = mail_entry.id, error = %err, "issue.tell failed to settle steered mailbox");
+                }
+                return steered.map_err(BoardError::from);
             }
-            if let Err(e) = &result {
-                sessions.settle_words_async(&sub.id, false, Some(&e.to_string())).await?;
+            if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
+                return Ok(());
             }
-            return result.map_err(BoardError::from);
+            return self.dispatch_replies_for_issue_async(&issue).await;
         }
+        self.record_pre_hire_words_async(&issue, words, Some(key)).await?;
         if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
             return Ok(());
         }
-        if let Err(err) = sessions.claim_mailbox_by_key_async(&mail_key).await {
-            tracing::warn!(issue_id = %issue.id, mail_key = %mail_key, error = %err, "issue.tell failed to claim dispatch mailbox");
-        }
-        let res = self.dispatch_replies_for_issue_async(&issue).await;
-        if let Err(err) = sessions
-            .settle_mailbox_async(mail_entry.id, res.is_ok(), res.as_ref().err().map(|e| e.to_string()).as_deref())
-            .await
-        {
-            tracing::warn!(issue_id = %issue.id, mailbox_id = mail_entry.id, error = %err, "issue.tell failed to settle reply mailbox");
-        }
-        res
+        self.dispatch_replies_for_issue_async(&issue).await
     }
 
     async fn dispatch_replies_for_issue_async(&self, issue: &Issue) -> Result<()> {
@@ -1202,7 +1272,8 @@ impl Board {
             if self.on_board_async(&fresh).await.is_some_and(|s| s.phase.is_working()) {
                 continue;
             }
-            if self.session_engine().queued_words_async(&fresh.id).await.is_ok_and(|q| !q.is_empty())
+            if let Some(worker_id) = fresh.latest_session_id()
+                && self.session_engine().has_pending_issue_comments_async(worker_id).await.unwrap_or(false)
                 && let Err(e) = self.dispatch_replies_for_issue_async(&fresh).await
             {
                 eprintln!("vibevalley: queued replies for {}: {e}", fresh.id);
@@ -1220,6 +1291,7 @@ impl Board {
     /// Direct workspace chat sessions do not count toward issue board concurrency limits.
     pub(super) async fn room_async(&self, issue: &Issue, except: &str) -> (usize, usize) {
         let sessions = self.sessions_async().await.unwrap_or_default();
+        let all_issues = self.issues_async().await.unwrap_or_default();
         let board_sessions: Vec<Session> = sessions.into_iter().filter(|h| h.is_board_worker()).collect();
         let (space_limit, per_repo) = effective_limits(self.config());
         let repo_str = issue.repo.as_deref().unwrap_or("");
@@ -1233,7 +1305,7 @@ impl Board {
             }
             let materialized = board_sessions
                 .iter()
-                .any(|s| s.issue_id() == Some(inflight_id.as_str()) && s.phase.is_working());
+                .any(|s| vibevalley_protocol::session_issue_id(&all_issues, &s.id) == Some(inflight_id.as_str()) && s.phase.is_working());
             if materialized {
                 continue;
             }
@@ -1247,12 +1319,67 @@ impl Board {
         (farm, repo_room)
     }
 
-    pub(super) fn keep_words_async<'a>(&'a self, id: &'a str, words: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
-        Box::pin(async move { self.state.keep_words_async(id, words).await })
+    async fn stash_words_async(&self, issue: &Issue, session: Option<&Session>, words: Option<&str>) -> Result<()> {
+        let Some(w) = words.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(());
+        };
+        if let Some(s) = session {
+            let key = format!("queued:{}:{}", issue.id, self.state.next_async("queued_msg", 0).await?);
+            self.session_engine()
+                .enqueue_mailbox_async(&s.id, &key, MailboxSource::IssueComment, None, w)
+                .await?;
+        } else {
+            self.record_pre_hire_words_async(issue, w, None).await?;
+        }
+        Ok(())
     }
 
-    pub(super) fn take_words_async<'a>(&'a self, id: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<String>>> + Send + 'a>> {
-        Box::pin(async move { self.state.take_words_async(id).await })
+    async fn take_dispatch_words_async(
+        &self,
+        session: Option<&Session>,
+        words: Option<String>,
+    ) -> Result<(Option<String>, Vec<i64>, Vec<String>, Option<String>)> {
+        let Some(s) = session else {
+            return Ok((words.clone(), Vec::new(), Vec::new(), words));
+        };
+        let claimed = self.session_engine().claim_pending_issue_comments_async(&s.id).await?;
+        let claimed_ids: Vec<i64> = claimed.iter().map(|m| m.id).collect();
+        let heard_ids: Vec<String> = claimed.iter().filter_map(|m| m.source_message_id.clone()).collect();
+        let parts: Vec<String> = claimed.into_iter().map(|m| m.payload).collect();
+        let combined = combine_words(parts, words.clone());
+        Ok((combined, claimed_ids, heard_ids, words))
+    }
+
+    async fn settle_dispatch_words_async(
+        &self,
+        issue: &Issue,
+        session: Option<&Session>,
+        claimed_ids: &[i64],
+        explicit_words: Option<&str>,
+        run_id: Option<&str>,
+        err: Option<&BoardError>,
+    ) {
+        let sessions = self.session_engine();
+        match err {
+            None => {
+                for &mid in claimed_ids {
+                    if let Err(e) = sessions.settle_mailbox_async(mid, true, run_id).await {
+                        tracing::warn!(issue_id = %issue.id, mailbox_id = mid, error = %e, "issue.board failed to settle claimed mailbox");
+                    }
+                }
+            }
+            Some(_) => {
+                if let Err(e) = sessions.requeue_claimed_mailboxes_async(claimed_ids).await {
+                    tracing::warn!(issue_id = %issue.id, error = %e, "issue.board failed to requeue claimed mailbox");
+                }
+                if let Err(e) = self.stash_words_async(issue, session, explicit_words).await {
+                    tracing::warn!(issue_id = %issue.id, error = %e, "issue.board failed to preserve retry words after dispatch error");
+                }
+                if let Err(e) = self.change_async(&issue.id, IssueChange::Unqueued).await {
+                    tracing::warn!(issue_id = %issue.id, error = %e, "issue.board failed to unqueue issue after dispatch error");
+                }
+            }
+        }
     }
 
     async fn send_queued_unlocked_async(&self, id: &str) -> Result<Option<Sent>> {
@@ -1277,7 +1404,7 @@ impl Board {
         kind: RunTriggerKind,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Sent>> + Send + 'a>> {
         Box::pin(async move {
-            let (issue, all_issues, session, _slot_guard, words, retry_words) = {
+            let (issue, all_issues, session, _slot_guard, combined, claimed_ids, heard_ids, explicit_words) = {
                 let _work = self.work.lock().await;
                 let issue = self.stored_async(id).await?;
                 if issue.mandate.is_paused() {
@@ -1291,45 +1418,27 @@ impl Board {
                 let session = self.on_board_async(&issue).await;
                 let (space, repo) = self.room_async(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
                 if !blocked.is_empty() || space == 0 || repo == 0 {
-                    if let Some(w) = &words {
-                        self.keep_words_async(id, w).await?;
-                    }
+                    self.stash_words_async(&issue, session.as_ref(), words.as_deref()).await?;
                     return Ok(Sent::Queued { blocked_by: blocked });
                 }
                 let slot_guard = self.reserve_in_flight(&issue);
-                let kept = self.take_words_async(id).await?;
-                let original = words.clone();
-                let deliveries = self.session_engine().queued_words_async(id).await?;
-                let words = words
-                    .into_iter()
-                    .chain(deliveries.iter().filter_map(|s| s.payload["text"].as_str().map(str::to_owned)))
-                    .collect::<Vec<_>>();
-                let words = (!words.is_empty()).then(|| words.join("\n\n"));
-                let retry_words = match (&kept, original) {
-                    (Some(k), Some(o)) => Some(format!("{k}\n\n{o}")),
-                    (Some(k), None) => Some(k.clone()),
-                    (None, o) => o,
-                };
-                let words = match (kept, words) {
-                    (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
-                    (a, b) => a.or(b),
-                };
-                (issue, all_issues, session, slot_guard, words, retry_words)
+                let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words_async(session.as_ref(), words).await?;
+                (issue, all_issues, session, slot_guard, combined, claimed_ids, heard_ids, explicit_words)
             };
-            let result = self.dispatch_session_async(&issue, &all_issues, session, words, kind).await;
+            let result = self
+                .dispatch_session_async(&issue, &all_issues, session.clone(), combined, heard_ids, kind)
+                .await;
             drop(_slot_guard);
             match result {
-                Ok(session) => Ok(Sent::Working { session }),
+                Ok((sid, run_id)) => {
+                    self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
+                        .await;
+                    Ok(Sent::Working { session: sid })
+                }
                 Err(e) => {
                     let _work = self.work.lock().await;
-                    if let Some(w) = &retry_words
-                        && let Err(err) = self.keep_words_async(id, w).await
-                    {
-                        tracing::warn!(issue_id = id, error = %err, "issue.board failed to preserve retry words after dispatch error");
-                    }
-                    if let Err(err) = self.change_async(id, IssueChange::Unqueued).await {
-                        tracing::warn!(issue_id = id, error = %err, "issue.board failed to unqueue issue after dispatch error");
-                    }
+                    self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), None, Some(&e))
+                        .await;
                     Err(e)
                 }
             }
@@ -1342,38 +1451,45 @@ impl Board {
         all_issues: &[Issue],
         session: Option<Session>,
         words: Option<String>,
+        heard_ids: Vec<String>,
         kind: RunTriggerKind,
-    ) -> Result<String> {
+    ) -> Result<(String, Option<String>)> {
         match session {
             Some(s) => {
                 let words = words.unwrap_or_else(|| default_words(issue));
                 let trigger = trigger_of(kind, Some(words.clone()));
                 let storage = self.storage.as_deref();
+                let mut issue_for_prompt = issue.clone();
+                let full_desc = self.read_body_note_markdown_async(issue).await;
+                if !full_desc.is_empty() {
+                    issue_for_prompt.description = full_desc;
+                }
                 let again = |words: &str| {
                     format!(
                         "{}\n\nYou are taking this issue up again; earlier work may exist in the workspace or your branch: \
                          check `git status` and `git log` first if working in a repo.",
-                        brief(issue, all_issues, Some(words), storage)
+                        brief(&issue_for_prompt, all_issues, Some(words), storage)
                     )
                 };
                 let live_hook = self.state.issue_change_hook(issue.id.clone(), IssueChange::Answered);
+                let is_worker = issue.refining.as_ref().map(|r| r.session.as_str()) != Some(s.id.as_str());
                 let reopen_hook = (!s.is_readonly_issue_helper()).then(|| {
                     self.state.issue_change_hook(
                         issue.id.clone(),
                         IssueChange::Started {
                             session: s.id.clone(),
-                            worker: !s.is_refining(),
+                            drafting_name: (!is_worker).then(|| s.name.clone()),
                         },
                     )
                 });
-                let sid = self
+                let (sid, run_id) = self
                     .session_engine()
-                    .next_round_async(issue, &s, words, again, trigger, Some(live_hook), reopen_hook)
+                    .next_round_async(issue, &s, words, again, trigger, heard_ids, Some(live_hook), reopen_hook)
                     .await?;
                 let _ = self.change_async(&issue.id, IssueChange::Unqueued).await;
-                Ok(sid)
+                Ok((sid, Some(run_id)))
             }
-            None => self.hire_async(issue, all_issues, words, kind).await,
+            None => self.hire_async(issue, all_issues, words, kind).await.map(|sid| (sid, None)),
         }
     }
 
@@ -1399,41 +1515,23 @@ impl Board {
             let session = self.on_board_async(&issue).await;
             let (space, repo) = self.room_async(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
             if !blocked.is_empty() || space == 0 || repo == 0 {
-                if let Some(w) = &words {
-                    self.keep_words_async(id, w).await?;
-                }
+                self.stash_words_async(&issue, session.as_ref(), words.as_deref()).await?;
                 return Ok(Sent::Queued { blocked_by: blocked });
             }
-            let kept = self.take_words_async(id).await?;
-            let original = words.clone();
-            let deliveries = self.session_engine().queued_words_async(id).await?;
-            let words = words
-                .into_iter()
-                .chain(deliveries.iter().filter_map(|s| s.payload["text"].as_str().map(str::to_owned)))
-                .collect::<Vec<_>>();
-            let words = (!words.is_empty()).then(|| words.join("\n\n"));
-            let retry_words = match (&kept, original) {
-                (Some(k), Some(o)) => Some(format!("{k}\n\n{o}")),
-                (Some(k), None) => Some(k.clone()),
-                (None, o) => o,
-            };
-            let words = match (kept, words) {
-                (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
-                (a, b) => a.or(b),
-            };
-            let result = self.dispatch_session_async(&issue, &all_issues, session, words, kind).await;
+            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words_async(session.as_ref(), words).await?;
+            let result = self
+                .dispatch_session_async(&issue, &all_issues, session.clone(), combined, heard_ids, kind)
+                .await;
             match result {
-                Ok(session) => Ok(Sent::Working { session }),
+                Ok((sid, run_id)) => {
+                    self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
+                        .await;
+                    Ok(Sent::Working { session: sid })
+                }
                 Err(e) => {
                     // Not sent: it leaves the queue, the words stay for the next try.
-                    if let Some(w) = &retry_words
-                        && let Err(err) = self.keep_words_async(id, w).await
-                    {
-                        tracing::warn!(issue_id = id, error = %err, "issue.board failed to preserve retry words after send_async error");
-                    }
-                    if let Err(err) = self.change_async(id, IssueChange::Unqueued).await {
-                        tracing::warn!(issue_id = id, error = %err, "issue.board failed to unqueue issue after send_async error");
-                    }
+                    self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), None, Some(&e))
+                        .await;
                     Err(e)
                 }
             }
@@ -1446,11 +1544,23 @@ impl Board {
         let name = format!("{} #{}", drive.name, issue.number);
         let state = self.state.clone();
         let issue_id = issue.id.clone();
-        self.session_engine()
+        let pre_hire = self.ctx.service.channel.pre_hire_thread_words(&issue.id).await?;
+        let (thread_meta, thread_bodies) = match pre_hire {
+            Some((tid, latest, bodies)) => (Some((tid, latest)), bodies),
+            None => (None, Vec::new()),
+        };
+        let combined_words = combine_words(thread_bodies, words);
+        let mut issue_for_prompt = issue.clone();
+        let full_desc = self.read_body_note_markdown_async(issue).await;
+        if !full_desc.is_empty() {
+            issue_for_prompt.description = full_desc;
+        }
+        let sid = self
+            .session_engine()
             .hire_async(Hire {
                 issue,
-                prompt: brief(issue, all, words.as_deref(), self.storage.as_deref()),
-                trigger: trigger_of(kind, words),
+                prompt: brief(&issue_for_prompt, all, combined_words.as_deref(), self.storage.as_deref()),
+                trigger: trigger_of(kind, combined_words),
                 drive,
                 cwd,
                 name,
@@ -1461,13 +1571,23 @@ impl Board {
                         issue_id,
                         IssueChange::Started {
                             session: sid.to_string(),
-                            worker: true,
+                            drafting_name: None,
                         },
                     )
                 })),
             })
-            .await
-            .map_err(Into::into)
+            .await?;
+        if let Some((thread_id, latest)) = thread_meta
+            && latest > 0
+        {
+            let port = self.thread_port.read().as_ref().and_then(Weak::upgrade);
+            if let Some(port) = port {
+                port.seat_worker_caught_up(&issue.id, &sid, latest).await;
+            } else if let Err(err) = self.ctx.service.channel.set_read_cursor(&sid, &thread_id, latest, now()).await {
+                tracing::warn!(issue_id = %issue.id, session_id = %sid, error = %err, "issue.hire failed to seat worker cursor");
+            }
+        }
+        Ok(sid)
     }
 
     async fn load_auto_review_async(&self, issue_id: &str) -> AutoReviewDoc {
@@ -1549,9 +1669,17 @@ impl Board {
             if worker.phase.is_working() || worker.last_run.as_ref().is_none_or(|r| r.outcome != Outcome::Completed) {
                 continue;
             }
-            let review_running = sessions.iter().any(|s| {
-                s.issue_id() == Some(fresh.id.as_str()) && s.is_readonly_issue_helper() && s.profile_id() == Some(reviewer.id.as_str()) && s.phase.is_working()
-            });
+            let mut review_running = false;
+            for s in &sessions {
+                if s.is_readonly_issue_helper()
+                    && s.profile_id() == Some(reviewer.id.as_str())
+                    && s.phase.is_working()
+                    && self.session_engine().session_issue_id_async(&s.id).await.as_deref() == Some(fresh.id.as_str())
+                {
+                    review_running = true;
+                    break;
+                }
+            }
             if review_running {
                 continue;
             }
@@ -1636,10 +1764,10 @@ impl Board {
         );
         let sessions = self.sessions_async().await?;
         for s in sessions {
-            if s.issue_id() == Some(fresh.id.as_str())
-                && s.is_readonly_issue_helper()
+            if s.is_readonly_issue_helper()
                 && s.profile_id() == Some(agent_id)
                 && !matches!(s.phase, Phase::Closed(_))
+                && self.session_engine().session_issue_id_async(&s.id).await.as_deref() == Some(fresh.id.as_str())
                 && self.session_engine().helper_mode_async(&s, Some(&fresh)).await == RunMode::ReadOnlyCollaborator
             {
                 if let Some(steered) = self.session_engine().steer_async(&s, &prompt).await {
@@ -1718,11 +1846,7 @@ impl Board {
         };
         let done = {
             let _work = self.work.lock().await;
-            let done = self.change_async(&updated.id, change).await?;
-            if let Err(err) = self.take_words_async(&updated.id).await {
-                tracing::warn!(issue_id = %updated.id, error = %err, "issue.board failed to clear queued words on settle_pull");
-            }
-            done
+            self.change_async(&updated.id, change).await?
         };
         drop(issue_guard);
         self.refresh_queue_unlocked_async().await;
@@ -1834,9 +1958,6 @@ impl Board {
         }
         let _work = self.work.lock().await;
         self.change_async(&issue.id, IssueChange::Delivered(landing, receipt)).await?;
-        if let Err(err) = self.take_words_async(&issue.id).await {
-            tracing::warn!(issue_id = %issue.id, error = %err, "issue.board failed to clear queued words on delivery");
-        }
         Ok(())
     }
 
@@ -1863,9 +1984,6 @@ impl Board {
                 self.session_engine().dismiss_async(&s.id).await?;
             }
             let _work = self.work.lock().await;
-            if let Err(err) = self.take_words_async(&issue.id).await {
-                tracing::warn!(issue_id = %issue.id, error = %err, "issue.board failed to clear queued words on close");
-            }
             self.change_async(&issue.id, IssueChange::Canceled(why)).await?;
             Ok(())
         })

@@ -119,6 +119,7 @@ export function IssuesPage(props: { rest: string }) {
     );
   };
   const older = signal(false);
+  const instantPeekClose = signal(false);
   const overlay = signal<IssueOverlay>(initialIssueOverlay());
   const dispatchOverlay = (event: IssueOverlayEvent) => {
     overlay.set(issueOverlayTransition(untracked(overlay), event));
@@ -151,11 +152,16 @@ export function IssuesPage(props: { rest: string }) {
     router.navigate((to === undefined ? "/issues" : `/issues/${encodeURIComponent(to)}`) + kept());
   };
   const peek = (to: string) => {
+    instantPeekClose.set(false);
     returnTo.set(to);
     dispatchOverlay({ kind: "peek", id: to });
   };
-  const closePeek = () => dispatchOverlay({ kind: "clear" });
+  const closePeek = () => {
+    instantPeekClose.set(false);
+    dispatchOverlay({ kind: "clear" });
+  };
   const expandPeek = (to: string) => {
+    instantPeekClose.set(true);
     dispatchOverlay({ kind: "clear" });
     open(to);
   };
@@ -208,7 +214,7 @@ export function IssuesPage(props: { rest: string }) {
     const promoted = props.rest === "new" ? pendingNewIssue.get() : undefined;
     const effectiveRepo = promoted?.repo ?? (repo() || undefined);
     const routeDefaults: NewIssueAt = {
-      ...(promoted ? { text: promoted.text, attachmentFiles: promoted.attachmentFiles } : {}),
+      ...(promoted ? { text: promoted.text, attachmentFiles: promoted.attachmentFiles, originChannelId: promoted.originChannelId } : {}),
       ...(effectiveRepo ? { repo: effectiveRepo } : {}),
       ...(agent() ? { agent: agent() } : {}),
     };
@@ -313,6 +319,7 @@ export function IssuesPage(props: { rest: string }) {
         ...(where.parent ? { parent: where.parent } : {}),
         ...(where.startAt !== undefined ? { startAt: where.startAt } : {}),
         ...(where.dueAt !== undefined ? { dueAt: where.dueAt } : {}),
+        ...(where.originChannelId ? { originChannelId: where.originChannelId } : {}),
       },
     });
   };
@@ -369,6 +376,14 @@ export function IssuesPage(props: { rest: string }) {
       }),
     );
     if (!made) return false;
+    if (where.originChannelId) {
+      await api.entity.link.upsert({
+        source: { kind: "channel", id: where.originChannelId },
+        kind: "discusses",
+        target: { kind: "issue", id: made.issue.id },
+      });
+      await queries.invalidate({ prefix: ["note-links", "issue", made.issue.id] });
+    }
     rememberPick(where.agent ?? "", where.repo ?? "");
     if (made.refused) toast(t("web.issue.page.notDrafted", { why: made.refused }));
     return true;
@@ -525,7 +540,13 @@ export function IssuesPage(props: { rest: string }) {
       </If>
       <If when={peekCard()}>
         {(c) => (
-          <IssuePeekModal card={c()} blocked={() => activeOverlay().kind !== "peeking"} onExpand={expandPeek} onClose={closePeek}>
+          <IssuePeekModal
+            card={c()}
+            blocked={() => activeOverlay().kind !== "peeking"}
+            instantClose={instantPeekClose()}
+            onExpand={expandPeek}
+            onClose={closePeek}
+          >
             <Each of={[c().id]} key={(cur) => cur}>
               {(at) => (
                 <Detail

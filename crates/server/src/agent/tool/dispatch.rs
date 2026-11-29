@@ -6,11 +6,13 @@ use serde_json::{Value, json};
 use vibevalley_protocol::{Agent, Session};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
-use super::{chat, content, issue, memory, plan, toolset};
+use super::{chat, content, external, issue, memory, plan, toolset};
 use crate::BoxFuture;
 use crate::agent::mcp::{
     HelperRunMode, McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader, ToolDispatchPort, ToolSpecWire, tool_allowed_in_mode,
 };
+use std::path::Path;
+use vibevalley_mcp::{ToolCallResult, ToolDef};
 
 fn words_of(json: &str) -> Vec<Words> {
     serde_json::from_str(json).expect("tool words")
@@ -63,10 +65,7 @@ impl ToolRegistry {
     }
 
     pub async fn session_mode_async(&self, session: &Session) -> HelperRunMode {
-        let item = match session.issue_id() {
-            Some(issue_id) => self.ctx.service.issue.get(issue_id).await.ok().flatten(),
-            None => None,
-        };
+        let item = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
         match self.runtime.session_engine().helper_mode_async(session, item.as_ref()).await {
             crate::runtime::RunMode::Execution => HelperRunMode::Execution,
             crate::runtime::RunMode::Drafting => HelperRunMode::Drafting,
@@ -115,6 +114,18 @@ impl ToolDispatchPort for ToolRegistry {
 
     fn helper_tools_for_mode(&self, session: Option<&Session>, mode: HelperRunMode) -> Vec<ToolSpecWire> {
         ToolRegistry::helper_tools_for_mode(self, session, mode)
+    }
+
+    fn external_tools(&self) -> Vec<ToolDef> {
+        external::external_tool_definitions()
+    }
+
+    fn is_external_tool(&self, name: &str) -> bool {
+        external::is_external_tool(name)
+    }
+
+    fn call_external_async<'a>(&'a self, server_home: Option<&'a Path>, name: &'a str, args_json: &'a str) -> BoxFuture<'a, ToolCallResult> {
+        Box::pin(external::call_external_tool_async(self, server_home, name, args_json))
     }
 
     fn session_for_token<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Option<Session>> {
@@ -226,6 +237,40 @@ macro_rules! typed {
     };
 }
 
+async fn media_image_create_for_who(tools: &ToolRegistry, who: &Who, req: vibevalley_protocol::MediaImageRequest) -> Result<String, String> {
+    match who {
+        Who::Orchestrator(_) => content::image(tools, who, req).await,
+        Who::Helper(_) => {
+            let job = tools
+                .note
+                .media
+                .create_image_for_caller_async(vibevalley_protocol::Caller::Session, req)
+                .await
+                .map_err(|e| e.message)?;
+            serde_json::to_string(&job).map_err(|e| e.to_string())
+        }
+    }
+}
+
+async fn note_cover_set_for_who(tools: &ToolRegistry, _who: &Who, req: vibevalley_protocol::NoteCoverSetRequest) -> Result<String, String> {
+    let cover = tools.note.set_cover_async(&req).await.map_err(|e| e.message)?;
+    match cover {
+        Some(c) => serde_json::to_string(&c).map_err(|e| e.to_string()),
+        None => Ok(json!({ "cleared": true, "cover": null }).to_string()),
+    }
+}
+
+async fn note_asset_import_for_who(tools: &ToolRegistry, who: &Who, mut req: vibevalley_protocol::NoteAssetImportRequest) -> Result<String, String> {
+    if req.origin.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        req.origin = Some(match who {
+            Who::Helper(me) => format!("session:{}", me.id),
+            Who::Orchestrator(here) => format!("orchestrator:{}", here.agent),
+        });
+    }
+    let res = tools.note.import_asset_async(&req).await.map_err(|e| e.message)?;
+    serde_json::to_string(&res).map_err(|e| e.to_string())
+}
+
 fn handler(op: &str) -> Option<Run> {
     Some(match op {
         "issue.list" => typed!(issue::list),
@@ -256,7 +301,7 @@ fn handler(op: &str) -> Option<Run> {
         "resource.read" => typed!(content::resource_read),
         "memory.search" => typed!(memory::search),
         "memory.create" => typed!(memory::create),
-        "media.image.create" => typed!(content::image),
+        "media.image.create" => typed!(media_image_create_for_who),
         "media.speech.create" => typed!(content::speech),
         "media.dialogue.create" => typed!(content::dialogue),
         "media.voiceDesign.create" => typed!(content::voice_design),
@@ -274,9 +319,16 @@ fn handler(op: &str) -> Option<Run> {
         "note.version.create" => typed!(content::note_version),
         "note.tree.move" => typed!(content::note_tree_move),
         "note.link.list" => typed!(content::note_link_list),
+        "entity.link.list" => typed!(content::entity_link_list),
+        "entity.link.upsert" => typed!(content::entity_link_create),
+        "entity.link.delete" => typed!(content::entity_link_delete),
         "note.doc.view" => typed!(content::note_doc_view),
         "note.doc.appendBlock" => typed!(content::note_doc_append_block),
+        "note.base.create" => typed!(content::note_base_create),
         "note.base.view" => typed!(content::note_base_view),
+        "note.base.mutateColumn" => typed!(content::note_base_schema_mutate),
+        "note.base.mutateView" => typed!(content::note_base_view_mutate),
+        "note.base.mutateRow" => typed!(content::note_base_row_mutate),
         "note.base.upsertRow" => typed!(content::note_base_upsert_row),
         "note.base.runAgentColumn" => typed!(content::note_base_run_agent_column),
         "note.file.list" => typed!(content::note_file_list),
@@ -287,6 +339,8 @@ fn handler(op: &str) -> Option<Run> {
         "note.suggestion.create" => typed!(content::note_suggestion_create),
         "note.type.list" => typed!(content::note_type_list),
         "note.type.read" => typed!(content::note_type_read),
+        "note.cover.set" => typed!(note_cover_set_for_who),
+        "note.asset.import" => typed!(note_asset_import_for_who),
         _ => return None,
     })
 }

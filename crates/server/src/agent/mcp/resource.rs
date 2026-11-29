@@ -369,7 +369,13 @@ impl Resource {
             Ref::Issue(id) => {
                 let all_issues = self.ctx.service.issue.all().await.unwrap_or_default();
                 let issue = find_issue(&all_issues, &id).ok_or_else(|| missing(uri))?;
-                let runs = self.ctx.service.session.runs(&issue.id).await.unwrap_or_default();
+                let mut sids: Vec<String> = issue.executions().map(|e| e.session().to_owned()).collect();
+                if let Some(r) = &issue.refining
+                    && !sids.contains(&r.session)
+                {
+                    sids.push(r.session.clone());
+                }
+                let runs = self.ctx.service.session.runs_for_sessions(&sids).await.unwrap_or_default();
                 let messages = self.chat.issue_messages_async(&issue.id).await.unwrap_or_default();
                 let issue_json = self.issue_with_attachment_paths(&issue, storage)?;
                 let attachments = self.attachments_with_paths(&issue, storage);

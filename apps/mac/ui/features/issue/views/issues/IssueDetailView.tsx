@@ -12,7 +12,7 @@ import type { BoardCard } from "../../model/cards";
 import { issueIs } from "../../model/issue";
 import { FamilyDetail } from "../FamilyDetail";
 import { IssueDetail, OrchestratorIssueDetail } from "../IssueDetail";
-import { createIssueChrome, IssueChromeContext, IssueNumberPill } from "../Sheet";
+import { createIssueChrome, IssueChromeContext, IssueMoreMenu, IssueNumberPill } from "../Sheet";
 import { TodoDetail } from "../TodoDetail";
 
 /** The open card. */
@@ -153,16 +153,19 @@ export function IssueView(props: {
               )}
             </If>
           </View>
-          <If when={chrome.hasSheet()}>
-            <IconButton
-              testid="issue-inspector-toggle"
-              icon="sidebarRight"
-              size={14}
-              pressed={chrome.inspectorVisible()}
-              label={t("web.issue.detail.properties")}
-              onClick={() => chrome.toggleInspector()}
-            />
-          </If>
+          <View class="shrink-0 flex-row items-center gap-1">
+            <IssueMoreMenu issueNumber={props.issueNumber} />
+            <If when={chrome.hasSheet()}>
+              <IconButton
+                testid="issue-inspector-toggle"
+                icon="sidebarRight"
+                size={14}
+                pressed={chrome.inspectorVisible()}
+                label={t("web.issue.detail.properties")}
+                onClick={() => chrome.toggleInspector()}
+              />
+            </If>
+          </View>
         </View>
         <View class="min-h-0 flex-1">{props.children}</View>
       </View>

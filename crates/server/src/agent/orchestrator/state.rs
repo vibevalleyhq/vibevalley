@@ -8,9 +8,9 @@ use parking_lot::Mutex;
 use tokio::sync::{Notify, mpsc};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_protocol::{ExecutionPolicy, NoticeLevel, ORCHESTRATOR_RUNTIME, Session, SessionController};
+use vibevalley_protocol::{ExecutionPolicy, NoticeLevel, ORCHESTRATOR_RUNTIME, ProviderConnectionAdapter, ProviderScene, Session, SessionController};
 use vibevalley_runtime::agent::extensions::governance::Permissions;
-use vibevalley_runtime::agent::{ModelClient, OpenAiClient};
+use vibevalley_runtime::agent::{ModelClient, RoutedModelClient};
 
 use super::execution::{Execution, PendingExecution};
 use super::inbox::RuntimeInboxObserver;
@@ -25,6 +25,7 @@ use crate::issue::Board;
 use crate::note::Manager as NoteManager;
 use crate::repo::Repo;
 use crate::runtime::Runtime;
+use crate::setting::{Setting, Use};
 
 const DEFAULT_MODEL: &str = "deepseek-flash";
 const SKILLS: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/assets/orchestrator/skills");
@@ -82,7 +83,7 @@ pub struct Orchestrator {
     pub(super) memory: Arc<Memory>,
     pub(super) note: Arc<NoteManager>,
     pub(super) home: PathBuf,
-    pub(super) key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    pub(super) setting: Arc<Setting>,
     pub(super) client: Option<Arc<dyn ModelClient>>,
     pub(super) state: Mutex<OrchestratorState>,
     pub execution: Execution,
@@ -104,9 +105,9 @@ pub struct Parts {
     pub memory: Arc<Memory>,
     pub note: Arc<NoteManager>,
     pub home: PathBuf,
-    /// The DeepSeek key, read at each turn.
-    pub key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
-    /// Talks to this model instead of DeepSeek (tests).
+    /// Settings & provider routing store, read at each turn.
+    pub setting: Arc<Setting>,
+    /// Talks to this model instead of routed providers (tests).
     pub client: Option<Arc<dyn ModelClient>>,
 }
 
@@ -221,19 +222,33 @@ impl Orchestrator {
     pub(super) fn model_of(&self, id: &str) -> Result<String, String> {
         let configured = self.profile.agent(id).map(|a| a.model.trim().to_string()).unwrap_or_default();
         if configured.is_empty() {
+            if let Some(binding) = self.setting.providers().binding(Use::Orchestrator) {
+                return Ok(format!("{}/{}", binding.connection, binding.model));
+            }
             return Ok(DEFAULT_MODEL.into());
         }
         match configured.split_once('/') {
             None => Ok(configured),
-            Some(("deepseek", m)) => Ok(m.to_string()),
-            Some(_) => Err(t("server.orchestrator.onlyDeepseek", &[("configured", configured.clone().into())])),
+            Some((prefix, model)) => {
+                let prefix = prefix.trim();
+                let providers = self.setting.providers();
+                let known = prefix == "deepseek"
+                    || providers.connections.iter().any(|c| c.id == prefix || c.adapter.as_str() == prefix)
+                    || ProviderConnectionAdapter::ALL.iter().any(|a| a.as_str() == prefix);
+                if !known || model.trim().is_empty() {
+                    return Err(t("server.orchestrator.unknownProvider", &[("configured", configured.clone().into())]));
+                }
+                Ok(configured)
+            }
         }
     }
 
     pub(super) fn client(&self) -> Arc<dyn ModelClient> {
         self.client.clone().unwrap_or_else(|| {
-            let key = self.key.clone();
-            Arc::new(OpenAiClient::deepseek(move || key()))
+            let setting = self.setting.clone();
+            Arc::new(RoutedModelClient::new(Arc::new(move |requested| {
+                setting.resolve_routed_plan(ProviderScene::Orchestrator, requested)
+            })))
         })
     }
 }

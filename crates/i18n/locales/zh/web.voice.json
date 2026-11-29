@@ -35,13 +35,6 @@
     "orchestratorLabel": "主助手",
     "nativeCall": "MOSS Live 实时通话",
     "nativeNotice": "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；双方最终字幕记进默认频道。离开本页会挂断。",
-    "configTitle": "模型与密钥配置",
-    "configNote": "实时语音与播报",
-    "accountLabel": "MOSS 连接",
-    "accountHint": "用于实时通话、语音合成与听写的账号",
-    "addConnection": "新建 MOSS 连接",
-    "keyLabel": "API 密钥",
-    "keyHint": "密钥仅存于本机设置，保存后生效",
     "liveModel": "实时通话模型（Live）",
     "liveModelHint": "用于 MOSS Live 对话与实时流式听写",
     "speechModel": "语音合成模型（Speech）",
@@ -53,7 +46,8 @@
     "voicesHint": "保存语音合成连接后自动拉取可用音色",
     "voicesCount": "{n} 个可用音色",
     "voicesEmpty": "当前连接下暂无可用音色",
-    "manageAll": "在「模型与环境」中管理全部连接",
-    "saved": "语音设置已保存"
+    "manageAll": "在「场景策略」中调整模型",
+    "bindingSummaryTitle": "语音模型绑定概览",
+    "bindingSummaryNote": "单一真源：模型与密钥统一由「模型与语音」维护"
   }
 }

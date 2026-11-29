@@ -1,11 +1,6 @@
 {
  "ContextRef": [
   {
-   "id": "i1",
-   "kind": "issue",
-   "refining": true
-  },
-  {
    "id": "c1",
    "kind": "channel"
   },
@@ -231,7 +226,6 @@
     "s868"
    ],
    "id": "s861",
-   "issue": "s863",
    "outcome": "completed",
    "session": "s862",
    "spent": {
@@ -283,11 +277,6 @@
  "Session": [
   {
    "bindings": [
-    {
-     "id": "s765",
-     "kind": "issue",
-     "refining": true
-    },
     {
      "id": "s764",
      "kind": "channel"
@@ -393,14 +382,6 @@
   "none"
  ],
  "SessionBindingInput": [
-  {
-   "binding": {
-    "id": "i1",
-    "kind": "issue",
-    "refining": false
-   },
-   "id": "w1"
-  },
   {
    "binding": {
     "id": "c1",
@@ -519,10 +500,6 @@
  "SessionView": [
   {
    "bindings": [
-    {
-     "id": "s806",
-     "kind": "issue"
-    },
     {
      "id": "s805",
      "kind": "channel"

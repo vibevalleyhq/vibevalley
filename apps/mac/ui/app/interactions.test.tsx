@@ -306,7 +306,14 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   fake.clearCalls();
   await app.press("id:content-nav-note-doc");
   await fake.pump(app);
+  expect(app.count("id:content-nav-templates")).toBe(1);
   await app.press("id:content-new-btn");
+  await fake.pumpUntil(app, () => app.count("id:content-new-from-template") === 1);
+  expect(app.count("id:content-new-doc")).toBe(1);
+  expect(app.count("id:content-new-base")).toBe(1);
+  expect(app.count("id:content-new-canvas")).toBe(1);
+  expect(app.count("id:content-new-media")).toBe(1);
+  await app.press("id:content-new-from-template");
   await fake.pump(app);
   expect(app.count("id:content-template-modal")).toBe(1);
   expect(app.count("id:content-template-tpl-note-tech")).toBe(1);
@@ -315,6 +322,11 @@ test("content hub: 3+1 sidebar, doc template creation via note.create, and conte
   const createCall = fake.calls.find((c) => c.op === "note.create");
   expect(createCall?.payload).toMatchObject({ noteType: "doc" });
   expect(app.texts()).toContain(created[0]?.title);
+
+  await app.press("id:content-nav-templates");
+  await fake.pumpUntil(app, () => app.count("id:content-template-modal") === 1);
+  await app.keyboard.press("escape");
+  await fake.pumpUntil(app, () => app.count("id:content-template-modal") === 0);
 
   await app.press("id:content-nav-notes-all");
   await fake.pump(app);
@@ -599,8 +611,6 @@ test("settings: general settings route renders controls and persists updates", a
   expect(fake.calls.find((c) => c.op === "setting.update")?.payload).toMatchObject({ locale: "en" });
   expect(fake.calls.find((c) => c.op === "host.locale")?.payload).toBe("en");
 
-  await app.press("id:settings-section-appearance");
-  await fake.pumpUntil(app, () => app.count("id:theme-dark") === 1);
   await app.press("id:theme-dark");
   expect(fake.calls.find((c) => c.op === "host.theme")?.payload).toBe("dark");
 });
@@ -787,8 +797,6 @@ test("regression: defineStored preferences persist through nsh Storage and survi
   });
 
   await first.app.press("id:start-farm");
-  await first.app.press("id:settings-section-appearance");
-  await first.fake.pumpUntil(first.app, () => first.app.count("id:theme-dark") === 1);
   await first.app.press("id:theme-dark");
   await first.app.press("id:scale-110");
   await first.app.waitUntil(() => {
@@ -809,8 +817,6 @@ test("regression: defineStored preferences persist through nsh Storage and survi
   await reloaded.app.waitUntil(() => reloaded.app.viewStyle("id:start-farm")?.backgroundColor !== undefined);
   expect(reloaded.app.viewStyle("id:start-workbench")?.backgroundColor).toBeUndefined();
 
-  await reloaded.app.press("id:settings-section-appearance");
-  await reloaded.fake.pumpUntil(reloaded.app, () => reloaded.app.count("id:theme-dark") === 1);
   await reloaded.app.waitUntil(
     () => reloaded.app.viewStyle("id:theme-dark")?.backgroundColor !== undefined && reloaded.app.viewStyle("id:scale-110")?.backgroundColor !== undefined,
   );

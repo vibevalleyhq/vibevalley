@@ -24,6 +24,7 @@ Audit Rust <-> TypeScript SSOT invariants and structural clones:
   - ts-enum-mirror          TS string literal arrays duplicating Rust contract enums (>= 3 variants)
   - host-dto-bypass         Serialize/Deserialize DTOs in apps/mac/src/** defined outside crates/protocol
   - env-registry-drift      Non-standard env vars in Rust/TS missing from crates/protocol/src/home.rs
+  - doc-blocks-loop         Ad-hoc top-level loops over `.blocks` outside canonical recursive Doc visitors
   - structural-clone-radar  Identifier-normalized structural duplicate detector (with --dupes)";
 
 /// Explicit internal-only allowlist for `Serialize`/`Deserialize` types in `apps/mac/src/**`
@@ -159,6 +160,7 @@ pub enum SsotRule {
     TsEnumMirror,
     HostDtoBypass,
     EnvRegistryDrift,
+    DocBlocksLoop,
     StructuralCloneRadar,
 }
 
@@ -168,6 +170,7 @@ impl SsotRule {
             Self::TsEnumMirror => "ts-enum-mirror",
             Self::HostDtoBypass => "host-dto-bypass",
             Self::EnvRegistryDrift => "env-registry-drift",
+            Self::DocBlocksLoop => "doc-blocks-loop",
             Self::StructuralCloneRadar => "structural-clone-radar",
         }
     }
@@ -177,6 +180,7 @@ impl SsotRule {
             "ts-enum-mirror" => Some(Self::TsEnumMirror),
             "host-dto-bypass" => Some(Self::HostDtoBypass),
             "env-registry-drift" => Some(Self::EnvRegistryDrift),
+            "doc-blocks-loop" => Some(Self::DocBlocksLoop),
             "structural-clone-radar" => Some(Self::StructuralCloneRadar),
             _ => None,
         }
@@ -348,6 +352,12 @@ pub fn check_workspace(root: &Path, cfg: SsotConfig) -> Result<SsotReport, Strin
         scanned_paths.extend(files);
     }
 
+    if run_rule(SsotRule::DocBlocksLoop) {
+        let (diags, files) = check_doc_blocks_loops(root)?;
+        diagnostics.extend(diags);
+        scanned_paths.extend(files);
+    }
+
     if cfg.dupes && run_rule(SsotRule::StructuralCloneRadar) {
         let (found_clones, files) = check_structural_clones(root, cfg.min_lines)?;
         scanned_paths.extend(files);
@@ -383,6 +393,7 @@ pub fn check_workspace(root: &Path, cfg: SsotConfig) -> Result<SsotReport, Strin
         SsotRule::TsEnumMirror,
         SsotRule::HostDtoBypass,
         SsotRule::EnvRegistryDrift,
+        SsotRule::DocBlocksLoop,
         SsotRule::StructuralCloneRadar,
     ] {
         counts_by_rule.insert(rule.as_str().to_owned(), 0usize);
@@ -412,12 +423,13 @@ pub fn check_workspace(root: &Path, cfg: SsotConfig) -> Result<SsotReport, Strin
 fn format_report(report: &SsotReport) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "ssot-check: {} files scanned, {} findings (ts-enum-mirror={}, host-dto-bypass={}, env-registry-drift={}, structural-clone-radar={})\n",
+        "ssot-check: {} files scanned, {} findings (ts-enum-mirror={}, host-dto-bypass={}, env-registry-drift={}, doc-blocks-loop={}, structural-clone-radar={})\n",
         report.summary.files_scanned,
         report.summary.total_findings,
         report.counts_by_rule.get("ts-enum-mirror").copied().unwrap_or(0),
         report.counts_by_rule.get("host-dto-bypass").copied().unwrap_or(0),
         report.counts_by_rule.get("env-registry-drift").copied().unwrap_or(0),
+        report.counts_by_rule.get("doc-blocks-loop").copied().unwrap_or(0),
         report.counts_by_rule.get("structural-clone-radar").copied().unwrap_or(0),
     ));
     for d in &report.diagnostics {
@@ -808,11 +820,25 @@ fn check_ts_enum_mirror(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<String>
 fn is_excluded_ts_path(rel: &str) -> bool {
     rel.ends_with(".gen.ts")
         || rel.ends_with(".gen.tsx")
+        || rel.ends_with(".d.ts")
+        || rel.ends_with(".d.tsx")
         || rel.contains(".test.")
         || rel.contains(".spec.")
         || rel.contains("/__tests__/")
+        || rel.starts_with(".nsh/")
+        || rel.contains("/.nsh/")
+        || rel.starts_with("dist/")
         || rel.contains("/dist/")
+        || rel.starts_with("build/")
+        || rel.contains("/build/")
+        || rel.starts_with("node_modules/")
+        || rel.contains("/node_modules/")
+        || rel.starts_with("coverage/")
+        || rel.contains("/coverage/")
+        || rel.starts_with(".tools/")
         || rel.contains("/.tools/")
+        || rel == "packages/i18n/src/catalogs.ts"
+        || rel == "packages/protocol/src/client.ts"
 }
 
 fn extract_contract_enums(file: &SourceFile, stripped: &str) -> Vec<ProtocolEnum> {
@@ -1428,6 +1454,93 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
                 why: format!("env var `{key}` is read via `process.env` without being registered in `crates/protocol/src/home.rs`"),
                 fix_hint: format!("Register `{key}` in `crates/protocol/src/home.rs` so Rust and TypeScript/scripts share one canonical registry"),
             });
+        }
+    }
+
+    Ok((diagnostics, scanned))
+}
+
+// ============================================================================
+// Rule 4: doc-blocks-loop
+// ============================================================================
+
+const DOC_BLOCKS_LOOP_ALLOWLIST: &[&str] = &[
+    "crates/core/src/note/doc.rs",
+    "crates/core/src/collab/doc.rs",
+    "crates/engines/typst/src/doc_to_typst.rs",
+    "apps/mac/ui/features/note/doc/docOps.ts",
+    "apps/mac/ui/features/note/PresenterPage.tsx",
+];
+
+fn line_has_blocks_for_loop(line: &str, is_rust: bool) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || !trimmed.contains(".blocks") {
+        return false;
+    }
+    if is_rust {
+        trimmed.starts_with("for ") && trimmed.contains(" in ") && contains_dot_blocks_ident(trimmed)
+    } else {
+        trimmed.starts_with("for ") && trimmed.contains(" of ") && contains_dot_blocks_ident(trimmed)
+    }
+}
+
+fn contains_dot_blocks_ident(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    for (idx, _) in line.match_indices(".blocks") {
+        let after = bytes.get(idx + ".blocks".len()).copied();
+        if after.is_none_or(|b| !is_ident_char(b)) {
+            return true;
+        }
+    }
+    false
+}
+
+fn check_doc_blocks_loops(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<String>), String> {
+    let mut diagnostics = Vec::new();
+    let mut scanned = Vec::new();
+
+    let rust_files = collect_non_test_rust_files(root, &["crates/core/src", "crates/server/src"])?;
+    for (file, stripped) in &rust_files {
+        scanned.push(file.path.clone());
+        if DOC_BLOCKS_LOOP_ALLOWLIST.contains(&file.path.as_str()) {
+            continue;
+        }
+        for (idx, line) in stripped.lines().enumerate() {
+            if line_has_blocks_for_loop(line, true) {
+                diagnostics.push(SsotDiagnostic {
+                    rule: SsotRule::DocBlocksLoop,
+                    severity: Severity::Warning,
+                    file: file.path.clone(),
+                    line: idx + 1,
+                    symbol: line.trim().to_owned(),
+                    why: "ad-hoc `.blocks` loop skips nested `Columns` and `Toggle`/`children` blocks".to_owned(),
+                    fix_hint: "Use `vibevalley_core::note::doc::{visit_blocks, visit_blocks_mut}` instead of iterating `.blocks` directly".to_owned(),
+                });
+            }
+        }
+    }
+
+    let ts_files = walk_matching_files(root, &["apps/mac/ui/features/note", "apps/mobile/src"], |rel| {
+        (rel.ends_with(".ts") || rel.ends_with(".tsx")) && !is_excluded_ts_path(rel)
+    })?;
+    for file in &ts_files {
+        scanned.push(file.path.clone());
+        if DOC_BLOCKS_LOOP_ALLOWLIST.contains(&file.path.as_str()) {
+            continue;
+        }
+        let comment_stripped = strip_ts_comments_preserving_offsets(&file.text);
+        for (idx, line) in comment_stripped.lines().enumerate() {
+            if line_has_blocks_for_loop(line, false) {
+                diagnostics.push(SsotDiagnostic {
+                    rule: SsotRule::DocBlocksLoop,
+                    severity: Severity::Warning,
+                    file: file.path.clone(),
+                    line: idx + 1,
+                    symbol: line.trim().to_owned(),
+                    why: "ad-hoc `.blocks` loop skips nested `columns` and `children` (`toggle`) blocks".to_owned(),
+                    fix_hint: "Use `{ visitBlocks, mapBlocks, findBlockById, collectBlockIds }` from `@vibevalley/protocol/rules`".to_owned(),
+                });
+            }
         }
     }
 
@@ -2458,5 +2571,44 @@ const d = process.env["VIBEVALLEY_TS_DRIFT"];
             ),
             Ok(0)
         );
+    }
+
+    #[test]
+    fn excludes_nsh_types_and_flags_raw_doc_blocks_loops() {
+        let dir = TempDir::new("vv-ssot-doc-loop");
+        let nsh_block = (0..26)
+            .map(|i| format!("  export function fn_{i}(x: string): void;"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        dir.write("apps/mac/ui/.nsh/types/nsh/base.d.ts", &nsh_block);
+        dir.write("apps/mobile/.nsh/types/nsh/base.d.ts", &nsh_block);
+        dir.write(
+            "apps/mac/ui/features/note/SampleView.tsx",
+            "export function bad(doc: { blocks: unknown[] }) {\n  for (const b of doc.blocks) {\n    void b;\n  }\n}\n",
+        );
+        dir.write(
+            "crates/server/src/note/sample.rs",
+            "pub fn bad_rs(doc: &Doc) {\n    for b in &doc.blocks {\n        let _ = b;\n    }\n}\n",
+        );
+        dir.write(
+            "crates/core/src/note/doc.rs",
+            "pub fn ok_visitor(doc: &Doc) {\n    for b in &doc.blocks {\n        let _ = b;\n    }\n}\n",
+        );
+
+        let dup_report = check_workspace(
+            &dir.0,
+            SsotConfig {
+                dupes: true,
+                min_lines: 10,
+                ..SsotConfig::default()
+            },
+        )
+        .unwrap();
+        assert!(dup_report.clones.is_empty());
+
+        let loop_diags: Vec<_> = dup_report.diagnostics.iter().filter(|d| d.rule == SsotRule::DocBlocksLoop).collect();
+        assert_eq!(loop_diags.len(), 2);
+        assert_eq!(loop_diags[0].file, "apps/mac/ui/features/note/SampleView.tsx");
+        assert_eq!(loop_diags[1].file, "crates/server/src/note/sample.rs");
     }
 }

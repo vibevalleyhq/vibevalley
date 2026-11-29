@@ -89,10 +89,11 @@ function makeLive(session: Session, phaseText = ""): SessionView {
   return { ...session, phase, phaseText };
 }
 
-function makeIssue(id: string, number: number, title: string): Issue {
+function makeIssue(id: string, number: number, title: string, workerSessionId?: string): Issue {
   return {
     id: iid(id),
     number,
+    bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
     title,
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
@@ -105,7 +106,18 @@ function makeIssue(id: string, number: number, title: string): Issue {
     checks: [],
     questions: [],
     findings: [],
-    assignments: [],
+    assignments:
+      workerSessionId !== undefined
+        ? [
+            {
+              id: `asgn-${id}`,
+              issue: iid(id),
+              agent: "laozhou",
+              assignedAt: 1_000,
+              executions: [{ kind: "worker", session: sid(workerSessionId), startedAt: 1_000 }],
+            },
+          ]
+        : [],
     blockedBy: [],
     createdAt: 1_000,
     stage: { state: "working", acts: [] },
@@ -153,7 +165,6 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
     profile: "laozhou",
     name: "老周",
     policy: { kind: "directCwd", repo: "vibevalley", permissionMode: "bypass" },
-    bindings: [{ kind: "issue", id: iid("i18") }],
     hiredAt: 5_000,
     phase: { _tag: "working", since: 8_000, doing: { action: "edit_file", label: "app.ts" } },
   });
@@ -161,7 +172,6 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
     id: "w-rest",
     profile: "xiaolin",
     name: "小林",
-    bindings: [{ kind: "issue", id: iid("i33") }],
     hiredAt: 4_000,
     lastRun: { outcome: "completed", summary: "ok", at: 7_000 },
     phase: { _tag: "resting" },
@@ -183,7 +193,7 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
       activeWorker,
     ],
     liveSessions: [liveOrchSession, makeLive(activeWorker)],
-    issues: [makeIssue("i18", 18, "修复登录过期"), makeIssue("i33", 33, "弹窗确认")],
+    issues: [makeIssue("i18", 18, "修复登录过期", "w-active"), makeIssue("i33", 33, "弹窗确认", "w-rest")],
   });
 
   expect(entries.map((e) => `${e.kind}:${e.id}`)).toEqual([
@@ -264,7 +274,6 @@ test("filterRunEntries and resolveSelectedRun handle scope, agentId, issueId, qu
     profile: "laozhou",
     name: "老周",
     policy: { kind: "directCwd", repo: "vibevalley", permissionMode: "bypass" },
-    bindings: [{ kind: "issue", id: iid("i18") }],
     brief: "登录鉴权修复",
     phase: { _tag: "working", since: 5_000, doing: { action: "run_command", label: "cargo test" } },
   });
@@ -273,7 +282,6 @@ test("filterRunEntries and resolveSelectedRun handle scope, agentId, issueId, qu
     profile: "xiaolin",
     name: "小林",
     policy: { kind: "directCwd", repo: "site", permissionMode: "bypass" },
-    bindings: [{ kind: "issue", id: iid("i33") }],
     brief: "调整暗色样式",
     phase: { _tag: "done" },
   });
@@ -282,7 +290,7 @@ test("filterRunEntries and resolveSelectedRun handle scope, agentId, issueId, qu
     orchestrators: [orch],
     sessions: [w1, w2],
     liveSessions: [liveOrch, makeLive(w1)],
-    issues: [makeIssue("i18", 18, "修复登录过期"), makeIssue("i33", 33, "暗色模式按钮")],
+    issues: [makeIssue("i18", 18, "修复登录过期", "w1"), makeIssue("i33", 33, "暗色模式按钮", "w2")],
   });
 
   expect(filterRunEntries(entries, { scope: "active" }).map((e) => e.id)).toEqual(["w1"]);

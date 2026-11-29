@@ -13,10 +13,32 @@ use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, Feature, KeySource, KeyStatus, LitFalse, LitTrue, Locale, MemorySource, MemorySourceKind, Missing, ModelCapability, ProviderBinding,
     ProviderConnection, ProviderConnectionAdapter, ProviderModel, ProviderScene, ProviderScenePolicy, ProviderStatus, ProviderVerification, Readiness,
-    SettingsStatus, SettingsUpdate, SettingsUpdateVoice, SpacePaths, UserProfile, Validation, VoiceSettings,
+    SettingsStatus, SettingsUpdate, SettingsUpdateVoice, SpacePaths, UserProfile, Validation, VoiceSettings, WebSearchConfig, WebSearchEngine,
+};
+use vibevalley_runtime::agent::{
+    OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price,
 };
 
 pub const MOSS: &str = "https://api.mosi.cn/v1";
+
+pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
+    match adapter {
+        ProviderConnectionAdapter::DeepSeek => "https://api.deepseek.com",
+        ProviderConnectionAdapter::MiniMax => "https://api.minimaxi.com/v1",
+        ProviderConnectionAdapter::Moss => MOSS,
+        ProviderConnectionAdapter::Kimi => "https://api.moonshot.cn/v1",
+        ProviderConnectionAdapter::OpenRouter => "https://openrouter.ai/api/v1",
+        ProviderConnectionAdapter::Qwen => "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        ProviderConnectionAdapter::Zhipu => "https://open.bigmodel.cn/api/paas/v4",
+        ProviderConnectionAdapter::SiliconFlow => "https://api.siliconflow.cn/v1",
+        ProviderConnectionAdapter::Doubao => "https://ark.cn-beijing.volces.com/api/v3",
+        ProviderConnectionAdapter::OpenAi => "https://api.openai.com/v1",
+        ProviderConnectionAdapter::Anthropic => "https://api.anthropic.com/v1",
+        ProviderConnectionAdapter::Gemini => "https://generativelanguage.googleapis.com/v1beta",
+        ProviderConnectionAdapter::Grok => "https://api.x.ai/v1",
+        ProviderConnectionAdapter::CustomOpenAi => "https://api.openai.com/v1",
+    }
+}
 
 pub const IMAGE_MODELS: [&str; 4] = [
     "moss-image-base-1.0",
@@ -143,6 +165,17 @@ pub struct Connection {
     pub verification: Option<ProviderVerification>,
 }
 
+/// Web search engine configuration stored in `settings.json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredWebSearch {
+    pub engine: WebSearchEngine,
+    #[serde(default, skip_serializing_if = "Secret::is_empty")]
+    pub key: Secret,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+}
+
 /// The provider accounts, discovered models, and per-scene bindings/fallback policies.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,6 +198,8 @@ pub struct Providers {
     pub vision: Option<ProviderBinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scene_policies: Vec<ProviderScenePolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_search: Option<StoredWebSearch>,
 }
 
 /// One scene's resolved account: the connection, its model and key.
@@ -174,6 +209,56 @@ pub struct Account {
     pub revision: i64,
     pub model: String,
     pub key: Secret,
+}
+
+/// Whether an enabled, keyed connection can serve chat/orchestrator turns.
+pub fn connection_has_chat(c: &Connection) -> bool {
+    if !c.enabled || c.key.is_empty() {
+        return false;
+    }
+    if c.models.is_empty() {
+        c.adapter != ProviderConnectionAdapter::Moss
+    } else {
+        c.models
+            .iter()
+            .any(|m| m.capabilities.is_empty() || m.capabilities.contains(&ModelCapability::Chat))
+    }
+}
+
+fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>) -> String {
+    if let Some(url) = base_url.map(str::trim).filter(|u| !u.is_empty()) {
+        return url.trim_end_matches('/').to_string();
+    }
+    if adapter == ProviderConnectionAdapter::DeepSeek
+        && let Ok(env_url) = std::env::var("DEEPSEEK_BASE_URL")
+    {
+        let trimmed = env_url.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    default_base_url(adapter).to_string()
+}
+
+fn endpoint_for(adapter: ProviderConnectionAdapter, base_url: Option<&str>, key: Option<String>) -> Option<ProviderEndpoint> {
+    let base_url = resolved_base_url(adapter, base_url);
+    let dialect = match adapter {
+        ProviderConnectionAdapter::Anthropic => return Some(ProviderEndpoint::Anthropic { base_url, key }),
+        ProviderConnectionAdapter::Gemini => return Some(ProviderEndpoint::Gemini { base_url, key }),
+        ProviderConnectionAdapter::Moss => return None,
+        ProviderConnectionAdapter::DeepSeek => OpenAiDialect::DeepSeek,
+        ProviderConnectionAdapter::MiniMax => OpenAiDialect::MiniMax,
+        ProviderConnectionAdapter::Kimi => OpenAiDialect::Kimi,
+        ProviderConnectionAdapter::OpenRouter => OpenAiDialect::OpenRouter,
+        ProviderConnectionAdapter::Qwen => OpenAiDialect::Qwen,
+        ProviderConnectionAdapter::Zhipu => OpenAiDialect::Zhipu,
+        ProviderConnectionAdapter::SiliconFlow => OpenAiDialect::SiliconFlow,
+        ProviderConnectionAdapter::Doubao => OpenAiDialect::Doubao,
+        ProviderConnectionAdapter::OpenAi => OpenAiDialect::OpenAi,
+        ProviderConnectionAdapter::Grok => OpenAiDialect::Grok,
+        ProviderConnectionAdapter::CustomOpenAi => OpenAiDialect::Custom,
+    };
+    Some(ProviderEndpoint::OpenAiCompat { base_url, dialect, key })
 }
 
 impl Providers {
@@ -254,8 +339,36 @@ impl Providers {
     /// Whether `u` can run, and what it lacks.
     pub fn readiness(&self, u: Use) -> Readiness {
         let lacks = |missing| Readiness::False { ready: LitFalse, missing };
-        if self.connections.is_empty() || (u != Use::Orchestrator && self.connections.iter().all(|c| c.adapter == ProviderConnectionAdapter::DeepSeek)) {
-            return lacks(if u == Use::Orchestrator { Missing::DeepseekKey } else { Missing::MossAccount });
+        if u == Use::Orchestrator {
+            let Some(b) = self.binding(u) else {
+                return if self.connections.iter().any(connection_has_chat) {
+                    Readiness::True { ready: LitTrue }
+                } else {
+                    lacks(Missing::DeepseekKey)
+                };
+            };
+            let Some(c) = self.connections.iter().find(|c| c.id == b.connection) else {
+                return lacks(Missing::Binding);
+            };
+            if !c.enabled {
+                return lacks(Missing::MossOff);
+            }
+            if c.key.is_empty() {
+                return lacks(if c.adapter == ProviderConnectionAdapter::DeepSeek {
+                    Missing::DeepseekKey
+                } else {
+                    Missing::MossKey
+                });
+            }
+            return Readiness::True { ready: LitTrue };
+        }
+
+        let req_cap = u.required_capability();
+        let has_media_provider = self.connections.iter().any(|c| {
+            c.adapter == ProviderConnectionAdapter::Moss || (c.enabled && !c.key.is_empty() && c.models.iter().any(|m| m.capabilities.contains(&req_cap)))
+        });
+        if !has_media_provider {
+            return lacks(Missing::MossAccount);
         }
         let Some(c) = self.binding(u).and_then(|b| self.connections.iter().find(|c| c.id == b.connection)) else {
             return lacks(Missing::Binding);
@@ -302,6 +415,11 @@ impl Providers {
             understanding: self.understanding.clone(),
             speech: self.speech.clone(),
             scene_policies: self.scene_policies.clone(),
+            web_search: self.web_search.as_ref().map(|ws| WebSearchConfig {
+                engine: ws.engine,
+                key: ws.key.status(KeySource::Settings),
+                base_url: ws.base_url.clone(),
+            }),
         }
     }
 }
@@ -526,7 +644,26 @@ fn clear_bindings_for(providers: &mut Providers, connection_id: &str) {
     for policy in &mut providers.scene_policies {
         policy.fallbacks.retain(|b| b.connection != connection_id);
     }
-    providers.scene_policies.retain(|p| !p.fallbacks.is_empty());
+    providers.scene_policies.retain(|p| !p.fallbacks.is_empty() || p.web_search.is_some());
+}
+
+fn register_cached_prices(providers: Option<&Providers>) {
+    let Some(providers) = providers else { return };
+    for conn in &providers.connections {
+        for model in &conn.models {
+            if model.input_price_usd.is_some() || model.output_price_usd.is_some() {
+                register_dynamic_price(
+                    &model.id,
+                    model.context_window.and_then(|w| usize::try_from(w).ok()),
+                    Price {
+                        input: model.input_price_usd.unwrap_or(0.0),
+                        output: model.output_price_usd.unwrap_or(0.0),
+                        cache_read: 0.0,
+                    },
+                );
+            }
+        }
+    }
 }
 
 impl Setting {
@@ -545,6 +682,7 @@ impl Setting {
             Err(_) => Stored::default(),
         };
         fold_legacy_deepseek_key(&mut stored);
+        register_cached_prices(stored.providers.as_ref());
         vibevalley_i18n::set_locale(stored.locale.unwrap_or(Locale::Zh).as_str());
         Arc::new(Setting {
             config,
@@ -597,6 +735,176 @@ impl Setting {
             return Some(c.key.expose().to_string());
         }
         (!self.config.deepseek_api_key.is_empty()).then(|| self.config.deepseek_api_key.clone())
+    }
+
+    /// Whether any chat-capable provider connection or startup DeepSeek key is active.
+    pub fn has_any_chat_key(&self) -> bool {
+        if !self.config.deepseek_api_key.trim().is_empty() {
+            return true;
+        }
+        let providers = self.providers();
+        providers.connections.iter().any(connection_has_chat) || providers.account(Use::Orchestrator).is_some()
+    }
+
+    /// Compatibility alias for [`Self::has_any_chat_key`].
+    pub fn has_chat_key(&self) -> bool {
+        self.has_any_chat_key()
+    }
+
+    /// Current web search engine configuration for agent web tools.
+    pub fn search_settings(&self) -> SearchSettings {
+        let Some(ws) = self.providers().web_search else {
+            return SearchSettings::default();
+        };
+        let engine = match ws.engine {
+            WebSearchEngine::Auto => SearchProviderKind::Auto,
+            WebSearchEngine::Tavily => SearchProviderKind::Tavily,
+            WebSearchEngine::Exa => SearchProviderKind::Exa,
+            WebSearchEngine::Brave => SearchProviderKind::Brave,
+            WebSearchEngine::Bocha => SearchProviderKind::Bocha,
+            WebSearchEngine::Searxng => SearchProviderKind::Searxng,
+        };
+        SearchSettings {
+            engine,
+            api_key: (!ws.key.is_empty()).then(|| ws.key.expose().to_string()),
+            base_url: ws.base_url,
+        }
+    }
+
+    /// Resolves an ordered multi-provider target plan and web-search flag for `scene` and `requested_model`.
+    pub fn resolve_routed_plan(&self, scene: ProviderScene, requested_model: &str) -> RoutedPlan {
+        let providers = self.providers();
+        let env_deepseek = (!self.config.deepseek_api_key.trim().is_empty()).then_some(self.config.deepseek_api_key.trim());
+        let requested = requested_model.trim();
+        let primary_binding = providers.binding(Use::from_scene(scene));
+        let web_search = providers
+            .scene_policies
+            .iter()
+            .find(|p| p.scene == scene)
+            .and_then(|p| p.web_search)
+            .unwrap_or(false);
+
+        let key_for = |c: &Connection| -> Option<String> {
+            if !c.enabled {
+                return None;
+            }
+            if !c.key.is_empty() {
+                Some(c.key.expose().to_string())
+            } else if c.adapter == ProviderConnectionAdapter::DeepSeek {
+                env_deepseek.map(str::to_string)
+            } else {
+                None
+            }
+        };
+
+        let mut targets = Vec::new();
+        let mut seen = HashSet::new();
+        let push_conn = |targets: &mut Vec<ResolvedTarget>, seen: &mut HashSet<(String, String)>, c: &Connection, model: String| {
+            let Some(key) = key_for(c) else { return };
+            let Some(endpoint) = endpoint_for(c.adapter, c.base_url.as_deref(), Some(key)) else {
+                return;
+            };
+            if seen.insert((c.id.clone(), model.clone())) {
+                targets.push(ResolvedTarget { endpoint, model });
+            }
+        };
+        let push_env_deepseek = |targets: &mut Vec<ResolvedTarget>, seen: &mut HashSet<(String, String)>, model: String| {
+            let Some(key) = env_deepseek else { return };
+            if let Some(endpoint) = endpoint_for(ProviderConnectionAdapter::DeepSeek, None, Some(key.to_string()))
+                && seen.insert(("__env_deepseek__".to_string(), model.clone()))
+            {
+                targets.push(ResolvedTarget { endpoint, model });
+            }
+        };
+        let push_fallbacks = |targets: &mut Vec<ResolvedTarget>, seen: &mut HashSet<(String, String)>| {
+            for fb in providers.fallbacks(scene) {
+                if let Some(c) = providers.connections.iter().find(|c| c.id == fb.connection) {
+                    push_conn(targets, seen, c, fb.model.clone());
+                }
+            }
+        };
+        let append_deepseek_fallback = |targets: &mut Vec<ResolvedTarget>, seen: &mut HashSet<(String, String)>, default_model: &str| {
+            if let Some(ds) = providers
+                .connections
+                .iter()
+                .find(|c| c.adapter == ProviderConnectionAdapter::DeepSeek && key_for(c).is_some())
+            {
+                if !seen.iter().any(|(cid, _)| cid == &ds.id) {
+                    let model = ds
+                        .models
+                        .iter()
+                        .find(|m| m.capabilities.is_empty() || m.capabilities.contains(&ModelCapability::Chat))
+                        .map(|m| m.id.clone())
+                        .unwrap_or_else(|| default_model.to_string());
+                    push_conn(targets, seen, ds, model);
+                }
+            } else if env_deepseek.is_some() && !seen.iter().any(|(cid, _)| cid == "__env_deepseek__") {
+                push_env_deepseek(targets, seen, default_model.to_string());
+            }
+        };
+
+        let is_exact_primary = primary_binding.is_some_and(|b| b.model == requested);
+        if !is_exact_primary && let Some((prefix, model_part)) = requested.split_once('/') {
+            let prefix = prefix.trim();
+            let model_part = model_part.trim();
+            if !model_part.is_empty() {
+                if let Some(c) = providers
+                    .connections
+                    .iter()
+                    .find(|c| c.id == prefix && key_for(c).is_some())
+                    .or_else(|| providers.connections.iter().find(|c| c.adapter.as_str() == prefix && key_for(c).is_some()))
+                {
+                    push_conn(&mut targets, &mut seen, c, model_part.to_string());
+                } else if prefix == "deepseek" {
+                    push_env_deepseek(&mut targets, &mut seen, model_part.to_string());
+                }
+            }
+            push_fallbacks(&mut targets, &mut seen);
+        } else if !requested.is_empty() && !is_exact_primary {
+            if let Some(b) = primary_binding
+                && let Some(c) = providers.connections.iter().find(|c| c.id == b.connection && key_for(c).is_some())
+            {
+                push_conn(&mut targets, &mut seen, c, requested.to_string());
+            } else if let Some(ds) = providers
+                .connections
+                .iter()
+                .find(|c| c.adapter == ProviderConnectionAdapter::DeepSeek && key_for(c).is_some())
+            {
+                push_conn(&mut targets, &mut seen, ds, requested.to_string());
+            } else if env_deepseek.is_some() {
+                push_env_deepseek(&mut targets, &mut seen, requested.to_string());
+            } else if let Some(c) = providers.connections.iter().find(|c| connection_has_chat(c)) {
+                let model = c
+                    .models
+                    .iter()
+                    .find(|m| m.capabilities.is_empty() || m.capabilities.contains(&ModelCapability::Chat))
+                    .map(|m| m.id.clone())
+                    .unwrap_or_else(|| requested.to_string());
+                push_conn(&mut targets, &mut seen, c, model);
+            }
+            push_fallbacks(&mut targets, &mut seen);
+        } else {
+            if let Some(b) = primary_binding
+                && let Some(c) = providers.connections.iter().find(|c| c.id == b.connection)
+            {
+                push_conn(&mut targets, &mut seen, c, b.model.clone());
+            }
+            push_fallbacks(&mut targets, &mut seen);
+            append_deepseek_fallback(&mut targets, &mut seen, "deepseek-flash");
+            if targets.is_empty()
+                && let Some(c) = providers.connections.iter().find(|c| connection_has_chat(c))
+            {
+                let model = c
+                    .models
+                    .iter()
+                    .find(|m| m.capabilities.is_empty() || m.capabilities.contains(&ModelCapability::Chat))
+                    .map(|m| m.id.clone())
+                    .unwrap_or_else(|| "deepseek-flash".to_string());
+                push_conn(&mut targets, &mut seen, c, model);
+            }
+        }
+
+        RoutedPlan { targets, web_search }
     }
 
     /// Ordered accounts configured for `scene` (primary binding followed by usable fallbacks).
@@ -672,6 +980,9 @@ impl Setting {
             for conn in &providers.connections {
                 push(conn.key.expose());
             }
+            if let Some(ws) = &providers.web_search {
+                push(ws.key.expose());
+            }
         }
         out.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         out
@@ -699,8 +1010,7 @@ impl Setting {
                 None => lacks(Missing::Binding),
             },
             None => {
-                let saved_enabled_deepseek = providers.usable_adapter(ProviderConnectionAdapter::DeepSeek).is_some();
-                if saved_enabled_deepseek || !c.deepseek_api_key.is_empty() {
+                if providers.connections.iter().any(connection_has_chat) || !c.deepseek_api_key.is_empty() {
                     ready()
                 } else {
                     lacks(Missing::DeepseekKey)

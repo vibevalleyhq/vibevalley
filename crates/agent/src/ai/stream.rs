@@ -122,7 +122,11 @@ impl SseFold {
             return Ok(false);
         };
         let delta = &choice["delta"];
-        if let Some(r) = delta["reasoning_content"].as_str().filter(|s| !s.is_empty()) {
+        if let Some(r) = delta["reasoning_content"]
+            .as_str()
+            .or_else(|| delta["reasoning"].as_str())
+            .filter(|s| !s.is_empty())
+        {
             self.reasoning.push_str(r);
             on(Delta::Reasoning(r.to_string()));
         }

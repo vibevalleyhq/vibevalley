@@ -1,15 +1,14 @@
-import { computed, signal, Text, untracked, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatMessage, Issue, IssueTimeline, Milestone, Note, Run } from "@vibevalley/protocol";
 import { channelOf, plainText } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
-import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { Banner } from "../../../design/layout";
 import { Markdown } from "../../../design/Markdown";
-import { motionClass } from "../../../design/motion";
 import { CountPill, Dot } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
@@ -20,13 +19,13 @@ import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
 import { useCollabSlice } from "../../../infra/frame";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../../infra/query";
-import { Link as A } from "../../../infra/router";
-import { Attachments, Composer, followed, issueThreadOf, useFollowed } from "../../channel";
+import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
 import { NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
 import { type ActivityItem, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
 import { useIssueRuns, useIssueTimeline } from "../model/history";
 import { localizeIssueError } from "../model/issueError";
+import { IssueChromeContext } from "./Sheet";
 
 const conversationQuery = defineQuery({
   key: (id: string) => ["issues", "conversation", id],
@@ -111,12 +110,26 @@ function MilestoneRow(props: {
   );
 }
 
+function authorInitial(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "?";
+  return trimmed.slice(0, 1).toUpperCase();
+}
+
 function MessageRow(props: { message: ChatMessage; notes: readonly Note[]; now: number }) {
   const resolved = computed(() => resolveDescriptionNoteLinks(props.message.text, props.notes));
+  const isAgent = () => props.message.actor?.kind === "agent";
   return (
-    <View testID="issue-message" class="min-w-0 rounded-lg border border-line bg-page px-3.5 py-3">
-      <View class="mb-1.5 flex-row items-center justify-between gap-2">
-        <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.message.name}</Text>
+    <View testID="issue-message" class="min-w-0 rounded-xl border border-line bg-page px-4 py-3">
+      <View class="mb-2 flex-row items-center justify-between gap-2">
+        <View class="min-w-0 flex-1 flex-row items-center gap-2">
+          <View class="size-5 shrink-0 items-center justify-center rounded-full border border-line bg-side">
+            <If when={isAgent()} else={<Text class="text-2xs font-semibold text-muted">{authorInitial(props.message.name)}</Text>}>
+              <Icon name="agents" size={11} tone="muted" />
+            </If>
+          </View>
+          <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.message.name}</Text>
+        </View>
         <View tooltip={<Bubble text={momentText(props.message.at)} />} class="shrink-0">
           <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.message.at, props.now)}</Text>
         </View>
@@ -171,8 +184,15 @@ export function IssueActivity(props: {
 
   const items = computed(() => mergeIssueActivity(timeline()?.milestones ?? [], feed().messages, runs()));
   const timelineLoading = computed(() => (props.timeline === undefined ? ownTimelineQuery.status() === "pending" : props.timelinePending === true));
+  const chrome = IssueChromeContext();
 
-  const sendFallbackComment = () => {
+  effect(() => {
+    const sid = props.headSessionId;
+    chrome?.setTrajectoryHref(sid ? runsHref({ session: sid, issue: props.issue.id }) : undefined);
+    return () => chrome?.setTrajectoryHref(undefined);
+  });
+
+  const sendComment = () => {
     const raw = untracked(commentDraft);
     const text = raw.trim();
     if (!text || act.busy()) return;
@@ -191,24 +211,10 @@ export function IssueActivity(props: {
 
   return (
     <View testID="issue-activity" accessibilityLabel={t("web.issue.activity.title")} class="mt-7 border-t border-line pt-5">
-      <View class="mb-2.5 min-h-6 flex-row items-center justify-between gap-2">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-xs font-semibold text-muted">{t("web.issue.activity.title")}</Text>
-          <If when={items().length > 0}>
-            <CountPill count={items().length} />
-          </If>
-        </View>
-        <If when={props.headSessionId}>
-          {(sessionId) => (
-            <A
-              href={runsHref({ session: sessionId(), issue: props.issue.id })}
-              testID="issue-open-trajectory"
-              class={`h-6 shrink-0 flex-row items-center gap-1 rounded-md px-2 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
-            >
-              <Icon name="log" size={12} tone="muted" />
-              <Text class="text-xs font-medium text-muted">{t("web.issue.detail.openTrajectory")}</Text>
-            </A>
-          )}
+      <View class="mb-3 min-h-6 flex-row items-center gap-2">
+        <Text class="text-xs font-semibold text-muted">{t("web.issue.activity.title")}</Text>
+        <If when={items().length > 0}>
+          <CountPill count={items().length} />
         </If>
       </View>
       <If when={feed().error}>{(error) => <Banner class="mb-3">{error()}</Banner>}</If>
@@ -235,7 +241,7 @@ export function IssueActivity(props: {
           </View>
         }
       >
-        <View class="gap-2">
+        <View class="gap-2.5">
           <Each of={items()} key={(entry) => entry.key}>
             {(entry, i) => (
               <If
@@ -256,42 +262,33 @@ export function IssueActivity(props: {
           </Each>
         </View>
       </If>
-      <If
-        when={threadChannel()}
-        else={
-          <View testID="issue-comment-fallback-composer" class="mt-3 gap-2 rounded-lg border border-line bg-side p-2.5">
-            <TextArea
-              testID="issue-comment-fallback-input"
-              rows={2}
-              value={commentDraft()}
-              disabled={act.busy()}
-              onInput={(v) => commentDraft.set(v)}
-              submit
-              onSubmit={sendFallbackComment}
-              placeholder={t("web.issue.conversation.placeholder")}
-              accessibilityLabel={t("web.issue.conversation.placeholder")}
-            />
-            <View class="flex-row justify-end">
-              <Button
-                size="compact"
-                tone="primary"
-                icon="send"
-                testID="issue-comment-fallback-send"
-                disabled={act.busy() || commentDraft().trim() === ""}
-                onPress={sendFallbackComment}
-              >
-                {t("web.issue.conversation.postComment")}
-              </Button>
-            </View>
-          </View>
-        }
-      >
-        {(ch) => (
-          <View testID="issue-comment-composer" class="mt-3 rounded-lg border-r border-b border-l border-line bg-side">
-            <Composer channel={ch()} placeholder={t("web.issue.conversation.placeholder")} />
-          </View>
-        )}
-      </If>
+      <View testID="issue-comment-composer" class="mt-4 overflow-hidden rounded-xl border border-line bg-page focus-within:border-focus">
+        <Input
+          multiline
+          testID="issue-comment-input"
+          accessibilityLabel={t("web.issue.conversation.placeholder")}
+          placeholder={t("web.issue.conversation.placeholder")}
+          value={commentDraft()}
+          readonly={act.busy()}
+          submitBehavior="submit"
+          onChange={(e) => commentDraft.set(e.value)}
+          onSubmit={sendComment}
+          class="min-h-17 max-h-40 w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm leading-relaxed text-ink placeholder:text-faint"
+        />
+        <View class="flex-row items-center justify-between border-t border-line bg-side px-3 py-2">
+          <Text class="text-2xs text-faint">Enter</Text>
+          <Button
+            size="compact"
+            tone="primary"
+            icon="send"
+            testID="issue-comment-send"
+            disabled={act.busy() || commentDraft().trim() === ""}
+            onPress={sendComment}
+          >
+            {t("web.issue.conversation.postComment")}
+          </Button>
+        </View>
+      </View>
     </View>
   );
 }

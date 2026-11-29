@@ -23,8 +23,9 @@ impl Memory {
     }
 
     async fn render_prompt(&self, agent: &str) -> String {
-        let profiles = self.list_farm_profiles_async().await.unwrap_or_default();
-        let notes = self.list_async(agent).await.unwrap_or_default();
+        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles_async(), self.list_async(agent));
+        let profiles = profiles_res.unwrap_or_default();
+        let notes = notes_res.unwrap_or_default();
         let note_lines: Vec<String> = notes
             .iter()
             .rev()

@@ -11,8 +11,6 @@ pub struct Model {
     #[sea_orm(unique)]
     pub root_id: Option<String>,
     pub root_number: Option<i64>,
-    pub subject_kind: Option<String>,
-    pub subject_id: Option<String>,
     pub last_number: Option<i64>,
     pub reply_count: i64,
     pub created_at: i64,
@@ -21,8 +19,6 @@ pub struct Model {
     pub description: Option<String>,
     pub repo: Option<String>,
     pub parent_id: Option<String>,
-    #[sea_orm(unique)]
-    pub peer_id: Option<String>,
     pub revision: i64,
     pub category: Option<String>,
     pub position: Option<i64>,

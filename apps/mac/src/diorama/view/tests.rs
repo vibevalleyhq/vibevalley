@@ -53,11 +53,15 @@ fn hud_i18n_keys_resolve_in_zh_and_en() {
         hud_tod_label_key(TimeOfDay::Night),
         hud_cutaway_label_key(false),
         hud_cutaway_label_key(true),
+        "web.farm.hud.village",
+        "web.farm.hud.town",
+        "web.farm.hud.overview",
         "web.farm.hud.resetCamera",
         "web.farm.menu.repos",
         "web.farm.hud.phone",
         "web.farm.hud.enter",
         "web.farm.hud.backToYard",
+        "web.farm.panel.helper",
     ];
 
     for key in keys {

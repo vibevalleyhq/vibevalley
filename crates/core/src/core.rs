@@ -288,17 +288,12 @@ fn fold(state: &mut SpaceState, f: &Fact) -> (SliceMask, bool) {
             if session_of(state, &f.id).is_none() {
                 return (SliceMask::NONE, false);
             }
-            let open_pr = |issue: Option<&str>, issues: &[Issue]| {
-                issue.is_some_and(|i| {
-                    issues
-                        .iter()
-                        .any(|x| x.id == *i && x.pull_request.as_ref().is_some_and(|p| p.state == PullRequestState::Open))
-                })
-            };
-            let issues = state.issues.clone();
+            let has_open_pr = vibevalley_protocol::session_issue(&state.issues, &f.id)
+                .and_then(|x| x.pull_request.as_ref())
+                .is_some_and(|p| p.state == PullRequestState::Open);
             with_session(state, &f.id, |x| {
                 x.runs = f.runs;
-                x.phase = if f.outcome == Outcome::Completed && f.phase.is_some() && open_pr(x.issue_id(), &issues) {
+                x.phase = if f.outcome == Outcome::Completed && f.phase.is_some() && has_open_pr {
                     Phase::Resting(PhaseResting {})
                 } else {
                     ended(f.outcome)
@@ -450,13 +445,13 @@ pub fn board_slice(state: &SpaceState, seq: i64) -> BoardSlice {
 }
 
 pub fn sessions_slice(state: &SpaceState, seq: i64) -> SessionsSlice {
-    let conflicts: std::collections::HashMap<&str, Option<&Conflict>> = state.issues.iter().map(|i| (i.id.as_str(), i.conflict.as_ref())).collect();
+    let session_issues = crate::rules::session_issues_map(&state.issues);
     SessionsSlice {
         seq,
         sessions: state
             .sessions
             .iter()
-            .map(|h| session_view(h, h.issue_id().and_then(|i| conflicts.get(i).copied().flatten())))
+            .map(|h| session_view(h, session_issues.get(h.id.as_str()).and_then(|i| i.conflict.as_ref())))
             .collect(),
         machines: state.machines.clone(),
     }

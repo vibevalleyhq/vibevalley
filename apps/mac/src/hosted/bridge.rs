@@ -160,8 +160,8 @@ mod tests {
     #[test]
     fn host_op_from_wire_round_trips_representative_ops_and_errors() {
         use vibevalley_protocol::{
-            HostCaptureWebViewPayload, HostFontPayload, HostMotionChoice, HostOp, HostOpeningPayload, HostOpeningPhase, HostPlaySoundPayload, HostQrPayload,
-            HostSoundName, HostThemeChoice, Locale,
+            HostCaptureWebViewPayload, HostFontPayload, HostIslandPayload, HostMotionChoice, HostOp, HostOpeningPayload, HostOpeningPhase,
+            HostPlaySoundPayload, HostQrPayload, HostSoundName, HostThemeChoice, Locale,
         };
         use vibevalley_server::gateway::bridge::BizCode;
 
@@ -174,6 +174,14 @@ mod tests {
             ("host.locale", json!("en"), HostOp::Locale(Locale::En)),
             ("host.theme", json!("dark"), HostOp::Theme(HostThemeChoice::Dark)),
             ("host.motion", json!("off"), HostOp::Motion(HostMotionChoice::Off)),
+            (
+                "host.island",
+                json!({ "enabled": false }),
+                HostOp::Island(HostIslandPayload {
+                    enabled: Some(false),
+                    ..Default::default()
+                }),
+            ),
             (
                 "host.font",
                 json!({ "monoFont": "Menlo", "uiFontSize": 14.0 }),

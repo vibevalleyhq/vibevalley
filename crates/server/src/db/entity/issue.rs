@@ -9,8 +9,6 @@ pub struct Model {
     pub number: i64,
     #[sea_orm(column_type = "Text")]
     pub title: String,
-    #[sea_orm(column_type = "Text")]
-    pub description: String,
     pub repo: Option<String>,
     pub machine_id: Option<String>,
     pub priority: String,
@@ -39,8 +37,6 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub delivery_evidence: Option<String>,
     #[sea_orm(column_type = "Text")]
-    pub queued_words: String,
-    #[sea_orm(column_type = "Text")]
     pub blocked_by: String,
     #[sea_orm(column_type = "Text")]
     pub criteria: String,
@@ -61,13 +57,26 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub owner: Option<String>,
     #[sea_orm(column_type = "Text")]
-    pub relations: String,
-    pub body_note_id: Option<String>,
+    pub body_note_id: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub auto_review: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-pub enum Relation {}
+pub enum Relation {
+    #[sea_orm(
+        belongs_to = "super::note::Entity",
+        from = "Column::BodyNoteId",
+        to = "super::note::Column::Id",
+        on_delete = "Restrict"
+    )]
+    BodyNote,
+}
+
+impl Related<super::note::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::BodyNote.def()
+    }
+}
 
 impl ActiveModelBehavior for ActiveModel {}

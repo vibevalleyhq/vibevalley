@@ -1,4 +1,7 @@
-use gpui::{Context, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, DispatchPhase, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render, Styled as _, Window, canvas,
+    div, px,
+};
 use vibevalley_workspace::Axis;
 
 use crate::hosted::frames::PaletteMode;
@@ -25,6 +28,7 @@ impl Render for Shell {
             div()
                 .absolute()
                 .inset_0()
+                .occlude()
                 .flex()
                 .flex_col()
                 .items_center()
@@ -44,7 +48,7 @@ impl Render for Shell {
                         .child(p.view.clone()),
                 )
         });
-        let launch = self.overlays.launch.clone().map(|o| div().absolute().inset_0().child(o));
+        let launch = self.overlays.launch.clone().map(|o| div().absolute().inset_0().occlude().child(o));
         let startup_pill = self.render_slow_startup_pill(cx);
         let startup_diagnostics = self.render_startup_diagnostics(cx);
         let inspector_overlay = self.render_inspector_overlay(window, cx);
@@ -63,6 +67,7 @@ impl Render for Shell {
             div()
                 .id("workspace")
                 .key_context("Workspace")
+                .occlude()
                 .absolute()
                 .top_0()
                 .bottom_0()
@@ -115,6 +120,7 @@ impl Render for Shell {
         });
         let native_diorama_layer = self.chrome.native_diorama.as_ref().map(|slot| {
             div()
+                .occlude()
                 .absolute()
                 .top_0()
                 .bottom_0()
@@ -127,6 +133,96 @@ impl Render for Shell {
         } else {
             (Some(workbench_layer), None)
         };
+        let shell_for_mouse = cx.entity().downgrade();
+        // Mounted as the first child so its window-level Capture runs before
+        // occluded child layers and its Bubble runs after them.
+        let window_mouse_bridge = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let down_shell = shell_for_mouse.clone();
+                window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, cx| match phase {
+                    DispatchPhase::Capture => {
+                        crate::host::restore_window_first_responder();
+                        let _ = down_shell.update(cx, |s, cx| {
+                            if e.button == MouseButton::Left
+                                && s.overlays.devtools.inspecting
+                                && !s.is_point_in_devtools_chrome(f32::from(e.position.x), f32::from(e.position.y), window)
+                            {
+                                cx.stop_propagation();
+                                s.handle_inspector_click(f32::from(e.position.x), f32::from(e.position.y), window, cx);
+                                return;
+                            }
+                            if e.button == MouseButton::Left
+                                && (s.chrome.modal_overlay
+                                    || (!s.chrome.native_workspace && s.chrome.native_diorama.is_none())
+                                    || f32::from(e.position.x) < s.chrome.global_rail_width)
+                            {
+                                let wb_focus = s.chrome.workbench.read(cx).focus_handle(cx);
+                                if !wb_focus.contains_focused(window, cx) {
+                                    window.focus(&wb_focus, cx);
+                                    cx.notify();
+                                }
+                            }
+                        });
+                    }
+                    DispatchPhase::Bubble => {
+                        if e.button != MouseButton::Left {
+                            return;
+                        }
+                        let _ = down_shell.update(cx, |s, cx| {
+                            let mut dismissed = s.workspace.chat_menu_group.take().is_some();
+                            if s.workspace.terminal_hooks_menu_group.take().is_some() {
+                                dismissed = true;
+                            }
+                            if dismissed {
+                                cx.notify();
+                            }
+                            if s.overlays.palette.as_ref().is_none_or(|p| !p.open)
+                                && s.overlays.launch.is_none()
+                                && !e.modifiers.control
+                                && !e.modifiers.platform
+                                && crate::panes::is_titlebar_hit(f32::from(e.position.y))
+                            {
+                                if e.click_count >= 2 {
+                                    s.chrome.window_drag_origin = None;
+                                    if !window.is_fullscreen() {
+                                        window.titlebar_double_click();
+                                    }
+                                } else {
+                                    s.chrome.window_drag_origin = Some((f32::from(e.position.x), f32::from(e.position.y)));
+                                }
+                            }
+                        });
+                    }
+                });
+                let move_shell = shell_for_mouse.clone();
+                window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    let _ = move_shell.update(cx, |s, cx| {
+                        if s.has_active_chrome_drag() {
+                            s.on_mouse_move(e, window, cx);
+                            cx.stop_propagation();
+                        }
+                    });
+                });
+                let up_shell = shell_for_mouse.clone();
+                window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture || e.button != MouseButton::Left {
+                        return;
+                    }
+                    let _ = up_shell.update(cx, |s, cx| {
+                        if s.has_active_chrome_drag() {
+                            s.on_mouse_up(cx);
+                            cx.stop_propagation();
+                        }
+                    });
+                });
+            },
+        )
+        .absolute()
+        .size(px(0.0));
         let root = div()
             .id("shell")
             .size_full()
@@ -137,25 +233,6 @@ impl Render for Shell {
             .text_color(colors.text)
             .key_context("Shell")
             .track_focus(&self.focus)
-            .capture_any_mouse_down(cx.listener(|s, e: &gpui::MouseDownEvent, window, cx| {
-                crate::host::restore_window_first_responder();
-                if e.button == MouseButton::Left
-                    && s.overlays.devtools.inspecting
-                    && !s.is_point_in_devtools_chrome(f32::from(e.position.x), f32::from(e.position.y), window)
-                {
-                    cx.stop_propagation();
-                    s.handle_inspector_click(f32::from(e.position.x), f32::from(e.position.y), window, cx);
-                    return;
-                }
-                if e.button == MouseButton::Left
-                    && (s.chrome.modal_overlay
-                        || (!s.chrome.native_workspace && s.chrome.native_diorama.is_none())
-                        || f32::from(e.position.x) < s.chrome.global_rail_width)
-                {
-                    window.focus(&s.chrome.workbench.read(cx).focus_handle(cx), cx);
-                    cx.notify();
-                }
-            }))
             .capture_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, _, cx| {
                 if s.overlays.devtools.inspecting && e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
                     s.set_devtools_inspecting(false, cx);
@@ -172,33 +249,6 @@ impl Render for Shell {
                     cx.notify();
                 }
             }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|s, e: &gpui::MouseDownEvent, window, cx| {
-                    let mut dismissed = s.workspace.chat_menu_group.take().is_some();
-                    if s.workspace.terminal_hooks_menu_group.take().is_some() {
-                        dismissed = true;
-                    }
-                    if dismissed {
-                        cx.notify();
-                    }
-                    if s.overlays.palette.as_ref().is_none_or(|p| !p.open)
-                        && s.overlays.launch.is_none()
-                        && !e.modifiers.control
-                        && !e.modifiers.platform
-                        && crate::panes::is_titlebar_hit(f32::from(e.position.y))
-                    {
-                        if e.click_count >= 2 {
-                            s.chrome.window_drag_origin = None;
-                            if !window.is_fullscreen() {
-                                window.titlebar_double_click();
-                            }
-                        } else {
-                            s.chrome.window_drag_origin = Some((f32::from(e.position.x), f32::from(e.position.y)));
-                        }
-                    }
-                }),
-            )
             .on_action(cx.listener(|s, _: &OpenAbout, _, cx| {
                 s.navigate_workbench("/settings/about", cx);
             }))
@@ -270,8 +320,7 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &ToggleTheme, _, cx| s.toggle_theme(cx)))
             .on_action(cx.listener(|s, _: &ToggleDevtools, w, cx| s.toggle_devtools(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, cx| s.on_mouse_up(cx)))
+            .child(window_mouse_bridge)
             .children(workbench_below)
             .children(native_workspace_layer)
             .children(native_diorama_layer)

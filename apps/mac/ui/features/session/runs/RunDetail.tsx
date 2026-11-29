@@ -2,7 +2,7 @@ import { Clipboard, computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
-import { oneLine, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import { oneLine, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../../design/Button";
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
@@ -73,7 +73,7 @@ export function RunDetail(props: {
     return bg ? { backgroundColor: bg() } : undefined;
   };
   const profileId = () => (props.entry.kind === "orchestrator" ? props.entry.agent.id : (sessionProfile(props.entry.session) ?? ""));
-  const workerIssueId = () => (props.entry.kind === "worker" ? sessionIssueId(props.entry.session) : undefined);
+  const workerIssueId = () => (props.entry.kind === "worker" ? props.entry.issue?.id : undefined);
   const workerIssueNumber = () => (props.entry.kind === "worker" ? props.entry.issue?.number : undefined);
   const timing = () => entryTiming(props.entry, props.now);
   const repo = () => (props.entry.kind === "worker" ? sessionRepo(props.entry.session) : undefined);
@@ -107,7 +107,7 @@ export function RunDetail(props: {
   const resumeSameConfig = () => {
     if (props.entry.kind !== "worker" || resumeAct.busy()) return;
     const worker = props.entry;
-    const issueId = sessionIssueId(worker.session);
+    const issueId = worker.issue?.id;
     const prompt = lastUserPromptOf(steps()) ?? t("web.session.hub.recovery.resumePrompt");
     void resumeAct.run(async () => {
       if (issueId !== undefined) {

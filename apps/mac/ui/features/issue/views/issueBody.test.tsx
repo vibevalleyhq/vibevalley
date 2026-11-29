@@ -7,13 +7,13 @@ import type { DocView, Issue, IssueId, Note, NoteId, Suggestion, SuggestionId } 
 
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
+import { buildFamilyMermaidDag } from "./FamilyDetail";
 
-function makeDocNote(id: string, issueId: string, title: string): Note {
+function makeDocNote(id: string, title: string): Note {
   return {
     id: id as NoteId,
     title,
     noteType: "doc",
-    issue: issueId as IssueId,
     seq: 1,
     version: 1,
     versions: [],
@@ -39,18 +39,19 @@ function makeDocView(noteId: string, title = "Issue Body"): DocView {
   };
 }
 
-test("TodoDetail lazily materializes issue body into embedded BlockDocView without duplicate title input", async () => {
+test("TodoDetail renders embedded collaborative BlockDocView directly from issue.bodyNoteId without duplicate title input", async () => {
   setLocale("en");
   const baseTodo =
     scenarios.typical.state.board.issues.find((i) => i.status === "backlog") ?? scenarios.typical.state.board.issues.find((i) => i.status === "todo");
   if (!baseTodo) throw new Error("typical scenario must include a backlog or todo issue");
+  const bodyNote = makeDocNote("note-body-1", baseTodo.title);
   const draftTodo: Issue = {
     ...baseTodo,
     status: "backlog",
+    bodyNoteId: bodyNote.id,
     description: "## Existing Context\n\nLegacy markdown summary.",
     stage: { state: "draft", acts: [] },
   };
-  const bodyNote = makeDocNote("note-body-1", draftTodo.id, draftTodo.title);
   const docView = makeDocView(bodyNote.id);
   const state = {
     ...scenarios.typical.state,
@@ -60,14 +61,10 @@ test("TodoDetail lazily materializes issue body into embedded BlockDocView witho
     },
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${draftTodo.id}`, locale: "en" });
-  fake.respond("issue.body.ensure", () => ({
-    issue: { ...draftTodo, bodyNoteId: bodyNote.id },
-    note: bodyNote,
-    docView,
-  }));
   fake.respond("note.get", () => bodyNote);
   fake.respond("note.doc.view", () => docView);
   fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
   fake.respond("note.suggestion.list", () => []);
 
   const app = await open("../../../app/main.tsx", {
@@ -78,21 +75,20 @@ test("TodoDetail lazily materializes issue body into embedded BlockDocView witho
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-description-preview") === 1 && app.count("id:issue-edit-description") === 1);
-
-  await app.press("id:issue-edit-description");
   await fake.pumpUntil(app, () => app.count("id:note-block-doc-view") === 1 && app.count("id:doc-blocks-list") === 1);
 
-  expect(fake.calls.some((c) => c.op === "issue.body.ensure")).toBe(true);
   expect(app.count("id:doc-title-input")).toBe(0);
-  expect(app.count("id:issue-open-body-note")).toBe(1);
+  expect(app.count("id:issue-open-body-note")).toBe(0);
+
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-open-body-note") === 1);
 });
 
 test("IssueDetail renders pending agent note_suggestion on materialized body and accepts it", async () => {
   setLocale("en");
   const baseActive = scenarios.typical.state.board.issues.find((i) => i.status === "in_progress" || i.status === "in_review");
   if (!baseActive) throw new Error("typical scenario must include an active issue");
-  const bodyNote = makeDocNote("note-body-2", baseActive.id, baseActive.title);
+  const bodyNote = makeDocNote("note-body-2", baseActive.title);
   const activeIssue: Issue = {
     ...baseActive,
     bodyNoteId: bodyNote.id,
@@ -121,6 +117,7 @@ test("IssueDetail renders pending agent note_suggestion on materialized body and
   fake.respond("note.get", () => bodyNote);
   fake.respond("note.doc.view", () => docView);
   fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
   fake.respond("note.suggestion.list", () => suggestions);
   fake.respond("note.suggestion.accept", () => {
     const accepted: Suggestion = { ...suggestions[0], status: "accepted", resolvedAt: SCENARIO_NOW };
@@ -175,6 +172,7 @@ test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActiv
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${parentIssue.id}`, locale: "en" });
   fake.respond("issue.conversation.get", () => null);
   fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
 
   const app = await open("../../../app/main.tsx", {
     width: 1200,
@@ -185,7 +183,23 @@ test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActiv
     host: fake.options,
   });
   await fake.pumpUntil(app, () => app.count("id:issue-family") === 1 && app.count("id:issue-requirement") === 1 && app.count("id:issue-activity") === 1);
-  expect(app.count("id:issue-comment-fallback-composer")).toBe(1);
+  expect(app.count("id:issue-comment-composer")).toBe(1);
   expect(app.count("id:issue-notes")).toBe(1);
+  expect(app.count("id:issue-attachments")).toBe(1);
+  expect(app.count("id:family-children-panel")).toBe(1);
+  expect(app.count("id:family-dag-section")).toBe(1);
+  expect(app.count("id:family-quick-add-input")).toBe(1);
   expect(app.texts()).not.toContain("user");
+
+  const blockedChild: Issue = {
+    ...childIssue,
+    id: "i-family-child-2" as IssueId,
+    number: 90,
+    title: "Blocked child",
+    blockedBy: [childIssue.id],
+  };
+  const dag = buildFamilyMermaidDag(parentIssue, [childIssue, blockedChild], [parentIssue, childIssue, blockedChild]);
+  expect(dag).toContain("flowchart LR");
+  expect(dag).toContain("n_88 --> n_89");
+  expect(dag).toContain("n_89 -.->|blocks| n_90");
 });

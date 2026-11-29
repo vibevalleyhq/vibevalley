@@ -1,6 +1,7 @@
 {
   "panel": {
     "harvest": "收获{name}的地",
+    "helper": "{name} · 任务引导",
     "sow": "播种 · 第 {plot} 块地",
     "water": "给{name}浇水",
     "shop": "田头小摊"
@@ -29,6 +30,9 @@
     "liftRoof": "掀顶",
     "closeRoof": "合顶",
     "resetCamera": "回正",
+    "village": "村落",
+    "town": "小镇",
+    "overview": "全景",
     "phone": "手机",
     "enter": "进入",
     "backToYard": "返回庭院",
@@ -91,6 +95,18 @@
     "letGo": "请它收工",
     "take": "确认收获，合进 {base}",
     "resolve": "让它解决冲突"
+  },
+  "helper": {
+    "idle": "当前空闲，擅长处理{role}相关任务。可以直接派一张新工单，或查看它的角色配置。",
+    "orchestratorIdle": "主助手负责拆解需求、调配帮工与跟进验收。去频道说一句话即可派活。",
+    "workingOn": "正在推进工单",
+    "reviewReady": "工单已完成，等待你验收合并",
+    "askingYou": "帮工遇到了需要你拍板的问题",
+    "openIssue": "查看工单详情",
+    "goReview": "前往工单验收",
+    "sowWith": "派新活给它",
+    "openChat": "去频道找主助手",
+    "openAgents": "查看队友档案"
   },
   "plotOf": "{name}的地"
 }

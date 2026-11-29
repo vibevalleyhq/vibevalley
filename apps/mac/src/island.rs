@@ -1,71 +1,15 @@
 use std::path::PathBuf;
 use std::process::Stdio;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use vibevalley_i18n::t;
-use vibevalley_protocol::{BoardSlice, IssueStageKind};
 
-#[derive(Debug, Serialize, PartialEq)]
-pub struct Row {
-    issue: String,
-    number: i64,
-    title: String,
-    doing: String,
-    tone: &'static str,
-}
-
-#[derive(Debug, Serialize, PartialEq)]
-pub struct Glance {
-    working: usize,
-    waiting: usize,
-    strip: Strip,
-    rows: Vec<Row>,
-}
-
-#[derive(Debug, Serialize, PartialEq)]
-struct Strip {
-    working: String,
-    waiting: String,
-}
-
-pub fn glance(board: &BoardSlice) -> Glance {
-    let mut rows: Vec<Row> = board
-        .issues
-        .iter()
-        .filter_map(|issue| {
-            let tone = match issue.stage.state {
-                IssueStageKind::Working => "working",
-                IssueStageKind::Asking | IssueStageKind::Reviewing => "waiting",
-                IssueStageKind::Stuck => "stuck",
-                IssueStageKind::Draft | IssueStageKind::Queued | IssueStageKind::Done | IssueStageKind::Canceled => return None,
-            };
-            Some(Row {
-                issue: issue.id.clone(),
-                number: issue.number,
-                title: issue.title.clone(),
-                doing: t(&format!("shared.stage.{}", issue.stage.state.as_str()), &[]),
-                tone,
-            })
-        })
-        .collect();
-    let working = rows.iter().filter(|r| r.tone == "working").count();
-    let waiting = rows.len() - working;
-    rows.sort_by_key(|r| (r.tone == "working", r.number));
-    rows.truncate(12);
-    Glance {
-        working,
-        waiting,
-        strip: Strip {
-            working: t("desktop.working", &[("n", working.into())]),
-            waiting: t("desktop.waiting", &[("n", waiting.into())]),
-        },
-        rows,
-    }
-}
+#[path = "island_glance.rs"]
+mod island_glance;
+pub use island_glance::*;
 
 async fn write_frames(mut stdin: impl AsyncWrite + Unpin, mut rx: watch::Receiver<Option<String>>, cancel: CancellationToken) {
     loop {
@@ -106,11 +50,12 @@ async fn read_clicks(stdout: impl AsyncRead + Unpin, clicks: tokio::sync::mpsc::
 pub struct Island {
     child: Option<Child>,
     frames: watch::Sender<Option<String>>,
+    settings: watch::Sender<IslandSettings>,
     cancel: CancellationToken,
 }
 
 impl Island {
-    pub fn start() -> Result<Option<(Self, tokio::sync::mpsc::Receiver<String>)>, String> {
+    pub fn start(initial_settings: IslandSettings) -> Result<Option<(Self, tokio::sync::mpsc::Receiver<String>)>, String> {
         if std::env::var_os("VIBEVALLEY_NO_ISLAND").is_some() {
             return Ok(None);
         }
@@ -136,6 +81,7 @@ impl Island {
         let stdin = child.stdin.take().ok_or("island stdin was not piped")?;
         let stdout = child.stdout.take().ok_or("island stdout was not piped")?;
         let (frames, incoming) = watch::channel(None::<String>);
+        let (settings, _) = watch::channel(initial_settings);
         let cancel = CancellationToken::new();
         handle.spawn(write_frames(stdin, incoming, cancel.clone()));
         let (clicks, opened) = tokio::sync::mpsc::channel(8);
@@ -144,6 +90,7 @@ impl Island {
             Self {
                 child: Some(child),
                 frames,
+                settings,
                 cancel,
             },
             opened,
@@ -152,7 +99,29 @@ impl Island {
 
     pub fn show(&self, glance: &Glance) {
         let frame = serde_json::json!({ "glance": glance }).to_string();
-        let _ = self.frames.send(Some(frame));
+        self.frames.send_if_modified(|current| {
+            if current.as_deref() == Some(frame.as_str()) {
+                false
+            } else {
+                *current = Some(frame);
+                true
+            }
+        });
+    }
+
+    pub fn set_settings(&self, next: IslandSettings) {
+        self.settings.send_if_modified(|current| {
+            if *current == next {
+                false
+            } else {
+                *current = next;
+                true
+            }
+        });
+    }
+
+    pub fn subscribe_settings(&self) -> watch::Receiver<IslandSettings> {
+        self.settings.subscribe()
     }
 }
 
@@ -229,6 +198,7 @@ mod tests {
 
     #[test]
     fn glance_reads_board_slice_stages_and_sorts_waiting_first() {
+        use vibevalley_protocol::{BoardSlice, IssueStageKind};
         let mut working = vibevalley_protocol::Issue::new("i-1", 1, "Build", 1);
         working.stage.state = IssueStageKind::Working;
         let mut asking = vibevalley_protocol::Issue::new("i-2", 2, "Clarify", 2);

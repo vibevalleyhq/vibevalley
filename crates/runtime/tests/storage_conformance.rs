@@ -573,7 +573,6 @@ async fn full_agent_harness_runs_end_to_end_on_memory_and_jsonl_with_crash_recov
     mem_harness.with_experiments(
         &ExperimentFlags {
             codemode: true,
-            tree_branch: false,
             oar_delegate: true,
         },
         Some((Arc::new(registry), OarPolicy::default())),

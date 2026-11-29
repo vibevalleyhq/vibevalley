@@ -72,7 +72,7 @@ pub(crate) fn classify_live_session(session: &Session, orchestrator_ids: &[Strin
     if session.is_orchestrator() || session.controller == SessionController::Daemon || orchestrator_ids.iter().any(|o| o == &session.id) {
         return DebugTrajectoryKind::Orchestrator;
     }
-    if session.is_board_worker() || session.issue_id().is_some() || in_issue_history {
+    if session.is_board_worker() || in_issue_history {
         return DebugTrajectoryKind::IssueSession;
     }
     DebugTrajectoryKind::WorkspaceChat
@@ -94,23 +94,22 @@ pub(crate) fn extract_session_meta(issues: &[Issue], sessions: &[Session], id: &
     if session.is_none() && exec_issue.is_none() {
         return None;
     }
+    let linked_issue = vibevalley_protocol::session_issue(issues, id).or(exec_issue);
     let title = if let Some(s) = session {
-        if let Some(issue_id) = s.issue_id()
-            && let Some(issue) = issues.iter().find(|i| i.id == issue_id)
-        {
+        if let Some(issue) = linked_issue {
             Some(format!("#{} {}", issue.number, issue.title))
         } else if !s.name.trim().is_empty() {
             Some(s.name.clone())
         } else {
-            exec_issue.map(|i| format!("#{} {}", i.number, i.title))
+            None
         }
     } else {
-        exec_issue.map(|i| format!("#{} {}", i.number, i.title))
+        linked_issue.map(|i| format!("#{} {}", i.number, i.title))
     };
     Some(SessionStateMeta {
         exists: session.is_some(),
         is_orchestrator: session.is_some_and(|s| s.is_orchestrator() || s.controller == SessionController::Daemon),
-        is_issue_session: session.is_some_and(|s| s.is_board_worker() || s.issue_id().is_some()),
+        is_issue_session: session.is_some_and(|s| s.is_board_worker() || linked_issue.is_some()),
         in_issue_history: exec_issue.is_some(),
         runtime: session.map(|s| s.runtime.clone()),
         status: session.map(|s| phase_status_str(&s.phase)),
@@ -135,7 +134,8 @@ pub(crate) fn extract_trajectory_index(issues: &[Issue], sessions: &[Session]) -
     for s in sessions {
         index.known_ids.insert(s.id.clone());
         let linked_exec = exec_issue.get(s.id.as_str()).copied();
-        let title = if let Some(issue_id) = s.issue_id()
+        let issue_id = vibevalley_protocol::session_issue_id(issues, &s.id);
+        let title = if let Some(issue_id) = issue_id
             && let Some((num, t)) = issue_by_id.get(issue_id).copied()
         {
             Some(format!("#{num} {t}"))
@@ -149,7 +149,7 @@ pub(crate) fn extract_trajectory_index(issues: &[Issue], sessions: &[Session]) -
             SessionStateMeta {
                 exists: true,
                 is_orchestrator: s.is_orchestrator() || s.controller == SessionController::Daemon,
-                is_issue_session: s.is_board_worker() || s.issue_id().is_some(),
+                is_issue_session: s.is_board_worker() || issue_id.is_some(),
                 in_issue_history: linked_exec.is_some(),
                 runtime: Some(s.runtime.clone()),
                 status: Some(phase_status_str(&s.phase)),

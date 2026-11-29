@@ -12,7 +12,7 @@ use vibevalley_core::collab::{
     CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
     decode_version_vector, encode_frontiers, encode_version_vector,
 };
-use vibevalley_core::note::{apply_json_merge_patch, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
+use vibevalley_core::note::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
@@ -284,6 +284,14 @@ pub(super) fn upsert_file_for_write(doc: &CollabDoc, path: &str, mime: &str, byt
     upsert_single_file_in_doc(doc, path, mime, bytes)
 }
 
+pub(super) fn write_doc_json_entry_only(doc: &CollabDoc, encoded: &str) -> Result<(), ApiError> {
+    doc.text_update_diff("structure/doc.json", encoded)
+        .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab text `structure/doc.json`: {e}")))?;
+    doc.entry_put_text("structure/doc.json", "application/json", encoded)
+        .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab entry `structure/doc.json`: {e}")))?;
+    Ok(())
+}
+
 fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u8]) -> Result<(), ApiError> {
     if (is_text_mime(mime) || !path.starts_with("asset/"))
         && let Ok(text) = std::str::from_utf8(bytes)
@@ -292,6 +300,12 @@ fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u
             .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab text `{path}`: {e}")))?;
         doc.entry_put_text(path, mime, text)
             .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab entry `{path}`: {e}")))?;
+        if path == "structure/doc.json"
+            && let Ok(parsed_doc) = vibevalley_core::note::doc::parse_doc_document(text)
+        {
+            doc.sync_doc_blocks(&parsed_doc.blocks)
+                .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab sync doc blocks: {e}")))?;
+        }
     } else {
         let sentinel = format!("{ASSET_SENTINEL_PREFIX}{}", sha256_hex_bytes(bytes));
         doc.entry_put_text(path, mime, &sentinel)
@@ -305,8 +319,18 @@ pub(super) fn export_doc_snapshot(doc: &CollabDoc) -> Result<Vec<u8>, ApiError> 
         .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab export: {e}")))
 }
 
+fn projected_doc_json_from_snapshot(snap: &DocSnapshot) -> Option<String> {
+    let blocks = vibevalley_core::collab::doc::doc_blocks_from_snapshot(snap)?;
+    let doc = vibevalley_core::note::doc::DocDocument {
+        version: vibevalley_core::note::doc::DOC_SCHEMA_VERSION,
+        blocks,
+    };
+    vibevalley_core::note::doc::serialize_doc_document(&doc).ok()
+}
+
 fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
+    let projected_doc_json = projected_doc_json_from_snapshot(snap);
     for entry in &snap.store_entries {
         if entry.content.starts_with(ASSET_SENTINEL_PREFIX) {
             if let Some(bytes) = disk_fallback.get(&entry.path) {
@@ -314,8 +338,19 @@ fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Ve
             }
             continue;
         }
+        if entry.path == "structure/doc.json"
+            && let Some(ref doc_json) = projected_doc_json
+        {
+            out.insert(entry.path.clone(), doc_json.as_bytes().to_vec());
+            continue;
+        }
         let content = snap.texts.get(&entry.path).map(String::as_str).unwrap_or(entry.content.as_str());
         out.insert(entry.path.clone(), content.as_bytes().to_vec());
+    }
+    if !out.contains_key("structure/doc.json")
+        && let Some(doc_json) = projected_doc_json
+    {
+        out.insert("structure/doc.json".to_string(), doc_json.into_bytes());
     }
     for (path, text) in &snap.texts {
         if !out.contains_key(path) && path.starts_with("structure/") && validate_note_path(path).is_ok() {
@@ -327,6 +362,7 @@ fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Ve
 
 fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Vec<u8>>, updated_at: i64) -> Vec<NoteFileContent> {
     let mut out = Vec::new();
+    let projected_doc_json = projected_doc_json_from_snapshot(snap);
     for entry in &snap.store_entries {
         if entry.content.starts_with(ASSET_SENTINEL_PREFIX) {
             if let Some(bytes) = disk_fallback.get(&entry.path) {
@@ -343,7 +379,13 @@ fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &
             }
             continue;
         }
-        let text = snap.texts.get(&entry.path).cloned().unwrap_or_else(|| entry.content.clone());
+        let text = if entry.path == "structure/doc.json"
+            && let Some(ref doc_json) = projected_doc_json
+        {
+            doc_json.clone()
+        } else {
+            snap.texts.get(&entry.path).cloned().unwrap_or_else(|| entry.content.clone())
+        };
         let bytes = text.as_bytes();
         out.push(NoteFileContent {
             note_id: note_id.to_string(),
@@ -671,6 +713,9 @@ impl Manager {
         let new_seq = row.seq + 1;
         let paths_list: Vec<String> = changed_files_meta.iter().map(|m| m.path.clone()).collect();
 
+        let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
+        let preview_json_tx = Self::extract_note_preview_json(ty, &fresh_disk);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let note_id = row.id.clone();
@@ -680,31 +725,33 @@ impl Manager {
         let meta_author = meta.author.clone();
         let paths_list_tx = paths_list.clone();
         let deleted_paths_tx = deleted_paths.clone();
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &note_id, &doc_bytes, at).await?;
-                svc_tx.note.set_seq_in_tx(tx, &note_id, new_seq, at).await?;
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(
-                        tx,
-                        &note_id,
-                        new_seq,
-                        &meta_author,
-                        Some(&frontiers_b64_tx),
-                        &paths_list_tx,
-                        &deleted_paths_tx,
-                        at,
-                    )
-                    .await?;
-                svc_tx.note.resolve_suggestion_in_tx(tx, &sug_id, "accepted", at, &resolver_owned).await
+        let dirty_issue = svc
+            .transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &note_id, &doc_bytes, at).await?;
+                    svc_tx.note.set_seq_in_tx(tx, &note_id, new_seq, at).await?;
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(
+                            tx,
+                            &note_id,
+                            new_seq,
+                            &meta_author,
+                            Some(&frontiers_b64_tx),
+                            &paths_list_tx,
+                            &deleted_paths_tx,
+                            at,
+                        )
+                        .await?;
+                    svc_tx.note.resolve_suggestion_in_tx(tx, &sug_id, "accepted", at, &resolver_owned).await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, preview_json_tx.as_deref(), &meta_author, at).await
+                })
             })
-        })
-        .await
-        .map_err(q)?;
-
-        let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
-        self.sync_note_links_async(&row.id, &row.title, ty, &fresh_disk, at).await;
+            .await
+            .map_err(q)?;
+        if dirty_issue {
+            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+        }
 
         self.emit_change(
             &row.id,
@@ -914,6 +961,8 @@ impl Manager {
         let new_seq = row.seq + 1;
         let paths_list: Vec<String> = files_meta.iter().map(|m| m.path.clone()).collect();
 
+        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &new_title, ty, &restored_files);
+        let preview_json_tx = Self::extract_note_preview_json(ty, &restored_files);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
@@ -923,32 +972,35 @@ impl Manager {
         let deleted_paths_tx = deleted_paths.clone();
         let new_title_tx = new_title.clone();
         let old_title = row.title.clone();
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                if new_title_tx != old_title {
-                    svc_tx.note.rename_in_tx(tx, &id_tx, &new_title_tx, at).await?;
-                }
-                svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(
-                        tx,
-                        &id_tx,
-                        new_seq,
-                        &meta_author,
-                        Some(&frontiers_b64_tx),
-                        &paths_list_tx,
-                        &deleted_paths_tx,
-                        at,
-                    )
-                    .await
+        let dirty_issue = svc
+            .transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
+                    if new_title_tx != old_title {
+                        svc_tx.note.rename_in_tx(tx, &id_tx, &new_title_tx, at).await?;
+                    }
+                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(
+                            tx,
+                            &id_tx,
+                            new_seq,
+                            &meta_author,
+                            Some(&frontiers_b64_tx),
+                            &paths_list_tx,
+                            &deleted_paths_tx,
+                            at,
+                        )
+                        .await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, preview_json_tx.as_deref(), &meta_author, at).await
+                })
             })
-        })
-        .await
-        .map_err(q)?;
-
-        self.sync_note_links_async(&row.id, &new_title, ty, &restored_files, at).await;
+            .await
+            .map_err(q)?;
+        if dirty_issue {
+            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+        }
 
         self.emit_change(
             &row.id,
@@ -1001,10 +1053,8 @@ impl Manager {
         let (files_meta, _) = self.storage.note.materialize_directory_async(&new_id, ty, &new_title, &forked_files).await?;
         let (storage_id, size) = self.storage.note.snapshot_version_async(&new_id).await?;
 
-        let channel_id = match req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(ch) => Some(ch.to_string()),
-            None => row.channel_id.clone(),
-        };
+        let channel_id = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        let preview_json = serde_json::to_string(&extract_note_preview(ty, &forked_files)).ok();
         let by_name = self.actor_name(&maker.by);
         let paths_list: Vec<String> = files_meta.iter().map(|m| m.path.clone()).collect();
         let new_row = NewNote {
@@ -1013,8 +1063,8 @@ impl Manager {
             note_type: ty.as_str().to_string(),
             parent_id: row.parent_id.clone(),
             sort_order: row.sort_order,
-            channel_id,
-            issue: row.issue.clone(),
+            in_tree: row.in_tree,
+            preview_json,
             by_id: maker.by.clone(),
             by_name: by_name.clone(),
             version: 1,
@@ -1034,6 +1084,9 @@ impl Manager {
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let meta_author = meta.author.clone();
+        let meta_author_link = meta_author.clone();
+        let parsed_links_fork = Self::extract_note_parsed_links(&new_id, &new_title, ty, &forked_files);
+        let preview_json_fork = Self::extract_note_preview_json(ty, &forked_files);
         svc.transaction::<_, DbError>(move |tx| {
             Box::pin(async move {
                 let note_id = new_row.id.clone();
@@ -1041,16 +1094,29 @@ impl Manager {
                 svc_tx.note.add_version_in_tx(tx, ver).await?;
                 svc_tx.note.upsert_collab_snapshot_in_tx(tx, &note_id, &forked_bytes, at).await?;
                 svc_tx.note.set_seq_in_tx(tx, &note_id, 1, at).await?;
+                if let Some(ch) = channel_id {
+                    svc_tx.link.set_explicit_note_channel_in_tx(tx, &note_id, &ch, &meta_author_link, at).await?;
+                }
                 svc_tx
                     .note
                     .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64), &paths_list, &[], at)
-                    .await
+                    .await?;
+                Self::sync_note_links_in_tx(
+                    &svc_tx,
+                    tx,
+                    &note_id,
+                    ty,
+                    &parsed_links_fork,
+                    preview_json_fork.as_deref(),
+                    &meta_author_link,
+                    at,
+                )
+                .await?;
+                Ok(())
             })
         })
         .await
         .map_err(q)?;
-
-        self.sync_note_links_async(&new_id, &new_title, ty, &forked_files, at).await;
 
         self.get_async(&new_id).await
     }
@@ -1089,29 +1155,34 @@ impl Manager {
         let undo_author = undo_meta.author.clone();
         let paths_list_tx = paths_list.clone();
         let deleted_paths_tx = deleted_paths.clone();
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(
-                        tx,
-                        &id_tx,
-                        new_seq,
-                        &undo_author,
-                        Some(&frontiers_b64_tx),
-                        &paths_list_tx,
-                        &deleted_paths_tx,
-                        at,
-                    )
-                    .await
+        let parsed_links_undo = Self::extract_note_parsed_links(&row.id, &row.title, ty, &updated_files);
+        let preview_json_undo = Self::extract_note_preview_json(ty, &updated_files);
+        let dirty_issue = svc
+            .transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
+                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
+                    svc_tx
+                        .note
+                        .add_file_change_in_tx(
+                            tx,
+                            &id_tx,
+                            new_seq,
+                            &undo_author,
+                            Some(&frontiers_b64_tx),
+                            &paths_list_tx,
+                            &deleted_paths_tx,
+                            at,
+                        )
+                        .await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_undo, preview_json_undo.as_deref(), &undo_author, at).await
+                })
             })
-        })
-        .await
-        .map_err(q)?;
-
-        self.sync_note_links_async(&row.id, &row.title, ty, &updated_files, at).await;
+            .await
+            .map_err(q)?;
+        if dirty_issue {
+            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+        }
 
         self.emit_change(
             &row.id,
@@ -1241,29 +1312,44 @@ impl Manager {
             let id_tx = row.id.clone();
             let frontiers_b64_tx = frontiers_b64.clone();
             let deleted_paths_tx = deleted_paths.clone();
-            svc.transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(
+            let parsed_links_import = Self::extract_note_parsed_links(&row.id, &row.title, ty, &merged_files);
+            let preview_json_import = Self::extract_note_preview_json(ty, &merged_files);
+            let dirty_issue = svc
+                .transaction::<_, DbError>(move |tx| {
+                    Box::pin(async move {
+                        svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
+                        svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
+                        svc_tx
+                            .note
+                            .add_file_change_in_tx(
+                                tx,
+                                &id_tx,
+                                new_seq,
+                                &effective_actor,
+                                Some(&frontiers_b64_tx),
+                                &changed_paths_vec,
+                                &deleted_paths_tx,
+                                at,
+                            )
+                            .await?;
+                        Self::sync_note_links_in_tx(
+                            &svc_tx,
                             tx,
                             &id_tx,
-                            new_seq,
+                            ty,
+                            &parsed_links_import,
+                            preview_json_import.as_deref(),
                             &effective_actor,
-                            Some(&frontiers_b64_tx),
-                            &changed_paths_vec,
-                            &deleted_paths_tx,
                             at,
                         )
                         .await
+                    })
                 })
-            })
-            .await
-            .map_err(q)?;
-
-            self.sync_note_links_async(&row.id, &row.title, ty, &merged_files, at).await;
+                .await
+                .map_err(q)?;
+            if dirty_issue {
+                self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+            }
 
             self.emit_change(
                 &row.id,

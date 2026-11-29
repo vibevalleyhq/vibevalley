@@ -18,6 +18,25 @@ export interface VvDiagramPressEvent {
 export interface VvGenUiActionEvent {
   action: string;
   payload: string;
+  stateJson?: string;
+}
+
+export interface VvSvgNodeSelectEvent {
+  nodeId: string;
+  group: string;
+  step: number;
+}
+
+export interface VvWidgetStateEvent {
+  widgetId: string;
+  stateJson: string;
+  patchJson: string;
+}
+
+export interface VvWidgetActionEvent {
+  action: string;
+  payloadJson: string;
+  stateJson: string;
 }
 
 export interface VvIssuePressEvent {
@@ -79,7 +98,16 @@ export interface VvDiagramProps extends ComponentHostProps {
 export interface VvGenUiProps extends ComponentHostProps {
   spec: string;
   streaming?: boolean;
+  stateJson?: string;
   onAction?: (event: VvGenUiActionEvent) => void;
+}
+
+export interface VvSvgStageProps extends ComponentHostProps {
+  svgMarkup: string;
+  stateJson?: string;
+  activeStep?: number;
+  maxWidth?: number;
+  onNodeSelect?: (event: VvSvgNodeSelectEvent) => void;
 }
 
 export interface VvIconProps extends ComponentHostProps {
@@ -106,6 +134,22 @@ export interface VvMarkdownProps extends ComponentHostProps {
   onCodeCopy?: (event: VvCodeCopyEvent) => void;
   onGenUiAction?: (event: VvGenUiActionEvent) => void;
   onDiagramPress?: (event: VvDiagramPressEvent) => void;
+  onWidgetStateChange?: (event: VvWidgetStateEvent) => void;
+  onWidgetAction?: (event: VvWidgetActionEvent) => void;
+}
+
+export interface VvWidgetProps extends ComponentHostProps {
+  widgetId?: string;
+  title?: string | null;
+  source: string;
+  propsJson?: string | null;
+  stateJson?: string | null;
+  contextJson?: string | null;
+  stateKey?: string | null;
+  height?: number | null;
+  taskMode?: boolean;
+  onStateChange?: (event: VvWidgetStateEvent) => void;
+  onAction?: (event: VvWidgetActionEvent) => void;
 }
 
 export interface VvWhiteboardBatchEvent {
@@ -190,9 +234,12 @@ export interface VvRichModule extends VvCoreBridge {
   VvGenUi: (props: VvGenUiProps) => JSX.Element;
   VvIcon: (props: VvIconProps) => JSX.Element;
   VvMarkdown: (props: VvMarkdownProps) => JSX.Element;
+  VvSvgStage?: (props: VvSvgStageProps) => JSX.Element;
   VvWhiteboard: (props: VvWhiteboardProps) => JSX.Element;
+  VvWidget?: (props: VvWidgetProps) => JSX.Element;
   matchPinyin: (text: string, query: string) => boolean;
   translate?: (locale: string, key: string, paramsJson?: string) => string;
+  inspectSvgStage?: (svgMarkup: string, stateJson: string | null, activeStep: number | null, dark: boolean) => string;
 }
 
 let cached: VvRichModule | null | undefined;

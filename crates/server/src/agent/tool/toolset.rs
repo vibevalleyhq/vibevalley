@@ -66,15 +66,8 @@ pub fn access_of(op: &str) -> Option<ToolAccess> {
         "cron.create" | "cron.list" | "cron.delete" => ToolAccess::new(Cron, true, false),
         "resource.read" => ToolAccess::new(Resource, true, true),
         "memory.search" | "memory.create" => ToolAccess::new(Memory, true, true),
-        "media.image.create"
-        | "media.speech.create"
-        | "media.dialogue.create"
-        | "media.voiceDesign.create"
-        | "media.understanding.start"
-        | "media.job.get"
-        | "media.job.list"
-        | "media.job.cancel"
-        | "media.job.download" => ToolAccess::new(Media, true, false),
+        "media.image.create" | "media.job.get" | "media.job.list" | "media.job.cancel" | "media.job.download" => ToolAccess::new(Media, true, true),
+        "media.speech.create" | "media.dialogue.create" | "media.voiceDesign.create" | "media.understanding.start" => ToolAccess::new(Media, true, false),
         "library.item.list" | "library.item.add" => ToolAccess::new(Library, true, true),
         "note.list"
         | "note.get"
@@ -83,9 +76,16 @@ pub fn access_of(op: &str) -> Option<ToolAccess> {
         | "note.version.create"
         | "note.tree.move"
         | "note.link.list"
+        | "entity.link.list"
+        | "entity.link.upsert"
+        | "entity.link.delete"
         | "note.doc.view"
         | "note.doc.appendBlock"
+        | "note.base.create"
         | "note.base.view"
+        | "note.base.mutateColumn"
+        | "note.base.mutateView"
+        | "note.base.mutateRow"
         | "note.base.upsertRow"
         | "note.base.runAgentColumn"
         | "note.file.list"
@@ -95,7 +95,9 @@ pub fn access_of(op: &str) -> Option<ToolAccess> {
         | "note.suggestion.list"
         | "note.suggestion.create"
         | "note.type.list"
-        | "note.type.read" => ToolAccess::new(Note, true, true),
+        | "note.type.read"
+        | "note.cover.set"
+        | "note.asset.import" => ToolAccess::new(Note, true, true),
         _ => return None,
     })
 }

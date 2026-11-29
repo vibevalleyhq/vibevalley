@@ -38,7 +38,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i10"
       },
       {
         "id": "i12",
@@ -76,7 +77,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i12"
       },
       {
         "id": "i40",
@@ -111,7 +113,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i40"
       },
       {
         "id": "i41",
@@ -149,7 +152,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i41"
       },
       {
         "id": "i42",
@@ -186,7 +190,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i42"
       },
       {
         "id": "i21",
@@ -217,7 +222,8 @@
           "state": "draft",
           "since": 1795180043624,
           "acts": []
-        }
+        },
+        "bodyNoteId": "note_iss_i21"
       },
       {
         "id": "i22",
@@ -261,7 +267,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i22"
       },
       {
         "id": "i18",
@@ -319,7 +326,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i18"
       },
       {
         "id": "i33",
@@ -379,7 +387,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i33"
       },
       {
         "id": "i31",
@@ -457,7 +466,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i31"
       },
       {
         "id": "i34",
@@ -519,7 +529,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i34"
       }
     ],
     "boardSummary": {
@@ -633,12 +644,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i18"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795193243624,
         "runs": 2,
         "spent": {
@@ -718,12 +724,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i33"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795192043624,
         "runs": 1,
         "lastRun": {
@@ -753,12 +754,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i31"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795187243624,
         "runs": 2,
         "lastRun": {
@@ -788,12 +784,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i34"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795189043624,
         "runs": 1,
         "lastRun": {
@@ -823,13 +814,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i21",
-            "refining": true
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795193843624,
         "runs": 1,
         "phase": {
@@ -1233,9 +1218,6 @@
         "i18": {
           "crop": "sprout"
         },
-        "i21": {
-          "crop": "sprout"
-        },
         "i31": {
           "crop": "flowering",
           "badge": {
@@ -1256,6 +1238,9 @@
             "text": "有虫",
             "tone": "bug"
           }
+        },
+        "w5": {
+          "crop": "sprout"
         }
       },
       "plays": {

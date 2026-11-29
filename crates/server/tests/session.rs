@@ -11,7 +11,7 @@ use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownloa
 use vibevalley_server::gateway::api::Server;
 use vibevalley_server::runtime::{Journal, Trajectory};
 use vibevalley_server::service::Service;
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 fn line(e: &SessionEvent) -> String {
     let t = serde_json::to_value(e.r#type).unwrap();
@@ -186,11 +186,11 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app: App = create_app_blocking(Config {
+    let app: App = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -212,9 +212,10 @@ fn a_sent_issue_is_logged_listed_and_watched() {
 
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "the session to rest with its run ended", || {
+        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
-            .find(|x| x.issue_id() == Some(id.as_str()))?;
+            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
         let page = call("session.event.list", json!({ "id": s.id })).data?;
         page["events"].as_array()?.iter().any(|e| e["type"] == "run/end").then_some(s)
     });
@@ -248,7 +249,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     router.unsubscribe(sub);
     let missing = router.subscribe("issue.watch", json!({ "id": "i999" }));
     assert_eq!(missing.err().unwrap().biz_code, vibevalley_protocol::BizCode::IssueNotFound.code());
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -257,11 +258,11 @@ fn session_telemetry_rolls_up_without_migrations() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app: App = create_app_blocking(Config {
+    let app: App = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -276,9 +277,10 @@ fn session_telemetry_rolls_up_without_migrations() {
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
 
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "the session to rest with its run ended", || {
+        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
-            .find(|x| x.issue_id() == Some(id.as_str()))?;
+            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
         let page = call("session.event.list", json!({ "id": s.id })).data?;
         page["events"].as_array()?.iter().any(|e| e["type"] == "run/end").then_some(s)
     });
@@ -310,15 +312,15 @@ fn session_telemetry_rolls_up_without_migrations() {
         });
         tr.close_async().await;
     });
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 
     let mut registry2 = vibevalley_runtime::oar::Registry::new();
     registry2.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app2: App = create_app_blocking(Config {
+    let app2: App = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry2)),
         probe_runtimes: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router2 = app2.router().clone();
     let listed = router2.call_as(Caller::User, "session.list", json!({ "profile": helper.id })).data.unwrap();
@@ -334,7 +336,7 @@ fn session_telemetry_rolls_up_without_migrations() {
 
     let got = router2.call_as(Caller::User, "session.get", json!({ "id": session.id })).data.unwrap();
     assert_eq!(got["telemetry"], listed[0]["telemetry"]);
-    app2.close_blocking();
+    vibevalley_runtime::rt::block_on(app2.close());
 }
 
 #[test]
@@ -343,11 +345,11 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app: App = create_app_blocking(Config {
+    let app: App = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -366,9 +368,10 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
 
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "scripted helper to finish", || {
+        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
-            .find(|x| x.issue_id() == Some(id.as_str()))?;
+            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
         let page = call("session.event.list", json!({ "id": s.id })).data?;
         page["events"].as_array()?.iter().any(|e| e["type"] == "run/end").then_some(s)
     });
@@ -383,7 +386,7 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let missing = call("session.compact", json!({ "id": "w404" }));
     assert_eq!(missing.biz_code, vibevalley_protocol::BizCode::SessionNotFound.code());
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[path = "session/subagent_progress.rs"]

@@ -606,7 +606,7 @@ pub fn personal_event_for_run(
     let dedupe_key = format!("run:{}:{run_tag}:{}", session.id, outcome.as_str());
     Some(PersonalEvent {
         dedupe_key,
-        issue_id: session.issue_id().map(str::to_owned),
+        issue_id: None,
         issue_number: None,
         issue_title: None,
         session_id: Some(session.id.clone()),

@@ -8,19 +8,19 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_protocol::{BizCode, Caller, CollabSlice, DEFAULT_ORCHESTRATOR, Envelope, InboxSlice, ParticipantId, SliceKind};
 use vibevalley_server::channel::Posting;
-use vibevalley_server::{App, Config, Server, create_app_blocking};
+use vibevalley_server::{App, Config, Server, create_app};
 
 fn start(dir: &std::path::Path) -> App {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -230,7 +230,7 @@ fn the_chat_through_its_endpoints() {
         (d["peer"].as_str(), d["title"].as_str()),
         (Some(format!("agent:{}", helper.id).as_str()), Some("小帮手"))
     );
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 
     // Everything is there when the chat opens again.
     let app2 = start(dir.path());
@@ -240,7 +240,7 @@ fn the_chat_through_its_endpoints() {
     let dev_history = vibevalley_runtime::rt::block_on(chat.history_async(&dev, None, None)).unwrap();
     assert_eq!(dev_history.len(), 1);
     assert_eq!(dev_history[0].attachments[0].name, "a.txt");
-    app2.close_blocking();
+    vibevalley_runtime::rt::block_on(app2.close());
 }
 
 #[cfg(unix)]
@@ -331,7 +331,7 @@ fn regression_send_key_thread_pages_and_observer_cursor_survive_sigkill() {
             .iter()
             .all(|d| d.recipient != orch_pid || d.message_id != replies[1].id)
     );
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
 }
 
 #[test]
@@ -359,5 +359,5 @@ fn regression_deleted_unread_user_mention_clears_inbox_slice() {
         "deleting unread @user mention must immediately clear InboxSlice: {:?}",
         inbox_slice(&app).items
     );
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }

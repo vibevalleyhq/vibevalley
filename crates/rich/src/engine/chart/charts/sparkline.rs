@@ -1,10 +1,11 @@
 use crate::engine::chart::charts::{build_area_band_path, build_curve_path};
 use crate::engine::chart::color::canonical_hex;
+use crate::engine::chart::hit_map::{ChartColumnHit, ChartDatumHit, ChartHitMap, build_column_bands, format_value_and_delta};
 use crate::engine::chart::layout::{DrawCtx, Rect};
-use crate::engine::chart::spec::{ChartSpec, SparklineSpec, SparklineVariant};
+use crate::engine::chart::spec::{AxisSpec, ChartSpec, NumberFormat, SparklineSpec, SparklineVariant};
 use crate::engine::chart::svg::{BarRoundEnd, Paint, SvgBuilder, TextStyle, rounded_bar_path};
 
-pub(crate) fn render(spec: &ChartSpec, spark: &SparklineSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render(spec: &ChartSpec, spark: &SparklineSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let pad_x = 4.0;
     let pad_y = 4.0;
     let title_h = if spec.title.as_deref().is_some_and(|t| !t.trim().is_empty()) {
@@ -163,4 +164,54 @@ pub(crate) fn render(spec: &ChartSpec, spark: &SparklineSpec, ctx: DrawCtx<'_>, 
         }
     }
     svg.close_group();
+
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
+    hit_map.set_plot(plot);
+    let series_name = spec.title.clone().unwrap_or_else(|| "Value".to_owned());
+    hit_map.push_series(0, &series_name, &color);
+    let x_coords: Vec<f64> = (0..n)
+        .map(|i| match spark.variant {
+            SparklineVariant::Bar => plot.x + (i as f64 + 0.5) * (plot.width / n.max(1) as f64),
+            SparklineVariant::Line | SparklineVariant::Area => {
+                if n <= 1 {
+                    plot.center_x()
+                } else {
+                    plot.x + plot.width * (i as f64 / (n - 1) as f64)
+                }
+            }
+        })
+        .collect();
+    let bands = build_column_bands(&x_coords, plot, ctx.width);
+    let axis = AxisSpec::default();
+    let mut prev_val: Option<f64> = None;
+    for (i, &val_opt) in spark.data.iter().enumerate() {
+        let (x_norm, band_x0, band_x1) = bands[i];
+        let mut entries = Vec::new();
+        if let Some(v) = val_opt {
+            let py = map_y(v).clamp(plot.y, plot.bottom());
+            let (formatted_value, delta, formatted_delta) = format_value_and_delta(v, prev_val, NumberFormat::Number, &axis);
+            prev_val = Some(v);
+            entries.push(ChartDatumHit {
+                series_index: 0,
+                series_name: series_name.clone(),
+                color: color.clone(),
+                value: Some(v),
+                formatted_value,
+                delta,
+                formatted_delta,
+                x_norm,
+                y_norm: hit_map.norm_y(py),
+                rect_norm: None,
+            });
+        }
+        hit_map.columns.push(ChartColumnHit {
+            index: i,
+            label: format!("#{}", i + 1),
+            x_norm,
+            band_x0,
+            band_x1,
+            entries,
+        });
+    }
+    hit_map
 }

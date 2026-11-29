@@ -1,12 +1,62 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import { IssueId, NoteId, SessionId, SuggestionId } from "../common/schema";
-import * as T from "./shapes.gen";
+import { IssueId, MessageId, NoteId, SessionId, SuggestionId } from "../common/schema";
+import {
+  BaseColumnKind,
+  BaseFilterConjunction,
+  BaseFilterOp,
+  BaseGalleryAspectRatio,
+  BaseGalleryCardSize,
+  BaseGalleryFit,
+  BaseMutateOp,
+  BaseSummaryOp,
+  BaseTemplateKind,
+  BaseViewKind,
+  EmbedDisplayMode,
+  EmbedKind,
+  EntityKind,
+  LinkOrigin,
+  MediaAnnotationKind,
+  MediaAnnotationSeverity,
+  MediaAnnotationSide,
+  MediaAnnotationStatus,
+  NoteFileEncoding,
+  NotePdfPreset,
+  NotePresenceKind,
+  NoteType,
+  RelationKind,
+  ReviewSyncDirection,
+  SuggestionStatus,
+} from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const NoteType = z.enum(T.NoteTypeValues) satisfies Codec<T.NoteType>;
-
-export const NoteFileEncoding = z.enum(T.NoteFileEncodingValues) satisfies Codec<T.NoteFileEncoding>;
+export {
+  BaseColumnKind,
+  BaseFilterConjunction,
+  BaseFilterOp,
+  BaseGalleryAspectRatio,
+  BaseGalleryCardSize,
+  BaseGalleryFit,
+  BaseMutateOp,
+  BaseSummaryOp,
+  BaseTemplateKind,
+  BaseViewKind,
+  EmbedDisplayMode,
+  EmbedKind,
+  EntityKind,
+  LinkOrigin,
+  MediaAnnotationKind,
+  MediaAnnotationSeverity,
+  MediaAnnotationSide,
+  MediaAnnotationStatus,
+  NoteFileEncoding,
+  NotePdfPreset,
+  NotePresenceKind,
+  NoteType,
+  RelationKind,
+  ReviewSyncDirection,
+};
 
 export const NoteCard = z.object({
   id: NoteId,
@@ -23,8 +73,6 @@ const NoteVersion = z.object({
   by: z.string(),
   byName: z.string(),
   at: z.number(),
-  channel: z.string(),
-  number: z.exactOptional(z.number()),
 }) satisfies Codec<T.NoteVersion>;
 
 export const NoteCover = z.object({
@@ -34,17 +82,67 @@ export const NoteCover = z.object({
   seq: z.number(),
   width: z.exactOptional(z.number().int().min(1)),
   height: z.exactOptional(z.number().int().min(1)),
+  assetPath: z.exactOptional(z.string()),
+  focalY: z.exactOptional(z.number().min(0).max(1)),
+  source: z.exactOptional(z.string()),
+  prompt: z.exactOptional(z.string()),
   updatedAt: z.number(),
 }) satisfies Codec<T.NoteCover>;
 
 export const NoteCoverSetRequest = z.object({
   id: NoteId,
-  seq: z.number(),
-  mime: z.string(),
-  data: z.string(),
+  seq: z.exactOptional(z.number()),
+  mime: z.exactOptional(z.string()),
+  data: z.exactOptional(z.string()),
   width: z.exactOptional(z.number().int().min(1)),
   height: z.exactOptional(z.number().int().min(1)),
+  assetPath: z.exactOptional(z.string()),
+  focalY: z.exactOptional(z.number().min(0).max(1)),
+  source: z.exactOptional(z.string()),
+  prompt: z.exactOptional(z.string()),
+  clear: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.NoteCoverSetRequest>;
+
+export const NoteAssetImportRequest = z.object({
+  id: NoteId,
+  sourcePath: z.exactOptional(z.string()),
+  attachmentId: z.exactOptional(z.string()),
+  mediaJobId: z.exactOptional(z.string()),
+  url: z.exactOptional(z.string()),
+  targetPath: z.exactOptional(z.string()),
+  appendMediaBlock: z.exactOptional(z.boolean()),
+  afterBlockId: z.exactOptional(z.string()),
+  setAsCover: z.exactOptional(z.boolean()),
+  focalY: z.exactOptional(z.number().min(0).max(1)),
+  source: z.exactOptional(z.string()),
+  prompt: z.exactOptional(z.string()),
+  caption: z.exactOptional(z.string()),
+  origin: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteAssetImportRequest>;
+
+export const NoteAssetImportResult = z.object({
+  note: z.lazy(() => Note),
+  assetPath: z.string(),
+  file: z.lazy(() => NoteFileMeta),
+  cover: z.exactOptional(NoteCover),
+  appendedBlockId: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteAssetImportResult>;
+
+export const NoteExportPdfRequest = z.object({
+  id: NoteId,
+  version: z.exactOptional(z.number().int().min(0)),
+  preset: z.exactOptional(NotePdfPreset),
+  includeSpeakerNotes: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.NoteExportPdfRequest>;
+
+export const NoteExportPdfResult = z.object({
+  path: z.string(),
+  url: z.string(),
+  filename: z.string(),
+  bytes: z.number().int().min(0),
+  pageCount: z.number().int().min(0),
+  bookmarkCount: z.number().int().min(0),
+}) satisfies Codec<T.NoteExportPdfResult>;
 
 export const NotePreviewOutlineItem = z.object({
   depth: z.number().int().min(0),
@@ -112,9 +210,7 @@ export const Note = z.object({
   noteType: NoteType,
   parentId: z.exactOptional(NoteId),
   sortOrder: z.number(),
-  channel: z.exactOptional(z.string()),
-  said: z.exactOptional(z.object({ channel: z.string(), number: z.number() })),
-  issue: z.exactOptional(IssueId),
+  inTree: z.exactOptional(z.boolean()),
   by: z.string(),
   byName: z.string(),
   version: z.number(),
@@ -235,6 +331,7 @@ export const NoteRequest = z.object({
   noteType: NoteType,
   parentId: z.exactOptional(NoteId),
   sortOrder: z.exactOptional(z.number()),
+  inTree: z.exactOptional(z.boolean()),
   content: z.exactOptional(z.string()),
   files: z.exactOptional(z.array(NoteFileWriteItem)),
   announce: z.exactOptional(z.boolean()),
@@ -254,6 +351,7 @@ export const NoteUpdateRequest = z.object({
   title: z.exactOptional(z.string()),
   parentId: z.exactOptional(z.string()),
   sortOrder: z.exactOptional(z.number()),
+  inTree: z.exactOptional(z.boolean()),
   issue: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteUpdateRequest>;
 
@@ -282,8 +380,6 @@ export const NoteEvent = z.discriminatedUnion("_tag", [
   }),
   z.object({ _tag: z.literal("Reset") }),
 ]) satisfies Codec<T.NoteEvent>;
-
-const SuggestionStatus = z.enum(T.SuggestionStatusValues) satisfies Codec<T.SuggestionStatus>;
 
 export const SuggestionChange = z.object({
   content: z.exactOptional(z.string()),
@@ -331,8 +427,6 @@ export const SuggestionCreate = z.object({
 }) satisfies Codec<T.SuggestionCreate>;
 
 export const SuggestionEvent = z.object({ _tag: z.literal("Suggestions"), suggestions: z.array(Suggestion) }) satisfies Codec<T.SuggestionEvent>;
-
-export const NotePresenceKind = z.enum(T.NotePresenceKindValues) satisfies Codec<T.NotePresenceKind>;
 
 export const ViewportRect = z.object({
   x: z.number(),
@@ -463,14 +557,20 @@ export const NoteCollabImportResult = z.object({
   serverSnapshot: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.NoteCollabImportResult>;
 
-export const LinkEntityKind = z.enum(T.LinkEntityKindValues) satisfies Codec<T.LinkEntityKind>;
-
-export const LinkRelation = z.enum(T.LinkRelationValues) satisfies Codec<T.LinkRelation>;
+export const EntityRef = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("channel"), id: z.string() }),
+  z.object({ kind: z.literal("message"), id: MessageId }),
+  z.object({ kind: z.literal("issue"), id: IssueId }),
+  z.object({ kind: z.literal("project"), id: z.string() }),
+  z.object({ kind: z.literal("note"), id: NoteId }),
+  z.object({ kind: z.literal("session"), id: SessionId }),
+  z.object({ kind: z.literal("pull"), id: z.string() }),
+]) satisfies Codec<T.EntityRef>;
 
 export const NoteLinkRef = z.object({
-  kind: LinkEntityKind,
+  kind: EntityKind,
   id: z.string(),
-  relation: LinkRelation,
+  relation: RelationKind,
   title: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteLinkRef>;
 
@@ -480,35 +580,46 @@ export const NoteTreeMoveRequest = z.object({
   sortOrder: z.number().int(),
 }) satisfies Codec<T.NoteTreeMoveRequest>;
 
-export const NoteLink = z.object({
+export const EntityLink = z.object({
   id: z.string(),
-  sourceKind: LinkEntityKind,
+  sourceKind: EntityKind,
   sourceId: z.string(),
-  targetKind: LinkEntityKind,
+  kind: RelationKind,
+  targetKind: EntityKind,
   targetId: z.string(),
-  relation: LinkRelation,
+  origin: LinkOrigin,
+  reason: z.exactOptional(z.string()),
+  createdBy: z.string(),
   title: z.exactOptional(z.string()),
   noteType: z.exactOptional(NoteType),
   createdAt: z.number(),
-}) satisfies Codec<T.NoteLink>;
+}) satisfies Codec<T.EntityLink>;
 
-export const NoteLinkListRequest = z.object({
-  entityKind: LinkEntityKind,
+export const EntityLinkListRequest = z.object({
+  entityKind: EntityKind,
   entityId: z.string(),
-}) satisfies Codec<T.NoteLinkListRequest>;
+  kind: z.exactOptional(RelationKind),
+  origin: z.exactOptional(LinkOrigin),
+}) satisfies Codec<T.EntityLinkListRequest>;
 
-export const NoteLinkListResult = z.object({
-  outgoing: z.array(NoteLink),
-  backlinks: z.array(NoteLink),
-}) satisfies Codec<T.NoteLinkListResult>;
+export const EntityLinkListResult = z.object({
+  outgoing: z.array(EntityLink),
+  backlinks: z.array(EntityLink),
+}) satisfies Codec<T.EntityLinkListResult>;
 
-export const MediaAnnotationKind = z.enum(T.MediaAnnotationKindValues) satisfies Codec<T.MediaAnnotationKind>;
+export const EntityLinkUpsertRequest = z.object({
+  source: EntityRef,
+  kind: RelationKind,
+  target: EntityRef,
+  origin: z.exactOptional(LinkOrigin),
+  reason: z.exactOptional(z.string()),
+}) satisfies Codec<T.EntityLinkUpsertRequest>;
 
-export const MediaAnnotationSeverity = z.enum(T.MediaAnnotationSeverityValues) satisfies Codec<T.MediaAnnotationSeverity>;
-
-export const MediaAnnotationStatus = z.enum(T.MediaAnnotationStatusValues) satisfies Codec<T.MediaAnnotationStatus>;
-
-export const MediaAnnotationSide = z.enum(T.MediaAnnotationSideValues) satisfies Codec<T.MediaAnnotationSide>;
+export const EntityLinkDeleteRequest = z.object({
+  source: EntityRef,
+  kind: RelationKind,
+  target: EntityRef,
+}) satisfies Codec<T.EntityLinkDeleteRequest>;
 
 export const MediaAnnotationRect = z.object({
   x: z.number().min(0).max(1),
@@ -559,8 +670,6 @@ export const BaseAnnotationRef = z.object({
   number: z.exactOptional(z.number().int().min(0)),
 }) satisfies Codec<T.BaseAnnotationRef>;
 
-export const ReviewSyncDirection = z.enum(T.ReviewSyncDirectionValues) satisfies Codec<T.ReviewSyncDirection>;
-
 export const NoteAnnotationUpsertRequest = z.object({
   id: NoteId,
   blockId: z.exactOptional(z.string()),
@@ -609,7 +718,52 @@ export const DocChartSeries = z.object({
   data: z.array(z.number()),
 }) satisfies Codec<T.DocChartSeries>;
 
-export const DocColumn: Codec<T.DocColumn> = z.lazy(() => z.object({ blocks: z.array(DocBlock) }));
+export const DocColumn: Codec<T.DocColumn> = z.lazy(() =>
+  z.object({
+    blocks: z.array(DocBlock),
+    widthRatio: z.exactOptional(z.number()),
+  }),
+);
+
+export const SvgArtifactStep = z.object({
+  step: z.number().int().min(0),
+  title: z.string(),
+  summary: z.exactOptional(z.string()),
+  focusNodes: z.exactOptional(z.array(z.string())),
+}) satisfies Codec<T.SvgArtifactStep>;
+
+export const SvgNodeAnnotation = z.object({
+  nodeId: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  badge: z.exactOptional(z.string()),
+  link: z.exactOptional(z.string()),
+  statePatchJson: z.exactOptional(z.string()),
+}) satisfies Codec<T.SvgNodeAnnotation>;
+
+export const EmbedMeta = z.object({
+  provider: EmbedKind,
+  canonicalUrl: z.string(),
+  embedUrl: z.exactOptional(z.string()),
+  title: z.exactOptional(z.string()),
+  description: z.exactOptional(z.string()),
+  authorName: z.exactOptional(z.string()),
+  authorHandle: z.exactOptional(z.string()),
+  avatarUrl: z.exactOptional(z.string()),
+  siteName: z.exactOptional(z.string()),
+  thumbnailUrl: z.exactOptional(z.string()),
+  faviconUrl: z.exactOptional(z.string()),
+  publishedAt: z.exactOptional(z.string()),
+  durationSecs: z.exactOptional(z.number().int().min(0)),
+  startSecs: z.exactOptional(z.number().int().min(0)),
+  pageNum: z.exactOptional(z.number().int().min(1)),
+  bvid: z.exactOptional(z.string()),
+  statsLabel: z.exactOptional(z.string()),
+}) satisfies Codec<T.EmbedMeta>;
+
+export const NoteEmbedUnfurlRequest = z.object({
+  url: z.string(),
+}) satisfies Codec<T.NoteEmbedUnfurlRequest>;
 
 const BlockKind: Codec<T.BlockKind> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("prose"), text: z.string() }),
@@ -678,6 +832,41 @@ const BlockKind: Codec<T.BlockKind> = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("toc"), maxLevel: z.exactOptional(z.number().int().min(1).max(6)) }),
   z.object({ type: z.literal("math"), expression: z.string(), display: z.exactOptional(z.boolean()) }),
+  z.object({ type: z.literal("typst"), source: z.string(), title: z.exactOptional(z.string()) }),
+  z.object({
+    type: z.literal("svgArtifact"),
+    title: z.exactOptional(z.string()),
+    svgMarkup: z.string(),
+    steps: z.exactOptional(z.array(SvgArtifactStep)),
+    annotations: z.exactOptional(z.array(SvgNodeAnnotation)),
+    widgetSpec: z.exactOptional(z.string()),
+  }),
+  z.object({
+    type: z.literal("embed"),
+    url: z.string(),
+    mode: z.exactOptional(EmbedDisplayMode),
+    meta: z.exactOptional(EmbedMeta),
+    caption: z.exactOptional(z.string()),
+  }),
+  z.object({
+    type: z.literal("motionScene"),
+    title: z.exactOptional(z.string()),
+    source: z.string(),
+    durationSecs: z.exactOptional(z.number()),
+    posterTimeSecs: z.exactOptional(z.number()),
+    height: z.exactOptional(z.number().int().min(80).max(960)),
+    autoplay: z.exactOptional(z.boolean()),
+    loopPlayback: z.exactOptional(z.boolean()),
+  }),
+  z.object({
+    type: z.literal("widget"),
+    widgetId: z.string(),
+    title: z.exactOptional(z.string()),
+    source: z.exactOptional(z.string()),
+    propsJson: z.exactOptional(z.string()),
+    stateKey: z.exactOptional(z.string()),
+    height: z.exactOptional(z.number().int().min(0)),
+  }),
 ]);
 
 export const DocBlock: Codec<T.DocBlock> = z.lazy(() =>
@@ -712,13 +901,38 @@ export const NoteDocAppendBlockRequest = z.object({
   origin: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteDocAppendBlockRequest>;
 
-export const BaseColumnKind = z.enum(T.BaseColumnKindValues) satisfies Codec<T.BaseColumnKind>;
+export const DocMutationOp = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("insertBlock"),
+    block: DocBlock,
+    parentId: z.exactOptional(z.string()),
+    columnIndex: z.exactOptional(z.number().int().min(0)),
+    afterBlockId: z.exactOptional(z.string()),
+  }),
+  z.object({ op: z.literal("updateBlock"), block: DocBlock }),
+  z.object({
+    op: z.literal("moveBlock"),
+    blockId: z.string(),
+    parentId: z.exactOptional(z.string()),
+    columnIndex: z.exactOptional(z.number().int().min(0)),
+    afterBlockId: z.exactOptional(z.string()),
+  }),
+  z.object({ op: z.literal("deleteBlock"), blockId: z.string() }),
+  z.object({
+    op: z.literal("textDiff"),
+    blockId: z.string(),
+    offset: z.number().int().min(0),
+    deleteCount: z.number().int().min(0),
+    insert: z.string(),
+  }),
+]) satisfies Codec<T.DocMutationOp>;
 
-export const BaseViewKind = z.enum(T.BaseViewKindValues) satisfies Codec<T.BaseViewKind>;
-
-export const BaseSummaryOp = z.enum(T.BaseSummaryOpValues) satisfies Codec<T.BaseSummaryOp>;
-
-export const BaseFilterOp = z.enum(T.BaseFilterOpValues) satisfies Codec<T.BaseFilterOp>;
+export const NoteDocApplyOpsRequest = z.object({
+  id: NoteId,
+  ops: z.array(DocMutationOp),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteDocApplyOpsRequest>;
 
 export const BaseSelectOption = z.object({
   value: z.string(),
@@ -733,21 +947,13 @@ export const BaseAgentColumnConfig = z.object({
   spawnIssueRepo: z.exactOptional(z.string()),
 }) satisfies Codec<T.BaseAgentColumnConfig>;
 
-export const BaseColumn = z.object({
-  id: z.string(),
-  name: z.string(),
-  kind: BaseColumnKind,
-  options: z.exactOptional(z.array(BaseSelectOption)),
-  agentConfig: z.exactOptional(BaseAgentColumnConfig),
-  formula: z.exactOptional(z.string()),
-  width: z.exactOptional(z.number()),
-}) satisfies Codec<T.BaseColumn>;
-
 export const BaseCellValue = z.discriminatedUnion("_tag", [
   z.object({ _tag: z.literal("text"), value: z.string() }),
   z.object({ _tag: z.literal("number"), value: z.number() }),
   z.object({ _tag: z.literal("bool"), value: z.boolean() }),
   z.object({ _tag: z.literal("strings"), items: z.array(z.string()) }),
+  z.object({ _tag: z.literal("progress"), current: z.number(), total: z.exactOptional(z.number()) }),
+  z.object({ _tag: z.literal("dateRange"), start: z.string(), end: z.exactOptional(z.string()) }),
   z.object({ _tag: z.literal("issueRef"), issueId: IssueId }),
   z.object({ _tag: z.literal("noteRef"), noteId: NoteId }),
   z.object({ _tag: z.literal("agentRef"), agentId: z.string() }),
@@ -761,10 +967,46 @@ export const BaseCellValue = z.discriminatedUnion("_tag", [
   }),
 ]) satisfies Codec<T.BaseCellValue>;
 
+export const BaseColumnConstraints = z.object({
+  required: z.exactOptional(z.boolean()),
+  unique: z.exactOptional(z.boolean()),
+  strictOptions: z.exactOptional(z.boolean()),
+  allowCreateOption: z.exactOptional(z.boolean()),
+  maxSelected: z.exactOptional(z.number().int().min(0)),
+  min: z.exactOptional(z.number()),
+  max: z.exactOptional(z.number()),
+  precision: z.exactOptional(z.number().int().min(0)),
+  minLen: z.exactOptional(z.number().int().min(0)),
+  maxLen: z.exactOptional(z.number().int().min(0)),
+  pattern: z.exactOptional(z.string()),
+  includeTime: z.exactOptional(z.boolean()),
+  isRange: z.exactOptional(z.boolean()),
+  minDate: z.exactOptional(z.string()),
+  maxDate: z.exactOptional(z.string()),
+  allowedRepo: z.exactOptional(z.string()),
+  allowedNoteTypes: z.exactOptional(z.array(NoteType)),
+  ratingMax: z.exactOptional(z.number().int().min(1).max(10)),
+}) satisfies Codec<T.BaseColumnConstraints>;
+
+export const BaseColumn = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: BaseColumnKind,
+  options: z.exactOptional(z.array(BaseSelectOption)),
+  agentConfig: z.exactOptional(BaseAgentColumnConfig),
+  formula: z.exactOptional(z.string()),
+  width: z.exactOptional(z.number()),
+  isPrimary: z.exactOptional(z.boolean()),
+  description: z.exactOptional(z.string()),
+  defaultValue: z.exactOptional(BaseCellValue),
+  constraints: z.exactOptional(BaseColumnConstraints),
+  frozen: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.BaseColumn>;
+
 export const BaseRow = z.object({
   id: z.string(),
   cells: z.record(z.string(), BaseCellValue),
-  pageNoteId: z.exactOptional(NoteId),
+  noteId: NoteId,
   annotationRef: z.exactOptional(BaseAnnotationRef),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -774,7 +1016,16 @@ export const BaseFilterRule = z.object({
   columnId: z.string(),
   op: BaseFilterOp,
   value: z.exactOptional(z.string()),
+  values: z.exactOptional(z.array(z.string())),
 }) satisfies Codec<T.BaseFilterRule>;
+
+export const BaseFilterGroup: Codec<T.BaseFilterGroup> = z.lazy(() =>
+  z.object({
+    conjunction: BaseFilterConjunction,
+    rules: z.array(BaseFilterRule),
+    groups: z.exactOptional(z.array(BaseFilterGroup)),
+  }),
+);
 
 export const BaseSortRule = z.object({
   columnId: z.string(),
@@ -786,16 +1037,47 @@ export const BaseSummaryConfig = z.object({
   op: BaseSummaryOp,
 }) satisfies Codec<T.BaseSummaryConfig>;
 
+export const BaseDecoration = z.object({
+  coverAsset: z.exactOptional(z.string()),
+  coverFocalY: z.exactOptional(z.number()),
+  icon: z.exactOptional(z.string()),
+  accent: z.exactOptional(z.string()),
+  subtitle: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseDecoration>;
+
+export const BaseGalleryConfig = z.object({
+  coverColumnId: z.exactOptional(z.string()),
+  aspectRatio: z.exactOptional(BaseGalleryAspectRatio),
+  fit: z.exactOptional(BaseGalleryFit),
+  cardSize: z.exactOptional(BaseGalleryCardSize),
+  visibleColumns: z.exactOptional(z.array(z.string())),
+  showSubtitle: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.BaseGalleryConfig>;
+
 export const BaseViewConfig = z.object({
   id: z.string(),
   name: z.string(),
   kind: BaseViewKind,
   groupBy: z.exactOptional(z.string()),
   hiddenColumns: z.exactOptional(z.array(z.string())),
+  columnOrder: z.exactOptional(z.array(z.string())),
+  hideEmptyGroups: z.exactOptional(z.boolean()),
   filters: z.exactOptional(z.array(BaseFilterRule)),
+  filterGroup: z.exactOptional(BaseFilterGroup),
   sorts: z.exactOptional(z.array(BaseSortRule)),
   summaries: z.exactOptional(z.array(BaseSummaryConfig)),
+  gallery: z.exactOptional(BaseGalleryConfig),
+  decoration: z.exactOptional(BaseDecoration),
 }) satisfies Codec<T.BaseViewConfig>;
+
+export const BaseSheet = z.object({
+  id: z.string(),
+  name: z.string(),
+  columns: z.array(BaseColumn),
+  rows: z.array(BaseRow),
+  views: z.array(BaseViewConfig),
+  decoration: z.exactOptional(BaseDecoration),
+}) satisfies Codec<T.BaseSheet>;
 
 export const BaseSheetMeta = z.object({
   id: z.string(),
@@ -828,6 +1110,9 @@ export const BaseViewSnapshot = z.object({
   activeSheetId: z.string(),
   activeViewId: z.string(),
   activeViewKind: BaseViewKind,
+  activeView: BaseViewConfig,
+  views: z.array(BaseViewConfig),
+  decoration: z.exactOptional(BaseDecoration),
   columns: z.array(BaseColumn),
   rows: z.array(BaseRow),
   groups: z.array(BaseGroupSnapshot),
@@ -842,6 +1127,60 @@ export const BaseUpsertRowRequest = z.object({
   cells: z.record(z.string(), BaseCellValue),
   origin: z.exactOptional(z.string()),
 }) satisfies Codec<T.BaseUpsertRowRequest>;
+
+export const BaseCreateRequest = z.object({
+  title: z.string(),
+  template: z.exactOptional(BaseTemplateKind),
+  decoration: z.exactOptional(BaseDecoration),
+  sheets: z.exactOptional(z.array(BaseSheet)),
+  parentId: z.exactOptional(NoteId),
+  inTree: z.exactOptional(z.boolean()),
+  channel: z.exactOptional(z.string()),
+  issue: z.exactOptional(z.string()),
+  announce: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.BaseCreateRequest>;
+
+export const BaseCreateResult = z.object({
+  note: Note,
+  snapshot: BaseViewSnapshot,
+}) satisfies Codec<T.BaseCreateResult>;
+
+export const BaseColumnMutateRequest = z.object({
+  id: NoteId,
+  sheetId: z.exactOptional(z.string()),
+  op: BaseMutateOp,
+  column: z.exactOptional(BaseColumn),
+  columnId: z.exactOptional(z.string()),
+  columnIds: z.exactOptional(z.array(z.string())),
+  origin: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseColumnMutateRequest>;
+
+export const BaseViewMutateRequest = z.object({
+  id: NoteId,
+  sheetId: z.exactOptional(z.string()),
+  op: BaseMutateOp,
+  view: z.exactOptional(BaseViewConfig),
+  viewId: z.exactOptional(z.string()),
+  sheetDecoration: z.exactOptional(BaseDecoration),
+  origin: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseViewMutateRequest>;
+
+export const BaseRowMutateItem = z.object({
+  rowId: z.exactOptional(z.string()),
+  cells: z.record(z.string(), BaseCellValue),
+  docBlocks: z.exactOptional(z.array(DocBlock)),
+  coverAssetPath: z.exactOptional(z.string()),
+  coverColumnId: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseRowMutateItem>;
+
+export const BaseRowMutateRequest = z.object({
+  id: NoteId,
+  sheetId: z.exactOptional(z.string()),
+  op: BaseMutateOp,
+  rows: z.exactOptional(z.array(BaseRowMutateItem)),
+  rowIds: z.exactOptional(z.array(z.string())),
+  origin: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseRowMutateRequest>;
 
 export const BaseRunAgentColumnRequest = z.object({
   id: NoteId,

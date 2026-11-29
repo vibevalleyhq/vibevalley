@@ -6,6 +6,8 @@
 pub mod annotation;
 pub mod base;
 pub mod doc;
+pub mod dolly;
+pub mod embed;
 pub mod links;
 pub mod manifest;
 pub mod path;
@@ -27,7 +29,7 @@ pub use path::{
     ASSET_DIR, ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, PATH_MAX_LEN, STRUCTURE_DIR, STRUCTURE_FILE_MAX_BYTES,
     apply_json_merge_patch, canonical_json, infer_encoding, infer_mime, is_text_mime, validate_deletable_path, validate_note_path, validate_prefix,
 };
-pub use preview::{extract_note_preview, preview_frame_asset, set_preview_frame_path};
+pub use preview::{extract_note_preview, preview_frame_asset, set_preview_frame_path, summary_from_note_preview};
 pub use starter::{StarterDirectory, StarterFile, starter_directory, starter_files_for_type};
 
 use serde::{Deserialize, Serialize};

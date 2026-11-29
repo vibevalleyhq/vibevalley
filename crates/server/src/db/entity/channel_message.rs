@@ -8,6 +8,9 @@ pub struct Model {
     pub channel_id: String,
     pub number: i64,
     pub sender_id: String,
+    pub sender_kind: String,
+    pub sender_name: String,
+    pub sender_agent: Option<String>,
     pub kind: String,
     #[sea_orm(column_type = "Text")]
     pub body: String,

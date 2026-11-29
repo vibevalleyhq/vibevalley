@@ -100,7 +100,6 @@ impl Agent {
             repos_root: parts.repo.root().to_path_buf(),
         });
         let mcp = Mcp::with_home(tool.clone(), parts.version, parts.home.clone());
-        let key = parts.setting;
         let orchestrator = Box::pin(Orchestrator::open_async(OrchestratorParts {
             ctx: parts.ctx,
             pending_execution: Some(parts.pending_execution),
@@ -114,7 +113,7 @@ impl Agent {
             memory: parts.memory.clone(),
             note: parts.note,
             home: parts.home,
-            key: Arc::new(move || key.deepseek_api_key()),
+            setting: parts.setting,
             client: parts.model_client,
         }))
         .await

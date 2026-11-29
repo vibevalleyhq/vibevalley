@@ -1,14 +1,15 @@
 use crate::engine::chart::charts::{build_area_band_path, build_curve_path};
+use crate::engine::chart::hit_map::{ChartColumnHit, ChartDatumHit, ChartHitMap, build_column_bands, format_value_and_delta};
 use crate::engine::chart::layout::{
     AnnotationScales, CartesianAxes, ChromeLayout, DATA_LABEL_FONT, DrawCtx, LegendItem, LegendSwatch, Rect, ResolvedLegend, XAxisMapping, category_x_center,
     compute_cartesian_plot, draw_annotations_back, draw_annotations_front, draw_category_x_axis, draw_left_y_axis, draw_numeric_x_axis, draw_x_gridlines,
     draw_y_gridlines,
 };
 use crate::engine::chart::scale::{NumericScale, format_value};
-use crate::engine::chart::spec::{AreaMode, AreaSpec, AxisScale, ChartSpec, LineSeries, LineSpec, NumberFormat};
+use crate::engine::chart::spec::{AreaMode, AreaSpec, AxisScale, AxisSpec, ChartSpec, LineSeries, LineSpec, NumberFormat};
 use crate::engine::chart::svg::{Paint, SvgBuilder, TextAnchor, TextStyle};
 
-pub(crate) fn render_line(spec: &ChartSpec, line: &LineSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render_line(spec: &ChartSpec, line: &LineSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let colors: Vec<String> = line
         .series
         .iter()
@@ -126,9 +127,24 @@ pub(crate) fn render_line(spec: &ChartSpec, line: &LineSpec, ctx: DrawCtx<'_>, s
 
     draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
     chrome.draw_legend(svg, ctx.tokens);
+
+    build_line_hit_map(
+        ctx.width,
+        ctx.height,
+        plot,
+        &line.categories,
+        line.x_values.as_deref(),
+        &line.series,
+        &colors,
+        &x_coords,
+        &y_scale,
+        NumberFormat::Number,
+        &spec.y_axis,
+        None,
+    )
 }
 
-pub(crate) fn render_area(spec: &ChartSpec, area: &AreaSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render_area(spec: &ChartSpec, area: &AreaSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let colors: Vec<String> = area
         .series
         .iter()
@@ -224,6 +240,8 @@ pub(crate) fn render_area(spec: &ChartSpec, area: &AreaSpec, ctx: DrawCtx<'_>, s
     };
     let base_y = y_scale.map(base_val, plot.bottom(), plot.y);
 
+    let mut stacked_y_coords: Option<Vec<Vec<f64>>> =
+        matches!(area.mode, AreaMode::Stacked | AreaMode::PercentStacked).then(|| vec![Vec::with_capacity(x_len); area.series.len()]);
     svg.open_group("series");
     match area.mode {
         AreaMode::Standard => {
@@ -282,6 +300,9 @@ pub(crate) fn render_area(spec: &ChartSpec, area: &AreaSpec, ctx: DrawCtx<'_>, s
                     let y_top = y_scale.map(acc[i], plot.bottom(), plot.y).clamp(plot.y, plot.bottom());
                     prev_layer.push((px, y_bot));
                     next_layer.push((px, y_top));
+                    if let Some(ref mut layers) = stacked_y_coords {
+                        layers[s_idx].push(y_top);
+                    }
                 }
 
                 svg.open_group_with_name("area-series", &s.name);
@@ -311,6 +332,87 @@ pub(crate) fn render_area(spec: &ChartSpec, area: &AreaSpec, ctx: DrawCtx<'_>, s
 
     draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
     chrome.draw_legend(svg, ctx.tokens);
+
+    build_line_hit_map(
+        ctx.width,
+        ctx.height,
+        plot,
+        &area.categories,
+        area.x_values.as_deref(),
+        &area.series,
+        &colors,
+        &x_coords,
+        &y_scale,
+        default_fmt,
+        &y_axis,
+        stacked_y_coords.as_deref(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_line_hit_map(
+    width: f64,
+    height: f64,
+    plot: Rect,
+    categories: &[String],
+    x_values: Option<&[f64]>,
+    series: &[LineSeries],
+    colors: &[String],
+    x_coords: &[f64],
+    y_scale: &NumericScale,
+    default_fmt: NumberFormat,
+    y_axis: &AxisSpec,
+    stacked_y: Option<&[Vec<f64>]>,
+) -> ChartHitMap {
+    let mut hit_map = ChartHitMap::new(width, height);
+    hit_map.set_plot(plot);
+    let labels: Vec<String> = if let Some(xs) = x_values {
+        xs.iter().map(|v| format_value(*v, NumberFormat::Number, None, None)).collect()
+    } else {
+        categories.to_vec()
+    };
+    hit_map.categories = labels.clone();
+    for (i, s) in series.iter().enumerate() {
+        hit_map.push_series(i, &s.name, &colors[i]);
+    }
+    let bands = build_column_bands(x_coords, plot, width);
+    let mut prev_vals: Vec<Option<f64>> = vec![None; series.len()];
+
+    for (idx, &(x_norm, band_x0, band_x1)) in bands.iter().enumerate() {
+        let label = labels.get(idx).cloned().unwrap_or_default();
+        let mut entries = Vec::with_capacity(series.len());
+        for (s_idx, s) in series.iter().enumerate() {
+            if let Some(Some(val)) = s.data.get(idx) {
+                let py = stacked_y
+                    .and_then(|layers| layers.get(s_idx))
+                    .and_then(|ys| ys.get(idx).copied())
+                    .unwrap_or_else(|| y_scale.map(*val, plot.bottom(), plot.y).clamp(plot.y, plot.bottom()));
+                let (formatted_value, delta, formatted_delta) = format_value_and_delta(*val, prev_vals[s_idx], default_fmt, y_axis);
+                prev_vals[s_idx] = Some(*val);
+                entries.push(ChartDatumHit {
+                    series_index: s_idx,
+                    series_name: s.name.clone(),
+                    color: colors[s_idx].clone(),
+                    value: Some(*val),
+                    formatted_value,
+                    delta,
+                    formatted_delta,
+                    x_norm,
+                    y_norm: hit_map.norm_y(py),
+                    rect_norm: None,
+                });
+            }
+        }
+        hit_map.columns.push(ChartColumnHit {
+            index: idx,
+            label,
+            x_norm,
+            band_x0,
+            band_x1,
+            entries,
+        });
+    }
+    hit_map
 }
 
 fn line_extent(series: &[LineSeries]) -> (f64, f64) {

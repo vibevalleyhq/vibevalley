@@ -105,13 +105,13 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -166,7 +166,10 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 33, "{names:?}");
+    assert_eq!(names.len(), 42, "{names:?}");
+    assert!(names.contains(&"note_cover_set") && names.contains(&"note_asset_import"));
+    assert!(names.contains(&"note_base_create") && names.contains(&"note_base_schema_mutate"));
+    assert!(names.contains(&"note_base_view_mutate") && names.contains(&"note_base_row_mutate"));
     assert!(names.contains(&"issue_list"));
     assert!(names.contains(&"issue_get"));
     assert!(names.contains(&"issue_report"));
@@ -374,7 +377,7 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
     let appendix_file: Value = serde_json::from_str(&text_of(&appendix_res)).unwrap();
     assert_eq!(appendix_file["content"], "Brand new section");
 
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -383,13 +386,13 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -490,7 +493,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     }
 
     drop(listener);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -504,13 +507,13 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -568,7 +571,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     assert_eq!(issues[0]["attachments"][0]["path"], expected_path.to_string_lossy().as_ref());
 
     drop(listener);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 
     // Reopen server and reconnect the persisted workspace session (triggers `launch_workspace_agent_async`).
     let (reopened_tx, reopened_rx) = std::sync::mpsc::channel();
@@ -577,13 +580,13 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
         inner: ScriptedRuntime::demo(),
         opened: reopened_tx,
     }));
-    let app2 = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app2 = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry2)),
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener2 = vibevalley_server::gateway::http::serve(app2.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door2 = format!("{}/mcp", listener2.url());
@@ -608,7 +611,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     assert!(text_of(&list_res2).contains("workspace issue reading"));
 
     drop(listener2);
-    app2.close_blocking();
+    vibevalley_runtime::rt::block_on(app2.close());
 }
 
 #[test]
@@ -621,13 +624,13 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_server::create_app_blocking(vibevalley_server::Config {
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
         ..vibevalley_server::Config::under(dir.path())
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -700,5 +703,154 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
 
     drop(listener);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
+}
+
+#[test]
+fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = vibevalley_runtime::oar::Registry::new();
+    registry.register(Arc::new(ScriptedRuntime::demo()));
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+        registry: Some(Arc::new(registry)),
+        probe_runtimes: false,
+        orchestrator_listens: false,
+        link_previews: false,
+        ..vibevalley_server::Config::under(dir.path())
+    }))
+    .unwrap();
+    let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let door = format!("{}/mcp", listener.url());
+    app.set_mcp_url(door.clone());
+
+    let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
+    assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
+
+    // 1. tools/list without a session bearer token exposes all 45 external vv_* tools.
+    let listed = rpc_no_auth(&door, 1, "tools/list", json!({}));
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names.len(), 45, "expected 45 external vv_* tools, got {names:?}");
+    for expected in [
+        "vv_agent_list",
+        "vv_agent_register",
+        "vv_issue_list",
+        "vv_issue_create",
+        "vv_issue_update",
+        "vv_issue_comment",
+        "vv_attachment_upload",
+        "vv_attachment_read",
+        "vv_note_create",
+        "vv_note_read",
+        "vv_note_write",
+        "vv_note_patch",
+        "vv_note_suggest",
+        "vv_note_asset_import",
+        "vv_note_cover_set",
+        "vv_doc_view",
+        "vv_doc_append_block",
+        "vv_base_view",
+        "vv_base_create",
+        "vv_base_schema_mutate",
+        "vv_base_view_mutate",
+        "vv_base_row_mutate",
+        "vv_base_upsert_row",
+        "vv_base_run_agent_column",
+        "vv_media_image_create",
+        "vv_media_job_get",
+        "vv_vdp_discover",
+        "vv_vdp_screenshot",
+    ] {
+        assert!(names.contains(&expected), "missing {expected} in {names:?}");
+    }
+
+    // 2. Register an external teammate via vv_agent_register and confirm via vv_agent_list.
+    let reg = rpc_no_auth(
+        &door,
+        2,
+        "tools/call",
+        json!({ "name": "vv_agent_register", "arguments": { "name": "Cursor Composer", "runtime": "cursor" } }),
+    );
+    assert_eq!(reg["result"]["isError"], false, "{reg}");
+    let reg_json: Value = serde_json::from_str(&text_of(&reg)).unwrap();
+    assert_eq!(reg_json["mode"], "external");
+    let agent_id = reg_json["id"].as_str().unwrap().to_string();
+
+    let agents = rpc_no_auth(&door, 3, "tools/call", json!({ "name": "vv_agent_list", "arguments": { "mode": "external" } }));
+    assert_eq!(agents["result"]["isError"], false, "{agents}");
+    assert!(text_of(&agents).contains(&agent_id));
+
+    // 3. Issue create -> immediate bodyNoteId -> vv_issue_update -> vv_issue_comment.
+    let created = rpc_no_auth(
+        &door,
+        4,
+        "tools/call",
+        json!({ "name": "vv_issue_create", "arguments": { "title": "HTTP MCP issue", "description": "Initial body", "repo": "farm" } }),
+    );
+    assert_eq!(created["result"]["isError"], false, "{created}");
+    let created_json: Value = serde_json::from_str(&text_of(&created)).unwrap();
+    let issue_id = created_json["id"].as_str().unwrap().to_string();
+    let body_note_id = created_json["bodyNoteId"].as_str().unwrap().to_string();
+
+    let updated = rpc_no_auth(
+        &door,
+        6,
+        "tools/call",
+        json!({ "name": "vv_issue_update", "arguments": { "id": issue_id, "description": "Proposed agent edit" } }),
+    );
+    assert_eq!(updated["result"]["isError"], false, "{updated}");
+    let sugs = rpc_no_auth(
+        &door,
+        7,
+        "tools/call",
+        json!({ "name": "vv_note_suggest", "arguments": { "action": "list", "id": body_note_id } }),
+    );
+    let sugs_json: Value = serde_json::from_str(&text_of(&sugs)).unwrap();
+    assert_eq!(sugs_json["openCount"], 1, "{sugs_json}");
+
+    let commented = rpc_no_auth(
+        &door,
+        8,
+        "tools/call",
+        json!({ "name": "vv_issue_comment", "arguments": { "issueId": issue_id, "text": "Comment over Streamable HTTP MCP" } }),
+    );
+    assert_eq!(commented["result"]["isError"], false, "{commented}");
+
+    // 4. Collaborative doc note create -> vv_doc_append_block -> vv_doc_view -> vv_note_read + VDP discover.
+    let note_made = rpc_no_auth(
+        &door,
+        9,
+        "tools/call",
+        json!({ "name": "vv_note_create", "arguments": { "title": "HTTP Note", "noteType": "doc" } }),
+    );
+    assert_eq!(note_made["result"]["isError"], false, "{note_made}");
+    let note_id = serde_json::from_str::<Value>(&text_of(&note_made)).unwrap()["id"].as_str().unwrap().to_string();
+
+    let appended = rpc_no_auth(
+        &door,
+        10,
+        "tools/call",
+        json!({
+            "name": "vv_doc_append_block",
+            "arguments": {
+                "id": note_id,
+                "block": { "id": "b1", "type": "prose", "text": "hello world" }
+            }
+        }),
+    );
+    assert_eq!(appended["result"]["isError"], false, "{appended}");
+
+    let note_read = rpc_no_auth(&door, 11, "tools/call", json!({ "name": "vv_note_read", "arguments": { "id": note_id } }));
+    assert_eq!(note_read["result"]["isError"], false, "{note_read}");
+    assert!(text_of(&note_read).contains("hello world"));
+
+    let vdp_disc = rpc_no_auth(&door, 12, "tools/call", json!({ "name": "vv_vdp_discover", "arguments": {} }));
+    assert_eq!(vdp_disc["result"]["isError"], false, "{vdp_disc}");
+
+    drop(listener);
+    vibevalley_runtime::rt::block_on(app.close());
 }

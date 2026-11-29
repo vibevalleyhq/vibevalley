@@ -15,14 +15,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use vibevalley_core::note::{
-    FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, STRUCTURE_DIR, canonical_json, default_manifest, extract_note_preview, infer_encoding, infer_mime,
-    is_text_mime, parse_manifest, preview_frame_asset, serialize_manifest, set_preview_frame_path, starter_directory, type_spec, validate_deletable_path,
-    validate_manifest, validate_note_path, validate_prefix,
+    ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, STRUCTURE_DIR, canonical_json, default_manifest, extract_note_preview, infer_encoding,
+    infer_mime, is_text_mime, parse_manifest, preview_frame_asset, serialize_manifest, set_preview_frame_path, starter_directory, type_spec,
+    validate_deletable_path, validate_manifest, validate_note_path, validate_prefix,
 };
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_protocol::{
-    ApiError, BizCode, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
+    ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };
 
 use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
@@ -34,6 +34,7 @@ const PREVIEW_CACHE_VERSION: u32 = 1;
 const COVER_MAX_BYTES: usize = 2 * 1024 * 1024;
 const PREVIEW_STRUCTURE_MAX_BYTES: u64 = 512 * 1024;
 const NOTE_METADATA_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(256).unwrap();
+const FILE_HASH_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +46,24 @@ struct StoredCoverMeta {
     width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focal_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt: Option<String>,
     updated_at: i64,
+}
+
+/// Result of a directory-aware cover mutation (`set_cover` or `clear_cover`).
+#[derive(Debug, Clone)]
+pub struct CoverMutation {
+    pub cover: Option<NoteCover>,
+    pub written_files: Vec<NoteFileMeta>,
+    pub deleted_files: Vec<String>,
+    pub touched_directory: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,20 +83,81 @@ fn cover_ext_for_mime(mime: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-fn has_valid_image_magic(mime: &str, bytes: &[u8]) -> bool {
-    match mime {
-        "image/png" => bytes.len() >= 8 && bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
-        "image/jpeg" => bytes.len() >= 3 && bytes.starts_with(&[0xff, 0xd8, 0xff]),
-        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
-        _ => false,
+/// Detects validated image format `(mime, ext, width, height)` via magic bytes and `imagesize`.
+pub fn validate_image_bytes(bytes: &[u8], allow_gif: bool) -> Result<(&'static str, &'static str, u32, u32), ApiError> {
+    if bytes.is_empty() {
+        return Err(refused("image data is empty"));
+    }
+    let detected = if bytes.len() >= 8 && bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        ("image/png", "png")
+    } else if bytes.len() >= 3 && bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        ("image/jpeg", "jpg")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        ("image/webp", "webp")
+    } else if allow_gif && bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
+        ("image/gif", "gif")
+    } else {
+        return Err(refused("unsupported or invalid image bytes (expected png, jpeg, webp, or gif)"));
+    };
+    let size = imagesize::blob_size(bytes).map_err(|e| refused(format!("invalid image header: {e}")))?;
+    let w = u32::try_from(size.width)
+        .ok()
+        .filter(|&v| v > 0)
+        .ok_or_else(|| refused("invalid image width"))?;
+    let h = u32::try_from(size.height)
+        .ok()
+        .filter(|&v| v > 0)
+        .ok_or_else(|| refused("invalid image height"))?;
+    Ok((detected.0, detected.1, w, h))
+}
+
+/// Maps Papertrails cover preset names (`preset:morning|day|evening|night|paper`) to repository `assets/`-relative paths.
+pub fn resolve_preset_asset_subpath(preset: &str) -> Option<&'static str> {
+    match preset.trim() {
+        "preset:morning" => Some("site/hero-morning-960.webp"),
+        "preset:day" => Some("site/hero-day-960.webp"),
+        "preset:evening" => Some("site/hero-evening-960.webp"),
+        "preset:night" => Some("site/hero-night-960.webp"),
+        "preset:paper" => Some("diorama/stock/card_fibre.png"),
+        _ => None,
     }
 }
 
-fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    let size = imagesize::blob_size(bytes).ok()?;
-    let w = u32::try_from(size.width).ok().filter(|&v| v > 0)?;
-    let h = u32::try_from(size.height).ok().filter(|&v| v > 0)?;
-    Some((w, h))
+fn find_preset_asset_file(sub: &str) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("VIBEVALLEY_ASSETS").filter(|v| !v.is_empty()).map(PathBuf::from) {
+        candidates.push(dir);
+    }
+    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"));
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("assets"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors() {
+            candidates.push(ancestor.join("assets"));
+            candidates.push(ancestor.join("Resources/assets"));
+        }
+    }
+    candidates.into_iter().map(|dir| dir.join(sub)).find(|p| p.is_file())
+}
+
+/// Reads a Papertrails preset asset (`preset:morning|day|evening|night|paper`) as `(bytes, mime, ext)`.
+pub async fn read_preset_asset_async(preset: &str) -> Result<(Vec<u8>, &'static str, &'static str), ApiError> {
+    let sub = resolve_preset_asset_subpath(preset).ok_or_else(|| refused(format!("unknown cover preset: {preset}")))?;
+    let abs = find_preset_asset_file(sub).ok_or_else(|| internal(format!("preset cover asset '{sub}' not found in assets directory")))?;
+    let bytes = tokio::fs::read(&abs)
+        .await
+        .map_err(|e| internal(format!("failed to read preset asset {}: {e}", abs.display())))?;
+    let (mime, ext, _, _) = validate_image_bytes(&bytes, false)?;
+    Ok((bytes, mime, ext))
+}
+
+fn clamp_focal_y(raw: Option<JsNumber>) -> Result<Option<f64>, ApiError> {
+    match raw {
+        None => Ok(None),
+        Some(JsNumber(v)) if v.is_finite() => Ok(Some(v.clamp(0.0, 1.0))),
+        Some(_) => Err(refused("cover focalY must be a finite number")),
+    }
 }
 
 fn cover_wire(note_id: &str, canonical_path: &Path, meta: &StoredCoverMeta) -> NoteCover {
@@ -89,12 +168,22 @@ fn cover_wire(note_id: &str, canonical_path: &Path, meta: &StoredCoverMeta) -> N
         seq: meta.seq,
         width: meta.width,
         height: meta.height,
+        asset_path: meta.asset_path.clone(),
+        focal_y: meta.focal_y.map(JsNumber),
+        source: meta.source.clone(),
+        prompt: meta.prompt.clone(),
         updated_at: meta.updated_at,
     }
 }
 
-fn is_safe_cover_filename(file: &str) -> bool {
-    !file.is_empty() && !file.contains('/') && !file.contains('\\') && file.starts_with(".cover-")
+fn is_safe_cover_file(file: &str) -> bool {
+    if file.is_empty() || file.contains('\\') {
+        return false;
+    }
+    if !file.contains('/') && file.starts_with(".cover-") {
+        return true;
+    }
+    file.starts_with("asset/cover.") && validate_note_path(file) == Ok(NotePathZone::Asset)
 }
 
 fn refused(text: impl Into<String>) -> ApiError {
@@ -164,7 +253,9 @@ async fn collect_relative_files_async(root: &Path) -> std::io::Result<BTreeMap<S
     Ok(out)
 }
 
-async fn list_dir_files_async(root: &Path, prefix: Option<&str>, fallback_at: i64) -> Result<Vec<NoteFileMeta>, ApiError> {
+type FileHashCache = Mutex<LruCache<(PathBuf, u64, i64), String>>;
+
+async fn list_dir_files_async(hash_cache: Option<&FileHashCache>, root: &Path, prefix: Option<&str>, fallback_at: i64) -> Result<Vec<NoteFileMeta>, ApiError> {
     if !tokio::fs::try_exists(root).await.map_err(internal)? {
         return Ok(Vec::new());
     }
@@ -177,13 +268,25 @@ async fn list_dir_files_async(root: &Path, prefix: Option<&str>, fallback_at: i6
         {
             continue;
         }
-        let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
         let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
+        let len = meta.len();
+        let updated_at = mtime_ms(meta.modified(), fallback_at);
+        let cache_key = (abs.clone(), len, updated_at);
+        let hash = if let Some(cached) = hash_cache.and_then(|c| c.lock().get(&cache_key).cloned()) {
+            cached
+        } else {
+            let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
+            let computed = sha256_hex(&bytes);
+            if let Some(cache) = hash_cache {
+                cache.lock().insert((abs, len, updated_at), computed.clone());
+            }
+            computed
+        };
         out.push(NoteFileMeta {
             mime: infer_mime(&rel).to_owned(),
-            size: bytes.len() as i64,
-            hash: sha256_hex(&bytes),
-            updated_at: mtime_ms(meta.modified(), fallback_at),
+            size: len as i64,
+            hash,
+            updated_at,
             path: rel,
         });
     }
@@ -239,6 +342,7 @@ pub struct NoteStorage {
     ctx: Arc<Context>,
     preview_cache: Mutex<LruCache<String, (i64, NotePreview)>>,
     cover_cache: Mutex<LruCache<String, Option<NoteCover>>>,
+    file_hash_cache: FileHashCache,
 }
 
 /// Initialized note directory metadata and raw file map returned by [`NoteStorage::init_directory_async`].
@@ -258,6 +362,7 @@ impl NoteStorage {
             ctx,
             preview_cache: Mutex::new(LruCache::new(NOTE_METADATA_CACHE_CAP)),
             cover_cache: Mutex::new(LruCache::new(NOTE_METADATA_CACHE_CAP)),
+            file_hash_cache: Mutex::new(LruCache::new(FILE_HASH_CACHE_CAP)),
         })
     }
 
@@ -384,7 +489,7 @@ impl NoteStorage {
         }
         refresh_manifest_files_async(&root, id, note_type, title).await?;
 
-        let metas = list_dir_files_async(&root, None, now_at).await?;
+        let metas = list_dir_files_async(Some(&self.file_hash_cache), &root, None, now_at).await?;
         if metas.len() > FILE_MAX_COUNT {
             return Err(refused(format!("note exceeds {FILE_MAX_COUNT} file limit")));
         }
@@ -405,7 +510,13 @@ impl NoteStorage {
         }
         let root = self.note_dir(id);
         let now_at = self.ctx.now();
-        list_dir_files_async(&root, (!prefix_owned.is_empty()).then_some(prefix_owned.as_str()), now_at).await
+        list_dir_files_async(
+            Some(&self.file_hash_cache),
+            &root,
+            (!prefix_owned.is_empty()).then_some(prefix_owned.as_str()),
+            now_at,
+        )
+        .await
     }
 
     /// Reads one file from live directory or from immutable version snapshot `storage_id`.
@@ -463,10 +574,21 @@ impl NoteStorage {
         Ok(out)
     }
 
+    /// Reads one raw entry from live `<home>/note/<id>/<rel_path>` without scanning or reading sibling asset files.
+    pub async fn read_raw_entry_async(&self, note_id: &str, rel_path: &str) -> Result<Option<Vec<u8>>, ApiError> {
+        validate_note_path(rel_path).map_err(refused)?;
+        let abs = self.note_dir(note_id).join(rel_path);
+        match tokio::fs::read(&abs).await {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(internal(e)),
+        }
+    }
+
     /// Reads all files as [`NoteFileContent`] (used for directory summary and version snapshots).
     pub async fn read_all_contents_async(&self, note_id: &str, title: &str, storage_id: Option<&str>) -> Result<Vec<NoteFileContent>, ApiError> {
         let metas = match storage_id {
-            Some(sid) => list_dir_files_async(&self.snapshot_dir(note_id, sid), None, self.ctx.now()).await?,
+            Some(sid) => list_dir_files_async(Some(&self.file_hash_cache), &self.snapshot_dir(note_id, sid), None, self.ctx.now()).await?,
             None => self.list_files_async(note_id, None).await?,
         };
         let mut out = Vec::with_capacity(metas.len());
@@ -525,11 +647,14 @@ impl NoteStorage {
             write_atomic_async(&abs, &bytes).await.map_err(internal)?;
             self.mirror_live_file_async(note_id, &rel, &bytes).await?;
             let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
+            let hash = sha256_hex(&bytes);
+            let updated_at = mtime_ms(meta.modified(), now_at);
+            self.file_hash_cache.lock().insert((abs, meta.len(), updated_at), hash.clone());
             changed.push(NoteFileMeta {
                 mime: infer_mime(&rel).to_owned(),
                 size: bytes.len() as i64,
-                hash: sha256_hex(&bytes),
-                updated_at: mtime_ms(meta.modified(), now_at),
+                hash,
+                updated_at,
                 path: rel,
             });
         }
@@ -567,6 +692,34 @@ impl NoteStorage {
         Ok(())
     }
 
+    /// Reads optional `in_tree` visibility flag from `manifest.json` (`None` treated as visible).
+    pub async fn in_tree_async(&self, note_id: &str) -> Option<bool> {
+        let manifest_abs = self.note_dir(note_id).join(MANIFEST_FILE);
+        let raw = tokio::fs::read_to_string(&manifest_abs).await.ok()?;
+        let manifest = parse_manifest(&raw).ok()?;
+        manifest.in_tree
+    }
+
+    /// Updates `in_tree` visibility flag inside `manifest.json`.
+    pub async fn set_manifest_in_tree_async(&self, note_id: &str, note_type: NoteType, title: &str, in_tree: Option<bool>) -> Result<(), ApiError> {
+        let root = self.note_dir(note_id);
+        let manifest_abs = root.join(MANIFEST_FILE);
+        if tokio::fs::try_exists(&root).await.map_err(internal)? {
+            let mut manifest = if tokio::fs::try_exists(&manifest_abs).await.map_err(internal)? {
+                let raw = tokio::fs::read_to_string(&manifest_abs).await.map_err(internal)?;
+                parse_manifest(&raw).unwrap_or_else(|_| default_manifest(note_id, note_type, title))
+            } else {
+                default_manifest(note_id, note_type, title)
+            };
+            manifest.in_tree = in_tree;
+            let encoded = serialize_manifest(&manifest).map_err(refused)?;
+            write_atomic_async(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+            refresh_manifest_files_async(&root, note_id, note_type, title).await?;
+            self.mirror_manifest_from_disk_async(note_id).await?;
+        }
+        Ok(())
+    }
+
     /// Reconciles live `<home>/note/<id>/` to the exact `files` map (atomic file writes + deletes).
     pub async fn materialize_directory_async(
         &self,
@@ -597,12 +750,15 @@ impl NoteStorage {
             write_atomic_async(&abs, bytes).await.map_err(internal)?;
             self.mirror_live_file_async(note_id, rel, bytes).await?;
             let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
+            let hash = sha256_hex(bytes);
+            let updated_at = mtime_ms(meta.modified(), now_at);
+            self.file_hash_cache.lock().insert((abs, meta.len(), updated_at), hash.clone());
             updated_metas.push(NoteFileMeta {
                 path: rel.clone(),
                 mime: infer_mime(rel).to_owned(),
                 size: bytes.len() as i64,
-                hash: sha256_hex(bytes),
-                updated_at: mtime_ms(meta.modified(), now_at),
+                hash,
+                updated_at,
             });
         }
         if !files.contains_key(MANIFEST_FILE) {
@@ -674,6 +830,12 @@ impl NoteStorage {
         set_preview_frame_path(preview, resolved);
     }
 
+    /// Hydrates a cached `NotePreview` with live local paths (e.g. `Media.frame_path`).
+    pub async fn hydrate_preview_async(&self, note_id: &str, preview: &mut NotePreview) {
+        let root = self.note_dir(note_id);
+        self.resolve_frame_path_async(&root, preview).await;
+    }
+
     /// Extracts (or serves from cache) a lightweight structured [`NotePreview`] keyed by `(note_id, seq)`.
     pub async fn preview_async(&self, note_id: &str, note_type: NoteType, seq: i64) -> NotePreview {
         if let Some((cached_seq, cached)) = self.preview_cache.lock().get(note_id)
@@ -729,20 +891,45 @@ impl NoteStorage {
 
     async fn read_cover_from_disk_async(&self, note_id: &str) -> Option<NoteCover> {
         let root = self.note_dir(note_id);
-        let raw = tokio::fs::read_to_string(root.join(COVER_META_FILE)).await.ok()?;
-        let meta = serde_json::from_str::<StoredCoverMeta>(&raw).ok()?;
-        if !is_safe_cover_filename(&meta.file) {
+        if let Ok(raw) = tokio::fs::read_to_string(root.join(COVER_META_FILE)).await
+            && let Ok(meta) = serde_json::from_str::<StoredCoverMeta>(&raw)
+            && is_safe_cover_file(&meta.file)
+        {
+            let abs = root.join(&meta.file);
+            if tokio::fs::metadata(&abs).await.is_ok_and(|m| m.is_file()) {
+                let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
+                return Some(cover_wire(note_id, &canonical, &meta));
+            }
+        }
+        // Fallback: hydrate from manifest.json `meta["cover"]` when `.cover.json` is absent.
+        let manifest_raw = tokio::fs::read_to_string(root.join(MANIFEST_FILE)).await.ok()?;
+        let manifest = parse_manifest(&manifest_raw).ok()?;
+        let cover_val = manifest.meta.get("cover")?;
+        let mc = serde_json::from_value::<ManifestCoverMeta>(cover_val.clone()).ok()?;
+        if !is_safe_cover_file(&mc.asset_path) {
             return None;
         }
-        let abs = root.join(&meta.file);
+        let abs = root.join(&mc.asset_path);
         if !tokio::fs::metadata(&abs).await.is_ok_and(|m| m.is_file()) {
             return None;
         }
         let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
-        Some(cover_wire(note_id, &canonical, &meta))
+        let stored = StoredCoverMeta {
+            file: mc.asset_path.clone(),
+            mime: mc.mime,
+            seq: 0,
+            width: mc.width,
+            height: mc.height,
+            asset_path: Some(mc.asset_path),
+            focal_y: mc.focal_y,
+            source: mc.source,
+            prompt: mc.prompt,
+            updated_at: mc.updated_at,
+        };
+        Some(cover_wire(note_id, &canonical, &stored))
     }
 
-    /// Reads the derived auto-cover metadata for `note_id` if present (cached in memory).
+    /// Reads the cover metadata for `note_id` if present (cached in memory).
     pub async fn cover_async(&self, note_id: &str) -> Option<NoteCover> {
         if let Some(cached) = self.cover_cache.lock().get(note_id) {
             return cached.clone();
@@ -752,14 +939,323 @@ impl NoteStorage {
         loaded
     }
 
-    /// Stores a derived auto-captured cover image under `<home>/note/<id>/.cover-<seq>-<ts>.<ext>` + `.cover.json`
-    /// without touching `manifest.json`, `structure/`, `asset/`, CRDT, or version snapshots.
-    pub async fn write_cover_async(&self, note_id: &str, req: &NoteCoverSetRequest) -> Result<NoteCover, ApiError> {
-        let Some((canonical_mime, ext)) = cover_ext_for_mime(&req.mime) else {
+    async fn cleanup_dot_cover_files_async(root: &Path, keep: Option<&str>) {
+        if let Ok(mut rd) = tokio::fs::read_dir(root).await {
+            while let Ok(Some(entry)) = rd.next_entry().await {
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if name_str.starts_with(".cover") && name_str != COVER_META_FILE && keep != Some(name_str.as_ref()) {
+                    let _ = tokio::fs::remove_file(entry.path()).await;
+                }
+            }
+        }
+    }
+
+    async fn cleanup_asset_cover_files_async(&self, note_id: &str, root: &Path, keep_rel: Option<&str>) -> Result<Vec<String>, ApiError> {
+        let mut deleted = Vec::new();
+        let asset_dir = root.join("asset");
+        if let Ok(mut rd) = tokio::fs::read_dir(&asset_dir).await {
+            while let Ok(Some(entry)) = rd.next_entry().await {
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if name_str.starts_with("cover.") {
+                    let rel = format!("asset/{name_str}");
+                    if keep_rel != Some(rel.as_str()) {
+                        let _ = tokio::fs::remove_file(entry.path()).await;
+                        if self.mirrors_to_remote() {
+                            let _ = self.backend.delete(&Self::object_key(note_id, &rel)).await;
+                        }
+                        deleted.push(rel);
+                    }
+                }
+            }
+        }
+        Ok(deleted)
+    }
+
+    async fn update_manifest_cover_async(
+        &self,
+        root: &Path,
+        note_id: &str,
+        note_type: NoteType,
+        title: &str,
+        cover_meta: Option<&ManifestCoverMeta>,
+    ) -> Result<bool, ApiError> {
+        let manifest_abs = root.join(MANIFEST_FILE);
+        let exists = tokio::fs::try_exists(&manifest_abs).await.map_err(internal)?;
+        if !exists && cover_meta.is_none() {
+            return Ok(false);
+        }
+        let mut manifest = if exists {
+            let raw = tokio::fs::read_to_string(&manifest_abs).await.map_err(internal)?;
+            parse_manifest(&raw).unwrap_or_else(|_| default_manifest(note_id, note_type, title))
+        } else {
+            default_manifest(note_id, note_type, title)
+        };
+        manifest.id = note_id.to_owned();
+        manifest.note_type = note_type;
+        manifest.title = title.to_owned();
+        if manifest.entry.trim().is_empty() {
+            manifest.entry = type_spec(note_type).entry_path.to_owned();
+        }
+        let had_cover = manifest.meta.contains_key("cover");
+        match cover_meta {
+            Some(cm) => {
+                manifest.meta.insert("cover".to_owned(), serde_json::to_value(cm).map_err(internal)?);
+            }
+            None => {
+                manifest.meta.remove("cover");
+            }
+        }
+        let files_map = collect_relative_files_async(root).await.map_err(internal)?;
+        manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
+        let encoded = serialize_manifest(&manifest).map_err(refused)?;
+        write_atomic_async(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+        self.mirror_live_file_async(note_id, MANIFEST_FILE, encoded.as_bytes()).await?;
+        Ok(cover_meta.is_some() || had_cover)
+    }
+
+    async fn file_meta_for_async(&self, root: &Path, rel: &str, fallback_at: i64) -> Result<NoteFileMeta, ApiError> {
+        let abs = root.join(rel);
+        let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
+        let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
+        Ok(NoteFileMeta {
+            mime: infer_mime(rel).to_owned(),
+            size: bytes.len() as i64,
+            hash: sha256_hex(&bytes),
+            updated_at: mtime_ms(meta.modified(), fallback_at),
+            path: rel.to_owned(),
+        })
+    }
+
+    async fn clear_cover_async(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<CoverMutation, ApiError> {
+        let root = self.note_dir(note_id);
+        let now_at = self.ctx.now();
+        let _ = tokio::fs::remove_file(root.join(COVER_META_FILE)).await;
+        Self::cleanup_dot_cover_files_async(&root, None).await;
+        let deleted_files = self.cleanup_asset_cover_files_async(note_id, &root, None).await?;
+        let manifest_changed = self.update_manifest_cover_async(&root, note_id, note_type, title, None).await?;
+        let touched_directory = !deleted_files.is_empty() || manifest_changed;
+        let written_files = if manifest_changed && tokio::fs::try_exists(root.join(MANIFEST_FILE)).await.unwrap_or(false) {
+            vec![self.file_meta_for_async(&root, MANIFEST_FILE, now_at).await?]
+        } else {
+            Vec::new()
+        };
+        self.cover_cache.lock().insert(note_id.to_owned(), None);
+        Ok(CoverMutation {
+            cover: None,
+            written_files,
+            deleted_files,
+            touched_directory,
+        })
+    }
+
+    async fn update_cover_focal_only_async(
+        &self,
+        note_id: &str,
+        note_type: NoteType,
+        title: &str,
+        focal_y: Option<JsNumber>,
+    ) -> Result<CoverMutation, ApiError> {
+        let clamped = clamp_focal_y(focal_y)?.ok_or_else(|| refused("note.cover.set requires clear, focalY, assetPath, or data/mime"))?;
+        let root = self.note_dir(note_id);
+        let existing = self.cover_async(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
+        let now_at = self.ctx.now();
+        let mut stored = if let Ok(raw) = tokio::fs::read_to_string(root.join(COVER_META_FILE)).await
+            && let Ok(parsed) = serde_json::from_str::<StoredCoverMeta>(&raw)
+        {
+            parsed
+        } else {
+            let file_rel = existing.asset_path.clone().unwrap_or_else(|| {
+                Path::new(&existing.path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            });
+            StoredCoverMeta {
+                file: file_rel,
+                mime: existing.mime.clone(),
+                seq: existing.seq,
+                width: existing.width,
+                height: existing.height,
+                asset_path: existing.asset_path.clone(),
+                focal_y: existing.focal_y.map(|n| n.0),
+                source: existing.source.clone(),
+                prompt: existing.prompt.clone(),
+                updated_at: existing.updated_at,
+            }
+        };
+        stored.focal_y = Some(clamped);
+        stored.updated_at = now_at;
+        let meta_bytes = serde_json::to_vec(&stored).map_err(internal)?;
+        write_atomic_async(&root.join(COVER_META_FILE), &meta_bytes).await.map_err(internal)?;
+
+        let mut written_files = Vec::new();
+        let mut touched_directory = false;
+        if let Some(ref asset_path) = stored.asset_path {
+            let mc = ManifestCoverMeta {
+                asset_path: asset_path.clone(),
+                mime: stored.mime.clone(),
+                width: stored.width,
+                height: stored.height,
+                focal_y: stored.focal_y,
+                source: stored.source.clone(),
+                prompt: stored.prompt.clone(),
+                updated_at: now_at,
+            };
+            if self.update_manifest_cover_async(&root, note_id, note_type, title, Some(&mc)).await? {
+                touched_directory = true;
+                written_files.push(self.file_meta_for_async(&root, MANIFEST_FILE, now_at).await?);
+            }
+        }
+        let abs = root.join(&stored.file);
+        let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
+        let wire = cover_wire(note_id, &canonical, &stored);
+        self.cover_cache.lock().insert(note_id.to_owned(), Some(wire.clone()));
+        Ok(CoverMutation {
+            cover: Some(wire),
+            written_files,
+            deleted_files: Vec::new(),
+            touched_directory,
+        })
+    }
+
+    async fn persist_directory_cover_async(&self, input: DirectoryCoverInput<'_>) -> Result<CoverMutation, ApiError> {
+        let DirectoryCoverInput {
+            note_id,
+            note_type,
+            title,
+            next_seq,
+            bytes,
+            canonical_mime,
+            ext,
+            width,
+            height,
+            focal_y,
+            source,
+            prompt,
+        } = input;
+        let root = self.note_dir(note_id);
+        tokio::fs::create_dir_all(root.join("asset")).await.map_err(internal)?;
+        let now_at = self.ctx.now();
+        let rel = format!("asset/cover.{ext}");
+        let abs = root.join(&rel);
+
+        let files_map = collect_relative_files_async(&root).await.map_err(internal)?;
+        if !files_map.contains_key(&rel) && files_map.len() >= FILE_MAX_COUNT {
+            return Err(refused(format!("note exceeds {FILE_MAX_COUNT} file limit")));
+        }
+
+        write_atomic_async(&abs, bytes).await.map_err(internal)?;
+        self.mirror_live_file_async(note_id, &rel, bytes).await?;
+        let deleted_files = self.cleanup_asset_cover_files_async(note_id, &root, Some(&rel)).await?;
+        Self::cleanup_dot_cover_files_async(&root, None).await;
+
+        let mc = ManifestCoverMeta {
+            asset_path: rel.clone(),
+            mime: canonical_mime.to_owned(),
+            width,
+            height,
+            focal_y,
+            source: source.clone(),
+            prompt: prompt.clone(),
+            updated_at: now_at,
+        };
+        let _ = self.update_manifest_cover_async(&root, note_id, note_type, title, Some(&mc)).await?;
+
+        let stored = StoredCoverMeta {
+            file: rel.clone(),
+            mime: canonical_mime.to_owned(),
+            seq: next_seq,
+            width,
+            height,
+            asset_path: Some(rel.clone()),
+            focal_y,
+            source,
+            prompt,
+            updated_at: now_at,
+        };
+        let meta_bytes = serde_json::to_vec(&stored).map_err(internal)?;
+        write_atomic_async(&root.join(COVER_META_FILE), &meta_bytes).await.map_err(internal)?;
+
+        let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
+        let wire = cover_wire(note_id, &canonical, &stored);
+        self.cover_cache.lock().insert(note_id.to_owned(), Some(wire.clone()));
+
+        let written_files = vec![
+            self.file_meta_for_async(&root, &rel, now_at).await?,
+            self.file_meta_for_async(&root, MANIFEST_FILE, now_at).await?,
+        ];
+        Ok(CoverMutation {
+            cover: Some(wire),
+            written_files,
+            deleted_files,
+            touched_directory: true,
+        })
+    }
+
+    /// Sets, repositions, or clears a note cover image (`asset/cover.<ext>` or derived capture).
+    pub async fn mutate_cover_async(
+        &self,
+        note_id: &str,
+        note_type: NoteType,
+        title: &str,
+        current_seq: i64,
+        req: &NoteCoverSetRequest,
+    ) -> Result<CoverMutation, ApiError> {
+        if req.clear == Some(true) {
+            return self.clear_cover_async(note_id, note_type, title).await;
+        }
+        let source = req.source.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let prompt = req.prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let focal_y = clamp_focal_y(req.focal_y)?;
+
+        if req.asset_path.is_none() && req.data.is_none() && req.mime.is_none() {
+            return self.update_cover_focal_only_async(note_id, note_type, title, req.focal_y).await;
+        }
+
+        if let Some(raw_ap) = req.asset_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let (bytes, canonical_mime, ext, w, h, default_source) = if raw_ap.starts_with("preset:") {
+                let (bytes, mime, ext) = read_preset_asset_async(raw_ap).await?;
+                let (_, _, w, h) = validate_image_bytes(&bytes, false)?;
+                (bytes, mime, ext, w, h, "preset")
+            } else {
+                let zone = validate_note_path(raw_ap).map_err(refused)?;
+                if zone != NotePathZone::Asset {
+                    return Err(refused("cover assetPath must reside under asset/ or be a preset:*"));
+                }
+                let abs = self.note_dir(note_id).join(raw_ap);
+                let bytes = tokio::fs::read(&abs).await.map_err(|_| missing_note_or_file(title, raw_ap))?;
+                if bytes.len() > ASSET_FILE_MAX_BYTES {
+                    return Err(refused(format!("cover exceeds {ASSET_FILE_MAX_BYTES} byte limit")));
+                }
+                let (mime, ext, w, h) = validate_image_bytes(&bytes, false)?;
+                (bytes, mime, ext, w, h, "asset")
+            };
+            return self
+                .persist_directory_cover_async(DirectoryCoverInput {
+                    note_id,
+                    note_type,
+                    title,
+                    next_seq: current_seq + 1,
+                    bytes: &bytes,
+                    canonical_mime,
+                    ext,
+                    width: Some(req.width.unwrap_or(w)),
+                    height: Some(req.height.unwrap_or(h)),
+                    focal_y,
+                    source: source.or_else(|| Some(default_source.to_owned())),
+                    prompt,
+                })
+                .await;
+        }
+
+        let mime_raw = req.mime.as_deref().unwrap_or("");
+        let Some((canonical_mime, ext)) = cover_ext_for_mime(mime_raw) else {
             return Err(refused("cover mime must be image/png, image/jpeg, or image/webp"));
         };
         let bytes = base64::engine::general_purpose::STANDARD
-            .decode(req.data.trim())
+            .decode(req.data.as_deref().unwrap_or("").trim())
             .map_err(|e| refused(format!("cover: invalid base64 content: {e}")))?;
         if bytes.is_empty() {
             return Err(refused("cover image data is empty"));
@@ -767,55 +1263,114 @@ impl NoteStorage {
         if bytes.len() > COVER_MAX_BYTES {
             return Err(refused(format!("cover exceeds {COVER_MAX_BYTES} byte limit")));
         }
-        if !has_valid_image_magic(canonical_mime, &bytes) {
+        let (detected_mime, _, inferred_w, inferred_h) = validate_image_bytes(&bytes, false)?;
+        if detected_mime != canonical_mime {
             return Err(refused(format!("cover bytes do not match {canonical_mime}")));
         }
 
+        let width = req.width.or(Some(inferred_w));
+        let height = req.height.or(Some(inferred_h));
+        let is_capture = req.seq.is_some() && matches!(source.as_deref(), None | Some("capture"));
+        if !is_capture {
+            return self
+                .persist_directory_cover_async(DirectoryCoverInput {
+                    note_id,
+                    note_type,
+                    title,
+                    next_seq: current_seq + 1,
+                    bytes: &bytes,
+                    canonical_mime,
+                    ext,
+                    width,
+                    height,
+                    focal_y,
+                    source: source.or_else(|| Some("upload".to_owned())),
+                    prompt,
+                })
+                .await;
+        }
+
+        let seq = req.seq.unwrap_or(0);
         if let Some(existing) = self.cover_async(note_id).await
-            && existing.seq > req.seq
+            && existing.seq > seq
         {
-            return Ok(existing);
+            return Ok(CoverMutation {
+                cover: Some(existing),
+                written_files: Vec::new(),
+                deleted_files: Vec::new(),
+                touched_directory: false,
+            });
         }
 
         let root = self.note_dir(note_id);
         tokio::fs::create_dir_all(&root).await.map_err(internal)?;
         let updated_at = self.ctx.now();
-        let (inferred_w, inferred_h) = if canonical_mime == "image/png" {
-            png_dimensions(&bytes).map_or((None, None), |(w, h)| (Some(w), Some(h)))
-        } else {
-            (None, None)
-        };
-        let width = req.width.or(inferred_w);
-        let height = req.height.or(inferred_h);
-
-        let filename = format!(".cover-{}-{updated_at}.{ext}", req.seq);
-        let meta = StoredCoverMeta {
+        let filename = format!(".cover-{seq}-{updated_at}.{ext}");
+        let stored = StoredCoverMeta {
             file: filename.clone(),
             mime: canonical_mime.to_owned(),
-            seq: req.seq,
+            seq,
             width,
             height,
+            asset_path: None,
+            focal_y,
+            source,
+            prompt,
             updated_at,
         };
-        let meta_bytes = serde_json::to_vec(&meta).map_err(internal)?;
-
+        let meta_bytes = serde_json::to_vec(&stored).map_err(internal)?;
         let cover_abs = root.join(&filename);
         write_atomic_async(&cover_abs, &bytes).await.map_err(internal)?;
         write_atomic_async(&root.join(COVER_META_FILE), &meta_bytes).await.map_err(internal)?;
-
-        if let Ok(mut rd) = tokio::fs::read_dir(&root).await {
-            while let Ok(Some(entry)) = rd.next_entry().await {
-                let name = entry.file_name();
-                let name_str = name.to_string_lossy();
-                if name_str.starts_with(".cover") && name_str != filename && name_str != COVER_META_FILE {
-                    let _ = tokio::fs::remove_file(entry.path()).await;
-                }
-            }
-        }
+        Self::cleanup_dot_cover_files_async(&root, Some(&filename)).await;
 
         let canonical = tokio::fs::canonicalize(&cover_abs).await.unwrap_or(cover_abs);
-        let wire = cover_wire(note_id, &canonical, &meta);
+        let wire = cover_wire(note_id, &canonical, &stored);
         self.cover_cache.lock().insert(note_id.to_owned(), Some(wire.clone()));
-        Ok(wire)
+        Ok(CoverMutation {
+            cover: Some(wire),
+            written_files: Vec::new(),
+            deleted_files: Vec::new(),
+            touched_directory: false,
+        })
     }
+
+    /// Stores a derived auto-captured cover image under `<home>/note/<id>/.cover-<seq>-<ts>.<ext>` + `.cover.json`.
+    pub async fn write_cover_async(&self, note_id: &str, req: &NoteCoverSetRequest) -> Result<NoteCover, ApiError> {
+        let mutation = self.mutate_cover_async(note_id, NoteType::Doc, "note", 0, req).await?;
+        mutation.cover.ok_or_else(|| refused("cover was cleared"))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestCoverMeta {
+    asset_path: String,
+    mime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focal_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt: Option<String>,
+    updated_at: i64,
+}
+
+struct DirectoryCoverInput<'a> {
+    note_id: &'a str,
+    note_type: NoteType,
+    title: &'a str,
+    next_seq: i64,
+    bytes: &'a [u8],
+    canonical_mime: &'a str,
+    ext: &'a str,
+    width: Option<u32>,
+    height: Option<u32>,
+    focal_y: Option<f64>,
+    source: Option<String>,
+    prompt: Option<String>,
 }

@@ -1,24 +1,30 @@
-import { computed, signal, Text, untracked, View } from "nsh";
-import { Input } from "nsh/base";
+import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { Input, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Agent, BaseCellValue, BaseColumn, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 import { issueId as toIssueId, noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
+import { CellTrigger } from "../../../design/CellTrigger";
 import { Checkbox } from "../../../design/Checkbox";
-import { Combobox } from "../../../design/Combobox";
 import { DatePicker } from "../../../design/DatePicker";
 import { AgentFace } from "../../../design/domain/Face";
-import { Select, TextInput } from "../../../design/Field";
+import { SearchField } from "../../../design/Field";
+import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
+import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
+import { createEffect } from "../../../infra/solid";
+import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import {
   baseCellAsBool,
+  baseCellAsMediaItems,
   baseCellAsNumber,
   baseCellAsStrings,
   baseCellAsText,
+  defaultCellForColumn,
   findSelectOption,
   formatBaseNumber,
   formatCompactDateCell,
@@ -26,10 +32,13 @@ import {
   parseDateRangeCell,
 } from "./baseModel";
 
-interface BaseCellContext {
+export type BaseCellNavDirection = "up" | "down" | "left" | "right" | "next" | "prev";
+
+export interface BaseCellContext {
   readonly rowId: string;
   readonly col: BaseColumn;
   readonly cell: BaseCellValue | undefined;
+  readonly baseNoteId?: NoteId | undefined;
   readonly notesById: ReadonlyMap<string, Note>;
   readonly issuesById: ReadonlyMap<string, Issue>;
   readonly agentsById: ReadonlyMap<string, Agent>;
@@ -38,10 +47,15 @@ interface BaseCellContext {
   readonly agents: readonly Agent[];
   readonly busy: boolean;
   readonly dense?: boolean | undefined;
+  readonly focused?: boolean | undefined;
+  readonly errorMessage?: string | undefined;
   readonly onCommitCell: (colId: string, next: BaseCellValue) => void;
   readonly onRunAgentRow: (colId: string, rowId: string) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
+  readonly onOpenMedia?: ((rowId: string, colId: string) => void) | undefined;
+  readonly onFocusCell?: (() => void) | undefined;
+  readonly onNavigateCell?: ((dir: BaseCellNavDirection) => void) | undefined;
 }
 
 function SelectPill(props: { readonly label: string; readonly color?: string | undefined }) {
@@ -74,9 +88,89 @@ function agentStatusTone(status: string): { readonly bg: string; readonly text: 
   }
 }
 
+function agentStatusLabel(status: string): string {
+  switch (status) {
+    case "idle":
+      return t("web.note.base.agentStatus.idle");
+    case "queued":
+      return t("web.note.base.agentStatus.queued");
+    case "running":
+      return t("web.note.base.agentStatus.running");
+    case "working":
+      return t("web.note.base.agentStatus.working");
+    case "done":
+      return t("web.note.base.agentStatus.done");
+    case "completed":
+      return t("web.note.base.agentStatus.completed");
+    case "spawned":
+      return t("web.note.base.agentStatus.spawned");
+    case "failed":
+      return t("web.note.base.agentStatus.failed");
+    case "error":
+      return t("web.note.base.agentStatus.error");
+    default:
+      return status;
+  }
+}
+
+function urlDomainOf(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    return new URL(trimmed).hostname.replace(/^www\./iu, "");
+  } catch {
+    return trimmed.replace(/^https?:\/\//iu, "").split("/")[0] ?? trimmed;
+  }
+}
+
+function BaseCellMediaThumb(props: {
+  readonly rawSrc: string;
+  readonly extraCount: number;
+  readonly baseNoteId?: NoteId | undefined;
+  readonly rowId: string;
+  readonly colId: string;
+  readonly label: string;
+  readonly onOpen: () => void;
+}) {
+  const resolved = useResolvedNoteMediaSrc(
+    () => props.rawSrc,
+    () => props.baseNoteId ?? toNoteId(""),
+  );
+  const src = computed(() => resolved() ?? (props.rawSrc.trim() !== "" ? props.rawSrc.trim() : undefined));
+
+  return (
+    <View
+      role="button"
+      testID={`base-cell-media-thumb-${props.rowId}-${props.colId}`}
+      accessibilityLabel={props.label}
+      onPress={() => props.onOpen()}
+      class="relative h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90"
+    >
+      <VvResolvedMedia
+        testID={`base-cell-media-img-${props.rowId}-${props.colId}`}
+        src={() => src()}
+        accessibilityLabel={props.label}
+        class="h-8 w-12"
+        imageClass="object-cover"
+        fallback={<Icon name="image" size={14} tone="muted" />}
+      />
+      <If when={props.extraCount > 0}>
+        <View class="pointer-events-none absolute right-0.5 bottom-0.5 rounded-xs bg-ink/80 px-1">
+          <Text class="font-mono text-2xs font-semibold text-paper tabular-nums">{`+${props.extraCount}`}</Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** Zero-overflow Base cell control with silent triggers, root Popover pickers, inline error rings, and grid keyboard navigation. */
 export function BaseCellControl(props: BaseCellContext) {
+  const designHost = useDesignHost();
   const editing = signal(false);
+  const popoverOpen = signal(false);
+  const query = signal("");
   const draft = signal("");
+  const draftTotal = signal("100");
 
   const textVal = computed(() => baseCellAsText(props.cell));
   const numVal = computed(() => (props.cell?._tag === "number" ? formatBaseNumber(props.cell.value) : textVal()));
@@ -85,26 +179,44 @@ export function BaseCellControl(props: BaseCellContext) {
   const parsedDate = computed(() => parseDateRangeCell(textVal()));
   const compactDateLabel = computed(() => formatCompactDateCell(textVal()));
 
-  const issueOptions = computed(() =>
-    props.issues.map((iss) => ({
-      value: String(iss.id),
-      label: `#${iss.number} ${iss.title}`,
-    })),
-  );
-  const noteOptions = computed(() =>
-    props.notes.map((n) => ({
-      value: String(n.id),
-      label: n.title,
-    })),
-  );
-  const agentOptions = computed(() =>
-    props.agents.map((a) => ({
-      value: a.id,
-      label: a.name,
-    })),
-  );
+  const progressInfo = computed(() => {
+    const cell = props.cell;
+    if (cell?._tag === "progress") {
+      const pct = cell.total !== undefined && cell.total > 0 ? Math.round((cell.current / cell.total) * 100) : Math.round(cell.current);
+      return { current: cell.current, total: cell.total ?? 100, percent: Math.max(0, Math.min(100, Math.round(pct))) };
+    }
+    const rawNum = Math.round(baseCellAsNumber(cell));
+    return { current: rawNum, total: 100, percent: Math.max(0, Math.min(100, rawNum)) };
+  });
+
+  const mediaItems = computed(() => baseCellAsMediaItems(props.cell));
+
+  const issueOptions = computed(() => {
+    const q = query().trim().toLowerCase();
+    return props.issues
+      .filter((iss) => !q || `#${iss.number} ${iss.title}`.toLowerCase().includes(q))
+      .map((iss) => ({ value: String(iss.id), label: `#${iss.number} ${iss.title}`, number: iss.number }));
+  });
+  const noteOptions = computed(() => {
+    const q = query().trim().toLowerCase();
+    return props.notes.filter((n) => !q || n.title.toLowerCase().includes(q)).map((n) => ({ value: String(n.id), label: n.title }));
+  });
+  const agentOptions = computed(() => {
+    const q = query().trim().toLowerCase();
+    return props.agents
+      .filter((a) => !q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))
+      .map((a) => ({ value: a.id, label: a.name, agent: a }));
+  });
+
+  const selectOptions = computed(() => {
+    const q = query().trim().toLowerCase();
+    const list = props.col.options ?? [];
+    return q ? list.filter((opt) => (opt.label ?? opt.value).toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)) : list;
+  });
 
   const startTextEdit = () => {
+    if (props.busy) return;
+    props.onFocusCell?.();
     draft.set(props.col.kind === "number" ? String(baseCellAsNumber(props.cell)) : textVal());
     editing.set(true);
   };
@@ -121,8 +233,103 @@ export function BaseCellControl(props: BaseCellContext) {
     props.onCommitCell(props.col.id, { _tag: "text", value: raw });
   };
 
+  const activateFocusedCell = () => {
+    props.onFocusCell?.();
+    switch (props.col.kind) {
+      case "text":
+      case "number":
+        startTextEdit();
+        return;
+      case "checkbox":
+        props.onCommitCell(props.col.id, { _tag: "bool", value: !untracked(boolVal) });
+        return;
+      case "select":
+      case "multiSelect":
+      case "issueRef":
+      case "noteRef":
+      case "agentRef":
+      case "url":
+      case "media":
+        query.set("");
+        draft.set(textVal());
+        popoverOpen.set(true);
+        return;
+      case "progress": {
+        const cur = untracked(progressInfo);
+        draft.set(String(cur.current));
+        draftTotal.set(String(cur.total));
+        popoverOpen.set(true);
+        return;
+      }
+      case "date":
+        editing.set(true);
+        return;
+      case "rating": {
+        const cur = Math.round(baseCellAsNumber(props.cell));
+        const max = Math.max(1, Math.min(10, props.col.constraints?.ratingMax ?? 5));
+        props.onCommitCell(props.col.id, { _tag: "number", value: cur >= max ? 1 : cur + 1 });
+        return;
+      }
+      case "agentAction":
+        props.onRunAgentRow(props.col.id, props.rowId);
+        return;
+      case "formula":
+        return;
+    }
+  };
+
+  createEffect(
+    () => props.focused === true && !editing() && !popoverOpen(),
+    (active) => {
+      if (!active) return;
+      const offs = [
+        keymap.bind("return", () => activateFocusedCell(), { when: "always" }),
+        keymap.bind("space", () => activateFocusedCell(), { when: "always" }),
+        keymap.bind(
+          "backspace",
+          () => {
+            if (props.col.kind !== "formula" && props.col.kind !== "agentAction") {
+              props.onCommitCell(props.col.id, defaultCellForColumn(props.col));
+            }
+          },
+          { when: "always" },
+        ),
+      ];
+      return () => {
+        for (const off of offs) off();
+      };
+    },
+  );
+
+  const shellClass = computed(() => {
+    const base = "group/cell w-full min-w-0 flex-1 overflow-hidden rounded-sm";
+    if ((props.errorMessage ?? "") !== "") return `${base} border border-bad bg-bad-soft/20`;
+    if (props.focused === true && !editing()) return `${base} ring-1 ring-focus bg-selected/30`;
+    return base;
+  });
+
+  const canCreateOption = () => props.col.constraints?.allowCreateOption === true;
+
+  let cellShellRef: ViewRef | undefined;
+  if (designHost.isProbeEnabled()) {
+    const shellTestId = untracked(() => `base-cell-shell-${props.rowId}-${props.col.id}`);
+    designHost.useProbe({
+      testId: shellTestId,
+      role: "group",
+      clipsChildren: true,
+      getRef: () => cellShellRef,
+    });
+  }
+
   return (
-    <View class="w-full min-w-0 flex-1 overflow-hidden">
+    <View
+      ref={(el) => {
+        cellShellRef = el;
+      }}
+      testID={`base-cell-shell-${props.rowId}-${props.col.id}`}
+      tooltip={<If when={props.errorMessage}>{(msg) => <Bubble text={msg()} />}</If>}
+      class={shellClass()}
+    >
       <If when={props.col.kind === "text"}>
         <If
           when={editing()}
@@ -133,7 +340,9 @@ export function BaseCellControl(props: BaseCellContext) {
               onPress={startTextEdit}
               class="h-7 justify-center rounded-sm px-1.5 hover:bg-hover"
             >
-              <Text class={`truncate text-xs ${textVal() ? "text-ink" : "text-faint"}`}>{textVal() || "—"}</Text>
+              <Text class={`truncate text-xs ${props.col.isPrimary === true ? "font-medium" : ""} ${textVal() ? "text-ink" : "text-faint"}`}>
+                {textVal() || "—"}
+              </Text>
             </View>
           }
         >
@@ -186,66 +395,98 @@ export function BaseCellControl(props: BaseCellContext) {
       </If>
 
       <If when={props.col.kind === "select"}>
-        <Select
-          testid={`base-cell-select-${props.rowId}-${props.col.id}`}
-          label={props.col.name}
-          size="control"
-          text="xs"
-          quiet={props.dense === true}
-          disabled={props.busy}
-          value={textVal()}
-          placeholder={t("web.base.form.unset")}
-          options={(props.col.options ?? []).map((opt) => ({ value: opt.value, label: opt.label ?? opt.value }))}
-          onChange={(v) => props.onCommitCell(props.col.id, { _tag: "text", value: v })}
-          renderValue={(item) => {
-            const opt = () => findSelectOption(props.col, item.value());
-            return (
-              <If when={item.value()} else={<Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>}>
-                <SelectPill label={opt()?.label ?? item.label()} color={opt()?.color} />
-              </If>
-            );
+        <CellTrigger
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              query.set("");
+            }
           }}
-          renderOption={(entry) => {
-            const opt = () => findSelectOption(props.col, entry.value);
-            return (
-              <If when={entry.value} else={<Text class="text-xs text-faint">{entry.title}</Text>}>
-                <SelectPill label={entry.title} color={opt()?.color} />
+          triggerTestId={`base-cell-select-${props.rowId}-${props.col.id}`}
+          containerId={`base-cell-shell-${props.rowId}-${props.col.id}`}
+          accessibilityLabel={props.col.name}
+          popupClass="min-w-52 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
+          trigger={
+            <If when={textVal()} else={<Text class="truncate text-xs text-faint">—</Text>}>
+              {() => {
+                const opt = () => findSelectOption(props.col, textVal());
+                return <SelectPill label={opt()?.label ?? textVal()} color={opt()?.color} />;
+              }}
+            </If>
+          }
+        >
+          <View class="gap-1">
+            <If when={(props.col.options?.length ?? 0) > 5 || canCreateOption()}>
+              <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
+            </If>
+            <Scroll class="max-h-52" contentClass="gap-0.5">
+              <View
+                role="button"
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "text", value: "" });
+                  popoverOpen.set(false);
+                }}
+                class="h-7 flex-row items-center justify-between rounded-md px-2 hover:bg-hover"
+              >
+                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                <If when={!textVal()}>
+                  <Icon name="check" size={12} tone="accent" />
+                </If>
+              </View>
+              <Each of={selectOptions()} key={(opt) => opt.value}>
+                {(opt) => (
+                  <View
+                    role="button"
+                    testID={`base-cell-select-opt-${props.rowId}-${props.col.id}-${opt().value}`}
+                    onPress={() => {
+                      props.onCommitCell(props.col.id, { _tag: "text", value: opt().value });
+                      popoverOpen.set(false);
+                    }}
+                    class="h-7 flex-row items-center justify-between gap-2 rounded-md px-2 hover:bg-hover"
+                  >
+                    <SelectPill label={opt().label ?? opt().value} color={opt().color} />
+                    <If when={textVal() === opt().value}>
+                      <Icon name="check" size={12} tone="accent" />
+                    </If>
+                  </View>
+                )}
+              </Each>
+              <If when={canCreateOption() && query().trim() !== "" && !selectOptions().some((o) => o.value === query().trim())}>
+                <View
+                  role="button"
+                  onPress={() => {
+                    props.onCommitCell(props.col.id, { _tag: "text", value: query().trim() });
+                    popoverOpen.set(false);
+                  }}
+                  class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 pt-1 hover:bg-hover"
+                >
+                  <Icon name="add" size={12} tone="accent" />
+                  <Text class="truncate text-xs text-accent">{query().trim()}</Text>
+                </View>
               </If>
-            );
-          }}
-        />
+            </Scroll>
+          </View>
+        </CellTrigger>
       </If>
 
       <If when={props.col.kind === "multiSelect"}>
-        <If
-          when={props.dense === true && !editing()}
-          else={
-            <Combobox
-              multiple
-              testid={`base-cell-multi-${props.rowId}-${props.col.id}`}
-              label={props.col.name}
-              size="control"
-              text="xs"
-              quiet={props.dense === true}
-              disabled={props.busy}
-              value={stringsVal()}
-              placeholder={stringsVal().length > 0 ? "" : t("web.base.form.unset")}
-              options={(props.col.options ?? []).map((opt) => ({ value: opt.value, label: opt.label ?? opt.value }))}
-              onChange={(next) => props.onCommitCell(props.col.id, { _tag: "strings", items: next })}
-              onOpenChange={(open) => {
-                if (!open && props.dense === true) editing.set(false);
-              }}
-            />
-          }
-        >
-          <View
-            role="button"
-            testID={`base-cell-multi-${props.rowId}-${props.col.id}`}
-            onPress={() => {
-              if (!props.busy) editing.set(true);
-            }}
-            class="h-7 w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-md px-1.5 hover:bg-hover"
-          >
+        <CellTrigger
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              query.set("");
+            }
+          }}
+          triggerTestId={`base-cell-multi-${props.rowId}-${props.col.id}`}
+          containerId={`base-cell-shell-${props.rowId}-${props.col.id}`}
+          accessibilityLabel={props.col.name}
+          triggerClass="h-7 w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-sm px-1.5 hover:bg-hover"
+          popupClass="min-w-56 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
+          trigger={
             <If when={stringsVal().length > 0} else={<Text class="truncate text-xs text-faint">—</Text>}>
               <Each of={stringsVal().slice(0, 2)} key={(val) => val}>
                 {(val) => {
@@ -259,8 +500,54 @@ export function BaseCellControl(props: BaseCellContext) {
                 </View>
               </If>
             </If>
+          }
+        >
+          <View class="gap-1">
+            <If when={(props.col.options?.length ?? 0) > 5 || canCreateOption()}>
+              <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
+            </If>
+            <Scroll class="max-h-52" contentClass="gap-0.5">
+              <Each of={selectOptions()} key={(opt) => opt.value}>
+                {(opt) => {
+                  const selected = () => stringsVal().includes(opt().value);
+                  return (
+                    <View
+                      role="button"
+                      onPress={() => {
+                        const cur = untracked(stringsVal);
+                        const next = cur.includes(opt().value) ? cur.filter((x) => x !== opt().value) : [...cur, opt().value];
+                        props.onCommitCell(props.col.id, { _tag: "strings", items: next });
+                      }}
+                      class="h-7 flex-row items-center justify-between gap-2 rounded-md px-2 hover:bg-hover"
+                    >
+                      <SelectPill label={opt().label ?? opt().value} color={opt().color} />
+                      <If when={selected()}>
+                        <Icon name="check" size={12} tone="accent" />
+                      </If>
+                    </View>
+                  );
+                }}
+              </Each>
+              <If when={canCreateOption() && query().trim() !== "" && !selectOptions().some((o) => o.value === query().trim())}>
+                <View
+                  role="button"
+                  onPress={() => {
+                    const cur = untracked(stringsVal);
+                    const nextVal = query().trim();
+                    if (!cur.includes(nextVal)) {
+                      props.onCommitCell(props.col.id, { _tag: "strings", items: [...cur, nextVal] });
+                    }
+                    query.set("");
+                  }}
+                  class="h-7 flex-row items-center gap-1.5 rounded-md border-t border-line px-2 pt-1 hover:bg-hover"
+                >
+                  <Icon name="add" size={12} tone="accent" />
+                  <Text class="truncate text-xs text-accent">{query().trim()}</Text>
+                </View>
+              </If>
+            </Scroll>
           </View>
-        </If>
+        </CellTrigger>
       </If>
 
       <If when={props.col.kind === "date"}>
@@ -271,19 +558,17 @@ export function BaseCellControl(props: BaseCellContext) {
               role="button"
               testID={`base-cell-date-${props.rowId}-${props.col.id}`}
               onPress={() => {
-                if (!props.busy) editing.set(true);
+                if (!props.busy) {
+                  props.onFocusCell?.();
+                  editing.set(true);
+                }
               }}
-              class={`h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-md border px-2 ${
-                props.dense === true
-                  ? "border-transparent bg-transparent hover:border-line hover:bg-page"
-                  : "border-line bg-page hover:border-faint hover:bg-hover"
-              }`}
+              class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
             >
               <Icon name="calendar" size={12} tone={compactDateLabel() ? "muted" : "faint"} />
               <Text class={`min-w-0 flex-1 truncate text-xs ${compactDateLabel() ? "font-mono text-ink tabular-nums" : "text-faint"}`}>
-                {compactDateLabel() || t("web.base.form.unset")}
+                {compactDateLabel() || "—"}
               </Text>
-              <Icon name="choose" size={12} tone="muted" />
             </View>
           }
         >
@@ -292,9 +577,9 @@ export function BaseCellControl(props: BaseCellContext) {
             testid={`base-cell-date-${props.rowId}-${props.col.id}`}
             label={props.col.name}
             size="control"
-            quiet={props.dense === true}
+            quiet
             disabled={props.busy}
-            range={parsedDate().isRange}
+            range={parsedDate().isRange || props.col.constraints?.isRange === true}
             value={parsedDate().isRange ? [parsedDate().start, parsedDate().end] : parsedDate().start}
             onOpenChange={(open) => {
               if (!open) editing.set(false);
@@ -316,7 +601,7 @@ export function BaseCellControl(props: BaseCellContext) {
       </If>
 
       <If when={props.col.kind === "checkbox"}>
-        <View class="h-7 flex-row items-center px-1">
+        <View class="h-7 flex-row items-center px-1.5">
           <Checkbox
             testid={`base-cell-check-${props.rowId}-${props.col.id}`}
             label={props.col.name}
@@ -327,137 +612,507 @@ export function BaseCellControl(props: BaseCellContext) {
         </View>
       </If>
 
-      <If when={props.col.kind === "media"}>
-        <If
-          when={props.dense === true}
-          else={
-            <View class="gap-1">
-              <TextInput
-                testID={`base-cell-media-input-${props.rowId}-${props.col.id}`}
-                value={textVal()}
-                placeholder="asset/cover.png"
-                disabled={props.busy}
-                onInput={(v) => {
-                  props.onCommitCell(props.col.id, { _tag: "text", value: v });
-                }}
-              />
+      <If when={props.col.kind === "rating"}>
+        <View testID={`base-cell-rating-${props.rowId}-${props.col.id}`} class="h-7 flex-row items-center gap-0.5 px-1.5">
+          <Each of={Array.from({ length: Math.max(1, Math.min(10, props.col.constraints?.ratingMax ?? 5)) }, (_, idx) => idx + 1)} key={(n) => String(n)}>
+            {(star) => {
+              const filled = () => Math.round(baseCellAsNumber(props.cell)) >= star();
+              return (
+                <View
+                  role="button"
+                  testID={`base-cell-rating-${props.rowId}-${props.col.id}-${star()}`}
+                  onPress={() => {
+                    const current = Math.round(baseCellAsNumber(props.cell));
+                    props.onCommitCell(props.col.id, { _tag: "number", value: current === star() ? 0 : star() });
+                  }}
+                  class="size-4 items-center justify-center rounded-xs hover:bg-hover"
+                >
+                  <Icon name="react" size={12} tone={filled() ? "warn-ink" : "faint"} />
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
+
+      <If when={props.col.kind === "progress"}>
+        <Popover
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              const info = untracked(progressInfo);
+              draft.set(String(info.current));
+              draftTotal.set(String(info.total));
+            }
+          }}
+          placement="bottom"
+          align="start"
+          offset={4}
+          popupClass="w-56 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
+          trigger={
+            <View
+              role="button"
+              testID={`base-cell-progress-${props.rowId}-${props.col.id}`}
+              class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
+            >
+              <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-hover">
+                <View class="h-full rounded-full bg-accent" style={{ width: `${progressInfo().percent}%` }} />
+              </View>
+              <Text class="shrink-0 font-mono text-2xs text-muted tabular-nums">{`${progressInfo().percent}%`}</Text>
             </View>
           }
         >
-          <View
-            role="button"
-            testID={`base-cell-media-${props.rowId}-${props.col.id}`}
-            onPress={startTextEdit}
-            class="h-7 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
-          >
-            <Icon name="image" size={12} tone={textVal() ? "accent" : "faint"} />
-            <Text class={`min-w-0 flex-1 truncate font-mono text-2xs ${textVal() ? "text-ink" : "text-faint"}`}>{textVal() || "—"}</Text>
+          <View class="gap-2">
+            <Text class="text-xs font-semibold text-ink">{props.col.name}</Text>
+            <View class="flex-row items-center gap-1.5">
+              <Input
+                value={draft()}
+                testID={`base-cell-progress-cur-${props.rowId}-${props.col.id}`}
+                onChange={(e) => draft.set(e.value)}
+                class="h-7 min-w-0 flex-1 rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+              />
+              <Text class="font-mono text-xs text-muted">/</Text>
+              <Input
+                value={draftTotal()}
+                testID={`base-cell-progress-tot-${props.rowId}-${props.col.id}`}
+                onChange={(e) => draftTotal.set(e.value)}
+                class="h-7 min-w-0 flex-1 rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+              />
+            </View>
+            <Button
+              size="compact"
+              tone="primary"
+              testID={`base-cell-progress-save-${props.rowId}-${props.col.id}`}
+              onPress={() => {
+                const cur = Number(untracked(draft));
+                const tot = Number(untracked(draftTotal));
+                const current = Number.isFinite(cur) ? cur : 0;
+                const total = Number.isFinite(tot) && tot > 0 ? tot : 100;
+                props.onCommitCell(props.col.id, { _tag: "progress", current, total });
+                popoverOpen.set(false);
+              }}
+            >
+              {t("web.base.form.save")}
+            </Button>
           </View>
-        </If>
+        </Popover>
       </If>
 
-      <If when={props.col.kind === "issueRef"}>
-        <View class="w-full min-w-0 flex-row items-center gap-1 overflow-hidden">
-          <If when={props.cell?._tag === "issueRef" && props.cell.issueId !== "" ? props.cell.issueId : undefined}>
-            {(issueId) => (
-              <View
-                role="button"
-                testID={`base-cell-issue-link-${props.rowId}-${props.col.id}`}
-                onPress={() => props.onOpenIssue(issueId())}
-                class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2 hover:bg-hover"
-              >
-                <Icon name="issues" size={12} tone="accent" />
-                <Text class="min-w-0 flex-1 truncate font-mono text-2xs font-medium text-ink">
-                  {props.issuesById.get(issueId()) ? `#${props.issuesById.get(issueId())?.number} ${props.issuesById.get(issueId())?.title}` : issueId()}
-                </Text>
-              </View>
-            )}
-          </If>
-          <Select
-            testid={`base-cell-issue-pick-${props.rowId}-${props.col.id}`}
-            label={props.col.name}
-            size="control"
-            text="xs"
-            quiet={props.dense === true || (props.cell?._tag === "issueRef" && props.cell.issueId !== "")}
-            searchable
-            disabled={props.busy}
-            value={props.cell?._tag === "issueRef" ? String(props.cell.issueId) : ""}
-            placeholder={props.cell?._tag === "issueRef" && props.cell.issueId !== "" ? undefined : t("web.base.form.unset")}
-            options={issueOptions()}
-            onChange={(v) => props.onCommitCell(props.col.id, { _tag: "issueRef", issueId: toIssueId(v) })}
-            renderValue={props.cell?._tag === "issueRef" && props.cell.issueId !== "" ? () => null : undefined}
-            class={props.cell?._tag === "issueRef" && props.cell.issueId !== "" ? "w-7 shrink-0" : "w-full min-w-0"}
-          />
-        </View>
-      </If>
-
-      <If when={props.col.kind === "noteRef"}>
-        <View class="w-full min-w-0 flex-row items-center gap-1 overflow-hidden">
-          <If when={props.cell?._tag === "noteRef" && props.cell.noteId !== "" ? props.cell.noteId : undefined}>
-            {(noteId) => (
-              <View
-                role="button"
-                testID={`base-cell-note-link-${props.rowId}-${props.col.id}`}
-                onPress={() => props.onOpenNote(noteId())}
-                class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2 hover:bg-hover"
-              >
-                <Icon name="notes" size={12} tone="accent" />
-                <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{props.notesById.get(noteId())?.title ?? noteId()}</Text>
-              </View>
-            )}
-          </If>
-          <Select
-            testid={`base-cell-note-pick-${props.rowId}-${props.col.id}`}
-            label={props.col.name}
-            size="control"
-            text="xs"
-            quiet={props.dense === true || (props.cell?._tag === "noteRef" && props.cell.noteId !== "")}
-            searchable
-            disabled={props.busy}
-            value={props.cell?._tag === "noteRef" ? String(props.cell.noteId) : ""}
-            placeholder={props.cell?._tag === "noteRef" && props.cell.noteId !== "" ? undefined : t("web.base.form.unset")}
-            options={noteOptions()}
-            onChange={(v) => props.onCommitCell(props.col.id, { _tag: "noteRef", noteId: toNoteId(v) })}
-            renderValue={props.cell?._tag === "noteRef" && props.cell.noteId !== "" ? () => null : undefined}
-            class={props.cell?._tag === "noteRef" && props.cell.noteId !== "" ? "w-7 shrink-0" : "w-full min-w-0"}
-          />
-        </View>
-      </If>
-
-      <If when={props.col.kind === "agentRef"}>
-        <Select
-          testid={`base-cell-agent-${props.rowId}-${props.col.id}`}
-          label={props.col.name}
-          size="control"
-          text="xs"
-          quiet={props.dense === true}
-          searchable
-          disabled={props.busy}
-          value={props.cell?._tag === "agentRef" ? props.cell.agentId : ""}
-          placeholder={t("web.base.form.unset")}
-          options={agentOptions()}
-          onChange={(v) => props.onCommitCell(props.col.id, { _tag: "agentRef", agentId: v })}
-          renderValue={(item) => {
-            const agent = () => props.agentsById.get(item.value());
-            return (
-              <If when={agent()} else={<Text class="text-xs text-faint">{item.value() || t("web.base.form.unset")}</Text>}>
-                {(a) => (
-                  <View class="flex-row items-center gap-1.5">
-                    <AgentFace agentId={a().id} name={a().name} look={a().look} size={16} />
-                    <Text class="truncate text-xs text-ink">{a().name}</Text>
+      <If when={props.col.kind === "url"}>
+        <Popover
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              draft.set(textVal());
+            }
+          }}
+          placement="bottom"
+          align="start"
+          offset={4}
+          popupClass="w-64 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
+          trigger={
+            <View
+              testID={`base-cell-url-${props.rowId}-${props.col.id}`}
+              class="h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-hover"
+            >
+              <If when={textVal().trim()} else={<Text class="min-w-0 flex-1 truncate text-xs text-faint">—</Text>}>
+                {(rawUrl) => (
+                  <View
+                    role="button"
+                    testID={`base-cell-url-open-${props.rowId}-${props.col.id}`}
+                    onPress={() => void designHost.openExternal(rawUrl())}
+                    class="min-w-0 flex-1 flex-row items-center gap-1"
+                  >
+                    <Icon name="link" size={11} tone="accent" />
+                    <Text class="min-w-0 flex-1 truncate font-mono text-2xs text-accent underline">{urlDomainOf(rawUrl())}</Text>
                   </View>
                 )}
               </If>
-            );
+              <Icon name="edit" size={10} tone="faint" />
+            </View>
+          }
+        >
+          <View class="gap-2">
+            <Input
+              autoFocus
+              value={draft()}
+              placeholder="https://..."
+              onChange={(e) => draft.set(e.value)}
+              onSubmit={() => {
+                props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
+                popoverOpen.set(false);
+              }}
+              class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+            />
+            <View class="flex-row justify-end gap-1.5">
+              <If when={draft().trim()}>
+                <Button size="compact" tone="quiet" onPress={() => void designHost.openExternal(untracked(draft).trim())}>
+                  {t("web.note.canvas.openPage")}
+                </Button>
+              </If>
+              <Button
+                size="compact"
+                tone="primary"
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
+                  popoverOpen.set(false);
+                }}
+              >
+                {t("web.base.form.save")}
+              </Button>
+            </View>
+          </View>
+        </Popover>
+      </If>
+
+      <If when={props.col.kind === "media"}>
+        <View class="h-8 w-full min-w-0 flex-row items-center justify-between gap-1 px-1">
+          <If
+            when={mediaItems()[0]}
+            else={
+              <Popover
+                open={popoverOpen()}
+                onOpenChange={(e) => {
+                  popoverOpen.set(e.open);
+                  if (e.open) draft.set(textVal());
+                }}
+                placement="bottom"
+                align="start"
+                offset={4}
+                popupClass="w-64 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
+                trigger={
+                  <View
+                    role="button"
+                    testID={`base-cell-media-${props.rowId}-${props.col.id}`}
+                    class="h-7 flex-1 flex-row items-center gap-1 rounded-sm px-1 hover:bg-hover"
+                  >
+                    <Icon name="image" size={12} tone="faint" />
+                    <Text class="truncate text-xs text-faint">—</Text>
+                  </View>
+                }
+              >
+                <View class="gap-2">
+                  <Input
+                    autoFocus
+                    value={draft()}
+                    placeholder="asset/cover.png"
+                    onChange={(e) => draft.set(e.value)}
+                    onSubmit={() => {
+                      props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
+                      popoverOpen.set(false);
+                    }}
+                    class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+                  />
+                  <Button
+                    size="compact"
+                    tone="primary"
+                    onPress={() => {
+                      props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
+                      popoverOpen.set(false);
+                    }}
+                  >
+                    {t("web.base.form.save")}
+                  </Button>
+                </View>
+              </Popover>
+            }
+          >
+            {(firstSrc) => (
+              <View testID={`base-cell-media-${props.rowId}-${props.col.id}`} class="flex-1 flex-row items-center justify-between gap-1">
+                <BaseCellMediaThumb
+                  rawSrc={firstSrc()}
+                  extraCount={Math.max(0, mediaItems().length - 1)}
+                  baseNoteId={props.baseNoteId}
+                  rowId={props.rowId}
+                  colId={props.col.id}
+                  label={props.col.name}
+                  onOpen={() => {
+                    if (props.onOpenMedia) props.onOpenMedia(props.rowId, props.col.id);
+                    else {
+                      draft.set(textVal());
+                      popoverOpen.set(true);
+                    }
+                  }}
+                />
+                <Popover
+                  open={popoverOpen()}
+                  onOpenChange={(e) => {
+                    popoverOpen.set(e.open);
+                    if (e.open) draft.set(textVal());
+                  }}
+                  placement="bottom"
+                  align="end"
+                  offset={4}
+                  popupClass="w-64 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
+                  trigger={
+                    <View
+                      role="button"
+                      testID={`base-cell-media-edit-${props.rowId}-${props.col.id}`}
+                      class="size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover/cell:opacity-100 hover:bg-hover"
+                    >
+                      <Icon name="edit" size={11} tone="muted" />
+                    </View>
+                  }
+                >
+                  <View class="gap-2">
+                    <Input
+                      autoFocus
+                      value={draft()}
+                      placeholder="asset/cover.png"
+                      onChange={(e) => draft.set(e.value)}
+                      onSubmit={() => {
+                        props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
+                        popoverOpen.set(false);
+                      }}
+                      class="h-7 w-full rounded-sm border border-line bg-page px-2 font-mono text-xs text-ink"
+                    />
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      onPress={() => {
+                        props.onCommitCell(props.col.id, { _tag: "text", value: untracked(draft).trim() });
+                        popoverOpen.set(false);
+                      }}
+                    >
+                      {t("web.base.form.save")}
+                    </Button>
+                  </View>
+                </Popover>
+              </View>
+            )}
+          </If>
+        </View>
+      </If>
+
+      <If when={props.col.kind === "issueRef"}>
+        <Popover
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              query.set("");
+            }
           }}
-        />
+          placement="bottom"
+          align="start"
+          offset={4}
+          popupClass="min-w-60 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
+          trigger={
+            <View
+              testID={`base-cell-issue-pick-${props.rowId}-${props.col.id}`}
+              class="h-7 w-full min-w-0 flex-row items-center rounded-sm px-1.5 hover:bg-hover"
+            >
+              <If
+                when={props.cell?._tag === "issueRef" && props.cell.issueId !== "" ? props.cell.issueId : undefined}
+                else={<Text class="truncate text-xs text-faint">—</Text>}
+              >
+                {(issId) => (
+                  <View
+                    role="button"
+                    testID={`base-cell-issue-link-${props.rowId}-${props.col.id}`}
+                    onPress={() => props.onOpenIssue(issId())}
+                    class="h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
+                  >
+                    <Icon name="issues" size={11} tone="accent" />
+                    <Text class="min-w-0 flex-1 truncate font-mono text-2xs font-medium text-ink">
+                      {props.issuesById.get(issId()) ? `#${props.issuesById.get(issId())?.number} ${props.issuesById.get(issId())?.title}` : issId()}
+                    </Text>
+                  </View>
+                )}
+              </If>
+            </View>
+          }
+        >
+          <View class="gap-1">
+            <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
+            <Scroll class="max-h-52" contentClass="gap-0.5">
+              <View
+                role="button"
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "issueRef", issueId: toIssueId("") });
+                  popoverOpen.set(false);
+                }}
+                class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
+              >
+                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+              </View>
+              <Each of={issueOptions()} key={(opt) => opt.value}>
+                {(opt) => (
+                  <View
+                    role="button"
+                    onPress={() => {
+                      props.onCommitCell(props.col.id, { _tag: "issueRef", issueId: toIssueId(opt().value) });
+                      popoverOpen.set(false);
+                    }}
+                    class="h-7 flex-row items-center justify-between gap-2 rounded-md px-2 hover:bg-hover"
+                  >
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{opt().label}</Text>
+                    <If when={props.cell?._tag === "issueRef" && String(props.cell.issueId) === opt().value}>
+                      <Icon name="check" size={12} tone="accent" />
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </View>
+        </Popover>
+      </If>
+
+      <If when={props.col.kind === "noteRef"}>
+        <Popover
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              query.set("");
+            }
+          }}
+          placement="bottom"
+          align="start"
+          offset={4}
+          popupClass="min-w-60 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
+          trigger={
+            <View
+              testID={`base-cell-note-pick-${props.rowId}-${props.col.id}`}
+              class="h-7 w-full min-w-0 flex-row items-center rounded-sm px-1.5 hover:bg-hover"
+            >
+              <If
+                when={props.cell?._tag === "noteRef" && props.cell.noteId !== "" ? props.cell.noteId : undefined}
+                else={<Text class="truncate text-xs text-faint">—</Text>}
+              >
+                {(nid) => (
+                  <View
+                    role="button"
+                    testID={`base-cell-note-link-${props.rowId}-${props.col.id}`}
+                    onPress={() => props.onOpenNote(nid())}
+                    class="h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
+                  >
+                    <Icon name="notes" size={11} tone="accent" />
+                    <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{props.notesById.get(nid())?.title ?? nid()}</Text>
+                  </View>
+                )}
+              </If>
+            </View>
+          }
+        >
+          <View class="gap-1">
+            <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
+            <Scroll class="max-h-52" contentClass="gap-0.5">
+              <View
+                role="button"
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "noteRef", noteId: toNoteId("") });
+                  popoverOpen.set(false);
+                }}
+                class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
+              >
+                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+              </View>
+              <Each of={noteOptions()} key={(opt) => opt.value}>
+                {(opt) => (
+                  <View
+                    role="button"
+                    onPress={() => {
+                      props.onCommitCell(props.col.id, { _tag: "noteRef", noteId: toNoteId(opt().value) });
+                      popoverOpen.set(false);
+                    }}
+                    class="h-7 flex-row items-center justify-between gap-2 rounded-md px-2 hover:bg-hover"
+                  >
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{opt().label}</Text>
+                    <If when={props.cell?._tag === "noteRef" && String(props.cell.noteId) === opt().value}>
+                      <Icon name="check" size={12} tone="accent" />
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </View>
+        </Popover>
+      </If>
+
+      <If when={props.col.kind === "agentRef"}>
+        <Popover
+          open={popoverOpen()}
+          onOpenChange={(e) => {
+            popoverOpen.set(e.open);
+            if (e.open) {
+              props.onFocusCell?.();
+              query.set("");
+            }
+          }}
+          placement="bottom"
+          align="start"
+          offset={4}
+          popupClass="min-w-56 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
+          trigger={
+            <View
+              role="button"
+              testID={`base-cell-agent-${props.rowId}-${props.col.id}`}
+              class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
+            >
+              <If
+                when={props.cell?._tag === "agentRef" && props.cell.agentId !== "" ? props.agentsById.get(props.cell.agentId) : undefined}
+                else={<Text class="truncate text-xs text-faint">{props.cell?._tag === "agentRef" && props.cell.agentId ? props.cell.agentId : "—"}</Text>}
+              >
+                {(a) => (
+                  <>
+                    <AgentFace agentId={a().id} name={a().name} look={a().look} size={16} />
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{a().name}</Text>
+                  </>
+                )}
+              </If>
+            </View>
+          }
+        >
+          <View class="gap-1">
+            <SearchField value={query()} onInput={(v) => query.set(v)} placeholder={t("web.note.base.toolbarSearch")} label={props.col.name} class="w-full" />
+            <Scroll class="max-h-52" contentClass="gap-0.5">
+              <View
+                role="button"
+                onPress={() => {
+                  props.onCommitCell(props.col.id, { _tag: "agentRef", agentId: "" });
+                  popoverOpen.set(false);
+                }}
+                class="h-7 flex-row items-center rounded-md px-2 hover:bg-hover"
+              >
+                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+              </View>
+              <Each of={agentOptions()} key={(opt) => opt.value}>
+                {(opt) => (
+                  <View
+                    role="button"
+                    onPress={() => {
+                      props.onCommitCell(props.col.id, { _tag: "agentRef", agentId: opt().value });
+                      popoverOpen.set(false);
+                    }}
+                    class="h-7 flex-row items-center justify-between gap-2 rounded-md px-2 hover:bg-hover"
+                  >
+                    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                      <AgentFace agentId={opt().agent.id} name={opt().agent.name} look={opt().agent.look} size={16} />
+                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{opt().label}</Text>
+                    </View>
+                    <If when={props.cell?._tag === "agentRef" && props.cell.agentId === opt().value}>
+                      <Icon name="check" size={12} tone="accent" />
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </View>
+        </Popover>
       </If>
 
       <If when={props.col.kind === "formula"}>
         <View
           testID={`base-cell-formula-${props.rowId}-${props.col.id}`}
           tooltip={<If when={props.col.formula}>{(expr) => <Bubble text={`fx: ${expr()}`} />}</If>}
-          class="h-7 flex-row items-center gap-1.5 rounded-md border border-line bg-side px-2"
+          class="h-7 flex-row items-center gap-1.5 rounded-sm bg-side/60 px-2"
         >
           <Text class="font-mono text-2xs font-semibold text-accent">fx</Text>
           <Text class="min-w-0 flex-1 truncate font-mono text-xs text-ink tabular-nums">{baseCellAsText(props.cell) || "—"}</Text>
@@ -467,7 +1122,7 @@ export function BaseCellControl(props: BaseCellContext) {
       <If when={props.col.kind === "agentAction"}>
         <View
           testID={`base-cell-agent-action-${props.rowId}-${props.col.id}`}
-          class={props.dense === true ? "w-full min-w-0 flex-row items-center gap-1 overflow-hidden" : "flex-row flex-wrap items-center gap-1.5"}
+          class={props.dense === true ? "w-full min-w-0 flex-row items-center gap-1 overflow-hidden px-1" : "flex-row flex-wrap items-center gap-1.5"}
         >
           <Button
             size="compact"
@@ -485,7 +1140,7 @@ export function BaseCellControl(props: BaseCellContext) {
               return (
                 <>
                   <View class={`h-5 items-center justify-center rounded-sm px-1.5 ${st().bg}`}>
-                    <Text class={`font-mono text-2xs font-medium ${st().text}`}>{run().status}</Text>
+                    <Text class={`font-mono text-2xs font-medium ${st().text}`}>{agentStatusLabel(run().status)}</Text>
                   </View>
                   <If when={run().summary}>{(sum) => <Text class="max-w-36 truncate text-2xs text-muted">{sum()}</Text>}</If>
                   <If when={run().spawnedIssueId}>
@@ -503,13 +1158,6 @@ export function BaseCellControl(props: BaseCellContext) {
                         </View>
                       );
                     }}
-                  </If>
-                  <If when={run().sessionId}>
-                    {(sid) => (
-                      <Text testID={`base-agent-session-${props.rowId}-${props.col.id}`} class="font-mono text-2xs text-faint">
-                        {sid().slice(0, 8)}
-                      </Text>
-                    )}
                   </If>
                 </>
               );

@@ -2,7 +2,7 @@ use crate::math::Vec3;
 use crate::spring::FlapSpring;
 
 use super::DioramaWorld;
-use super::domain_sync::build_scene_entities;
+use super::layout::build_scene_entities;
 use super::types::{AtlasSnapshot, PlotStage, PresetEntities, PropState};
 
 impl DioramaWorld {

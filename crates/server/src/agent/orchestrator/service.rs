@@ -6,12 +6,12 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, SessionApproval, SessionApprovalListInput, SessionApprovalResolveInput,
-    SessionCompactResult, SessionController, SessionEval, SessionEvalRequest, SessionRunCodeInput, SessionRunCodeResult,
+    Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalListInput,
+    SessionApprovalResolveInput, SessionCompactResult, SessionController, SessionEval, SessionEvalRequest, SessionRunCodeInput, SessionRunCodeResult,
 };
 use vibevalley_runtime::agent::ai::CancelToken;
 use vibevalley_runtime::agent::durable::Error as DurableError;
-use vibevalley_runtime::agent::{ChatRequest, Delta, Message};
+use vibevalley_runtime::agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
 
 use super::execution::{Execution, TurnInput};
 use super::run::Run;
@@ -69,7 +69,7 @@ impl Orchestrator {
                 memory: p.memory,
                 note: p.note,
                 home: p.home,
-                key: p.key,
+                setting: p.setting,
                 client: p.client,
                 state: Default::default(),
                 mcp: Default::default(),
@@ -364,9 +364,8 @@ impl Orchestrator {
                 let Some(batch) = batch else {
                     return;
                 };
-                let seen_ids = if batch.is_empty() { Vec::new() } else { orch.turn_async(&me, batch).await };
-                for id in seen_ids {
-                    let _ = orch.chat.mark_seen_async(&me.id, &id).await;
+                if !batch.is_empty() {
+                    let _ = orch.turn_async(&me, batch).await;
                 }
             }
         }
@@ -410,7 +409,7 @@ impl Orchestrator {
             batch.iter().filter_map(|i| i.port.as_ref().and_then(|p| state.ports.remove(p))).collect()
         };
         me.route.store(Arc::new(route.clone()));
-        let cannot_reason = if (self.key)().is_none_or(|k| k.trim().is_empty()) && self.client.is_none() {
+        let cannot_reason = if self.client.is_none() && !self.setting.has_any_chat_key() {
             Some(vibevalley_i18n::t("server.orchestrator.noKey", &[]))
         } else {
             match self.model_of(&me.id) {
@@ -669,17 +668,41 @@ impl Orchestrator {
         }
     }
 
-    /// Polishes a raw ASR transcript using the orchestrator's configured model client.
+    /// Polishes a raw ASR transcript using `ProviderScene::Polish` (or `ProviderScene::Orchestrator` fallback).
     pub async fn polish_text_async(&self, system: &str, text: &str) -> Result<String, String> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             return Ok(String::new());
         }
-        if self.client.is_none() && (self.key)().is_none() {
+        if self.client.is_none() && !self.setting.has_any_chat_key() {
             return Ok(trimmed.to_string());
         }
+        let (model, client): (String, Arc<dyn ModelClient>) = if let Some(test_client) = &self.client {
+            let providers = self.setting.providers();
+            let model = providers
+                .binding(crate::setting::Use::Polish)
+                .or_else(|| providers.binding(crate::setting::Use::Orchestrator))
+                .map(|b| format!("{}/{}", b.connection, b.model))
+                .unwrap_or_else(|| "deepseek-flash".into());
+            (model, test_client.clone())
+        } else {
+            let mut plan = self.setting.resolve_routed_plan(ProviderScene::Polish, "");
+            let scene = if plan.targets.is_empty() {
+                plan = self.setting.resolve_routed_plan(ProviderScene::Orchestrator, "");
+                ProviderScene::Orchestrator
+            } else {
+                ProviderScene::Polish
+            };
+            let Some(first) = plan.targets.first() else {
+                return Ok(trimmed.to_string());
+            };
+            let model = first.model.clone();
+            let setting = self.setting.clone();
+            let routed = Arc::new(RoutedModelClient::new(Arc::new(move |requested| setting.resolve_routed_plan(scene, requested))));
+            (model, routed)
+        };
         let req = ChatRequest {
-            model: "deepseek-flash".into(),
+            model,
             messages: vec![Message::system(system), Message::user(trimmed)],
             temperature: Some(0.1),
             max_tokens: Some(2048),
@@ -688,7 +711,7 @@ impl Orchestrator {
         let cancel_token = CancellationToken::new();
         let cancel = CancelToken::from_tokio(cancel_token.clone());
         let mut sink = |_delta: Delta| {};
-        let completion = tokio::time::timeout(std::time::Duration::from_secs(10), self.client().complete_cancellable(&req, &cancel, &mut sink))
+        let completion = tokio::time::timeout(std::time::Duration::from_secs(10), client.complete_cancellable(&req, &cancel, &mut sink))
             .await
             .map_err(|_| {
                 cancel_token.cancel();

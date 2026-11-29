@@ -4,11 +4,37 @@ import Testing
 @testable import IslandCore
 
 @Suite struct Messages {
-  @Test func readsAGlanceLine() {
+  @Test func readsLegacyGlanceLineWithGracefulDefaults() {
     let line = #"{"glance":{"working":2,"waiting":1,"strip":{"working":"2 在干","waiting":"1 等你"},"rows":[{"issue":"i1","number":41,"title":"修登录页","doing":"阿狐 · 跑测试","tone":"working"}]}}"#
+    let decoded = glance(fromLine: line)
     #expect(
-      glance(fromLine: line)
-        == Glance(working: 2, waiting: 1, strip: Strip(working: "2 在干", waiting: "1 等你"), rows: [IslandRow(issue: "i1", number: 41, title: "修登录页", doing: "阿狐 · 跑测试", tone: .working)]))
+      decoded
+        == Glance(working: 2, waiting: 1, strip: Strip(working: "2 在干", waiting: "1 等你"), rows: [IslandRow(issue: "i1", number: 41, title: "修登录页", doing: "阿狐 · 跑测试", tone: .working)])
+    )
+    #expect(decoded?.compactStyle == .avatarsAndAction)
+    #expect(decoded?.triggerMode == .activeOrWaiting)
+    #expect(decoded?.rows.first?.activityKind == .working)
+    #expect(decoded?.rows.first?.activityDetail == "阿狐 · 跑测试")
+    #expect(decoded?.rows.first?.showRuntimeBadge == true)
+  }
+
+  @Test func readsEnrichedGlanceLineWithAvatarAndLiveActivity() {
+    let line = #"{"glance":{"working":1,"waiting":1,"strip":{"working":"1 在干","waiting":"1 等你"},"compactStyle":"countDots","triggerMode":"always","rows":[{"issue":"i9","number":9,"title":"修复灵动岛","doing":"阿狐 · 正在编辑 island.rs","tone":"working","agentId":"fox","agentName":"阿狐","agentCode":"W-01","avatarPath":"/tmp/avatar-frontend.png","runtimeIconPath":"/tmp/claude.png","activityKind":"editing","activityDetail":"正在编辑 island.rs","elapsedSec":42,"needsHuman":false,"ringTone":"leaf","showRuntimeBadge":true}]}}"#
+    let decoded = glance(fromLine: line)
+    #expect(decoded?.compactStyle == .countDots)
+    #expect(decoded?.triggerMode == .always)
+    let row = decoded?.rows.first
+    #expect(row?.agentId == "fox")
+    #expect(row?.agentName == "阿狐")
+    #expect(row?.agentCode == "W-01")
+    #expect(row?.avatarPath == "/tmp/avatar-frontend.png")
+    #expect(row?.runtimeIconPath == "/tmp/claude.png")
+    #expect(row?.activityKind == .editing)
+    #expect(row?.activityDetail == "正在编辑 island.rs")
+    #expect(row?.elapsedSec == 42)
+    #expect(row?.needsHuman == false)
+    #expect(row?.ringTone == "leaf")
+    #expect(row?.showRuntimeBadge == true)
   }
 
   @Test func skipsWhatItDoesNotKnow() {
@@ -40,14 +66,16 @@ import Testing
     #expect(abs(closed.midX - notch.midX) <= 0.5)
     let open = IslandLayout.frame(on: s, open: true, rows: 3)
     #expect(open.width == IslandLayout.openWidth)
-    #expect(open.maxY == 982 && open.height == 32 + 10 + 3 * 28 + 10)
+    #expect(open.maxY == 982 && open.height == 32 + 10 + 3 * IslandLayout.rowHeight + 10)
   }
 
   @Test func hangsATabFromAMenuBarWithoutANotch() {
     let screen = CGRect(x: 1512, y: 0, width: 2560, height: 1440)
     let s = ScreenShape(frame: screen, notch: nil, menuBarHeight: 24)
     let closed = IslandLayout.frame(on: s, open: false, rows: 2)
-    #expect(closed == CGRect(x: 1512 + 1280 - 100, y: 1416, width: 200, height: 24))
+    #expect(closed == CGRect(x: 1512 + 1280 - IslandLayout.tabWidth / 2, y: 1416, width: IslandLayout.tabWidth, height: 24))
+    let minimal = IslandLayout.frame(on: s, open: false, rows: 2, compactStyle: .minimalBar)
+    #expect(minimal.width == IslandLayout.minimalTabWidth)
   }
 
   @Test func showsSixRowsAtMost() {

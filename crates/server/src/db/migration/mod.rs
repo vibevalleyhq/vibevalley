@@ -18,6 +18,9 @@ pub mod m20261128_100002_add_issue_body_note_id;
 pub mod m20261128_100003_query_perf_indexes_and_fts;
 pub mod m20261128_100004_reconcile_unified_session_and_participants;
 pub mod m20261128_100005_batch1_drop_dead_tables_and_quarantine_durable;
+pub mod m20261129_100001_batch2_channel_participants_and_queue;
+pub mod m20261129_100002_batch3_note_primitive_and_issue_body;
+pub mod m20261129_100003_batch4_entity_link_and_drop_issue_relations;
 
 use sea_orm_migration::prelude::*;
 
@@ -45,6 +48,9 @@ impl MigratorTrait for Migrator {
             Box::new(m20261128_100003_query_perf_indexes_and_fts::Migration),
             Box::new(m20261128_100004_reconcile_unified_session_and_participants::Migration),
             Box::new(m20261128_100005_batch1_drop_dead_tables_and_quarantine_durable::Migration),
+            Box::new(m20261129_100001_batch2_channel_participants_and_queue::Migration),
+            Box::new(m20261129_100002_batch3_note_primitive_and_issue_body::Migration),
+            Box::new(m20261129_100003_batch4_entity_link_and_drop_issue_relations::Migration),
         ]
     }
 }

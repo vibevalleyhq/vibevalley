@@ -1,8 +1,13 @@
-import type { Session, SessionView } from "../shapes";
+import type { Issue, IssueId, Session, SessionView } from "../shapes";
+import { executionsOf, latestSessionIdOf } from "./issues";
 
 type AnySession = Pick<Session | SessionView, "controller" | "role" | "profile" | "cwd" | "policy" | "bindings">;
 
-export const sessionIssueId = (s: Pick<AnySession, "bindings">) => s.bindings.find((b) => b.kind === "issue")?.id;
+const sessionIssue = <T extends Pick<Issue, "id" | "assignments">>(sessionId: string, issues: readonly T[]): T | undefined =>
+  issues.find((i) => latestSessionIdOf(i) === sessionId || executionsOf(i).some((e) => e.session === sessionId));
+
+export const sessionIssueId = (sessionId: string, issues: readonly Pick<Issue, "id" | "assignments">[]): IssueId | undefined =>
+  sessionIssue(sessionId, issues)?.id;
 
 export const sessionChannelId = (s: Pick<AnySession, "bindings">) => s.bindings.find((b) => b.kind === "channel")?.id;
 

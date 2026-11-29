@@ -95,10 +95,13 @@ impl ToolRegistry {
             return Ok(found);
         }
         let sessions = self.ctx.service.session.all().await.unwrap_or_default();
-        if let Some(on) = sessions.iter().filter(|h| h.id == k || h.name == k).max_by_key(|h| h.hired_at)
-            && let Some(found) = issues.into_iter().find(|i| Some(i.id.as_str()) == on.issue_id())
-        {
-            return Ok(found);
+        if let Some(on) = sessions.iter().filter(|h| h.id == k || h.name == k).max_by_key(|h| h.hired_at) {
+            if let Some(found) = vibevalley_protocol::session_issue(&issues, &on.id).cloned() {
+                return Ok(found);
+            }
+            if let Ok(Some(found)) = self.ctx.service.issue_for_session(&on.id).await {
+                return Ok(found);
+            }
         }
         Err(text::no_issue(key))
     }
@@ -120,8 +123,7 @@ impl ToolRegistry {
     }
 
     async fn number_of_async(&self, session: &Session) -> Option<i64> {
-        let issue_id = session.issue_id()?;
-        self.ctx.service.issue.get(issue_id).await.ok().flatten().map(|i| i.number)
+        self.ctx.service.issue_for_session(&session.id).await.ok().flatten().map(|i| i.number)
     }
 
     /// Every helper on the farm.

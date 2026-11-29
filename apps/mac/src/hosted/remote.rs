@@ -679,7 +679,7 @@ mod tests {
     use vibevalley_server::gateway::http;
 
     use super::*;
-    use crate::hosted::connection::{ConnectionSaveRequest, configure_remote, exchange_pair_code};
+    use crate::hosted::connection::{ConnectionSaveRequest, configure_remote_async, exchange_pair_code_async};
 
     fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
         vibevalley_kit::rt::block_on(async move {
@@ -969,23 +969,26 @@ mod tests {
         let listener = http::serve_remote(authed.clone(), ([127, 0, 0, 1], 0).into()).unwrap();
         let base_url = listener.url();
 
-        // 1. Pair code exchange and configure_remote persistence.
-        let exchanged = exchange_pair_code(&base_url, "123456", "Laptop").unwrap();
+        // 1. Pair code exchange and configure_remote_async persistence.
+        let tmp = tempfile::tempdir().unwrap();
+        let (exchanged, saved) = vibevalley_kit::rt::block_on(async {
+            let exchanged = exchange_pair_code_async(&base_url, "123456", "Laptop").await.unwrap();
+            let saved = configure_remote_async(
+                tmp.path(),
+                ConnectionSaveRequest {
+                    url: base_url.clone(),
+                    token: None,
+                    pair_code: Some("123456".into()),
+                    device_name: Some("Laptop".into()),
+                    label: None,
+                },
+            )
+            .await
+            .unwrap();
+            (exchanged, saved)
+        });
         assert_eq!(exchanged.token, token);
         assert_eq!(exchanged.server_name, "Studio Mac");
-
-        let tmp = tempfile::tempdir().unwrap();
-        let saved = configure_remote(
-            tmp.path(),
-            ConnectionSaveRequest {
-                url: base_url.clone(),
-                token: None,
-                pair_code: Some("123456".into()),
-                device_name: Some("Laptop".into()),
-                label: None,
-            },
-        )
-        .unwrap();
         assert_eq!(saved.label(), Some("Studio Mac"));
 
         // 2. Unauthorized token returns BizCode::Unauthorized.

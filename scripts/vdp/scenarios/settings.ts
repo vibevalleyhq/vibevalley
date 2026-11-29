@@ -1,19 +1,16 @@
 import { defineScenario } from "../dsl.ts";
 
 const SETTING_SECTIONS = [
-  { id: "profile", label: "Profile" },
-  { id: "general", label: "General Settings" },
-  { id: "appearance", label: "Appearance & Theme" },
-  { id: "providers", label: "Model Providers" },
-  { id: "models", label: "Models & Model Policy" },
-  { id: "voice", label: "Voice & Audio" },
-  { id: "remote", label: "Remote Access & Pairing" },
-  { id: "about", label: "About & Diagnostics" },
+  { id: "general", label: "General & Appearance" },
+  { id: "models", label: "Models & Voice" },
+  { id: "capabilities", label: "Memory & Capabilities" },
+  { id: "integrations", label: "Connections & Integrations" },
+  { id: "about", label: "Data & About" },
 ] as const;
 
 export const settingsScenario = defineScenario({
   id: "settings",
-  description: "Settings navigation via left rail button and top-to-bottom section clicks with single Dark Appearance sample",
+  description: "Settings navigation via left rail button and 5-section clicks with single Dark General & Appearance sample",
   async run(v) {
     const primaryTheme = v.defaultThemes[0] ?? "light";
     const includeDarkSample = v.defaultThemes.length > 1 && v.defaultThemes.includes("dark");
@@ -35,12 +32,25 @@ export const settingsScenario = defineScenario({
       await v.assertClean(`settings-${sec.id}-${primaryTheme}`);
       await v.shot(`settings-${sec.id}-${primaryTheme}`, { label: `${sec.label} (${primaryTheme})`, settleMs: 60 });
 
-      if (sec.id === "appearance" && includeDarkSample) {
+      if (sec.id === "general" && includeDarkSample) {
         await v.theme("dark");
-        await v.assertClean("settings-appearance-dark");
-        await v.shot("settings-appearance-dark", { label: `${sec.label} (dark)`, settleMs: 80 });
+        await v.assertClean("settings-general-dark");
+        await v.shot("settings-general-dark", { label: `${sec.label} (dark)`, settleMs: 80 });
         await v.theme(primaryTheme);
       }
+    }
+
+    await v.nav("/settings/models/providers");
+    await v.waitRoute("/settings/models/providers");
+    await v.wait("settings-providers-page");
+    await v.assertClean(`settings-providers-${primaryTheme}`);
+    await v.shot(`settings-providers-${primaryTheme}`, { label: `Model Providers (${primaryTheme})`, settleMs: 80 });
+
+    if (includeDarkSample) {
+      await v.theme("dark");
+      await v.assertClean("settings-providers-dark");
+      await v.shot("settings-providers-dark", { label: "Model Providers (dark)", settleMs: 80 });
+      await v.theme(primaryTheme);
     }
   },
 });

@@ -313,39 +313,4 @@ impl IssueState {
     pub async fn next_async(&self, counter: &str, at_least: i64) -> Result<i64> {
         Ok(self.ctx.service.next_seq(counter, at_least).await?)
     }
-
-    pub async fn keep_words_async(&self, id: &str, words: &str) -> Result<()> {
-        self.ctx.service.issue.keep_words(id, words).await?;
-        Ok(())
-    }
-
-    pub async fn take_words_async(&self, id: &str) -> Result<Option<String>> {
-        let kept = self.ctx.service.issue.take_words(id).await?;
-        Ok((!kept.is_empty()).then(|| kept.join("\n\n")))
-    }
-
-    /// Associates a lazily materialized Block Doc body note with an issue.
-    pub async fn set_body_note_id_async(&self, id: &str, note_id: String) -> Result<Issue> {
-        let saved = {
-            let _guard = self.lock_issue(id).await;
-            let mut issue = self.ctx.service.issue.get(id).await?.ok_or_else(|| BoardError::NoIssue(id.to_owned()))?;
-            if issue.body_note_id.as_deref() != Some(note_id.as_str()) {
-                issue.body_note_id = Some(note_id);
-                let issue_svc = self.ctx.service.issue.clone();
-                let to_save = issue.clone();
-                self.ctx
-                    .service
-                    .write_dirty_with(BoardError::Store, |tx| {
-                        Box::pin(async move {
-                            issue_svc.put_in_tx(tx, &to_save).await?;
-                            Ok(((), SliceMask::BOARD | SliceMask::INBOX))
-                        })
-                    })
-                    .await?;
-                self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
-            }
-            issue
-        };
-        self.derive_single_issue_async(saved).await
-    }
 }

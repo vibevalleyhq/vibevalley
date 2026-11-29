@@ -12,7 +12,7 @@ use vibevalley_protocol::{ApiError, Channel, ChannelLast, ChannelUnread, DEFAULT
 
 use super::types::{
     AddressedMessage, CALLERS_MAX, Committed, FileAt, LAST_MAX, NoteRef, Place, Reach, Seat, THREAD_TITLE_MAX, ThreadSubject, actor_of, channel_type, line_of,
-    local_user_id, meta_of, meta_text, new_id, notify_of, subject_kind,
+    local_user_id, meta_of, new_id, notify_of, subject_kind,
 };
 use super::words::{self, Nameable};
 use crate::context::{LookIn, internal, missing, now};
@@ -83,7 +83,11 @@ pub struct ChatModel {
     by_id: HashMap<String, ChannelRow>,
     thread_by_root: HashMap<String, String>,
     thread_by_subject: HashMap<String, String>,
+    subject_by_thread: HashMap<String, (String, String)>,
+    /// Global directory rows (`channel_id == ""`).
     people: Vec<ParticipantRow>,
+    /// Home channel per active participant (`is_home == true`).
+    homes: HashMap<String, String>,
     /// Per-participant read cursor `(participant_id, channel_id) -> read_number`.
     read_cursors: HashMap<(String, String), i64>,
     members: Members,
@@ -155,20 +159,11 @@ impl<'a> WriteTx<'a> {
                 participant.raw_id().to_string()
             }
         });
-        self.upsert_participant(ParticipantRow {
-            id,
-            kind: "user".into(),
-            name: display,
-            agent_id: None,
-            home_id: None,
-            joined_at: now(),
-            left_at: None,
-        })
-        .await
+        self.upsert_participant(ParticipantRow::directory(id, "user", display, None, now())).await
     }
 
-    pub(super) async fn add_member(&mut self, channel: &str, participant: &str, reason: &str, from: i64) -> Result<(), ApiError> {
-        self.service.channel.add_member_in_tx(&self.tx, channel, participant, reason, from).await.q()?;
+    pub(super) async fn add_member(&mut self, channel: &str, participant: &str, _reason: &str, from: i64) -> Result<(), ApiError> {
+        self.service.channel.add_member_in_tx(&self.tx, channel, participant, from, false).await.q()?;
         self.model.member_added(channel, participant);
         Ok(())
     }
@@ -184,16 +179,15 @@ impl<'a> WriteTx<'a> {
         if self.model.seat_matches(p) {
             return Ok(());
         }
-        self.upsert_participant(ParticipantRow {
-            id: p.id.clone(),
-            kind: "agent".into(),
-            name: p.name.clone(),
-            agent_id: p.agent.clone(),
-            home_id: p.home.clone(),
-            joined_at: now(),
-            left_at: None,
-        })
-        .await
+        let at = now();
+        let row = ParticipantRow::directory(&p.id, "agent", &p.name, p.agent.clone(), at);
+        self.upsert_participant(row).await?;
+        if let Some(home) = &p.home {
+            self.service.channel.add_member_in_tx(&self.tx, home, &p.id, 0, true).await.q()?;
+            self.model.set_home(&p.id, home);
+            self.model.member_added(home, &p.id);
+        }
+        Ok(())
     }
 
     pub(super) async fn set_read(&mut self, who: &str, channel: &str, upto: i64, at: i64) -> Result<(), ApiError> {
@@ -215,7 +209,6 @@ impl<'a> WriteTx<'a> {
         }
         let id = new_id();
         let at = now();
-        let subject_id = (!subject.id.is_empty()).then_some(subject.id.as_str());
         self.service
             .channel
             .create_thread_in_tx(
@@ -224,8 +217,6 @@ impl<'a> WriteTx<'a> {
                     id: &id,
                     root_id,
                     root_number,
-                    subject_kind: subject.kind.as_str(),
-                    subject_id,
                     parent_id: channel,
                     at,
                 },
@@ -235,41 +226,40 @@ impl<'a> WriteTx<'a> {
         self.model.created(ChannelRow {
             root_id: Some(root_id.into()),
             root_number: Some(root_number),
-            subject_kind: Some(subject.kind.as_str().into()),
-            subject_id: subject_id.map(str::to_string),
             parent_id: Some(channel.into()),
             ..ChannelRow::empty(&id, "thread", at)
         });
+        if subject.kind == vibevalley_protocol::SubjectKind::Issue && !subject.id.is_empty() {
+            crate::service::EntityLinkService::set_primary_thread_in_tx(&self.tx, &subject.id, &id, at)
+                .await
+                .q()?;
+            self.model.set_thread_subject(&id, "issue", &subject.id);
+        }
         if !subject.owner.is_empty() {
             self.add_member(&id, &subject.owner, "user", root_number).await?;
         }
         Ok(id)
     }
 
-    /// `settle`: who a message names, and who follows the thread from it.
-    pub(super) async fn settle(&mut self, inserted: MsgRow) -> Result<(MsgRow, Vec<String>), ApiError> {
-        let mut row = inserted;
-        let ch = self
-            .model
-            .channel(&row.channel_id)
-            .cloned()
-            .ok_or_else(|| internal(format!("no channel {}", row.channel_id)))?;
-        let mut meta = meta_of(row.meta.as_deref());
+    pub(super) fn prepare_mentions(&self, channel_id: &str, kind: &str, body: &str) -> (Vec<String>, Vec<(String, &'static str)>) {
+        let ch = self.model.channel(channel_id);
+        if ch.is_some_and(|c| c.r#type == "direct") {
+            return (vec![], vec![]);
+        }
         let orchestrators = self.model.orchestrator_seats();
         let humans = self.model.human_names();
-        let here = self.model.orchestrator_in_row(Some(&ch));
-        let mentions = if ch.r#type == "direct" {
-            vec![]
-        } else {
-            words::mentions_in(
-                &row.body,
-                &Nameable {
-                    here: &here,
-                    orchestrators: &orchestrators,
-                    humans: &humans,
-                },
-            )
-        };
+        let here = self.model.orchestrator_in_row(ch);
+        let mentions = words::mentions_in(
+            body,
+            &Nameable {
+                here: &here,
+                orchestrators: &orchestrators,
+                humans: &humans,
+            },
+        );
+        if mentions.is_empty() || kind == "notice" {
+            return (mentions, vec![]);
+        }
         let helper = |p: &ParticipantRow| p.kind == "agent" && p.agent_id.is_some() && p.left_at.is_none();
         let present: Vec<String> = self.model.participants().iter().filter(|p| helper(p)).map(|p| p.id.clone()).collect();
         let active_humans: Vec<String> = self
@@ -279,40 +269,48 @@ impl<'a> WriteTx<'a> {
             .filter(|p| p.kind == "user" && p.left_at.is_none())
             .map(|p| p.id.clone())
             .collect();
-        let mut named: Vec<(String, &str)> = vec![];
-        for m in &mentions {
-            let how = if orchestrators.contains(m) || active_humans.contains(m) || m == EVERYONE || present.contains(m) {
-                "delivered"
-            } else if self.model.participant(m).is_some() {
-                "absent"
-            } else {
-                "unknown"
-            };
-            self.service.channel.insert_mention_in_tx(&self.tx, &row.id, m, how).await.q()?;
-            named.push((m.clone(), how));
-        }
-        if !mentions.is_empty() {
-            meta.mentions = Some(mentions);
-            row.meta = meta_text(Some(&meta));
-            self.service
-                .channel
-                .update_message_meta_in_tx(&self.tx, &row.id, row.meta.as_deref())
-                .await
-                .q()?;
+        let named = mentions
+            .iter()
+            .map(|m| {
+                let how = if orchestrators.contains(m) || active_humans.contains(m) || m == EVERYONE || present.contains(m) {
+                    "delivered"
+                } else if self.model.participant(m).is_some() {
+                    "absent"
+                } else {
+                    "unknown"
+                };
+                (m.clone(), how)
+            })
+            .collect();
+        (mentions, named)
+    }
+
+    /// Persists mention index rows and updates thread membership after a message insert.
+    pub(super) async fn settle_after_insert(&mut self, row: &MsgRow, named: &[(String, &'static str)]) -> Result<Vec<String>, ApiError> {
+        let ch = self
+            .model
+            .channel(&row.channel_id)
+            .cloned()
+            .ok_or_else(|| internal(format!("no channel {}", row.channel_id)))?;
+        let orchestrators = self.model.orchestrator_seats();
+        let helper = |p: &ParticipantRow| p.kind == "agent" && p.agent_id.is_some() && p.left_at.is_none();
+        let present: Vec<String> = self.model.participants().iter().filter(|p| helper(p)).map(|p| p.id.clone()).collect();
+        for (m, _) in named {
+            self.service.channel.insert_mention_in_tx(&self.tx, &row.id, m).await.q()?;
         }
         if ch.r#type == "thread" {
             // A dispatch handing the issue on makes no one a member: the orchestrator would be woken by every word in it.
             if row.sender_id != "system" && row.kind != "dispatch" {
                 self.add_member(&ch.id, &row.sender_id, "replied", row.number).await?;
             }
-            for (m, how) in &named {
+            for (m, how) in named {
                 if *how == "delivered" && (orchestrators.contains(m) || present.contains(m)) {
                     self.add_member(&ch.id, m, "mentioned", row.number - 1).await?;
                 }
             }
         }
-        let absent = named.into_iter().filter(|(_, how)| *how != "delivered").map(|(m, _)| m).collect();
-        Ok((row, absent))
+        let absent = named.iter().filter(|(_, how)| *how != "delivered").map(|(m, _)| m.clone()).collect();
+        Ok(absent)
     }
 
     pub(super) fn committed_from(&self, row: &MsgRow) -> Option<Committed> {
@@ -329,15 +327,46 @@ pub(super) async fn message_of(channels: &ChannelService, id: &str) -> Result<Ms
 }
 
 impl ChatModel {
-    pub fn load(&mut self, channels: Vec<ChannelRow>, participants: Vec<ParticipantRow>, user_read: Vec<(String, i64)>, follows: &[(String, String)]) {
+    pub fn load(&mut self, channels: Vec<ChannelRow>, participants: Vec<ParticipantRow>, system_links: Vec<(String, String, String)>) {
         *self = ChatModel::default();
         for c in channels {
             self.created(c);
         }
-        self.people = participants;
+        for (skind, sid, ch_id) in system_links {
+            self.set_thread_subject(&ch_id, &skind, &sid);
+        }
+        for p in participants {
+            if p.channel_id.is_empty() {
+                self.people.push(p);
+            } else {
+                if p.is_home && p.left_at.is_none() {
+                    self.homes.insert(p.id.clone(), p.channel_id.clone());
+                }
+                if p.from_number.is_some() && p.left_at.is_none() {
+                    self.members.member_added(&p.channel_id, &p.id);
+                }
+                if p.read_number > 0 {
+                    self.read_cursors.insert((p.id, p.channel_id), p.read_number);
+                }
+            }
+        }
+    }
+
+    pub fn set_thread_subject(&mut self, channel_id: &str, kind: &str, subject_id: &str) {
+        self.subject_by_thread.insert(channel_id.to_owned(), (kind.to_owned(), subject_id.to_owned()));
+        let key = subject_key(kind, subject_id);
+        if self.thread_by_subject.get(&key).is_none_or(|held| held.as_str() < channel_id) {
+            self.thread_by_subject.insert(key, channel_id.to_owned());
+        }
+    }
+
+    pub fn set_home(&mut self, participant_id: &str, channel_id: &str) {
+        self.homes.insert(participant_id.to_owned(), channel_id.to_owned());
+    }
+
+    pub fn direct_peer_of(&self, channel_id: &str) -> Option<String> {
         let local = local_user_id();
-        self.read_cursors = user_read.into_iter().map(|(ch, n)| ((local.clone(), ch), n)).collect();
-        self.members.load(follows);
+        self.members.members_of(channel_id).into_iter().find(|m| *m != local)
     }
 
     pub fn channel(&self, id: &str) -> Option<&ChannelRow> {
@@ -396,12 +425,6 @@ impl ChatModel {
         if let Some(root) = &row.root_id {
             self.thread_by_root.insert(root.clone(), row.id.clone());
         }
-        if let (Some(kind), Some(id)) = (&row.subject_kind, &row.subject_id) {
-            let key = subject_key(kind, id);
-            if self.thread_by_subject.get(&key).is_none_or(|held| held.as_str() < row.id.as_str()) {
-                self.thread_by_subject.insert(key, row.id.clone());
-            }
-        }
         self.by_id.insert(row.id.clone(), row);
     }
 
@@ -423,11 +446,12 @@ impl ChatModel {
             self.read_cursors.retain(|(_, ch), _| ch != &c.id);
             self.published_last.remove(&c.id);
             self.members.channel_removed(&c.id);
+            self.homes.retain(|_, h| h != &c.id);
             if let Some(root) = &c.root_id {
                 self.thread_by_root.remove(root);
             }
-            if let (Some(kind), Some(sid)) = (&c.subject_kind, &c.subject_id) {
-                let key = subject_key(kind, sid);
+            if let Some((kind, sid)) = self.subject_by_thread.remove(&c.id) {
+                let key = subject_key(&kind, &sid);
                 if self.thread_by_subject.get(&key) == Some(&c.id) {
                     self.thread_by_subject.remove(&key);
                 }
@@ -462,15 +486,11 @@ impl ChatModel {
         self.people.iter().find(|p| p.id == id)
     }
 
-    /// One who rejoins keeps its kind and when it first joined; a home of
-    /// none keeps the one it had.
+    /// One who rejoins keeps its kind and when it first joined.
     pub fn joined(&mut self, p: ParticipantRow) {
         if let Some(held) = self.people.iter_mut().find(|h| h.id == p.id) {
             held.name = p.name;
             held.agent_id = p.agent_id;
-            if p.home_id.is_some() {
-                held.home_id = p.home_id;
-            }
             held.left_at = None;
         } else {
             self.people.push(ParticipantRow { left_at: None, ..p });
@@ -479,6 +499,7 @@ impl ChatModel {
 
     pub fn left(&mut self, id: &str, at: i64) {
         self.members.left(id);
+        self.homes.remove(id);
         self.last_read.remove(id);
         if let Some(p) = self.people.iter_mut().find(|p| p.id == id)
             && p.left_at.is_none()
@@ -531,7 +552,7 @@ impl ChatModel {
                 && held.name == p.name
                 && held.agent_id == p.agent
                 && held.left_at.is_none()
-                && p.home.as_ref().is_none_or(|h| Some(h) == held.home_id.as_ref())
+                && p.home.as_ref().is_none_or(|h| self.homes.get(&p.id) == Some(h))
         })
     }
 
@@ -567,9 +588,8 @@ impl ChatModel {
         if let Some(top) = self.top_of_row(row)
             && top.r#type == "direct"
         {
-            return top
-                .peer_id
-                .clone()
+            return self
+                .direct_peer_of(&top.id)
                 .filter(|p| self.is_orchestrator_seat(p))
                 .unwrap_or_else(|| DEFAULT_ORCHESTRATOR.into());
         }
@@ -604,19 +624,9 @@ impl ChatModel {
     }
 
     pub(super) fn direct_with(&self, who: &str, other: &str) -> Option<ChannelRow> {
-        let local = local_user_id();
         self.channels("direct").into_iter().find(|c| {
             let ms = self.members_of(&c.id);
-            if ms.iter().any(|m| m == who) && ms.iter().any(|m| m == other) {
-                return true;
-            }
-            if who == local {
-                c.peer_id.as_deref() == Some(other)
-            } else if other == local {
-                c.peer_id.as_deref() == Some(who)
-            } else {
-                false
-            }
+            ms.iter().any(|m| m == who) && ms.iter().any(|m| m == other)
         })
     }
 
@@ -640,12 +650,19 @@ impl ChatModel {
         self.target_of_row(&row.r#type, row.root_number, row.name.as_deref(), row.parent_id.as_deref(), None)
     }
 
+    pub(super) fn thread_topic(&self, thread_id: &str) -> Option<(vibevalley_protocol::SubjectKind, String)> {
+        let (sk, sid) = self.subject_by_thread.get(thread_id)?;
+        subject_kind(Some(sk.as_str())).zip(Some(sid.clone()))
+    }
+
     pub(super) fn to_channel(&self, row: &ChannelRow, unread: i64, title: String, last: Option<&MsgRow>) -> Channel {
+        let peer = (row.r#type == "direct").then(|| self.direct_peer_of(&row.id)).flatten();
+        let topic = self.thread_topic(&row.id);
         Channel {
             id: row.id.clone(),
             r#type: channel_type(&row.r#type),
             default: row.is_default,
-            peer: row.peer_id.clone(),
+            peer,
             orchestrator: Some(self.orchestrator_in_row(Some(row))),
             members: (row.r#type != "direct").then(|| self.members_of(&row.id)),
             parent: row.parent_id.clone(),
@@ -658,8 +675,8 @@ impl ChatModel {
             name: row.name.clone(),
             description: row.description.clone().unwrap_or_default(),
             repo: row.repo.clone(),
-            subject_kind: subject_kind(row.subject_kind.as_deref()),
-            subject_id: row.subject_id.clone(),
+            subject_kind: topic.as_ref().map(|(k, _)| *k),
+            subject_id: topic.map(|(_, s)| s),
             last_number: row.last_number,
             replies: row.reply_count,
             read: self.read_in(&local_user_id(), &row.id),
@@ -684,17 +701,17 @@ impl ChatModel {
             "mentions" => channels.user_mentions(&viewer).await.q()?.iter().filter(|m| m.row.channel_id == row.id).count() as i64,
             _ => channels.user_unread(&row.id, &viewer, self.read_in(&viewer, &row.id).unwrap_or(0)).await.q()?,
         };
-        let sk = row.subject_kind.as_deref();
+        let topic = self.subject_by_thread.get(&row.id);
         let mut title = String::new();
         if row.r#type == "thread" && row.name.as_deref().is_some_and(|n| !n.is_empty()) {
             title = row.name.clone().unwrap_or_default();
         } else if row.r#type == "direct"
-            && let Some(peer) = &row.peer_id
+            && let Some(peer) = self.direct_peer_of(&row.id)
         {
-            title = self.participant(peer).map(|p| p.name.clone()).unwrap_or_default();
+            title = self.participant(&peer).map(|p| p.name.clone()).unwrap_or_default();
         } else if row.r#type == "thread"
-            && sk == Some("talk")
-            && let Some(s) = &row.subject_id
+            && let Some((sk, s)) = topic
+            && sk == "talk"
         {
             title = self.participant(s).map(|p| p.name.clone()).unwrap_or_default();
         }
@@ -713,21 +730,20 @@ impl ChatModel {
     }
 
     pub(super) fn home_of(&self, participant: &str) -> Option<String> {
-        self.participant(participant)
-            .and_then(|p| p.home_id.clone())
-            .filter(|h| self.channel(h).is_some())
+        self.homes.get(participant).filter(|h| self.channel(h).is_some()).cloned()
     }
 
     pub(super) fn place_of(&self, row: &ChannelRow) -> Place {
+        let peer = (row.r#type == "direct").then(|| self.direct_peer_of(&row.id)).flatten();
         Place {
             id: row.id.clone(),
             r#type: channel_type(&row.r#type),
-            peer: row.peer_id.clone(),
+            peer,
             parent: row.parent_id.clone(),
             name: row.name.clone(),
             last_number: row.last_number.unwrap_or(0),
             root: row.root_id.clone().zip(row.root_number),
-            topic: subject_kind(row.subject_kind.as_deref()).zip(row.subject_id.clone()),
+            topic: self.thread_topic(&row.id),
         }
     }
 
@@ -790,11 +806,8 @@ impl ChatModel {
 
     pub(super) fn committed_from(&self, row: &MsgRow) -> Option<Committed> {
         let ch = self.channel(&row.channel_id)?;
-        let topic = if ch.r#type != "channel" {
-            subject_kind(ch.subject_kind.as_deref()).zip(ch.subject_id.clone())
-        } else {
-            None
-        };
+        let topic = (ch.r#type != "channel").then(|| self.thread_topic(&ch.id)).flatten();
+        let peer = (ch.r#type == "direct").then(|| self.direct_peer_of(&ch.id)).flatten();
         Some(Committed {
             row: row.clone(),
             place: self.place_of(ch),
@@ -807,7 +820,7 @@ impl ChatModel {
                 .unwrap_or_default(),
             mentions: meta_of(row.meta.as_deref()).mentions.unwrap_or_default(),
             channel_type: channel_type(&ch.r#type),
-            peer: ch.peer_id.clone(),
+            peer,
             orchestrator: self.orchestrator_in_row(Some(ch)),
             channel_members: self.members_of_row(Some(ch)),
             members: if ch.r#type == "thread" || ch.r#type == "direct" {

@@ -396,13 +396,93 @@ const fallbackClasses = {
 const fallbackHeadings = (size: "base" | "sm" | "doc") => {
   switch (size) {
     case "sm":
-      return { heading1: "text-base", heading2: "text-sm", heading3: "text-sm", heading4: "text-sm", heading5: "text-sm", heading6: "text-sm" };
+      return {
+        heading1: "text-lg mt-2.5 mb-1",
+        heading2: "text-base mt-2 mb-0.5",
+        heading3: "text-sm mt-1.5",
+        heading4: "text-sm",
+        heading5: "text-xs",
+        heading6: "text-xs",
+      };
     case "doc":
-      return { heading1: "text-2xl", heading2: "text-xl", heading3: "text-base", heading4: "text-sm", heading5: "text-sm", heading6: "text-xs" };
+      return {
+        heading1: "text-2xl mt-1.5 mb-2",
+        heading2: "text-xl mt-5 mb-1.5",
+        heading3: "text-base mt-4 mb-1",
+        heading4: "text-sm mt-3",
+        heading5: "text-sm mt-2",
+        heading6: "text-xs mt-1.5",
+      };
     case "base":
-      return { heading1: "text-lg", heading2: "text-base", heading3: "text-sm", heading4: "text-sm", heading5: "text-sm", heading6: "text-sm" };
+      return {
+        heading1: "text-xl mt-3.5 mb-1.5",
+        heading2: "text-lg mt-3 mb-1",
+        heading3: "text-base mt-2.5 mb-0.5",
+        heading4: "text-sm mt-1.5",
+        heading5: "text-sm mt-1",
+        heading6: "text-xs mt-1",
+      };
   }
 };
+
+const NOTE_WIKI_RE = /\[\[note:([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/gu;
+
+function rewriteInlineNoteLinksOutsideCode(line: string): string {
+  let out = "";
+  let pos = 0;
+  let chunkStart = 0;
+  while (pos < line.length) {
+    if (line[pos] === "`" && !isEscaped(line, pos)) {
+      const codeEnd = findInlineCodeEnd(line, pos);
+      if (codeEnd) {
+        out += line.slice(chunkStart, pos).replace(NOTE_WIKI_RE, (_m, idRaw: string, aliasRaw?: string) => {
+          const id = idRaw.trim();
+          if (!id) return _m;
+          const label = aliasRaw?.trim() || id;
+          return `[${label}](/notes/${encodeURIComponent(id)})`;
+        });
+        out += line.slice(pos, codeEnd.end);
+        pos = codeEnd.end;
+        chunkStart = pos;
+        continue;
+      }
+    }
+    pos += 1;
+  }
+  out += line.slice(chunkStart).replace(NOTE_WIKI_RE, (_m, idRaw: string, aliasRaw?: string) => {
+    const id = idRaw.trim();
+    if (!id) return _m;
+    const label = aliasRaw?.trim() || id;
+    return `[${label}](/notes/${encodeURIComponent(id)})`;
+  });
+  return out;
+}
+
+function rewriteMarkdownNoteLinksForFallback(source: string): string {
+  if (!source.includes("[[note:")) return source;
+  const lines = source.split("\n");
+  let fenceChar = "";
+  let fenceLen = 0;
+  return lines
+    .map((line) => {
+      if (fenceChar !== "") {
+        if (isClosingFence(line, fenceChar, fenceLen)) {
+          fenceChar = "";
+          fenceLen = 0;
+        }
+        return line;
+      }
+      const open = FENCE_OPEN_RE.exec(line);
+      if (open) {
+        const marker = open[1] ?? "";
+        fenceChar = marker[0] ?? "";
+        fenceLen = marker.length;
+        return line;
+      }
+      return rewriteInlineNoteLinksOutsideCode(line);
+    })
+    .join("\n");
+}
 
 export interface MarkdownProps {
   text: string;
@@ -549,7 +629,7 @@ function MarkdownChunk(props: MarkdownChunkProps) {
   }
   return (
     <TextView
-      markdown={props.text}
+      markdown={rewriteMarkdownNoteLinksForFallback(props.text)}
       selectable={props.selectable ?? true}
       classes={{
         ...fallbackClasses,

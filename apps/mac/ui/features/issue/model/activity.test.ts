@@ -1,7 +1,7 @@
 import "../../../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { ChatMessage, IssueId, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
+import type { ChatMessage, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
 
 import { mergeIssueActivity, remainingMessageAttachments } from "./activity";
 
@@ -29,7 +29,6 @@ function makeRun(id: string, startedAt: number, endedAt?: number): Run {
     needsReconciliation: false,
     id,
     session: "s1" as SessionId,
-    issue: "i1" as IssueId,
     triggeredBy: { kind: "issue" },
     heard: [],
     startedAt,

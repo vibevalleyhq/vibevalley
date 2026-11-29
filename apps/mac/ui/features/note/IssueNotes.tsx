@@ -1,8 +1,8 @@
 import { computed, signal, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type IssueId, type Note, NOTE_TYPES, type NoteLink, type NoteType } from "@vibevalley/protocol";
-import { issueId as toIssueId, noteId } from "@vibevalley/protocol/schema";
+import { type EntityKind, type EntityLink, type EntityRef, type IssueId, type Note, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
+import { issueId as toIssueId, messageId, noteId, sessionId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { Dialog } from "../../design/Dialog";
@@ -12,15 +12,11 @@ import { IconButton } from "../../design/IconButton";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
-import { defineQuery, ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNotes } from "./NoteCard";
-
-const issueLinksQuery = defineQuery({
-  key: (id: string) => ["note-links", "issue", id],
-  fetch: (id: string, context) => api.note.link.list({ entityKind: "issue", entityId: id }, context),
-});
+import { issueLinksQuery } from "./store";
 
 interface IssueNotesProps {
   readonly issue?: IssueId | undefined;
@@ -43,31 +39,63 @@ export function IssueNotes(props: IssueNotesProps) {
   const newTitle = signal("");
   const newType = signal<NoteType>("doc");
 
-  const linkedList = computed((): readonly Note[] => {
-    const base = ready(linked, undefined) ?? [];
-    const extra = props.notes ?? [];
-    if (extra.length === 0) return base;
-    const seen = new Set(base.map((n) => n.id));
-    const merged = [...base];
-    for (const n of extra) {
-      if (!seen.has(n.id) && n.issue === targetIssueId()) {
-        seen.add(n.id);
-        merged.push(n);
-      }
-    }
-    return merged;
-  });
+  const linkedList = computed((): readonly Note[] => ready(linked, undefined) ?? []);
+  const linkedIds = computed(() => new Set(linkedList().map((n) => n.id)));
 
-  const backlinkNotes = computed((): readonly NoteLink[] => {
+  const backlinkNotes = computed((): readonly EntityLink[] => {
     const res = ready(links, undefined);
     if (!res) return [];
     const directIds = new Set(linkedList().map((n) => String(n.id)));
     return res.backlinks.filter((l) => l.sourceKind === "note" && !directIds.has(l.sourceId));
   });
 
+  const agentDiscoveredLinks = computed((): readonly EntityLink[] => {
+    const res = ready(links, undefined);
+    if (!res) return [];
+    const seen = new Set<string>();
+    const out: EntityLink[] = [];
+    for (const l of [...res.outgoing, ...res.backlinks]) {
+      if (l.origin !== "agent" || seen.has(l.id)) continue;
+      seen.add(l.id);
+      out.push(l);
+    }
+    return out;
+  });
+
+  const toEntityRef = (kind: EntityKind, id: string): EntityRef => {
+    switch (kind) {
+      case "channel":
+        return { kind: "channel", id };
+      case "message":
+        return { kind: "message", id: messageId(id) };
+      case "issue":
+        return { kind: "issue", id: toIssueId(id) };
+      case "project":
+        return { kind: "project", id };
+      case "note":
+        return { kind: "note", id: noteId(id) };
+      case "session":
+        return { kind: "session", id: sessionId(id) };
+      case "pull":
+        return { kind: "pull", id };
+    }
+  };
+
+  const removeDiscoveredLink = (link: EntityLink) => {
+    if (act.busy()) return;
+    void act.run(async () => {
+      await api.entity.link.delete({
+        source: toEntityRef(link.sourceKind, link.sourceId),
+        kind: link.kind,
+        target: toEntityRef(link.targetKind, link.targetId),
+      });
+      await queries.invalidate({ prefix: ["note-links", "issue", targetIssueId()] });
+    });
+  };
+
   const unlinkedOptions = computed(() =>
     (ready(workspace, undefined) ?? [])
-      .filter((n) => n.issue !== targetIssueId())
+      .filter((n) => !linkedIds().has(n.id))
       .map((n) => ({
         value: n.id,
         label: `${n.title} · ${noteTypeLabel(n.noteType)}`,
@@ -198,6 +226,29 @@ export function IssueNotes(props: IssueNotesProps) {
                   <Icon name={link().noteType ? noteTypeIcon[link().noteType!] : "notes"} size={12} tone="muted" />
                   <Text class="max-w-44 truncate text-xs text-ink">{link().title ?? link().sourceId}</Text>
                 </A>
+              )}
+            </Each>
+          </View>
+        </View>
+      </If>
+      <If when={agentDiscoveredLinks().length > 0}>
+        <View testID="issue-agent-links" class="gap-1 pt-1">
+          <View class="flex-row flex-wrap gap-1.5">
+            <Each of={agentDiscoveredLinks()} key={(l) => l.id}>
+              {(link) => (
+                <View testID={`issue-agent-link-${link().id}`} class="flex-row items-center gap-1 rounded-md border border-line bg-side px-2 py-0.5">
+                  <Text class="max-w-64 truncate text-2xs text-ink">
+                    {`${link().title ?? (link().targetId === String(targetIssueId()) ? link().sourceId : link().targetId)} · ${t("web.note.links.agentDiscovered", { reason: link().reason ?? "" })}`}
+                  </Text>
+                  <IconButton
+                    icon="close"
+                    size={12}
+                    label={t("web.note.links.removeLink")}
+                    testid={`issue-agent-link-remove-${link().id}`}
+                    disabled={act.busy()}
+                    onClick={() => removeDiscoveredLink(link())}
+                  />
+                </View>
               )}
             </Each>
           </View>

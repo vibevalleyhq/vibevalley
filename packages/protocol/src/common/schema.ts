@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import * as T from "./shapes";
+import { ActorKind, AgentRole, CompareAnnotationSide, CompareAnnotationTone, KeySource, Locale, Outcome } from "./schema.gen";
+import type * as T from "./shapes";
+
+export { ActorKind, CompareAnnotationSide, CompareAnnotationTone, Locale, Outcome };
 
 /** A string read as one kind of id. The only place a plain string becomes a branded one without a check of its own:
  * the kind is what the field says. */
@@ -50,10 +53,6 @@ export const Validation = z.object({
   problem: z.string(),
 }) satisfies Codec<T.Validation>;
 
-export const ActorKind = z.enum(T.ActorKindValues) satisfies Codec<T.ActorKind>;
-
-const AgentRole = z.enum(T.AgentRoleValues) satisfies Codec<T.AgentRole>;
-
 export const Actor = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("user"),
@@ -74,8 +73,6 @@ export const Actor = z.discriminatedUnion("kind", [
   }),
 ]) satisfies Codec<T.Actor>;
 
-export const Outcome = z.enum(T.OutcomeValues) satisfies Codec<T.Outcome>;
-
 export const Spent = z.object({
   tokens: z.number(),
   cny: z.exactOptional(z.number()),
@@ -92,18 +89,10 @@ export const Preview = z.object({
 
 export const Applied = z.object({ seq: z.number() }) satisfies Codec<T.Applied>;
 
-const KeySource = z.enum(T.KeySourceValues) satisfies Codec<T.KeySource>;
-
 export const KeyStatus = z.object({
   source: KeySource.nullable(),
   hint: z.exactOptional(z.string()),
 }) satisfies Codec<T.KeyStatus>;
-
-export const Locale = z.enum(T.LocaleValues) satisfies Codec<T.Locale>;
-
-export const CompareAnnotationSide = z.enum(T.CompareAnnotationSideValues) satisfies Codec<T.CompareAnnotationSide>;
-
-export const CompareAnnotationTone = z.enum(T.CompareAnnotationToneValues) satisfies Codec<T.CompareAnnotationTone>;
 
 export const CompareImage = z.object({
   attachment: z.exactOptional(z.string()),

@@ -7,6 +7,7 @@
 mod chat;
 mod content;
 mod dispatch;
+pub(crate) mod external;
 mod issue;
 mod memory;
 mod plan;

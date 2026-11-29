@@ -4,8 +4,11 @@ use arc_swap::{ArcSwap, Guard as SnapshotGuard};
 use parking_lot::RwLock;
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, broadcast};
 use vibevalley_core::SliceMask;
+use vibevalley_core::note::links::extract_markdown_links;
 use vibevalley_i18n::t;
-use vibevalley_protocol::{ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, ParticipantId, SubjectKind, UserMention};
+use vibevalley_protocol::{
+    ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, EntityKind, EntityRef, NoteLinkRef, ParticipantId, RelationKind, SubjectKind, UserMention,
+};
 
 use super::dispatch;
 use super::model::{ChatModel, Inner, Q, WriteTx};
@@ -53,18 +56,7 @@ impl Chat {
             (local_user.as_str(), "user", t("server.channel.name.user", &[])),
             ("system", "system", "VibeValley".to_string()),
         ] {
-            channels
-                .upsert_participant(&ParticipantRow {
-                    id: id.into(),
-                    kind: kind.into(),
-                    name,
-                    agent_id: None,
-                    home_id: None,
-                    joined_at: at,
-                    left_at: None,
-                })
-                .await
-                .q()?;
+            channels.upsert_participant(&ParticipantRow::directory(id, kind, name, None, at)).await.q()?;
         }
         channels
             .add_participant(DEFAULT_ORCHESTRATOR, "agent", &t("server.channel.name.orchestrator", &[]), at)
@@ -73,15 +65,11 @@ impl Chat {
         if channels.default_id().await.q()?.is_none() {
             let id = new_id();
             channels.create_channel(&id, true, FIRST_CHANNEL, None, None, at).await.q()?;
-            channels.add_member(&id, DEFAULT_ORCHESTRATOR, "manual", 0).await.q()?;
+            channels.add_member(&id, DEFAULT_ORCHESTRATOR, 0).await.q()?;
         }
+        let system_links = ctx.service.link.list_links_by_kind(RelationKind::PrimaryThread).await.q()?;
         let mut model = ChatModel::default();
-        model.load(
-            channels.all_channels().await.q()?,
-            channels.participants().await.q()?,
-            channels.read_cursors_of(&local_user).await.q()?,
-            &channels.all_members().await.q()?,
-        );
+        model.load(channels.all_channels().await.q()?, channels.participants().await.q()?, system_links);
         let snapshot = Arc::new(ArcSwap::from_pointee(model.clone()));
         let (events, _events_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
         let (removals, _removals_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
@@ -196,10 +184,10 @@ impl Chat {
     }
 
     fn publish_message(&self, inner: &mut Inner, row: &MsgRow, answers: Option<String>) {
-        let ch = inner.model.channel(&row.channel_id);
-        let thread = ch
-            .filter(|c| c.r#type != "channel" && c.subject_kind.as_deref() == Some("issue"))
-            .and_then(|c| c.subject_id.clone());
+        let thread = inner
+            .model
+            .thread_topic(&row.channel_id)
+            .and_then(|(k, id)| (k == SubjectKind::Issue).then_some(id));
         let message = to_message(row);
         let has_user_mention = message.mentions.iter().any(|m| ParticipantId::parse(m).is_some_and(|p| p.is_human()));
         let _ = self.message_events.send(ChannelMessageEvent::Posted {
@@ -337,8 +325,13 @@ impl Chat {
                     .cloned()
                     .ok_or_else(|| internal(format!("no participant {}", w.from)))?;
                 let id = new_id();
-                let system_code = w.meta.as_ref().and_then(|m| m.code.as_deref()).filter(|c| !c.is_empty()).map(str::to_owned);
-                let meta = meta_text(w.meta.as_ref());
+                let (mentions, named) = wtx.prepare_mentions(&w.channel, w.kind.as_str(), &w.text);
+                let mut msg_meta = w.meta.clone().unwrap_or_default();
+                if !mentions.is_empty() {
+                    msg_meta.mentions = Some(mentions);
+                }
+                let system_code = msg_meta.code.as_deref().filter(|c| !c.is_empty()).map(str::to_owned);
+                let meta = meta_text(Some(&msg_meta));
                 let at = now();
                 let send_key = w.send_key.clone().filter(|k| !k.is_empty());
                 let revision = channels.bump_revision_in_tx(&wtx.tx, &w.channel).await.q()?;
@@ -349,6 +342,9 @@ impl Chat {
                             id: &id,
                             channel_id: &w.channel,
                             sender: &w.from,
+                            sender_kind: &sender.kind,
+                            sender_name: &sender.name,
+                            sender_agent: sender.agent_id.as_deref(),
                             kind: w.kind.as_str(),
                             body: &w.text,
                             meta: meta.as_deref(),
@@ -362,7 +358,24 @@ impl Chat {
                     .await
                     .q()?;
                 wtx.touch_channel(&w.channel, number).await?;
-                let inserted = MsgRow {
+                let mut parsed_links = extract_markdown_links(&w.text);
+                if let Some(card) = &msg_meta.note {
+                    parsed_links.push(NoteLinkRef {
+                        kind: EntityKind::Note,
+                        id: card.id.clone(),
+                        relation: RelationKind::Embed,
+                        title: Some(card.title.clone()),
+                    });
+                }
+                if !parsed_links.is_empty() {
+                    self.ctx
+                        .service
+                        .link
+                        .replace_parsed_links_in_tx(&wtx.tx, &EntityRef::Message { id: id.clone() }, &parsed_links, &w.from, at)
+                        .await
+                        .q()?;
+                }
+                let row = MsgRow {
                     id: id.clone(),
                     channel_id: w.channel.clone(),
                     number,
@@ -382,7 +395,7 @@ impl Chat {
                     sender_kind: sender.kind,
                     sender_agent: sender.agent_id,
                 };
-                let (row, absent) = wtx.settle(inserted).await?;
+                let absent = wtx.settle_after_insert(&row, &named).await?;
                 if let Some(by) = &w.read_by {
                     wtx.set_read(by, &w.channel, number, now()).await?;
                 }
@@ -393,7 +406,8 @@ impl Chat {
                     Some(subject) => wtx.thread_for(&id, number, &w.channel, subject).await?,
                     None => String::new(),
                 };
-                let hop_limit_hit = if row.kind != "notice"
+                let hop_limit_hit = if !w.skip_dispatch
+                    && row.kind != "notice"
                     && let Some(posted) = wtx.committed_from(&row)
                 {
                     let plan = dispatch::plan_deliveries(&wtx.model, &mut wtx.reach, &posted, at);

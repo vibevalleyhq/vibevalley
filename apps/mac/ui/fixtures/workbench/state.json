@@ -269,12 +269,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i18"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795834675812,
         "runs": 2,
         "phase": {
@@ -305,12 +300,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i17"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795834675812,
         "runs": 2,
         "phase": {
@@ -336,12 +326,7 @@
           "repo": "vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i12"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795819195812,
         "runs": 2,
         "phase": {

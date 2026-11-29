@@ -7,7 +7,7 @@ use vibevalley_runtime::oar::{
     EventKind, Registry, SubagentPlanStatus, SubagentPlanStep, SubagentStatus,
     scripted::{Script, ScriptedRuntime, Step},
 };
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 fn open(home: &Path) -> App {
     let mut steps = vec![
@@ -66,13 +66,13 @@ fn open(home: &Path) -> App {
         "scripted",
         Script::new().turn(steps).turn(vec![Step::text("next")]),
     )));
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         ..Config::under(home)
-    })
+    }))
     .unwrap()
 }
 
@@ -94,9 +94,10 @@ fn regression_child_progress_outlives_log_retention_and_reopen() {
     call(&server, "issue.status.update", json!({"id":id,"status":"todo"}));
 
     let session = until("completed business round", || {
+        let issues = vibevalley_runtime::rt::block_on(server.test_internals().board.issues_async()).unwrap_or_default();
         crate::support::board_sessions(server.test_internals().board)
             .into_iter()
-            .find(|s| s.issue_id() == Some(id) && s.last_run.is_some())
+            .find(|s| vibevalley_protocol::session_issue_id(&issues, &s.id) == Some(id) && s.last_run.is_some())
     });
     let session_id = session.id.as_str();
     let summary = call(&server, "session.get", json!({"id":session_id}))["subagents"].clone();
@@ -127,7 +128,7 @@ fn regression_child_progress_outlives_log_retention_and_reopen() {
         log.len(),
         "cursor pagination must reconstruct full SQLite log without gaps"
     );
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
     drop(server);
     let reopened = open(home.path());
     assert_eq!(call(&reopened, "session.get", json!({"id":session_id}))["subagents"], summary);
@@ -135,5 +136,5 @@ fn regression_child_progress_outlives_log_retention_and_reopen() {
     assert_eq!(reopened_page["events"].as_array().unwrap().len(), log.len());
     let runs = call(&reopened, "issue.run.list", json!({"id":id}));
     assert_eq!(runs[0]["subagents"], summary);
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }

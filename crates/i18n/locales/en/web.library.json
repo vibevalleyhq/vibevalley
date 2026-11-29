@@ -4,7 +4,6 @@
   "make": "Generate",
   "makeTitle": "Generate",
   "empty": "Nothing here yet",
-  "emptyHow": "Generate an image or speech, upload or drop in a file, or ask a helper in a channel to put what it found here.",
   "nothingShown": "Nothing matches these filters.",
   "drop": "Let go to put it in the library",
   "kind": {
@@ -68,6 +67,15 @@
   "content": {
     "title": "Notes",
     "new": "New",
+    "newFromTemplate": "From Template Center…",
+    "emptyTitle": "Start with a note or media item",
+    "emptyHint": "Write specs in Block Docs, track tables in Base, map flows on Canvas, or install interactive prototypes as desktop apps.",
+    "noteTypeHint": {
+      "doc": "Structured blocks, tables, math, and slide breaks",
+      "base": "Multi-view tables, filters, and Agent columns",
+      "canvas": "Infinite board with cards, stickies, and arrows",
+      "media": "Audio/video, storyboards, motion, and pins"
+    },
     "searchAll": "Search all notes…",
     "sidebarToggle": "Toggle notes sidebar",
     "recent": "All recent",
@@ -96,7 +104,7 @@
       "stopAudio": "Stop audio"
     },
     "templates": {
-      "title": "New note",
+      "title": "Template Center",
       "search": "Search templates…",
       "searchCount": "{n} matching templates",
       "empty": "No matching templates",
@@ -111,8 +119,8 @@
       },
       "items": {
         "noteBlank": {
-          "name": "Blank outline note",
-          "desc": "Single-column outline with nesting, todos, and wikilinks"
+          "name": "Blank block doc",
+          "desc": "Start clean and press / for headings, tables, checklists, and links"
         },
         "noteTech": {
           "name": "Tech spec outline",
@@ -765,7 +773,17 @@
         "sbS2Dialogue": "No browser chrome — just a focused Mac utility ready from Spotlight or your Dock.",
         "sbS3Scene": "Closing · Built for Flow",
         "sbS3Visual": "Close-up of the ring timer and oscilloscope pulsing smoothly inside the standalone applet.",
-        "sbS3Dialogue": "Offline-safe, instant launch, crafted for daily focus and exploration."
+        "sbS3Dialogue": "Offline-safe, instant launch, crafted for daily focus and exploration.",
+        "artDocCalloutTitle": "Summary & Constraints",
+        "artDocLead": "Capture context, design decisions, and open review items.",
+        "artDocColItem": "Deliverable",
+        "artDocColOwner": "Lead",
+        "artDocColStatus": "Status",
+        "artDocRow1": "Design & boundary spec",
+        "artDocRow2": "Implementation & theme QA",
+        "artDocTodo": "Link related issues and invite reviewers",
+        "artProtoBadge": "Sandbox App",
+        "artProtoCta": "Run Sample Action"
       }
     },
     "search": {

@@ -2,7 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Menu, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { BaseRow, BaseRunAgentColumnRequest, BaseUpsertRowRequest, DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
 import { Banner, Empty } from "../../design/layout";
@@ -18,7 +18,7 @@ import { BlockDocView } from "./BlockDocView";
 import { kindLabel, noteHref, noteIcon, useNote, useNotes } from "./NoteCard";
 import { NoteDirectoryView } from "./NoteDirectoryView";
 import { presenterHref } from "./slides";
-import { createBaseRowPage, noteBaseQuery, noteBaseSheetViewsQuery, noteDocQuery, noteLinksQuery } from "./store";
+import { createBaseHostActions, noteBaseQuery, noteDocQuery, noteLinksQuery } from "./store";
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
@@ -118,14 +118,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
     enabled: () => props.note.noteType === "base",
     keepPrevious: true,
   });
-  const baseViewsQuery = useQuery(() => noteBaseSheetViewsQuery(props.note.id), {
-    enabled: () => props.note.noteType === "base",
-  });
   const currentBaseSnap = computed(() => ready(baseSnap, undefined) ?? baseSnap.previous()?.value);
-  const currentBaseViews = computed(() => {
-    const sid = activeSheetId() ?? currentBaseSnap()?.activeSheetId;
-    return sid ? ready(baseViewsQuery, undefined)?.get(sid) : undefined;
-  });
   const baseError = computed(() => (baseSnap.error() !== undefined ? reasonOf(baseSnap.error()) : undefined));
   const notesList = computed(() => ready(allNotes, []));
   const issuesList = computed(() => board()?.issues ?? []);
@@ -167,28 +160,12 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
     });
   };
 
-  const upsertRow = async (req: BaseUpsertRowRequest) => {
-    await act.run(async () => {
-      await api.note.base.upsertRow(req);
-      void queries.invalidate({ prefix: ["note-base", props.note.id] });
-    });
-  };
-
-  const runAgentColumn = async (req: BaseRunAgentColumnRequest) =>
-    act.run(async () => {
-      const res = await api.note.base.runAgentColumn(req);
-      toast(t("web.note.base.agentRanToast", { n: res.executed }));
-      void queries.invalidate({ prefix: ["note-base", props.note.id] });
-      return res;
-    });
-
-  const createPageForRow = async (row: BaseRow): Promise<NoteId | undefined> =>
-    act.run(async () => {
-      const createdId = await createBaseRowPage(props.note, row, activeSheetId());
-      void queries.invalidate({ prefix: ["notes"] });
-      void queries.invalidate({ prefix: ["note-base", props.note.id] });
-      return createdId;
-    });
+  const baseActions = createBaseHostActions({
+    note: () => props.note,
+    activeSheetId,
+    queries,
+    toast,
+  });
 
   return (
     <View class="min-h-0 min-w-0 flex-1">
@@ -269,7 +246,6 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
                 <BaseView
                   note={props.note}
                   snapshot={currentBaseSnap()}
-                  views={currentBaseViews()}
                   error={baseError()}
                   notes={notesList()}
                   issues={issuesList()}
@@ -280,11 +256,15 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
                     activeSheetId.set(sid || undefined);
                     activeViewId.set(vid || undefined);
                   }}
-                  onUpsertRow={upsertRow}
-                  onRunAgentColumn={runAgentColumn}
+                  onUpsertRow={baseActions.upsertRow}
+                  onMutateColumn={baseActions.mutateColumn}
+                  onMutateView={baseActions.mutateView}
+                  onMutateRow={baseActions.mutateRow}
+                  onSetRowInTree={baseActions.setRowInTree}
+                  onRunAgentColumn={baseActions.runAgentColumn}
                   onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                   onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
-                  onCreatePageForRow={createPageForRow}
+                  onCreatePageForRow={baseActions.createPageForRow}
                 />
               </If>
               <If when={props.note.noteType === "canvas"}>

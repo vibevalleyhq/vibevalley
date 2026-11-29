@@ -163,22 +163,10 @@ pub struct NoteVersion {
     pub by: String,
     pub by_name: String,
     pub at: i64,
-    pub channel: String,
-    pub number: Option<i64>,
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct NoteSaid {
-    pub channel: String,
-    pub number: i64,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -189,15 +177,23 @@ pub struct NoteCover {
     pub url: String,
     /// Stored cover MIME type (`image/png`, `image/jpeg`, or `image/webp`).
     pub mime: String,
-    /// Collaborative `seq` the cover was captured from.
+    /// Collaborative `seq` the cover was captured or saved from.
     pub seq: i64,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Note-relative asset path when persisted in `<note>/asset/cover.<ext>`.
+    pub asset_path: Option<String>,
+    /// Normalized vertical crop focal point (`0.0..=1.0`).
+    pub focal_y: Option<JsNumber>,
+    /// Origin kind (`"upload" | "preset" | "ai" | "library" | "capture" | "asset"`).
+    pub source: Option<String>,
+    /// AI generation prompt when created via AI image generation.
+    pub prompt: Option<String>,
     pub updated_at: i64,
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -205,13 +201,105 @@ pub struct NoteCoverSetRequest {
     #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
     pub id: NoteId,
     /// Collaborative `seq` rendered when capturing this cover.
-    pub seq: i64,
+    pub seq: Option<i64>,
     /// Image MIME type (`image/png`, `image/jpeg`, or `image/webp`).
-    pub mime: String,
+    pub mime: Option<String>,
     /// Base64-encoded image bytes (max 2 MiB decoded).
-    pub data: String,
+    pub data: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Note-relative `asset/...` path or Papertrails preset (`preset:morning|day|evening|night|paper`).
+    pub asset_path: Option<String>,
+    /// Vertical crop focal point (`0.0..=1.0`).
+    pub focal_y: Option<JsNumber>,
+    pub source: Option<String>,
+    pub prompt: Option<String>,
+    /// When `true`, removes any cover image from the note.
+    pub clear: Option<bool>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteAssetImportRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub source_path: Option<String>,
+    pub attachment_id: Option<String>,
+    pub media_job_id: Option<String>,
+    pub url: Option<String>,
+    pub target_path: Option<String>,
+    pub append_media_block: Option<bool>,
+    pub after_block_id: Option<String>,
+    pub set_as_cover: Option<bool>,
+    pub focal_y: Option<JsNumber>,
+    pub source: Option<String>,
+    pub prompt: Option<String>,
+    pub caption: Option<String>,
+    pub origin: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteAssetImportResult {
+    pub note: Note,
+    pub asset_path: String,
+    pub file: NoteFileMeta,
+    pub cover: Option<NoteCover>,
+    pub appended_block_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum NotePdfPreset {
+    #[default]
+    Doc,
+    Slides,
+}
+
+impl NotePdfPreset {
+    pub const ALL: [NotePdfPreset; 2] = [NotePdfPreset::Doc, NotePdfPreset::Slides];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NotePdfPreset::Doc => "doc",
+            NotePdfPreset::Slides => "slides",
+        }
+    }
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteExportPdfRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub version: Option<i64>,
+    pub preset: Option<NotePdfPreset>,
+    pub include_speaker_notes: Option<bool>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteExportPdfResult {
+    pub path: String,
+    pub url: String,
+    pub filename: String,
+    pub bytes: u64,
+    pub page_count: u32,
+    pub bookmark_count: u32,
 }
 
 #[skip_serializing_none]
@@ -313,10 +401,8 @@ pub struct Note {
     #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
     pub parent_id: Option<NoteId>,
     pub sort_order: i64,
-    pub channel: Option<String>,
-    pub said: Option<NoteSaid>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
-    pub issue: Option<IssueId>,
+    /// When `Some(false)`, hides internal backing pages (e.g. embedded issue body notes or BaseRow pages) from the PageTree by default.
+    pub in_tree: Option<bool>,
     pub by: String,
     pub by_name: String,
     /// Latest immutable snapshot version number; 0 before any snapshot is cut.
@@ -551,6 +637,7 @@ pub struct NoteRequest {
     #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
     pub parent_id: Option<NoteId>,
     pub sort_order: Option<i64>,
+    pub in_tree: Option<bool>,
     pub content: Option<String>,
     pub files: Option<Vec<NoteFileWriteItem>>,
     pub announce: Option<bool>,
@@ -584,6 +671,7 @@ pub struct NoteUpdateRequest {
     /// Parent note id; "" clears parent (moves to root).
     pub parent_id: Option<String>,
     pub sort_order: Option<i64>,
+    pub in_tree: Option<bool>,
     /// Linked issue id or number; "" clears the linked issue.
     #[serde(default)]
     pub issue: Option<String>,
@@ -1110,45 +1198,230 @@ pub struct NoteCollabImportResult {
 }
 
 // ============================================================================
-// Page Tree & Bidirectional Links (#131)
+// Page Tree & Unified Cross-System Entity Links (#131, #180)
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum LinkEntityKind {
-    #[serde(rename = "note")]
-    Note,
-    #[serde(rename = "issue")]
+#[serde(rename_all = "snake_case")]
+pub enum EntityKind {
+    Channel,
+    Message,
     Issue,
+    Project,
+    Note,
+    Session,
+    Pull,
 }
 
-impl LinkEntityKind {
-    pub const ALL: [LinkEntityKind; 2] = [LinkEntityKind::Note, LinkEntityKind::Issue];
+impl EntityKind {
+    pub const ALL: [EntityKind; 7] = [
+        EntityKind::Channel,
+        EntityKind::Message,
+        EntityKind::Issue,
+        EntityKind::Project,
+        EntityKind::Note,
+        EntityKind::Session,
+        EntityKind::Pull,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            LinkEntityKind::Note => "note",
-            LinkEntityKind::Issue => "issue",
+            EntityKind::Channel => "channel",
+            EntityKind::Message => "message",
+            EntityKind::Issue => "issue",
+            EntityKind::Project => "project",
+            EntityKind::Note => "note",
+            EntityKind::Session => "session",
+            EntityKind::Pull => "pull",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "channel" | "talk" => Some(EntityKind::Channel),
+            "message" => Some(EntityKind::Message),
+            "issue" => Some(EntityKind::Issue),
+            "project" | "repo" => Some(EntityKind::Project),
+            "note" => Some(EntityKind::Note),
+            "session" => Some(EntityKind::Session),
+            "pull" => Some(EntityKind::Pull),
+            _ => None,
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum LinkRelation {
-    #[serde(rename = "link")]
+#[serde(rename_all = "snake_case")]
+pub enum RelationKind {
     Link,
-    #[serde(rename = "embed")]
     Embed,
+    Mentions,
+    PrimaryThread,
+    Discusses,
+    PrimaryProject,
+    InProject,
+    Related,
+    Duplicate,
+    HelperSession,
 }
 
-impl LinkRelation {
-    pub const ALL: [LinkRelation; 2] = [LinkRelation::Link, LinkRelation::Embed];
+impl RelationKind {
+    pub const ALL: [RelationKind; 10] = [
+        RelationKind::Link,
+        RelationKind::Embed,
+        RelationKind::Mentions,
+        RelationKind::PrimaryThread,
+        RelationKind::Discusses,
+        RelationKind::PrimaryProject,
+        RelationKind::InProject,
+        RelationKind::Related,
+        RelationKind::Duplicate,
+        RelationKind::HelperSession,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            LinkRelation::Link => "link",
-            LinkRelation::Embed => "embed",
+            RelationKind::Link => "link",
+            RelationKind::Embed => "embed",
+            RelationKind::Mentions => "mentions",
+            RelationKind::PrimaryThread => "primary_thread",
+            RelationKind::Discusses => "discusses",
+            RelationKind::PrimaryProject => "primary_project",
+            RelationKind::InProject => "in_project",
+            RelationKind::Related => "related",
+            RelationKind::Duplicate => "duplicate",
+            RelationKind::HelperSession => "helper_session",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "link" => Some(RelationKind::Link),
+            "embed" => Some(RelationKind::Embed),
+            "mentions" => Some(RelationKind::Mentions),
+            "primary_thread" => Some(RelationKind::PrimaryThread),
+            "discusses" => Some(RelationKind::Discusses),
+            "primary_project" => Some(RelationKind::PrimaryProject),
+            "in_project" => Some(RelationKind::InProject),
+            "related" => Some(RelationKind::Related),
+            "duplicate" => Some(RelationKind::Duplicate),
+            "helper_session" => Some(RelationKind::HelperSession),
+            _ => None,
+        }
+    }
+
+    pub fn is_system_slot(self) -> bool {
+        matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject | RelationKind::HelperSession)
+    }
+
+    pub fn is_primary_slot(self) -> bool {
+        matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject)
+    }
+
+    pub fn is_symmetric(self) -> bool {
+        matches!(self, RelationKind::Related)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum LinkOrigin {
+    Parsed,
+    Explicit,
+    Agent,
+}
+
+impl LinkOrigin {
+    pub const ALL: [LinkOrigin; 3] = [LinkOrigin::Parsed, LinkOrigin::Explicit, LinkOrigin::Agent];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkOrigin::Parsed => "parsed",
+            LinkOrigin::Explicit => "explicit",
+            LinkOrigin::Agent => "agent",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "parsed" => Some(LinkOrigin::Parsed),
+            "explicit" => Some(LinkOrigin::Explicit),
+            "agent" => Some(LinkOrigin::Agent),
+            _ => None,
+        }
+    }
+}
+
+/// Strongly typed entity reference in the unified cross-system `entity_link` graph.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EntityRef {
+    Channel {
+        id: String,
+    },
+    Message {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::MessageId"))]
+        id: MessageId,
+    },
+    Issue {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+        id: IssueId,
+    },
+    Project {
+        id: String,
+    },
+    Note {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        id: NoteId,
+    },
+    Session {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
+        id: SessionId,
+    },
+    Pull {
+        id: String,
+    },
+}
+
+impl EntityRef {
+    pub fn entity_kind(&self) -> EntityKind {
+        match self {
+            EntityRef::Channel { .. } => EntityKind::Channel,
+            EntityRef::Message { .. } => EntityKind::Message,
+            EntityRef::Issue { .. } => EntityKind::Issue,
+            EntityRef::Project { .. } => EntityKind::Project,
+            EntityRef::Note { .. } => EntityKind::Note,
+            EntityRef::Session { .. } => EntityKind::Session,
+            EntityRef::Pull { .. } => EntityKind::Pull,
+        }
+    }
+
+    pub fn id(&self) -> &str {
+        match self {
+            EntityRef::Channel { id }
+            | EntityRef::Message { id }
+            | EntityRef::Issue { id }
+            | EntityRef::Project { id }
+            | EntityRef::Note { id }
+            | EntityRef::Session { id }
+            | EntityRef::Pull { id } => id.as_str(),
+        }
+    }
+
+    pub fn from_parts(kind: EntityKind, id: impl Into<String>) -> Self {
+        let id = id.into();
+        match kind {
+            EntityKind::Channel => EntityRef::Channel { id },
+            EntityKind::Message => EntityRef::Message { id },
+            EntityKind::Issue => EntityRef::Issue { id },
+            EntityKind::Project => EntityRef::Project { id },
+            EntityKind::Note => EntityRef::Note { id },
+            EntityKind::Session => EntityRef::Session { id },
+            EntityKind::Pull => EntityRef::Pull { id },
         }
     }
 }
@@ -1159,9 +1432,9 @@ impl LinkRelation {
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct NoteLinkRef {
-    pub kind: LinkEntityKind,
+    pub kind: EntityKind,
     pub id: String,
-    pub relation: LinkRelation,
+    pub relation: RelationKind,
     pub title: Option<String>,
 }
 
@@ -1183,13 +1456,16 @@ pub struct NoteTreeMoveRequest {
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
-pub struct NoteLink {
+pub struct EntityLink {
     pub id: String,
-    pub source_kind: LinkEntityKind,
+    pub source_kind: EntityKind,
     pub source_id: String,
-    pub target_kind: LinkEntityKind,
+    pub kind: RelationKind,
+    pub target_kind: EntityKind,
     pub target_id: String,
-    pub relation: LinkRelation,
+    pub origin: LinkOrigin,
+    pub reason: Option<String>,
+    pub created_by: String,
     pub title: Option<String>,
     pub note_type: Option<NoteType>,
     pub created_at: i64,
@@ -1200,9 +1476,11 @@ pub struct NoteLink {
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
-pub struct NoteLinkListRequest {
-    pub entity_kind: LinkEntityKind,
+pub struct EntityLinkListRequest {
+    pub entity_kind: EntityKind,
     pub entity_id: String,
+    pub kind: Option<RelationKind>,
+    pub origin: Option<LinkOrigin>,
 }
 
 #[skip_serializing_none]
@@ -1210,9 +1488,33 @@ pub struct NoteLinkListRequest {
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
-pub struct NoteLinkListResult {
-    pub outgoing: Vec<NoteLink>,
-    pub backlinks: Vec<NoteLink>,
+pub struct EntityLinkListResult {
+    pub outgoing: Vec<EntityLink>,
+    pub backlinks: Vec<EntityLink>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct EntityLinkUpsertRequest {
+    pub source: EntityRef,
+    pub kind: RelationKind,
+    pub target: EntityRef,
+    pub origin: Option<LinkOrigin>,
+    pub reason: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct EntityLinkDeleteRequest {
+    pub source: EntityRef,
+    pub kind: RelationKind,
+    pub target: EntityRef,
 }
 
 // ============================================================================
@@ -1528,6 +1830,86 @@ pub struct NoteReviewSyncResult {
     pub base_snapshot: BaseViewSnapshot,
 }
 
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct SvgArtifactStep {
+    pub step: u32,
+    pub title: String,
+    pub summary: Option<String>,
+    pub focus_nodes: Option<Vec<String>>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct SvgNodeAnnotation {
+    pub node_id: String,
+    pub title: String,
+    pub detail: String,
+    pub badge: Option<String>,
+    pub link: Option<String>,
+    pub state_patch_json: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum EmbedKind {
+    Youtube,
+    Bilibili,
+    Twitter,
+    Github,
+    Figma,
+    Web,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum EmbedDisplayMode {
+    Card,
+    Player,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedMeta {
+    pub provider: EmbedKind,
+    pub canonical_url: String,
+    pub embed_url: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub author_name: Option<String>,
+    pub author_handle: Option<String>,
+    pub avatar_url: Option<String>,
+    pub site_name: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub favicon_url: Option<String>,
+    pub published_at: Option<String>,
+    pub duration_secs: Option<u32>,
+    pub start_secs: Option<u32>,
+    pub page_num: Option<u32>,
+    pub bvid: Option<String>,
+    pub stats_label: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteEmbedUnfurlRequest {
+    pub url: String,
+}
+
 // ============================================================================
 // Block Doc Projection & Blocks (#31, #38, #39)
 // ============================================================================
@@ -1561,6 +1943,8 @@ pub struct DocChartSeries {
 #[serde(rename_all = "camelCase")]
 pub struct DocColumn {
     pub blocks: Vec<DocBlock>,
+    /// Optional column flex ratio (e.g. `1`, `2`) normalized across sibling columns.
+    pub width_ratio: Option<JsNumber>,
 }
 
 #[skip_serializing_none]
@@ -1660,6 +2044,88 @@ pub enum BlockKind {
     Toc { max_level: Option<u8> },
     #[serde(rename = "math", rename_all = "camelCase")]
     Math { expression: String, display: Option<bool> },
+    #[serde(rename = "typst", rename_all = "camelCase")]
+    Typst { source: String, title: Option<String> },
+    #[serde(rename = "svgArtifact", rename_all = "camelCase")]
+    SvgArtifact {
+        title: Option<String>,
+        svg_markup: String,
+        steps: Option<Vec<SvgArtifactStep>>,
+        annotations: Option<Vec<SvgNodeAnnotation>>,
+        widget_spec: Option<String>,
+    },
+    #[serde(rename = "embed", rename_all = "camelCase")]
+    Embed {
+        url: String,
+        mode: Option<EmbedDisplayMode>,
+        meta: Option<EmbedMeta>,
+        caption: Option<String>,
+    },
+    #[serde(rename = "motionScene", rename_all = "camelCase")]
+    MotionScene {
+        title: Option<String>,
+        source: String,
+        duration_secs: Option<JsNumber>,
+        poster_time_secs: Option<JsNumber>,
+        height: Option<u32>,
+        autoplay: Option<bool>,
+        loop_playback: Option<bool>,
+    },
+    #[serde(rename = "widget", rename_all = "camelCase")]
+    Widget {
+        widget_id: String,
+        title: Option<String>,
+        source: Option<String>,
+        props_json: Option<String>,
+        state_key: Option<String>,
+        height: Option<u32>,
+    },
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum DocMutationOp {
+    #[serde(rename = "insertBlock", rename_all = "camelCase")]
+    InsertBlock {
+        block: DocBlock,
+        parent_id: Option<String>,
+        column_index: Option<u32>,
+        after_block_id: Option<String>,
+    },
+    #[serde(rename = "updateBlock", rename_all = "camelCase")]
+    UpdateBlock { block: DocBlock },
+    #[serde(rename = "moveBlock", rename_all = "camelCase")]
+    MoveBlock {
+        block_id: String,
+        parent_id: Option<String>,
+        column_index: Option<u32>,
+        after_block_id: Option<String>,
+    },
+    #[serde(rename = "deleteBlock", rename_all = "camelCase")]
+    DeleteBlock { block_id: String },
+    #[serde(rename = "textDiff", rename_all = "camelCase")]
+    TextDiff {
+        block_id: String,
+        offset: u32,
+        delete_count: u32,
+        insert: String,
+    },
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteDocApplyOpsRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub ops: Vec<DocMutationOp>,
+    pub origin: Option<String>,
+    pub summary: Option<String>,
 }
 
 #[skip_serializing_none]
@@ -1745,10 +2211,16 @@ pub enum BaseColumnKind {
     NoteRef,
     #[serde(rename = "formula")]
     Formula,
+    #[serde(rename = "rating")]
+    Rating,
+    #[serde(rename = "progress")]
+    Progress,
+    #[serde(rename = "url")]
+    Url,
 }
 
 impl BaseColumnKind {
-    pub const ALL: [BaseColumnKind; 12] = [
+    pub const ALL: [BaseColumnKind; 15] = [
         BaseColumnKind::Text,
         BaseColumnKind::Number,
         BaseColumnKind::Select,
@@ -1761,12 +2233,16 @@ impl BaseColumnKind {
         BaseColumnKind::AgentAction,
         BaseColumnKind::NoteRef,
         BaseColumnKind::Formula,
+        BaseColumnKind::Rating,
+        BaseColumnKind::Progress,
+        BaseColumnKind::Url,
     ];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum BaseViewKind {
+    #[default]
     #[serde(rename = "table")]
     Table,
     #[serde(rename = "board")]
@@ -1786,6 +2262,14 @@ impl BaseViewKind {
 pub enum BaseSummaryOp {
     #[serde(rename = "count")]
     Count,
+    #[serde(rename = "countEmpty")]
+    CountEmpty,
+    #[serde(rename = "countFilled")]
+    CountFilled,
+    #[serde(rename = "percentFilled")]
+    PercentFilled,
+    #[serde(rename = "unique")]
+    Unique,
     #[serde(rename = "sum")]
     Sum,
     #[serde(rename = "avg")]
@@ -1797,8 +2281,12 @@ pub enum BaseSummaryOp {
 }
 
 impl BaseSummaryOp {
-    pub const ALL: [BaseSummaryOp; 5] = [
+    pub const ALL: [BaseSummaryOp; 9] = [
         BaseSummaryOp::Count,
+        BaseSummaryOp::CountEmpty,
+        BaseSummaryOp::CountFilled,
+        BaseSummaryOp::PercentFilled,
+        BaseSummaryOp::Unique,
         BaseSummaryOp::Sum,
         BaseSummaryOp::Avg,
         BaseSummaryOp::Min,
@@ -1815,6 +2303,28 @@ pub enum BaseFilterOp {
     Neq,
     #[serde(rename = "contains")]
     Contains,
+    #[serde(rename = "notContains")]
+    NotContains,
+    #[serde(rename = "startsWith")]
+    StartsWith,
+    #[serde(rename = "gt")]
+    Gt,
+    #[serde(rename = "gte")]
+    Gte,
+    #[serde(rename = "lt")]
+    Lt,
+    #[serde(rename = "lte")]
+    Lte,
+    #[serde(rename = "isAnyOf")]
+    IsAnyOf,
+    #[serde(rename = "isNoneOf")]
+    IsNoneOf,
+    #[serde(rename = "before")]
+    Before,
+    #[serde(rename = "after")]
+    After,
+    #[serde(rename = "isBetween")]
+    IsBetween,
     #[serde(rename = "notEmpty")]
     NotEmpty,
     #[serde(rename = "empty")]
@@ -1822,13 +2332,38 @@ pub enum BaseFilterOp {
 }
 
 impl BaseFilterOp {
-    pub const ALL: [BaseFilterOp; 5] = [
+    pub const ALL: [BaseFilterOp; 16] = [
         BaseFilterOp::Eq,
         BaseFilterOp::Neq,
         BaseFilterOp::Contains,
+        BaseFilterOp::NotContains,
+        BaseFilterOp::StartsWith,
+        BaseFilterOp::Gt,
+        BaseFilterOp::Gte,
+        BaseFilterOp::Lt,
+        BaseFilterOp::Lte,
+        BaseFilterOp::IsAnyOf,
+        BaseFilterOp::IsNoneOf,
+        BaseFilterOp::Before,
+        BaseFilterOp::After,
+        BaseFilterOp::IsBetween,
         BaseFilterOp::NotEmpty,
         BaseFilterOp::Empty,
     ];
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseFilterConjunction {
+    #[default]
+    #[serde(rename = "and")]
+    And,
+    #[serde(rename = "or")]
+    Or,
+}
+
+impl BaseFilterConjunction {
+    pub const ALL: [BaseFilterConjunction; 2] = [BaseFilterConjunction::And, BaseFilterConjunction::Or];
 }
 
 #[skip_serializing_none]
@@ -1855,7 +2390,33 @@ pub struct BaseAgentColumnConfig {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseColumnConstraints {
+    pub required: Option<bool>,
+    pub unique: Option<bool>,
+    pub strict_options: Option<bool>,
+    pub allow_create_option: Option<bool>,
+    pub max_selected: Option<u32>,
+    pub min: Option<JsNumber>,
+    pub max: Option<JsNumber>,
+    pub precision: Option<u32>,
+    pub min_len: Option<u32>,
+    pub max_len: Option<u32>,
+    pub pattern: Option<String>,
+    pub include_time: Option<bool>,
+    pub is_range: Option<bool>,
+    pub min_date: Option<String>,
+    pub max_date: Option<String>,
+    pub allowed_repo: Option<String>,
+    pub allowed_note_types: Option<Vec<NoteType>>,
+    pub rating_max: Option<u8>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -1867,6 +2428,11 @@ pub struct BaseColumn {
     pub agent_config: Option<BaseAgentColumnConfig>,
     pub formula: Option<String>,
     pub width: Option<u32>,
+    pub is_primary: Option<bool>,
+    pub description: Option<String>,
+    pub default_value: Option<BaseCellValue>,
+    pub constraints: Option<BaseColumnConstraints>,
+    pub frozen: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -1883,6 +2449,10 @@ pub enum BaseCellValue {
     Bool { value: bool },
     #[serde(rename = "strings", rename_all = "camelCase")]
     Strings { items: Vec<String> },
+    #[serde(rename = "progress", rename_all = "camelCase")]
+    Progress { current: JsNumber, total: Option<JsNumber> },
+    #[serde(rename = "dateRange", rename_all = "camelCase")]
+    DateRange { start: String, end: Option<String> },
     #[serde(rename = "issueRef", rename_all = "camelCase")]
     IssueRef {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
@@ -1915,8 +2485,9 @@ pub enum BaseCellValue {
 pub struct BaseRow {
     pub id: String,
     pub cells: BTreeMap<String, BaseCellValue>,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
-    pub page_note_id: Option<NoteId>,
+    #[serde(default, alias = "pageNoteId")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub note_id: NoteId,
     pub annotation_ref: Option<BaseAnnotationRef>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -1931,6 +2502,18 @@ pub struct BaseFilterRule {
     pub column_id: String,
     pub op: BaseFilterOp,
     pub value: Option<String>,
+    pub values: Option<Vec<String>>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseFilterGroup {
+    pub conjunction: BaseFilterConjunction,
+    pub rules: Vec<BaseFilterRule>,
+    pub groups: Option<Vec<BaseFilterGroup>>,
 }
 
 #[skip_serializing_none]
@@ -1954,7 +2537,87 @@ pub struct BaseSummaryConfig {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseDecoration {
+    pub cover_asset: Option<String>,
+    pub cover_focal_y: Option<JsNumber>,
+    pub icon: Option<String>,
+    pub accent: Option<String>,
+    pub subtitle: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseGalleryAspectRatio {
+    #[serde(rename = "2:3")]
+    Portrait2x3,
+    #[serde(rename = "16:9")]
+    Landscape16x9,
+    #[serde(rename = "1:1")]
+    Square1x1,
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+}
+
+impl BaseGalleryAspectRatio {
+    pub const ALL: [BaseGalleryAspectRatio; 4] = [
+        BaseGalleryAspectRatio::Portrait2x3,
+        BaseGalleryAspectRatio::Landscape16x9,
+        BaseGalleryAspectRatio::Square1x1,
+        BaseGalleryAspectRatio::Auto,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseGalleryFit {
+    #[default]
+    #[serde(rename = "cover")]
+    Cover,
+    #[serde(rename = "contain")]
+    Contain,
+}
+
+impl BaseGalleryFit {
+    pub const ALL: [BaseGalleryFit; 2] = [BaseGalleryFit::Cover, BaseGalleryFit::Contain];
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseGalleryCardSize {
+    #[serde(rename = "sm")]
+    Sm,
+    #[default]
+    #[serde(rename = "md")]
+    Md,
+    #[serde(rename = "lg")]
+    Lg,
+}
+
+impl BaseGalleryCardSize {
+    pub const ALL: [BaseGalleryCardSize; 3] = [BaseGalleryCardSize::Sm, BaseGalleryCardSize::Md, BaseGalleryCardSize::Lg];
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseGalleryConfig {
+    pub cover_column_id: Option<String>,
+    pub aspect_ratio: Option<BaseGalleryAspectRatio>,
+    pub fit: Option<BaseGalleryFit>,
+    pub card_size: Option<BaseGalleryCardSize>,
+    pub visible_columns: Option<Vec<String>>,
+    pub show_subtitle: Option<bool>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
@@ -1964,9 +2627,14 @@ pub struct BaseViewConfig {
     pub kind: BaseViewKind,
     pub group_by: Option<String>,
     pub hidden_columns: Option<Vec<String>>,
+    pub column_order: Option<Vec<String>>,
+    pub hide_empty_groups: Option<bool>,
     pub filters: Option<Vec<BaseFilterRule>>,
+    pub filter_group: Option<BaseFilterGroup>,
     pub sorts: Option<Vec<BaseSortRule>>,
     pub summaries: Option<Vec<BaseSummaryConfig>>,
+    pub gallery: Option<BaseGalleryConfig>,
+    pub decoration: Option<BaseDecoration>,
 }
 
 #[skip_serializing_none]
@@ -1980,6 +2648,7 @@ pub struct BaseSheet {
     pub columns: Vec<BaseColumn>,
     pub rows: Vec<BaseRow>,
     pub views: Vec<BaseViewConfig>,
+    pub decoration: Option<BaseDecoration>,
 }
 
 #[skip_serializing_none]
@@ -2040,6 +2709,9 @@ pub struct BaseViewSnapshot {
     pub active_sheet_id: String,
     pub active_view_id: String,
     pub active_view_kind: BaseViewKind,
+    pub active_view: BaseViewConfig,
+    pub views: Vec<BaseViewConfig>,
+    pub decoration: Option<BaseDecoration>,
     pub columns: Vec<BaseColumn>,
     pub rows: Vec<BaseRow>,
     pub groups: Vec<BaseGroupSnapshot>,
@@ -2058,6 +2730,146 @@ pub struct BaseUpsertRowRequest {
     pub sheet_id: Option<String>,
     pub row_id: Option<String>,
     pub cells: BTreeMap<String, BaseCellValue>,
+    pub origin: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseTemplateKind {
+    #[default]
+    #[serde(rename = "blank")]
+    Blank,
+    #[serde(rename = "book_shelf")]
+    BookShelf,
+    #[serde(rename = "game_library")]
+    GameLibrary,
+    #[serde(rename = "review_ledger")]
+    ReviewLedger,
+    #[serde(rename = "watchlist")]
+    Watchlist,
+}
+
+impl BaseTemplateKind {
+    pub const ALL: [BaseTemplateKind; 5] = [
+        BaseTemplateKind::Blank,
+        BaseTemplateKind::BookShelf,
+        BaseTemplateKind::GameLibrary,
+        BaseTemplateKind::ReviewLedger,
+        BaseTemplateKind::Watchlist,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseMutateOp {
+    #[default]
+    #[serde(rename = "add")]
+    Add,
+    #[serde(rename = "update")]
+    Update,
+    #[serde(rename = "delete")]
+    Delete,
+    #[serde(rename = "reorder")]
+    Reorder,
+    #[serde(rename = "upsert")]
+    Upsert,
+}
+
+impl BaseMutateOp {
+    pub const ALL: [BaseMutateOp; 5] = [
+        BaseMutateOp::Add,
+        BaseMutateOp::Update,
+        BaseMutateOp::Delete,
+        BaseMutateOp::Reorder,
+        BaseMutateOp::Upsert,
+    ];
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseCreateRequest {
+    pub title: String,
+    pub template: Option<BaseTemplateKind>,
+    pub decoration: Option<BaseDecoration>,
+    pub sheets: Option<Vec<BaseSheet>>,
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
+    pub parent_id: Option<NoteId>,
+    pub in_tree: Option<bool>,
+    pub channel: Option<String>,
+    pub issue: Option<String>,
+    pub announce: Option<bool>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseCreateResult {
+    pub note: Note,
+    pub snapshot: BaseViewSnapshot,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseColumnMutateRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub sheet_id: Option<String>,
+    pub op: BaseMutateOp,
+    pub column: Option<BaseColumn>,
+    pub column_id: Option<String>,
+    pub column_ids: Option<Vec<String>>,
+    pub origin: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseViewMutateRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub sheet_id: Option<String>,
+    pub op: BaseMutateOp,
+    pub view: Option<BaseViewConfig>,
+    pub view_id: Option<String>,
+    pub sheet_decoration: Option<BaseDecoration>,
+    pub origin: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseRowMutateItem {
+    pub row_id: Option<String>,
+    pub cells: BTreeMap<String, BaseCellValue>,
+    pub doc_blocks: Option<Vec<DocBlock>>,
+    pub cover_asset_path: Option<String>,
+    pub cover_column_id: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseRowMutateRequest {
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+    pub id: NoteId,
+    pub sheet_id: Option<String>,
+    pub op: BaseMutateOp,
+    pub rows: Option<Vec<BaseRowMutateItem>>,
+    pub row_ids: Option<Vec<String>>,
     pub origin: Option<String>,
 }
 
@@ -2098,9 +2910,13 @@ crate::typescript::module! {
     NoteFileEncoding,
     NoteCard,
     NoteVersion,
-    NoteSaid,
     NoteCover,
     NoteCoverSetRequest,
+    NoteAssetImportRequest,
+    NoteAssetImportResult,
+    NotePdfPreset,
+    NoteExportPdfRequest,
+    NoteExportPdfResult,
     NotePreviewOutlineItem,
     NotePreviewSwatch,
     NotePreviewKpi,
@@ -2159,13 +2975,17 @@ crate::typescript::module! {
     NoteCollabExportResult,
     NoteCollabImportRequest,
     NoteCollabImportResult,
-    LinkEntityKind,
-    LinkRelation,
+    EntityKind,
+    RelationKind,
+    LinkOrigin,
+    EntityRef,
     NoteLinkRef,
     NoteTreeMoveRequest,
-    NoteLink,
-    NoteLinkListRequest,
-    NoteLinkListResult,
+    EntityLink,
+    EntityLinkListRequest,
+    EntityLinkListResult,
+    EntityLinkUpsertRequest,
+    EntityLinkDeleteRequest,
     MediaAnnotationKind,
     MediaAnnotationSeverity,
     MediaAnnotationStatus,
@@ -2184,23 +3004,39 @@ crate::typescript::module! {
     DocKpiItem,
     DocChartSeries,
     DocColumn,
+    SvgArtifactStep,
+    SvgNodeAnnotation,
+    EmbedKind,
+    EmbedDisplayMode,
+    EmbedMeta,
+    NoteEmbedUnfurlRequest,
     BlockKind,
     DocBlock,
     DocView,
+    DocMutationOp,
     NoteDocViewRequest,
     NoteDocAppendBlockRequest,
+    NoteDocApplyOpsRequest,
     BaseColumnKind,
     BaseViewKind,
     BaseSummaryOp,
     BaseFilterOp,
+    BaseFilterConjunction,
     BaseSelectOption,
     BaseAgentColumnConfig,
+    BaseColumnConstraints,
     BaseColumn,
     BaseCellValue,
     BaseRow,
     BaseFilterRule,
+    BaseFilterGroup,
     BaseSortRule,
     BaseSummaryConfig,
+    BaseDecoration,
+    BaseGalleryAspectRatio,
+    BaseGalleryFit,
+    BaseGalleryCardSize,
+    BaseGalleryConfig,
     BaseViewConfig,
     BaseSheet,
     BaseSheetMeta,
@@ -2209,6 +3045,14 @@ crate::typescript::module! {
     BaseViewRequest,
     BaseViewSnapshot,
     BaseUpsertRowRequest,
+    BaseTemplateKind,
+    BaseMutateOp,
+    BaseCreateRequest,
+    BaseCreateResult,
+    BaseColumnMutateRequest,
+    BaseViewMutateRequest,
+    BaseRowMutateItem,
+    BaseRowMutateRequest,
     BaseRunAgentColumnRequest,
     BaseRunAgentColumnResult];
     aliases: [];

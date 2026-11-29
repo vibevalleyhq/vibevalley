@@ -59,7 +59,8 @@
               "words": "none"
             }
           ]
-        }
+        },
+        "bodyNoteId": "note_iss_i1"
       }
     ],
     "boardSummary": {
@@ -104,12 +105,7 @@
           "repo": "~/vibevalley",
           "permissionMode": "bypass"
         },
-        "bindings": [
-          {
-            "kind": "issue",
-            "id": "i1"
-          }
-        ],
+        "bindings": [],
         "hiredAt": 1795193963624,
         "runs": 1,
         "spent": {

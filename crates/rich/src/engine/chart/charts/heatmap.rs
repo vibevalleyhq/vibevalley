@@ -1,4 +1,5 @@
 use crate::engine::chart::color::{Rgb, interpolate_ramp, parse_rgb};
+use crate::engine::chart::hit_map::{ChartHitMap, ChartPointHit};
 use crate::engine::chart::layout::{AXIS_TITLE_FONT, CategoryXPlan, ChromeLayout, DATA_LABEL_FONT, DrawCtx, Rect, ResolvedLegend, TICK_FONT};
 use crate::engine::chart::measure::truncate_text;
 use crate::engine::chart::scale::format_value;
@@ -6,7 +7,7 @@ use crate::engine::chart::spec::{ChartSpec, HeatmapScale, HeatmapSpec};
 use crate::engine::chart::svg::{DominantBaseline, Paint, SvgBuilder, TextAnchor, TextStyle};
 use crate::engine::chart::theme::PaintTokens;
 
-pub(crate) fn render(spec: &ChartSpec, hm: &HeatmapSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render(spec: &ChartSpec, hm: &HeatmapSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let chrome = ChromeLayout::compute(spec, ctx, &[], ResolvedLegend::None);
     chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
@@ -69,6 +70,9 @@ pub(crate) fn render(spec: &ChartSpec, hm: &HeatmapSpec, ctx: DrawCtx<'_>, svg: 
     let default_mid = if min_v < 0.0 && max_v > 0.0 { 0.0 } else { (min_v + max_v) * 0.5 };
     let midpoint = hm.midpoint.unwrap_or(default_mid);
 
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
+    hit_map.set_plot(grid);
+    hit_map.categories = hm.x_labels.clone();
     svg.open_group("series");
     let mut cell_labels: Vec<(f64, f64, String, String)> = Vec::new();
     for (r_idx, row) in hm.values.iter().enumerate() {
@@ -85,8 +89,25 @@ pub(crate) fn render(spec: &ChartSpec, hm: &HeatmapSpec, ctx: DrawCtx<'_>, svg: 
                     let hex = rgb.to_hex();
                     svg.rect(x, y, w, h, Some(radius), Paint::fill(&hex));
 
+                    let txt = format_value(*v, hm.value_format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals);
+                    let x_lbl = hm.x_labels.get(c_idx).map(String::as_str).unwrap_or("");
+                    let y_lbl = hm.y_labels.get(r_idx).map(String::as_str).unwrap_or("");
+                    hit_map.points.push(ChartPointHit {
+                        series_index: r_idx,
+                        series_name: y_lbl.to_owned(),
+                        category: if x_lbl.is_empty() { y_lbl.to_owned() } else { format!("{x_lbl} · {y_lbl}") },
+                        color: hex.clone(),
+                        value: *v,
+                        formatted_value: txt.clone(),
+                        delta: None,
+                        formatted_delta: None,
+                        x_norm: hit_map.norm_x(x + w * 0.5),
+                        y_norm: hit_map.norm_y(y + h * 0.5),
+                        rect_norm: Some(hit_map.norm_rect(x, y, w, h)),
+                        pie_sector: None,
+                    });
+
                     if show_values {
-                        let txt = format_value(*v, hm.value_format, spec.y_axis.currency_symbol.as_deref(), spec.y_axis.decimals);
                         let tw = ctx.measurer.measure(&txt, DATA_LABEL_FONT, false).width;
                         if tw <= w - 4.0 && DATA_LABEL_FONT <= h - 2.0 {
                             let ink = rgb.contrast_ink("#1c1917", "#fcfcfb");
@@ -234,6 +255,7 @@ pub(crate) fn render(spec: &ChartSpec, hm: &HeatmapSpec, ctx: DrawCtx<'_>, svg: 
         );
         svg.close_group();
     }
+    hit_map
 }
 
 fn resolve_ramp(scale: &HeatmapScale, tokens: &PaintTokens) -> Vec<Rgb> {

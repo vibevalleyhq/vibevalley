@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type Note, type NotePreview, type NoteType } from "@vibevalley/protocol";
+import { type LibraryItem, localUserParticipant, type Note, type NotePreview, type NoteType, type SliceBundle } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
@@ -39,8 +39,12 @@ function makeNote(over: {
   };
 }
 
-async function mountLibrary(notes: readonly Note[], configure?: (fake: FakeHost) => void, opts?: { readonly colorScheme?: "light" | "dark" }) {
-  const fake = fakeHost(scenarios.typical, { route: "/library", locale: "en" });
+async function mountLibrary(
+  notes: readonly Note[],
+  configure?: (fake: FakeHost) => void,
+  opts?: { readonly colorScheme?: "light" | "dark"; readonly state?: SliceBundle },
+) {
+  const fake = fakeHost({ state: opts?.state ?? scenarios.typical.state, responses: scenarios.typical.responses }, { route: "/library", locale: "en" });
   fake.respond("note.list", () => notes);
   fake.respond("note.type.list", () => []);
   fake.respond("host.appletList", () => []);
@@ -251,38 +255,102 @@ test("Library sidebar shows compact Notion-style nav with auto-hidden Pinned, ho
 
 test("LibraryPage filters notes and media by repo, issue, and channel and collapses filter bar on narrow widths", async () => {
   setLocale("en");
+  const baseIssue = scenarios.typical.state.board.issues.find((i) => i.repo === "vibevalley") ?? scenarios.typical.state.board.issues[0];
+  const baseSession = scenarios.typical.state.sessions.sessions[0];
+  const linkedIssue = {
+    ...baseIssue,
+    repo: "vibevalley",
+    assignments: [
+      {
+        id: "asgn-lib",
+        issue: baseIssue.id,
+        agent: "laozhou",
+        assignedAt: SCENARIO_NOW - 10_000,
+        executions: [{ kind: "worker" as const, session: baseSession.id, startedAt: SCENARIO_NOW - 10_000 }],
+      },
+    ],
+  };
+  const baseChat = scenarios.typical.state.collab.chat!;
+  const baseChannel = baseChat.channels[0];
+  const customState: SliceBundle = {
+    ...scenarios.typical.state,
+    board: {
+      ...scenarios.typical.state.board,
+      issues: scenarios.typical.state.board.issues.map((i) => (i.id === linkedIssue.id ? linkedIssue : i)),
+    },
+    collab: {
+      ...scenarios.typical.state.collab,
+      chat: {
+        ...baseChat,
+        channels: [
+          {
+            ...baseChannel,
+            id: "general",
+            name: "general",
+            title: "General",
+            default: true,
+            repo: "vibevalley",
+          },
+          {
+            ...baseChannel,
+            id: "marketing",
+            name: "marketing",
+            title: "Marketing",
+            default: false,
+            repo: "site",
+          },
+        ],
+      },
+    },
+    sessions: {
+      ...scenarios.typical.state.sessions,
+      sessions: scenarios.typical.state.sessions.sessions.map((s) => (s.id === baseSession.id ? { ...s, bindings: [{ kind: "channel", id: "general" }] } : s)),
+    },
+  };
+  const mediaItems: LibraryItem[] = [
+    {
+      attachment: { id: "m-vv", name: "vv-arch.png", type: "image/png", size: 256 },
+      origin: { kind: "fetched", agent: "laozhou", session: baseSession.id, from: { path: "vv-arch.png" } },
+      addedAt: SCENARIO_NOW - 5_000,
+      lastAt: SCENARIO_NOW - 5_000,
+    },
+    {
+      attachment: { id: "m-site", name: "site-hero.png", type: "image/png", size: 256 },
+      origin: { kind: "uploaded", channel: "marketing" },
+      addedAt: SCENARIO_NOW - 4_000,
+      lastAt: SCENARIO_NOW - 4_000,
+    },
+  ];
   const { app, fake } = await mountLibrary(
     [makeNote({ id: "note-vv", title: "VV Architecture", noteType: "doc" }), makeNote({ id: "note-other", title: "Standalone Base", noteType: "base" })],
     (f) => {
-      f.respond("note.list", [
-        { ...makeNote({ id: "note-vv", title: "VV Architecture", noteType: "doc" }), issue: "i18", channel: "general" },
-        { ...makeNote({ id: "note-other", title: "Standalone Base", noteType: "base" }) },
-      ]);
+      f.respond("library.item.list", mediaItems);
       f.respond("repo.list", [
         { name: "vibevalley", path: "/tmp/vibevalley", branch: "main", branches: ["main"], dirty: false, maxSessions: 4 },
         { name: "site", path: "/tmp/site", branch: "main", branches: ["main"], dirty: false, maxSessions: 2 },
       ]);
     },
+    { state: customState },
   );
 
   expect(app.count("id:library-filter-bar")).toBe(1);
   expect(app.count("id:library-filter-repo")).toBe(1);
   expect(app.count("id:library-filter-issue")).toBe(1);
   expect(app.count("id:library-filter-channel")).toBe(1);
-  expect(app.count("id:library-note-note-vv")).toBe(1);
-  expect(app.count("id:library-note-note-other")).toBe(1);
+  expect(app.count("id:library-media-pin-m-vv")).toBe(1);
+  expect(app.count("id:library-media-pin-m-site")).toBe(1);
 
   await app.press("id:library-filter-repo");
   await fake.pump(app);
   await app.press("text:vibevalley");
   await fake.pump(app);
-  expect(app.count("id:library-note-note-vv")).toBe(1);
-  expect(app.count("id:library-note-note-other")).toBe(0);
+  expect(app.count("id:library-media-pin-m-vv")).toBe(1);
+  expect(app.count("id:library-media-pin-m-site")).toBe(0);
   expect(app.count("id:library-filter-clear")).toBe(1);
 
   await app.press("id:library-filter-clear");
   await fake.pump(app);
-  expect(app.count("id:library-note-note-other")).toBe(1);
+  expect(app.count("id:library-media-pin-m-site")).toBe(1);
 
   await app.setViewport(900, 720);
   await fake.pumpUntil(app, () => app.count("id:library-filter-popover") === 1);

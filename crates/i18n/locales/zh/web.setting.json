@@ -31,7 +31,6 @@
   },
   "github": {
     "noGh": "未安装（可选）",
-    "note": "配置 GitHub Token 直连或使用本机 gh 命令行登录后，即可在项目交付时自动推送并创建或合并 PR。",
     "recheck": "重新检测",
     "status": "连接状态",
     "statusHint": "优先使用 GitHub Token 直连，未配置时回退到本机 gh 登录",
@@ -53,23 +52,55 @@
   "nav": {
     "label": "设置的分区",
     "search": "搜索设置…",
-    "profile": "个人资料",
-    "general": "通用",
+    "searchResults": "匹配的设置项",
+    "searchEmpty": "没有匹配的设置项",
+    "generalAppearance": "通用与外观",
     "appearance": "外观",
     "providers": "模型商",
     "models": "模型与模型策略",
-    "skills": "技能",
+    "modelsVoice": "模型与语音",
+    "capabilities": "记忆与能力",
     "mcp": "MCP 接入",
-    "voice": "语音与通话",
     "remote": "远程访问",
-    "data": "数据与存储",
-    "about": "关于",
-    "memory": "记忆",
+    "dataAbout": "数据与关于",
     "chat": "聊天通道",
+    "integrations": "连接与集成",
     "width": "导航的宽窄（拖动，双击回默认）",
-    "groupWorkspace": "个人与项目",
+    "groupWorkspace": "工作台与能力",
     "groupConnect": "连接与集成",
     "groupAbout": "数据与关于"
+  },
+  "generalAppearance": {
+    "intro": "设置个人名片、界面语言、默认启动页、主题外观、动效与终端字体。"
+  },
+  "modelsVoice": {
+    "intro": "统一管理模型商 API 密钥、各业务场景主备选模型策略与 MOSS Live 实时语音试音台。",
+    "tabPolicy": "场景策略",
+    "tabProviders": "模型商密钥",
+    "tabVoice": "语音试音台"
+  },
+  "capabilitiesSection": {
+    "intro": "管理外部记忆来源与内置/扩展技能目录；可按需前往环境与队友页面。",
+    "tabMemory": "外部记忆",
+    "tabSkills": "技能目录",
+    "jumpRuntimes": "前往环境",
+    "jumpAgents": "前往队友"
+  },
+  "integrations": {
+    "intro": "以卡片总览与按需展开管理 MCP 工具接入、GitHub 交付凭据、聊天通道与远程设备配对。",
+    "back": "所有集成",
+    "configure": "配置",
+    "mcpHint": "一键写入本地编码工具 MCP 配置或查看连接参数",
+    "githubHint": "PR 推送与代码检查所用 Token 与 gh 登录状态",
+    "chatHint": "微信、飞书与 QQ 对话接入及配对状态",
+    "remoteHint": "手机端与远程设备局域网 / Tailscale 接入配对",
+    "readyCount": "{installed}/{total} 已接入",
+    "chatReady": "多平台通道",
+    "remoteEnabled": "已开启 · {n} 台设备",
+    "remoteDisabled": "已关闭"
+  },
+  "dataAboutSection": {
+    "intro": "查看服务端版本、桌面自动更新、命令行安装状态、本机目录与存储后端。"
   },
   "words": {
     "profile": "个人资料 头像 昵称 签名 avatar profile display name",
@@ -92,7 +123,6 @@
     "device": "只对这台设备"
   },
   "general": {
-    "intro": "调整界面语言与启动默认页面。",
     "languageHint": "界面、主助手和执行会话说的话都用它",
     "startupTitle": "启动",
     "start": "启动时打开",
@@ -100,10 +130,30 @@
     "starts": {
       "workbench": "工作台",
       "farm": "农场"
-    }
+    },
+    "islandTitle": "灵动岛",
+    "island": "刘海灵动岛",
+    "islandHint": "在 Mac 刘海区域显示进行中与待验收工单；若与其他刘海工具抢占可关闭",
+    "islandTrigger": "自动显现时机",
+    "islandTriggerAlways": "始终显示",
+    "islandTriggerActive": "运行或等待时",
+    "islandTriggerAlerts": "仅提问与异常",
+    "islandStyle": "收起态样式",
+    "islandStyleAvatars": "头像 + 实时动作",
+    "islandStyleDots": "紧凑徽点",
+    "islandStyleBar": "极简色条",
+    "islandRedact": "隐藏敏感路径与命令细节",
+    "islandRedactHint": "在刘海条里只展示工作状态类别，不显示具体文件名或命令内容",
+    "islandPreview": "收起态实时预览",
+    "islandAgentsTitle": "队友展示策略",
+    "islandAgentsHint": "为每个队友单独设置灵动岛跟随级别、状态环强调色与环境角标",
+    "islandPolicyPinned": "置顶常显",
+    "islandPolicyNormal": "标准跟随",
+    "islandPolicyAlertsOnly": "仅提问与异常",
+    "islandPolicyMuted": "静默隐藏",
+    "islandShowEngineBadge": "环境角标"
   },
   "appearance": {
-    "intro": "自定义主题配色、动效偏好、界面缩放与终端字体。",
     "theme": "主题",
     "themeHint": "跟随系统时随电脑的浅色和深色变",
     "themes": {
@@ -139,7 +189,6 @@
     "fontApplyFailed": "应用字体设置失败"
   },
   "profile": {
-    "intro": "设置你在工作台顶部导航和总览仪表盘中的显示名称、简介与头像。",
     "preview": "导航栏预览",
     "identity": "身份信息",
     "displayName": "显示名称",
@@ -159,8 +208,6 @@
   },
   "mcp": {
     "intro": "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
-    "transport": "默认传输方式",
-    "transportHint": "stdio 走本机命令行进程（完整读写权限）；streamableHttp 连接运行中的服务端 /mcp 端点",
     "detected": "已检测到应用",
     "notDetected": "未检测到",
     "statusInstalled": "已接入 ({transport})",
@@ -177,10 +224,22 @@
     "uninstalledToast": "已从 {label} 移除 VibeValley MCP",
     "configPath": "配置文件",
     "snippet": "配置片段",
-    "refresh": "重新检测"
+    "showSnippet": "查看配置片段",
+    "hideSnippet": "收起配置片段",
+    "refresh": "重新检测",
+    "projectScopeTitle": "目标工作区仓库",
+    "projectScopeHint": "配置写入所选仓库根目录下的项目级局部文件，不污染本机全局配置或其他项目",
+    "selectRepo": "选择工作区仓库",
+    "noRepoSelected": "请先在「工作区」挂载至少一个仓库，或下方复制项目级局部配置片段",
+    "gitExcludeLabel": "同时加入 .git/info/exclude",
+    "gitExcludeHint": "在本机 Git 排除该配置文件，避免把本机端口误提交到团队仓库",
+    "httpEndpoint": "Streamable HTTP 端点",
+    "legacyGlobalTitle": "检测到旧版全局配置残留",
+    "legacyGlobalBody": "检测到 $HOME 全局配置目录下仍有历史 vibevalley 条目，建议清理以防跨项目端口冲突",
+    "cleanupLegacyGlobal": "一键清理全局残留",
+    "cleanedLegacyToast": "已清理 {count} 处旧版全局 MCP 配置"
   },
   "data": {
-    "intro": "查看本机数据目录、Git 仓库路径以及当前存储后端。",
     "storageTitle": "存储后端",
     "backend": "当前后端",
     "backendHint": "附件、媒体输入与笔记目录的底层存储后端",
@@ -198,7 +257,6 @@
     "intro": "执行会话还能去外面的记忆来源里查、往里记。"
   },
   "about": {
-    "intro": "查看服务端版本、桌面自动更新状态与命令行工具安装情况。",
     "version": "版本",
     "versionHint": "这台电脑上的服务端",
     "files": "文件",

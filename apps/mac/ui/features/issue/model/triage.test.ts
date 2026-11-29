@@ -13,6 +13,7 @@ function makeCard(id: string, number: number, status: Issue["status"], priority:
   const issue: Issue = {
     id: issueId(id),
     number,
+    bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
     title: `Issue ${number}`,
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

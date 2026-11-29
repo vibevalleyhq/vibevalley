@@ -46,15 +46,44 @@ function resolvePeerTone(raw: string | undefined): PeerTone {
   }
 }
 
+export function CollaboratorCaretLine(props: {
+  readonly peer: PresenceBadgePeer;
+  readonly testIdPrefix: string;
+  readonly height?: number | undefined;
+  readonly class?: string | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
+}) {
+  const peerTone = () => resolvePeerTone(props.peer.color);
+  const lineHeight = () => Math.max(14, Math.round(props.height ?? 20));
+  let rootRef: ViewRef | undefined;
+  useVdpNode({
+    testId: `${props.testIdPrefix}-caret-${props.peer.id}`,
+    role: "status",
+    getRef: () => rootRef,
+  });
+  return (
+    <View
+      ref={(el) => {
+        rootRef = el;
+      }}
+      testID={`${props.testIdPrefix}-caret-${props.peer.id}`}
+      class={`pointer-events-none w-0.5 rounded-full ${props.class ?? ""}`}
+      style={[{ height: lineHeight(), backgroundColor: tone(peerTone()) }, props.style]}
+    />
+  );
+}
+
 export function CollaboratorCursor(props: {
   readonly peer: PresenceBadgePeer;
   readonly testIdPrefix: string;
+  readonly variant?: "arrow" | "margin-pill" | undefined;
   readonly class?: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
 }) {
   const designHost = useDesignHost();
   const assetsDir = designHost.useAssetsDir();
   const peerTone = () => resolvePeerTone(props.peer.color);
+  const isMarginPill = () => props.variant === "margin-pill";
   const avatarSrc = () => {
     const dir = assetsDir();
     if (dir === undefined) return undefined;
@@ -85,30 +114,38 @@ export function CollaboratorCursor(props: {
       class={`items-start ${props.class ?? ""}`}
       style={props.style}
     >
-      <Canvas
-        class="h-4.5 w-4 shrink-0"
-        draw={(cx) => {
-          colorScheme();
-          const fill = tone(peerTone());
-          const outline = tone("page");
-          const pointer = new Path2D(CURSOR_ARROW_PATH);
-          cx.lineJoin = "round";
-          cx.lineWidth = 1.6;
-          cx.strokeStyle = outline;
-          cx.stroke(pointer);
-          cx.fillStyle = fill;
-          cx.fill(pointer);
-        }}
-      />
+      <If when={!isMarginPill()}>
+        <Canvas
+          class="h-4.5 w-4 shrink-0"
+          draw={(cx) => {
+            colorScheme();
+            const fill = tone(peerTone());
+            const outline = tone("page");
+            const pointer = new Path2D(CURSOR_ARROW_PATH);
+            cx.lineJoin = "round";
+            cx.lineWidth = 1.6;
+            cx.strokeStyle = outline;
+            cx.stroke(pointer);
+            cx.fillStyle = fill;
+            cx.fill(pointer);
+          }}
+        />
+      </If>
       <View
-        class="ml-2 -mt-0.5 flex-row items-center gap-1.5 rounded-full border bg-elevated py-0.5 pr-2.5 pl-1 shadow-float"
+        class={
+          isMarginPill()
+            ? "max-w-36 flex-row items-center gap-1 rounded-full border bg-elevated py-0.5 pr-2 pl-1 shadow-float"
+            : "ml-2 -mt-0.5 flex-row items-center gap-1.5 rounded-full border bg-elevated py-0.5 pr-2.5 pl-1 shadow-float"
+        }
         style={{ borderColor: mix(peerTone(), 0.5) }}
       >
-        <If when={avatarSrc()} else={<Icon name="agents" size={14} tone={peerTone()} />}>
-          {(src) => <Image src={src()} class="size-5 shrink-0 rounded-full bg-avatar-paper" />}
+        <If when={avatarSrc()} else={<Icon name="agents" size={isMarginPill() ? 12 : 14} tone={peerTone()} />}>
+          {(src) => (
+            <Image src={src()} class={isMarginPill() ? "size-4 shrink-0 rounded-full bg-avatar-paper" : "size-5 shrink-0 rounded-full bg-avatar-paper"} />
+          )}
         </If>
-        <Text class="text-xs font-semibold text-ink">{props.peer.name}</Text>
-        <If when={statusText()}>
+        <Text class={isMarginPill() ? "min-w-0 truncate text-2xs font-semibold text-ink" : "text-xs font-semibold text-ink"}>{props.peer.name}</Text>
+        <If when={!isMarginPill() && statusText()}>
           {(st) => (
             <Text class="text-xs font-medium" style={{ color: tone(peerTone()) }}>
               {st()}

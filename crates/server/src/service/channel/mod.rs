@@ -1,5 +1,5 @@
-//! Dual-backend persistence for channels, threads, direct messages, participants,
-//! memberships, messages, mentions, read cursors, seen markers, events, and deliveries.
+//! Dual-backend persistence for channels, threads, direct messages, unified
+//! room participants/cursors, messages, mentions, and deliveries.
 
 use std::sync::Arc;
 

@@ -1,4 +1,4 @@
-import { computed, Image, Picker, signal, Text, untracked, View } from "nsh";
+import { computed, Picker, signal, Text, untracked, View } from "nsh";
 import { Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -15,10 +15,12 @@ import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
+import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { api, reasonOf } from "../../../infra/api";
 import { attachmentData } from "../../../infra/attachment";
 import { fileUrl, openAttachment, useAttachmentFile } from "../../../infra/attachmentFile";
 import { createEffect } from "../../../infra/solid";
+import { VdpAnchor } from "../../../infra/vdpProbe";
 
 export interface PendingUpload {
   readonly key: number;
@@ -259,6 +261,7 @@ function IssueAttachmentItem(props: {
     >
       {(src) => (
         <View testID="issue-attachment-item" class="relative w-32 overflow-hidden rounded-md border border-line bg-page hover:border-faint">
+          <VdpAnchor testId="issue-attachment-thumb" role="img" />
           <View
             role="button"
             testID={`issue-attachment-open-${props.file.id}`}
@@ -266,7 +269,14 @@ function IssueAttachmentItem(props: {
             onPress={() => props.onZoom()}
             class="hover:opacity-90"
           >
-            <Image testID="issue-attachment-thumb" src={src()} class="h-20 w-32 bg-side object-cover" />
+            <VvResolvedMedia
+              testID="issue-attachment-thumb"
+              probeId={`issue-attachment-thumb-${props.file.id}`}
+              src={() => src()}
+              accessibilityLabel={props.file.name}
+              class="h-20 w-32 bg-side"
+              imageClass="object-cover"
+            />
             <View class="border-t border-line px-2 py-1">
               <Text class="truncate text-2xs font-medium text-ink">{props.file.name}</Text>
             </View>

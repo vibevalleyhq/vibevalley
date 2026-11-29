@@ -407,6 +407,7 @@ impl Board {
             due_at: req.due_at,
             owner: req.owner.clone(),
             relations: req.relations.clone().unwrap_or_default(),
+            body_note_id: req.body_note_id.clone(),
         };
         self.create_async(new).await.map_err(api)
     }
@@ -832,14 +833,6 @@ impl Board {
     pub(crate) async fn issue_update_endpoint_async(&self, input: IssueUpdateInput) -> Result<AppliedIssue, ApiError> {
         let issue = self.update_from_input_async(input).await?;
         Ok(AppliedIssue::from_issue(issue, self.seq()))
-    }
-
-    pub(crate) async fn set_body_note_id_async(&self, id: &str, note_id: String) -> Result<Issue, ApiError> {
-        self.state.set_body_note_id_async(id, note_id).await.map_err(api)
-    }
-
-    pub(crate) async fn issues_without_body_note_async(&self) -> Result<Vec<Issue>, ApiError> {
-        self.ctx.service.issue.list_without_body_note().await.map_err(|e| api(BoardError::Store(e)))
     }
 
     pub(crate) async fn issue_delete_endpoint_async(&self, id: &str) -> Result<(), ApiError> {

@@ -108,6 +108,7 @@ export function Dialog(props: {
       testID={props.testid}
       accessibilityLabel={props.title}
       animation={fadeAnimation()}
+      onCancel={() => props.onClose()}
       onOpenChange={(e) => !e.open && props.onClose()}
       backdropClass="bg-scrim"
       class="mx-auto flex-col overflow-hidden rounded-lg border border-line bg-elevated shadow-float"

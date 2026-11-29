@@ -182,6 +182,7 @@ const sampleBoardSlice = {
     {
       id: "issue-1",
       number: 101,
+      bodyNoteId: "note_issue-1",
       title: "Build iOS mobile remote shell",
       description: "Implement pairing and 4 tabs over HttpRemoteTransport.",
       mandate: { strength: "explicit", maxBotReviewRounds: 2, autoSubmitPr: false },
@@ -202,6 +203,7 @@ const sampleBoardSlice = {
     {
       id: "issue-2",
       number: 102,
+      bodyNoteId: "note_issue-2",
       title: "Add Tailscale diagnostics",
       description: "Verify peer reachability.",
       mandate: { strength: "explicit", maxBotReviewRounds: 2, autoSubmitPr: false },
@@ -222,6 +224,7 @@ const sampleBoardSlice = {
     {
       id: "issue-3",
       number: 103,
+      bodyNoteId: "note_issue-3",
       title: "Ship Wave 1 protocol types",
       description: "Completed protocol contract.",
       mandate: { strength: "explicit", maxBotReviewRounds: 2, autoSubmitPr: false },
@@ -1403,21 +1406,54 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
     ],
   };
 
-  const sessionsWithIssueBindings = {
+  const sessionsWithoutIssueBindings = {
     seq: 11,
     machines: [],
     sessions: [
       {
         ...sampleSessionsSlice.sessions[0],
-        bindings: [{ kind: "issue", id: "issue-2" }],
+        bindings: [],
       },
       {
         ...sampleSessionsSlice.sessions[0],
         id: "sess-2",
         name: "Verifier Owl",
-        bindings: [{ kind: "issue", id: "issue-3" }],
+        bindings: [],
       },
     ],
+  };
+
+  const boardWithAssignments = {
+    ...sampleBoardSlice,
+    issues: sampleBoardSlice.issues.map((iss) =>
+      iss.id === "issue-2"
+        ? {
+            ...iss,
+            assignments: [
+              {
+                id: "a-2",
+                issue: "issue-2",
+                agent: "builder",
+                assignedAt: NOW - 60_000,
+                executions: [{ kind: "worker" as const, session: "sess-1", startedAt: NOW - 60_000 }],
+              },
+            ],
+          }
+        : iss.id === "issue-3"
+          ? {
+              ...iss,
+              assignments: [
+                {
+                  id: "a-3",
+                  issue: "issue-3",
+                  agent: "verifier",
+                  assignedAt: NOW - 60_000,
+                  executions: [{ kind: "worker" as const, session: "sess-2", startedAt: NOW - 60_000 }],
+                },
+              ],
+            }
+          : iss,
+    ),
   };
 
   const app = await open("./App.story.tsx", {
@@ -1428,7 +1464,8 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
     storage: harnessCredentialsStorage("iPhone"),
     network: createFullNetwork({
       [`GET ${BASE}/api/v1/slice/inbox`]: sseResponse([{ id: "10", data: quickActionInbox }]),
-      [`GET ${BASE}/api/v1/slice/sessions`]: sseResponse([{ id: "11", data: sessionsWithIssueBindings }]),
+      [`GET ${BASE}/api/v1/slice/sessions`]: sseResponse([{ id: "11", data: sessionsWithoutIssueBindings }]),
+      [`GET ${BASE}/api/v1/slice/board`]: sseResponse([{ id: "12", data: boardWithAssignments }]),
     }),
   });
 

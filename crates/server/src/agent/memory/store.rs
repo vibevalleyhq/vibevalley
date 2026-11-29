@@ -457,12 +457,11 @@ impl Memory {
         if peek && repo.is_empty() {
             return vec![];
         }
-        let profiles = self.list_farm_profiles_async().await.unwrap_or_default();
-        let all = if agent.is_empty() {
-            vec![]
-        } else {
-            self.list_async(agent).await.unwrap_or_default()
-        };
+        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles_async(), async {
+            if agent.is_empty() { Ok(Vec::new()) } else { self.list_async(agent).await }
+        });
+        let profiles = profiles_res.unwrap_or_default();
+        let all = notes_res.unwrap_or_default();
         let cue = m::Cue {
             session: if peek { None } else { session },
             repo,
@@ -627,10 +626,11 @@ impl Memory {
         let Some(agent) = session.profile.clone() else { return };
         let summary = session.last_run.as_ref().map(|l| l.summary.clone()).unwrap_or_default();
         let outcome = session.last_run.as_ref().map(|l| l.outcome).unwrap_or(Outcome::Completed);
+        let issue = self.ctx.service.issue_for_session(&session.id).await.ok().flatten().map(|i| i.id);
         self.keep_async(&FinishedRun {
             agent,
             session: session.id.clone(),
-            issue: session.issue_id().map(String::from),
+            issue,
             repo: session.repo_name().unwrap_or_default().to_string(),
             brief: session.brief.clone(),
             outcome,

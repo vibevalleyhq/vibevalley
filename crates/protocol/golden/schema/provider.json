@@ -13,7 +13,10 @@
    "owner": "s4491",
    "capabilities": [
     "chat"
-   ]
+   ],
+   "contextWindow": 128000,
+   "inputPriceUsd": 0.14,
+   "outputPriceUsd": 0.28
   },
   {
    "id": "s4492",
@@ -28,8 +31,53 @@
   "deepseek",
   "minimax",
   "moss",
+  "kimi",
+  "openrouter",
+  "qwen",
+  "zhipu",
+  "siliconflow",
+  "doubao",
   "openai",
-  "anthropic"
+  "anthropic",
+  "gemini",
+  "grok",
+  "custom"
+ ],
+ "WebSearchEngine": [
+  "auto",
+  "tavily",
+  "exa",
+  "brave",
+  "bocha",
+  "searxng"
+ ],
+ "WebSearchConfig": [
+  {
+   "engine": "tavily",
+   "key": {
+    "source": "settings",
+    "hint": "tvly-***"
+   },
+   "baseUrl": "https://api.tavily.com"
+  },
+  {
+   "engine": "auto",
+   "key": {
+    "source": null
+   }
+  }
+ ],
+ "WebSearchUpdate": [
+  {
+   "engine": "bocha",
+   "key": "sk-bocha",
+   "baseUrl": "https://api.bochaai.com"
+  },
+  {
+   "engine": "searxng",
+   "key": null,
+   "baseUrl": null
+  }
  ],
  "ProviderVerificationStatus": [
   "unverified",
@@ -113,7 +161,8 @@
      "connection": "minimax",
      "model": "MiniMax-M2.5"
     }
-   ]
+   ],
+   "webSearch": true
   },
   {
    "scene": "polish",

@@ -1,8 +1,11 @@
-import { computed, effect, signal, untracked, View, windowSize, type ViewRef } from "nsh";
+import { computed, effect, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { DocBlock, EmbedDisplayMode, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
+import { Button } from "../../../design/Button";
+import { Icon } from "../../../design/Icon";
+import { api } from "../../../infra/api";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import {
@@ -37,6 +40,7 @@ export function ProseBlockView(props: {
   readonly onDelete: () => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
+  readonly onRequestAiImage?: ((afterBlockId: string) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
   const caretCtx = signal<RichInlineCaretContext>({
@@ -52,9 +56,35 @@ export function ProseBlockView(props: {
   });
   const nativeFocused = signal(false);
   const menuDismissedAt = signal<string | undefined>(undefined);
+  const dismissedUrlPrompt = signal<string | undefined>(undefined);
   const popupPlacement = signal<"bottom" | "top">("bottom");
   let fieldRef: RichInlineFieldRef | undefined;
   let anchorRef: ViewRef | undefined;
+
+  const standaloneUrl = computed(() => {
+    const trimmed = props.block.text.trim();
+    if (!/^https?:\/\/\S+$/iu.test(trimmed)) return undefined;
+    return trimmed;
+  });
+
+  const showUrlConvertStrip = computed(() => {
+    const url = standaloneUrl();
+    if (!url) return false;
+    if (!props.focused && !nativeFocused()) return false;
+    return dismissedUrlPrompt() !== url;
+  });
+
+  const convertUrlToEmbed = (mode: EmbedDisplayMode) => {
+    const url = standaloneUrl();
+    if (!url) return;
+    props.onUpdate({ id: props.block.id, type: "embed", url, mode });
+    void api.note.embed
+      .unfurl({ url })
+      .then((meta) => {
+        props.onUpdate({ id: props.block.id, type: "embed", url, mode, meta });
+      })
+      .catch(() => {});
+  };
 
   const slashTrigger = computed(() => {
     if (!nativeFocused() && !props.focused) return undefined;
@@ -112,6 +142,13 @@ export function ProseBlockView(props: {
       } else {
         cleaned = stripSlashTrigger(ctx.plainBeforeCaret, trig.triggerIndex, ctx.plainBeforeCaret.length);
       }
+    }
+    if (item.action === "aiImage" && props.onRequestAiImage !== undefined) {
+      if (cleaned !== props.block.text) {
+        props.onUpdate({ ...props.block, text: cleaned });
+      }
+      props.onRequestAiImage(props.block.id);
+      return;
     }
     const created = createDefaultBlock(item.type, {
       id: cleaned === "" ? props.block.id : makeBlockId(),
@@ -271,6 +308,29 @@ export function ProseBlockView(props: {
           onEditorTelemetry={props.onEditorTelemetry}
         />
       </View>
+
+      <If when={showUrlConvertStrip()}>
+        <View
+          testID={`doc-prose-embed-strip-${props.block.id}`}
+          class="mt-1 flex-row flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-side px-2.5 py-1.5"
+        >
+          <View class="min-w-0 flex-row items-center gap-1.5">
+            <Icon name="link" size={12} tone="accent" />
+            <Text class="text-2xs text-muted">{t("web.note.embed.pasteHint")}</Text>
+          </View>
+          <View class="flex-row items-center gap-1">
+            <Button size="compact" tone="quiet" testID={`doc-prose-embed-keep-${props.block.id}`} onPress={() => dismissedUrlPrompt.set(standaloneUrl())}>
+              {t("web.note.embed.keepLink")}
+            </Button>
+            <Button size="compact" tone="quiet" testID={`doc-prose-embed-card-${props.block.id}`} onPress={() => convertUrlToEmbed("card")}>
+              {t("web.note.embed.upgradeCard")}
+            </Button>
+            <Button size="compact" tone="primary" testID={`doc-prose-embed-player-${props.block.id}`} onPress={() => convertUrlToEmbed("player")}>
+              {t("web.note.embed.upgradePlayer")}
+            </Button>
+          </View>
+        </View>
+      </If>
 
       <SlashMenu
         open={slashTrigger() !== undefined}

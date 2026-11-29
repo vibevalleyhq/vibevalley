@@ -295,10 +295,25 @@ test("regression: countContentHub sidebar badges match LibraryPage visible count
 });
 
 test("category filtering resolves repo, parent/issue, channel, and media origin across notes and media", () => {
-  const issues: Pick<Issue, "id" | "number" | "title" | "repo" | "parent">[] = [
-    { id: "i-parent" as IssueId, number: 40, title: "Q4 Platform Work", repo: "vibevalley" },
-    { id: "i-child" as IssueId, number: 42, title: "Board Drag FSM", repo: "vibevalley", parent: "i-parent" as IssueId },
-    { id: "i-docs" as IssueId, number: 51, title: "Site Refresh", repo: "docs-site" },
+  const issues: Pick<Issue, "id" | "number" | "title" | "repo" | "parent" | "assignments">[] = [
+    { id: "i-parent" as IssueId, number: 40, title: "Q4 Platform Work", repo: "vibevalley", assignments: [] },
+    {
+      id: "i-child" as IssueId,
+      number: 42,
+      title: "Board Drag FSM",
+      repo: "vibevalley",
+      parent: "i-parent" as IssueId,
+      assignments: [
+        {
+          id: "a-1",
+          issue: "i-child" as IssueId,
+          agent: "laozhou",
+          assignedAt: 1,
+          executions: [{ kind: "worker", session: "s-1" as SessionId, startedAt: 1 }],
+        },
+      ],
+    },
+    { id: "i-docs" as IssueId, number: 51, title: "Site Refresh", repo: "docs-site", assignments: [] },
   ];
   const channels: Pick<Channel, "id" | "name" | "title" | "repo">[] = [
     { id: "general", name: "general", title: "general", repo: "vibevalley" },
@@ -307,10 +322,7 @@ test("category filtering resolves repo, parent/issue, channel, and media origin 
   const sessions: Pick<Session, "id" | "bindings" | "policy">[] = [
     {
       id: "s-1" as SessionId,
-      bindings: [
-        { kind: "issue", id: "i-child" as IssueId },
-        { kind: "channel", id: "general" },
-      ],
+      bindings: [{ kind: "channel", id: "general" }],
       policy: { kind: "directCwd", repo: "vibevalley", permissionMode: "bypass" },
     },
   ];
@@ -322,10 +334,7 @@ test("category filtering resolves repo, parent/issue, channel, and media origin 
     jobsById: new Map(jobs.map((j) => [j.id, j])),
   };
 
-  const notes = [
-    makeNote({ id: "note-child", title: "FSM Spec", noteType: "doc", issue: "i-child" as IssueId, channel: "general" }),
-    makeNote({ id: "note-site", title: "Launch Base", noteType: "base", issue: "i-docs" as IssueId, channel: "marketing" }),
-  ];
+  const notes = [makeNote({ id: "note-child", title: "FSM Spec", noteType: "doc" }), makeNote({ id: "note-site", title: "Launch Base", noteType: "base" })];
   const media = [
     makeMedia({ id: "m-gen", name: "hero.png", type: "image/png", origin: { kind: "generated", job: "job-img", jobKind: "image" } }),
     makeMedia({ id: "m-up", name: "demo.m4a", type: "audio/mp4", origin: { kind: "uploaded", channel: "general" } }),
@@ -337,18 +346,18 @@ test("category filtering resolves repo, parent/issue, channel, and media origin 
     }),
   ];
 
-  expect(resolveNoteContext(notes[0], lookup)).toEqual({ repo: "vibevalley", issueId: "i-parent", channelId: "general" });
+  expect(resolveNoteContext(notes[0], lookup)).toEqual({});
   expect(resolveMediaContext(media[0], lookup)).toEqual({ repo: "docs-site", channelId: "marketing" });
   expect(resolveMediaContext(media[2], lookup)).toEqual({ repo: "vibevalley", issueId: "i-parent", channelId: "general" });
 
   const options = buildCategoryFilterOptions({ notes, media, lookup, extraRepos: ["extra-repo"] });
   expect(options.repos.map((r) => r.value)).toEqual(["docs-site", "extra-repo", "vibevalley"]);
-  expect(options.issues.map((p) => p.value)).toEqual(["i-docs", "i-parent"]);
+  expect(options.issues.map((p) => p.value)).toEqual(["i-parent"]);
   expect(options.channels.map((c) => c.value)).toEqual(["general", "marketing"]);
 
-  expect(shownNotes(notes, { sort: "recent", category: { repo: "vibevalley" }, lookup }).map((n) => n.id)).toEqual(["note-child"]);
-  expect(shownNotes(notes, { sort: "recent", category: { issueId: "i-parent" }, lookup }).map((n) => n.id)).toEqual(["note-child"]);
-  expect(shownNotes(notes, { sort: "recent", category: { channelId: "marketing" }, lookup }).map((n) => n.id)).toEqual(["note-site"]);
+  expect(shownNotes(notes, { sort: "recent", category: { repo: "vibevalley" }, lookup })).toEqual([]);
+  expect(shownNotes(notes, { sort: "recent", category: { issueId: "i-parent" }, lookup })).toEqual([]);
+  expect(shownNotes(notes, { sort: "recent", category: { channelId: "marketing" }, lookup })).toEqual([]);
 
   expect(shownMedia(media, { category: { repo: "vibevalley" }, lookup }).map((m) => m.attachment.id)).toEqual(["m-up", "m-fetch"]);
   expect(shownMedia(media, { category: { issueId: "i-parent" }, lookup }).map((m) => m.attachment.id)).toEqual(["m-fetch"]);

@@ -1,9 +1,10 @@
 import { effect, keymap, Picker, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type LibraryItem, type LibrarySort, LibrarySortValues, type MediaJob, type Note } from "@vibevalley/protocol";
+import { type LibraryItem, type LibrarySort, LibrarySortValues, type MediaJob, type Note, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { AppletEmptyArt, FilterEmptyArt, NoteStudioArt, PinboardEmptyArt } from "../../design/EmptyArt";
 import { Icon } from "../../design/Icon";
 import { Empty } from "../../design/layout";
 import { readFiles } from "../../design/picked";
@@ -34,7 +35,7 @@ import {
 } from "../../infra/state/contentNav";
 import { prefsNow } from "../../infra/state/prefs";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { InstallAppletModal, noteHref, useInstalledApplets, useNotes } from "../note";
+import { createTypedNote, InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, useInstalledApplets, useNotes } from "../note";
 import { Inspector } from "./Inspector";
 import {
   buildCategoryFilterOptions,
@@ -305,6 +306,14 @@ export function LibraryPage() {
   });
 
   const openNote = (id: string) => router.navigate(noteHref(id));
+  const createQuickNote = (noteType: NoteType) => {
+    if (act.busy()) return;
+    void act.run(async () => {
+      const made = await createTypedNote(noteType, noteTypeLabel(noteType));
+      void queries.invalidate({ prefix: ["notes"] });
+      router.navigate(noteHref(made.id));
+    });
+  };
 
   const handleTogglePin = (key: string) => {
     const nowPinned = togglePinned(key);
@@ -489,17 +498,43 @@ export function LibraryPage() {
             when={!empty()}
             else={
               <Empty
-                icon="media"
+                icon="notes"
+                variant="firstRun"
                 testid="library-empty"
+                illustration={<NoteStudioArt />}
+                title={t("web.library.content.emptyTitle")}
+                description={t("web.library.content.emptyHint")}
+                shortcut="⌘N"
                 action={
-                  <View class="items-center gap-3">
-                    <Text class="max-w-96 text-center text-sm text-muted">{t("web.library.emptyHow")}</Text>
-                    <View class="flex-row justify-center gap-2">
+                  <View class="w-full max-w-md items-center gap-3 pt-1">
+                    <View class="grid w-full grid-cols-2 gap-2">
+                      <Each of={NOTE_TYPES} key={(nt) => nt}>
+                        {(nt) => (
+                          <View
+                            role="button"
+                            testID={`library-empty-create-${nt()}`}
+                            accessibilityLabel={noteTypeLabel(nt())}
+                            disabled={act.busy()}
+                            onPress={() => createQuickNote(nt())}
+                            class="flex-row items-center gap-2.5 rounded-lg border border-line bg-page px-3 py-2 hover:border-faint hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                          >
+                            <View class="size-7 shrink-0 items-center justify-center rounded-md bg-side">
+                              <Icon name={noteTypeIcon[nt()]} size={15} tone="accent" />
+                            </View>
+                            <View class="min-w-0 flex-1">
+                              <Text class="truncate text-xs font-semibold text-ink">{noteTypeLabel(nt())}</Text>
+                              <Text class="truncate text-2xs text-muted">{t(`web.library.content.noteTypeHint.${nt()}`)}</Text>
+                            </View>
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                    <View class="flex-row flex-wrap items-center justify-center gap-2">
+                      <Button tone="primary" icon="skill" onPress={() => openTemplatePicker()}>
+                        {t("web.library.content.templates.title")}
+                      </Button>
                       <Button icon="upload" onPress={() => void pickFiles()}>
                         {t("web.library.upload")}
-                      </Button>
-                      <Button tone="primary" icon="add" onPress={() => openTemplatePicker()}>
-                        {t("web.library.content.new")}
                       </Button>
                       <Button icon="generate" onPress={() => setSearch({ make: "image" })}>
                         {t("web.library.make")}
@@ -507,9 +542,7 @@ export function LibraryPage() {
                     </View>
                   </View>
                 }
-              >
-                {t("web.library.empty")}
-              </Empty>
+              />
             }
           >
             <If when={showsMediaInBucket(bucket()) && !pinnedOnly() && activeMediaCount() > 0 && working().length > 0}>
@@ -520,7 +553,45 @@ export function LibraryPage() {
               else={
                 <Empty
                   icon={appsOnly() ? "devices" : pinnedOnly() ? "pin" : showsNotesInBucket(bucket()) && !showsMediaInBucket(bucket()) ? "notes" : "media"}
+                  variant={hasAnyCategoryFilter(effectiveCategory()) ? "filtered" : "firstRun"}
                   testid={appsOnly() ? "library-apps-empty" : "library-nothing-shown"}
+                  illustration={
+                    <If
+                      when={hasAnyCategoryFilter(effectiveCategory())}
+                      else={
+                        <If
+                          when={appsOnly()}
+                          else={
+                            <If when={pinnedOnly()} else={<NoteStudioArt focus={bucketNoteType(bucket())} />}>
+                              <PinboardEmptyArt />
+                            </If>
+                          }
+                        >
+                          <AppletEmptyArt />
+                        </If>
+                      }
+                    >
+                      <FilterEmptyArt />
+                    </If>
+                  }
+                  title={
+                    appsOnly()
+                      ? t("web.library.content.installedApps")
+                      : pinnedOnly()
+                        ? t("web.library.content.pinned")
+                        : bucket().kind === "notes" && bucketNoteType(bucket()) !== undefined
+                          ? noteTypeLabel(bucketNoteType(bucket())!)
+                          : undefined
+                  }
+                  description={
+                    appsOnly()
+                      ? t("web.library.content.installedAppsEmpty")
+                      : pinnedOnly()
+                        ? t("web.library.content.pinnedEmpty")
+                        : bucket().kind === "notes" && bucketNoteType(bucket()) !== undefined && !hasAnyCategoryFilter(effectiveCategory())
+                          ? t(`web.library.content.noteTypeHint.${bucketNoteType(bucket())!}`)
+                          : t("web.library.nothingShown")
+                  }
                   action={
                     <View class="flex-row flex-wrap items-center justify-center gap-2">
                       <If when={hasAnyCategoryFilter(effectiveCategory())}>
@@ -529,8 +600,19 @@ export function LibraryPage() {
                         </Button>
                       </If>
                       <If when={bucket().kind === "notes"}>
-                        <Button tone="primary" icon="add" onPress={() => openTemplatePicker(templatePickerContextFor(bucket()))}>
+                        <Button
+                          tone="primary"
+                          icon="add"
+                          onPress={() => {
+                            const nt = bucketNoteType(bucket());
+                            if (nt !== undefined) createQuickNote(nt);
+                            else openTemplatePicker(templatePickerContextFor(bucket()));
+                          }}
+                        >
                           {t("web.library.content.new")}
+                        </Button>
+                        <Button icon="skill" onPress={() => openTemplatePicker(templatePickerContextFor(bucket()))}>
+                          {t("web.library.content.templates.title")}
                         </Button>
                       </If>
                       <If when={bucket().kind === "media"}>
@@ -551,13 +633,7 @@ export function LibraryPage() {
                       </If>
                     </View>
                   }
-                >
-                  {appsOnly()
-                    ? t("web.library.content.installedAppsEmpty")
-                    : pinnedOnly()
-                      ? t("web.library.content.pinnedEmpty")
-                      : t("web.library.nothingShown")}
-                </Empty>
+                />
               }
             >
               <If when={visibleNotes().length > 0}>

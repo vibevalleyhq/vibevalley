@@ -59,7 +59,7 @@ import {
   TagEditor,
 } from "./IssueMetaControls";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel } from "./Sheet";
+import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel } from "./Sheet";
 import { criteriaList, NewRepoPopoverBody, TodoCriteriaSection, TodoTitle, toggleCriterionLine } from "./TodoSections";
 
 interface Draft {
@@ -106,6 +106,7 @@ export const dispatchedNotice = (open: (id: string | undefined) => void) => (got
 
 /** An issue not sent yet. Preview-first reading and review, with light click-to-edit controls. */
 export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined) => void }) {
+  const chrome = IssueChromeContext();
   // Until the user edits a field, a draft coming back fills them.
   const [form, setForm] = createSignal({ draft: untrack(() => draftOf(props.item)), edited: false });
   const d = () => form().draft;
@@ -397,7 +398,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     </If>
   );
 
-  const hasDescription = computed(() => d().description.trim() !== "" || Boolean(props.item.bodyNoteId));
+  const hasDescription = () => true;
   const main = (
     <>
       <IssueBodyEditor
@@ -407,6 +408,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
         notes={allNotes()}
         onDraftDescription={(description) => edit({ description })}
         onOpenIssue={(id) => props.onDone(id)}
+        onBodyNoteHref={(href) => chrome?.setBodyNoteHref(href)}
         sectionTitle={t("web.issue.todo.description")}
         emptyLabel={t("web.issue.todo.addDescription")}
         placeholder={t("web.issue.todo.descriptionHint")}

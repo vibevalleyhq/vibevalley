@@ -7,11 +7,20 @@ import { t } from "@vibevalley/i18n";
 import { useDesignHost, type DesignDiagramPressEvent } from "../host";
 import { Icon } from "../Icon";
 
+export interface DiagramNodePressEvent {
+  readonly nodeId: string;
+  readonly label: string;
+  readonly linkKind: string;
+  readonly linkTarget: string;
+  readonly source: string;
+}
+
 export interface DiagramProps {
   source: string;
   maxWidth?: number;
   interactive?: boolean;
   onPress?: (event: DesignDiagramPressEvent) => void;
+  onNodePress?: (event: DiagramNodePressEvent) => void;
   class?: string | undefined;
 }
 
@@ -20,7 +29,14 @@ export function Diagram(props: DiagramProps) {
   if (native) {
     const VvDiagram = native.VvDiagram;
     return (
-      <VvDiagram source={props.source} maxWidth={props.maxWidth ?? null} interactive={props.interactive === true} onPress={props.onPress} class={props.class} />
+      <VvDiagram
+        source={props.source}
+        maxWidth={props.maxWidth ?? null}
+        interactive={props.interactive === true}
+        onPress={props.onPress}
+        class={props.class}
+        {...(props.onNodePress !== undefined ? { onNodePress: props.onNodePress } : {})}
+      />
     );
   }
   const triggerPress = () => props.onPress?.({ source: props.source });
@@ -41,8 +57,8 @@ export function Diagram(props: DiagramProps) {
       <View
         testID="diagram"
         accessibilityLabel={t("web.base.rich.diagram")}
-        class={`my-2 max-w-full overflow-hidden rounded-md border border-line bg-side ${props.class ?? ""}`}
-        style={{ maxHeight: 320, ...(props.maxWidth !== undefined ? { maxWidth: props.maxWidth } : {}) }}
+        class={`my-2 max-h-80 max-w-full overflow-hidden rounded-md border border-line bg-side ${props.class ?? ""}`}
+        style={props.maxWidth !== undefined ? { maxWidth: props.maxWidth } : undefined}
       >
         <View class="flex-row items-center justify-between gap-2 border-b border-line px-3 py-1.5">
           <Text class="font-mono text-2xs text-muted">mermaid</Text>

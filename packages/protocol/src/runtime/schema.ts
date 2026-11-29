@@ -2,7 +2,10 @@ import { z } from "zod";
 
 import { Look } from "../agent/schema";
 import type { Codec } from "../codec";
-import * as T from "./shapes";
+import { McpHostId, McpServerTransportKind, McpTransportKind, RuntimeCapability, Via } from "./schema.gen";
+import type * as T from "./shapes";
+
+export { McpHostId, McpServerTransportKind, McpTransportKind, RuntimeCapability };
 
 const RuntimeQuota = z.object({
   left: z.exactOptional(z.number()),
@@ -16,8 +19,6 @@ export const RuntimePreset = z.object({
   look: Look,
 }) satisfies Codec<T.RuntimePreset>;
 
-export const RuntimeCapability = z.enum(T.RuntimeCapabilityValues) satisfies Codec<T.RuntimeCapability>;
-
 export const RuntimeSupport = z.object({
   steer: z.boolean(),
   refused: z.record(z.string(), z.string()),
@@ -25,8 +26,6 @@ export const RuntimeSupport = z.object({
   inProcess: z.boolean(),
   inSessionConfig: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.RuntimeSupport>;
-
-const Via = z.enum(T.ViaValues) satisfies Codec<T.Via>;
 
 const InstallationAvailable = z.object({
   status: z.literal("available"),
@@ -139,22 +138,18 @@ export const RuntimeInfo = z.object({
   checkedAt: z.number(),
 }) satisfies Codec<T.RuntimeInfo>;
 
-export const McpHostId = z.enum(T.McpHostIdValues) satisfies Codec<T.McpHostId>;
-
-export const McpTransportKind = z.enum(T.McpTransportKindValues) satisfies Codec<T.McpTransportKind>;
-
 const McpInstallStatusNotInstalled = z.object({
   kind: z.literal("notInstalled"),
 });
 
 const McpInstallStatusInstalled = z.object({
   kind: z.literal("installed"),
-  transport: McpTransportKind,
+  transport: McpServerTransportKind,
 });
 
 const McpInstallStatusOutdated = z.object({
   kind: z.literal("outdated"),
-  current: McpTransportKind,
+  current: McpServerTransportKind,
   reason: z.string(),
 });
 
@@ -175,38 +170,40 @@ export const McpHostInfo = z.object({
   label: z.string(),
   installed: z.boolean(),
   configPath: z.exactOptional(z.string()),
+  projectRelPath: z.exactOptional(z.string()),
   status: McpInstallStatus,
-  supportsStdio: z.boolean(),
   supportsHttp: z.boolean(),
-  stdioSnippet: z.string(),
   httpSnippet: z.exactOptional(z.string()),
 }) satisfies Codec<T.McpHostInfo>;
 
 export const McpListInput = z.object({
-  transport: z.exactOptional(McpTransportKind),
+  repoPath: z.exactOptional(z.string()),
 }) satisfies Codec<T.McpListInput>;
 
 export const McpListResult = z.object({
   serverName: z.string(),
-  stdioCommand: z.string(),
-  stdioArgs: z.array(z.string()),
   httpUrl: z.exactOptional(z.string()),
+  repoPath: z.exactOptional(z.string()),
+  legacyGlobalHosts: z.exactOptional(z.array(McpHostId)),
   hosts: z.array(McpHostInfo),
 }) satisfies Codec<T.McpListResult>;
 
 export const McpInstallInput = z.object({
   host: McpHostId,
-  transport: z.exactOptional(McpTransportKind),
+  repoPath: z.exactOptional(z.string()),
+  gitExclude: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.McpInstallInput>;
 
 export const McpUninstallInput = z.object({
   host: McpHostId,
+  repoPath: z.exactOptional(z.string()),
+  cleanupLegacyGlobal: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.McpUninstallInput>;
 
 export const McpServerEntry = z.object({
   host: McpHostId,
   name: z.string(),
-  transport: McpTransportKind,
+  transport: McpServerTransportKind,
   command: z.exactOptional(z.string()),
   args: z.array(z.string()),
   env: z.record(z.string(), z.string()),
@@ -230,7 +227,7 @@ export const McpServerSaveInput = z.object({
   host: McpHostId,
   previousName: z.exactOptional(z.string()),
   name: z.string(),
-  transport: McpTransportKind,
+  transport: McpServerTransportKind,
   command: z.exactOptional(z.string()),
   args: z.array(z.string()),
   env: z.record(z.string(), z.string()),

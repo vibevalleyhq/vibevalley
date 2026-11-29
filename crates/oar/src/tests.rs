@@ -1121,16 +1121,17 @@ fn acp_mcp_forwarding_preserves_http_headers_stateless_meta_and_stdio_v1_v2() {
     let vv_http = McpServerConfig::streamable_http("vibevalley", "http://127.0.0.1:8789/mcp", true)
         .with_header("Authorization", "Bearer tok-xyz")
         .with_header("X-VibeValley-Session", "sess-1");
-    let local_stdio = McpServerConfig::stdio(
-        "local-tools",
-        "/usr/local/bin/vibevalley",
-        vec!["mcp".into(), "--channel".into(), "alpha".into()],
-    )
-    .with_env("VIBEVALLEY_CHANNEL", "alpha");
+    let local_stdio = McpServer::Stdio {
+        name: "local-tools".into(),
+        command: "/usr/local/bin/vibevalley".into(),
+        args: vec!["mcp".into(), "--channel".into(), "alpha".into()],
+        env: vec![("VIBEVALLEY_CHANNEL".into(), "alpha".into())],
+        cwd: None,
+    };
 
     // Round-trip McpServerConfig <-> oar::McpServer keeps stateless flag & headers.
     let converted = McpServer::from_mcp_config(&vv_http);
-    let round_tripped = converted.to_mcp_config();
+    let round_tripped = converted.to_mcp_config().expect("http server converts back");
     assert_eq!(round_tripped.name, "vibevalley");
     assert!(matches!(
         round_tripped.transport,
@@ -1142,10 +1143,11 @@ fn acp_mcp_forwarding_preserves_http_headers_stateless_meta_and_stdio_v1_v2() {
             && headers.get("Authorization").map(String::as_str) == Some("Bearer tok-xyz")
             && headers.get(HEADER_PROTOCOL_VERSION).map(String::as_str) == Some(PROTOCOL_STATELESS)
     ));
+    assert!(local_stdio.to_mcp_config().is_none());
 
-    // ACP v2 (Antigravity): HTTP preserves headers + stateless/skills _meta; Stdio carries `type: "stdio"`.
-    let v2 = crate::acp::encode_acp_mcp_server_configs(crate::acp::AcpFlavor::Antigravity, &[vv_http.clone(), local_stdio.clone()]).unwrap();
-    assert_eq!(v2.len(), 2);
+    // ACP v2 (Antigravity): HTTP preserves headers + stateless/skills _meta.
+    let v2 = crate::acp::encode_acp_mcp_server_configs(crate::acp::AcpFlavor::Antigravity, std::slice::from_ref(&vv_http)).unwrap();
+    assert_eq!(v2.len(), 1);
     assert_eq!(v2[0]["type"], "http");
     assert_eq!(v2[0]["name"], "vibevalley");
     assert_eq!(v2[0]["url"], "http://127.0.0.1:8789/mcp");
@@ -1156,15 +1158,9 @@ fn acp_mcp_forwarding_preserves_http_headers_stateless_meta_and_stdio_v1_v2() {
     assert_eq!(v2[0]["_meta"][META_PROTOCOL_VERSION], PROTOCOL_STATELESS);
     assert_eq!(v2[0]["_meta"][EXT_SKILLS]["scheme"], SKILL_URI_SCHEME);
 
-    assert_eq!(v2[1]["type"], "stdio");
-    assert_eq!(v2[1]["name"], "local-tools");
-    assert_eq!(v2[1]["command"], "/usr/local/bin/vibevalley");
-    assert_eq!(v2[1]["args"], json!(["mcp", "--channel", "alpha"]));
-    assert_eq!(v2[1]["env"], json!([{ "name": "VIBEVALLEY_CHANNEL", "value": "alpha" }]));
-
-    // ACP v1 (Generic): HTTP validates against v1 schema without dropping headers or _meta; Stdio is untagged.
-    let v1 = crate::acp::encode_acp_mcp_server_configs(crate::acp::AcpFlavor::Generic, &[vv_http, local_stdio]).unwrap();
-    assert_eq!(v1.len(), 2);
+    // ACP v1 (Generic): HTTP validates against v1 schema without dropping headers or _meta.
+    let v1 = crate::acp::encode_acp_mcp_server_configs(crate::acp::AcpFlavor::Generic, &[vv_http]).unwrap();
+    assert_eq!(v1.len(), 1);
     assert_eq!(v1[0]["type"], "http");
     assert_eq!(v1[0]["url"], "http://127.0.0.1:8789/mcp");
     assert_eq!(v1[0]["_meta"][META_PROTOCOL_VERSION], PROTOCOL_STATELESS);
@@ -1172,8 +1168,6 @@ fn acp_mcp_forwarding_preserves_http_headers_stateless_meta_and_stdio_v1_v2() {
     let v1_headers = v1[0]["headers"].as_array().unwrap();
     assert!(v1_headers.contains(&json!({ "name": "Authorization", "value": "Bearer tok-xyz" })));
     assert!(v1_headers.contains(&json!({ "name": HEADER_PROTOCOL_VERSION, "value": PROTOCOL_STATELESS })));
-    assert!(v1[1].get("type").is_none());
-    assert_eq!(v1[1]["command"], "/usr/local/bin/vibevalley");
 
     // Capability probes handle both ACP v1 and v2 shapes.
     assert!(crate::acp::agent_supports_http_mcp(

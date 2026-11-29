@@ -171,6 +171,8 @@ pub(super) struct Inner {
     /// Held while a direct talk finds or hires its session.
     pub talking: AsyncMutex<()>,
     pub(super) workspaces: Mutex<HashMap<String, super::workspace::WorkspaceState>>,
+    /// Per-session issue attribution seeded on boot and updated on dispatch.
+    pub(super) issue_ids: Mutex<HashMap<String, String>>,
     pub(super) helper_modes: Mutex<HashMap<String, RunMode>>,
 }
 
@@ -183,7 +185,12 @@ impl SessionEngine {
         trajectory: Option<Arc<Trajectory>>,
     ) -> Result<SessionEngine> {
         let durable = ctx.service.durable().await?;
-        let (extras, configs, mode_tags) = tokio::try_join!(ctx.service.session.extras(), ctx.service.session.configs(), ctx.service.session.helper_modes())?;
+        let (extras, configs, mode_tags, (issue_ids, _)) = tokio::try_join!(
+            ctx.service.session.extras(),
+            ctx.service.session.configs(),
+            ctx.service.session.helper_modes(),
+            ctx.service.session_issue_bootstrap(),
+        )?;
         let mut workspaces = HashMap::new();
         for (id, cfg) in configs {
             workspaces.insert(
@@ -222,6 +229,7 @@ impl SessionEngine {
             recovering: Default::default(),
             talking: AsyncMutex::new(()),
             workspaces: Mutex::new(workspaces),
+            issue_ids: Mutex::new(issue_ids),
             helper_modes: Mutex::new(helper_modes),
         })))
     }
@@ -478,13 +486,24 @@ impl SessionEngine {
         }
     }
 
+    /// Resolves the issue ID attached to `session_id` (worker, drafting, or readonly helper).
+    pub async fn session_issue_id_async(&self, session_id: &str) -> Option<String> {
+        if let Some(id) = self.0.issue_ids.lock().get(session_id).cloned() {
+            return Some(id);
+        }
+        let found = self.0.ctx.service.issue_for_session(session_id).await.ok().flatten().map(|i| i.id);
+        if let Some(ref id) = found {
+            self.0.issue_ids.lock().insert(session_id.to_owned(), id.clone());
+        }
+        found
+    }
+
     /// Resolves the execution mode of `session`, consulting persisted helper-mode metadata before issue fallback.
     pub async fn helper_mode_async(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
         if let Some(mode) = self.0.helper_modes.lock().get(&session.id).copied() {
             return mode;
         }
-        if session.is_readonly_issue_helper()
-            && let Ok(Some(tag)) = self.0.ctx.service.session.helper_mode(&session.id).await
+        if let Ok(Some(tag)) = self.0.ctx.service.session.helper_mode(&session.id).await
             && let Some(mode) = RunMode::from_doc_tag(&tag)
         {
             self.0.helper_modes.lock().insert(session.id.clone(), mode);
@@ -521,13 +540,17 @@ impl SessionEngine {
         session.machine = (!h.drive.is_local).then(|| h.drive.machine_id.clone());
         session.brief = h.brief;
         session.cwd = cwd_clean.map(|p| p.to_string_lossy().into_owned());
-        session.attach_binding(vibevalley_protocol::ContextRef::Issue {
-            id: h.issue.id.clone(),
-            refining: h.drafting.then_some(true),
-        });
+        self.0.issue_ids.lock().insert(id.clone(), h.issue.id.clone());
+        if h.drafting {
+            self.0.helper_modes.lock().insert(id.clone(), RunMode::Drafting);
+        }
         let tx_hook = h.on_start.map(|f| f(&id));
         let started = self.start_with_hook_async(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await;
         if started.is_err() {
+            self.0.issue_ids.lock().remove(&id);
+            if h.drafting {
+                self.0.helper_modes.lock().remove(&id);
+            }
             self.0.extras.lock().remove(&id);
         }
         started
@@ -561,13 +584,11 @@ impl SessionEngine {
         session.machine = (!h.drive.is_local).then(|| h.drive.machine_id.clone());
         session.brief = h.brief;
         session.cwd = cwd_clean.map(|p| p.to_string_lossy().into_owned());
-        session.attach_binding(vibevalley_protocol::ContextRef::Issue {
-            id: h.issue.id.clone(),
-            refining: None,
-        });
+        self.0.issue_ids.lock().insert(id.clone(), h.issue.id.clone());
         self.0.helper_modes.lock().insert(id.clone(), mode);
         let started = self.start_with_hook_async(h.drive, session, h.issue, h.prompt, false, h.trigger, None).await;
         if started.is_err() {
+            self.0.issue_ids.lock().remove(&id);
             self.0.helper_modes.lock().remove(&id);
             self.0.extras.lock().remove(&id);
         }
@@ -578,26 +599,44 @@ impl SessionEngine {
     async fn start_with_hook_async(
         &self,
         drive: Drive,
-        mut session: Session,
+        session: Session,
         issue: &Issue,
         prompt: String,
         resume: bool,
         trigger: RunTrigger,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<String> {
+        self.start_with_hook_with_heard_async(drive, session, issue, prompt, resume, trigger, Vec::new(), tx_hook)
+            .await
+            .map(|(sid, _)| sid)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_with_hook_with_heard_async(
+        &self,
+        drive: Drive,
+        mut session: Session,
+        issue: &Issue,
+        prompt: String,
+        resume: bool,
+        trigger: RunTrigger,
+        heard: Vec<String>,
+        tx_hook: Option<Box<dyn AtomicTxHook>>,
+    ) -> Result<(String, String)> {
         let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
+        self.0.issue_ids.lock().insert(session.id.clone(), issue.id.clone());
         let is_remote = !drive.is_local;
         let (agent, prompt) = self.open_for_async(drive, &session, issue, prompt, resume).await?;
         session.phase = Phase::working(now(), SessionAction::Thinking, "");
         self.go_live_async(agent.clone(), session.clone(), tx_hook).await?;
-        let run = self.begin_run_async(&session.id, &issue.id, trigger).await?;
+        let run = self.begin_run_with_heard_async(&session.id, trigger, heard).await?;
         let prompt = self.with_recall_async(&session, prompt).await;
         self.record_async(&session.id, Step::Asked { text: prompt.clone() }).await;
         if let Err(e) = Self::prompt_run_async(&agent, is_remote, &run, &prompt).await {
             let _ = self.dismiss_async(&session.id).await;
             return Err(e.into());
         }
-        Ok(session.id)
+        Ok((session.id, run))
     }
 
     async fn prompt_run_async(
@@ -626,14 +665,17 @@ impl SessionEngine {
             .session_async(id)
             .await
             .ok_or_else(|| RuntimeError::Other(format!("missing session {id}")))?;
-        let issue_id = session.issue_id().ok_or_else(|| RuntimeError::Other(format!("missing issue for {id}")))?;
+        let issue_id = self
+            .session_issue_id_async(id)
+            .await
+            .ok_or_else(|| RuntimeError::Other(format!("missing issue for {id}")))?;
         let rounds = self
             .0
             .rounds
             .get()
             .ok_or_else(|| RuntimeError::Other(format!("missing rounds handler for {id}")))?;
         let issue = rounds
-            .lookup_issue(issue_id)
+            .lookup_issue(&issue_id)
             .await
             .ok_or_else(|| RuntimeError::Other(format!("missing issue for {id}")))?;
         let extra = self.extra(id);
@@ -808,7 +850,12 @@ impl SessionEngine {
             let s = session.clone();
             let e = extra.clone();
             let sid = id.clone();
-            let helper_tag = self.0.helper_modes.lock().get(&id).and_then(|m| m.as_doc_tag()).map(str::to_owned);
+            let helper_mode = self.0.helper_modes.lock().get(&id).copied();
+            let helper_tag = helper_mode.and_then(|m| m.as_doc_tag()).map(str::to_owned);
+            let helper_issue_id = self.0.issue_ids.lock().get(&id).cloned();
+            let link_readonly_helper = matches!(helper_mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator))
+                .then_some(helper_issue_id)
+                .flatten();
             // Update the live overlay before committing so a concurrent `StateFeed` projection
             // can never combine newly committed domain changes with a stale `Idle` phase.
             let prev_live = self.0.ctx.live.session(&id);
@@ -821,6 +868,9 @@ impl SessionEngine {
                         service.session.put_extra_in_tx(tx, &sid, &e).await?;
                         if let Some(tag) = helper_tag {
                             service.session.put_helper_mode_in_tx(tx, &sid, Some(&tag)).await?;
+                        }
+                        if let Some(iid) = link_readonly_helper {
+                            crate::service::EntityLinkService::set_helper_session_in_tx(tx, &iid, &sid, at).await?;
                         }
                         let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
                         if let Some(hook) = tx_hook {
@@ -914,9 +964,10 @@ impl SessionEngine {
         words: String,
         again: impl FnOnce(&str) -> String,
         trigger: RunTrigger,
+        heard: Vec<String>,
         on_live_turn: Option<Box<dyn AtomicTxHook>>,
         on_reopen: Option<Box<dyn AtomicTxHook>>,
-    ) -> Result<String> {
+    ) -> Result<(String, String)> {
         let agent = self.0.live.get(&session.id);
         match agent {
             Some(agent) => {
@@ -967,17 +1018,17 @@ impl SessionEngine {
                     };
                     self.0.ctx.mark_dirty(written_dirty);
                 }
-                let run = self.begin_run_async(&session.id, &issue.id, trigger).await?;
+                let run = self.begin_run_with_heard_async(&session.id, trigger, heard).await?;
                 let words = self.with_recall_async(session, words).await;
                 self.record_async(&session.id, Step::Asked { text: words.clone() }).await;
                 Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
-                Ok(session.id.clone())
+                Ok((session.id.clone(), run))
             }
             None => {
                 let drive = self.0.drivers.drive(session.profile_id().filter(|a| !a.is_empty()), issue).await?;
                 let resume = drive.runtime.capabilities().resume && self.extra(&session.id).agent_session.is_some();
                 let prompt = if resume { words } else { again(&words) };
-                self.start_with_hook_async(drive, session.clone(), issue, prompt, resume, trigger, on_reopen)
+                self.start_with_hook_with_heard_async(drive, session.clone(), issue, prompt, resume, trigger, heard, on_reopen)
                     .await
             }
         }
@@ -998,7 +1049,7 @@ impl SessionEngine {
             let mut updated_session = session.clone();
             updated_session.phase = phase.clone();
             self.persist_session_update_async(&updated_session).await?;
-            let run = self.begin_run_async(&session.id, &issue.id, trigger).await?;
+            let run = self.begin_run_async(&session.id, trigger).await?;
             let words = self.with_recall_async(session, words).await;
             self.record_async(&session.id, Step::Asked { text: words.clone() }).await;
             Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
@@ -1134,6 +1185,7 @@ impl SessionEngine {
             self.0.ctx.service.session.remove_extra(session_id).await?;
         }
         self.0.extras.lock().remove(session_id);
+        self.0.issue_ids.lock().remove(session_id);
         self.0.helper_modes.lock().remove(session_id);
         self.remove_workspace_meta(session_id);
         Ok(())
@@ -1525,7 +1577,8 @@ impl SessionEngine {
             return Ok(None);
         };
         let extra = self.extra(&run.session);
-        if session.is_refining()
+        let drafting = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
+        if drafting
             || run.outcome.is_some()
             || session.runtime != vibevalley_runtime::agent::runtime::ID
             || extra.run.as_deref() != Some(run_id)
@@ -1657,7 +1710,6 @@ impl SessionEngine {
                                     .clear_run_in_tx(db_tx, &session_id, id)
                                     .await
                                     .map_err(DbError::into_durable_error)?;
-                                super::delivery::settle_run(tx, &r).await?;
                             }
                             let db_tx = tx.transaction();
                             if let Some(hook) = hook {
@@ -1714,18 +1766,20 @@ impl SessionEngine {
             self.finish_workspace_async(&session, reason, spent, said, failure).await;
             return;
         }
-        if session.is_direct_talker() && session.issue_id().is_none() {
+        if session.is_direct_talker() {
             self.finish_talk_async(&session, reason, said, spent).await;
             return;
         }
-        let Some(issue_id) = session.issue_id().map(str::to_owned) else {
+        let issue_id = self.session_issue_id_async(session_id).await;
+        if issue_id.is_none() && self.0.rounds.get().is_some() {
             if session.controller == vibevalley_protocol::SessionController::User {
                 self.finish_workspace_async(&session, reason, spent, said, failure).await;
             }
             return;
-        };
+        }
         let extra = self.extra(session_id);
-        let graded_output = if session.is_refining() {
+        let refining = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
+        let graded_output = if refining {
             None
         } else {
             match self.graded_output_async(&session, &extra).await {
@@ -1736,14 +1790,13 @@ impl SessionEngine {
                 }
             }
         };
-        let report = (!session.is_refining()).then(|| self.report_path(session_id));
+        let report = (!refining).then(|| self.report_path(session_id));
         let report = match report {
             Some(path) => Report::read_async(&path).await,
             None => None,
         };
         let run_id = extra.run;
-        if let Some(rounds) = self.0.rounds.get() {
-            let refining = session.is_refining();
+        if let (Some(rounds), Some(issue_id)) = (self.0.rounds.get(), issue_id) {
             rounds
                 .round_ended(RoundEnd {
                     session,
@@ -2193,17 +2246,12 @@ mod tests {
             rx: Mutex::new(Some(rx)),
         });
         let mut session = Session::new("w1", SessionController::IssueBoard, "Worker #1", "stub", ExecutionPolicy::SandboxDir, now());
-        session.attach_binding(vibevalley_protocol::ContextRef::Issue {
-            id: "i1".into(),
-            refining: None,
-        });
         session.phase = Phase::working(now(), SessionAction::Thinking, "");
 
         sessions.go_live_async(agent, session, None).await.unwrap();
         let _run_id = sessions
             .begin_run_async(
                 "w1",
-                "i1",
                 vibevalley_protocol::RunTrigger {
                     kind: vibevalley_protocol::RunTriggerKind::Issue,
                     message: None,

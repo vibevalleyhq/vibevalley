@@ -25,14 +25,7 @@
    "note": "Initial",
    "by": "u1",
    "byName": "Alice",
-   "at": 1700000000000,
-   "channel": "c1"
-  }
- ],
- "NoteSaid": [
-  {
-   "channel": "c1",
-   "number": 1
+   "at": 1700000000000
   }
  ],
  "NoteCover": [
@@ -142,7 +135,6 @@
    "noteType": "doc",
    "parentId": "n0",
    "sortOrder": 10,
-   "channel": "c1",
    "by": "u1",
    "byName": "Alice",
    "version": 1,
@@ -154,8 +146,7 @@
      "note": "Initial",
      "by": "u1",
      "byName": "Alice",
-     "at": 1700000000000,
-     "channel": "c1"
+     "at": 1700000000000
     }
    ],
    "at": 1700000000000,
@@ -491,13 +482,46 @@
    "deleted": []
   }
  ],
- "LinkEntityKind": [
+ "EntityKind": [
   "note",
-  "issue"
+  "issue",
+  "channel",
+  "project"
  ],
- "LinkRelation": [
+ "RelationKind": [
   "link",
-  "embed"
+  "embed",
+  "primary_thread",
+  "discusses",
+  "primary_project",
+  "in_project",
+  "related",
+  "duplicate",
+  "helper_session",
+  "mentions"
+ ],
+ "LinkOrigin": [
+  "parsed",
+  "explicit",
+  "agent"
+ ],
+ "EntityRef": [
+  {
+   "kind": "issue",
+   "id": "i1"
+  },
+  {
+   "kind": "note",
+   "id": "n1"
+  },
+  {
+   "kind": "channel",
+   "id": "c1"
+  },
+  {
+   "kind": "project",
+   "id": "vibevalley"
+  }
  ],
  "NoteLinkRef": [
   {
@@ -519,29 +543,59 @@
    "sortOrder": 5
   }
  ],
- "NoteLink": [
+ "EntityLink": [
   {
-   "id": "lnk-1",
+   "id": "note:n1:embed:issue:i1",
    "sourceKind": "note",
    "sourceId": "n1",
+   "kind": "embed",
    "targetKind": "issue",
    "targetId": "i1",
-   "relation": "embed",
+   "origin": "parsed",
+   "createdBy": "user:self",
    "title": "Ship Note",
    "noteType": "doc",
    "createdAt": 1700000000000
   }
  ],
- "NoteLinkListRequest": [
+ "EntityLinkListRequest": [
   {
    "entityKind": "note",
    "entityId": "n1"
   }
  ],
- "NoteLinkListResult": [
+ "EntityLinkListResult": [
   {
    "outgoing": [],
    "backlinks": []
+  }
+ ],
+ "EntityLinkUpsertRequest": [
+  {
+   "source": {
+    "kind": "channel",
+    "id": "c1"
+   },
+   "kind": "discusses",
+   "target": {
+    "kind": "issue",
+    "id": "i1"
+   },
+   "origin": "agent",
+   "reason": "Channel discussed issue #1"
+  }
+ ],
+ "EntityLinkDeleteRequest": [
+  {
+   "source": {
+    "kind": "channel",
+    "id": "c1"
+   },
+   "kind": "discusses",
+   "target": {
+    "kind": "issue",
+    "id": "i1"
+   }
   }
  ],
  "DocKpiItem": [
@@ -804,7 +858,7 @@
      "value": "Row 1"
     }
    },
-   "pageNoteId": "n_page",
+   "noteId": "n_page",
    "createdAt": 1700000000000,
    "updatedAt": 1700000000100
   }
@@ -888,6 +942,12 @@
    "activeSheetId": "s1",
    "activeViewId": "v1",
    "activeViewKind": "table",
+   "activeView": {
+    "id": "v1",
+    "name": "Table",
+    "kind": "table"
+   },
+   "views": [],
    "columns": [],
    "rows": [],
    "groups": [],
@@ -1110,6 +1170,12 @@
     "activeSheetId": "sheet1",
     "activeViewId": "v_table",
     "activeViewKind": "table",
+    "activeView": {
+     "id": "v_table",
+     "name": "Table",
+     "kind": "table"
+    },
+    "views": [],
     "columns": [],
     "rows": [],
     "groups": [],

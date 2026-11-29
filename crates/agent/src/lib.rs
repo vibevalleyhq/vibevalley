@@ -14,14 +14,18 @@ pub mod resources;
 pub mod runtime;
 pub mod tools;
 
-pub use ai::OpenAiClient;
 pub use ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, ToolSpec, Usage};
+pub use ai::{
+    AnthropicClient, GeminiClient, OpenAiClient, OpenAiCompatClient, OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedModelClient, RoutedPlan,
+    model_price, register_dynamic_price, sync_openrouter_pricing,
+};
 pub use core::doc::DocSpec;
 pub use core::events::{AgentEvent, Brain, TurnOutcome};
 pub use core::extension::Extension;
 pub use harness::Harness;
 pub use tools::{
-    ReplayPolicy, Tool, ToolContext, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter, TypedToolOutput, Workspace, coding_tools, read_only_tools,
+    DeepSearchTool, ReplayPolicy, SearchProviderKind, SearchResolver, SearchSettings, Tool, ToolContext, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter,
+    TypedToolOutput, WebFetchTool, WebSearchTool, Workspace, coding_tools, read_only_tools, web_tools,
 };
 
 #[derive(Debug, thiserror::Error)]

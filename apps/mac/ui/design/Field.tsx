@@ -97,6 +97,7 @@ export function SearchField(props: {
   value: string;
   onInput: (value: string) => void;
   onSubmit?: (() => void) | undefined;
+  onKeyPress?: ((key: string) => void) | undefined;
   autoFocus?: boolean | undefined;
   placeholder?: string | undefined;
   label: string;
@@ -119,6 +120,7 @@ export function SearchField(props: {
         value={props.value}
         submitBehavior={props.onSubmit ? "submit" : undefined}
         onChange={(e) => props.onInput(e.value)}
+        onKeyPress={(e) => props.onKeyPress?.(e.key)}
         onSubmit={() => props.onSubmit?.()}
         class="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-faint"
       />

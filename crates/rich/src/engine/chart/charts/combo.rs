@@ -1,6 +1,7 @@
-use crate::engine::chart::charts::bar::{BarDrawStyle, bar_value_extent, draw_vertical_bars};
+use crate::engine::chart::charts::bar::{BarDrawStyle, BarHitRecord, bar_value_extent, draw_vertical_bars};
 use crate::engine::chart::charts::build_curve_path;
 use crate::engine::chart::charts::line::split_series_runs;
+use crate::engine::chart::hit_map::{ChartColumnHit, ChartDatumHit, ChartHitMap, NormRect, build_column_bands, format_value_and_delta};
 use crate::engine::chart::layout::{
     AnnotationScales, CartesianAxes, ChromeLayout, DATA_LABEL_FONT, DrawCtx, LegendItem, LegendSwatch, ResolvedLegend, XAxisMapping, category_x_center,
     compute_cartesian_plot, draw_annotations_back, draw_annotations_front, draw_category_x_axis, draw_left_y_axis, draw_right_y_axis, draw_y_gridlines,
@@ -9,7 +10,7 @@ use crate::engine::chart::scale::{NumericScale, format_value};
 use crate::engine::chart::spec::{AxisScale, BarMode, ChartSpec, ComboSpec, NumberFormat, ValueAxisSide};
 use crate::engine::chart::svg::{Paint, SvgBuilder, TextAnchor, TextStyle};
 
-pub(crate) fn render(spec: &ChartSpec, combo: &ComboSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) {
+pub(crate) fn render(spec: &ChartSpec, combo: &ComboSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let mut bar_colors = Vec::with_capacity(combo.bars.len());
     let mut line_colors = Vec::with_capacity(combo.lines.len());
     let mut legend_items = Vec::with_capacity(combo.bars.len() + combo.lines.len());
@@ -117,6 +118,7 @@ pub(crate) fn render(spec: &ChartSpec, combo: &ComboSpec, ctx: DrawCtx<'_>, svg:
     draw_y_gridlines(svg, plot, &y_scale, &y_axis, ctx.tokens);
     draw_annotations_back(svg, plot, &spec.annotations, &ann_scales, ctx.tokens);
 
+    let mut bar_records: Vec<BarHitRecord> = Vec::new();
     if !combo.bars.is_empty() {
         let style = BarDrawStyle {
             mode: combo.bar_mode,
@@ -127,7 +129,16 @@ pub(crate) fn render(spec: &ChartSpec, combo: &ComboSpec, ctx: DrawCtx<'_>, svg:
             radius: combo.bar_corner_radius.unwrap_or(3.0),
             show_values: combo.show_values,
         };
-        draw_vertical_bars(svg, plot, &combo.bars, combo.categories.len(), &y_scale, &style, ctx.tokens);
+        draw_vertical_bars(
+            svg,
+            plot,
+            &combo.bars,
+            combo.categories.len(),
+            &y_scale,
+            &style,
+            ctx.tokens,
+            Some(&mut bar_records),
+        );
     }
 
     if !combo.lines.is_empty() {
@@ -186,4 +197,74 @@ pub(crate) fn render(spec: &ChartSpec, combo: &ComboSpec, ctx: DrawCtx<'_>, svg:
 
     draw_annotations_front(svg, plot, &spec.annotations, &ann_scales, ctx);
     chrome.draw_legend(svg, ctx.tokens);
+
+    let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
+    hit_map.set_plot(plot);
+    hit_map.categories = combo.categories.clone();
+    for (i, b) in combo.bars.iter().enumerate() {
+        hit_map.push_series(i, &b.name, &bar_colors[i]);
+    }
+    for (i, l) in combo.lines.iter().enumerate() {
+        hit_map.push_series(line_offset + i, &l.name, &line_colors[i]);
+    }
+    let count = combo.categories.len();
+    let x_centers: Vec<f64> = (0..count).map(|idx| category_x_center(plot, idx, count, true)).collect();
+    let bands = build_column_bands(&x_centers, plot, ctx.width);
+    let mut prev_bar: Vec<Option<f64>> = vec![None; combo.bars.len()];
+    let mut prev_line: Vec<Option<f64>> = vec![None; combo.lines.len()];
+
+    for (c_idx, cat) in combo.categories.iter().enumerate() {
+        let (x_norm, band_x0, band_x1) = bands[c_idx];
+        let mut entries = Vec::with_capacity(combo.bars.len() + combo.lines.len());
+        for (s_idx, b) in combo.bars.iter().enumerate() {
+            if let Some(rec) = bar_records.iter().find(|r| r.series_idx == s_idx && r.cat_idx == c_idx) {
+                let (formatted_value, delta, formatted_delta) = format_value_and_delta(rec.val, prev_bar[s_idx], default_left_fmt, &y_axis);
+                prev_bar[s_idx] = Some(rec.val);
+                entries.push(ChartDatumHit {
+                    series_index: s_idx,
+                    series_name: b.name.clone(),
+                    color: bar_colors[s_idx].clone(),
+                    value: Some(rec.val),
+                    formatted_value,
+                    delta,
+                    formatted_delta,
+                    x_norm: hit_map.norm_x(rec.anchor_x),
+                    y_norm: hit_map.norm_y(rec.anchor_y),
+                    rect_norm: Some(NormRect::from_svg(rec.rect, ctx.width, ctx.height)),
+                });
+            }
+        }
+        for (l_idx, l) in combo.lines.iter().enumerate() {
+            if let Some(Some(val)) = l.data.get(c_idx) {
+                let (scale, axis_spec) = match l.axis {
+                    ValueAxisSide::Left => (&y_scale, &y_axis),
+                    ValueAxisSide::Right => (y2_scale.as_ref().unwrap_or(&y_scale), &spec.y2_axis),
+                };
+                let py = scale.map(*val, plot.bottom(), plot.y).clamp(plot.y, plot.bottom());
+                let (formatted_value, delta, formatted_delta) = format_value_and_delta(*val, prev_line[l_idx], NumberFormat::Number, axis_spec);
+                prev_line[l_idx] = Some(*val);
+                entries.push(ChartDatumHit {
+                    series_index: line_offset + l_idx,
+                    series_name: l.name.clone(),
+                    color: line_colors[l_idx].clone(),
+                    value: Some(*val),
+                    formatted_value,
+                    delta,
+                    formatted_delta,
+                    x_norm,
+                    y_norm: hit_map.norm_y(py),
+                    rect_norm: None,
+                });
+            }
+        }
+        hit_map.columns.push(ChartColumnHit {
+            index: c_idx,
+            label: cat.clone(),
+            x_norm,
+            band_x0,
+            band_x1,
+            entries,
+        });
+    }
+    hit_map
 }

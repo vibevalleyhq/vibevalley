@@ -51,6 +51,66 @@ export const PROVIDER_CATALOG: readonly [ProviderVendorMeta, ...ProviderVendorMe
     capabilities: ModelCapabilityValues.filter((c) => c !== "chat"),
   },
   {
+    adapter: "kimi",
+    id: "kimi",
+    name: "Kimi",
+    defaultBaseUrl: "https://api.moonshot.cn/v1",
+    consoleUrl: "https://platform.moonshot.cn/console/api-keys",
+    consoleLabel: "platform.moonshot.cn",
+    keyPlaceholder: "sk-…",
+    capabilities: ["chat", "vision"],
+  },
+  {
+    adapter: "openrouter",
+    id: "openrouter",
+    name: "OpenRouter",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    consoleUrl: "https://openrouter.ai/keys",
+    consoleLabel: "openrouter.ai",
+    keyPlaceholder: "sk-or-…",
+    capabilities: ["chat", "vision", "image"],
+  },
+  {
+    adapter: "qwen",
+    id: "qwen",
+    name: "Qwen",
+    defaultBaseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    consoleUrl: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
+    consoleLabel: "bailian.console.aliyun.com",
+    keyPlaceholder: "sk-…",
+    capabilities: ["chat", "vision", "image"],
+  },
+  {
+    adapter: "zhipu",
+    id: "zhipu",
+    name: "Zhipu GLM",
+    defaultBaseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    consoleUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+    consoleLabel: "open.bigmodel.cn",
+    keyPlaceholder: "id.secret",
+    capabilities: ["chat", "vision", "image"],
+  },
+  {
+    adapter: "siliconflow",
+    id: "siliconflow",
+    name: "SiliconFlow",
+    defaultBaseUrl: "https://api.siliconflow.cn/v1",
+    consoleUrl: "https://cloud.siliconflow.cn/account/ak",
+    consoleLabel: "cloud.siliconflow.cn",
+    keyPlaceholder: "sk-…",
+    capabilities: ["chat", "vision", "image"],
+  },
+  {
+    adapter: "doubao",
+    id: "doubao",
+    name: "Doubao",
+    defaultBaseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    consoleUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
+    consoleLabel: "console.volcengine.com",
+    keyPlaceholder: "ark-…",
+    capabilities: ["chat", "vision"],
+  },
+  {
     adapter: "openai",
     id: "openai",
     name: "OpenAI",
@@ -68,6 +128,36 @@ export const PROVIDER_CATALOG: readonly [ProviderVendorMeta, ...ProviderVendorMe
     consoleUrl: "https://console.anthropic.com/settings/keys",
     consoleLabel: "console.anthropic.com",
     keyPlaceholder: "sk-ant-…",
+    capabilities: ["chat", "vision"],
+  },
+  {
+    adapter: "gemini",
+    id: "gemini",
+    name: "Gemini",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    consoleUrl: "https://aistudio.google.com/apikey",
+    consoleLabel: "aistudio.google.com",
+    keyPlaceholder: "AIza…",
+    capabilities: ["chat", "vision", "image"],
+  },
+  {
+    adapter: "grok",
+    id: "grok",
+    name: "Grok",
+    defaultBaseUrl: "https://api.x.ai/v1",
+    consoleUrl: "https://console.x.ai/",
+    consoleLabel: "console.x.ai",
+    keyPlaceholder: "xai-…",
+    capabilities: ["chat", "vision", "image"],
+  },
+  {
+    adapter: "custom",
+    id: "custom",
+    name: "Custom (OpenAI-compatible)",
+    defaultBaseUrl: "https://api.example.com/v1",
+    consoleUrl: "https://platform.openai.com/docs/api-reference",
+    consoleLabel: "OpenAI API",
+    keyPlaceholder: "sk-…",
     capabilities: ["chat", "vision"],
   },
 ];
@@ -130,13 +220,6 @@ export const discoveredModelsForCapability = (status: ProviderStatus, capability
   return out;
 };
 
-/** Discovered model IDs on a specific connection matching `capability`. */
-export const discoveredModelsForConnection = (status: ProviderStatus, connectionId: string, capability: ModelCapability): readonly string[] => {
-  const conn = status.connections.find((c) => c.id === connectionId);
-  if (!conn) return [];
-  return conn.models.filter((m) => m.capabilities.length === 0 || m.capabilities.includes(capability)).map((m) => m.id);
-};
-
 export const totalDiscoveredModelCount = (status: ProviderStatus): number =>
   status.connections.reduce((sum, conn) => (conn.enabled && conn.key.source !== null ? sum + conn.models.length : sum), 0);
 
@@ -157,4 +240,12 @@ export const editableProviderUpdate = (status: ProviderStatus): ProviderUpdate =
   transcription: status.transcription,
   vision: status.vision,
   scenePolicies: status.scenePolicies,
+  ...(status.webSearch !== undefined
+    ? {
+        webSearch: {
+          engine: status.webSearch.engine,
+          ...(status.webSearch.baseUrl !== undefined ? { baseUrl: status.webSearch.baseUrl } : {}),
+        },
+      }
+    : {}),
 });

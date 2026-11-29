@@ -1,12 +1,30 @@
 import { z } from "zod";
 
 import type { Codec } from "../codec";
-import { IssueId, NoteId, Outcome, Retry, SessionId, Spent } from "../common/schema";
-import { AgentRoleValues } from "../common/shapes.gen";
+import { NoteId, Outcome, Retry, SessionId, Spent } from "../common/schema";
+import { AgentRole } from "../common/schema.gen";
 import { MachinePlatform, MachineStatus } from "../machine/schema";
-import * as T from "./shapes.gen";
+import {
+  BoardTextTokenKind,
+  RunTriggerKind,
+  SessionAction,
+  SessionClose,
+  SessionController,
+  SessionEventType,
+  SessionPermissionDecision,
+  SessionPermissionMode,
+  SessionSwarmMemberState,
+  SessionSwarmRole,
+  SubagentStatus,
+  SubagentStepStatus,
+  TodoStepStatus,
+  ToolAction,
+  ToolConnectionStatus,
+  TrajectoryWaterfallLane,
+} from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-const SessionAction = z.enum(T.SessionActionValues) satisfies Codec<T.SessionAction>;
+export { BoardTextTokenKind, SessionController, SessionPermissionDecision, SessionPermissionMode, TodoStepStatus, TrajectoryWaterfallLane };
 
 export const doingFields = {
   action: SessionAction,
@@ -33,8 +51,6 @@ const PhaseFailed = z.object({ _tag: z.literal("failed") }) satisfies Codec<T.Ph
 
 const PhaseResting = z.object({ _tag: z.literal("resting") }) satisfies Codec<T.PhaseResting>;
 
-const SessionClose = z.enum(T.SessionCloseValues) satisfies Codec<T.SessionClose>;
-
 const PhaseClosed = z.object({ _tag: z.literal("closed"), at: z.number(), closed: SessionClose }) satisfies Codec<T.PhaseClosed>;
 
 export const Phase = z.discriminatedUnion("_tag", [PhaseWorking, PhaseDone, PhaseFailed, PhaseResting, PhaseClosed]) satisfies Codec<T.Phase>;
@@ -59,7 +75,7 @@ export const LastRun = z.object({
 
 const ToolConnection = z.object({
   server: z.string(),
-  status: z.enum(T.ToolConnectionStatusValues),
+  status: ToolConnectionStatus,
   reason: z.exactOptional(z.string()),
 }) satisfies Codec<T.ToolConnection>;
 
@@ -68,11 +84,11 @@ const SubagentThread = z.object({
   agentName: z.exactOptional(z.string()),
   parentThreadId: z.exactOptional(z.string()),
   turnId: z.exactOptional(z.string()),
-  steps: z.exactOptional(z.array(z.object({ step: z.string(), status: z.enum(T.SubagentStepStatusValues) }))),
+  steps: z.exactOptional(z.array(z.object({ step: z.string(), status: SubagentStepStatus }))),
   task: z.exactOptional(z.string()),
-  status: z.exactOptional(z.enum(T.SubagentStatusValues)),
+  status: z.exactOptional(SubagentStatus),
   lastActivity: z.exactOptional(z.string()),
-  lastAction: z.exactOptional(z.enum(T.ToolActionValues)),
+  lastAction: z.exactOptional(ToolAction),
   updatedAt: z.number(),
 }) satisfies Codec<T.SubagentThread>;
 
@@ -83,10 +99,6 @@ const SessionSubagents = z.object({
   threads: z.array(SubagentThread),
   waits: z.array(z.object({ threadId: z.string(), callId: z.string(), targets: z.array(z.string()) })),
 }) satisfies Codec<T.SessionSubagents>;
-
-export const SessionPermissionMode = z.enum(T.SessionPermissionModeValues) satisfies Codec<T.SessionPermissionMode>;
-
-export const SessionController = z.enum(T.SessionControllerValues) satisfies Codec<T.SessionController>;
 
 const ExecutionPolicy = z.discriminatedUnion("kind", [
   z.object({
@@ -100,11 +112,6 @@ const ExecutionPolicy = z.discriminatedUnion("kind", [
 ]) satisfies Codec<T.ExecutionPolicy>;
 
 export const ContextRef = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("issue"),
-    id: IssueId,
-    refining: z.exactOptional(z.boolean()),
-  }),
   z.object({
     kind: z.literal("channel"),
     id: z.string(),
@@ -130,7 +137,7 @@ export const SessionTelemetry = z.object({
 const sessionFields = {
   id: SessionId,
   controller: SessionController,
-  role: z.exactOptional(z.enum(AgentRoleValues)),
+  role: z.exactOptional(AgentRole),
   name: z.string(),
   profile: z.exactOptional(z.string()),
   runtime: z.string(),
@@ -156,10 +163,6 @@ export const SessionView = z.object({
   phaseText: z.string(),
 }) satisfies Codec<T.SessionView>;
 
-const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
-
-const ToolAction = z.enum(T.ToolActionValues) satisfies Codec<T.ToolAction>;
-
 export const EventTokens = z.object({
   input: z.number(),
   cacheRead: z.number(),
@@ -169,8 +172,6 @@ export const EventTokens = z.object({
   contextUsed: z.exactOptional(z.number()),
   contextWindow: z.exactOptional(z.number()),
 }) satisfies Codec<T.EventTokens>;
-
-export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
 
 export const SessionPermissionRequest = z.object({
   requestId: z.string(),
@@ -227,8 +228,6 @@ export const TrajectoryRunView = z.object({
   asked: z.exactOptional(SessionEvent),
   steps: z.array(SessionEvent),
 }) satisfies Codec<T.TrajectoryRunView>;
-
-export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
 
 export const TrajectoryLaneSpan = z.object({
   lane: TrajectoryWaterfallLane,
@@ -291,8 +290,6 @@ export const ActivityCommandPreview = z.object({
   running: z.boolean(),
   failed: z.boolean(),
 }) satisfies Codec<T.ActivityCommandPreview>;
-
-export const TodoStepStatus = z.enum(T.TodoStepStatusValues) satisfies Codec<T.TodoStepStatus>;
 
 export const TodoStep = z.object({
   title: z.string(),
@@ -370,8 +367,6 @@ export const ChatTelemetry = z.object({
   hasData: z.boolean(),
 }) satisfies Codec<T.ChatTelemetry>;
 
-export const BoardTextTokenKind = z.enum(T.BoardTextTokenKindValues) satisfies Codec<T.BoardTextTokenKind>;
-
 export const BoardTextToken = z.object({
   kind: BoardTextTokenKind,
   value: z.string(),
@@ -419,10 +414,6 @@ export const SessionWorkspace = z.object({
   effort: z.exactOptional(z.string()),
   permissionMode: SessionPermissionMode,
 }) satisfies Codec<T.SessionWorkspace>;
-
-const SessionSwarmRole = z.enum(T.SessionSwarmRoleValues) satisfies Codec<T.SessionSwarmRole>;
-
-const SessionSwarmMemberState = z.enum(T.SessionSwarmMemberStateValues) satisfies Codec<T.SessionSwarmMemberState>;
 
 const SessionSwarmMember = z.object({
   name: z.string(),
@@ -576,8 +567,6 @@ export const SessionWatchEvent = z.discriminatedUnion("kind", [
   }),
 ]) satisfies Codec<T.SessionWatchEvent>;
 
-const RunTriggerKind = z.enum(T.RunTriggerKindValues) satisfies Codec<T.RunTriggerKind>;
-
 export const RunTrigger = z.object({
   kind: RunTriggerKind,
   message: z.exactOptional(z.string()),
@@ -590,7 +579,6 @@ export const Run = z.object({
   needsReconciliation: z.exactOptional(z.boolean()),
   id: z.string(),
   session: SessionId,
-  issue: z.exactOptional(IssueId),
   subagents: z.exactOptional(SessionSubagents),
   triggeredBy: RunTrigger,
   heard: z.array(z.string()),

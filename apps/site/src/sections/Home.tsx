@@ -1,7 +1,7 @@
 import { RUNTIMES, WALKERS, avatarArt, engineArt, storyArt, tileArt } from "../base/assets";
 import { FACTS } from "../base/facts";
 import { backgrounds, screenshotOf } from "../base/images";
-import { COMMANDS, NATIVE_SOURCE } from "../base/links";
+import { COMMANDS, GITHUB } from "../base/links";
 /** @jsxImportSource @solidjs/web */
 import type { Copy } from "../i18n/zh";
 import Bar from "./Bar";
@@ -35,10 +35,10 @@ export default function Home(props: { copy: Copy }) {
     <>
       <Bar
         copy={{ home: props.copy.home, title: props.copy.title, nav: props.copy.nav, other: props.copy.other, name: props.copy.hero.name }}
-        github={NATIVE_SOURCE}
+        github={GITHUB}
       />
       <main>
-        <Hero copy={props.copy.hero} backgrounds={backgrounds} github={NATIVE_SOURCE} />
+        <Hero copy={props.copy.hero} backgrounds={backgrounds} github={GITHUB} />
         <Parade
           copy={props.copy.parade}
           plots={Array.from({ length: 14 }, (_, index) => {
@@ -62,7 +62,7 @@ export default function Home(props: { copy: Copy }) {
         />
         <Devices copy={props.copy.devices} mac={screenshotOf("native-farm")} />
         <Screens copy={props.copy.screens} shots={props.copy.screens.items.map((shot) => ({ ...screenshotOf(shot.image), caption: shot.caption }))} />
-        <Start copy={{ start: props.copy.start, safety: props.copy.safety }} commands={COMMANDS} readme={`${NATIVE_SOURCE}#readme`} />
+        <Start copy={{ start: props.copy.start, safety: props.copy.safety }} commands={COMMANDS} readme={`${GITHUB}#readme`} />
       </main>
       <Foot copy={props.copy} />
     </>

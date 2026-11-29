@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, FocusHandle, Focusable, Window};
-use serde_json::{Value, json};
+use serde_json::json;
 use vibevalley_files::FsChange;
 use vibevalley_workspace::{PaneKind, ProjectId, Store, Workspace, load_all, load_project, prune_missing_projects};
 
@@ -15,6 +15,7 @@ use super::{ACTIVE_KEY, HostChrome, NativeOverlays, SETTINGS_KEY, Shell, Workspa
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let main_window = window.window_handle();
         let dark = Ui::get(cx).colors.dark;
         let sidebar = cx.new(|cx| HostedView::new("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
         let sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
@@ -103,7 +104,7 @@ impl Shell {
                         }
                         ws.shutdown_all_and_wait().await;
                         if let Some(running) = running {
-                            let _ = tokio::task::spawn_blocking(move || running.shutdown()).await;
+                            running.shutdown_async().await;
                         }
                     })
                     .await;
@@ -114,6 +115,12 @@ impl Shell {
                 let settings = Ui::get(cx).settings.clone();
                 Ui::apply(settings, cx);
                 this.theme_changed(cx);
+            }
+        });
+        let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.restore_surface_focus(window, cx);
+                cx.notify();
             }
         });
         let startup_rx = cx.try_global::<crate::hosted::ServerStartup>().map(|s| s.0.clone());
@@ -149,6 +156,7 @@ impl Shell {
                 summaries_gen: 0,
             },
             chrome: HostChrome {
+                main_window,
                 sidebar,
                 inspector: None,
                 workbench,
@@ -185,7 +193,7 @@ impl Shell {
                 probe: None,
             },
             focus: cx.focus_handle(),
-            _subs: vec![sub, workbench_sub, quit, appearance_sub],
+            _subs: vec![sub, workbench_sub, quit, appearance_sub, activation_sub],
         };
         if already_settled.is_none()
             && let Some(mut startup) = startup_rx
@@ -236,66 +244,6 @@ impl Shell {
                 });
             })
             .detach();
-        }
-        match crate::island::Island::start() {
-            Ok(Some((island, mut opened))) => {
-                shell.overlays.island = Some(island);
-                struct IslandOutlet(tokio::sync::mpsc::UnboundedSender<(String, Value)>);
-                impl vibevalley_server::gateway::bridge::Outlet for IslandOutlet {
-                    fn send(&self, event: &str, data: Value) {
-                        let _ = self.0.send((event.to_string(), data));
-                    }
-                }
-                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, Value)>();
-                let identity = crate::hosted::next_client_identity(vibevalley_server::ClientKind::GpuiShell, "island");
-                let client = Arc::new(cx.global::<crate::hosted::BridgeHub>().0.attach(identity, Arc::new(IslandOutlet(tx))));
-                if let Err(error) = client.watch("slice:board") {
-                    eprintln!("island watch slice:board: {error}");
-                }
-                shell.overlays.island_client = Some(client.clone());
-                cx.spawn(async move |this, cx| {
-                    while let Some((event, envelope)) = rx.recv().await {
-                        if event != "frame:slice:board" {
-                            continue;
-                        }
-                        let rev = envelope["rev"].as_u64().unwrap_or(0);
-                        let board = match serde_json::from_value::<vibevalley_protocol::BoardSlice>(envelope["data"].clone()) {
-                            Ok(board) => board,
-                            Err(error) => {
-                                eprintln!("island board slice: {error}");
-                                client.applied_slice("slice:board", rev);
-                                continue;
-                            }
-                        };
-                        let alive = this.update(cx, |shell, _| {
-                            if let Some(island) = &shell.overlays.island {
-                                island.show(&crate::island::glance(&board));
-                            }
-                        });
-                        client.applied_slice("slice:board", rev);
-                        if alive.is_err() {
-                            break;
-                        }
-                    }
-                })
-                .detach();
-                cx.spawn(async move |this, cx| {
-                    while let Some(issue) = opened.recv().await {
-                        if this
-                            .update(cx, |shell, cx| {
-                                shell.navigate_workbench(&format!("/issues/{issue}"), cx);
-                                cx.activate(true);
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                })
-                .detach();
-            }
-            Ok(None) => {}
-            Err(error) => eprintln!("island: {error}"),
         }
         shell.publish_host_debug(cx);
         shell.start_devtools_refresh(cx);
@@ -355,6 +303,11 @@ impl Shell {
                     }
                     if effective_motion == MotionChoice::Off {
                         this.overlays.launch = None;
+                    }
+                    if Ui::get(cx).settings.island_enabled {
+                        this.start_island(cx);
+                    } else {
+                        this.stop_island();
                     }
                     if !this.chrome.explicit_route
                         && let Some(route) = saved_route

@@ -2,11 +2,34 @@ import { z } from "zod";
 
 import type { Codec } from "../codec";
 import { Locale } from "../common/schema";
-import * as T from "./shapes.gen";
+import {
+  DesktopConnectionMode,
+  DesktopConnectionSource,
+  HostAsrPhase,
+  HostLiveVoicePhase,
+  HostMotionChoice,
+  HostOpeningPhase,
+  HostPaletteMode,
+  HostPanel,
+  HostRailRunningState,
+  HostSoundName,
+  HostThemeChoice,
+} from "./schema.gen";
+import type * as T from "./shapes.gen";
 
-export const HostPanel = z.enum(T.HostPanelValues) satisfies Codec<T.HostPanel>;
-
-export const HostRailRunningState = z.enum(T.HostRailRunningStateValues) satisfies Codec<T.HostRailRunningState>;
+export {
+  DesktopConnectionMode,
+  DesktopConnectionSource,
+  HostAsrPhase,
+  HostLiveVoicePhase,
+  HostMotionChoice,
+  HostOpeningPhase,
+  HostPaletteMode,
+  HostPanel,
+  HostRailRunningState,
+  HostSoundName,
+  HostThemeChoice,
+};
 
 export const HostRailWorktree = z.object({
   path: z.string(),
@@ -118,8 +141,6 @@ export const HostGitPanelFrame = z.object({
   busy: z.boolean(),
 }) satisfies Codec<T.HostGitPanelFrame>;
 
-export const HostPaletteMode = z.enum(T.HostPaletteModeValues) satisfies Codec<T.HostPaletteMode>;
-
 export const HostPaletteCommand = z.object({
   id: z.string(),
   label: z.string(),
@@ -218,16 +239,6 @@ export const HostAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("devtools_jump_source"), path: z.string(), line: z.exactOptional(z.number()) }),
 ]) satisfies Codec<T.HostAction>;
 
-export const HostThemeChoice = z.enum(T.HostThemeChoiceValues) satisfies Codec<T.HostThemeChoice>;
-
-export const HostMotionChoice = z.enum(T.HostMotionChoiceValues) satisfies Codec<T.HostMotionChoice>;
-
-export const HostOpeningPhase = z.enum(T.HostOpeningPhaseValues) satisfies Codec<T.HostOpeningPhase>;
-
-export const DesktopConnectionMode = z.enum(T.DesktopConnectionModeValues) satisfies Codec<T.DesktopConnectionMode>;
-
-export const DesktopConnectionSource = z.enum(T.DesktopConnectionSourceValues) satisfies Codec<T.DesktopConnectionSource>;
-
 export const DesktopConnectionSnapshot = z.object({
   activeMode: DesktopConnectionMode,
   activeUrl: z.exactOptional(z.string()),
@@ -247,8 +258,6 @@ export const ConnectionSaveRequest = z.object({
   deviceName: z.exactOptional(z.string()),
   label: z.exactOptional(z.string()),
 }) satisfies Codec<T.ConnectionSaveRequest>;
-
-export const HostSoundName = z.enum(T.HostSoundNameValues) satisfies Codec<T.HostSoundName>;
 
 export const HostFontPayload = z.object({
   monoFont: z.exactOptional(z.string()),
@@ -352,8 +361,6 @@ const HostCaptureWebViewPayload = z.object({
   height: z.exactOptional(z.number()),
 }) satisfies Codec<T.HostCaptureWebViewPayload>;
 
-export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
-
 export const HostLiveVoiceState = z.object({
   phase: HostLiveVoicePhase,
   muted: z.boolean(),
@@ -362,8 +369,6 @@ export const HostLiveVoiceState = z.object({
   heard: z.string(),
   said: z.string(),
 }) satisfies Codec<T.HostLiveVoiceState>;
-
-export const HostAsrPhase = z.enum(T.HostAsrPhaseValues) satisfies Codec<T.HostAsrPhase>;
 
 export const HostAsrState = z.object({
   phase: HostAsrPhase,

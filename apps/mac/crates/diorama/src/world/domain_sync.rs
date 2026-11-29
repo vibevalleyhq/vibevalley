@@ -6,135 +6,12 @@ use crate::domain::{DecorationSync, PlayerIntent, PlotActionOutcome, ScreenAncho
 use crate::foley::SoundKind;
 use crate::math::Vec3;
 use crate::nav::{NavGraph, surface_height_at};
-use crate::rig::{PuppetAnimState, PuppetRig};
+use crate::rig::PuppetAnimState;
 use crate::spring::FlapSpring;
 
 use super::DioramaWorld;
-use super::types::{
-    BuildingState, DioramaHit, EditAction, EditorCursor, HelperAnimSummary, HelperState, PlotStage, PlotState, PropState, TimeOfDay, is_cutaway_building,
-};
-
-const DEMO_STAGES: [(PlotStage, &str); 9] = [
-    (PlotStage::Reviewing, "#104 OAuth Token Refresh"),
-    (PlotStage::Leafy, "#108 Metal 5-Pass Pipeline"),
-    (PlotStage::Asking, "#112 Clarify Retry Backoff"),
-    (PlotStage::Flowering, "#115 Live Board Shortcuts"),
-    (PlotStage::Sprout, "#118 Cut-Edge Ribbon Mesh"),
-    (PlotStage::Failed, "#121 Fix Flaky Shadow Bias"),
-    (PlotStage::Empty, "闲置扩展地 #7"),
-    (PlotStage::Seeded, "#124 Paper Foley Tuning"),
-    (PlotStage::Empty, "闲置扩展地 #9"),
-];
-
-pub(super) fn build_scene_entities(scene: &SceneSpec) -> (Vec<PlotState>, Vec<BuildingState>, Vec<PropState>, Vec<HelperState>) {
-    let plots: Vec<PlotState> = scene
-        .plots
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let (stage, title) = DEMO_STAGES[i % DEMO_STAGES.len()];
-            let mut crop_spring = FlapSpring::new(0.0, i as f32 * 0.9, 0.025);
-            crop_spring.fold_down_and_rise(0.15 + i as f32 * 0.055);
-            let mut sign_spring = FlapSpring::new(0.0, i as f32 * 1.3 + 0.5, 0.045);
-            sign_spring.fold_down_and_rise(0.25 + i as f32 * 0.055);
-            PlotState {
-                index: p.index,
-                pos: Vec3::new(p.pos[0], p.pos[1], p.pos[2]),
-                size: p.size,
-                stage,
-                title: title.into(),
-                crop_spring,
-                sign_spring,
-                locked: false,
-            }
-        })
-        .collect();
-
-    let buildings: Vec<BuildingState> = scene
-        .buildings
-        .iter()
-        .enumerate()
-        .map(|(i, b)| {
-            let mut spring = FlapSpring::new(0.0, i as f32 * 0.6, 0.0);
-            spring.fold_down_and_rise(0.04 + i as f32 * 0.04);
-            BuildingState {
-                id: b.id.clone(),
-                label: b.label.clone(),
-                opens: b.opens.clone(),
-                asset: b.asset.clone(),
-                pos: Vec3::new(b.pos[0], b.pos[1], b.pos[2]),
-                scale: b.scale,
-                yaw_rad: b.yaw_deg.to_radians(),
-                spring,
-                is_dynamic: false,
-            }
-        })
-        .collect();
-
-    let props: Vec<PropState> = scene
-        .props
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let mut spring = FlapSpring::new(0.0, i as f32 * 1.1, if p.is_lamp { 0.0 } else { 0.035 });
-            spring.fold_down_and_rise(0.08 + i as f32 * 0.025);
-            PropState {
-                id: format!("base_prop_{i}"),
-                asset: p.asset.clone(),
-                pos: Vec3::new(p.pos[0], p.pos[1], p.pos[2]),
-                scale: p.scale,
-                yaw_rad: p.yaw_deg.to_radians(),
-                is_lamp: p.is_lamp || p.asset.contains("lantern"),
-                spring,
-                is_dynamic: false,
-            }
-        })
-        .collect();
-
-    let helpers: Vec<HelperState> = scene
-        .helpers
-        .iter()
-        .enumerate()
-        .map(|(i, h)| {
-            let p = if !scene.plots.is_empty() {
-                let base_plot = &scene.plots[h.home_plot % scene.plots.len()];
-                Vec3::new(base_plot.pos[0] + 0.72, 0.0, base_plot.pos[2] + 0.95)
-            } else {
-                Vec3::new(-1.5 + i as f32 * 0.7, 0.0, 1.5)
-            };
-            let mut spring = FlapSpring::new(0.0, i as f32 * 0.7, 0.018);
-            spring.fold_down_and_rise(0.32 + i as f32 * 0.06);
-            let init_state = plots
-                .get(h.home_plot % plots.len().max(1))
-                .map(|pl| PuppetAnimState::for_plot_stage(pl.stage))
-                .unwrap_or(PuppetAnimState::Idle);
-            HelperState {
-                id: h.id.clone(),
-                name: h.name.clone(),
-                role: h.role.clone(),
-                asset: h.asset.clone(),
-                home_plot: h.home_plot,
-                default_spot: h.default_spot.clone(),
-                pos: p,
-                target_pos: p,
-                path: Vec::new(),
-                going_to_building: i % 2 == 0,
-                yaw_rad: 0.0,
-                yaw_vel: 0.0,
-                slope_pitch: 0.0,
-                scale: 1.02,
-                wait_timer: 1.5 + i as f32 * 1.2,
-                celebrate_timer: 0.0,
-                walk_phase: 0.0,
-                spring,
-                rig: PuppetRig::new(init_state, 0.7 + i as f32 * 1.37),
-                is_dynamic: false,
-            }
-        })
-        .collect();
-
-    (plots, buildings, props, helpers)
-}
+use super::layout::{build_scene_entities, village_plot_grid};
+use super::types::{DioramaHit, EditAction, EditorCursor, HelperAnimSummary, PlotStage, PlotState, PropState, TimeOfDay, is_cutaway_building};
 
 impl DioramaWorld {
     pub fn new(bundle: &AssetBundle) -> Self {
@@ -376,27 +253,97 @@ impl DioramaWorld {
         })
     }
 
+    /// Returns responsive WestFarm dry-land plot positions & sizes for `9..=24` plots.
+    pub fn village_plot_grid(total_plots: usize) -> Vec<([f32; 3], [f32; 2])> {
+        village_plot_grid(total_plots)
+    }
+
     /// Idempotent host-to-diorama snapshot sync (`YardSnapshotSync`).
     pub fn apply_domain_sync(&mut self, sync: YardSnapshotSync) {
         let mut urgent_plots: Vec<usize> = Vec::new();
-        for pt in sync.plots {
-            if let Some((slot, p)) = self.plots.iter_mut().enumerate().find(|(_, p)| p.index == pt.index) {
-                let changed = p.stage != pt.stage;
-                p.stage = pt.stage;
-                if !pt.title.is_empty() {
-                    p.title = pt.title;
-                }
-                if let Some(locked) = pt.locked {
-                    p.locked = locked;
-                }
-                if changed {
-                    p.crop_spring.fold_down_and_rise(0.0);
-                    p.sign_spring.fold_down_and_rise(0.06);
-                    if matches!(p.stage, PlotStage::Asking | PlotStage::Reviewing | PlotStage::Conflict | PlotStage::Failed) {
+        let mut nav_dirty = false;
+
+        if !sync.plots.is_empty() {
+            let is_full_snapshot = sync.plots.iter().enumerate().all(|(i, pt)| pt.index == i) && (sync.plots.len() >= 2 || self.plots.len() <= 1);
+            let target_len = if is_full_snapshot {
+                sync.plots.len()
+            } else {
+                self.plots.len().max(sync.plots.iter().map(|pt| pt.index + 1).max().unwrap_or(0))
+            };
+            let fallback_grid = village_plot_grid(target_len);
+
+            for pt in &sync.plots {
+                if let Some((slot, p)) = self.plots.iter_mut().enumerate().find(|(_, p)| p.index == pt.index) {
+                    let stage_changed = p.stage != pt.stage;
+                    p.stage = pt.stage;
+                    if !pt.title.is_empty() {
+                        p.title = pt.title.clone();
+                    }
+                    if let Some(locked) = pt.locked {
+                        p.locked = locked;
+                    }
+                    if let Some(pos) = pt.pos {
+                        let next_pos = Vec3::new(pos[0], pos[1], pos[2]);
+                        if (p.pos.x - next_pos.x).abs() > 1e-4 || (p.pos.y - next_pos.y).abs() > 1e-4 || (p.pos.z - next_pos.z).abs() > 1e-4 {
+                            p.pos = next_pos;
+                            nav_dirty = true;
+                        }
+                    }
+                    if let Some(size) = pt.size {
+                        p.size = size;
+                    }
+                    if stage_changed {
+                        p.crop_spring.fold_down_and_rise(0.0);
+                        p.sign_spring.fold_down_and_rise(0.06);
+                        if matches!(p.stage, PlotStage::Asking | PlotStage::Reviewing | PlotStage::Conflict | PlotStage::Failed) {
+                            urgent_plots.push(slot);
+                        }
+                    }
+                } else {
+                    let (fb_pos, fb_size) = fallback_grid
+                        .get(pt.index)
+                        .copied()
+                        .unwrap_or_else(|| fallback_grid[pt.index % fallback_grid.len()]);
+                    let pos_arr = pt.pos.unwrap_or(fb_pos);
+                    let size = pt.size.unwrap_or(fb_size);
+                    let mut crop_spring = FlapSpring::new(0.0, (pt.index as f32) * 0.4, 0.025);
+                    crop_spring.fold_down_and_rise(0.04);
+                    let mut sign_spring = FlapSpring::new(0.0, (pt.index as f32) * 0.4 + 0.2, 0.045);
+                    sign_spring.fold_down_and_rise(0.08);
+                    let slot = self.plots.len();
+                    self.plots.push(PlotState {
+                        index: pt.index,
+                        pos: Vec3::new(pos_arr[0], pos_arr[1], pos_arr[2]),
+                        size,
+                        stage: pt.stage,
+                        title: if pt.title.is_empty() {
+                            format!("{} 号地块", pt.index + 1)
+                        } else {
+                            pt.title.clone()
+                        },
+                        crop_spring,
+                        sign_spring,
+                        locked: pt.locked.unwrap_or(false),
+                    });
+                    nav_dirty = true;
+                    if matches!(pt.stage, PlotStage::Asking | PlotStage::Reviewing | PlotStage::Conflict | PlotStage::Failed) {
                         urgent_plots.push(slot);
                     }
                 }
             }
+
+            if is_full_snapshot {
+                let before_len = self.plots.len();
+                self.plots.sort_by_key(|p| p.index);
+                self.plots.retain(|p| p.index < sync.plots.len());
+                if self.plots.len() != before_len {
+                    nav_dirty = true;
+                }
+            }
+        }
+
+        if nav_dirty {
+            self.rebuild_nav();
         }
         for ht in sync.helpers {
             if let Some(h) = self.helpers.iter_mut().find(|h| h.id == ht.id) {

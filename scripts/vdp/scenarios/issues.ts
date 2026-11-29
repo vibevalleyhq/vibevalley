@@ -3,9 +3,15 @@ import { z } from "zod";
 import { defineScenario, flattenLayoutDump } from "../dsl.ts";
 import { seedNoteShowcase } from "../fixtures/note.ts";
 
-const EnsuredBodySchema = z.object({
-  note: z.object({ id: z.string().min(1) }),
+const IssueBodyRefSchema = z.object({
+  bodyNoteId: z.string().min(1),
 });
+
+const CreatedAttachmentSchema = z.object({
+  id: z.string().min(1),
+});
+
+const TINY_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAEklEQVR4nGPwajv6Hx9moL0CACDfUoE1x+FmAAAAAElFTkSuQmCC";
 
 export const issuesScenario = defineScenario({
   id: "issues",
@@ -17,7 +23,10 @@ export const issuesScenario = defineScenario({
     const primaryTheme = v.defaultThemes[0] ?? "light";
     const includeDarkSample = v.defaultThemes.length > 1 && v.defaultThemes.includes("dark");
 
-    const ensured = await v.rpc("issue.body.ensure", { id: detailIssueId }, EnsuredBodySchema);
+    const detailIssue = await v.rpc("issue.get", { id: detailIssueId }, IssueBodyRefSchema);
+    const createdAtt = await v.rpc("attachment.create", { name: "audit-shot.png", type: "image/png", data: TINY_PNG_BASE64 }, CreatedAttachmentSchema);
+    const parentId = ids.issueIds[0]!;
+    await v.rpc("issue.update", { id: parentId, attachments: [createdAtt.id] });
     const rfcDoc = {
       version: 1,
       blocks: [
@@ -61,10 +70,17 @@ export const issuesScenario = defineScenario({
           language: "rust",
           code: "let _guard = RefreshLock::acquire(&tenant_id).await;\noauth_upstream::rotate_once(&refresh_token).await?",
         },
+        {
+          id: "rfc_media",
+          type: "media",
+          mediaKind: "image",
+          src: `/api/v1/attachment/${createdAtt.id}`,
+          caption: "Token lock audit capture",
+        },
       ],
     };
     await v.rpc("note.file.write", {
-      id: ensured.note.id,
+      id: detailIssue.bodyNoteId,
       files: [{ path: "structure/doc.json", content: JSON.stringify(rfcDoc, null, 2) }],
       summary: "Seed dense engineering RFC Issue body for layout audit",
     });
@@ -132,22 +148,33 @@ export const issuesScenario = defineScenario({
 
     await v.press("issue-peek-expand");
     await v.waitRoute(`/issues/${detailIssueId}`);
+    const residualAfterDetailExpand = await v.query({ testId: "issue-peek-modal" });
+    if (residualAfterDetailExpand.nodes.length !== 0) {
+      throw new Error(`Expected zero residual issue-peek-modal nodes after expandPeek, found ${residualAfterDetailExpand.nodes.length}`);
+    }
     await v.wait("issue-notes");
     await v.wait("note-block-doc-view");
     await v.wait("doc-block-rfc_kpi");
+    await v.wait("media-annot-stage-rfc_media");
     await v.assertClean(`issues-detail-${primaryTheme}`);
     await v.shot(`issues-detail-${primaryTheme}`, { label: `Issue Detail RFC BlockDoc (${primaryTheme})`, settleMs: 80 });
 
     await v.press("place-issues");
     await v.waitRoute("/issues");
-    const parentId = ids.issueIds[0]!;
     await v.wait(`issue-card-${parentId}`);
     await v.press(`issue-card-${parentId}`);
     await v.wait("issue-peek-expand");
     await v.press("issue-peek-expand");
     await v.waitRoute(`/issues/${parentId}`);
+    const residualAfterFamilyExpand = await v.query({ testId: "issue-peek-modal" });
+    if (residualAfterFamilyExpand.nodes.length !== 0) {
+      throw new Error(`Expected zero residual issue-peek-modal nodes after family expandPeek, found ${residualAfterFamilyExpand.nodes.length}`);
+    }
     await v.wait("family-detail");
+    await v.wait("issue-attachment-thumb");
+    await v.wait("family-dag-section");
     await v.assertClean(`issues-family-${primaryTheme}`);
+    await v.assertImagesLoaded(`issues-family-images-${primaryTheme}`);
     await v.shot(`issues-family-${primaryTheme}`, { label: `Parent Family Issue Detail (${primaryTheme})`, settleMs: 80 });
 
     await v.resize(720, 860);

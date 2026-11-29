@@ -220,7 +220,7 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
 
   for (const session of workerMap.values()) {
     const live = liveById.get(session.id);
-    const issueId = sessionIssueId(session);
+    const issueId = sessionIssueId(session.id, input.issues);
     const issue = issueId !== undefined ? issueById.get(issueId) : undefined;
     const phase = live?.phase ?? session.phase;
     entries.push({
@@ -263,7 +263,7 @@ function matchesIssue(entry: RunEntry, issueId: string): boolean {
     case "orchestrator":
       return false;
     case "worker":
-      return sessionIssueId(entry.session) === issueId;
+      return entry.issue?.id === issueId;
   }
 }
 

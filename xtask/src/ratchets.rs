@@ -12,9 +12,9 @@ const CONCURRENCY_DOC: &str = "docs/style/rust-async-concurrency.md";
 const SPINE_DOC: &str = "docs/architecture-topology.md";
 const NAMING_DOC: &str = "docs/style/naming.md";
 
-/// Shrink-only ceiling for non-test `rt::block_on(` calls under `crates/server/src/`.
-/// This ceiling may only decrease as sync wrappers migrate to async; never raise it.
-pub const SERVER_BLOCK_ON_CEILING: usize = 3;
+/// Zero-ceiling ratchet for non-test `rt::block_on(` calls under `crates/server/src/`
+/// (excluding the standalone `crates/server/src/main.rs` binary root entrypoint).
+pub const SERVER_BLOCK_ON_CEILING: usize = 0;
 
 /// Zero-ceiling ratchet for non-test bespoke per-key lock maps (`HashMap<_, Arc/Weak<*Mutex<_>>>`)
 /// across `crates/{server,runtime,oar,agent,machine}/src/`.
@@ -764,18 +764,24 @@ fn collect_server_block_on_sites(files: &[SourceFile], excluded_targets: &BTreeS
         let non_test_code = strip_rust_non_code(&file.text, &file.path);
         let index = LineIndex::new(&file.text);
         let mut seen_line = BTreeSet::new();
+        let mut file_sites = Vec::new();
         for offset in find_prefixed_call_matches(&non_test_code, "vibevalley_runtime::", "rt::block_on", true)
             .into_iter()
             .chain(find_prefixed_call_matches(&non_test_code, "", "vibevalley_kit::rt::block_on", true))
         {
             let line = index.line_at(offset);
             if seen_line.insert(line) {
-                sites.push(BlockOnSite {
+                file_sites.push(BlockOnSite {
                     file: file.path.clone(),
                     line,
                     snippet: index.snippet_at(line).to_owned(),
                 });
             }
+        }
+        if file.path == "crates/server/src/main.rs" {
+            sites.extend(file_sites.into_iter().skip(1));
+        } else {
+            sites.extend(file_sites);
         }
     }
     sites
@@ -1299,9 +1305,10 @@ mod tests {
 
     #[test]
     fn block_on_ceiling_excludes_cfg_test() {
-        assert_eq!(SERVER_BLOCK_ON_CEILING, 3);
+        assert_eq!(SERVER_BLOCK_ON_CEILING, 0);
 
         let files = vec![
+            sf("crates/server/src/main.rs", "fn main() { vibevalley_runtime::rt::block_on(async {}); }\n"),
             sf(
                 "crates/server/src/db/mod.rs",
                 "pub fn a() { vibevalley_runtime::rt::block_on(async {}); }\npub fn b() { rt::block_on(async {}); }\n// rt::block_on(ignored_comment)\n#[cfg(test)]\nmod tests { fn c() { vibevalley_runtime::rt::block_on(async {}); } }",

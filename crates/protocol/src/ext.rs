@@ -173,9 +173,11 @@ impl ActorRef {
 impl Issue {
     /// A fresh issue in the backlog, asked for explicitly, delivering a change.
     pub fn new(id: impl Into<IssueId>, number: i64, title: impl Into<String>, created_at: Millis) -> Issue {
+        let id = id.into();
+        let body_note_id = format!("note_iss_{id}");
         Issue {
             constraints: None,
-            id: id.into(),
+            id,
             number,
             title: title.into(),
             description: String::new(),
@@ -215,22 +217,26 @@ impl Issue {
             due_at: None,
             owner: None,
             relations: vec![],
-            body_note_id: None,
+            projects: vec![],
+            body_note_id,
         }
     }
 }
 
-fn issue_binding(bindings: &[ContextRef]) -> Option<(&str, bool)> {
-    bindings.iter().find_map(|b| match b {
-        ContextRef::Issue { id, refining } => Some((id.as_str(), refining.unwrap_or(false))),
-        ContextRef::Channel { .. } | ContextRef::Note { .. } => None,
-    })
+pub fn session_issue<'a>(issues: &'a [Issue], session_id: &str) -> Option<&'a Issue> {
+    issues
+        .iter()
+        .find(|issue| issue.latest_session_id().is_some_and(|s| *s == session_id) || issue.executions().any(|exec| exec.session() == session_id))
+}
+
+pub fn session_issue_id<'a>(issues: &'a [Issue], session_id: &str) -> Option<&'a str> {
+    session_issue(issues, session_id).map(|issue| issue.id.as_str())
 }
 
 fn channel_binding(bindings: &[ContextRef]) -> Option<&str> {
     bindings.iter().find_map(|b| match b {
         ContextRef::Channel { id } => Some(id.as_str()),
-        ContextRef::Issue { .. } | ContextRef::Note { .. } => None,
+        ContextRef::Note { .. } => None,
     })
 }
 
@@ -243,7 +249,6 @@ fn policy_repo(policy: &ExecutionPolicy) -> Option<&str> {
 
 fn same_binding_key(a: &ContextRef, b: &ContextRef) -> bool {
     match (a, b) {
-        (ContextRef::Issue { id: x, .. }, ContextRef::Issue { id: y, .. }) => x == y,
         (ContextRef::Channel { id: x }, ContextRef::Channel { id: y }) => x == y,
         (ContextRef::Note { id: x }, ContextRef::Note { id: y }) => x == y,
         _ => false,
@@ -253,14 +258,6 @@ fn same_binding_key(a: &ContextRef, b: &ContextRef) -> bool {
 macro_rules! impl_session_readers {
     ($ty:ty) => {
         impl $ty {
-            pub fn issue_id(&self) -> Option<&str> {
-                issue_binding(&self.bindings).map(|(id, _)| id)
-            }
-
-            pub fn is_refining(&self) -> bool {
-                issue_binding(&self.bindings).is_some_and(|(_, refining)| refining)
-            }
-
             pub fn channel_id(&self) -> Option<&str> {
                 channel_binding(&self.bindings)
             }
@@ -275,7 +272,6 @@ macro_rules! impl_session_readers {
 
             pub fn is_readonly_issue_helper(&self) -> bool {
                 self.controller == SessionController::IssueBoard
-                    && self.issue_id().is_some()
                     && matches!(
                         self.policy,
                         ExecutionPolicy::DirectCwd {
@@ -286,8 +282,7 @@ macro_rules! impl_session_readers {
             }
 
             pub fn is_board_worker(&self) -> bool {
-                (self.controller == SessionController::IssueBoard && !self.is_readonly_issue_helper())
-                    || (self.controller != SessionController::Daemon && self.controller != SessionController::IssueBoard && self.issue_id().is_some())
+                self.controller == SessionController::IssueBoard && !self.is_readonly_issue_helper()
             }
 
             pub fn is_direct_talker(&self) -> bool {

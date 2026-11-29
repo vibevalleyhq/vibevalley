@@ -119,6 +119,7 @@ pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalle
         | HostOp::Font(_)
         | HostOp::Notify(_)
         | HostOp::Tray(_)
+        | HostOp::Island(_)
         | HostOp::Locale(_)
         | HostOp::Reveal(_)
         | HostOp::Theme(_)

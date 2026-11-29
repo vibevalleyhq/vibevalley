@@ -25,6 +25,16 @@ type AppTemplateSeed =
   | "protoComponentLab";
 
 type StructuredDeliverableSeed =
+  | "artDocs"
+  | "artSlides"
+  | "artDashboard"
+  | "artDesign"
+  | "artDesignSystem"
+  | "artMotion"
+  | "artPrototype"
+  | "artSheet"
+  | "artDiagram"
+  | "artStoryboard"
   | "diagMicroservices"
   | "diagSequence"
   | "diagErd"
@@ -139,7 +149,7 @@ function materializeSeedItems(items: readonly SeedAssetItem[], title: string): N
 export function noteStarterMarkdown(variant: NoteTemplateVariant): string {
   switch (variant) {
     case "blank":
-      return "- \n";
+      return "";
     case "tech":
       return t("web.library.content.templates.seed.noteTech");
     case "meeting":
@@ -200,6 +210,16 @@ export function buildDeliverableSeedFiles(seed: DeliverableTemplateSeed, title: 
     case "protoApiPlayground":
     case "protoComponentLab":
       return materializeSeedItems(appSeedsMap[seed] ?? [], title);
+    case "artDocs":
+    case "artSlides":
+    case "artDashboard":
+    case "artDesign":
+    case "artDesignSystem":
+    case "artMotion":
+    case "artPrototype":
+    case "artSheet":
+    case "artDiagram":
+    case "artStoryboard":
     case "diagMicroservices":
     case "diagSequence":
     case "diagErd":

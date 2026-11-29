@@ -1,0 +1,257 @@
+//! Native `VvSvgStage` component rendering interactive Papertrails SVG architecture stages
+//! via `ImageSrc::svg_markup` + bounded `LruCache` + pointer hover/click hit-testing (zero `WKWebView`).
+
+use std::hash::{Hash as _, Hasher as _};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use nsh_core::element::ImageSrc;
+use nsh_core::prelude::*;
+use vibevalley_i18n::t;
+
+use crate::cache::{CacheStats, LruCache, hash_str};
+use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage, render_svg_stage_overlay};
+use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
+
+const SVG_STAGE_CACHE_CAPACITY: usize = 64;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct SvgStageCacheKey {
+    dark: bool,
+    active_step: Option<u32>,
+    state_json: Option<String>,
+    svg_markup: String,
+}
+
+type SvgStageCacheEntry = Result<Arc<PreparedSvgStage>, String>;
+
+fn svg_stage_cache() -> &'static Mutex<LruCache<SvgStageCacheKey, SvgStageCacheEntry>> {
+    static CACHE: OnceLock<Mutex<LruCache<SvgStageCacheKey, SvgStageCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(SVG_STAGE_CACHE_CAPACITY)))
+}
+
+fn cache_hash(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    hash_str(svg_markup).hash(&mut h);
+    state_json.hash(&mut h);
+    active_step.hash(&mut h);
+    dark.hash(&mut h);
+    h.finish()
+}
+
+/// Renders and caches a prepared [`PreparedSvgStage`] in a bounded LRU cache.
+pub fn cached_prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> Result<Arc<PreparedSvgStage>, String> {
+    let hash = cache_hash(svg_markup, state_json, active_step, dark);
+    if let Some(hit) = svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.dark == dark && k.active_step == active_step && k.state_json.as_deref() == state_json && k.svg_markup == svg_markup
+    }) {
+        return hit;
+    }
+
+    let prepared = prepare_svg_stage(svg_markup, state_json, active_step, dark).map(Arc::new);
+    let key = SvgStageCacheKey {
+        dark,
+        active_step,
+        state_json: state_json.map(str::to_owned),
+        svg_markup: svg_markup.to_owned(),
+    };
+    svg_stage_cache()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert_by(hash, key, prepared.clone(), |k| {
+            k.dark == dark && k.active_step == active_step && k.state_json.as_deref() == state_json && k.svg_markup == svg_markup
+        });
+    prepared
+}
+
+/// Returns LRU cache hit/miss/eviction metrics for [`VvSvgStage`].
+pub fn svg_stage_cache_stats() -> CacheStats {
+    svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
+}
+
+/// Clears all cached prepared SVG stage outputs.
+pub fn clear_svg_stage_cache() {
+    svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
+/// Payload emitted when a user clicks an annotated node inside [`VvSvgStage`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, JsObject)]
+pub struct VvSvgNodeSelectEvent {
+    /// Logical `data-node` / `data-node-id` identifier of the clicked node.
+    pub node_id: SharedString,
+    /// Optional `data-group` identifier of the clicked node (`""` when absent).
+    pub group: SharedString,
+    /// First associated `data-step` number (`0` when present on all steps).
+    pub step: u32,
+}
+
+/// Events emitted by [`VvSvgStage`].
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum VvSvgStageEvent {
+    /// Fired when a user clicks a node inside the interactive SVG architecture stage.
+    #[args(event)]
+    NodeSelect(VvSvgNodeSelectEvent),
+}
+
+/// Props of [`VvSvgStage`].
+#[derive(Debug, Clone, Copy, PartialEq, Props)]
+pub struct VvSvgStageProps {
+    /// Raw SVG markup containing `data-node`, `data-step`, `data-edge-*`, or `data-bind-*` annotations.
+    pub svg_markup: Prop<SharedString>,
+    /// Optional JSON object string binding dynamic SVG text, visibility, and stroke tones.
+    #[prop(default)]
+    pub state_json: Prop<Option<SharedString>>,
+    /// Optional active walkthrough step number (`0` or omitted shows all steps at full opacity).
+    #[prop(default)]
+    pub active_step: Prop<Option<u32>>,
+    /// Optional maximum display width in points.
+    #[prop(default)]
+    pub max_width: Prop<Option<f32>>,
+}
+
+/// Native interactive SVG architecture stage rendered via `ImageSrc::svg_markup` + hit-test overlay.
+#[component]
+pub fn VvSvgStage(props: VvSvgStageProps, cx: Scope<VvSvgStageEvent>) -> impl IntoElement {
+    let label = SharedString::from(t("web.note.svgStage.svgLabel", &[]));
+    let hovered_node: Signal<Option<usize>> = signal(None);
+    let selected_node: Signal<Option<usize>> = signal(None);
+    let layout_size: Signal<Option<(f32, f32)>> = signal(None);
+
+    view()
+        .test_id("svg-stage")
+        .label(label.clone())
+        .flex_col()
+        .max_w(relative(1.0))
+        .child(dynamic(move || {
+            let markup = props.svg_markup.get();
+            let state_json = props.state_json.get();
+            let active_step = props.active_step.get();
+            let max_width = props.max_width.get();
+            let is_dark = dark();
+
+            let state_slice = state_json.as_ref().map(SharedString::as_str);
+            match cached_prepare_svg_stage(markup.as_str(), state_slice, active_step, is_dark) {
+                Ok(prepared) => {
+                    let intrinsic_w = prepared.width.max(1.0);
+                    let intrinsic_h = prepared.height.max(1.0);
+                    let target_w = match max_width {
+                        Some(mw) if mw.is_finite() && mw > 1.0 => intrinsic_w.min(mw),
+                        _ => intrinsic_w,
+                    };
+                    let aspect = intrinsic_w / intrinsic_h;
+                    let target_h = (target_w / aspect).max(1.0);
+
+                    let src = ImageSrc::svg_markup(&prepared.svg).size(Size::new(px(intrinsic_w), px(intrinsic_h)));
+                    let img_el = image(src)
+                        .test_id("svg-stage-image")
+                        .role(AccessibilityRole::Image)
+                        .accessible(true)
+                        .label(label.clone())
+                        .w(px(target_w))
+                        .max_w(relative(1.0))
+                        .aspect_ratio(aspect);
+
+                    let current_layout = layout_size.get().unwrap_or((target_w, target_h));
+                    let hov = hovered_node.get();
+                    let sel = selected_node.get();
+                    let overlay_el =
+                        (hov.is_some() || sel.is_some()).then(|| render_svg_stage_overlay(&prepared.hit_map, hov, sel, current_layout.0, current_layout.1));
+
+                    let prep_move = Arc::clone(&prepared);
+                    let prep_press = Arc::clone(&prepared);
+
+                    let mut stage = view()
+                        .test_id("svg-stage-canvas")
+                        .relative()
+                        .w(px(target_w))
+                        .max_w(relative(1.0))
+                        .cursor_pointer()
+                        .on_layout(move |b: &Bounds<Points>| {
+                            let lw = b.size.width.0;
+                            let lh = b.size.height.0;
+                            if lw > 1.0 && lh > 1.0 {
+                                let prev = layout_size.get_untracked();
+                                if prev.is_none_or(|(pw, ph)| (pw - lw).abs() > 0.5 || (ph - lh).abs() > 0.5) {
+                                    layout_size.set(Some((lw, lh)));
+                                }
+                            }
+                        })
+                        .on_mouse_move(move |e: &MouseEvent| {
+                            let (lw, lh) = layout_size.get_untracked().unwrap_or((target_w, target_h));
+                            if lw > 1.0 && lh > 1.0 {
+                                let nx = f64::from(e.position.x.0 / lw);
+                                let ny = f64::from(e.position.y.0 / lh);
+                                let hit = prep_move.hit_map.hit_test_node(nx, ny);
+                                if hovered_node.get_untracked() != hit {
+                                    hovered_node.set(hit);
+                                }
+                            }
+                        })
+                        .on_mouse_leave(move |_: &MouseEvent| {
+                            hovered_node.set(None);
+                        })
+                        .on_press(move |ev: &PressEvent| {
+                            let (lw, lh) = layout_size.get_untracked().unwrap_or((target_w, target_h));
+                            let hit = hovered_node.get_untracked().or_else(|| {
+                                if lw > 1.0 && lh > 1.0 && ev.position.x.0 >= 0.0 && ev.position.y.0 >= 0.0 {
+                                    let nx = f64::from(ev.position.x.0 / lw);
+                                    let ny = f64::from(ev.position.y.0 / lh);
+                                    prep_press.hit_map.hit_test_node(nx, ny)
+                                } else {
+                                    None
+                                }
+                            });
+                            if let Some(idx) = hit
+                                && let Some(node) = prep_press.hit_map.nodes.get(idx)
+                            {
+                                selected_node.set(Some(idx));
+                                cx.emit(VvSvgStageEvent::NodeSelect(VvSvgNodeSelectEvent {
+                                    node_id: SharedString::from(node.id.clone()),
+                                    group: SharedString::from(node.group.clone().unwrap_or_default()),
+                                    step: node.steps.first().copied().unwrap_or(0),
+                                }));
+                            }
+                        })
+                        .child(img_el);
+
+                    if let Some(overlay) = overlay_el {
+                        stage = stage.child(overlay);
+                    }
+
+                    view()
+                        .flex_col()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(AdaptiveUi::LINE)
+                        .bg(AdaptiveUi::PAGE)
+                        .p(px(8.0))
+                        .overflow_hidden()
+                        .child(stage)
+                        .into_element()
+                }
+                Err(err) => view()
+                    .test_id("svg-stage-error")
+                    .flex_col()
+                    .gap(px(4.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(AdaptiveUi::LINE)
+                    .bg(AdaptiveUi::SIDE)
+                    .p(px(10.0))
+                    .child(
+                        text(markup)
+                            .font_family(CODE_FONT_MONO)
+                            .text_size(px(11.0))
+                            .line_height(px(18.0))
+                            .text_color(AdaptiveUi::INK),
+                    )
+                    .child(
+                        text(err)
+                            .font_family(CODE_FONT_MONO)
+                            .text_size(px(11.0))
+                            .line_height(px(18.0))
+                            .text_color(AdaptiveUi::BERRY),
+                    )
+                    .into_element(),
+            }
+        }))
+}

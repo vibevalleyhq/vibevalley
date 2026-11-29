@@ -23,6 +23,7 @@ function makeIssue(id: string, status: Issue["status"] = "todo"): Issue {
   return {
     id: id as IssueId,
     number: 1,
+    bodyNoteId: `note_${id}` as Issue["bodyNoteId"],
     title: `Issue ${id}`,
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },

@@ -12,7 +12,7 @@ use vibevalley_server::ClientRpc;
 use super::bridge::{self, Action, Outbox};
 use super::bundle::bundle_for;
 use super::connection;
-use super::hub::{ActiveDesktopConnection, BridgeHub, ChannelOutlet, Replier, client_identity_for, handle_desktop_connection_op, server_home};
+use super::hub::{ActiveDesktopConnection, BridgeHub, ChannelOutlet, Replier, client_identity_for, handle_desktop_connection_op_async, server_home};
 
 #[derive(Debug, Clone)]
 pub enum HostedEvent {
@@ -126,8 +126,8 @@ impl HostedView {
                             let reply_id = id.to_string();
                             let reply_host = reply_host.clone();
                             let active = active_connection.clone();
-                            vibevalley_kit::rt::current_or_global_handle().spawn_blocking(move || {
-                                let env = handle_desktop_connection_op(&op_name, payload, &server_home(), &active);
+                            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+                                let env = handle_desktop_connection_op_async(&op_name, payload, &server_home(), &active).await;
                                 let _ = reply_host.send(format!("reply:{reply_id}"), serde_json::to_value(env).unwrap_or(Value::Null));
                             });
                         }

@@ -45,6 +45,24 @@ pub fn set_preview_frame_path(preview: &mut NotePreview, path: Option<String>) {
     }
 }
 
+/// Derives a lightweight single-string summary from a cached [`NotePreview`].
+pub fn summary_from_note_preview(preview: &NotePreview) -> String {
+    match preview {
+        NotePreview::Doc { heading, excerpt, .. } => match (heading.as_deref(), excerpt.as_str()) {
+            (Some(h), e) if !h.trim().is_empty() && !e.trim().is_empty() => format!("{h}\n{e}"),
+            (Some(h), _) if !h.trim().is_empty() => h.to_owned(),
+            (_, e) => e.to_owned(),
+        },
+        NotePreview::Base { sheet_name, .. } => sheet_name.clone().unwrap_or_default(),
+        NotePreview::Canvas { shapes, .. } => shapes
+            .iter()
+            .filter_map(|s| s.label.as_deref().map(str::trim).filter(|l| !l.is_empty()))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        NotePreview::Media { caption, .. } => caption.clone().unwrap_or_default(),
+    }
+}
+
 fn read_text<'a>(files: &'a BTreeMap<String, Vec<u8>>, path: &str) -> Option<&'a str> {
     files.get(path).and_then(|b| std::str::from_utf8(b).ok())
 }
@@ -182,17 +200,183 @@ fn collect_doc_summary(
                     collect_doc_summary(&col.blocks, heading, excerpt_parts, outline, block_count, slide_count);
                 }
             }
-            BlockKind::Code { .. }
-            | BlockKind::Kpi { .. }
-            | BlockKind::Chart { .. }
-            | BlockKind::Diagram { .. }
-            | BlockKind::Compare { .. }
+            BlockKind::Kpi { items } => {
+                let mut kpi_parts = Vec::new();
+                for item in items.iter().take(2) {
+                    let lbl = collapse_whitespace(&item.label);
+                    let val = collapse_whitespace(&item.value);
+                    if !lbl.is_empty() && !val.is_empty() {
+                        kpi_parts.push(format!("{lbl} {val}"));
+                    } else if !val.is_empty() {
+                        kpi_parts.push(val);
+                    }
+                }
+                let summary = kpi_parts.join(" · ");
+                if !summary.is_empty() {
+                    if outline.len() < OUTLINE_MAX_ITEMS {
+                        outline.push(NotePreviewOutlineItem {
+                            depth: 0,
+                            text: truncate_chars(&summary, 80),
+                            kind: "kpi".to_owned(),
+                            checked: None,
+                        });
+                    }
+                    if excerpt_parts.len() < 4 {
+                        excerpt_parts.push(summary);
+                    }
+                }
+            }
+            BlockKind::Chart { title, labels, .. } => {
+                let text = collapse_whitespace(title.as_deref().unwrap_or(""));
+                let fallback = labels
+                    .iter()
+                    .take(3)
+                    .map(|s| collapse_whitespace(s))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let chosen = if text.is_empty() { fallback } else { text };
+                if !chosen.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&chosen, 80),
+                        kind: "chart".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Diagram { title, source } => {
+                let clean_title = collapse_whitespace(title.as_deref().unwrap_or(""));
+                let first_line = source
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty() && !l.starts_with("flowchart") && !l.starts_with("graph") && !l.starts_with("sequenceDiagram"))
+                    .map(collapse_whitespace)
+                    .unwrap_or_default();
+                let label = if !first_line.is_empty() { first_line } else { clean_title };
+                if !label.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&label, 80),
+                        kind: "diagram".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Table { headers, rows, .. } => {
+                let hdr = headers
+                    .iter()
+                    .take(3)
+                    .map(|h| collapse_whitespace(h))
+                    .filter(|h| !h.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                if !hdr.is_empty() {
+                    let summary = format!("{hdr} ({}×{})", rows.len(), headers.len());
+                    if outline.len() < OUTLINE_MAX_ITEMS {
+                        outline.push(NotePreviewOutlineItem {
+                            depth: 0,
+                            text: truncate_chars(&summary, 80),
+                            kind: "table".to_owned(),
+                            checked: None,
+                        });
+                    }
+                }
+            }
+            BlockKind::Preview { title, entry, .. } => {
+                let clean_title = collapse_whitespace(title.as_deref().unwrap_or(""));
+                let label = if !clean_title.is_empty() { clean_title } else { collapse_whitespace(entry) };
+                if !label.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&label, 80),
+                        kind: "preview".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Code { language, code } => {
+                let lang = collapse_whitespace(language.as_deref().unwrap_or("code"));
+                let first = code.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+                let summary = if first.is_empty() { lang } else { format!("{lang}: {first}") };
+                if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&summary, 80),
+                        kind: "code".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Typst { title, source } => {
+                let clean_title = collapse_whitespace(title.as_deref().unwrap_or(""));
+                let first = source.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+                let summary = if !clean_title.is_empty() {
+                    clean_title
+                } else if !first.is_empty() {
+                    format!("typst: {first}")
+                } else {
+                    "typst".to_owned()
+                };
+                if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&summary, 80),
+                        kind: "typst".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::SvgArtifact { title, .. } => {
+                let summary = collapse_whitespace(title.as_deref().unwrap_or("Interactive SVG"));
+                if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&summary, 80),
+                        kind: "svgArtifact".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Embed { url, meta, .. } => {
+                let summary = meta.as_ref().and_then(|m| m.title.as_deref()).unwrap_or(url);
+                let clean = collapse_whitespace(summary);
+                if !clean.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&clean, 80),
+                        kind: "embed".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::MotionScene { title, .. } => {
+                let summary = collapse_whitespace(title.as_deref().unwrap_or("Dolly 2D Motion"));
+                if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&summary, 80),
+                        kind: "motionScene".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Widget { title, widget_id, .. } => {
+                let summary = collapse_whitespace(title.as_deref().unwrap_or(widget_id));
+                if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
+                    outline.push(NotePreviewOutlineItem {
+                        depth: 0,
+                        text: truncate_chars(&summary, 80),
+                        kind: "widget".to_owned(),
+                        checked: None,
+                    });
+                }
+            }
+            BlockKind::Compare { .. }
             | BlockKind::Media { .. }
-            | BlockKind::Preview { .. }
             | BlockKind::BaseEmbed { .. }
             | BlockKind::IssueCard { .. }
             | BlockKind::IssueList { .. }
-            | BlockKind::Table { .. }
             | BlockKind::Bookmark { .. }
             | BlockKind::Toc { .. }
             | BlockKind::Math { .. }
@@ -401,6 +585,34 @@ mod tests {
     }
 
     #[test]
+    fn extracts_structured_doc_blocks_into_preview_outline() {
+        let doc = serde_json::json!({
+            "version": 1,
+            "blocks": [
+                { "id": "b1", "type": "heading", "level": 1, "text": "Service SLO" },
+                { "id": "b2", "type": "kpi", "items": [{ "label": "Availability", "value": "99.98%" }] },
+                { "id": "b3", "type": "chart", "title": "P99 Latency", "kind": "bar", "labels": ["Gateway", "Core"], "series": [{ "name": "ms", "data": [14, 19] }] },
+                { "id": "b4", "type": "diagram", "title": "Service SLO", "source": "flowchart LR\n  A[Client] --> B[Core]" },
+                { "id": "b5", "type": "table", "headers": ["Service", "SLO"], "rows": [["API", "99.9%"]] }
+            ]
+        });
+        let mut files = BTreeMap::new();
+        files.insert("structure/doc.json".to_owned(), doc.to_string().into_bytes());
+        let NotePreview::Doc {
+            heading, outline, block_count, ..
+        } = extract_note_preview(NoteType::Doc, &files)
+        else {
+            panic!("expected doc preview");
+        };
+        assert_eq!(heading.as_deref(), Some("Service SLO"));
+        assert_eq!(block_count, 5);
+        assert!(outline.iter().any(|item| item.kind == "kpi" && item.text.contains("99.98%")));
+        assert!(outline.iter().any(|item| item.kind == "chart" && item.text == "P99 Latency"));
+        assert!(outline.iter().any(|item| item.kind == "diagram"));
+        assert!(outline.iter().any(|item| item.kind == "table" && item.text.contains("1×2")));
+    }
+
+    #[test]
     fn media_preview_resolves_poster_or_first_asset_and_frame_path_setter() {
         let mut files = files_from_starter(NoteType::Media, "Clip");
         files.insert("asset/image/poster.png".to_owned(), vec![1, 2, 3, 4]);
@@ -411,5 +623,77 @@ mod tests {
             panic!("expected Media preview");
         };
         assert_eq!(frame_path.as_deref(), Some("/tmp/note/n1/asset/image/poster.png"));
+    }
+
+    #[test]
+    fn summary_from_note_preview_handles_all_variants() {
+        let doc_both = NotePreview::Doc {
+            heading: Some("Auth RFC".to_owned()),
+            excerpt: "Token rotation flow".to_owned(),
+            block_count: 2,
+            slide_count: 1,
+            outline: Vec::new(),
+        };
+        assert_eq!(summary_from_note_preview(&doc_both), "Auth RFC\nToken rotation flow");
+
+        let doc_heading_only = NotePreview::Doc {
+            heading: Some("Only Title".to_owned()),
+            excerpt: String::new(),
+            block_count: 1,
+            slide_count: 1,
+            outline: Vec::new(),
+        };
+        assert_eq!(summary_from_note_preview(&doc_heading_only), "Only Title");
+
+        let doc_prose_only = NotePreview::Doc {
+            heading: None,
+            excerpt: "Plain prose".to_owned(),
+            block_count: 1,
+            slide_count: 1,
+            outline: Vec::new(),
+        };
+        assert_eq!(summary_from_note_preview(&doc_prose_only), "Plain prose");
+
+        let base = NotePreview::Base {
+            sheet_name: Some("Roadmap".to_owned()),
+            columns: Vec::new(),
+            rows: Vec::new(),
+            total_rows: 0,
+            total_cols: 0,
+        };
+        assert_eq!(summary_from_note_preview(&base), "Roadmap");
+
+        let canvas = NotePreview::Canvas {
+            shapes: vec![
+                NotePreviewMinimapShape {
+                    x: JsNumber(0.0),
+                    y: JsNumber(0.0),
+                    w: JsNumber(10.0),
+                    h: JsNumber(10.0),
+                    kind: "rect".to_owned(),
+                    label: Some("Gateway".to_owned()),
+                },
+                NotePreviewMinimapShape {
+                    x: JsNumber(20.0),
+                    y: JsNumber(0.0),
+                    w: JsNumber(10.0),
+                    h: JsNumber(10.0),
+                    kind: "rect".to_owned(),
+                    label: Some("Core".to_owned()),
+                },
+            ],
+            node_count: 2,
+            theme: None,
+        };
+        assert_eq!(summary_from_note_preview(&canvas), "Gateway · Core");
+
+        let media = NotePreview::Media {
+            media_kind: "audio".to_owned(),
+            caption: Some("Voice memo".to_owned()),
+            duration_sec: None,
+            frame_asset: None,
+            frame_path: None,
+        };
+        assert_eq!(summary_from_note_preview(&media), "Voice memo");
     }
 }

@@ -23,12 +23,16 @@ export interface DesignProbeNode {
   readonly testId: string;
   readonly role?: string;
   readonly parentId?: string | undefined;
+  readonly clipsChildren?: boolean | undefined;
   readonly text?: () => string | undefined;
   readonly getRef?: () => ViewRef | undefined;
   readonly getLineCount?:
     | ((bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | undefined) => number | undefined)
     | undefined;
   readonly getFocused?: (() => boolean | undefined) | undefined;
+  readonly getNaturalWidth?: (() => number | undefined) | undefined;
+  readonly getNaturalHeight?: (() => number | undefined) | undefined;
+  readonly getImageError?: (() => boolean | undefined) | undefined;
   readonly onPress?: () => void;
 }
 
@@ -44,6 +48,25 @@ export interface DesignDiagramPressEvent {
 export interface DesignGenUiActionEvent {
   action: string;
   payload: string;
+  stateJson?: string;
+}
+
+export interface DesignSvgNodeSelectEvent {
+  nodeId: string;
+  group: string;
+  step: number;
+}
+
+export interface DesignWidgetStateEvent {
+  widgetId: string;
+  stateJson: string;
+  patchJson: string;
+}
+
+export interface DesignWidgetActionEvent {
+  action: string;
+  payloadJson: string;
+  stateJson: string;
 }
 
 export interface DesignIssuePressEvent {
@@ -89,9 +112,20 @@ export interface DesignRichNative {
     props: ComponentHostProps & {
       spec: string;
       streaming?: boolean;
+      stateJson?: string;
       onAction?: (event: DesignGenUiActionEvent) => void;
     },
   ) => JSX.Element;
+  readonly VvSvgStage?: (
+    props: ComponentHostProps & {
+      svgMarkup: string;
+      stateJson?: string;
+      activeStep?: number;
+      maxWidth?: number;
+      onNodeSelect?: (event: DesignSvgNodeSelectEvent) => void;
+    },
+  ) => JSX.Element;
+  readonly inspectSvgStage?: (svgMarkup: string, stateJson: string | null, activeStep: number | null, dark: boolean) => string;
   readonly VvIcon: (props: ComponentHostProps & { name: string; size?: number; color?: string; label?: string | null }) => JSX.Element;
   readonly VvMarkdown: (
     props: ComponentHostProps & {
@@ -111,6 +145,23 @@ export interface DesignRichNative {
       onCodeCopy?: (event: DesignCodeCopyEvent) => void;
       onGenUiAction?: (event: DesignGenUiActionEvent) => void;
       onDiagramPress?: (event: DesignDiagramPressEvent) => void;
+      onWidgetStateChange?: (event: DesignWidgetStateEvent) => void;
+      onWidgetAction?: (event: DesignWidgetActionEvent) => void;
+    },
+  ) => JSX.Element;
+  readonly VvWidget?: (
+    props: ComponentHostProps & {
+      widgetId?: string;
+      title?: string | null;
+      source: string;
+      propsJson?: string | null;
+      stateJson?: string | null;
+      contextJson?: string | null;
+      stateKey?: string | null;
+      height?: number | null;
+      taskMode?: boolean;
+      onStateChange?: (event: DesignWidgetStateEvent) => void;
+      onAction?: (event: DesignWidgetActionEvent) => void;
     },
   ) => JSX.Element;
 }

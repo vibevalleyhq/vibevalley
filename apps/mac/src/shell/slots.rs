@@ -212,12 +212,24 @@ impl Shell {
         if !ok {
             return;
         }
+        let window_handle = self.chrome.main_window;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(350)).await;
-            let _ = this.update(cx, |s, cx| {
-                s.overlays.launch = None;
-                cx.notify();
-            });
+            if cx
+                .update_window(window_handle, |_, window, cx| {
+                    let _ = this.update(cx, |s, cx| {
+                        s.overlays.launch = None;
+                        s.restore_surface_focus(window, cx);
+                        cx.notify();
+                    });
+                })
+                .is_err()
+            {
+                let _ = this.update(cx, |s, cx| {
+                    s.overlays.launch = None;
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }

@@ -8,7 +8,7 @@ use crate::world::{PlotStage, TimeOfDay};
 use serde::{Deserialize, Serialize};
 
 /// Incremental state snapshot of one farm plot synced from the host workspace.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlotTicketSync {
     pub index: usize,
@@ -16,6 +16,10 @@ pub struct PlotTicketSync {
     pub title: String,
     #[serde(default)]
     pub locked: Option<bool>,
+    #[serde(default)]
+    pub pos: Option<[f32; 3]>,
+    #[serde(default)]
+    pub size: Option<[f32; 2]>,
 }
 
 /// Incremental assignment update of one animal helper synced from the host workspace.

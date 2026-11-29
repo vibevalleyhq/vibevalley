@@ -19,6 +19,7 @@ pub use crate::markdown_base::{
     vv_markdown_extensions, vv_markdown_options,
 };
 use crate::theme::AdaptiveUi;
+use crate::widget::{VvWidgetActionEvent, VvWidgetStateEvent, vv_widget};
 
 /// Typed events emitted by [`VvMarkdown`].
 #[derive(Debug, Clone, PartialEq, Event)]
@@ -44,13 +45,19 @@ pub enum VvMarkdownEvent {
     /// Fired when an embedded ` ```mermaid ` diagram preview is pressed.
     #[args(event)]
     DiagramPress(VvDiagramPressEvent),
+    /// Fired when an embedded ` ```widget ` block mutates `vv.state`.
+    #[args(event)]
+    WidgetStateChange(VvWidgetStateEvent),
+    /// Fired when an embedded ` ```widget ` block dispatches `vv.action.*`.
+    #[args(event)]
+    WidgetAction(VvWidgetActionEvent),
 }
 
 /// VibeValley's native Markdown renderer wrapping `nsh_base::text_view()`.
 ///
 /// Supports GitHub Flavored Markdown, `ratex` math, GitHub alerts, incremental streaming,
 /// `#12` issue references, `@mentions`, pure-Rust Shiki code blocks, Mermaid diagrams,
-/// JSON Canvas, native SVG Charts, and reactive GenUI surfaces with zero JS string-splicing.
+/// JSON Canvas, native SVG Charts, reactive GenUI surfaces, and QuickJS widgets with zero JS string-splicing.
 #[component]
 pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl IntoElement {
     render_markdown_view(
@@ -73,7 +80,39 @@ pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl In
                 })
                 .into_element()
         },
+        move |raw| {
+            let (title, source, props_json, state_json, task_mode) = decode_fenced_widget(raw);
+            vv_widget()
+                .widget_id("md_widget")
+                .title(title.map(SharedString::from))
+                .source(source)
+                .props_json(props_json.map(SharedString::from))
+                .state_json(state_json.map(SharedString::from))
+                .task_mode(task_mode)
+                .on_state_change(move |ev: &VvWidgetStateEvent| {
+                    cx.emit(VvMarkdownEvent::WidgetStateChange(ev.clone()));
+                })
+                .on_action(move |ev: &VvWidgetActionEvent| {
+                    cx.emit(VvMarkdownEvent::WidgetAction(ev.clone()));
+                })
+                .into_element()
+        },
     )
+}
+
+fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<String>, Option<String>, bool) {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{')
+        && let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && let Some(src) = map.get("source").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty())
+    {
+        let title = map.get("title").and_then(|v| v.as_str()).map(str::to_owned);
+        let props_json = map.get("props").map(ToString::to_string);
+        let state_json = map.get("state").map(ToString::to_string);
+        let task_mode = map.get("taskMode").and_then(|v| v.as_bool()).unwrap_or(false);
+        return (title, src.to_owned(), props_json, state_json, task_mode);
+    }
+    (None, raw.to_owned(), None, None, false)
 }
 
 /// Document payload pushed into a pure-Rust [`NativeMarkdownRoot`].

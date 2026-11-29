@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::{io::Cursor, path::Path};
 use vibevalley_protocol::{BizCode, Caller, MediaInputPhase, MediaInputRequest};
 use vibevalley_runtime::rt::block_on;
-use vibevalley_server::{App, Config, Router, create_app_blocking};
+use vibevalley_server::{App, Config, Router, create_app};
 
 fn database(root: &Path) -> sqlx::SqliteConnection {
     use sqlx::ConnectOptions;
@@ -11,13 +11,13 @@ fn database(root: &Path) -> sqlx::SqliteConnection {
 }
 
 fn app_at(dir: &Path) -> App {
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -66,7 +66,7 @@ fn protocol_adopts_a_kept_attachment_and_delete_preserves_its_bytes() {
             .biz_code,
         0
     );
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 #[test]
 fn invalid_metadata_sizes_and_disguised_files_are_refused_and_upload_can_retry() {
@@ -93,7 +93,7 @@ fn invalid_metadata_sizes_and_disguised_files_are_refused_and_upload_can_retry()
     let ready = block_on(inputs.upload_async(&r.id, Box::new(Cursor::new(png())))).unwrap();
     assert_eq!(ready.phase, MediaInputPhase::Ready);
     assert_eq!(block_on(inputs.upload_async(&r.id, Box::new(Cursor::new(Vec::<u8>::new())))).unwrap(), ready);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 #[test]
 fn pins_admission_rollback_expiry_and_restart() {
@@ -110,7 +110,7 @@ fn pins_admission_rollback_expiry_and_restart() {
     block_on(sqlx::query("update media_input set expires_at=0").execute(&mut conn)).unwrap();
     block_on(app.test_internals().storage.media_input.sweep_async()).unwrap();
     assert!(block_on(app.test_internals().storage.media_input.content_async(&r.id)).is_ok());
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 
     let restored = app_at(dir.path());
     let inputs = &restored.test_internals().storage.media_input;
@@ -126,7 +126,7 @@ fn pins_admission_rollback_expiry_and_restart() {
             .execute(&mut conn),
     )
     .unwrap();
-    restored.close_blocking();
+    vibevalley_runtime::rt::block_on(restored.close());
 
     let reopened = app_at(dir.path());
     assert_eq!(
@@ -135,7 +135,7 @@ fn pins_admission_rollback_expiry_and_restart() {
             .phase,
         MediaInputPhase::Failed
     );
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 #[test]
 fn quota_and_corrupted_content() {
@@ -355,7 +355,7 @@ fn regression_native_media_paths_stream_validated_files_and_refuse_other_callers
     assert_eq!(std::fs::read(stored["path"].as_str().unwrap()).unwrap(), png());
     std::fs::write(stored["path"].as_str().unwrap(), b"changed").unwrap();
     assert_ne!(router.call_as(Caller::User, "media.input.file", json!({"id":reserved.id})).biz_code, 0);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]

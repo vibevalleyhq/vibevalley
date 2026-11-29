@@ -1,18 +1,28 @@
 import type { Copy } from "./zh";
 
+const contribute = {
+  title: "How to contribute",
+  ideaTitle: "Idea-first — no code PR needed",
+  ideaText:
+    "Have an idea or workflow pain point? Open an Issue on GitHub directly. Ideas aligned with VibeValley's direction are built with the maintainer's own tokens, and you'll be credited in the README's Idea Contributors list.",
+  forkTitle: "Different direction or platform? Fork away",
+  forkText:
+    "If you want different trade-offs—or want to pair the cross-platform Rust server and @vibevalley/protocol with a Windows or Linux client instead of apps/mac—you are welcome to fork under Apache 2.0.",
+};
+
 export const en: Copy = {
   lang: "en",
   home: "/en/",
   other: { label: "中文", href: "/", name: "中文" },
   title: "VibeValley · 码农场物语",
   description:
-    "Assign tickets to Claude Code, Codex and other coding agents on your Mac. Follow their progress on a papercraft farm, review changes in the native workbench and merge into main.",
+    "A native macOS personal context & coding agent hub. Keep collaborative 3+1 notes, issues, channels, memory and Git worktrees together while Claude Code, Codex and Antigravity work on a 3D papercraft farm.",
   nav: { how: "How it plays", features: "What it does", screens: "The farm", start: "Get started", github: "GitHub" },
   hero: {
     name: "VibeValley",
     aka: "码农场物语",
     tagline: "Coding, like harvest time.",
-    lead: "A crew of coding agents on a handcrafted papercraft farm, writing your code and running your tests.",
+    lead: "A native macOS personal context and coding agent hub, uniting notes, issues, channels and workspaces on a papercraft farm.",
     // A day on the farm, a line for each hour as the page goes down, rhyming in pairs.
     verses: {
       morning: ["Say one line", "at break of day;"],
@@ -20,7 +30,7 @@ export const en: Copy = {
       evening: ["At dusk, reports", "come in by rows;"],
       night: ["you sleep, and still", "the garden grows."],
     },
-    primary: "View the Mac source",
+    primary: "View source on GitHub",
     secondary: "How it plays",
     hours: "Time of day",
     hour: { morning: "Dawn", day: "Day", evening: "Dusk", night: "Night" },
@@ -28,7 +38,7 @@ export const en: Copy = {
   },
   parade: {
     title: "The helpers are off to work",
-    text: "Seven little animals in four outfits. Every helper is a real coding agent on your machine: Claude Code, Codex, OpenCode, or the one VibeValley brings along.",
+    text: "Seven little animals in four outfits. Every helper is a real coding agent on your machine: Claude Code, Codex, Antigravity, or the one VibeValley brings along.",
   },
   harvest: {
     title: ["Wake to a harvest,", "ripe and bright."],
@@ -74,51 +84,51 @@ export const en: Copy = {
     tally: {
       views: "views: the workbench and the papercraft farm",
       looks: "helpers: 7 animals × 4 outfits",
-      plots: "plots at work at once, 3 per project by default",
+      plots: "courtyard plots, 6 active at once (3 per repo by default)",
       achievements: "achievements",
       games: "games on the farm phone",
       connectors: "chat apps to work from: WeChat, Feishu, QQ",
     },
     items: [
       {
-        icon: "board",
-        title: "One line sends out a crew",
-        text: "You only talk to the assistant, by typing or holding the button and speaking. It splits what you said into tickets, picks helpers by their profiles, opens branches and sends them off; each helper confirms, asks and reports in its job\u2019s thread in the farm chat, and you can step in any time.",
+        icon: "book",
+        title: "Personal context first, no heavy orchestration",
+        text: "Modern coding models and CLI agents already reason well—VibeValley focuses on keeping your personal context unified: 3+1 collaborative notes (doc, base, canvas, media) powered by Loro CRDT, issues with embedded note bodies, backlinks and persistent memory.",
       },
       {
         icon: "branch",
-        title: "Several plots at once",
-        text: "Up to 6 helpers work at once (3 per project by default), each on its own ticket\u2019s worktree and branch, out of each other\u2019s way. What cannot start yet queues, and starts as soon as a plot frees up.",
+        title: "Isolated plots, out of each other\u2019s way",
+        text: "Up to 6 helpers run at once (3 per repo by default), each in its own branch and Git worktree across 9 courtyard plots that visualize live progress and unlockable beds.",
       },
       {
         icon: "checklist",
-        title: "You decide the harvest",
-        text: "Finished work shows you its commits, its diff and whether it would conflict; it merges into main only when you say done. A long job is split into ordered sub-tickets; a bug fix starts with an acceptance test that fails, no later sub-ticket may touch it, and the last one has to make it pass.",
+        title: "Structured delivery receipts, you hold the gate",
+        text: "Inspect commits, diffs, conflicts and delivery receipts before merging or opening a PR. Break larger goals into dependency-linked child issues and review each stage.",
       },
       {
         icon: "history",
-        title: "Pick up where you left off",
-        text: "Tickets keep a record of each work round. Reopen the workbench to read the last report, answer an outstanding question or inspect changes in the working directory.",
+        title: "Full round traces and persistent memory",
+        text: "Every issue keeps round-by-round session trajectories, tool calls and telemetry. Reopen anytime to answer pending questions or pick up with retained project memory.",
       },
       {
         icon: "layout",
-        title: "A workbench and a farm",
-        text: "The workbench works like Linear: a board, ticket details, and every step\u2019s trace, where you can comment on the very step that went wrong. The farm draws the same state: every project is an island, and every ticket in progress is a plot.",
+        title: "Native workbench and 3D papercraft farm",
+        text: "A Linear-style native workbench with boards, collaborative notes, built-in PTY terminal and diff viewer, paired with a Rust wgpu 3D Papertrails courtyard projected from the same server state.",
       },
       {
         icon: "message",
-        title: "Assign work in chat",
-        text: "Give the assistant a ticket in farm chat and answer helpers in the ticket thread. Connect WeChat, Feishu or QQ to message the assistant from that chat service.",
+        title: "Channels and WeChat / Feishu / QQ",
+        text: "Talk to the assistant or step into any helper\u2019s thread inside farm chat, or connect WeChat, Feishu or QQ to dispatch work and read reports from chat.",
       },
       {
-        icon: "clock",
-        title: "Less to watch",
-        text: '"Run the tests every day at nine." A round that calls no model reminds you of questions left unanswered, helpers gone quiet and harvests left in the field. Every machine has a quota and a daily budget; once it runs out, nothing more is sent.',
+        icon: "spark",
+        title: "C/S-ready Rust core + mobile companion",
+        text: "Cleanly separated Rust server (SQLite / PostgreSQL + 6-slice StateFeed) makes standalone Client/Server setups straightforward—enable the authenticated remote gate to pair the native mobile app and CLI.",
       },
       {
         icon: "home",
-        title: "All on your machine",
-        text: "The server listens on 127.0.0.1 only, and the data lives in your home folder (~/.vibevalley); the helpers\u2019 memory, profiles, and notes stay on this machine.",
+        title: "Local-first with low-overhead patrol",
+        text: "Binds 127.0.0.1 by default with all state stored in ~/.vibevalley. Includes scheduled tasks, zero-model patrol checks, and per-runtime quotas and daily budgets.",
       },
     ],
   },
@@ -128,41 +138,44 @@ export const en: Copy = {
     own: "VibeValley's own",
   },
   devices: {
-    title: "Tend your farm on a Mac",
-    text: "Each plot belongs to a ticket. Open a plot to read the helper's report, then switch to the workbench to review the files it changed.",
-    note: "The workbench includes a terminal. Open the ticket's working directory to inspect the Git diff or run project checks in the same window.",
+    title: "Native Mac hub and C/S remote companion",
+    text: "Tend the 3D papercraft farm, collaborative notes, issue board and integrated terminal in the native Mac app—or enable the authenticated Tailscale / LAN remote gate to triage inbox items and channels from the mobile app.",
+    note: "Because vibevalley-server is cleanly decoupled from its clients, you can run it embedded in the Mac app or standalone as your personal context server.",
     shot: "The papercraft farm and workbench navigation in the native Mac app",
   },
   screens: {
     title: "The farm",
     items: [
-      { image: "native-farm", caption: "The farm on Mac: plots, helpers and the toolbar" },
-      { image: "native-workbench", caption: "The workbench: tickets waiting, in progress, in review and done" },
-      { image: "native-chat", caption: "Channels and farm chat in the Mac workbench" },
+      { image: "native-farm", caption: "The farm on Mac: 9 courtyard plots, helpers and day/night papercraft" },
+      { image: "native-workbench", caption: "The workbench: issues waiting, in progress, in review and done" },
+      { image: "native-chat", caption: "Channels, issue threads and live streaming output in the Mac workbench" },
+      { image: "native-notes", caption: "3+1 collaborative notes: block docs, multi-view bases, canvas and backlinks" },
     ],
     open: "Open it large",
     close: "Close",
   },
   safety: {
-    title: "Before you start",
-    text: "Helpers run with no permission prompts and no sandbox: they can run any command on this machine. The server listens on 127.0.0.1 only; never expose it to a network. Put in the work folder only projects you are willing to hand to a coding agent.",
-    wip: "The code is changing fast: its concepts, interfaces and saved data will all still move, and there will be bugs. Back up the farm\u2019s data before you upgrade, and tell us on GitHub when something breaks.",
+    title: "Use at your own risk · 0.1–0.4 are unstable",
+    text: "Helpers run locally with no permission prompts and no sandbox: they can execute any command on your machine. The server binds 127.0.0.1 by default—never expose it to the public internet, and only open trusted repositories.",
+    wip: "Versions 0.1–0.4 are highly unstable with frequent breaking changes to schemas, storage formats and APIs (with no compatibility shims). Back up $VIBEVALLEY_HOME before upgrading; 0.5+ will stabilize.",
   },
   start: {
     title: "Get started",
     needs: "You need",
     list: [
-      "An Apple silicon Mac running macOS 14 or later",
+      "An Apple silicon Mac running macOS 14 or later (server & CLI also run standalone)",
       "To build: Xcode with Swift 6, Rust, Zig and Vite+ (vp)",
-      "To use helpers: install and sign in to a coding agent such as Claude Code or Codex",
-      "To use the built-in assistant: a DeepSeek API key",
+      "To use helpers: install and sign in to Claude Code, Codex or Antigravity",
+      "To use the built-in assistant & runtime: a DeepSeek API key",
     ],
     build: "Build the Mac app from source",
-    more: "The app, DMG, update ZIP and release.json are written to apps/mac/dist.",
-    readme: "Read the native README",
+    more: "The app, DMG, update ZIP and release.json are written to apps/mac/dist. For full details,",
+    readme: "read the README",
     copy: "Copy",
     copied: "Copied",
+    contribute,
   },
+  contribute,
   footer: {
     license: "Open source, Apache 2.0",
     top: "Back to top",

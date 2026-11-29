@@ -18,16 +18,18 @@ import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
+import { api, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { hostApi } from "../../../infra/bridge";
 import { useBoardSlice } from "../../../infra/frame";
 import { useIssueChanges } from "../../../infra/issueActions";
-import { ready } from "../../../infra/query";
+import { ready, useQuery } from "../../../infra/query";
+import { Link as A, useRouter } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
-import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
+import { IssueBodyEditor, issueLinksQuery, IssueNotes, noteHref, useNotes } from "../../note";
 import { SubagentProgress } from "../../session";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
@@ -55,7 +57,8 @@ import {
 } from "./IssueMetaControls";
 import { AnswerView, Criteria, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
-import { Fold, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, StagePill } from "./Sheet";
+import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, StagePill } from "./Sheet";
+import { parseCriterion, toggleCriterionLine } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
 
@@ -78,6 +81,8 @@ export function IssueDetail(props: {
   onParent?: (() => void) | undefined;
 }) {
   const board = useBoardSlice();
+  const router = useRouter();
+  const chrome = IssueChromeContext();
   const issues = useIssues();
   const notesQuery = useNotes(() => ({}));
   const allNotes = computed(() => ready(notesQuery, []));
@@ -183,7 +188,52 @@ export function IssueDetail(props: {
     const check = live().deliveryEvidence?.check;
     return check?.status === "failed" ? check : undefined;
   });
+  const issueLinks = useQuery(() => issueLinksQuery(props.issue.id), { interval: () => 10_000 });
+  const extraProjects = computed(() => (live().projects ?? []).filter((p) => p !== s().repo));
+  const discussesChannels = computed(() => (ready(issueLinks, undefined)?.backlinks ?? []).filter((l) => l.kind === "discusses" && l.sourceKind === "channel"));
   const attachAct = createAct();
+  const criteriaAct = createAct();
+  const criteriaOverride = signal<{ readonly issueId: string; readonly criteria: readonly string[] } | undefined>(undefined);
+  createEffect(
+    () => [live().id, live().criteria] as const,
+    ([curId, serverCriteria]) => {
+      const ov = untrack(criteriaOverride);
+      if (ov && (ov.issueId !== curId || (ov.criteria.length === serverCriteria.length && ov.criteria.every((v, i) => v === serverCriteria[i])))) {
+        criteriaOverride.set(undefined);
+      }
+    },
+    { defer: true },
+  );
+  const liveCriteria = computed(() => {
+    const ov = criteriaOverride();
+    return ov && ov.issueId === live().id ? ov.criteria : live().criteria;
+  });
+  const effectiveCriteriaRows = computed(() =>
+    liveCriteria().map((text, idx) => {
+      const base = s().criteria[idx];
+      return { text, ...(base?.result ? { result: base.result } : {}), ...(base?.proof ? { proof: base.proof } : {}) };
+    }),
+  );
+  const effectiveMet = computed(() => effectiveCriteriaRows().filter((r) => r.result === "met" || parseCriterion(r.text).checked).length);
+  const toggleCriterion = async (index: number) => {
+    if (!s().open || criteriaAct.busy()) return;
+    const prevLines = untrack(liveCriteria);
+    if (index < 0 || index >= prevLines.length) return;
+    const nextLines = prevLines.map((line, idx) => (idx === index ? toggleCriterionLine(line) : line));
+    const prevOverride = untrack(criteriaOverride);
+    criteriaOverride.set({ issueId: props.issue.id, criteria: nextLines });
+    try {
+      const updated = await criteriaAct.run(() => api.issue.update({ id: props.issue.id, criteria: nextLines }));
+      if (updated === undefined) {
+        criteriaOverride.set(prevOverride);
+      } else {
+        criteriaOverride.set({ issueId: props.issue.id, criteria: updated.criteria });
+      }
+    } catch (err) {
+      criteriaOverride.set(prevOverride);
+      toast(reasonOf(err), "bad");
+    }
+  };
   const hasAttachmentsSection = computed(() => s().open || (live().attachments?.length ?? 0) > 0);
   const addAttachment = (file: Attachment) => {
     const current = (live().attachments ?? []).map((a) => a.id);
@@ -198,7 +248,7 @@ export function IssueDetail(props: {
   const hasAboveProgress = computed(
     () => Boolean(s().ask) || Boolean(failedCheck()) || s().description !== "" || Boolean(live().bodyNoteId) || s().open || hasAttachmentsSection(),
   );
-  const progressBarPx = computed(() => (s().criteria.length === 0 ? 0 : Math.round((s().met / s().criteria.length) * 96)));
+  const progressBarPx = computed(() => (effectiveCriteriaRows().length === 0 ? 0 : Math.round((effectiveMet() / effectiveCriteriaRows().length) * 96)));
   const main = (
     <>
       <If when={s().ask}>
@@ -272,13 +322,17 @@ export function IssueDetail(props: {
               label={t("web.issue.changes.projectCheck")}
               summary={`${t("web.issue.changes.check.failed")} · ${check().candidateCommit.slice(0, 12)}`}
             >
-              <If when={check().command}>{(command) => <Text class="font-mono text-xs text-ink">{command()}</Text>}</If>
-              <If when={check().output}>
-                {(output) => (
-                  <Text testID="failed-check-output" class="mt-1 font-mono text-xs text-ink">
-                    {output()}
-                  </Text>
-                )}
+              <If when={check().command || check().output}>
+                <View class="mt-1.5 gap-1.5 rounded-md border border-line bg-code-bg px-2.5 py-2">
+                  <If when={check().command}>{(command) => <Text class="font-mono text-xs font-medium text-code-ink">{`$ ${command()}`}</Text>}</If>
+                  <If when={check().output}>
+                    {(output) => (
+                      <Text testID="failed-check-output" class="font-mono text-xs text-code-ink">
+                        {output()}
+                      </Text>
+                    )}
+                  </If>
+                </View>
               </If>
             </Fold>
           </Note>
@@ -308,22 +362,21 @@ export function IssueDetail(props: {
           </View>
         </View>
       </If>
-      <If when={s().description !== "" || Boolean(live().bodyNoteId) || s().open}>
-        <IssueBodyEditor
-          issue={live()}
-          editable={s().open}
-          notes={allNotes()}
-          onOpenIssue={openIssue}
-          sectionTitle={t("web.issue.detail.full")}
-          emptyLabel={t("web.issue.todo.addDescription")}
-          testid="issue-requirement"
-        />
-      </If>
+      <IssueBodyEditor
+        issue={live()}
+        editable={s().open}
+        notes={allNotes()}
+        onOpenIssue={openIssue}
+        onBodyNoteHref={(href) => chrome?.setBodyNoteHref(href)}
+        sectionTitle={t("web.issue.detail.full")}
+        emptyLabel={t("web.issue.todo.addDescription")}
+        testid="issue-requirement"
+      />
       <IssueAttachments
         files={live().attachments ?? []}
         editable={s().open}
         busy={attachAct.busy()}
-        first={!s().description && !live().bodyNoteId && !s().open}
+        first={false}
         onAdd={addAttachment}
         onRemove={removeAttachment}
       />
@@ -332,9 +385,9 @@ export function IssueDetail(props: {
       <View accessibilityLabel={t("web.issue.detail.progress")} testID="issue-progress" class={hasAboveProgress() ? "mt-7 border-t border-line pt-5" : ""}>
         <View class="mb-2.5 min-h-6 flex-row items-center justify-between gap-2">
           <Text class="text-xs font-semibold text-muted">{t("web.issue.detail.progress")}</Text>
-          <If when={s().criteria.length > 0}>
+          <If when={effectiveCriteriaRows().length > 0}>
             <View class="flex-row items-center gap-2">
-              <Text class="text-xs text-muted tabular-nums">{t("web.issue.detail.met", { met: s().met, of: s().criteria.length })}</Text>
+              <Text class="text-xs text-muted tabular-nums">{t("web.issue.detail.met", { met: effectiveMet(), of: effectiveCriteriaRows().length })}</Text>
               <View testID="issue-progress-bar" class="h-1.5 w-24 overflow-hidden rounded-full bg-line">
                 <View class="h-full rounded-full bg-leaf" style={{ width: progressBarPx() }} />
               </View>
@@ -348,10 +401,20 @@ export function IssueDetail(props: {
           <Text class="mb-2 text-xs text-muted">{s().parentText}</Text>
         </If>
         <If
-          when={s().criteria.length > 0}
+          when={effectiveCriteriaRows().length > 0}
           else={<Text class="text-sm text-muted">{t("web.issue.detail.noCriteria", { answer: live().deliver === "answer" })}</Text>}
         >
-          <Criteria rows={s().criteria} checking={s().stage.state === "reviewing" && props.issue.reviewedAt === undefined} />
+          <Criteria
+            rows={effectiveCriteriaRows()}
+            checking={s().stage.state === "reviewing" && props.issue.reviewedAt === undefined}
+            editable={s().open}
+            busy={criteriaAct.busy()}
+            issues={issues()}
+            notes={allNotes()}
+            onToggle={toggleCriterion}
+            onOpenIssue={openIssue}
+            onOpenNote={(nid) => router.navigate(noteHref(nid))}
+          />
         </If>
         <If when={s().openFindings.length > 0}>
           <View class="mt-2.5 rounded-lg border border-line bg-bad-soft px-3.5 py-2.5">
@@ -365,7 +428,7 @@ export function IssueDetail(props: {
 
       <View accessibilityLabel={t("web.issue.detail.made")} testID="issue-made" class="mt-7 border-t border-line pt-5">
         <SheetLabel first>{t("web.issue.detail.made")}</SheetLabel>
-        <If when={live().deliveryReceipt}>{(receipt) => <DeliveryReceiptCard receipt={receipt()} class="mb-2.5" />}</If>
+        <If when={live().deliveryReceipt}>{(receipt) => <DeliveryReceiptCard receipt={receipt()} attachments={live().attachments} class="mb-2.5" />}</If>
         <If
           when={live().deliver === "answer"}
           else={
@@ -541,6 +604,32 @@ export function IssueDetail(props: {
       <Property label={t("web.issue.detail.repo")} icon={<Icon name="folder" size={13} tone="muted" />}>
         {s().repo || t("web.issue.detail.noRepo")}
       </Property>
+      <If when={extraProjects().length > 0}>
+        <Property align="start" label={t("web.issue.relations.extraProjects")} icon={<Icon name="folder" size={13} tone="muted" />}>
+          <View testID="issue-extra-projects" class="flex-row flex-wrap gap-1.5">
+            <Each of={extraProjects()} key={(p) => p}>
+              {(project) => (
+                <View class="rounded-md bg-side px-2 py-0.5">
+                  <Text class="text-xs text-ink">{project()}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </Property>
+      </If>
+      <If when={discussesChannels().length > 0}>
+        <Property align="start" label={t("web.issue.relations.channels")} icon={<Icon name="chat" size={13} tone="muted" />}>
+          <View testID="issue-discusses-channels" class="flex-row flex-wrap gap-1.5">
+            <Each of={discussesChannels()} key={(l) => l.id}>
+              {(ch) => (
+                <A href={`/chat/${encodeURIComponent(ch().sourceId)}`} class="rounded-md border border-line bg-side px-2 py-0.5 hover:bg-hover">
+                  <Text class="text-xs text-ink">{ch().title || ch().sourceId}</Text>
+                </A>
+              )}
+            </Each>
+          </View>
+        </Property>
+      </If>
       <Property
         label={t("web.issue.detail.helper")}
         icon={
@@ -654,7 +743,9 @@ export function IssueDetail(props: {
       <If when={!failedCheck() ? live().deliveryEvidence?.check?.output : undefined}>
         {(output) => (
           <Fold label={t("web.issue.changes.checkOutput")}>
-            <Text class="font-mono text-xs text-ink">{output()}</Text>
+            <View class="mt-1.5 rounded-md border border-line bg-code-bg px-2.5 py-2">
+              <Text class="font-mono text-xs text-code-ink">{output()}</Text>
+            </View>
           </Fold>
         )}
       </If>

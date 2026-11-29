@@ -5,7 +5,9 @@ import type {
   BaseViewSnapshot,
   DocBlock,
   DocView,
-  IssueId,
+  EntityLink,
+  EntityLinkListResult,
+  EntityLinkUpsertRequest,
   Note,
   NoteContent,
   NoteDocAppendBlockRequest,
@@ -18,7 +20,6 @@ import type {
   NoteFileWriteResult,
   NoteHistoryPreviewResult,
   NoteId,
-  NoteLinkListResult,
   NoteTreeMoveRequest,
   NoteType,
 } from "@vibevalley/protocol";
@@ -39,15 +40,13 @@ const page1 = String.raw`<!doctype html>
 
 const page2 = page1.replace("两条测试：过期跳转、登录后回跳。", "三条测试：过期跳转、登录后回跳、next 只收站内地址。");
 
-const version = (v: number, note: string, by: string, byName: string, at: number, number?: number) => ({
+const version = (v: number, note: string, by: string, byName: string, at: number) => ({
   version: v,
   size: 1200,
   note,
   by,
   byName,
   at,
-  channel: "general",
-  ...(number !== undefined ? { number } : {}),
 });
 
 const baseColumns = [
@@ -68,17 +67,29 @@ const baseColumns = [
 const initialBaseRows = [
   {
     id: "r1",
+    noteId: id("art-login"),
     cells: { c_title: { _tag: "text" as const, value: "跑一遍全部测试" }, c_status: { _tag: "text" as const, value: "doing" } },
     createdAt: now - 26 * 60 * min,
     updatedAt: now - 25 * 60 * min,
   },
   {
     id: "r2",
+    noteId: id("art-plan"),
     cells: { c_title: { _tag: "text" as const, value: "看一眼深色主题" }, c_status: { _tag: "text" as const, value: "todo" } },
     createdAt: now - 26 * 60 * min,
     updatedAt: now - 25 * 60 * min,
   },
 ];
+
+const issueNoteLinks: Readonly<Record<string, readonly string[]>> = {
+  i22: ["art-plan", "art-launch-board"],
+  i18: ["art-login"],
+  i23: ["art-reel"],
+};
+
+const channelNoteLinks: Readonly<Record<string, readonly string[]>> = {
+  general: ["art-plan", "art-login", "art-deck", "art-launch-board"],
+};
 
 const notes: Note[] = [
   {
@@ -86,9 +97,6 @@ const notes: Note[] = [
     title: "看板拖拽的方案",
     noteType: "doc",
     sortOrder: 1,
-    channel: "general",
-    said: { channel: "general", number: 3 },
-    issue: "i22" as IssueId,
     by: "w1",
     byName: "老周",
     version: 0,
@@ -111,14 +119,11 @@ const notes: Note[] = [
     noteType: "doc",
     parentId: id("art-plan"),
     sortOrder: 1,
-    channel: "general",
-    said: { channel: "general", number: 2 },
-    issue: "i18" as IssueId,
     by: "w1",
     byName: "老周",
     version: 2,
     seq: 2,
-    versions: [version(1, "第一版", "w1", "老周", now - 50 * min, 2), version(2, "多一条测试", "w1", "老周", now - 20 * min, 4)],
+    versions: [version(1, "第一版", "w1", "老周", now - 50 * min), version(2, "多一条测试", "w1", "老周", now - 20 * min)],
     preview: {
       _tag: "doc",
       heading: "登录流程",
@@ -135,7 +140,6 @@ const notes: Note[] = [
     title: "本周进展",
     noteType: "doc",
     sortOrder: 2,
-    channel: "general",
     by: "orchestrator",
     byName: "助手",
     version: 1,
@@ -184,9 +188,6 @@ const notes: Note[] = [
     title: "产品发布时间线",
     noteType: "canvas",
     sortOrder: 4,
-    channel: "general",
-    said: { channel: "general", number: 5 },
-    issue: "i22" as IssueId,
     by: "orchestrator",
     byName: "助手",
     version: 0,
@@ -209,7 +210,6 @@ const notes: Note[] = [
     title: "灵动岛交互演示",
     noteType: "media",
     sortOrder: 5,
-    issue: "i23" as IssueId,
     by: "orchestrator",
     byName: "助手",
     version: 0,
@@ -436,18 +436,32 @@ const docViewFor = (n: Note): DocView => {
   };
 };
 
-const baseSnapFor = (n: Note, sheetId?: string, viewId?: string): BaseViewSnapshot => ({
-  noteId: n.id,
-  sheets: [{ id: "sheet1", name: "发版前要查的", rowCount: initialBaseRows.length }],
-  activeSheetId: sheetId ?? "sheet1",
-  activeViewId: viewId ?? "v_table",
-  activeViewKind: viewId === "v_board" ? "board" : "table",
-  columns: baseColumns,
-  rows: initialBaseRows,
-  groups: [],
-  summaries: [],
-  totalRows: initialBaseRows.length,
-});
+const baseSnapFor = (n: Note, sheetId?: string, viewId?: string): BaseViewSnapshot => {
+  const activeViewId = viewId ?? "v_table";
+  const activeViewKind = activeViewId === "v_board" ? "board" : "table";
+  return {
+    noteId: n.id,
+    sheets: [{ id: "sheet1", name: "发版前要查的", rowCount: initialBaseRows.length }],
+    activeSheetId: sheetId ?? "sheet1",
+    activeViewId,
+    activeViewKind,
+    activeView: {
+      id: activeViewId,
+      name: activeViewKind === "board" ? "Board" : "Table",
+      kind: activeViewKind,
+      ...(activeViewKind === "board" ? { groupBy: "c_status" } : {}),
+    },
+    views: [
+      { id: "v_table", name: "Table", kind: "table" },
+      { id: "v_board", name: "Board", kind: "board", groupBy: "c_status" },
+    ],
+    columns: baseColumns,
+    rows: initialBaseRows,
+    groups: [],
+    summaries: [],
+    totalRows: initialBaseRows.length,
+  };
+};
 
 const defaultFile: NoteFileContent =
   filesByNote.get("art-plan")?.get("structure/doc.json") ??
@@ -459,8 +473,8 @@ export const responses: Record<string, unknown> = {
     (p: { issue?: string; channel?: string; noteType?: string; parentId?: string }) =>
       notes.filter(
         (n) =>
-          (p?.issue === undefined || n.issue === p.issue) &&
-          (p?.channel === undefined || n.channel === p.channel) &&
+          (p?.issue === undefined || (issueNoteLinks[p.issue]?.includes(n.id) ?? false)) &&
+          (p?.channel === undefined || (channelNoteLinks[p.channel]?.includes(n.id) ?? false)) &&
           (p?.noteType === undefined || n.noteType === p.noteType) &&
           (p?.parentId === undefined || n.parentId === p.parentId),
       ),
@@ -545,9 +559,40 @@ export const responses: Record<string, unknown> = {
     },
     { toJSON: (): Note => notes[1] },
   ),
-  "note.link.list": Object.assign((): NoteLinkListResult => ({ outgoing: [], backlinks: [] }), {
-    toJSON: (): NoteLinkListResult => ({ outgoing: [], backlinks: [] }),
+  "note.link.list": Object.assign((): EntityLinkListResult => ({ outgoing: [], backlinks: [] }), {
+    toJSON: (): EntityLinkListResult => ({ outgoing: [], backlinks: [] }),
   }),
+  "entity.link.list": Object.assign((): EntityLinkListResult => ({ outgoing: [], backlinks: [] }), {
+    toJSON: (): EntityLinkListResult => ({ outgoing: [], backlinks: [] }),
+  }),
+  "entity.link.upsert": Object.assign(
+    (p: EntityLinkUpsertRequest): EntityLink => ({
+      id: `${p.source.kind}:${p.source.id}:${p.kind}:${p.target.kind}:${p.target.id}`,
+      sourceKind: p.source.kind,
+      sourceId: p.source.id,
+      kind: p.kind,
+      targetKind: p.target.kind,
+      targetId: p.target.id,
+      origin: p.origin ?? "explicit",
+      ...(p.reason ? { reason: p.reason } : {}),
+      createdBy: "user:self",
+      createdAt: now,
+    }),
+    {
+      toJSON: (): EntityLink => ({
+        id: "issue:i1:related:issue:i2",
+        sourceKind: "issue",
+        sourceId: "i1",
+        kind: "related",
+        targetKind: "issue",
+        targetId: "i2",
+        origin: "explicit",
+        createdBy: "user:self",
+        createdAt: now,
+      }),
+    },
+  ),
+  "entity.link.delete": Object.assign(() => null, { toJSON: () => null }),
   "note.file.list": Object.assign((p: { id: string; prefix?: string }): NoteFileListResult | typeof missing => listFilesFor(p), {
     toJSON: (): NoteFileListResult => listFilesFor({ id: "art-launch-board" }) as NoteFileListResult,
   }),

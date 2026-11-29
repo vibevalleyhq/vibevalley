@@ -126,10 +126,8 @@ pub async fn get(f: &ToolRegistry, _: &Who, a: IdArgs) -> Result<String, String>
     let sessions = f.ctx.service.session.all().await.unwrap_or_default();
     let session_names: std::collections::HashMap<&str, &str> = sessions.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
     let timeline: Option<IssueTimeline> = f
-        .ctx
-        .service
-        .session
-        .runs(&item.id)
+        .issue
+        .runs_async(&item.id)
         .await
         .ok()
         .map(|runs| vibevalley_core::brief::milestones_of(&item, &runs, |s| session_names.get(s).map(|n| (*n).to_string())));
@@ -195,7 +193,10 @@ pub async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String
     match who {
         Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update)?,
         Who::Helper(h) => {
-            if f.session_mode_async(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview || h.issue_id() != Some(item.id.as_str()) {
+            let helper_issue = f.ctx.service.issue_for_session(&h.id).await.ok().flatten();
+            if f.session_mode_async(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview
+                || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str())
+            {
                 return Err("没成：只有正在审查这个工单的只读审查会话能调用 issue_review。".into());
             }
         }
@@ -332,7 +333,11 @@ pub async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
-    let helper_receipt_only = matches!(who, Who::Helper(h) if h.issue_id() == Some(item.id.as_str()))
+    let helper_owns_issue = match who {
+        Who::Helper(h) => f.ctx.service.issue_for_session(&h.id).await.ok().flatten().is_some_and(|i| i.id == item.id),
+        Who::Orchestrator(_) => false,
+    };
+    let helper_receipt_only = helper_owns_issue
         && a.delivery_receipt.is_some()
         && a.title.is_none()
         && a.description.is_none()
@@ -594,8 +599,14 @@ async fn helper_issue_async(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_p
     let Who::Helper(me) = who else {
         return Err("这个工具只给帮工用".into());
     };
-    let id = me.issue_id().ok_or("当前不是正在处理工单的帮工会话")?;
-    let issue = f.ctx.service.issue.get(id).await.ok().flatten().ok_or("当前不是正在处理工单的帮工会话")?;
+    let issue = f
+        .ctx
+        .service
+        .issue_for_session(&me.id)
+        .await
+        .ok()
+        .flatten()
+        .ok_or("当前不是正在处理工单的帮工会话")?;
     Ok(((**me).clone(), issue))
 }
 

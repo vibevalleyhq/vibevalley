@@ -18,7 +18,7 @@ use vibevalley_runtime::oar::{
     StopReason, SwarmMember, SwarmMemberState, SwarmMessage, SwarmPlan, SwarmPlanThread, SwarmSnapshot, Usage, voyage,
 };
 use vibevalley_server::gateway::api::Server;
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 use super::until;
 
@@ -497,14 +497,14 @@ impl Session for MockSession {
 fn start_with(home: &Path, runtime: Arc<MockRuntime>) -> App {
     let mut registry = Registry::new();
     registry.register(runtime);
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(home)
-    })
+    }))
     .unwrap()
 }
 
@@ -749,7 +749,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     server.router().unsubscribe(sub);
 
     // 9. Restart server and verify persisted config + history + lazy resume on `session.send`!
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
     drop(server);
 
     let (rt2, log2) = MockRuntime::new(
@@ -781,7 +781,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     assert_eq!(log2.lock().unwrap().opened[0].resume.as_deref(), Some("agy-vendor-1"));
     assert_eq!(log2.lock().unwrap().opened[0].permission_mode, PermissionMode::Bypass);
     reopened.router().unsubscribe(sub3);
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -809,14 +809,14 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     let mut registry = Registry::new();
     registry.register(rt);
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let server = create_app_blocking(Config {
+    let server = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(home.path())
-    })
+    }))
     .unwrap();
     let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
 
@@ -897,9 +897,10 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     let issue_id = issue["id"].as_str().unwrap().to_string();
     assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
     let worker_sess = until("issue session starts alongside workspace session", || {
+        let issues = vibevalley_runtime::rt::block_on(server.test_internals().board.issues_async()).unwrap_or_default();
         crate::support::board_sessions(server.test_internals().board)
             .into_iter()
-            .find(|x| x.issue_id() == Some(issue_id.as_str()))
+            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(issue_id.as_str()))
     });
 
     // Opening an issue session as a workspace chat is refused cleanly.
@@ -917,7 +918,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     assert_eq!(miss["session"], sid.as_str());
 
     server.router().unsubscribe(sub);
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
 }
 
 #[test]
@@ -1124,7 +1125,7 @@ fn workspace_session_swarm_watch_deltas_dedup_and_child_transcript() {
     assert_eq!(missing_sess.biz_code, BizCode::SessionNotFound.code());
 
     server.router().unsubscribe(sub);
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
 }
 
 #[test]
@@ -1166,7 +1167,7 @@ fn workspace_session_title_updates_dedup_and_persists_across_restart() {
     );
 
     server.router().unsubscribe(sub);
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
     drop(server);
 
     // Persisted title survives restart before the runtime is reopened.
@@ -1178,7 +1179,7 @@ fn workspace_session_title_updates_dedup_and_persists_across_restart() {
     assert_eq!(state2["kind"], "state");
     assert_eq!(state2["title"], "Refactor Workspace Titles");
     reopened.router().unsubscribe(sub2);
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -1282,7 +1283,7 @@ fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on
     assert!(switched_state["effort"].is_null(), "watch state retained stale effort: {switched_state}");
 
     server.router().unsubscribe(sub);
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
     drop(server);
 
     // Persisted workspace meta retains the cleared effort across restart.
@@ -1295,7 +1296,7 @@ fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on
     assert_eq!(state2["model"], "gemini-pro-orchestrator-neon");
     assert!(state2["effort"].is_null(), "persisted state retained stale effort: {state2}");
     reopened.router().unsubscribe(sub2);
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -1345,13 +1346,8 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     let msgs = call("channel.message.list", json!({ "id": general })).data.unwrap();
     assert!(msgs.as_array().unwrap().iter().all(|m| m["kind"] != "dispatch"));
 
-    // Create an issue and attach a ContextRef::Issue dynamically to the User session.
-    let issue = call("issue.create", json!({ "title": "attach me", "repo": "demo" })).data.unwrap();
-    let issue_id = issue["id"].as_str().unwrap().to_string();
-    let binding = vibevalley_protocol::ContextRef::Issue {
-        id: issue_id.clone(),
-        refining: None,
-    };
+    // Attach a ContextRef::Note binding dynamically to the User session and persist across restart.
+    let binding = vibevalley_protocol::ContextRef::Note { id: "n-1".into() };
     let attached_data = vibevalley_runtime::rt::block_on(server.test_internals().runtime.session_engine().attach_binding_async(
         vibevalley_protocol::SessionBindingInput {
             id: sid.clone(),
@@ -1361,19 +1357,15 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     .unwrap();
     assert_eq!(attached_data.controller, vibevalley_protocol::SessionController::User);
     assert_eq!(attached_data.bindings, vec![binding.clone()]);
-    assert!(crate::support::board_session(server.test_internals().board, &sid).unwrap().is_board_worker());
-    assert_eq!(
-        crate::support::board_session(server.test_internals().board, &sid).unwrap().issue_id(),
-        Some(issue_id.as_str())
-    );
+    assert!(!crate::support::board_session(server.test_internals().board, &sid).unwrap().is_board_worker());
 
     // Binding persists across server restart; detaching removes it cleanly.
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
     drop(server);
     let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
     let reopened = start_with(home.path(), rt2);
     let persisted = crate::support::board_session(reopened.test_internals().board, &sid).unwrap();
-    assert_eq!(persisted.issue_id(), Some(issue_id.as_str()));
+    assert_eq!(persisted.bindings, vec![binding.clone()]);
     let detached_data = vibevalley_runtime::rt::block_on(
         reopened
             .test_internals()
@@ -1388,5 +1380,5 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     let closed = reopened.router().call_as(Caller::User, "session.closeWorkspace", json!({ "id": sid }));
     assert_eq!(closed.biz_code, 0, "{}", closed.message);
     assert!(crate::support::board_session(reopened.test_internals().board, &sid).is_none());
-    reopened.close_blocking();
+    vibevalley_runtime::rt::block_on(reopened.close());
 }

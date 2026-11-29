@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use parking_lot::{Mutex, RwLock};
+use arc_swap::ArcSwap;
+use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
@@ -165,18 +166,38 @@ impl EffectRing {
     }
 }
 
+#[derive(Clone)]
+struct LiveData {
+    sessions: Arc<BTreeMap<SessionId, LiveSessionSnapshot>>,
+    machines: Arc<Vec<Machine>>,
+    connectors: Arc<Vec<ConnectorStatus>>,
+    commits: Option<CommitCount>,
+    progress: Option<Progress>,
+    call: (CallState, String),
+    runtime_inbox: Arc<Vec<InboxItem>>,
+}
+
+impl Default for LiveData {
+    fn default() -> Self {
+        Self {
+            sessions: Arc::new(BTreeMap::new()),
+            machines: Arc::new(Vec::new()),
+            connectors: Arc::new(Vec::new()),
+            commits: None,
+            progress: None,
+            call: (CallState::Idle, String::new()),
+            runtime_inbox: Arc::new(Vec::new()),
+        }
+    }
+}
+
 /// Pure in-memory live state holding ephemeral session stream snapshots, farm
 /// effects, live machines/connectors/call/commits/progress, runtime inbox
 /// alerts, and `LiveEvent` broadcast fan-out.
 pub struct LiveState {
-    sessions: RwLock<BTreeMap<SessionId, LiveSessionSnapshot>>,
+    data: ArcSwap<LiveData>,
+    write_lock: Mutex<()>,
     effects: Mutex<EffectRing>,
-    machines: RwLock<Vec<Machine>>,
-    connectors: RwLock<Vec<ConnectorStatus>>,
-    commits: RwLock<Option<CommitCount>>,
-    progress: RwLock<Option<Progress>>,
-    call: RwLock<(CallState, String)>,
-    runtime_inbox: RwLock<Vec<InboxItem>>,
     live_tx: broadcast::Sender<LiveEvent>,
 }
 
@@ -190,60 +211,74 @@ impl LiveState {
     fn with_capacities(live_capacity: usize, farm_effect_capacity: usize) -> Self {
         let (live_tx, _) = broadcast::channel(live_capacity.max(1));
         Self {
-            sessions: RwLock::new(BTreeMap::new()),
+            data: ArcSwap::from_pointee(LiveData::default()),
+            write_lock: Mutex::new(()),
             effects: Mutex::new(EffectRing::new(farm_effect_capacity)),
-            machines: RwLock::new(Vec::new()),
-            connectors: RwLock::new(Vec::new()),
-            commits: RwLock::new(None),
-            progress: RwLock::new(None),
-            call: RwLock::new((CallState::Idle, String::new())),
-            runtime_inbox: RwLock::new(Vec::new()),
             live_tx,
         }
     }
 
+    fn mutate_data<R>(&self, f: impl FnOnce(&mut LiveData) -> (bool, R)) -> R {
+        let _guard = self.write_lock.lock();
+        let mut next = (**self.data.load()).clone();
+        let (changed, out) = f(&mut next);
+        if changed {
+            self.data.store(Arc::new(next));
+        }
+        out
+    }
+
     /// Replaces or inserts the live snapshot for `session_id`.
     pub fn set_session(&self, session_id: SessionId, snapshot: LiveSessionSnapshot) {
-        self.sessions.write().insert(session_id, snapshot);
+        self.mutate_data(|data| {
+            Arc::make_mut(&mut data.sessions).insert(session_id, snapshot);
+            (true, ())
+        });
     }
 
     /// Mutates the live snapshot for `session_id`, creating a default entry if absent.
     pub fn update_session(&self, session_id: &str, update: impl FnOnce(&mut LiveSessionSnapshot)) {
-        let mut map = self.sessions.write();
-        if let Some(entry) = map.get_mut(session_id) {
-            update(entry);
-        } else {
-            let mut entry = LiveSessionSnapshot::default();
-            update(&mut entry);
-            map.insert(session_id.to_owned(), entry);
-        }
+        self.mutate_data(|data| {
+            let map = Arc::make_mut(&mut data.sessions);
+            if let Some(entry) = map.get_mut(session_id) {
+                update(entry);
+            } else {
+                let mut entry = LiveSessionSnapshot::default();
+                update(&mut entry);
+                map.insert(session_id.to_owned(), entry);
+            }
+            (true, ())
+        });
     }
 
     /// Removes the ephemeral snapshot for `session_id` (e.g. when a run finishes or session leaves).
     pub fn remove_session(&self, session_id: &str) -> Option<LiveSessionSnapshot> {
-        self.sessions.write().remove(session_id)
+        self.mutate_data(|data| {
+            let removed = Arc::make_mut(&mut data.sessions).remove(session_id);
+            (removed.is_some(), removed)
+        })
     }
 
     /// Returns a cloned live snapshot for `session_id`, if active.
     pub fn session(&self, session_id: &str) -> Option<LiveSessionSnapshot> {
-        self.sessions.read().get(session_id).cloned()
+        self.data.load().sessions.get(session_id).cloned()
     }
 
     /// Returns a consistent clone of all active live session snapshots.
     #[cfg(test)]
     fn sessions_snapshot(&self) -> BTreeMap<SessionId, LiveSessionSnapshot> {
-        self.sessions.read().clone()
+        (*self.data.load().sessions).clone()
     }
 
     /// Returns the `vibevalley_core` overlay map for projection.
     pub fn core_session_overlays(&self) -> BTreeMap<SessionId, LiveSessionOverlay> {
-        self.sessions.read().iter().map(|(k, v)| (k.clone(), v.to_core_overlay())).collect()
+        self.data.load().sessions.iter().map(|(k, v)| (k.clone(), v.to_core_overlay())).collect()
     }
 
     /// Number of active sessions tracked in live state.
     #[cfg(test)]
     fn session_count(&self) -> usize {
-        self.sessions.read().len()
+        self.data.load().sessions.len()
     }
 
     /// Builds a [`vibevalley_core::LiveSnapshot`], optionally draining buffered farm effects.
@@ -263,70 +298,99 @@ impl LiveState {
 
     /// Upserts an execution machine into `machines` and returns whether it changed.
     pub fn upsert_machine(&self, machine: Machine) -> bool {
-        upsert_by_id(&self.machines, machine, |m| m.id.as_str())
+        self.mutate_data(|data| {
+            let changed = upsert_arc_vec_by_id(&mut data.machines, machine, |m| m.id.as_str());
+            (changed, changed)
+        })
     }
 
     /// Removes an execution machine by `id` and returns whether one was removed.
     pub fn remove_machine(&self, id: &str) -> bool {
-        let mut list = self.machines.write();
-        let before = list.len();
-        list.retain(|m| m.id != id);
-        list.len() != before
+        self.mutate_data(|data| {
+            if !data.machines.iter().any(|m| m.id == id) {
+                return (false, false);
+            }
+            Arc::make_mut(&mut data.machines).retain(|m| m.id != id);
+            (true, true)
+        })
     }
 
     pub fn machines_snapshot(&self) -> Vec<Machine> {
-        self.machines.read().clone()
+        (*self.data.load().machines).clone()
     }
 
     /// Upserts a connector status into `connectors` and returns whether it changed.
     pub fn upsert_connector(&self, status: ConnectorStatus) -> bool {
-        upsert_by_id(&self.connectors, status, |c| c.id.as_str())
+        self.mutate_data(|data| {
+            let changed = upsert_arc_vec_by_id(&mut data.connectors, status, |c| c.id.as_str());
+            (changed, changed)
+        })
     }
 
     pub fn connectors_snapshot(&self) -> Vec<ConnectorStatus> {
-        self.connectors.read().clone()
+        (*self.data.load().connectors).clone()
     }
 
     /// Replaces `commits` and returns `(previous_total, changed)`.
     pub fn set_commits(&self, next: Option<CommitCount>) -> (Option<i64>, bool) {
-        let mut guard = self.commits.write();
-        let prev_total = guard.as_ref().map(|c| c.total);
-        if *guard == next {
-            return (prev_total, false);
-        }
-        *guard = next;
-        (prev_total, true)
+        self.mutate_data(|data| {
+            let prev_total = data.commits.as_ref().map(|c| c.total);
+            if data.commits == next {
+                return (false, (prev_total, false));
+            }
+            data.commits = next;
+            (true, (prev_total, true))
+        })
     }
 
     pub fn commits_snapshot(&self) -> Option<CommitCount> {
-        self.commits.read().clone()
+        self.data.load().commits.clone()
     }
 
     /// Replaces `progress` and returns whether it changed.
     pub fn set_progress(&self, next: Option<Progress>) -> bool {
-        replace_if_changed(&self.progress, next)
+        self.mutate_data(|data| {
+            if data.progress == next {
+                return (false, false);
+            }
+            data.progress = next;
+            (true, true)
+        })
     }
 
     pub fn progress_snapshot(&self) -> Option<Progress> {
-        self.progress.read().clone()
+        self.data.load().progress.clone()
     }
 
     /// Updates voice call banner state and returns whether it changed.
     pub fn set_call(&self, state: CallState, reason: String) -> bool {
-        replace_if_changed(&self.call, (state, reason))
+        let next = (state, reason);
+        self.mutate_data(|data| {
+            if data.call == next {
+                return (false, false);
+            }
+            data.call = next;
+            (true, true)
+        })
     }
 
     pub fn call_snapshot(&self) -> (CallState, String) {
-        self.call.read().clone()
+        self.data.load().call.clone()
     }
 
     /// Replaces projected runtime `pi.inbox` items and returns whether they changed.
     pub fn set_runtime_inbox(&self, items: Vec<InboxItem>) -> bool {
-        replace_if_changed(&self.runtime_inbox, items)
+        self.mutate_data(|data| {
+            if *data.runtime_inbox == items {
+                return (false, false);
+            }
+            data.runtime_inbox = Arc::new(items);
+            (true, true)
+        })
     }
 
     pub fn runtime_inbox_snapshot(&self) -> Vec<InboxItem> {
-        self.runtime_inbox.read().clone()
+        (*self.data.load().runtime_inbox).clone()
     }
 
     /// Subscribes to ephemeral [`LiveEvent`] broadcasts.
@@ -404,28 +468,18 @@ impl Default for LiveState {
     }
 }
 
-fn upsert_by_id<T: PartialEq>(lock: &RwLock<Vec<T>>, item: T, id_of: impl Fn(&T) -> &str) -> bool {
-    let mut list = lock.write();
-    match list.iter_mut().find(|existing| id_of(existing) == id_of(&item)) {
-        Some(existing) if *existing == item => false,
-        Some(existing) => {
-            *existing = item;
-            true
+fn upsert_arc_vec_by_id<T: Clone + PartialEq>(slot: &mut Arc<Vec<T>>, item: T, id_of: impl Fn(&T) -> &str) -> bool {
+    let target_id = id_of(&item);
+    if let Some((idx, existing)) = slot.iter().enumerate().find(|(_, e)| id_of(e) == target_id) {
+        if *existing == item {
+            return false;
         }
-        None => {
-            list.push(item);
-            true
-        }
+        Arc::make_mut(slot)[idx] = item;
+        true
+    } else {
+        Arc::make_mut(slot).push(item);
+        true
     }
-}
-
-fn replace_if_changed<T: PartialEq>(lock: &RwLock<T>, next: T) -> bool {
-    let mut guard = lock.write();
-    if *guard == next {
-        return false;
-    }
-    *guard = next;
-    true
 }
 
 /// Adapts a Tokio `broadcast::Receiver<LiveEvent>` onto a bounded mpsc receiver

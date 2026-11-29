@@ -32,6 +32,10 @@ export interface VdpLayoutNode {
   readonly bounds?: VdpUiBounds | undefined;
   readonly lineCount?: number | undefined;
   readonly focused?: boolean | undefined;
+  readonly naturalWidth?: number | undefined;
+  readonly naturalHeight?: number | undefined;
+  readonly imageError?: boolean | undefined;
+  readonly clipsChildren?: boolean | undefined;
   readonly pressable: boolean;
   readonly children?: readonly VdpLayoutNode[] | undefined;
 }
@@ -43,9 +47,13 @@ export interface VdpNodeRegistration {
   readonly route?: string | (() => string | undefined) | undefined;
   readonly source?: string | undefined;
   readonly parentId?: string | undefined;
+  readonly clipsChildren?: boolean | undefined;
   readonly getRef?: (() => ViewRef | undefined) | undefined;
   readonly getLineCount?: ((bounds: VdpUiBounds | undefined) => number | undefined) | undefined;
   readonly getFocused?: (() => boolean | undefined) | undefined;
+  readonly getNaturalWidth?: (() => number | undefined) | undefined;
+  readonly getNaturalHeight?: (() => number | undefined) | undefined;
+  readonly getImageError?: (() => boolean | undefined) | undefined;
   readonly onPress?: (() => void | Promise<void>) | undefined;
 }
 
@@ -340,6 +348,30 @@ async function snapshotLayoutNode(reg: VdpNodeRegistration): Promise<VdpLayoutNo
       focused = undefined;
     }
   }
+  let naturalWidth: number | undefined;
+  if (reg.getNaturalWidth !== undefined) {
+    try {
+      naturalWidth = untracked(() => reg.getNaturalWidth?.());
+    } catch {
+      naturalWidth = undefined;
+    }
+  }
+  let naturalHeight: number | undefined;
+  if (reg.getNaturalHeight !== undefined) {
+    try {
+      naturalHeight = untracked(() => reg.getNaturalHeight?.());
+    } catch {
+      naturalHeight = undefined;
+    }
+  }
+  let imageError: boolean | undefined;
+  if (reg.getImageError !== undefined) {
+    try {
+      imageError = untracked(() => reg.getImageError?.());
+    } catch {
+      imageError = undefined;
+    }
+  }
   return {
     id: reg.testId,
     role: reg.role ?? "view",
@@ -347,6 +379,10 @@ async function snapshotLayoutNode(reg: VdpNodeRegistration): Promise<VdpLayoutNo
     ...(bounds !== undefined ? { bounds } : {}),
     ...(lineCount !== undefined ? { lineCount } : {}),
     ...(focused !== undefined ? { focused } : {}),
+    ...(naturalWidth !== undefined ? { naturalWidth } : {}),
+    ...(naturalHeight !== undefined ? { naturalHeight } : {}),
+    ...(imageError !== undefined ? { imageError } : {}),
+    ...(reg.clipsChildren === true ? { clipsChildren: true } : {}),
     pressable: typeof reg.onPress === "function",
   };
 }

@@ -1,16 +1,10 @@
-import { computed, signal, Text, untracked, View } from "nsh";
+import { computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type {
-  ModelCapability,
-  ProviderConnection,
-  ProviderConnectionAdapter,
-  ProviderConnectionUpdate,
-  ProviderStatus,
-  ProviderUpdate,
-} from "@vibevalley/protocol";
+import type { ModelCapability, ProviderConnection, ProviderConnectionUpdate, ProviderStatus, ProviderUpdate } from "@vibevalley/protocol";
 import { same } from "@vibevalley/protocol/rules";
 
+import { providerLogoUrl, useAssetsDir } from "../../design/art";
 import { Button } from "../../design/Button";
 import { KeyRow, SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
 import { TextInput } from "../../design/Field";
@@ -38,7 +32,11 @@ const CAP_TONES: Record<ModelCapability, TagTone> = {
   image: "neutral",
 };
 
-const PRIMARY_PROVIDER_ADAPTERS: ReadonlySet<ProviderConnectionAdapter> = new Set(["deepseek", "moss"]);
+interface ProviderRowItem {
+  readonly rowId: string;
+  readonly vendor: ProviderVendorMeta;
+  readonly isExtra: boolean;
+}
 
 function connectionNote(saved: ProviderConnection | undefined): string {
   if (!saved || saved.key.source === null) return t("web.provider.notConfiguredBadge");
@@ -54,24 +52,42 @@ function connectionNote(saved: ProviderConnection | undefined): string {
   return t("web.provider.unverifiedBadge");
 }
 
-function defaultConnectionDraft(vendor: ProviderVendorMeta): ProviderConnectionUpdate {
+function defaultConnectionDraft(rowId: string, vendor: ProviderVendorMeta, name?: string): ProviderConnectionUpdate {
   return {
-    id: vendor.id,
-    name: vendor.name,
+    id: rowId,
+    name: name ?? vendor.name,
     adapter: vendor.adapter,
     enabled: true,
   };
 }
 
-export function ModelProvidersPage() {
+function formatContextWindow(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000;
+    return Number.isInteger(millions) ? `${millions}M` : `${millions.toFixed(1)}M`;
+  }
+  if (tokens >= 1_000) {
+    return `${Math.round(tokens / 1_000)}k`;
+  }
+  return String(tokens);
+}
+
+function formatModelMeta(model: ProviderConnection["models"][number]): string | undefined {
+  const parts: string[] = [];
+  if (model.contextWindow !== undefined && model.contextWindow > 0) {
+    parts.push(formatContextWindow(model.contextWindow));
+  }
+  if (model.inputPriceUsd !== undefined || model.outputPriceUsd !== undefined) {
+    parts.push(`$${model.inputPriceUsd ?? 0}/$${model.outputPriceUsd ?? 0}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+export function ModelProvidersPage(props: { embedded?: boolean }) {
   useVdpNode({ testId: "settings-providers-page", role: "region" });
   const query = useQuery(providerQuery);
-  return (
-    <SettingsPage
-      title={t("web.setting.nav.providers")}
-      description={t("web.setting.providers.intro")}
-      action={<TextLink href="/settings/models">{t("web.setting.nav.models")}</TextLink>}
-    >
+  const body = () => (
+    <View testID="settings-providers" class="gap-5">
       <SettingsReadiness features={["orchestrator", "call"]} selfHref="/settings/providers" />
       <If
         when={ready(query, undefined)}
@@ -96,7 +112,23 @@ export function ModelProvidersPage() {
       >
         {(status) => <ProvidersForm initial={untracked(status)} />}
       </If>
-    </SettingsPage>
+    </View>
+  );
+  return (
+    <If
+      when={props.embedded === true}
+      else={
+        <SettingsPage
+          title={t("web.setting.nav.providers")}
+          description={t("web.setting.providers.intro")}
+          action={<TextLink href="/settings/models">{t("web.setting.nav.models")}</TextLink>}
+        >
+          {body()}
+        </SettingsPage>
+      }
+    >
+      {body()}
+    </If>
   );
 }
 
@@ -104,9 +136,10 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
   const start = untracked(() => props.initial);
   const base = signal(start);
   const draft = signal<ProviderUpdate>(editableProviderUpdate(start));
-  const verifying = signal<ProviderConnectionAdapter | undefined>(undefined);
+  const verifying = signal<string | undefined>(undefined);
   const baseUrlOpen = signal<Record<string, boolean>>({});
   const error = signal<string | undefined>(undefined);
+  const assetsDir = useAssetsDir();
   const client = useQueryClient();
   const act = createAct((why) => error.set(why));
 
@@ -119,61 +152,81 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
     client.setData(providerQuery(), () => ({ value: status }));
   };
 
-  const savedFor = (adapter: ProviderConnectionAdapter) => base().connections.find((c) => c.adapter === adapter);
-  const draftFor = (adapter: ProviderConnectionAdapter) => draft().connections.find((c) => c.adapter === adapter);
+  const savedFor = (id: string) => base().connections.find((c) => c.id === id);
+  const draftFor = (id: string) => draft().connections.find((c) => c.id === id);
 
-  const upsertDraft = (vendor: ProviderVendorMeta, patch: Partial<ProviderConnectionUpdate>) => {
+  const upsertDraft = (rowId: string, vendor: ProviderVendorMeta, patch: Partial<ProviderConnectionUpdate>) => {
     const current = draft();
-    const existing = current.connections.find((c) => c.adapter === vendor.adapter);
-    const nextConn = existing ? { ...existing, ...patch } : { ...defaultConnectionDraft(vendor), ...patch };
-    const connections = existing ? current.connections.map((c) => (c.adapter === vendor.adapter ? nextConn : c)) : [...current.connections, nextConn];
+    const existing = current.connections.find((c) => c.id === rowId);
+    const nextConn = existing ? { ...existing, ...patch } : { ...defaultConnectionDraft(rowId, vendor), ...patch };
+    const connections = existing ? current.connections.map((c) => (c.id === rowId ? nextConn : c)) : [...current.connections, nextConn];
     draft.set({ ...current, connections });
     error.set(undefined);
   };
 
-  const keepKey = (vendor: ProviderVendorMeta) => {
+  const keepKey = (rowId: string, isExtra: boolean) => {
     const current = draft();
-    const existing = current.connections.find((c) => c.adapter === vendor.adapter);
+    const existing = current.connections.find((c) => c.id === rowId);
     if (!existing) return;
     const { key: _key, ...rest } = existing;
-    const saved = savedFor(vendor.adapter);
-    // Remove newly added empty entry if it was never persisted.
+    const saved = savedFor(rowId);
+    // Remove newly added empty canonical entry if it was never persisted.
     const connections =
-      !saved && rest.baseUrl === undefined
-        ? current.connections.filter((c) => c.adapter !== vendor.adapter)
-        : current.connections.map((c) => (c.adapter === vendor.adapter ? rest : c));
+      !isExtra && !saved && rest.baseUrl === undefined
+        ? current.connections.filter((c) => c.id !== rowId)
+        : current.connections.map((c) => (c.id === rowId ? rest : c));
     draft.set({ ...current, connections });
     error.set(undefined);
   };
 
-  const setBaseUrl = (vendor: ProviderVendorMeta, raw: string) => {
+  const setBaseUrl = (rowId: string, vendor: ProviderVendorMeta, raw: string) => {
     const trimmed = raw.trim();
     const current = draft();
-    const existing = current.connections.find((c) => c.adapter === vendor.adapter);
-    const saved = savedFor(vendor.adapter);
+    const existing = current.connections.find((c) => c.id === rowId);
+    const saved = savedFor(rowId);
     if (!trimmed) {
       if (saved?.baseUrl !== undefined) {
-        upsertDraft(vendor, { baseUrl: null });
+        upsertDraft(rowId, vendor, { baseUrl: null });
       } else if (existing) {
         const { baseUrl: _baseUrl, ...rest } = existing;
         draft.set({
           ...current,
-          connections: current.connections.map((c) => (c.adapter === vendor.adapter ? rest : c)),
+          connections: current.connections.map((c) => (c.id === rowId ? rest : c)),
         });
       }
       return;
     }
-    upsertDraft(vendor, { baseUrl: trimmed });
+    upsertDraft(rowId, vendor, { baseUrl: trimmed });
   };
 
-  const persistAndAutoVerify = async (targetAdapters: readonly ProviderConnectionAdapter[]) => {
+  const addConnection = (vendor: ProviderVendorMeta) => {
+    const current = draft();
+    const usedIds = new Set<string>([...current.connections.map((c) => c.id), ...base().connections.map((c) => c.id)]);
+    let nextIndex = 2;
+    while (usedIds.has(`${vendor.adapter}-${nextIndex}`)) {
+      nextIndex += 1;
+    }
+    const newId = `${vendor.adapter}-${nextIndex}`;
+    const nextConn = defaultConnectionDraft(newId, vendor, `${vendor.name} #${nextIndex}`);
+    draft.set({ ...current, connections: [...current.connections, nextConn] });
+    baseUrlOpen.set({ ...baseUrlOpen(), [newId]: true });
+    error.set(undefined);
+  };
+
+  const removeConnection = (rowId: string) => {
+    const current = draft();
+    draft.set({ ...current, connections: current.connections.filter((c) => c.id !== rowId) });
+    error.set(undefined);
+  };
+
+  const persistAndAutoVerify = async (targetIds: readonly string[]) => {
     const saved = await api.provider.update(draft());
     accept(saved);
     let latest = saved;
-    for (const adapter of targetAdapters) {
-      const conn = latest.connections.find((c) => c.adapter === adapter);
+    for (const id of targetIds) {
+      const conn = latest.connections.find((c) => c.id === id);
       if (!conn || !conn.enabled || conn.key.source === null) continue;
-      verifying.set(adapter);
+      verifying.set(conn.id);
       try {
         latest = await api.provider.verify({ connection: conn.id, revision: latest.revision });
         accept(latest);
@@ -188,22 +241,28 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
   const saveAll = () => {
     const changedKeys = draft()
       .connections.filter((c) => typeof c.key === "string" && c.key.trim() !== "")
-      .map((c) => c.adapter);
+      .map((c) => c.id);
     return act.run(async () => {
       await persistAndAutoVerify(changedKeys);
       toast(t("web.setting.keys.saved"));
     });
   };
 
-  const saveAndVerifyOne = (vendor: ProviderVendorMeta) => {
-    const entry = draftFor(vendor.adapter);
-    const saved = savedFor(vendor.adapter);
-    const hasPendingChange = Boolean(entry && (typeof entry.key === "string" || entry.baseUrl !== saved?.baseUrl || !saved));
+  const saveAndVerifyOne = (rowId: string) => {
+    const entry = draftFor(rowId);
+    const saved = savedFor(rowId);
+    const hasPendingChange =
+      entry !== undefined &&
+      (typeof entry.key === "string" ||
+        entry.baseUrl !== saved?.baseUrl ||
+        entry.name !== saved?.name ||
+        entry.enabled !== saved?.enabled ||
+        saved === undefined);
     return act.run(async () => {
       if (dirty() || hasPendingChange) {
-        await persistAndAutoVerify([vendor.adapter]);
+        await persistAndAutoVerify([rowId]);
       } else if (saved) {
-        verifying.set(vendor.adapter);
+        verifying.set(saved.id);
         try {
           const verified = await api.provider.verify({ connection: saved.id, revision: base().revision });
           accept(verified);
@@ -215,73 +274,140 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
     });
   };
 
-  const visibleCatalog = computed(() =>
-    PROVIDER_CATALOG.filter((v) => PRIMARY_PROVIDER_ADAPTERS.has(v.adapter) || savedFor(v.adapter) !== undefined || draftFor(v.adapter) !== undefined),
-  );
+  const rows = computed((): readonly ProviderRowItem[] => {
+    const conns = draft().connections;
+    const savedConns = base().connections;
+    const items: ProviderRowItem[] = [];
+    for (const vendor of PROVIDER_CATALOG) {
+      const matching = conns.filter((c) => c.adapter === vendor.adapter);
+      const indexedSuffix = new RegExp(`^${vendor.adapter}-\\d+$`, "u");
+      const legacySaved = savedConns.find((c) => c.adapter === vendor.adapter && !indexedSuffix.test(c.id));
+      const canonicalId = matching.some((c) => c.id === vendor.id) ? vendor.id : (legacySaved?.id ?? vendor.id);
+      items.push({ rowId: canonicalId, vendor, isExtra: false });
+      for (const extra of matching) {
+        if (extra.id !== canonicalId) {
+          items.push({ rowId: extra.id, vendor, isExtra: true });
+        }
+      }
+    }
+    return items;
+  });
 
   return (
     <View testID="model-providers-form" class="gap-5">
-      <Each of={visibleCatalog()} key={(v) => v.adapter}>
-        {(vendor) => {
-          const saved = () => savedFor(vendor().adapter);
-          const entry = () => draftFor(vendor().adapter);
-          const isVerifying = () => verifying() === vendor().adapter;
+      <Each of={rows()} key={(item) => item.rowId}>
+        {(item) => {
+          const rowId = () => item().rowId;
+          const vendor = () => item().vendor;
+          const isExtra = () => item().isExtra;
+          const saved = () => savedFor(rowId());
+          const entry = () => draftFor(rowId());
+          const isVerifying = () => verifying() === rowId();
           const isKeyRemoving = () => entry()?.key === null;
           const hasDraftKey = () => typeof entry()?.key === "string" && entry()!.key!.trim() !== "";
           const hasSavedKey = () => saved()?.key.source !== null && saved()?.key.source !== undefined;
           const canVerify = () => !act.busy() && (hasDraftKey() || (hasSavedKey() && !isKeyRemoving() && entry()?.enabled !== false));
-          const showBaseUrl = () => (baseUrlOpen()[vendor().id] ?? false) || Boolean(entry()?.baseUrl ?? saved()?.baseUrl);
+          const showBaseUrl = () => (baseUrlOpen()[rowId()] ?? false) || Boolean(entry()?.baseUrl ?? saved()?.baseUrl);
+          const showConnectionName = () => isExtra() || showBaseUrl();
           const verifyLabel = () =>
             isVerifying() ? t("web.provider.verifying") : hasDraftKey() ? t("web.provider.saveAndVerify") : t("web.provider.discover");
           const models = () => saved()?.models ?? [];
           const verification = () => saved()?.verification;
           const hasRowsAfterKey = () => showBaseUrl() || verification()?.status === "failed" || models().length > 0;
+          const logoUrl = () => {
+            const dir = assetsDir();
+            return dir ? providerLogoUrl(dir, vendor().adapter) : undefined;
+          };
+          const cardTitle = () => entry()?.name || saved()?.name || vendor().name;
 
           return (
-            <SettingsGroup
-              testid={`provider-card-${vendor().adapter}`}
-              title={vendor().name}
-              note={connectionNote(saved())}
-              action={
-                <View class="flex-row items-center gap-1.5">
+            <SettingsGroup testid={`provider-card-${rowId()}`}>
+              <View class="flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-side/60 px-4 py-2.5">
+                <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                  <If when={logoUrl()}>
+                    {(logo) => <Image src={logo()} accessibilityLabel={vendor().name} testID={`provider-logo-${rowId()}`} class="size-6 shrink-0 rounded-md" />}
+                  </If>
+                  <Text role="header" class="truncate text-sm font-semibold text-ink">
+                    {cardTitle()}
+                  </Text>
+                  <Text class="shrink-0 text-2xs text-faint">{connectionNote(saved())}</Text>
+                </View>
+                <View class="shrink-0 flex-row items-center gap-1.5">
                   <If when={saved() ?? entry()}>
                     <Toggle
                       label={t("web.provider.enabled")}
-                      testid={`provider-enabled-${vendor().adapter}`}
+                      testid={`provider-enabled-${rowId()}`}
                       checked={entry()?.enabled ?? saved()?.enabled ?? true}
                       disabled={act.busy()}
-                      onChange={(enabled) => upsertDraft(vendor(), { enabled })}
+                      onChange={(enabled) => upsertDraft(rowId(), vendor(), { enabled })}
+                    />
+                  </If>
+                  <If when={!isExtra()}>
+                    <Button
+                      size="compact"
+                      tone="quiet"
+                      icon="add"
+                      testID={`provider-add-${vendor().adapter}`}
+                      disabled={act.busy()}
+                      onPress={() => addConnection(vendor())}
+                    >
+                      {t("web.provider.addConnection")}
+                    </Button>
+                  </If>
+                  <If when={isExtra()}>
+                    <IconButton
+                      icon="delete"
+                      size={12}
+                      tone="danger"
+                      testid={`provider-remove-${rowId()}`}
+                      label={t("web.provider.removeConnection")}
+                      onClick={() => removeConnection(rowId())}
                     />
                   </If>
                   <IconButton
                     icon="settings"
                     size={12}
-                    testid={`provider-baseurl-toggle-${vendor().adapter}`}
+                    testid={`provider-baseurl-toggle-${rowId()}`}
                     label={t("web.provider.baseUrlToggle")}
                     pressed={showBaseUrl()}
-                    onClick={() => baseUrlOpen.set({ ...baseUrlOpen(), [vendor().id]: !showBaseUrl() })}
+                    onClick={() => baseUrlOpen.set({ ...baseUrlOpen(), [rowId()]: !showBaseUrl() })}
                   />
                 </View>
-              }
-            >
+              </View>
+
+              <If when={showConnectionName()}>
+                <SettingRow testid={`provider-name-${rowId()}`} label={t("web.provider.connectionName")}>
+                  <View class="w-72 max-w-full">
+                    <TextInput
+                      testID={`provider-name-input-${rowId()}`}
+                      accessibilityLabel={t("web.provider.connectionName")}
+                      placeholder={t("web.provider.connectionNamePlaceholder")}
+                      value={entry()?.name ?? saved()?.name ?? vendor().name}
+                      disabled={act.busy()}
+                      onInput={(name) => upsertDraft(rowId(), vendor(), { name })}
+                    />
+                  </View>
+                </SettingRow>
+              </If>
+
               <KeyRow
-                testid={`provider-key-${vendor().adapter}`}
+                testid={`provider-key-${rowId()}`}
                 label="API Key"
                 hint={t(`web.provider.vendorHint.${vendor().adapter}`)}
                 status={saved()?.key ?? { source: null }}
                 value={typeof entry()?.key === "string" ? entry()!.key! : ""}
-                onInput={(val) => (val ? upsertDraft(vendor(), { enabled: true, key: val }) : keepKey(vendor()))}
+                onInput={(val) => (val ? upsertDraft(rowId(), vendor(), { enabled: true, key: val }) : keepKey(rowId(), isExtra()))}
                 removing={isKeyRemoving()}
-                onRemove={(remove) => (remove ? upsertDraft(vendor(), { key: null }) : keepKey(vendor()))}
+                onRemove={(remove) => (remove ? upsertDraft(rowId(), vendor(), { key: null }) : keepKey(rowId(), isExtra()))}
                 placeholder={vendor().keyPlaceholder}
                 link={{ href: vendor().consoleUrl, label: vendor().consoleLabel }}
                 after={
                   <Button
                     size="compact"
-                    testID={`provider-verify-${vendor().adapter}`}
+                    testID={`provider-verify-${rowId()}`}
                     icon="refresh"
                     disabled={!canVerify()}
-                    onPress={() => void saveAndVerifyOne(vendor())}
+                    onPress={() => void saveAndVerifyOne(rowId())}
                   >
                     {verifyLabel()}
                   </Button>
@@ -291,19 +417,19 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
 
               <If when={showBaseUrl()}>
                 <SettingRow
-                  testid={`provider-baseurl-${vendor().adapter}`}
+                  testid={`provider-baseurl-${rowId()}`}
                   label={t("web.provider.baseUrl")}
                   last={verification()?.status !== "failed" && models().length === 0}
                 >
                   <View class="w-72 max-w-full">
                     <TextInput
-                      testID={`provider-baseurl-input-${vendor().adapter}`}
+                      testID={`provider-baseurl-input-${rowId()}`}
                       accessibilityLabel={t("web.provider.baseUrl")}
                       class="font-mono"
                       placeholder={t("web.provider.baseUrlPlaceholder", { url: vendor().defaultBaseUrl })}
                       value={typeof entry()?.baseUrl === "string" ? entry()!.baseUrl! : entry()?.baseUrl === null ? "" : (saved()?.baseUrl ?? "")}
                       disabled={act.busy()}
-                      onInput={(v) => setBaseUrl(vendor(), v)}
+                      onInput={(v) => setBaseUrl(rowId(), vendor(), v)}
                     />
                   </View>
                 </SettingRow>
@@ -311,7 +437,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
 
               <If when={verification()?.status === "failed" && verification()?.error ? verification() : undefined}>
                 {(v) => (
-                  <SettingRow testid={`provider-verify-error-${vendor().adapter}`} label={t("web.provider.failedBadge")} last={models().length === 0}>
+                  <SettingRow testid={`provider-verify-error-${rowId()}`} label={t("web.provider.failedBadge")} last={models().length === 0}>
                     <View class="flex-row items-center gap-1.5 rounded-md bg-bad-soft px-2.5 py-1">
                       <Icon name="warn" size={12} tone="berry" />
                       <Text class="text-xs font-medium text-berry">{v().error ?? ""}</Text>
@@ -321,17 +447,21 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
               </If>
 
               <If when={models().length > 0}>
-                <SettingRow testid={`provider-models-${vendor().adapter}`} label={t("web.provider.discoveredModels", { n: models().length })} wide last>
+                <SettingRow testid={`provider-models-${rowId()}`} label={t("web.provider.discoveredModels", { n: models().length })} wide last>
                   <View class="w-full flex-row flex-wrap gap-1.5">
                     <Each of={models()} key={(m) => m.id}>
-                      {(model) => (
-                        <View testID={`provider-model-chip-${model().id}`} class="flex-row items-center gap-1.5 rounded-md bg-side px-2 py-1">
-                          <Text class="font-mono text-xs text-ink">{model().id}</Text>
-                          <Each of={model().capabilities} key={(c) => c}>
-                            {(cap) => <Tag label={t(`web.provider.capability.${cap()}`)} tone={CAP_TONES[cap()]} />}
-                          </Each>
-                        </View>
-                      )}
+                      {(model) => {
+                        const meta = () => formatModelMeta(model());
+                        return (
+                          <View testID={`provider-model-chip-${model().id}`} class="flex-row items-center gap-1.5 rounded-md bg-side px-2 py-1">
+                            <Text class="font-mono text-xs text-ink">{model().id}</Text>
+                            <If when={meta()}>{(hint) => <Text class="font-mono text-2xs text-muted tabular-nums">{hint()}</Text>}</If>
+                            <Each of={model().capabilities} key={(c) => c}>
+                              {(cap) => <Tag label={t(`web.provider.capability.${cap()}`)} tone={CAP_TONES[cap()]} />}
+                            </Each>
+                          </View>
+                        );
+                      }}
                     </Each>
                   </View>
                 </SettingRow>

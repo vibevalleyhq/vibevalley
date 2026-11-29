@@ -91,7 +91,7 @@ fn extract_graph_sessions(issues: &[Issue], sessions: &[Session], orchestrator_i
     sessions
         .iter()
         .map(|s| {
-            let matched_issue = s.issue_id().and_then(|iid| issue_by_id.get(iid).copied());
+            let matched_issue = vibevalley_protocol::session_issue_id(issues, &s.id).and_then(|iid| issue_by_id.get(iid).copied());
             let title = matched_issue.map(|(_, t)| t).filter(|t| !t.is_empty()).unwrap_or(s.name.as_str()).to_string();
             let kind = trajectory::classify_live_session(s, orchestrator_ids, issue_exec_sessions.contains(s.id.as_str()));
             RawGraphSession {

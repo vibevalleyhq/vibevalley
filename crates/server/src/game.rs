@@ -584,10 +584,7 @@ impl Game {
 
     pub async fn record_session_report_async(&self, session: &Session, outcome: Outcome) {
         let issue = if outcome == Outcome::Completed {
-            match session.issue_id() {
-                Some(iid) => self.ctx.service.issue.get(iid).await.ok().flatten(),
-                None => None,
-            }
+            self.ctx.service.issue_for_session(&session.id).await.ok().flatten()
         } else {
             None
         };
@@ -739,7 +736,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use vibevalley_core::{ManualClock, SharedClock};
-    use vibevalley_protocol::{ContextRef, ExecutionPolicy, Phase, PhaseWorking, SessionAction, SessionController, SessionPermissionMode};
+    use vibevalley_protocol::{ExecutionPolicy, Phase, PhaseWorking, SessionAction, SessionController, SessionPermissionMode};
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
@@ -791,7 +788,7 @@ mod tests {
         s
     }
 
-    fn issue_worker(id: &str, issue: &str, working: bool, at: i64) -> Session {
+    fn issue_worker(id: &str, _issue: &str, working: bool, at: i64) -> Session {
         let mut s = Session::new(
             id,
             SessionController::IssueBoard,
@@ -804,10 +801,6 @@ mod tests {
             at,
         );
         s.profile = Some("backend".into());
-        s.attach_binding(ContextRef::Issue {
-            id: issue.into(),
-            refining: None,
-        });
         if working {
             s.phase = working_phase(at);
         }

@@ -24,6 +24,7 @@ import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
+    bodyNoteId: `note_${overrides.id}` as Issue["bodyNoteId"],
     description: "Unified issue activity stream test.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "in_review",
@@ -129,7 +130,6 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
       needsReconciliation: false,
       id: "r1",
       session: session.id,
-      issue: issue.id,
       triggeredBy: { kind: "issue" },
       heard: [],
       startedAt: SCENARIO_NOW - 500_000,
@@ -254,7 +254,6 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
       needsReconciliation: false,
       id: "r-draft",
       session: "s-draft" as SessionId,
-      issue: todo.id,
       triggeredBy: { kind: "refine" },
       heard: [],
       startedAt: SCENARIO_NOW - 120_000,
@@ -372,11 +371,10 @@ test("IssueActivity renders fallback comment composer before a thread channel ex
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-comment-fallback-composer") === 1);
-  expect(app.count("id:issue-comment-composer")).toBe(0);
+  await fake.pumpUntil(app, () => app.count("id:issue-comment-composer") === 1);
 
-  await app.type("id:issue-comment-fallback-input", "See [[note:note-arch-93]] before implementing");
-  await app.press("id:issue-comment-fallback-send");
+  await app.type("id:issue-comment-input", "See [[note:note-arch-93]] before implementing");
+  await app.press("id:issue-comment-send");
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.comment.create"));
   const sent = fake.calls.find((c) => c.op === "issue.comment.create");
   expect(sent?.payload).toMatchObject({ id: todo.id, text: "See [[note:note-arch-93]] before implementing" });

@@ -81,6 +81,7 @@ vibevalley-kit = { workspace = true, features = ["storage-fs", "storage-s3", "db
 vibevalley-mcp = { workspace = true }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
 vibevalley-runtime = { version = "0.1.0", path = "../runtime" }
+vibevalley-typst = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]

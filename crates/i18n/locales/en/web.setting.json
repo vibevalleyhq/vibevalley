@@ -31,7 +31,6 @@
   },
   "github": {
     "noGh": "Not installed (optional)",
-    "note": "Configure a GitHub Token for direct REST API access or sign in with the local gh CLI to push branches and open or merge PRs for your projects.",
     "recheck": "Check again",
     "status": "Connection status",
     "statusHint": "Uses GitHub Token when configured; falls back to local gh login",
@@ -53,23 +52,55 @@
   "nav": {
     "label": "Settings sections",
     "search": "Search settings…",
-    "profile": "Profile",
-    "general": "General",
+    "searchResults": "Matching settings",
+    "searchEmpty": "No matching settings",
+    "generalAppearance": "General & Appearance",
     "appearance": "Appearance",
     "providers": "Model Providers",
     "models": "Models & Model Policy",
-    "skills": "Skills",
+    "modelsVoice": "Models & Voice",
+    "capabilities": "Memory & Capabilities",
     "mcp": "MCP Integrations",
-    "voice": "Voice & Calls",
     "remote": "Remote Access",
-    "data": "Data & Storage",
-    "about": "About",
-    "memory": "Memory",
+    "dataAbout": "Data & About",
     "chat": "Chat Channels",
+    "integrations": "Connections & Integrations",
     "width": "Navigation width (drag; double-click for the default)",
-    "groupWorkspace": "Profile & Projects",
+    "groupWorkspace": "Workbench & Capabilities",
     "groupConnect": "Connections & Integrations",
     "groupAbout": "Data & About"
+  },
+  "generalAppearance": {
+    "intro": "Customize your profile card, language, startup screen, theme, animations, and terminal typography."
+  },
+  "modelsVoice": {
+    "intro": "Manage provider API keys, per-scene primary and fallback model policies, and the MOSS Live voice stage in one place.",
+    "tabPolicy": "Scene Policy",
+    "tabProviders": "Provider Keys",
+    "tabVoice": "Voice Stage"
+  },
+  "capabilitiesSection": {
+    "intro": "Configure external memory sources and browse built-in or installed skills.",
+    "tabMemory": "External Memory",
+    "tabSkills": "Skills",
+    "jumpRuntimes": "Open Runtimes",
+    "jumpAgents": "Open Agents"
+  },
+  "integrations": {
+    "intro": "Review and configure MCP host integrations, GitHub delivery credentials, chat channels, and remote pairing.",
+    "back": "All Integrations",
+    "configure": "Configure",
+    "mcpHint": "Install VibeValley MCP into local coding tools or copy snippets",
+    "githubHint": "Token and local gh CLI authentication for pushing PRs and checks",
+    "chatHint": "WeChat, Feishu/Lark, and QQ messaging bridges",
+    "remoteHint": "Pair mobile apps and remote clients via LAN or Tailscale",
+    "readyCount": "{installed}/{total} installed",
+    "chatReady": "Bridges",
+    "remoteEnabled": "Enabled · {n} devices",
+    "remoteDisabled": "Off"
+  },
+  "dataAboutSection": {
+    "intro": "Inspect version, desktop auto-updates, CLI installation, local paths, and active storage backend."
   },
   "words": {
     "profile": "profile avatar display name tagline bio",
@@ -92,7 +123,6 @@
     "device": "This device only"
   },
   "general": {
-    "intro": "Configure interface language and startup behavior.",
     "languageHint": "The page, the assistant and the helpers all speak it",
     "startupTitle": "Startup",
     "start": "Open on start",
@@ -100,10 +130,30 @@
     "starts": {
       "workbench": "Workbench",
       "farm": "Farm"
-    }
+    },
+    "islandTitle": "Dynamic Island",
+    "island": "Notch Dynamic Island",
+    "islandHint": "Show active and review-ready tickets in the MacBook notch; turn off if it contends with other notch utilities",
+    "islandTrigger": "Show trigger",
+    "islandTriggerAlways": "Always",
+    "islandTriggerActive": "Active or waiting",
+    "islandTriggerAlerts": "Alerts only",
+    "islandStyle": "Compact wing style",
+    "islandStyleAvatars": "Avatars & action",
+    "islandStyleDots": "Count dots",
+    "islandStyleBar": "Minimal bar",
+    "islandRedact": "Hide file paths & command details",
+    "islandRedactHint": "Show activity kind only in the notch wings without revealing paths or commands",
+    "islandPreview": "Compact strip preview",
+    "islandAgentsTitle": "Per-agent visibility",
+    "islandAgentsHint": "Customize notch visibility tier, ring accent color, and engine badge per teammate",
+    "islandPolicyPinned": "Pinned",
+    "islandPolicyNormal": "Normal",
+    "islandPolicyAlertsOnly": "Alerts only",
+    "islandPolicyMuted": "Muted",
+    "islandShowEngineBadge": "Engine badge"
   },
   "appearance": {
-    "intro": "Customize theme, animations, interface scale, and terminal font.",
     "theme": "Theme",
     "themeHint": "With the system, it follows the computer's light and dark",
     "themes": {
@@ -139,7 +189,6 @@
     "fontApplyFailed": "Could not apply font settings"
   },
   "profile": {
-    "intro": "Customize your display name, tagline, and avatar shown in the rail and dashboard.",
     "preview": "Rail Preview",
     "identity": "Identity",
     "displayName": "Display name",
@@ -159,8 +208,6 @@
   },
   "mcp": {
     "intro": "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
-    "transport": "Transport",
-    "transportHint": "stdio launches the local CLI process (full access); streamableHttp connects to the running server /mcp endpoint",
     "detected": "Detected",
     "notDetected": "Not detected",
     "statusInstalled": "Installed ({transport})",
@@ -177,10 +224,22 @@
     "uninstalledToast": "Removed VibeValley MCP from {label}",
     "configPath": "Config file",
     "snippet": "Config snippet",
-    "refresh": "Recheck"
+    "showSnippet": "Show snippet",
+    "hideSnippet": "Hide snippet",
+    "refresh": "Recheck",
+    "projectScopeTitle": "Target repository",
+    "projectScopeHint": "Writes project-scoped config inside the selected repository root without touching global $HOME configs",
+    "selectRepo": "Select workspace repo",
+    "noRepoSelected": "Mount at least one repository in Workspace first, or copy the project-local snippet below",
+    "gitExcludeLabel": "Add to .git/info/exclude",
+    "gitExcludeHint": "Ignore locally in Git so your channel port stays out of commits",
+    "httpEndpoint": "Streamable HTTP endpoint",
+    "legacyGlobalTitle": "Legacy global MCP config detected",
+    "legacyGlobalBody": "Found legacy vibevalley entries in $HOME global host configs; clean up to avoid port conflicts",
+    "cleanupLegacyGlobal": "Clean legacy global",
+    "cleanedLegacyToast": "Removed {count} legacy global MCP config(s)"
   },
   "data": {
-    "intro": "Inspect local data paths, repository folders, and the active storage backend.",
     "storageTitle": "Storage Backend",
     "backend": "Active backend",
     "backendHint": "Storage backend for attachments, media inputs, and notes",
@@ -198,7 +257,6 @@
     "intro": "Helpers can also look things up in, and write to, memory outside VibeValley."
   },
   "about": {
-    "intro": "Inspect server version, desktop auto-update status, and CLI installation.",
     "version": "Version",
     "versionHint": "The server on this machine",
     "files": "Files",

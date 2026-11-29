@@ -8,12 +8,12 @@ use std::time::Duration;
 use serde_json::json;
 use vibevalley_core::{Clock, ManualClock, SharedClock};
 use vibevalley_protocol::{BizCode, Caller};
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::{App, Config, create_app};
 
 fn server(dir: &std::path::Path, clock: SharedClock) -> App {
     let mut registry = vibevalley_runtime::oar::Registry::new();
     registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    create_app_blocking(Config {
+    vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -21,7 +21,7 @@ fn server(dir: &std::path::Path, clock: SharedClock) -> App {
         orchestrator_listens: false,
         clock,
         ..Config::under(dir)
-    })
+    }))
     .unwrap()
 }
 
@@ -141,7 +141,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     );
 
     call("cron.delete", json!({ "id": id })).data.unwrap_or_default();
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
     drop(app);
 
     // Kept through a restart, including Issue.cron projected from cron.issue_id.
@@ -167,5 +167,5 @@ fn crons_are_kept_refused_and_run_when_due() {
             .enrich_issue(crate::support::board_issue(again.test_internals().board, &made.id).unwrap()),
     );
     assert_eq!(after_del.cron, None);
-    again.close_blocking();
+    vibevalley_runtime::rt::block_on(again.close());
 }

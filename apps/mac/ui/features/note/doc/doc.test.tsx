@@ -3,23 +3,32 @@ import { describe, expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { DocBlock, Issue } from "@vibevalley/protocol";
-import { issueId } from "@vibevalley/protocol/schema";
+import { localUserParticipant, type BaseViewSnapshot, type DocBlock, type Issue, type Note } from "@vibevalley/protocol";
+import { issueId, noteId as toNoteId } from "@vibevalley/protocol/schema";
 
+import { fakeHost } from "../../../fixtures/fakeHost";
+import { responses as noteResponses } from "../../../fixtures/notes";
+import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import {
   addTableColumn,
   addTableRow,
   appendChildToToggle,
   applyWikilinkReplacement,
+  blocksToMarkdown,
   buildChartSpecJson,
+  buildVisualReviewBaseDocument,
+  computeDocMutationOps,
   computeDocStats,
+  computeFormatBarPlacement,
   computeSlideIndices,
   createDefaultBlock,
   cycleTableAlignment,
   deleteBlockById,
+  deleteSelectedBlocks,
   detectSlashTrigger,
   detectWikilinkTrigger,
   duplicateBlockById,
+  duplicateSelectedBlocks,
   estimateInlineRichTextOffset,
   extractTocEntries,
   filterIssuesForList,
@@ -30,26 +39,39 @@ import {
   isCaretOnFirstLine,
   isCaretOnLastLine,
   isTurnIntoActive,
+  LocalDocUndoStack,
   matchMarkdownInputRule,
   mergeBlockBackward,
   moveBlockById,
+  moveBlockToDropTarget,
+  moveSelectedBlocks,
   neighborBlockId,
   parseInlineLinkSegments,
   parseInlineMarkdownRuns,
+  parseMarkdownToBlocks,
   removeTableColumn,
   removeTableRow,
+  replaceBlockWithManyById,
+  resetColumnsRatio,
+  selectContiguousBlockIds,
   setColumnsCount,
+  setColumnsRatioPreset,
+  shouldAutoSplitPasteMarkdown,
   SLASH_COMMANDS,
   splitBlockAtSelection,
   stripSlashTrigger,
   TURN_INTO_OPTIONS,
   turnBlockInto,
+  turnSelectedBlocksInto,
+  unstackColumnsById,
+  updateColumnWidthRatios,
   updateTableCell,
   updateTableHeader,
   wrapInlineMarkdown,
   wrapInlineMarkdownSelection,
 } from "./docOps";
 import { groupInlineDisplayRuns } from "./InlineRichText";
+import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
 
 const ALL_24_BLOCK_TYPES: readonly DocBlock["type"][] = [
   "prose",
@@ -346,6 +368,7 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
       {
         id: issueId("i1"),
         number: 1,
+        bodyNoteId: "note_i1" as Issue["bodyNoteId"],
         title: "One",
         description: "",
         repo: "r1",
@@ -367,6 +390,7 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
       {
         id: issueId("i2"),
         number: 2,
+        bodyNoteId: "note_i2" as Issue["bodyNoteId"],
         title: "Two",
         description: "",
         repo: "r2",
@@ -484,9 +508,15 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-toggle-btn-b_toggle");
     await app.waitFor("id:doc-toggle-body-b_toggle");
 
-    // 3. Table add row / add col.
+    // 3. Table add row / add col via block gutter menu (no permanent right/bottom clutter icons).
+    expect(app.count("id:doc-table-add-row-b_table")).toBe(0);
+    expect(app.count("id:doc-table-add-col-b_table")).toBe(0);
+    await app.press("id:doc-gutter-menu-b_table");
+    await app.waitFor("id:doc-table-add-row-b_table");
     await app.press("id:doc-table-add-row-b_table");
     await app.waitFor("id:doc-table-cell-b_table-1-0");
+    await app.press("id:doc-gutter-menu-b_table");
+    await app.waitFor("id:doc-table-add-col-b_table");
     await app.press("id:doc-table-add-col-b_table");
     await app.waitFor("id:doc-table-header-b_table-2");
 
@@ -496,8 +526,10 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.press("id:doc-math-edit-b_math");
     await app.waitFor("id:doc-math-preview-b_math");
 
-    // 5. Gutter menu: Turn Into + Convert to Issue.
+    // 5. Gutter menu (single more trigger, grouped items): Turn Into + Convert to Issue.
+    expect(app.count("id:doc-gutter-add-b_prose_edit")).toBe(0);
     await app.press("id:doc-gutter-menu-b_prose_edit");
+    await app.waitFor("id:doc-menu-insert-after-b_prose_edit");
     await app.waitFor("id:doc-turn-into-quote-b_prose_edit");
     await app.press("id:doc-turn-into-quote-b_prose_edit");
     await app.waitFor("id:doc-quote-b_prose_edit");
@@ -528,5 +560,247 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
 
     await app.press("id:doc-append-block-btn");
     await app.waitFor("text:savedBlocks:29");
+  });
+
+  test("resolveNoteMediaSrcSync, /review-table template schema, BaseEmbed media columns, and VisualReviewLightbox", async () => {
+    setLocale("zh");
+    expect(extractAttachmentIdFromSrc("/api/v1/attachment/att-99")).toBe("att-99");
+    expect(extractAttachmentIdFromSrc("https://127.0.0.1:8790/api/v1/attachment/att-99?token=x")).toBe("att-99");
+    expect(normalizeNoteAssetPath("./asset/before.png")).toBe("asset/before.png");
+    expect(normalizeNoteAssetPath("/api/v1/attachment/att-99")).toBeUndefined();
+    expect(resolveNoteMediaSrcSync("/api/v1/attachment/att-99", { attachmentPath: "/tmp/att-99.png" })).toBe("file:///tmp/att-99.png");
+    expect(
+      resolveNoteMediaSrcSync("asset/shot.png", {
+        noteFile: { path: "asset/shot.png", mime: "image/png", encoding: "base64", content: "AQID" },
+      }),
+    ).toBe("data:image/png;base64,AQID");
+    expect(
+      resolveNoteMediaSrcSync("asset/icon.svg", {
+        noteFile: { path: "asset/icon.svg", mime: "image/svg+xml", encoding: "utf8", content: "<svg></svg>" },
+      }),
+    ).toContain("data:image/svg+xml;charset=utf-8,");
+
+    // Slash command and review base schema
+    expect(filterSlashCommands("review-table").some((c) => c.key === "reviewTable")).toBe(true);
+    expect(filterSlashCommands("走查").some((c) => c.key === "reviewTable")).toBe(true);
+    const reviewDoc = buildVisualReviewBaseDocument();
+    expect(reviewDoc.sheets[0].columns).toHaveLength(7);
+    expect(reviewDoc.sheets[0].columns.filter((c) => c.kind === "media")).toHaveLength(3);
+
+    // Embedded Base with media columns renders thumbnails and opens VisualReviewLightbox on thumbnail press
+    const docId = toNoteId("note-doc-review");
+    const baseId = toNoteId("note-base-review");
+    const reviewDocNote: Note = {
+      id: docId,
+      title: "Review Doc",
+      noteType: "doc",
+      sortOrder: 0,
+      by: localUserParticipant,
+      byName: "You",
+      version: 1,
+      seq: 1,
+      versions: [],
+      at: SCENARIO_NOW - 60_000,
+      updated: SCENARIO_NOW - 30_000,
+    };
+    const reviewBaseNote: Note = {
+      id: baseId,
+      title: "Visual Review Table",
+      noteType: "base",
+      sortOrder: 1,
+      by: localUserParticipant,
+      byName: "You",
+      version: 1,
+      seq: 1,
+      versions: [],
+      at: SCENARIO_NOW - 60_000,
+      updated: SCENARIO_NOW - 30_000,
+    };
+    const snapshot: BaseViewSnapshot = {
+      noteId: baseId,
+      sheets: [{ id: "sheet_review", name: "UI Review", rowCount: 1 }],
+      activeSheetId: "sheet_review",
+      activeViewId: "v_table",
+      activeViewKind: "table",
+      activeView: { id: "v_table", name: "UI Review", kind: "table" },
+      views: [{ id: "v_table", name: "UI Review", kind: "table" }],
+      columns: [
+        { id: "c_issue", name: "问题描述", kind: "text" },
+        { id: "c_solution", name: "建议解法", kind: "text" },
+        { id: "c_before", name: "现状 Before 图", kind: "media" },
+        { id: "c_after", name: "改后 After 验收图", kind: "media" },
+      ],
+      rows: [
+        {
+          id: "r1",
+          noteId: docId,
+          createdAt: SCENARIO_NOW - 50_000,
+          updatedAt: SCENARIO_NOW - 20_000,
+          cells: {
+            c_issue: { _tag: "text", value: "Peek ghosting" },
+            c_solution: { _tag: "text", value: "Skip exit fade on expand" },
+            c_before: {
+              _tag: "text",
+              value: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+            },
+            c_after: {
+              _tag: "text",
+              value: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            },
+          },
+        },
+      ],
+      groups: [],
+      summaries: [],
+      totalRows: 1,
+    };
+    const fake = fakeHost(scenarios.typical, { route: `/notes/${docId}`, locale: "zh" });
+    for (const [op, answer] of Object.entries(noteResponses)) {
+      fake.respond(op, answer);
+    }
+    fake.respond("note.list", () => [reviewDocNote, reviewBaseNote]);
+    fake.respond("note.get", (payload: unknown) => {
+      const id = (payload as { id?: string } | undefined)?.id;
+      return id === baseId ? reviewBaseNote : reviewDocNote;
+    });
+    fake.respond("note.doc.view", () => ({
+      noteId: docId,
+      title: reviewDocNote.title,
+      blocks: [
+        { id: "b1", type: "heading", level: 1, text: reviewDocNote.title },
+        { id: "b_base", type: "baseEmbed", noteId: baseId },
+      ],
+      slideCount: 1,
+      wordCount: 3,
+      extractedLinks: [],
+    }));
+    fake.respond("note.file.list", () => ({ noteId: docId, seq: 1, files: [] }));
+    fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("note.base.view", () => snapshot);
+
+    const app = await open("../../../app/main.tsx", {
+      width: 1280,
+      height: 920,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+    await fake.pumpUntil(app, () => app.count("id:doc-base-embed-media-r1-c_before") === 1);
+    await app.press("id:doc-base-embed-media-r1-c_before");
+    await fake.pumpUntil(app, () => app.count("id:visual-review-lightbox") === 1);
+    expect(app.count("id:visual-review-side-by-side")).toBe(1);
+    await app.press("id:visual-review-mode-slider");
+    await fake.pumpUntil(app, () => app.count("id:visual-review-slider") === 1);
+    await app.press("id:visual-review-close");
+    await fake.pumpUntil(app, () => app.count("id:visual-review-lightbox") === 0);
+  });
+
+  test("zero-occlusion format bar placement, cross-block ops, multi-column drop/ratios & isolated undo stack", () => {
+    // 1. Format bar collision avoidance flips below when previous block gap is tight or on line 1.
+    expect(computeFormatBarPlacement({ caretLocalY: 2, gapFromPrevBlockBottom: 8 })).toBe("bottom");
+    expect(computeFormatBarPlacement({ caretLocalY: 48, gapFromPrevBlockBottom: 8 })).toBe("top");
+
+    // 2. Cross-block selection, Markdown paste auto-splitting & batch ops.
+    const doc: DocBlock[] = [
+      { id: "b1", type: "prose", text: "First" },
+      { id: "b2", type: "prose", text: "Second" },
+      { id: "b3", type: "prose", text: "Third" },
+    ];
+    const sel = selectContiguousBlockIds(doc, "b1", "b2");
+    expect([...sel]).toEqual(["b1", "b2"]);
+    expect(moveSelectedBlocks(doc, sel, "down").map((b) => b.id)).toEqual(["b3", "b1", "b2"]);
+    expect(duplicateSelectedBlocks(doc, sel).length).toBe(5);
+    expect(deleteSelectedBlocks(doc, sel).map((b) => b.id)).toEqual(["b3"]);
+    expect(
+      turnSelectedBlocksInto(doc, sel, "todo")
+        .slice(0, 2)
+        .every((b) => b.type === "todo"),
+    ).toBe(true);
+    expect(blocksToMarkdown(doc)).toBe("First\n\nSecond\n\nThird");
+
+    const pasted = "## Heading\n\n- Item A\n- Item B\n\n```ts\nconst x = 1;\n```";
+    expect(shouldAutoSplitPasteMarkdown(pasted)).toBe(true);
+    const parsed = parseMarkdownToBlocks(pasted);
+    expect(parsed.map((b) => b.type)).toEqual(["heading", "list", "code"]);
+    const afterPaste = replaceBlockWithManyById(doc, "b2", parsed, { beforeText: "Pre", afterText: "Post" });
+    expect(afterPaste.blocks.length).toBe(7);
+
+    // 3. Multi-column layout engine (2-4 cols, ratio presets, drag to side zone, prevent nested Columns, unstack).
+    const twoCols = moveBlockToDropTarget(doc, "b2", { kind: "column-right", targetBlockId: "b1" });
+    const colsBlock = twoCols.find((b) => b.type === "columns");
+    expect(colsBlock?.type).toBe("columns");
+    if (colsBlock?.type === "columns") {
+      expect(colsBlock.columns.length).toBe(2);
+      const threeCols = setColumnsCount(colsBlock, 3);
+      const fourCols = setColumnsCount(threeCols, 4);
+      expect(fourCols.type === "columns" && fourCols.columns.length).toBe(4);
+      const preset = setColumnsRatioPreset(colsBlock, [1, 2]);
+      expect(preset.type === "columns" && preset.columns.map((c) => c.widthRatio)).toEqual([1, 2]);
+      const resized = updateColumnWidthRatios(colsBlock, [1.4, 0.6]);
+      expect(resized.type === "columns" && resized.columns[0]?.widthRatio).toBe(1.4);
+      const reset = resetColumnsRatio(resized);
+      expect(reset.type === "columns" && reset.columns.map((c) => c.widthRatio)).toEqual([undefined, undefined]);
+
+      // Refuses dragging Columns inside another Columns.
+      const docWithNestedAttempt: DocBlock[] = [colsBlock, { id: "c_other", type: "columns", columns: [{ blocks: [] }, { blocks: [] }] }];
+      const refused = moveBlockToDropTarget(docWithNestedAttempt, "c_other", { kind: "into-column", columnsBlockId: colsBlock.id, colIndex: 0 });
+      expect(refused.filter((b) => b.type === "columns").length).toBe(2);
+
+      // Unstack flattens column children back to top-level.
+      const unstacked = unstackColumnsById(twoCols, colsBlock.id);
+      expect(unstacked.some((b) => b.type === "columns")).toBe(false);
+      expect(unstacked.map((b) => b.id)).toEqual(["b1", "b2", "b3"]);
+    }
+
+    // 4. LocalDocUndoStack isolates local undo/redo from concurrent remote block additions.
+    const stack = new LocalDocUndoStack();
+    const afterLocalEdit = doc.map((b) => (b.id === "b1" && b.type === "prose" ? { ...b, text: "First edited" } : b));
+    expect(computeDocMutationOps(doc, afterLocalEdit).length).toBe(1);
+    stack.record(doc, afterLocalEdit);
+    const withRemoteBlock: DocBlock[] = [...afterLocalEdit, { id: "b_remote", type: "prose", text: "From agent" }];
+    const undone = stack.undo(withRemoteBlock);
+    expect(undone).toBeDefined();
+    expect(undone?.blocks.find((b) => b.id === "b1")).toEqual({ id: "b1", type: "prose", text: "First" });
+    expect(undone?.blocks.find((b) => b.id === "b_remote")).toEqual({ id: "b_remote", type: "prose", text: "From agent" });
+    const redone = stack.redo(undone!.blocks);
+    expect(redone?.blocks.find((b) => b.id === "b1")).toEqual({ id: "b1", type: "prose", text: "First edited" });
+  });
+
+  test("UI: table menu omits duplicate '+ +' prefix, 2-4 column controls & batch multi-select bar", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", {
+      width: 1100,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+    });
+
+    // Check table gutter menu labels have no '+ +' duplication.
+    await app.press("id:doc-gutter-menu-b_table");
+    await app.waitFor("id:doc-table-add-row-b_table");
+    await app.waitFor("id:doc-table-add-col-b_table");
+    const texts = app.texts();
+    expect(texts.some((txt) => txt.includes("+ +"))).toBe(false);
+
+    // Multi-column preset, equalize, and 3/4-column controls on b_cols.
+    expect(app.count("id:doc-column-pane-b_cols-0")).toBe(1);
+    expect(app.count("id:doc-column-pane-b_cols-1")).toBe(1);
+    await app.press("id:doc-columns-preset-1-2-b_cols");
+    await app.press("id:doc-columns-equalize-b_cols");
+    await app.press("id:doc-gutter-menu-b_cols");
+    await app.waitFor("id:doc-columns-3-b_cols");
+    await app.press("id:doc-columns-3-b_cols");
+    await app.waitFor("id:doc-column-pane-b_cols-2");
+
+    // Batch bar appears when a block is selected via Shift+press on its drag handle.
+    await app.keyboard.down("shift");
+    await app.press("id:doc-drag-handle-b_h1");
+    await app.keyboard.up("shift");
+    await app.waitFor("id:doc-batch-bar");
+    expect(app.count("id:doc-batch-copy-md")).toBe(1);
+    await app.press("id:doc-batch-clear");
+    await app.waitFor("id:doc-batch-bar", { state: "gone" });
   });
 });

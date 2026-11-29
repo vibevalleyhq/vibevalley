@@ -6,12 +6,7 @@
    "fact": {
     "at": 1794500000000,
     "session": {
-     "bindings": [
-      {
-       "id": "i1",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "work on i1",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.1",
@@ -52,12 +47,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -86,12 +76,7 @@
    "fact": {
     "at": 1794500000000,
     "session": {
-     "bindings": [
-      {
-       "id": "i2",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "work on i2",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.2",
@@ -140,12 +125,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -166,12 +146,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -246,12 +221,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -272,12 +242,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -324,12 +289,7 @@
    "fact": {
     "at": 1794500000000,
     "session": {
-     "bindings": [
-      {
-       "id": "i3",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "work on i3",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.3",
@@ -386,12 +346,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -412,12 +367,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -456,12 +406,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -542,12 +487,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -573,12 +513,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -617,12 +552,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -712,12 +642,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -743,12 +668,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -787,12 +707,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -888,12 +803,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -919,12 +829,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -963,12 +868,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -1064,12 +964,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -1095,12 +990,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -1139,12 +1029,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -1254,10 +1139,6 @@
      {
       "bindings": [
        {
-        "id": "i1",
-        "kind": "issue"
-       },
-       {
         "id": "c1",
         "kind": "channel"
        }
@@ -1290,12 +1171,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -1334,12 +1210,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -1444,12 +1315,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -1479,12 +1345,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -1523,12 +1384,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i3",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -1644,12 +1500,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -1679,12 +1530,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -1723,12 +1569,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -1844,12 +1685,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -1879,12 +1715,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -1923,12 +1754,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -2050,12 +1876,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -2085,12 +1906,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -2129,12 +1945,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -2257,12 +2068,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -2292,12 +2098,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -2336,12 +2137,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -2464,12 +2260,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -2499,12 +2290,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -2543,12 +2329,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -2665,12 +2446,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -2700,12 +2476,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -2744,12 +2515,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -2865,12 +2631,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -2900,12 +2661,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -2944,12 +2700,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -3065,12 +2816,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -3100,12 +2846,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -3144,12 +2885,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -3279,12 +3015,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -3314,12 +3045,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -3358,12 +3084,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -3506,12 +3227,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -3541,12 +3257,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -3585,12 +3296,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -3773,12 +3479,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -3808,12 +3509,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -3852,12 +3548,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -4006,12 +3697,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -4041,12 +3727,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -4090,12 +3771,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -4243,12 +3919,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -4278,12 +3949,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -4327,12 +3993,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -4476,12 +4137,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -4511,12 +4167,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -4560,12 +4211,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -4707,12 +4353,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -4742,12 +4383,7 @@
       }
      },
      {
-      "bindings": [
-       {
-        "id": "i2",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i2",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.2",
@@ -4791,12 +4427,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -4928,12 +4559,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -4981,12 +4607,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -5025,12 +4646,7 @@
    "fact": {
     "at": 1794500720000,
     "session": {
-     "bindings": [
-      {
-       "id": "i4",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "work on i4",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.4",
@@ -5150,12 +4766,7 @@
     },
     "sessions": [
      {
-      "bindings": [
-       {
-        "id": "i1",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i1",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.1",
@@ -5203,12 +4814,7 @@
       "runtime": "claude"
      },
      {
-      "bindings": [
-       {
-        "id": "i3",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "new brief",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.3",
@@ -5239,12 +4845,7 @@
       "toolConnections": []
      },
      {
-      "bindings": [
-       {
-        "id": "i4",
-        "kind": "issue"
-       }
-      ],
+      "bindings": [],
       "brief": "work on i4",
       "controller": "issueBoard",
       "cwd": "/tmp/worktrees/demo.4",
@@ -5387,12 +4988,7 @@
    },
    "sessions": [
     {
-     "bindings": [
-      {
-       "id": "i1",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "work on i1",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.1",
@@ -5443,12 +5039,7 @@
      "runtime": "claude"
     },
     {
-     "bindings": [
-      {
-       "id": "i3",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "new brief",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.3",
@@ -5480,12 +5071,7 @@
      "toolConnections": []
     },
     {
-     "bindings": [
-      {
-       "id": "i4",
-       "kind": "issue"
-      }
-     ],
+     "bindings": [],
      "brief": "work on i4",
      "controller": "issueBoard",
      "cwd": "/tmp/worktrees/demo.4",
@@ -5710,21 +5296,21 @@
     }
    },
    "plots": {
-    "i1": {
+    "w1": {
      "badge": {
       "text": "没动静",
       "tone": "stuck"
      },
      "crop": "dry"
     },
-    "i3": {
+    "w3": {
      "badge": {
       "text": "可收获",
       "tone": "ripe"
      },
      "crop": "carrot"
     },
-    "i4": {
+    "w4": {
      "badge": {
       "text": "歇着",
       "tone": "rest"

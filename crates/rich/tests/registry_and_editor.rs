@@ -26,7 +26,9 @@ fn registry_exports_all_components_and_documents_every_export() {
             "VvGenUi",
             "VvIcon",
             "VvMarkdown",
-            "VvWhiteboard"
+            "VvSvgStage",
+            "VvWhiteboard",
+            "VvWidget"
         ]
     );
 
@@ -45,9 +47,15 @@ fn registry_exports_all_components_and_documents_every_export() {
         "export declare const VvChart:",
         "export declare const VvGenUi:",
         "export declare const VvIcon:",
+        "export declare const VvSvgStage:",
         "export declare const VvWhiteboard:",
+        "export declare const VvWidget:",
         "onIssuePress?: (event: VvIssuePressEvent) => void;",
         "onGenUiAction?: (event: VvGenUiActionEvent) => void;",
+        "onWidgetStateChange?: (event: VvWidgetStateEvent) => void;",
+        "onWidgetAction?: (event: VvWidgetActionEvent) => void;",
+        "onStateChange?: (event: VvWidgetStateEvent) => void;",
+        "onAction?: (event: VvWidgetActionEvent) => void;",
         "onDiagramPress?: (event: VvDiagramPressEvent) => void;",
         "onPress?: (event: VvDiagramPressEvent) => void;",
         "interactive?: boolean;",

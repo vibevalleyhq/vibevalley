@@ -1136,7 +1136,7 @@ export const catalogs = {
       status: { loading: "加载中…", error: "加载开发者工具数据失败：{reason}", disabled: "服务端未启用开发者工具。", empty: "暂无数据。" },
     },
     "web.farm": {
-      panel: { harvest: "收获{name}的地", sow: "播种 · 第 {plot} 块地", water: "给{name}浇水", shop: "田头小摊" },
+      panel: { harvest: "收获{name}的地", helper: "{name} · 任务引导", sow: "播种 · 第 {plot} 块地", water: "给{name}浇水", shop: "田头小摊" },
       menu: { issues: "工单", repos: "仓库" },
       native: { close: "关闭", loading: "载入中…" },
       chat: {
@@ -1156,6 +1156,9 @@ export const catalogs = {
         liftRoof: "掀顶",
         closeRoof: "合顶",
         resetCamera: "回正",
+        village: "村落",
+        town: "小镇",
+        overview: "全景",
         phone: "手机",
         enter: "进入",
         backToYard: "返回庭院",
@@ -1205,6 +1208,18 @@ export const catalogs = {
         moved: "工单状态变了，先回到地块看看要你做的事。",
       },
       harvest: { repo: "仓库 {repo}", counts: "{commits} 个提交 · {files} 个文件", letGo: "请它收工", take: "确认收获，合进 {base}", resolve: "让它解决冲突" },
+      helper: {
+        idle: "当前空闲，擅长处理{role}相关任务。可以直接派一张新工单，或查看它的角色配置。",
+        orchestratorIdle: "主助手负责拆解需求、调配帮工与跟进验收。去频道说一句话即可派活。",
+        workingOn: "正在推进工单",
+        reviewReady: "工单已完成，等待你验收合并",
+        askingYou: "帮工遇到了需要你拍板的问题",
+        openIssue: "查看工单详情",
+        goReview: "前往工单验收",
+        sowWith: "派新活给它",
+        openChat: "去频道找主助手",
+        openAgents: "查看队友档案",
+      },
       plotOf: "{name}的地",
     },
     "web.farm.phone": {
@@ -1292,6 +1307,14 @@ export const catalogs = {
         clearParent: "清除父工单",
         subProgress: "{done} / {total} 已完成",
         compactProgress: "{done}/{total}",
+        dagTitle: "依赖关系图",
+        filterAll: "全部状态",
+        groupByStatus: "按状态",
+        groupByOwner: "按负责人",
+        groupByBlocker: "按阻塞关系",
+        addChildPlaceholder: "输入子工单标题并回车快速追加…",
+        addChildAction: "添加子工单",
+        openInFull: "打开依赖图大图",
       },
       owner: {
         label: "负责人",
@@ -1384,7 +1407,9 @@ export const catalogs = {
         fold: "收起 {group}",
         writeIn: "在「{group}」写一张",
         empty: "暂无工单，按 C 或点右上角「新工单」写下第一条。",
+        emptyTitle: "工单看板还是空的",
         emptyFiltered: "当前筛选条件下没有匹配的工单。",
+        emptyFilteredTitle: "没有匹配的工单",
       },
       page: {
         pickFirst: "请先选择执行会话与目标仓库，再点击「开始执行」。",
@@ -1742,6 +1767,8 @@ export const catalogs = {
         duplicate: "重复",
         relatedChip: "相关 #{n}",
         duplicateChip: "重复 #{n}",
+        extraProjects: "附加项目",
+        channels: "关联频道",
       },
       digest: {
         title: "晨间简报",
@@ -1765,7 +1792,6 @@ export const catalogs = {
       make: "生成",
       makeTitle: "生成",
       empty: "还没有媒体文件",
-      emptyHow: "生成一张图或一段语音、上传或拖进来一个文件，或者在频道里让执行会话把找到的东西放进来。",
       nothingShown: "没有符合筛选的笔记或素材。",
       drop: "松开，放进媒体库",
       kind: { all: "全部", image: "图片", audio: "音频", video: "视频", other: "其它" },
@@ -1815,6 +1841,15 @@ export const catalogs = {
       content: {
         title: "笔记",
         new: "新建",
+        newFromTemplate: "从模板中心创建…",
+        emptyTitle: "从一篇笔记或一份素材开始",
+        emptyHint: "用块文档写方案与规范、用多维库管台账、在自由画布推演架构，或把原型笔记一键装成桌面应用。",
+        noteTypeHint: {
+          doc: "结构化块、表格、公式与演示分页",
+          base: "多视图台账、字段过滤与 Agent 列",
+          canvas: "无限画布、架构图与连线便签",
+          media: "音视频、分镜脚本、动效与图片标注",
+        },
         searchAll: "搜索全部笔记…",
         sidebarToggle: "展开或收起笔记导航",
         recent: "全部最近",
@@ -1841,7 +1876,7 @@ export const catalogs = {
           stopAudio: "停止播放",
         },
         templates: {
-          title: "新建笔记",
+          title: "模板中心",
           search: "搜索模板…",
           searchCount: "找到 {n} 个模板",
           empty: "没有匹配的模板",
@@ -1855,7 +1890,7 @@ export const catalogs = {
             ai: "AI 生成",
           },
           items: {
-            noteBlank: { name: "空白大纲笔记", desc: "轻量单栏大纲，支持缩进、待办与双链" },
+            noteBlank: { name: "空白块文档", desc: "从空白段落开始，输入 / 插入标题、表格、清单与双链" },
             noteTech: { name: "技术方案大纲", desc: "背景目标、核心设计与拆解清单" },
             noteMeeting: { name: "会议纪要", desc: "讨论焦点、关键结论与后续待办" },
             noteDaily: { name: "每日工作记录", desc: "今日主线、阻塞点与交接摘要" },
@@ -2327,6 +2362,16 @@ export const catalogs = {
             sbS3Scene: "收尾 · 本地持久运行",
             sbS3Visual: "特写聚焦番茄钟与波形示波器在独立窗口里稳定跳动。",
             sbS3Dialogue: "离线可用，随时唤醒，专为专注与创作而生。",
+            artDocCalloutTitle: "核心结论与约束",
+            artDocLead: "说明背景、核心方案与需要团队协同拍板的边界。",
+            artDocColItem: "交付事项",
+            artDocColOwner: "负责方",
+            artDocColStatus: "进展",
+            artDocRow1: "方案设计与边界确认",
+            artDocRow2: "实现与双主题验收",
+            artDocTodo: "补充关键依赖、链接关联工单并发起评审",
+            artProtoBadge: "单页沙箱",
+            artProtoCta: "运行示例动作",
           },
         },
         search: {
@@ -2520,7 +2565,24 @@ export const catalogs = {
         snapshotNote: "手动快照",
       },
       tree: { title: "页面树", newRoot: "新建页面", newChild: "添加子页面", moveToRoot: "移到顶层", empty: "页面树里还没有笔记" },
-      links: { outgoing: "引用去向 ({n})", backlinks: "反向链接 ({n})", relation: { link: "引用", embed: "嵌入", ref: "关联" } },
+      links: {
+        outgoing: "引用去向 ({n})",
+        backlinks: "反向链接 ({n})",
+        agentDiscovered: "Agent 发现 · {reason}",
+        removeLink: "移除关联",
+        relation: {
+          link: "引用",
+          embed: "嵌入",
+          mentions: "提及",
+          primary_thread: "主讨论串",
+          discusses: "关联讨论",
+          primary_project: "主项目",
+          in_project: "所属项目",
+          related: "相关",
+          duplicate: "重复",
+          helper_session: "执行会话",
+        },
+      },
       doc: {
         addBlock: "添加内容块",
         slidesCount: "{n} 页",
@@ -2538,6 +2600,11 @@ export const catalogs = {
         convertToIssue: "转为工单",
         turnInto: "转换为",
         add: "添加",
+        groupInsert: "插入块",
+        insertBefore: "在上方插入块",
+        insertAfter: "在下方插入块",
+        groupBlockOptions: "当前块设置",
+        groupActions: "块操作",
         tocTitle: "目录",
         tocEmpty: "添加标题后自动生成目录",
         orderedList: "1. 有序",
@@ -2576,6 +2643,55 @@ export const catalogs = {
         repoFilter: "仓库筛选",
         statusFilter: "状态（如 todo）",
         tagFilter: "标签",
+        chartTabChart: "图表",
+        chartTabTable: "数据表",
+        chartExportSvg: "导出 SVG",
+        chartExportPng: "导出 PNG",
+        chartExportCsv: "导出 CSV",
+        chartKindBar: "柱状图",
+        chartKindLine: "折线图",
+        chartKindArea: "面积图",
+        chartLabels: "横轴标签（逗号分隔）",
+        chartSeriesName: "序列名",
+        chartAddSeries: "添加序列",
+        chartPasteCsv: "粘贴 CSV / TSV 覆盖数据",
+        chartBindBase: "绑定多维库数据源",
+        chartNoBase: "静态内联数据",
+        chartLegendSolo: "点击显隐，Alt+点击单选",
+        diagramFitView: "适应窗口",
+        diagramCopySource: "复制源码",
+        diagramEditSplit: "编辑图谱",
+        diagramPreviewError: "语法有误，保留上次有效渲染",
+        baseRowsAll: "全部行",
+        baseRowsLimit: "显示 {n} 行",
+        reviewTemplateTitle: "问题—解法—三态视觉走查表",
+        reviewDefaultColIssue: "问题描述",
+        reviewDefaultColSolution: "建议解法",
+        reviewDefaultColModule: "模块",
+        reviewDefaultColBefore: "现状 Before 图",
+        reviewDefaultColProposed: "建议改法图",
+        reviewDefaultColAfter: "改后 After 验收图",
+        reviewDefaultColStatus: "状态",
+        reviewModeSideBySide: "三态并排对照",
+        reviewModeSlider: "Before / After 滑杆",
+        reviewPrevRow: "上一条",
+        reviewNextRow: "下一条",
+        reviewEmptyStage: "暂无截图",
+        batchSelected: "已选 {n} 块",
+        batchMoveUp: "上移所选",
+        batchMoveDown: "下移所选",
+        batchDuplicate: "复制所选",
+        batchDelete: "删除所选",
+        batchCopyMd: "复制为 Markdown",
+        columnsUnstack: "拆散为普通块",
+        columnsInsertLeft: "左侧插入栏",
+        columnsInsertRight: "右侧插入栏",
+        columnsRemoveCol: "删除此栏",
+        columnsResetRatio: "均分栏宽",
+        columnsDropHere: "拖入此处分栏",
+        suggestionAccept: "接受 (Tab)",
+        suggestionReject: "拒绝 (Esc)",
+        suggestionDiffLabel: "协同建议",
         calloutTones: { info: "信息", tip: "提示", warn: "注意", danger: "危险", note: "备注" },
         slashCat: { basic: "基础块", structure: "结构与富文本", data: "数据与协作" },
         slash: {
@@ -2593,19 +2709,29 @@ export const catalogs = {
           code: { label: "代码块", desc: "支持语法高亮的代码段" },
           table: { label: "表格", desc: "支持列对齐的可编辑表格" },
           bookmark: { label: "网页书签", desc: "富链接卡片" },
+          embed: { label: "外部富嵌入", desc: "YouTube、B站、X 与网页隐私门面卡片" },
           toc: { label: "目录", desc: "根据标题实时生成大纲" },
           math: { label: "数学公式", desc: "LaTeX 公式块" },
-          columns: { label: "分栏布局", desc: "并排 2–3 栏排版" },
+          typst: { label: "Typst 高阶排版", desc: "复杂公式推导、三线表与论文级矢量排版块" },
+          svgArtifact: { label: "交互式架构画布", desc: "可点击分步导览的 SVG 架构图并联动控件" },
+          motionScene: { label: "Dolly 2D 动效", desc: "WebView 矢量场景树与单帧时间轴动效" },
+          columns: { label: "分栏布局", desc: "并排 2–4 栏排版" },
+          columns2: { label: "两栏布局", desc: "创建两栏并排排版" },
+          columns3: { label: "三栏布局", desc: "创建三栏并排排版" },
+          columns4: { label: "四栏布局", desc: "创建四栏并排排版" },
+          widget: { label: "QuickJS 小程序块", desc: "在隔离沙箱内原生运行自定义计算器、看板与交互微应用" },
           pageBreak: { label: "幻灯片分页", desc: "将文档拆分为演示分页" },
           kpi: { label: "指标卡片", desc: "核心指标与变化趋势卡" },
           chart: { label: "图表", desc: "柱状图、折线图与面积图" },
           diagram: { label: "架构图", desc: "Mermaid 流程图与架构图" },
           compare: { label: "前后对比", desc: "并排或聚焦图片对比" },
           media: { label: "媒体", desc: "嵌入图片、音频或视频" },
+          aiImage: { label: "AI 异步生图", desc: "后台非阻塞出图，满意后再一键导入正文或封面" },
           preview: { label: "原型预览", desc: "隔离沙箱 HTML 预览" },
           baseEmbed: { label: "嵌入多维库", desc: "内嵌多维数据表" },
           issueCard: { label: "工单卡片", desc: "内嵌实时工单状态卡" },
           issueList: { label: "工单列表", desc: "按条件筛选的实时工单列表" },
+          reviewTable: { label: "走查对比表", desc: "问题描述、建议解法与 Before / 建议改法 / After 截图对照表" },
         },
       },
       base: {
@@ -2621,7 +2747,93 @@ export const catalogs = {
         empty: "暂无数据行",
         rowsCount: "{n} 行",
         uncategorized: "未分类",
-        summary: { count: "计数", sum: "求和", avg: "平均", min: "最小", max: "最大" },
+        summary: {
+          count: "计数",
+          countEmpty: "空值数",
+          countFilled: "已填数",
+          percentFilled: "填充率",
+          unique: "唯一值数",
+          sum: "求和",
+          avg: "平均",
+          min: "最小",
+          max: "最大",
+        },
+        drawerSide: "右侧抽屉",
+        drawerModal: "居中宽窗",
+        drawerFull: "全屏页面",
+        promoteToTree: "显示到页面树",
+        hideFromTree: "仅作为表格行页",
+        addColumn: "新增列",
+        columnName: "列名",
+        columnKind: "类型",
+        columnDesc: "字段说明",
+        requiredField: "必填",
+        uniqueField: "唯一值",
+        strictOptions: "严格限制选项",
+        allowCreateOption: "允许新建选项",
+        freezeColumn: "冻结列",
+        deleteColumn: "删除列",
+        deleteRow: "删除行",
+        constraintsTitle: "值域约束",
+        minValue: "最小值",
+        maxValue: "最大值",
+        pattern: "正则格式",
+        formulaPlaceholder: "如 {单价} * {数量}",
+        agentPrompt: "Agent 提示词模板",
+        optionsList: "候选项",
+        toolbarFilter: "筛选",
+        toolbarSort: "排序",
+        toolbarGroup: "分组",
+        toolbarFields: "字段",
+        toolbarSearch: "搜索",
+        addView: "新建视图",
+        addFilterRule: "添加条件",
+        addSortRule: "添加排序",
+        conjunctionAnd: "且 (AND)",
+        conjunctionOr: "或 (OR)",
+        hideEmptyGroups: "隐藏空分组",
+        ascending: "升序",
+        descending: "降序",
+        noSorts: "暂未设置排序规则",
+        noFilters: "暂未设置筛选条件",
+        gallerySettings: "画廊陈列",
+        coverColumn: "封面列",
+        aspectRatio: "画幅比例",
+        aspect2x3: "2:3 竖版书封",
+        aspect16x9: "16:9 横版海报",
+        aspect1x1: "1:1 方卡",
+        aspectAuto: "自动",
+        cardFit: "填充方式",
+        fitCover: "裁切铺满",
+        fitContain: "完整显示",
+        agentStatus: {
+          idle: "待执行",
+          queued: "排队中",
+          running: "执行中",
+          working: "处理中",
+          done: "已完成",
+          completed: "已完成",
+          spawned: "已派单",
+          failed: "失败",
+          error: "出错",
+        },
+        kinds: {
+          text: "文本",
+          number: "数字",
+          select: "单选",
+          multiSelect: "多选",
+          date: "日期",
+          checkbox: "复选",
+          media: "媒体",
+          issueRef: "工单",
+          agentRef: "角色",
+          agentAction: "Agent 动作",
+          noteRef: "笔记",
+          formula: "公式",
+          rating: "评分",
+          progress: "进度",
+          url: "网址",
+        },
       },
       media: {
         storyboard: "分镜板",
@@ -2775,6 +2987,109 @@ export const catalogs = {
         nameRequired: "请先输入应用名称",
         unavailable: "当前宿主不支持安装本地桌面应用",
       },
+      cover: {
+        add: "添加封面",
+        change: "更换封面",
+        reposition: "调整位置",
+        repositionDone: "完成调焦",
+        remove: "移除封面",
+        presets: "纸雕横幅",
+        presetMorning: "晨曦山谷",
+        presetDay: "晴昼农庄",
+        presetEvening: "日落暮色",
+        presetNight: "星夜农场",
+        presetPaper: "棉纸纹理",
+        upload: "本地图片",
+        fromLibrary: "媒体库",
+        fromAi: "AI 生成",
+        saved: "封面已更新",
+        removed: "封面已移除",
+      },
+      aiImage: {
+        title: "AI 配图生成",
+        promptPlaceholder: "描述画面构图、风格与细节，回车开始生成…",
+        generate: "开始生成",
+        generating: "正在后台绘制，可继续编辑正文…",
+        queued: "排队等待生图中…",
+        failed: "生成未能完成",
+        cancel: "取消生成",
+        retry: "换一张",
+        importBlock: "导入进正文",
+        setAsCover: "设为封面",
+        autoImport: "自动导入",
+        dismiss: "收起",
+        imported: "已导入笔记资源目录",
+      },
+      typst: {
+        titlePlaceholder: "Typst 模块标题（可选）",
+        editSource: "编辑源码",
+        done: "完成预览",
+        diagnostics: "第 {line} 行第 {col} 列：{message}",
+        rendering: "正在排版…",
+        snippetMath: "多行推导",
+        snippetTable: "三线表",
+        snippetAlgo: "算法框",
+        snippetPlot: "矢量框图",
+      },
+      export: {
+        pdfDoc: "导出 PDF 文档",
+        pdfSlides: "导出 PDF 演示讲义",
+        markdown: "导出 Markdown",
+        longPng: "导出长图",
+        pdfReady: "PDF 已导出（{pages} 页）",
+        pngReady: "长图已导出",
+      },
+      svgStage: {
+        titlePlaceholder: "架构画布标题（可选）",
+        allSteps: "全览",
+        stepLabel: "第 {step} 步",
+        stepPrefix: "第 {step} 步：{title}",
+        selectNodeHint: "点击架构节点或切换步骤以查看详细说明",
+        editSource: "编辑画布源码",
+        done: "完成编辑",
+        svgLabel: "SVG 源码",
+        widgetLabel: "联动控件配置",
+        linkedControl: "联动状态",
+      },
+      embed: {
+        facadeNotice: "点击按需加载 · 零后台常驻网页视图",
+        loadPlayer: "加载播放器",
+        unloadPlayer: "收起播放器",
+        openExternal: "在浏览器打开",
+        refreshMeta: "刷新元数据",
+        loadingMeta: "正在解析页面信息…",
+        upgradeCard: "转为富卡片",
+        upgradePlayer: "内嵌播放器",
+        keepLink: "保留链接",
+        pasteHint: "检测到外部链接，是否转换为富嵌入组件？",
+      },
+      dolly: {
+        titlePlaceholder: "动效场景标题（可选）",
+        play: "播放",
+        pause: "暂停",
+        replay: "重播",
+        loop: "循环",
+        timeReadout: "{current} / {total} 秒",
+        editScene: "编辑场景脚本",
+        done: "完成编辑",
+        templateFlow: "架构流动画",
+        templateSpring: "弹簧卡片",
+        templateSvgDraw: "SVG 描边生长",
+        invalidScene: "仅支持 2D 与 SVG 子集，已拒绝 3D 或 Metal 指令",
+      },
+      widget: {
+        modePreview: "效果视图",
+        modeSource: "源码",
+        modeState: "状态检查器",
+        resetState: "重置状态",
+        askAgentFix: "让 Agent 修复源码",
+        faultTitle: "小程序已安全隔离",
+        timeoutError: "执行超时（已超过 25ms 时间片限制）",
+        oomError: "内存超限（已触发 16MiB 沙箱上限）",
+        emptySource: "编写 vv.ui 导出函数以启动 QuickJS 小程序",
+        stateEmpty: "暂无协同状态键值",
+        saveSource: "应用源码",
+      },
     },
     "web.orchestrator": {
       looks: {
@@ -2860,11 +3175,38 @@ export const catalogs = {
       unverifiedModelTag: "未在目录中",
       capability: { chat: "Chat 对话", asr: "ASR 听写", tts: "TTS 语音", realtime: "Realtime 实时", vision: "Vision 视觉", image: "Image 生图" },
       vendorHint: {
-        deepseek: "DeepSeek 大模型（主助手对话、文本润色）",
+        deepseek: "DeepSeek 大模型（主助手对话、思考链与文本润色）",
         minimax: "MiniMax 文本、语音与多模态模型",
         moss: "MOSS 语音听写（ASR）、语音合成（TTS）、实时通话、视觉与生图",
+        kimi: "Kimi (Moonshot) 长上下文与 $web_search 联网模型",
+        openrouter: "OpenRouter 多模型聚合路由与在线检索通道",
+        qwen: "阿里百炼通义千问（Qwen / Qwen-VL / 万相）",
+        zhipu: "智谱 GLM 大模型（GLM-4 / CogView / 推理模型）",
+        siliconflow: "硅基流动（SiliconFlow）国内开源模型高速推理网关",
+        doubao: "字节跳动豆包（火山方舟 Ark）对话与视觉模型",
         openai: "OpenAI GPT、Whisper、TTS 与图像模型",
         anthropic: "Anthropic Claude 对话与视觉理解模型",
+        gemini: "Google Gemini 原生思考与检索增强模型",
+        grok: "xAI Grok 对话与推理模型",
+        custom: "任意兼容 OpenAI Chat Completions 协议的自建或中转接口",
+      },
+      addConnection: "添加连接",
+      removeConnection: "移除连接",
+      connectionName: "连接名称",
+      connectionNamePlaceholder: "例如：官方主线路 / 备用网关",
+      webSearchToggle: "原生联网",
+      webSearchHint: "对话时开启模型商原生联网搜索（DeepSeek / Kimi / OpenRouter / Gemini）",
+      searchSectionTitle: "深度搜索（Deep Search）检索源",
+      searchSectionIntro: "为自研 Agent 的多跳检索与网页正文化抓取配置独立搜索服务；未配置密钥时默认使用零配置公开检索回退。",
+      searchEngineLabel: "检索服务",
+      searchBaseUrl: "自托管或兼容接口地址",
+      searchEngine: {
+        auto: "自动选择可用检索源",
+        tavily: "Tavily 联网检索",
+        exa: "Exa 语义检索",
+        brave: "Brave 网页检索",
+        bocha: "博查 Bocha 中文检索",
+        searxng: "SearXNG 自托管检索",
       },
       use: {
         orchestrator: "主助手对话",
@@ -3453,7 +3795,6 @@ export const catalogs = {
       },
       github: {
         noGh: "未安装（可选）",
-        note: "配置 GitHub Token 直连或使用本机 gh 命令行登录后，即可在项目交付时自动推送并创建或合并 PR。",
         recheck: "重新检测",
         status: "连接状态",
         statusHint: "优先使用 GitHub Token 直连，未配置时回退到本机 gh 登录",
@@ -3471,24 +3812,52 @@ export const catalogs = {
       nav: {
         label: "设置的分区",
         search: "搜索设置…",
-        profile: "个人资料",
-        general: "通用",
+        searchResults: "匹配的设置项",
+        searchEmpty: "没有匹配的设置项",
+        generalAppearance: "通用与外观",
         appearance: "外观",
         providers: "模型商",
         models: "模型与模型策略",
-        skills: "技能",
+        modelsVoice: "模型与语音",
+        capabilities: "记忆与能力",
         mcp: "MCP 接入",
-        voice: "语音与通话",
         remote: "远程访问",
-        data: "数据与存储",
-        about: "关于",
-        memory: "记忆",
+        dataAbout: "数据与关于",
         chat: "聊天通道",
+        integrations: "连接与集成",
         width: "导航的宽窄（拖动，双击回默认）",
-        groupWorkspace: "个人与项目",
+        groupWorkspace: "工作台与能力",
         groupConnect: "连接与集成",
         groupAbout: "数据与关于",
       },
+      generalAppearance: { intro: "设置个人名片、界面语言、默认启动页、主题外观、动效与终端字体。" },
+      modelsVoice: {
+        intro: "统一管理模型商 API 密钥、各业务场景主备选模型策略与 MOSS Live 实时语音试音台。",
+        tabPolicy: "场景策略",
+        tabProviders: "模型商密钥",
+        tabVoice: "语音试音台",
+      },
+      capabilitiesSection: {
+        intro: "管理外部记忆来源与内置/扩展技能目录；可按需前往环境与队友页面。",
+        tabMemory: "外部记忆",
+        tabSkills: "技能目录",
+        jumpRuntimes: "前往环境",
+        jumpAgents: "前往队友",
+      },
+      integrations: {
+        intro: "以卡片总览与按需展开管理 MCP 工具接入、GitHub 交付凭据、聊天通道与远程设备配对。",
+        back: "所有集成",
+        configure: "配置",
+        mcpHint: "一键写入本地编码工具 MCP 配置或查看连接参数",
+        githubHint: "PR 推送与代码检查所用 Token 与 gh 登录状态",
+        chatHint: "微信、飞书与 QQ 对话接入及配对状态",
+        remoteHint: "手机端与远程设备局域网 / Tailscale 接入配对",
+        readyCount: "{installed}/{total} 已接入",
+        chatReady: "多平台通道",
+        remoteEnabled: "已开启 · {n} 台设备",
+        remoteDisabled: "已关闭",
+      },
+      dataAboutSection: { intro: "查看服务端版本、桌面自动更新、命令行安装状态、本机目录与存储后端。" },
       words: {
         profile: "个人资料 头像 昵称 签名 avatar profile display name",
         general: "语言 language 启动 打开 工作台 农场",
@@ -3507,15 +3876,34 @@ export const catalogs = {
       },
       scope: { farm: "对整个 VibeValley", device: "只对这台设备" },
       general: {
-        intro: "调整界面语言与启动默认页面。",
         languageHint: "界面、主助手和执行会话说的话都用它",
         startupTitle: "启动",
         start: "启动时打开",
         startHint: "打开应用、或者打开首页时先进哪里",
         starts: { workbench: "工作台", farm: "农场" },
+        islandTitle: "灵动岛",
+        island: "刘海灵动岛",
+        islandHint: "在 Mac 刘海区域显示进行中与待验收工单；若与其他刘海工具抢占可关闭",
+        islandTrigger: "自动显现时机",
+        islandTriggerAlways: "始终显示",
+        islandTriggerActive: "运行或等待时",
+        islandTriggerAlerts: "仅提问与异常",
+        islandStyle: "收起态样式",
+        islandStyleAvatars: "头像 + 实时动作",
+        islandStyleDots: "紧凑徽点",
+        islandStyleBar: "极简色条",
+        islandRedact: "隐藏敏感路径与命令细节",
+        islandRedactHint: "在刘海条里只展示工作状态类别，不显示具体文件名或命令内容",
+        islandPreview: "收起态实时预览",
+        islandAgentsTitle: "队友展示策略",
+        islandAgentsHint: "为每个队友单独设置灵动岛跟随级别、状态环强调色与环境角标",
+        islandPolicyPinned: "置顶常显",
+        islandPolicyNormal: "标准跟随",
+        islandPolicyAlertsOnly: "仅提问与异常",
+        islandPolicyMuted: "静默隐藏",
+        islandShowEngineBadge: "环境角标",
       },
       appearance: {
-        intro: "自定义主题配色、动效偏好、界面缩放与终端字体。",
         theme: "主题",
         themeHint: "跟随系统时随电脑的浅色和深色变",
         themes: { light: "浅色", dark: "深色", system: "跟随系统" },
@@ -3543,7 +3931,6 @@ export const catalogs = {
         fontApplyFailed: "应用字体设置失败",
       },
       profile: {
-        intro: "设置你在工作台顶部导航和总览仪表盘中的显示名称、简介与头像。",
         preview: "导航栏预览",
         identity: "身份信息",
         displayName: "显示名称",
@@ -3563,8 +3950,6 @@ export const catalogs = {
       },
       mcp: {
         intro: "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
-        transport: "默认传输方式",
-        transportHint: "stdio 走本机命令行进程（完整读写权限）；streamableHttp 连接运行中的服务端 /mcp 端点",
         detected: "已检测到应用",
         notDetected: "未检测到",
         statusInstalled: "已接入 ({transport})",
@@ -3581,10 +3966,22 @@ export const catalogs = {
         uninstalledToast: "已从 {label} 移除 VibeValley MCP",
         configPath: "配置文件",
         snippet: "配置片段",
+        showSnippet: "查看配置片段",
+        hideSnippet: "收起配置片段",
         refresh: "重新检测",
+        projectScopeTitle: "目标工作区仓库",
+        projectScopeHint: "配置写入所选仓库根目录下的项目级局部文件，不污染本机全局配置或其他项目",
+        selectRepo: "选择工作区仓库",
+        noRepoSelected: "请先在「工作区」挂载至少一个仓库，或下方复制项目级局部配置片段",
+        gitExcludeLabel: "同时加入 .git/info/exclude",
+        gitExcludeHint: "在本机 Git 排除该配置文件，避免把本机端口误提交到团队仓库",
+        httpEndpoint: "Streamable HTTP 端点",
+        legacyGlobalTitle: "检测到旧版全局配置残留",
+        legacyGlobalBody: "检测到 $HOME 全局配置目录下仍有历史 vibevalley 条目，建议清理以防跨项目端口冲突",
+        cleanupLegacyGlobal: "一键清理全局残留",
+        cleanedLegacyToast: "已清理 {count} 处旧版全局 MCP 配置",
       },
       data: {
-        intro: "查看本机数据目录、Git 仓库路径以及当前存储后端。",
         storageTitle: "存储后端",
         backend: "当前后端",
         backendHint: "附件、媒体输入与笔记目录的底层存储后端",
@@ -3596,7 +3993,6 @@ export const catalogs = {
       models: { intro: "按场景选择主选模型与备选回退策略；仅从已配置并拉取到可用模型的模型商中选择。" },
       memory: { intro: "执行会话还能去外面的记忆来源里查、往里记。" },
       about: {
-        intro: "查看服务端版本、桌面自动更新状态与命令行工具安装情况。",
         version: "版本",
         versionHint: "这台电脑上的服务端",
         files: "文件",
@@ -3960,13 +4356,6 @@ export const catalogs = {
         orchestratorLabel: "主助手",
         nativeCall: "MOSS Live 实时通话",
         nativeNotice: "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；双方最终字幕记进默认频道。离开本页会挂断。",
-        configTitle: "模型与密钥配置",
-        configNote: "实时语音与播报",
-        accountLabel: "MOSS 连接",
-        accountHint: "用于实时通话、语音合成与听写的账号",
-        addConnection: "新建 MOSS 连接",
-        keyLabel: "API 密钥",
-        keyHint: "密钥仅存于本机设置，保存后生效",
         liveModel: "实时通话模型（Live）",
         liveModelHint: "用于 MOSS Live 对话与实时流式听写",
         speechModel: "语音合成模型（Speech）",
@@ -3978,8 +4367,9 @@ export const catalogs = {
         voicesHint: "保存语音合成连接后自动拉取可用音色",
         voicesCount: "{n} 个可用音色",
         voicesEmpty: "当前连接下暂无可用音色",
-        manageAll: "在「模型与环境」中管理全部连接",
-        saved: "语音设置已保存",
+        manageAll: "在「场景策略」中调整模型",
+        bindingSummaryTitle: "语音模型绑定概览",
+        bindingSummaryNote: "单一真源：模型与密钥统一由「模型与语音」维护",
       },
     },
   },
@@ -5194,7 +5584,7 @@ export const catalogs = {
       },
     },
     "web.farm": {
-      panel: { harvest: "Harvest {name}'s plot", sow: "Sow · plot {plot}", water: "Water {name}", shop: "Farm Shop" },
+      panel: { harvest: "Harvest {name}'s plot", helper: "{name} · Task guide", sow: "Sow · plot {plot}", water: "Water {name}", shop: "Farm Shop" },
       menu: { issues: "Tickets", repos: "Repos" },
       native: { close: "Close", loading: "Loading…" },
       chat: {
@@ -5214,6 +5604,9 @@ export const catalogs = {
         liftRoof: "Lift roof",
         closeRoof: "Close roof",
         resetCamera: "Reset",
+        village: "Village",
+        town: "Town",
+        overview: "Overview",
         phone: "Phone",
         enter: "Enter",
         backToYard: "Back to yard",
@@ -5268,6 +5661,18 @@ export const catalogs = {
         letGo: "Let it go",
         take: "Harvest, merge into {base}",
         resolve: "Have it resolve the conflict",
+      },
+      helper: {
+        idle: "Currently idle and suited for {role} tasks. Sow a new ticket for it or open its profile.",
+        orchestratorIdle: "The lead assistant breaks down requests, dispatches helpers and tracks reviews. Open chat to assign work.",
+        workingOn: "Working on ticket",
+        reviewReady: "Ready for your review and harvest",
+        askingYou: "Waiting for your answer",
+        openIssue: "Open ticket",
+        goReview: "Review ticket",
+        sowWith: "Sow a ticket",
+        openChat: "Talk in chat",
+        openAgents: "View teammate",
       },
       plotOf: "{name}'s plot",
     },
@@ -5383,6 +5788,14 @@ export const catalogs = {
         clearParent: "Clear parent",
         subProgress: "{done} / {total} done",
         compactProgress: "{done}/{total}",
+        dagTitle: "Dependency DAG",
+        filterAll: "All",
+        groupByStatus: "By status",
+        groupByOwner: "By assignee",
+        groupByBlocker: "By blocker",
+        addChildPlaceholder: "Quick-add child issue and press Enter…",
+        addChildAction: "Add sub-issue",
+        openInFull: "Expand DAG",
       },
       owner: {
         label: "Assignee",
@@ -5484,7 +5897,9 @@ export const catalogs = {
         fold: "Fold {group}",
         writeIn: 'Write one in "{group}"',
         empty: "No tickets yet. Press C or click New issue to create one.",
+        emptyTitle: "No tickets yet",
         emptyFiltered: "No tickets match the current filter.",
+        emptyFilteredTitle: "No matching tickets",
       },
       page: {
         pickFirst: "Almost: pick which helper and which repo, then press Start.",
@@ -5843,6 +6258,8 @@ export const catalogs = {
         duplicate: "Duplicate",
         relatedChip: "Related #{n}",
         duplicateChip: "Duplicate #{n}",
+        extraProjects: "Additional projects",
+        channels: "Linked channels",
       },
       digest: {
         title: "Morning Digest",
@@ -5866,7 +6283,6 @@ export const catalogs = {
       make: "Generate",
       makeTitle: "Generate",
       empty: "Nothing here yet",
-      emptyHow: "Generate an image or speech, upload or drop in a file, or ask a helper in a channel to put what it found here.",
       nothingShown: "Nothing matches these filters.",
       drop: "Let go to put it in the library",
       kind: { all: "All", image: "Images", audio: "Audio", video: "Video", other: "Other" },
@@ -5916,6 +6332,15 @@ export const catalogs = {
       content: {
         title: "Notes",
         new: "New",
+        newFromTemplate: "From Template Center…",
+        emptyTitle: "Start with a note or media item",
+        emptyHint: "Write specs in Block Docs, track tables in Base, map flows on Canvas, or install interactive prototypes as desktop apps.",
+        noteTypeHint: {
+          doc: "Structured blocks, tables, math, and slide breaks",
+          base: "Multi-view tables, filters, and Agent columns",
+          canvas: "Infinite board with cards, stickies, and arrows",
+          media: "Audio/video, storyboards, motion, and pins",
+        },
         searchAll: "Search all notes…",
         sidebarToggle: "Toggle notes sidebar",
         recent: "All recent",
@@ -5943,7 +6368,7 @@ export const catalogs = {
           stopAudio: "Stop audio",
         },
         templates: {
-          title: "New note",
+          title: "Template Center",
           search: "Search templates…",
           searchCount: "{n} matching templates",
           empty: "No matching templates",
@@ -5957,7 +6382,7 @@ export const catalogs = {
             ai: "AI media",
           },
           items: {
-            noteBlank: { name: "Blank outline note", desc: "Single-column outline with nesting, todos, and wikilinks" },
+            noteBlank: { name: "Blank block doc", desc: "Start clean and press / for headings, tables, checklists, and links" },
             noteTech: { name: "Tech spec outline", desc: "Context, goals, architecture, and implementation checklist" },
             noteMeeting: { name: "Meeting notes", desc: "Key discussion points, decisions, and follow-up todos" },
             noteDaily: { name: "Daily log", desc: "Today's focus, blockers, and handoff summary" },
@@ -6456,6 +6881,16 @@ export const catalogs = {
             sbS3Scene: "Closing · Built for Flow",
             sbS3Visual: "Close-up of the ring timer and oscilloscope pulsing smoothly inside the standalone applet.",
             sbS3Dialogue: "Offline-safe, instant launch, crafted for daily focus and exploration.",
+            artDocCalloutTitle: "Summary & Constraints",
+            artDocLead: "Capture context, design decisions, and open review items.",
+            artDocColItem: "Deliverable",
+            artDocColOwner: "Lead",
+            artDocColStatus: "Status",
+            artDocRow1: "Design & boundary spec",
+            artDocRow2: "Implementation & theme QA",
+            artDocTodo: "Link related issues and invite reviewers",
+            artProtoBadge: "Sandbox App",
+            artProtoCta: "Run Sample Action",
           },
         },
         search: {
@@ -6657,7 +7092,24 @@ export const catalogs = {
         snapshotNote: "Snapshot",
       },
       tree: { title: "Pages", newRoot: "New page", newChild: "Add subpage", moveToRoot: "Move to top level", empty: "No pages in tree yet" },
-      links: { outgoing: "Outgoing links ({n})", backlinks: "Backlinks ({n})", relation: { link: "link", embed: "embed", ref: "ref" } },
+      links: {
+        outgoing: "Outgoing links ({n})",
+        backlinks: "Backlinks ({n})",
+        agentDiscovered: "Agent discovered · {reason}",
+        removeLink: "Remove link",
+        relation: {
+          link: "link",
+          embed: "embed",
+          mentions: "mention",
+          primary_thread: "primary thread",
+          discusses: "discusses",
+          primary_project: "primary project",
+          in_project: "project",
+          related: "related",
+          duplicate: "duplicate",
+          helper_session: "session",
+        },
+      },
       doc: {
         addBlock: "Add block",
         slidesCount: "{n} slides",
@@ -6675,6 +7127,11 @@ export const catalogs = {
         convertToIssue: "Convert to Issue",
         turnInto: "Turn into",
         add: "Add",
+        groupInsert: "Insert block",
+        insertBefore: "Insert above",
+        insertAfter: "Insert below",
+        groupBlockOptions: "Block options",
+        groupActions: "Actions",
         tocTitle: "Table of Contents",
         tocEmpty: "Add headings to populate outline",
         orderedList: "1. Ordered",
@@ -6713,6 +7170,55 @@ export const catalogs = {
         repoFilter: "Repo filter",
         statusFilter: "Status (e.g. todo)",
         tagFilter: "Tag",
+        chartTabChart: "Chart",
+        chartTabTable: "Data Table",
+        chartExportSvg: "Export SVG",
+        chartExportPng: "Export PNG",
+        chartExportCsv: "Export CSV",
+        chartKindBar: "Bar",
+        chartKindLine: "Line",
+        chartKindArea: "Area",
+        chartLabels: "Labels (comma-separated)",
+        chartSeriesName: "Series",
+        chartAddSeries: "Add series",
+        chartPasteCsv: "Paste CSV / TSV",
+        chartBindBase: "Bind Base source",
+        chartNoBase: "Inline static data",
+        chartLegendSolo: "Click to toggle, Alt+Click to isolate",
+        diagramFitView: "Fit view",
+        diagramCopySource: "Copy source",
+        diagramEditSplit: "Edit diagram",
+        diagramPreviewError: "Syntax error; showing last valid render",
+        baseRowsAll: "All rows",
+        baseRowsLimit: "{n} rows",
+        reviewTemplateTitle: "Visual Review Matrix",
+        reviewDefaultColIssue: "Problem",
+        reviewDefaultColSolution: "Proposed Fix",
+        reviewDefaultColModule: "Module",
+        reviewDefaultColBefore: "Before",
+        reviewDefaultColProposed: "Proposed",
+        reviewDefaultColAfter: "After",
+        reviewDefaultColStatus: "Status",
+        reviewModeSideBySide: "3-Stage Side by Side",
+        reviewModeSlider: "Before / After Slider",
+        reviewPrevRow: "Previous",
+        reviewNextRow: "Next",
+        reviewEmptyStage: "No screenshot",
+        batchSelected: "{n} selected",
+        batchMoveUp: "Move up",
+        batchMoveDown: "Move down",
+        batchDuplicate: "Duplicate",
+        batchDelete: "Delete",
+        batchCopyMd: "Copy as Markdown",
+        columnsUnstack: "Unstack Columns",
+        columnsInsertLeft: "Insert column left",
+        columnsInsertRight: "Insert column right",
+        columnsRemoveCol: "Remove column",
+        columnsResetRatio: "Equalize columns",
+        columnsDropHere: "Drop to split column",
+        suggestionAccept: "Accept (Tab)",
+        suggestionReject: "Dismiss (Esc)",
+        suggestionDiffLabel: "Suggested Edit",
         calloutTones: { info: "Info", tip: "Tip", warn: "Warn", danger: "Danger", note: "Note" },
         slashCat: { basic: "Basic", structure: "Structure & Rich Writing", data: "Data & VibeValley" },
         slash: {
@@ -6730,19 +7236,29 @@ export const catalogs = {
           code: { label: "Code", desc: "Syntax-highlighted code block" },
           table: { label: "Table", desc: "Editable grid with column alignment" },
           bookmark: { label: "Bookmark", desc: "Rich web link card" },
+          embed: { label: "Rich Embed", desc: "YouTube, Bilibili, X/Twitter, and Web privacy facade card" },
           toc: { label: "Table of Contents", desc: "Live outline from document headings" },
           math: { label: "Math Formula", desc: "LaTeX equation block" },
-          columns: { label: "Columns", desc: "Side-by-side 2-3 column layout" },
+          typst: { label: "Typst Typesetting", desc: "Publication-grade equations, three-line tables, and vector layouts" },
+          svgArtifact: { label: "Interactive SVG Stage", desc: "Walkthrough SVG architecture diagram with linked widgets" },
+          motionScene: { label: "Dolly 2D Motion", desc: "Deterministic 2D scene tree & SVG animation in WebView" },
+          columns: { label: "Columns", desc: "Side-by-side 2-4 column layout" },
+          columns2: { label: "2 Columns", desc: "Create a 2-column split layout" },
+          columns3: { label: "3 Columns", desc: "Create a 3-column split layout" },
+          columns4: { label: "4 Columns", desc: "Create a 4-column split layout" },
+          widget: { label: "QuickJS Widget", desc: "Sandboxed native interactive calculator, dashboard, or mini-app" },
           pageBreak: { label: "Slide Page Break", desc: "Split document into presentation slides" },
           kpi: { label: "KPI Metrics", desc: "Numeric metric summary cards" },
           chart: { label: "Chart", desc: "Bar or line chart visualization" },
           diagram: { label: "Diagram", desc: "Mermaid flowchart or architecture diagram" },
           compare: { label: "Before / After Compare", desc: "Visual side-by-side or slider diff" },
           media: { label: "Media", desc: "Image, audio, or video embed" },
+          aiImage: { label: "AI Image", desc: "Generate artwork asynchronously without interrupting typing, then import" },
           preview: { label: "Sandbox Preview", desc: "Isolated HTML prototype preview" },
           baseEmbed: { label: "Base Embed", desc: "Embed a VibeValley Base table" },
           issueCard: { label: "Issue Card", desc: "Embed a live Issue card" },
           issueList: { label: "Issue List", desc: "Filtered live Issue query list" },
+          reviewTable: { label: "Visual Review Table", desc: "Issue, solution, and Before / Proposed / After visual diff table" },
         },
       },
       base: {
@@ -6758,7 +7274,93 @@ export const catalogs = {
         empty: "No rows yet",
         rowsCount: "{n} rows",
         uncategorized: "Uncategorized",
-        summary: { count: "Count", sum: "Sum", avg: "Avg", min: "Min", max: "Max" },
+        summary: {
+          count: "Count",
+          countEmpty: "Empty",
+          countFilled: "Filled",
+          percentFilled: "% Filled",
+          unique: "Unique",
+          sum: "Sum",
+          avg: "Avg",
+          min: "Min",
+          max: "Max",
+        },
+        drawerSide: "Side Drawer",
+        drawerModal: "Center Modal",
+        drawerFull: "Full Page",
+        promoteToTree: "Show in page tree",
+        hideFromTree: "Keep hidden from tree",
+        addColumn: "Add column",
+        columnName: "Column name",
+        columnKind: "Column type",
+        columnDesc: "Description",
+        requiredField: "Required",
+        uniqueField: "Unique",
+        strictOptions: "Strict options",
+        allowCreateOption: "Allow creating options",
+        freezeColumn: "Freeze column",
+        deleteColumn: "Delete column",
+        deleteRow: "Delete row",
+        constraintsTitle: "Constraints",
+        minValue: "Min value",
+        maxValue: "Max value",
+        pattern: "Regex pattern",
+        formulaPlaceholder: "e.g. {Price} * {Qty}",
+        agentPrompt: "Agent prompt template",
+        optionsList: "Options",
+        toolbarFilter: "Filter",
+        toolbarSort: "Sort",
+        toolbarGroup: "Group",
+        toolbarFields: "Fields",
+        toolbarSearch: "Search",
+        addView: "New view",
+        addFilterRule: "Add condition",
+        addSortRule: "Add sort",
+        conjunctionAnd: "AND",
+        conjunctionOr: "OR",
+        hideEmptyGroups: "Hide empty groups",
+        ascending: "Ascending",
+        descending: "Descending",
+        noSorts: "No sort rules yet",
+        noFilters: "No filters active",
+        gallerySettings: "Gallery Shelf",
+        coverColumn: "Cover column",
+        aspectRatio: "Aspect ratio",
+        aspect2x3: "2:3 Book Spine",
+        aspect16x9: "16:9 Wide Poster",
+        aspect1x1: "1:1 Square",
+        aspectAuto: "Auto",
+        cardFit: "Image fit",
+        fitCover: "Cover",
+        fitContain: "Contain",
+        agentStatus: {
+          idle: "Idle",
+          queued: "Queued",
+          running: "Running",
+          working: "Working",
+          done: "Done",
+          completed: "Completed",
+          spawned: "Dispatched",
+          failed: "Failed",
+          error: "Error",
+        },
+        kinds: {
+          text: "Text",
+          number: "Number",
+          select: "Select",
+          multiSelect: "Multi-select",
+          date: "Date",
+          checkbox: "Checkbox",
+          media: "Media",
+          issueRef: "Issue",
+          agentRef: "Agent",
+          agentAction: "Agent Action",
+          noteRef: "Note",
+          formula: "Formula",
+          rating: "Rating",
+          progress: "Progress",
+          url: "URL",
+        },
       },
       media: {
         storyboard: "Storyboard",
@@ -6912,6 +7514,109 @@ export const catalogs = {
         nameRequired: "Enter an app name first",
         unavailable: "Local desktop app installation is unavailable in this host",
       },
+      cover: {
+        add: "Add Cover",
+        change: "Change Cover",
+        reposition: "Reposition",
+        repositionDone: "Save Focus",
+        remove: "Remove",
+        presets: "Papertrails Presets",
+        presetMorning: "Valley Morning",
+        presetDay: "Sunny Farm",
+        presetEvening: "Evening Glow",
+        presetNight: "Night Valley",
+        presetPaper: "Paper Fibre",
+        upload: "Upload Image",
+        fromLibrary: "Media Library",
+        fromAi: "AI Generate",
+        saved: "Cover updated",
+        removed: "Cover removed",
+      },
+      aiImage: {
+        title: "AI Image Studio",
+        promptPlaceholder: "Describe composition, palette, and details…",
+        generate: "Generate",
+        generating: "Generating in background — keep writing…",
+        queued: "Queued for image generation…",
+        failed: "Generation failed",
+        cancel: "Cancel",
+        retry: "Retry",
+        importBlock: "Import to Note",
+        setAsCover: "Set as Cover",
+        autoImport: "Auto-import",
+        dismiss: "Dismiss",
+        imported: "Imported into note assets",
+      },
+      typst: {
+        titlePlaceholder: "Typst section title (optional)",
+        editSource: "Edit Source",
+        done: "Done",
+        diagnostics: "Line {line}, Col {col}: {message}",
+        rendering: "Typesetting…",
+        snippetMath: "Aligned Math",
+        snippetTable: "Booktabs Table",
+        snippetAlgo: "Algorithm Box",
+        snippetPlot: "Vector Diagram",
+      },
+      export: {
+        pdfDoc: "Export PDF (Document)",
+        pdfSlides: "Export PDF (Slides)",
+        markdown: "Export Markdown",
+        longPng: "Export Long PNG",
+        pdfReady: "Exported PDF ({pages} pages)",
+        pngReady: "Exported PNG snapshot",
+      },
+      svgStage: {
+        titlePlaceholder: "Stage title (optional)",
+        allSteps: "Overview",
+        stepLabel: "Step {step}",
+        stepPrefix: "Step {step}: {title}",
+        selectNodeHint: "Click a node or pick a walkthrough step to inspect details",
+        editSource: "Edit Source",
+        done: "Done",
+        svgLabel: "SVG Markup",
+        widgetLabel: "Linked Widget Spec",
+        linkedControl: "Linked State",
+      },
+      embed: {
+        facadeNotice: "Click-to-load · Zero background WebView",
+        loadPlayer: "Load Player",
+        unloadPlayer: "Unload Player",
+        openExternal: "Open Link",
+        refreshMeta: "Refresh Metadata",
+        loadingMeta: "Fetching link metadata…",
+        upgradeCard: "Rich Card",
+        upgradePlayer: "Embed Player",
+        keepLink: "Keep Link",
+        pasteHint: "External URL detected — convert to a rich embed?",
+      },
+      dolly: {
+        titlePlaceholder: "Motion scene title (optional)",
+        play: "Play",
+        pause: "Pause",
+        replay: "Replay",
+        loop: "Loop",
+        timeReadout: "{current}s / {total}s",
+        editScene: "Edit Scene",
+        done: "Done",
+        templateFlow: "Flow Pulse",
+        templateSpring: "Spring Cards",
+        templateSvgDraw: "SVG Stroke Draw",
+        invalidScene: "Only 2D + SVG subset is supported; 3D and Metal constructs are blocked",
+      },
+      widget: {
+        modePreview: "Preview",
+        modeSource: "Source",
+        modeState: "State",
+        resetState: "Reset State",
+        askAgentFix: "Ask Agent to Fix",
+        faultTitle: "Widget Isolated Safely",
+        timeoutError: "Execution timed out (exceeded 25ms CPU budget)",
+        oomError: "Memory limit exceeded (16MiB sandbox cap)",
+        emptySource: "Export a render(state, ctx) function returning vv.ui nodes",
+        stateEmpty: "No collaborative state keys yet",
+        saveSource: "Apply Source",
+      },
     },
     "web.orchestrator": {
       looks: {
@@ -7003,11 +7708,38 @@ export const catalogs = {
       unverifiedModelTag: "Not in catalog",
       capability: { chat: "Chat", asr: "ASR", tts: "TTS", realtime: "Realtime", vision: "Vision", image: "Image" },
       vendorHint: {
-        deepseek: "DeepSeek models for assistant chat and text polish",
+        deepseek: "DeepSeek models for assistant chat, reasoning, and text polish",
         minimax: "MiniMax chat, speech, and multimodal models",
         moss: "MOSS ASR dictation, TTS speech, realtime voice, vision, and image generation",
+        kimi: "Kimi (Moonshot) long-context models with built-in $web_search",
+        openrouter: "OpenRouter multi-model router with live :online search",
+        qwen: "Alibaba Cloud DashScope Qwen chat and multimodal models",
+        zhipu: "Zhipu GLM chat, reasoning, and vision models",
+        siliconflow: "SiliconFlow high-speed open-weight inference gateway",
+        doubao: "ByteDance Doubao (Volcengine Ark) chat and vision models",
         openai: "OpenAI GPT, Whisper, TTS, and image models",
         anthropic: "Anthropic Claude chat and vision models",
+        gemini: "Google Gemini models with native reasoning and Search Grounding",
+        grok: "xAI Grok chat and reasoning models",
+        custom: "Any custom or proxy OpenAI-compatible Chat Completions endpoint",
+      },
+      addConnection: "Add connection",
+      removeConnection: "Remove connection",
+      connectionName: "Connection name",
+      connectionNamePlaceholder: "e.g. Primary or Custom gateway",
+      webSearchToggle: "Native search",
+      webSearchHint: "Enable provider-native web search for this scene (DeepSeek / Kimi / OpenRouter / Gemini)",
+      searchSectionTitle: "Deep Search Backend",
+      searchSectionIntro: "Configure the pluggable web search service for multi-hop Agent Deep Search; falls back cleanly when no key is set.",
+      searchEngineLabel: "Search service",
+      searchBaseUrl: "Self-hosted or custom endpoint URL",
+      searchEngine: {
+        auto: "Auto-select configured search service",
+        tavily: "Tavily Web Search",
+        exa: "Exa Semantic Search",
+        brave: "Brave Web Search",
+        bocha: "Bocha Web Search (CN optimized)",
+        searxng: "SearXNG Self-Hosted",
       },
       use: {
         orchestrator: "Assistant chat",
@@ -7622,7 +8354,6 @@ export const catalogs = {
       },
       github: {
         noGh: "Not installed (optional)",
-        note: "Configure a GitHub Token for direct REST API access or sign in with the local gh CLI to push branches and open or merge PRs for your projects.",
         recheck: "Check again",
         status: "Connection status",
         statusHint: "Uses GitHub Token when configured; falls back to local gh login",
@@ -7640,24 +8371,52 @@ export const catalogs = {
       nav: {
         label: "Settings sections",
         search: "Search settings…",
-        profile: "Profile",
-        general: "General",
+        searchResults: "Matching settings",
+        searchEmpty: "No matching settings",
+        generalAppearance: "General & Appearance",
         appearance: "Appearance",
         providers: "Model Providers",
         models: "Models & Model Policy",
-        skills: "Skills",
+        modelsVoice: "Models & Voice",
+        capabilities: "Memory & Capabilities",
         mcp: "MCP Integrations",
-        voice: "Voice & Calls",
         remote: "Remote Access",
-        data: "Data & Storage",
-        about: "About",
-        memory: "Memory",
+        dataAbout: "Data & About",
         chat: "Chat Channels",
+        integrations: "Connections & Integrations",
         width: "Navigation width (drag; double-click for the default)",
-        groupWorkspace: "Profile & Projects",
+        groupWorkspace: "Workbench & Capabilities",
         groupConnect: "Connections & Integrations",
         groupAbout: "Data & About",
       },
+      generalAppearance: { intro: "Customize your profile card, language, startup screen, theme, animations, and terminal typography." },
+      modelsVoice: {
+        intro: "Manage provider API keys, per-scene primary and fallback model policies, and the MOSS Live voice stage in one place.",
+        tabPolicy: "Scene Policy",
+        tabProviders: "Provider Keys",
+        tabVoice: "Voice Stage",
+      },
+      capabilitiesSection: {
+        intro: "Configure external memory sources and browse built-in or installed skills.",
+        tabMemory: "External Memory",
+        tabSkills: "Skills",
+        jumpRuntimes: "Open Runtimes",
+        jumpAgents: "Open Agents",
+      },
+      integrations: {
+        intro: "Review and configure MCP host integrations, GitHub delivery credentials, chat channels, and remote pairing.",
+        back: "All Integrations",
+        configure: "Configure",
+        mcpHint: "Install VibeValley MCP into local coding tools or copy snippets",
+        githubHint: "Token and local gh CLI authentication for pushing PRs and checks",
+        chatHint: "WeChat, Feishu/Lark, and QQ messaging bridges",
+        remoteHint: "Pair mobile apps and remote clients via LAN or Tailscale",
+        readyCount: "{installed}/{total} installed",
+        chatReady: "Bridges",
+        remoteEnabled: "Enabled · {n} devices",
+        remoteDisabled: "Off",
+      },
+      dataAboutSection: { intro: "Inspect version, desktop auto-updates, CLI installation, local paths, and active storage backend." },
       words: {
         profile: "profile avatar display name tagline bio",
         general: "language start workbench farm startup",
@@ -7677,15 +8436,34 @@ export const catalogs = {
       },
       scope: { farm: "For all of VibeValley", device: "This device only" },
       general: {
-        intro: "Configure interface language and startup behavior.",
         languageHint: "The page, the assistant and the helpers all speak it",
         startupTitle: "Startup",
         start: "Open on start",
         startHint: "Where the app, or the home page, opens",
         starts: { workbench: "Workbench", farm: "Farm" },
+        islandTitle: "Dynamic Island",
+        island: "Notch Dynamic Island",
+        islandHint: "Show active and review-ready tickets in the MacBook notch; turn off if it contends with other notch utilities",
+        islandTrigger: "Show trigger",
+        islandTriggerAlways: "Always",
+        islandTriggerActive: "Active or waiting",
+        islandTriggerAlerts: "Alerts only",
+        islandStyle: "Compact wing style",
+        islandStyleAvatars: "Avatars & action",
+        islandStyleDots: "Count dots",
+        islandStyleBar: "Minimal bar",
+        islandRedact: "Hide file paths & command details",
+        islandRedactHint: "Show activity kind only in the notch wings without revealing paths or commands",
+        islandPreview: "Compact strip preview",
+        islandAgentsTitle: "Per-agent visibility",
+        islandAgentsHint: "Customize notch visibility tier, ring accent color, and engine badge per teammate",
+        islandPolicyPinned: "Pinned",
+        islandPolicyNormal: "Normal",
+        islandPolicyAlertsOnly: "Alerts only",
+        islandPolicyMuted: "Muted",
+        islandShowEngineBadge: "Engine badge",
       },
       appearance: {
-        intro: "Customize theme, animations, interface scale, and terminal font.",
         theme: "Theme",
         themeHint: "With the system, it follows the computer's light and dark",
         themes: { light: "Light", dark: "Dark", system: "System" },
@@ -7713,7 +8491,6 @@ export const catalogs = {
         fontApplyFailed: "Could not apply font settings",
       },
       profile: {
-        intro: "Customize your display name, tagline, and avatar shown in the rail and dashboard.",
         preview: "Rail Preview",
         identity: "Identity",
         displayName: "Display name",
@@ -7733,8 +8510,6 @@ export const catalogs = {
       },
       mcp: {
         intro: "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
-        transport: "Transport",
-        transportHint: "stdio launches the local CLI process (full access); streamableHttp connects to the running server /mcp endpoint",
         detected: "Detected",
         notDetected: "Not detected",
         statusInstalled: "Installed ({transport})",
@@ -7751,10 +8526,22 @@ export const catalogs = {
         uninstalledToast: "Removed VibeValley MCP from {label}",
         configPath: "Config file",
         snippet: "Config snippet",
+        showSnippet: "Show snippet",
+        hideSnippet: "Hide snippet",
         refresh: "Recheck",
+        projectScopeTitle: "Target repository",
+        projectScopeHint: "Writes project-scoped config inside the selected repository root without touching global $HOME configs",
+        selectRepo: "Select workspace repo",
+        noRepoSelected: "Mount at least one repository in Workspace first, or copy the project-local snippet below",
+        gitExcludeLabel: "Add to .git/info/exclude",
+        gitExcludeHint: "Ignore locally in Git so your channel port stays out of commits",
+        httpEndpoint: "Streamable HTTP endpoint",
+        legacyGlobalTitle: "Legacy global MCP config detected",
+        legacyGlobalBody: "Found legacy vibevalley entries in $HOME global host configs; clean up to avoid port conflicts",
+        cleanupLegacyGlobal: "Clean legacy global",
+        cleanedLegacyToast: "Removed {count} legacy global MCP config(s)",
       },
       data: {
-        intro: "Inspect local data paths, repository folders, and the active storage backend.",
         storageTitle: "Storage Backend",
         backend: "Active backend",
         backendHint: "Storage backend for attachments, media inputs, and notes",
@@ -7768,7 +8555,6 @@ export const catalogs = {
       models: { intro: "Configure per-scene primary models and fallback policies from discovered provider models only." },
       memory: { intro: "Helpers can also look things up in, and write to, memory outside VibeValley." },
       about: {
-        intro: "Inspect server version, desktop auto-update status, and CLI installation.",
         version: "Version",
         versionHint: "The server on this machine",
         files: "Files",
@@ -8135,13 +8921,6 @@ export const catalogs = {
         nativeCall: "MOSS Live call",
         nativeNotice:
           "Starting captures your microphone and sends audio to the configured MOSS account; charges may apply. Final transcripts are recorded in chat. Leaving this page hangs up.",
-        configTitle: "Models & API Key",
-        configNote: "Voice & Call",
-        accountLabel: "MOSS connection",
-        accountHint: "Connection backing live calls, speech, and dictation",
-        addConnection: "Add MOSS connection",
-        keyLabel: "API Key",
-        keyHint: "Stored locally in settings; takes effect when saved",
         liveModel: "Live Call Model",
         liveModelHint: "Used for MOSS Live calls and streaming dictation",
         speechModel: "Speech Synthesis Model",
@@ -8153,8 +8932,9 @@ export const catalogs = {
         voicesHint: "Loaded from the saved Speech connection",
         voicesCount: "{n} voices available",
         voicesEmpty: "No voices returned by this connection",
-        manageAll: "Manage all connections in Models & Environments",
-        saved: "Voice settings saved",
+        manageAll: "Adjust models in Scene Policy",
+        bindingSummaryTitle: "Active Voice Bindings",
+        bindingSummaryNote: "Single source of truth under Models & Voice",
       },
     },
   },
@@ -9369,6 +10149,16 @@ export interface Messages {
   "web.farm.harvest.repo": { readonly repo: string | number };
   "web.farm.harvest.resolve": undefined;
   "web.farm.harvest.take": { readonly base: string | number };
+  "web.farm.helper.askingYou": undefined;
+  "web.farm.helper.goReview": undefined;
+  "web.farm.helper.idle": { readonly role: string | number };
+  "web.farm.helper.openAgents": undefined;
+  "web.farm.helper.openChat": undefined;
+  "web.farm.helper.openIssue": undefined;
+  "web.farm.helper.orchestratorIdle": undefined;
+  "web.farm.helper.reviewReady": undefined;
+  "web.farm.helper.sowWith": undefined;
+  "web.farm.helper.workingOn": undefined;
   "web.farm.hud.backToYard": undefined;
   "web.farm.hud.closeRoof": undefined;
   "web.farm.hud.coins": { readonly n: string | number };
@@ -9379,15 +10169,19 @@ export interface Messages {
   "web.farm.hud.liftRoof": undefined;
   "web.farm.hud.night": undefined;
   "web.farm.hud.noon": undefined;
+  "web.farm.hud.overview": undefined;
   "web.farm.hud.phone": undefined;
   "web.farm.hud.resetCamera": undefined;
   "web.farm.hud.shop": undefined;
+  "web.farm.hud.town": undefined;
+  "web.farm.hud.village": undefined;
   "web.farm.hud.workbench": undefined;
   "web.farm.menu.issues": undefined;
   "web.farm.menu.repos": undefined;
   "web.farm.native.close": undefined;
   "web.farm.native.loading": undefined;
   "web.farm.panel.harvest": { readonly name: string | number };
+  "web.farm.panel.helper": { readonly name: string | number };
   "web.farm.panel.shop": undefined;
   "web.farm.panel.sow": { readonly plot: string | number };
   "web.farm.panel.water": { readonly name: string | number };
@@ -9761,10 +10555,18 @@ export interface Messages {
   "web.issue.display.show": undefined;
   "web.issue.error.goSettings": undefined;
   "web.issue.error.missingApiKey": undefined;
+  "web.issue.family.addChildAction": undefined;
+  "web.issue.family.addChildPlaceholder": undefined;
   "web.issue.family.children": undefined;
   "web.issue.family.clearParent": undefined;
   "web.issue.family.compactProgress": { readonly done: string | number; readonly total: string | number };
+  "web.issue.family.dagTitle": undefined;
+  "web.issue.family.filterAll": undefined;
+  "web.issue.family.groupByBlocker": undefined;
+  "web.issue.family.groupByOwner": undefined;
+  "web.issue.family.groupByStatus": undefined;
   "web.issue.family.noParent": undefined;
+  "web.issue.family.openInFull": undefined;
   "web.issue.family.parent": undefined;
   "web.issue.family.subProgress": { readonly done: string | number; readonly total: string | number };
   "web.issue.groupBy.agent": undefined;
@@ -9830,6 +10632,8 @@ export interface Messages {
   "web.issue.list.all": undefined;
   "web.issue.list.empty": undefined;
   "web.issue.list.emptyFiltered": undefined;
+  "web.issue.list.emptyFilteredTitle": undefined;
+  "web.issue.list.emptyTitle": undefined;
   "web.issue.list.fold": { readonly group: string | number };
   "web.issue.list.noRepo": undefined;
   "web.issue.list.unfold": { readonly group: string | number };
@@ -9915,9 +10719,11 @@ export interface Messages {
   "web.issue.receipt.title": undefined;
   "web.issue.receipt.url": undefined;
   "web.issue.receipt.urlPlaceholder": undefined;
+  "web.issue.relations.channels": undefined;
   "web.issue.relations.clear": undefined;
   "web.issue.relations.duplicate": undefined;
   "web.issue.relations.duplicateChip": { readonly n: string | number };
+  "web.issue.relations.extraProjects": undefined;
   "web.issue.relations.none": undefined;
   "web.issue.relations.pick": undefined;
   "web.issue.relations.related": undefined;
@@ -10038,6 +10844,8 @@ export interface Messages {
   "web.issue.trigger.runtime": undefined;
   "web.library.content.artifactType.all": undefined;
   "web.library.content.artifacts": undefined;
+  "web.library.content.emptyHint": undefined;
+  "web.library.content.emptyTitle": undefined;
   "web.library.content.exportArtifact": undefined;
   "web.library.content.inspector.copiedPath": undefined;
   "web.library.content.inspector.copyPath": undefined;
@@ -10050,6 +10858,11 @@ export interface Messages {
   "web.library.content.issueCreated": undefined;
   "web.library.content.media": undefined;
   "web.library.content.new": undefined;
+  "web.library.content.newFromTemplate": undefined;
+  "web.library.content.noteTypeHint.base": undefined;
+  "web.library.content.noteTypeHint.canvas": undefined;
+  "web.library.content.noteTypeHint.doc": undefined;
+  "web.library.content.noteTypeHint.media": undefined;
   "web.library.content.pin": undefined;
   "web.library.content.pinned": undefined;
   "web.library.content.pinnedEmpty": undefined;
@@ -10206,6 +11019,16 @@ export interface Messages {
   "web.library.content.templates.items.wbWorkshop.name": undefined;
   "web.library.content.templates.search": undefined;
   "web.library.content.templates.searchCount": { readonly n: string | number };
+  "web.library.content.templates.seed.artDocCalloutTitle": undefined;
+  "web.library.content.templates.seed.artDocColItem": undefined;
+  "web.library.content.templates.seed.artDocColOwner": undefined;
+  "web.library.content.templates.seed.artDocColStatus": undefined;
+  "web.library.content.templates.seed.artDocLead": undefined;
+  "web.library.content.templates.seed.artDocRow1": undefined;
+  "web.library.content.templates.seed.artDocRow2": undefined;
+  "web.library.content.templates.seed.artDocTodo": undefined;
+  "web.library.content.templates.seed.artProtoBadge": undefined;
+  "web.library.content.templates.seed.artProtoCta": undefined;
   "web.library.content.templates.seed.dashDoraCfrCol": undefined;
   "web.library.content.templates.seed.dashDoraDeployCol": undefined;
   "web.library.content.templates.seed.dashDoraLeadCol": undefined;
@@ -10603,7 +11426,6 @@ export interface Messages {
   "web.library.content.unpinnedToast": undefined;
   "web.library.drop": undefined;
   "web.library.empty": undefined;
-  "web.library.emptyHow": undefined;
   "web.library.from.fetchedPath": { readonly agent: string | number; readonly path: string | number };
   "web.library.from.fetchedUrl": { readonly agent: string | number; readonly url: string | number };
   "web.library.from.generated": { readonly job: string | number };
@@ -10797,6 +11619,19 @@ export interface Messages {
   "web.memory.memory.words": undefined;
   "web.memory.memory.wordsHint": undefined;
   "web.memory.memory.yours": undefined;
+  "web.note.aiImage.autoImport": undefined;
+  "web.note.aiImage.cancel": undefined;
+  "web.note.aiImage.dismiss": undefined;
+  "web.note.aiImage.failed": undefined;
+  "web.note.aiImage.generate": undefined;
+  "web.note.aiImage.generating": undefined;
+  "web.note.aiImage.importBlock": undefined;
+  "web.note.aiImage.imported": undefined;
+  "web.note.aiImage.promptPlaceholder": undefined;
+  "web.note.aiImage.queued": undefined;
+  "web.note.aiImage.retry": undefined;
+  "web.note.aiImage.setAsCover": undefined;
+  "web.note.aiImage.title": undefined;
   "web.note.annotation.addMode": undefined;
   "web.note.annotation.addModeHint": undefined;
   "web.note.annotation.bodyPlaceholder": undefined;
@@ -10846,23 +11681,99 @@ export interface Messages {
   "web.note.applet.unavailable": undefined;
   "web.note.applet.uninstall": undefined;
   "web.note.applet.uninstalledToast": { readonly name: string | number };
+  "web.note.base.addColumn": undefined;
+  "web.note.base.addFilterRule": undefined;
   "web.note.base.addRow": undefined;
+  "web.note.base.addSortRule": undefined;
+  "web.note.base.addView": undefined;
+  "web.note.base.agentPrompt": undefined;
   "web.note.base.agentRanToast": { readonly n: string | number };
+  "web.note.base.agentStatus.completed": undefined;
+  "web.note.base.agentStatus.done": undefined;
+  "web.note.base.agentStatus.error": undefined;
+  "web.note.base.agentStatus.failed": undefined;
+  "web.note.base.agentStatus.idle": undefined;
+  "web.note.base.agentStatus.queued": undefined;
+  "web.note.base.agentStatus.running": undefined;
+  "web.note.base.agentStatus.spawned": undefined;
+  "web.note.base.agentStatus.working": undefined;
+  "web.note.base.allowCreateOption": undefined;
+  "web.note.base.ascending": undefined;
+  "web.note.base.aspect16x9": undefined;
+  "web.note.base.aspect1x1": undefined;
+  "web.note.base.aspect2x3": undefined;
+  "web.note.base.aspectAuto": undefined;
+  "web.note.base.aspectRatio": undefined;
   "web.note.base.board": undefined;
+  "web.note.base.cardFit": undefined;
+  "web.note.base.columnDesc": undefined;
+  "web.note.base.columnKind": undefined;
+  "web.note.base.columnName": undefined;
+  "web.note.base.conjunctionAnd": undefined;
+  "web.note.base.conjunctionOr": undefined;
+  "web.note.base.constraintsTitle": undefined;
+  "web.note.base.coverColumn": undefined;
+  "web.note.base.deleteColumn": undefined;
+  "web.note.base.deleteRow": undefined;
+  "web.note.base.descending": undefined;
+  "web.note.base.drawerFull": undefined;
+  "web.note.base.drawerModal": undefined;
+  "web.note.base.drawerSide": undefined;
   "web.note.base.empty": undefined;
   "web.note.base.filterPlaceholder": undefined;
+  "web.note.base.fitContain": undefined;
+  "web.note.base.fitCover": undefined;
+  "web.note.base.formulaPlaceholder": { readonly Price: string | number; readonly Qty: string | number };
+  "web.note.base.freezeColumn": undefined;
   "web.note.base.gallery": undefined;
+  "web.note.base.gallerySettings": undefined;
+  "web.note.base.hideEmptyGroups": undefined;
+  "web.note.base.hideFromTree": undefined;
+  "web.note.base.kinds.agentAction": undefined;
+  "web.note.base.kinds.agentRef": undefined;
+  "web.note.base.kinds.checkbox": undefined;
+  "web.note.base.kinds.date": undefined;
+  "web.note.base.kinds.formula": undefined;
+  "web.note.base.kinds.issueRef": undefined;
+  "web.note.base.kinds.media": undefined;
+  "web.note.base.kinds.multiSelect": undefined;
+  "web.note.base.kinds.noteRef": undefined;
+  "web.note.base.kinds.number": undefined;
+  "web.note.base.kinds.progress": undefined;
+  "web.note.base.kinds.rating": undefined;
+  "web.note.base.kinds.select": undefined;
+  "web.note.base.kinds.text": undefined;
+  "web.note.base.kinds.url": undefined;
+  "web.note.base.maxValue": undefined;
+  "web.note.base.minValue": undefined;
+  "web.note.base.noFilters": undefined;
+  "web.note.base.noSorts": undefined;
+  "web.note.base.optionsList": undefined;
+  "web.note.base.pattern": undefined;
+  "web.note.base.promoteToTree": undefined;
+  "web.note.base.requiredField": undefined;
   "web.note.base.rowsCount": { readonly n: string | number };
   "web.note.base.runAgentColumn": undefined;
   "web.note.base.runningAgentColumn": undefined;
+  "web.note.base.strictOptions": undefined;
   "web.note.base.summary.avg": undefined;
   "web.note.base.summary.count": undefined;
+  "web.note.base.summary.countEmpty": undefined;
+  "web.note.base.summary.countFilled": undefined;
   "web.note.base.summary.max": undefined;
   "web.note.base.summary.min": undefined;
+  "web.note.base.summary.percentFilled": undefined;
   "web.note.base.summary.sum": undefined;
+  "web.note.base.summary.unique": undefined;
   "web.note.base.table": undefined;
   "web.note.base.timeline": undefined;
+  "web.note.base.toolbarFields": undefined;
+  "web.note.base.toolbarFilter": undefined;
+  "web.note.base.toolbarGroup": undefined;
+  "web.note.base.toolbarSearch": undefined;
+  "web.note.base.toolbarSort": undefined;
   "web.note.base.uncategorized": undefined;
+  "web.note.base.uniqueField": undefined;
   "web.note.blocks.saved": undefined;
   "web.note.blocks.start": undefined;
   "web.note.blocks.user": undefined;
@@ -10871,11 +11782,35 @@ export interface Messages {
   "web.note.canvas.openPage": undefined;
   "web.note.card.open": { readonly title: string | number };
   "web.note.card.version": { readonly version: string | number };
+  "web.note.cover.add": undefined;
+  "web.note.cover.change": undefined;
+  "web.note.cover.fromAi": undefined;
+  "web.note.cover.fromLibrary": undefined;
+  "web.note.cover.presetDay": undefined;
+  "web.note.cover.presetEvening": undefined;
+  "web.note.cover.presetMorning": undefined;
+  "web.note.cover.presetNight": undefined;
+  "web.note.cover.presetPaper": undefined;
+  "web.note.cover.presets": undefined;
+  "web.note.cover.remove": undefined;
+  "web.note.cover.removed": undefined;
+  "web.note.cover.reposition": undefined;
+  "web.note.cover.repositionDone": undefined;
+  "web.note.cover.saved": undefined;
+  "web.note.cover.upload": undefined;
   "web.note.doc.add": undefined;
   "web.note.doc.addBlock": undefined;
   "web.note.doc.addCol": undefined;
   "web.note.doc.addRow": undefined;
   "web.note.doc.attributionPlaceholder": undefined;
+  "web.note.doc.baseRowsAll": undefined;
+  "web.note.doc.baseRowsLimit": { readonly n: string | number };
+  "web.note.doc.batchCopyMd": undefined;
+  "web.note.doc.batchDelete": undefined;
+  "web.note.doc.batchDuplicate": undefined;
+  "web.note.doc.batchMoveDown": undefined;
+  "web.note.doc.batchMoveUp": undefined;
+  "web.note.doc.batchSelected": { readonly n: string | number };
   "web.note.doc.bold": undefined;
   "web.note.doc.bookmarkEdit": undefined;
   "web.note.doc.bookmarkOpen": undefined;
@@ -10886,13 +11821,43 @@ export interface Messages {
   "web.note.doc.calloutTones.note": undefined;
   "web.note.doc.calloutTones.tip": undefined;
   "web.note.doc.calloutTones.warn": undefined;
+  "web.note.doc.chartAddSeries": undefined;
+  "web.note.doc.chartBindBase": undefined;
+  "web.note.doc.chartExportCsv": undefined;
+  "web.note.doc.chartExportPng": undefined;
+  "web.note.doc.chartExportSvg": undefined;
+  "web.note.doc.chartKindArea": undefined;
+  "web.note.doc.chartKindBar": undefined;
+  "web.note.doc.chartKindLine": undefined;
+  "web.note.doc.chartLabels": undefined;
+  "web.note.doc.chartLegendSolo": undefined;
+  "web.note.doc.chartNoBase": undefined;
+  "web.note.doc.chartPasteCsv": undefined;
+  "web.note.doc.chartSeriesName": undefined;
+  "web.note.doc.chartTabChart": undefined;
+  "web.note.doc.chartTabTable": undefined;
   "web.note.doc.columnsCount": { readonly n: string | number };
+  "web.note.doc.columnsDropHere": undefined;
+  "web.note.doc.columnsInsertLeft": undefined;
+  "web.note.doc.columnsInsertRight": undefined;
+  "web.note.doc.columnsRemoveCol": undefined;
+  "web.note.doc.columnsResetRatio": undefined;
+  "web.note.doc.columnsUnstack": undefined;
   "web.note.doc.convertToIssue": undefined;
   "web.note.doc.descOptional": undefined;
+  "web.note.doc.diagramCopySource": undefined;
+  "web.note.doc.diagramEditSplit": undefined;
+  "web.note.doc.diagramFitView": undefined;
+  "web.note.doc.diagramPreviewError": undefined;
   "web.note.doc.duplicate": undefined;
   "web.note.doc.empty": undefined;
+  "web.note.doc.groupActions": undefined;
+  "web.note.doc.groupBlockOptions": undefined;
+  "web.note.doc.groupInsert": undefined;
   "web.note.doc.headingPlaceholder": { readonly level: string | number };
   "web.note.doc.inlineCode": undefined;
+  "web.note.doc.insertAfter": undefined;
+  "web.note.doc.insertBefore": undefined;
   "web.note.doc.issuesTitle": { readonly n: string | number };
   "web.note.doc.italic": undefined;
   "web.note.doc.link": undefined;
@@ -10907,8 +11872,23 @@ export interface Messages {
   "web.note.doc.previewTitle": undefined;
   "web.note.doc.quotePlaceholder": undefined;
   "web.note.doc.repoFilter": undefined;
+  "web.note.doc.reviewDefaultColAfter": undefined;
+  "web.note.doc.reviewDefaultColBefore": undefined;
+  "web.note.doc.reviewDefaultColIssue": undefined;
+  "web.note.doc.reviewDefaultColModule": undefined;
+  "web.note.doc.reviewDefaultColProposed": undefined;
+  "web.note.doc.reviewDefaultColSolution": undefined;
+  "web.note.doc.reviewDefaultColStatus": undefined;
+  "web.note.doc.reviewEmptyStage": undefined;
+  "web.note.doc.reviewModeSideBySide": undefined;
+  "web.note.doc.reviewModeSlider": undefined;
+  "web.note.doc.reviewNextRow": undefined;
+  "web.note.doc.reviewPrevRow": undefined;
+  "web.note.doc.reviewTemplateTitle": undefined;
   "web.note.doc.selectBase": undefined;
   "web.note.doc.selectIssue": undefined;
+  "web.note.doc.slash.aiImage.desc": undefined;
+  "web.note.doc.slash.aiImage.label": undefined;
   "web.note.doc.slash.baseEmbed.desc": undefined;
   "web.note.doc.slash.baseEmbed.label": undefined;
   "web.note.doc.slash.bookmark.desc": undefined;
@@ -10921,12 +11901,20 @@ export interface Messages {
   "web.note.doc.slash.code.label": undefined;
   "web.note.doc.slash.columns.desc": undefined;
   "web.note.doc.slash.columns.label": undefined;
+  "web.note.doc.slash.columns2.desc": undefined;
+  "web.note.doc.slash.columns2.label": undefined;
+  "web.note.doc.slash.columns3.desc": undefined;
+  "web.note.doc.slash.columns3.label": undefined;
+  "web.note.doc.slash.columns4.desc": undefined;
+  "web.note.doc.slash.columns4.label": undefined;
   "web.note.doc.slash.compare.desc": undefined;
   "web.note.doc.slash.compare.label": undefined;
   "web.note.doc.slash.diagram.desc": undefined;
   "web.note.doc.slash.diagram.label": undefined;
   "web.note.doc.slash.divider.desc": undefined;
   "web.note.doc.slash.divider.label": undefined;
+  "web.note.doc.slash.embed.desc": undefined;
+  "web.note.doc.slash.embed.label": undefined;
   "web.note.doc.slash.heading1.desc": undefined;
   "web.note.doc.slash.heading1.label": undefined;
   "web.note.doc.slash.heading2.desc": undefined;
@@ -10947,6 +11935,8 @@ export interface Messages {
   "web.note.doc.slash.math.label": undefined;
   "web.note.doc.slash.media.desc": undefined;
   "web.note.doc.slash.media.label": undefined;
+  "web.note.doc.slash.motionScene.desc": undefined;
+  "web.note.doc.slash.motionScene.label": undefined;
   "web.note.doc.slash.pageBreak.desc": undefined;
   "web.note.doc.slash.pageBreak.label": undefined;
   "web.note.doc.slash.preview.desc": undefined;
@@ -10955,6 +11945,10 @@ export interface Messages {
   "web.note.doc.slash.prose.label": undefined;
   "web.note.doc.slash.quote.desc": undefined;
   "web.note.doc.slash.quote.label": undefined;
+  "web.note.doc.slash.reviewTable.desc": undefined;
+  "web.note.doc.slash.reviewTable.label": undefined;
+  "web.note.doc.slash.svgArtifact.desc": undefined;
+  "web.note.doc.slash.svgArtifact.label": undefined;
   "web.note.doc.slash.table.desc": undefined;
   "web.note.doc.slash.table.label": undefined;
   "web.note.doc.slash.toc.desc": undefined;
@@ -10963,6 +11957,10 @@ export interface Messages {
   "web.note.doc.slash.todo.label": undefined;
   "web.note.doc.slash.toggle.desc": undefined;
   "web.note.doc.slash.toggle.label": undefined;
+  "web.note.doc.slash.typst.desc": undefined;
+  "web.note.doc.slash.typst.label": undefined;
+  "web.note.doc.slash.widget.desc": undefined;
+  "web.note.doc.slash.widget.label": undefined;
   "web.note.doc.slashCat.basic": undefined;
   "web.note.doc.slashCat.data": undefined;
   "web.note.doc.slashCat.structure": undefined;
@@ -10972,6 +11970,9 @@ export interface Messages {
   "web.note.doc.speakerNotesPlaceholder": undefined;
   "web.note.doc.statusFilter": undefined;
   "web.note.doc.strike": undefined;
+  "web.note.doc.suggestionAccept": undefined;
+  "web.note.doc.suggestionDiffLabel": undefined;
+  "web.note.doc.suggestionReject": undefined;
   "web.note.doc.tableAlign": undefined;
   "web.note.doc.tableDeleteCol": undefined;
   "web.note.doc.tableDeleteRow": undefined;
@@ -10987,8 +11988,36 @@ export interface Messages {
   "web.note.doc.toggleBodyPlaceholder": undefined;
   "web.note.doc.toggleTitlePlaceholder": undefined;
   "web.note.doc.turnInto": undefined;
+  "web.note.dolly.done": undefined;
+  "web.note.dolly.editScene": undefined;
+  "web.note.dolly.invalidScene": undefined;
+  "web.note.dolly.loop": undefined;
+  "web.note.dolly.pause": undefined;
+  "web.note.dolly.play": undefined;
+  "web.note.dolly.replay": undefined;
+  "web.note.dolly.templateFlow": undefined;
+  "web.note.dolly.templateSpring": undefined;
+  "web.note.dolly.templateSvgDraw": undefined;
+  "web.note.dolly.timeReadout": { readonly current: string | number; readonly total: string | number };
+  "web.note.dolly.titlePlaceholder": undefined;
   "web.note.edit.save": undefined;
   "web.note.edit.saved": { readonly version: string | number };
+  "web.note.embed.facadeNotice": undefined;
+  "web.note.embed.keepLink": undefined;
+  "web.note.embed.loadPlayer": undefined;
+  "web.note.embed.loadingMeta": undefined;
+  "web.note.embed.openExternal": undefined;
+  "web.note.embed.pasteHint": undefined;
+  "web.note.embed.refreshMeta": undefined;
+  "web.note.embed.unloadPlayer": undefined;
+  "web.note.embed.upgradeCard": undefined;
+  "web.note.embed.upgradePlayer": undefined;
+  "web.note.export.longPng": undefined;
+  "web.note.export.markdown": undefined;
+  "web.note.export.pdfDoc": undefined;
+  "web.note.export.pdfReady": { readonly pages: string | number };
+  "web.note.export.pdfSlides": undefined;
+  "web.note.export.pngReady": undefined;
   "web.note.files.codeMode": undefined;
   "web.note.files.htmlPreviewMode": undefined;
   "web.note.issue.empty": undefined;
@@ -11005,11 +12034,20 @@ export interface Messages {
   "web.note.issue.title": undefined;
   "web.note.issue.unlink": { readonly title: string | number };
   "web.note.issue.unlinkedToast": { readonly title: string | number };
+  "web.note.links.agentDiscovered": { readonly reason: string | number };
   "web.note.links.backlinks": { readonly n: string | number };
   "web.note.links.outgoing": { readonly n: string | number };
+  "web.note.links.relation.discusses": undefined;
+  "web.note.links.relation.duplicate": undefined;
   "web.note.links.relation.embed": undefined;
+  "web.note.links.relation.helper_session": undefined;
+  "web.note.links.relation.in_project": undefined;
   "web.note.links.relation.link": undefined;
-  "web.note.links.relation.ref": undefined;
+  "web.note.links.relation.mentions": undefined;
+  "web.note.links.relation.primary_project": undefined;
+  "web.note.links.relation.primary_thread": undefined;
+  "web.note.links.relation.related": undefined;
+  "web.note.links.removeLink": undefined;
   "web.note.media.animatic": undefined;
   "web.note.media.grid": undefined;
   "web.note.media.loop": undefined;
@@ -11051,6 +12089,16 @@ export interface Messages {
   "web.note.suggestions.delete": undefined;
   "web.note.suggestions.reject": undefined;
   "web.note.suggestions.title": { readonly n: string | number };
+  "web.note.svgStage.allSteps": undefined;
+  "web.note.svgStage.done": undefined;
+  "web.note.svgStage.editSource": undefined;
+  "web.note.svgStage.linkedControl": undefined;
+  "web.note.svgStage.selectNodeHint": undefined;
+  "web.note.svgStage.stepLabel": { readonly step: string | number };
+  "web.note.svgStage.stepPrefix": { readonly step: string | number; readonly title: string | number };
+  "web.note.svgStage.svgLabel": undefined;
+  "web.note.svgStage.titlePlaceholder": undefined;
+  "web.note.svgStage.widgetLabel": undefined;
   "web.note.timeline.backToLive": undefined;
   "web.note.timeline.commits": undefined;
   "web.note.timeline.compact": undefined;
@@ -11078,6 +12126,15 @@ export interface Messages {
   "web.note.types.canvas": undefined;
   "web.note.types.doc": undefined;
   "web.note.types.media": undefined;
+  "web.note.typst.diagnostics": { readonly col: string | number; readonly line: string | number; readonly message: string | number };
+  "web.note.typst.done": undefined;
+  "web.note.typst.editSource": undefined;
+  "web.note.typst.rendering": undefined;
+  "web.note.typst.snippetAlgo": undefined;
+  "web.note.typst.snippetMath": undefined;
+  "web.note.typst.snippetPlot": undefined;
+  "web.note.typst.snippetTable": undefined;
+  "web.note.typst.titlePlaceholder": undefined;
   "web.note.whiteboard.arrow": undefined;
   "web.note.whiteboard.body": undefined;
   "web.note.whiteboard.card": undefined;
@@ -11126,6 +12183,17 @@ export interface Messages {
   "web.note.whiteboard.undo": undefined;
   "web.note.whiteboard.zoomIn": undefined;
   "web.note.whiteboard.zoomOut": undefined;
+  "web.note.widget.askAgentFix": undefined;
+  "web.note.widget.emptySource": undefined;
+  "web.note.widget.faultTitle": undefined;
+  "web.note.widget.modePreview": undefined;
+  "web.note.widget.modeSource": undefined;
+  "web.note.widget.modeState": undefined;
+  "web.note.widget.oomError": undefined;
+  "web.note.widget.resetState": undefined;
+  "web.note.widget.saveSource": undefined;
+  "web.note.widget.stateEmpty": undefined;
+  "web.note.widget.timeoutError": undefined;
   "web.orchestrator.approval.allow": undefined;
   "web.orchestrator.approval.deny": undefined;
   "web.orchestrator.approval.title": undefined;
@@ -11157,6 +12225,7 @@ export interface Messages {
   "web.orchestrator.orchestrator.trajectory": undefined;
   "web.provider.adapted": undefined;
   "web.provider.add": undefined;
+  "web.provider.addConnection": undefined;
   "web.provider.addFallback": undefined;
   "web.provider.baseUrl": undefined;
   "web.provider.baseUrlPlaceholder": { readonly url: string | number };
@@ -11169,6 +12238,8 @@ export interface Messages {
   "web.provider.capability.tts": undefined;
   "web.provider.capability.vision": undefined;
   "web.provider.connectionFor": { readonly use: string | number };
+  "web.provider.connectionName": undefined;
+  "web.provider.connectionNamePlaceholder": undefined;
   "web.provider.connections": undefined;
   "web.provider.console": undefined;
   "web.provider.discover": undefined;
@@ -11205,9 +12276,20 @@ export interface Messages {
   "web.provider.reloadAsk": undefined;
   "web.provider.remove": undefined;
   "web.provider.removeAsk": undefined;
+  "web.provider.removeConnection": undefined;
   "web.provider.removeFallback": undefined;
   "web.provider.saveAndVerify": undefined;
   "web.provider.saveFirst": undefined;
+  "web.provider.searchBaseUrl": undefined;
+  "web.provider.searchEngine.auto": undefined;
+  "web.provider.searchEngine.bocha": undefined;
+  "web.provider.searchEngine.brave": undefined;
+  "web.provider.searchEngine.exa": undefined;
+  "web.provider.searchEngine.searxng": undefined;
+  "web.provider.searchEngine.tavily": undefined;
+  "web.provider.searchEngineLabel": undefined;
+  "web.provider.searchSectionIntro": undefined;
+  "web.provider.searchSectionTitle": undefined;
   "web.provider.speechNotice": undefined;
   "web.provider.title": undefined;
   "web.provider.transcriptionHint": undefined;
@@ -11228,12 +12310,23 @@ export interface Messages {
   "web.provider.uses": undefined;
   "web.provider.usesIntro": undefined;
   "web.provider.vendorHint.anthropic": undefined;
+  "web.provider.vendorHint.custom": undefined;
   "web.provider.vendorHint.deepseek": undefined;
+  "web.provider.vendorHint.doubao": undefined;
+  "web.provider.vendorHint.gemini": undefined;
+  "web.provider.vendorHint.grok": undefined;
+  "web.provider.vendorHint.kimi": undefined;
   "web.provider.vendorHint.minimax": undefined;
   "web.provider.vendorHint.moss": undefined;
   "web.provider.vendorHint.openai": undefined;
+  "web.provider.vendorHint.openrouter": undefined;
+  "web.provider.vendorHint.qwen": undefined;
+  "web.provider.vendorHint.siliconflow": undefined;
+  "web.provider.vendorHint.zhipu": undefined;
   "web.provider.verifiedBadge": { readonly n: string | number };
   "web.provider.verifying": undefined;
+  "web.provider.webSearchHint": undefined;
+  "web.provider.webSearchToggle": undefined;
   "web.provider.words": undefined;
   "web.remote.channel.empty": undefined;
   "web.remote.channel.replyPlaceholder": undefined;
@@ -11809,7 +12902,6 @@ export interface Messages {
   "web.setting.about.home": undefined;
   "web.setting.about.homeHint": undefined;
   "web.setting.about.installing": { readonly next: string | number };
-  "web.setting.about.intro": undefined;
   "web.setting.about.lastChecked": { readonly time: string | number };
   "web.setting.about.manual.diskImage": { readonly next: string | number };
   "web.setting.about.manual.noBuild": { readonly next: string | number };
@@ -11841,7 +12933,6 @@ export interface Messages {
   "web.setting.appearance.fontGroupInstalled": undefined;
   "web.setting.appearance.fontLoadFailed": undefined;
   "web.setting.appearance.fontSearch": undefined;
-  "web.setting.appearance.intro": undefined;
   "web.setting.appearance.monoFont": undefined;
   "web.setting.appearance.monoFontHint": undefined;
   "web.setting.appearance.monoFontRow": undefined;
@@ -11864,13 +12955,18 @@ export interface Messages {
   "web.setting.appearance.themes.dark": undefined;
   "web.setting.appearance.themes.light": undefined;
   "web.setting.appearance.themes.system": undefined;
+  "web.setting.capabilitiesSection.intro": undefined;
+  "web.setting.capabilitiesSection.jumpAgents": undefined;
+  "web.setting.capabilitiesSection.jumpRuntimes": undefined;
+  "web.setting.capabilitiesSection.tabMemory": undefined;
+  "web.setting.capabilitiesSection.tabSkills": undefined;
   "web.setting.data.backend": undefined;
   "web.setting.data.backendHint": undefined;
   "web.setting.data.backendLocalFs": undefined;
   "web.setting.data.backendMemory": undefined;
   "web.setting.data.backendS3": undefined;
-  "web.setting.data.intro": undefined;
   "web.setting.data.storageTitle": undefined;
+  "web.setting.dataAboutSection.intro": undefined;
   "web.setting.feature.call": undefined;
   "web.setting.feature.image": undefined;
   "web.setting.feature.live": undefined;
@@ -11881,13 +12977,34 @@ export interface Messages {
   "web.setting.feature.understanding": undefined;
   "web.setting.feature.vision": undefined;
   "web.setting.feature.voiceDesign": undefined;
-  "web.setting.general.intro": undefined;
+  "web.setting.general.island": undefined;
+  "web.setting.general.islandAgentsHint": undefined;
+  "web.setting.general.islandAgentsTitle": undefined;
+  "web.setting.general.islandHint": undefined;
+  "web.setting.general.islandPolicyAlertsOnly": undefined;
+  "web.setting.general.islandPolicyMuted": undefined;
+  "web.setting.general.islandPolicyNormal": undefined;
+  "web.setting.general.islandPolicyPinned": undefined;
+  "web.setting.general.islandPreview": undefined;
+  "web.setting.general.islandRedact": undefined;
+  "web.setting.general.islandRedactHint": undefined;
+  "web.setting.general.islandShowEngineBadge": undefined;
+  "web.setting.general.islandStyle": undefined;
+  "web.setting.general.islandStyleAvatars": undefined;
+  "web.setting.general.islandStyleBar": undefined;
+  "web.setting.general.islandStyleDots": undefined;
+  "web.setting.general.islandTitle": undefined;
+  "web.setting.general.islandTrigger": undefined;
+  "web.setting.general.islandTriggerActive": undefined;
+  "web.setting.general.islandTriggerAlerts": undefined;
+  "web.setting.general.islandTriggerAlways": undefined;
   "web.setting.general.languageHint": undefined;
   "web.setting.general.start": undefined;
   "web.setting.general.startHint": undefined;
   "web.setting.general.starts.farm": undefined;
   "web.setting.general.starts.workbench": undefined;
   "web.setting.general.startupTitle": undefined;
+  "web.setting.generalAppearance.intro": undefined;
   "web.setting.github.cli": undefined;
   "web.setting.github.cliHint": undefined;
   "web.setting.github.login": undefined;
@@ -11897,7 +13014,6 @@ export interface Messages {
   "web.setting.github.mode.token": undefined;
   "web.setting.github.noGh": undefined;
   "web.setting.github.notLoggedIn": undefined;
-  "web.setting.github.note": undefined;
   "web.setting.github.recheck": undefined;
   "web.setting.github.status": undefined;
   "web.setting.github.statusHint": undefined;
@@ -11905,29 +13021,51 @@ export interface Messages {
   "web.setting.github.tokenConfigured": undefined;
   "web.setting.github.tokenHint": undefined;
   "web.setting.github.tokenPlaceholder": undefined;
+  "web.setting.integrations.back": undefined;
+  "web.setting.integrations.chatHint": undefined;
+  "web.setting.integrations.chatReady": undefined;
+  "web.setting.integrations.configure": undefined;
+  "web.setting.integrations.githubHint": undefined;
+  "web.setting.integrations.intro": undefined;
+  "web.setting.integrations.mcpHint": undefined;
+  "web.setting.integrations.readyCount": { readonly installed: string | number; readonly total: string | number };
+  "web.setting.integrations.remoteDisabled": undefined;
+  "web.setting.integrations.remoteEnabled": { readonly n: string | number };
+  "web.setting.integrations.remoteHint": undefined;
   "web.setting.keys.saved": undefined;
   "web.setting.language.en": undefined;
   "web.setting.language.label": undefined;
   "web.setting.language.line": undefined;
   "web.setting.language.title": undefined;
   "web.setting.language.zh": undefined;
+  "web.setting.mcp.cleanedLegacyToast": { readonly count: string | number };
+  "web.setting.mcp.cleanupLegacyGlobal": undefined;
   "web.setting.mcp.configPath": undefined;
   "web.setting.mcp.copiedSnippet": undefined;
   "web.setting.mcp.copySnippet": undefined;
   "web.setting.mcp.detected": undefined;
+  "web.setting.mcp.gitExcludeHint": undefined;
+  "web.setting.mcp.gitExcludeLabel": undefined;
+  "web.setting.mcp.hideSnippet": undefined;
+  "web.setting.mcp.httpEndpoint": undefined;
   "web.setting.mcp.install": undefined;
   "web.setting.mcp.installedToast": { readonly label: string | number };
   "web.setting.mcp.intro": undefined;
+  "web.setting.mcp.legacyGlobalBody": undefined;
+  "web.setting.mcp.legacyGlobalTitle": undefined;
+  "web.setting.mcp.noRepoSelected": undefined;
   "web.setting.mcp.notDetected": undefined;
+  "web.setting.mcp.projectScopeHint": undefined;
+  "web.setting.mcp.projectScopeTitle": undefined;
   "web.setting.mcp.refresh": undefined;
   "web.setting.mcp.reinstall": undefined;
+  "web.setting.mcp.selectRepo": undefined;
+  "web.setting.mcp.showSnippet": undefined;
   "web.setting.mcp.snippet": undefined;
   "web.setting.mcp.statusInstalled": { readonly transport: string | number };
   "web.setting.mcp.statusNotInstalled": undefined;
   "web.setting.mcp.statusOutdated": { readonly current: string | number };
   "web.setting.mcp.statusUnsupported": undefined;
-  "web.setting.mcp.transport": undefined;
-  "web.setting.mcp.transportHint": undefined;
   "web.setting.mcp.uninstall": undefined;
   "web.setting.mcp.uninstalledToast": { readonly label: string | number };
   "web.setting.mcp.update": undefined;
@@ -11938,24 +13076,28 @@ export interface Messages {
   "web.setting.missing.mossKey": undefined;
   "web.setting.missing.mossOff": undefined;
   "web.setting.models.intro": undefined;
-  "web.setting.nav.about": undefined;
+  "web.setting.modelsVoice.intro": undefined;
+  "web.setting.modelsVoice.tabPolicy": undefined;
+  "web.setting.modelsVoice.tabProviders": undefined;
+  "web.setting.modelsVoice.tabVoice": undefined;
   "web.setting.nav.appearance": undefined;
+  "web.setting.nav.capabilities": undefined;
   "web.setting.nav.chat": undefined;
-  "web.setting.nav.data": undefined;
-  "web.setting.nav.general": undefined;
+  "web.setting.nav.dataAbout": undefined;
+  "web.setting.nav.generalAppearance": undefined;
   "web.setting.nav.groupAbout": undefined;
   "web.setting.nav.groupConnect": undefined;
   "web.setting.nav.groupWorkspace": undefined;
+  "web.setting.nav.integrations": undefined;
   "web.setting.nav.label": undefined;
   "web.setting.nav.mcp": undefined;
-  "web.setting.nav.memory": undefined;
   "web.setting.nav.models": undefined;
-  "web.setting.nav.profile": undefined;
+  "web.setting.nav.modelsVoice": undefined;
   "web.setting.nav.providers": undefined;
   "web.setting.nav.remote": undefined;
   "web.setting.nav.search": undefined;
-  "web.setting.nav.skills": undefined;
-  "web.setting.nav.voice": undefined;
+  "web.setting.nav.searchEmpty": undefined;
+  "web.setting.nav.searchResults": undefined;
   "web.setting.nav.width": undefined;
   "web.setting.profile.avatar": undefined;
   "web.setting.profile.avatarHint": undefined;
@@ -11964,7 +13106,6 @@ export interface Messages {
   "web.setting.profile.displayNameHint": undefined;
   "web.setting.profile.displayNamePlaceholder": undefined;
   "web.setting.profile.identity": undefined;
-  "web.setting.profile.intro": undefined;
   "web.setting.profile.monogram": undefined;
   "web.setting.profile.presets": undefined;
   "web.setting.profile.preview": undefined;
@@ -12268,16 +13409,11 @@ export interface Messages {
   "web.shell.swarm.transcriptRefresh": undefined;
   "web.shell.swarm.transcriptThinking": undefined;
   "web.shell.swarm.transcriptTitle": undefined;
-  "web.voice.moss.accountHint": undefined;
-  "web.voice.moss.accountLabel": undefined;
-  "web.voice.moss.addConnection": undefined;
-  "web.voice.moss.configNote": undefined;
-  "web.voice.moss.configTitle": undefined;
+  "web.voice.moss.bindingSummaryNote": undefined;
+  "web.voice.moss.bindingSummaryTitle": undefined;
   "web.voice.moss.connecting": undefined;
   "web.voice.moss.hangUp": undefined;
   "web.voice.moss.intro": undefined;
-  "web.voice.moss.keyHint": undefined;
-  "web.voice.moss.keyLabel": undefined;
   "web.voice.moss.listeningPrompt": undefined;
   "web.voice.moss.liveModel": undefined;
   "web.voice.moss.liveModelHint": undefined;
@@ -12288,7 +13424,6 @@ export interface Messages {
   "web.voice.moss.nativeNotice": undefined;
   "web.voice.moss.orchestratorLabel": undefined;
   "web.voice.moss.readyPrompt": undefined;
-  "web.voice.moss.saved": undefined;
   "web.voice.moss.speechModel": undefined;
   "web.voice.moss.speechModelHint": undefined;
   "web.voice.moss.talk": undefined;

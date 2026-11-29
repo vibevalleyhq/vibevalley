@@ -41,6 +41,7 @@ impl SessionChat {
 
         {
             let task = ctx.task.clone();
+            let svc = ctx.service.clone();
             let b = board.clone();
             let c = channel.clone();
             let ic = issue_chat.as_ref().map(Arc::downgrade);
@@ -49,6 +50,7 @@ impl SessionChat {
                     return;
                 }
                 let who = who.to_string();
+                let svc = svc.clone();
                 let b = b.clone();
                 let c = c.clone();
                 let ic = ic.clone();
@@ -56,7 +58,7 @@ impl SessionChat {
                     let Some(session) = b.session_async(&who).await.filter(|x| x.is_board_worker() || x.is_direct_talker()) else {
                         return;
                     };
-                    if session.issue_id().is_some() {
+                    if svc.issue_for_session(&session.id).await.ok().flatten().is_some() {
                         if let Some(ic) = ic.as_ref().and_then(std::sync::Weak::upgrade) {
                             ic.ensure_session_thread_async(&session).await;
                         }
@@ -129,7 +131,7 @@ impl SessionChat {
                         sc.withdraw_message_mailbox_async(&message_id).await;
                     }
                     CoordinatorEvent::Lifecycle(SessionLifecycleEvent::Changed(session)) => {
-                        if session.is_direct_talker() && session.issue_id().is_none() {
+                        if session.is_direct_talker() && sc.board.session_engine().session_issue_id_async(&session.id).await.is_none() {
                             seat_direct_session_async(&sc.channel, &session).await;
                         }
                     }
@@ -162,8 +164,10 @@ impl SessionChat {
 
     async fn sync_seats_async(&self) {
         let sessions = self.board.sessions_async().await.unwrap_or_default();
-        for h in sessions.iter().filter(|x| x.is_direct_talker() && x.issue_id().is_none()) {
-            seat_direct_session_async(&self.channel, h).await;
+        for h in sessions.iter().filter(|x| x.is_direct_talker()) {
+            if self.board.session_engine().session_issue_id_async(&h.id).await.is_none() {
+                seat_direct_session_async(&self.channel, h).await;
+            }
         }
         sessions_left_async(&self.board, &self.channel).await;
     }
@@ -182,7 +186,7 @@ impl SessionChat {
                 None => return,
             },
         };
-        if s.is_direct_talker() && s.issue_id().is_none() {
+        if s.is_direct_talker() && self.board.session_engine().session_issue_id_async(&s.id).await.is_none() {
             post_talk_report_async(&self.channel, &s, report).await;
         }
     }
@@ -305,7 +309,7 @@ fn direct_mail_key(agent_id: &str, message_id: &str) -> String {
 fn direct_of_session(channel: &Chat, h: &Session) -> Option<String> {
     let place = channel.place(h.channel_id()?)?;
     let profile = h.profile_id()?;
-    (h.is_direct_talker() && h.issue_id().is_none() && place.r#type == ChannelType::Direct && place.peer == Some(agent_seat_id(profile))).then_some(place.id)
+    (h.is_direct_talker() && place.r#type == ChannelType::Direct && place.peer == Some(agent_seat_id(profile))).then_some(place.id)
 }
 
 async fn seat_direct_session_async(channel: &Chat, h: &Session) {

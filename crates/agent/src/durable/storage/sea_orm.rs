@@ -83,7 +83,7 @@ impl SeaOrmStorage {
             let pg_cfg = durable_postgres_pool_config(url)?;
             let pool = vibevalley_kit::db::engine::connect_postgres_pool(&pg_cfg).await?;
             let conn = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
-            return Self::init(conn, None, true, false, clock).await;
+            Self::init(conn, None, true, false, clock).await
         }
         #[cfg(not(feature = "postgres"))]
         {

@@ -108,16 +108,16 @@ const findLast = <T>(xs: readonly T[] | undefined, test: (x: T) => boolean) => x
 
 export const issueThreadOf = (chat: Chat | undefined, issue: string) => findLast(chat?.channels, (c) => c.subjectKind === "issue" && c.subjectId === issue);
 
-export function sessionThreadOf(chat: Chat | undefined, session: Session) {
-  const issueId = sessionIssueId(session);
+export function sessionThreadOf(chat: Chat | undefined, session: Session, issues: readonly Issue[] = []) {
+  const issueId = sessionIssueId(session.id, issues);
   if (issueId) return issueThreadOf(chat, issueId);
   return findLast(chat?.channels, (c) => c.subjectKind === "talk" && c.subjectId === session.id);
 }
 
-export function threadOwnerOf<S extends Session>(thread: Channel, sessions: readonly S[]): S | undefined {
+export function threadOwnerOf<S extends Session>(thread: Channel, sessions: readonly S[], issues: readonly Issue[] = []): S | undefined {
   switch (thread.subjectKind) {
     case "issue":
-      return findLast(sessions, (h) => sessionIssueId(h) === thread.subjectId);
+      return findLast(sessions, (h) => sessionIssueId(h.id, issues) === thread.subjectId);
     case "talk":
       return sessions.find((h) => h.id === thread.subjectId);
     default:

@@ -93,7 +93,6 @@ struct SessionQueryRow {
 struct RunQueryRow {
     id: String,
     session: String,
-    issue: Option<String>,
     triggered_by: String,
     heard: String,
     started_at: i64,
@@ -133,7 +132,6 @@ fn read_run(r: RunQueryRow) -> DbResult<Run> {
     Ok(Run {
         id: r.id,
         session: r.session,
-        issue: r.issue,
         summary: r.summary,
         started_at: r.started_at,
         ended_at: r.ended_at,
@@ -252,7 +250,6 @@ fn run_select() -> SelectStatement {
     q.columns([
         (r_alias.clone(), session_run::Column::Id),
         (r_alias.clone(), session_run::Column::Session),
-        (r_alias.clone(), session_run::Column::Issue),
         (r_alias.clone(), session_run::Column::TriggeredBy),
         (r_alias.clone(), session_run::Column::Heard),
         (r_alias.clone(), session_run::Column::StartedAt),
@@ -500,25 +497,28 @@ async fn run_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<Run>>
         .transpose()
 }
 
-async fn runs_impl<C: ConnectionTrait>(db: &C, issue: &str) -> DbResult<Vec<Run>> {
+async fn runs_for_sessions_impl<C: ConnectionTrait>(db: &C, session_ids: &[String]) -> DbResult<Vec<Run>> {
+    if session_ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let r_alias = Alias::new("r");
-    let mut stmt = run_select();
-    stmt.and_where(Expr::col((r_alias.clone(), session_run::Column::Issue)).eq(issue))
-        .order_by((r_alias.clone(), session_run::Column::StartedAt), Order::Asc)
-        .order_by_expr(Expr::expr(Func::char_length(Expr::col((r_alias.clone(), session_run::Column::Id)))), Order::Asc)
-        .order_by((r_alias, session_run::Column::Id), Order::Asc);
-    db.query_all(&stmt)
-        .await?
-        .into_iter()
-        .map(|row| RunQueryRow::from_query_result(&row, "").map_err(DbError::from).and_then(read_run))
-        .collect()
+    let mut all = Vec::new();
+    for chunk in session_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
+        let mut stmt = run_select();
+        stmt.and_where(Expr::col((r_alias.clone(), session_run::Column::Session)).is_in(chunk.iter().cloned()));
+        let rows = db.query_all(&stmt).await?;
+        for row in rows {
+            all.push(RunQueryRow::from_query_result(&row, "").map_err(DbError::from).and_then(read_run)?);
+        }
+    }
+    all.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.id.len().cmp(&b.id.len())).then(a.id.cmp(&b.id)));
+    Ok(all)
 }
 
 async fn put_run_impl<C: ConnectionTrait>(db: &C, r: &Run) -> DbResult<()> {
     let model = session_run::ActiveModel {
         id: Set(r.id.clone()),
         session: Set(r.session.clone()),
-        issue: Set(r.issue.clone()),
         triggered_by: Set(db_json(&r.triggered_by)?),
         heard: Set(db_json(&r.heard)?),
         started_at: Set(r.started_at),
@@ -532,7 +532,6 @@ async fn put_run_impl<C: ConnectionTrait>(db: &C, r: &Run) -> DbResult<()> {
     let on_conflict = OnConflict::column(session_run::Column::Id)
         .update_columns([
             session_run::Column::Session,
-            session_run::Column::Issue,
             session_run::Column::TriggeredBy,
             session_run::Column::Heard,
             session_run::Column::StartedAt,
@@ -827,8 +826,8 @@ impl SessionService {
         run_impl(tx, id).await
     }
 
-    pub(crate) async fn runs(&self, issue_id: &str) -> DbResult<Vec<Run>> {
-        runs_impl(self.db.read_conn(), issue_id).await
+    pub(crate) async fn runs_for_sessions(&self, session_ids: &[String]) -> DbResult<Vec<Run>> {
+        runs_for_sessions_impl(self.db.read_conn(), session_ids).await
     }
 
     pub(crate) async fn put_run_in_tx(&self, tx: &Tx, run: &Run) -> DbResult<()> {
@@ -992,6 +991,48 @@ impl SessionService {
 
     pub(crate) async fn drain_passive_context(&self, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
         drain_passive_context_impl(self.db.write_conn(), session_id, at).await
+    }
+
+    pub(crate) async fn has_pending_issue_comments(&self, session_id: &str) -> DbResult<bool> {
+        let source = db_word(&MailboxSource::IssueComment)?;
+        let count = session_mailbox::Entity::find()
+            .filter(session_mailbox::Column::SessionId.eq(session_id))
+            .filter(session_mailbox::Column::Source.eq(source))
+            .filter(session_mailbox::Column::Status.eq("pending"))
+            .count(self.db.read_conn())
+            .await?;
+        Ok(count > 0)
+    }
+
+    pub(crate) async fn claim_pending_issue_comments(&self, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
+        let source = db_word(&MailboxSource::IssueComment)?;
+        let rows = Update::many(session_mailbox::Entity)
+            .col_expr(session_mailbox::Column::Status, Expr::value("claimed"))
+            .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+            .filter(session_mailbox::Column::SessionId.eq(session_id))
+            .filter(session_mailbox::Column::Source.eq(source))
+            .filter(session_mailbox::Column::Status.eq("pending"))
+            .exec_with_returning(self.db.write_conn())
+            .await?;
+        let mut entries: Vec<MailboxEntry> = rows.into_iter().map(read_mailbox_row).collect::<DbResult<_>>()?;
+        entries.sort_by_key(|e| e.id);
+        Ok(entries)
+    }
+
+    pub(crate) async fn requeue_claimed_mailboxes(&self, ids: &[i64], at: i64) -> DbResult<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        for chunk in ids.chunks(super::MAX_SQL_BIND_PARAMS) {
+            Update::many(session_mailbox::Entity)
+                .col_expr(session_mailbox::Column::Status, Expr::value("pending"))
+                .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+                .filter(session_mailbox::Column::Id.is_in(chunk.iter().copied()))
+                .filter(session_mailbox::Column::Status.eq("claimed"))
+                .exec(self.db.write_conn())
+                .await?;
+        }
+        Ok(())
     }
 
     /// Deletes up to `limit` settled mailbox rows (`status NOT IN ('pending', 'claimed')` and `updated_at < before_ms`).

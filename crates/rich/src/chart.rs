@@ -4,27 +4,22 @@
 //! `image(ImageSrc::svg_markup(&svg).size(...))` (never `element::svg`, which drops `<text>`),
 //! cached in a bounded LRU cache keyed by `(hash, spec, dark)`.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::engine::chart::{RenderOptions, ThemeMode as ChartThemeMode, ThemePalette as ChartThemePalette};
+use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, RenderOptions, ThemeMode as ChartThemeMode};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
 use crate::cache::{CacheStats, LruCache, hash_str};
+pub use crate::chart_hit::vv_chart_palette;
+use crate::chart_hit::{
+    filter_chart_spec, inject_chart_title, render_chart_all_hidden_placeholder, render_chart_hover_overlay, render_chart_legend, toggle_series_visibility,
+};
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
-use crate::theme::{AdaptiveUi, DIAGRAM_FONT_SANS};
-
-/// Builds a resolved `crate::engine::chart::ThemePalette` matching `apps/mac/ui/design/theme.json`.
-///
-/// Uses concrete hex colors (zero CSS `var()`) and VibeValley's macOS UI font stack so
-/// `resvg` renders chart axes, legends, and labels accurately.
-pub fn vv_chart_palette(dark: bool) -> ChartThemePalette {
-    let mut palette = if dark { ChartThemePalette::dark() } else { ChartThemePalette::light() };
-    palette.font_family = DIAGRAM_FONT_SANS.to_owned();
-    palette
-}
+use crate::theme::AdaptiveUi;
 
 const CHART_CACHE_CAPACITY: usize = 64;
 /// Chart specs at or above this byte size offload parsing/SVG rendering off the UI thread.
@@ -40,6 +35,7 @@ pub struct RenderedSvg {
     pub width: f32,
     pub height: f32,
     pub label: Option<String>,
+    pub hit_map: ChartHitMap,
 }
 
 impl RenderedSvg {
@@ -50,12 +46,19 @@ impl RenderedSvg {
             width: width.max(1.0),
             height: height.max(1.0),
             label: None,
+            hit_map: ChartHitMap::default(),
         }
     }
 
     /// Attaches an accessibility label to the rendered image.
     pub fn with_label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Attaches normalized interactive hit-test geometry emitted alongside the SVG.
+    pub fn with_hit_map(mut self, hit_map: ChartHitMap) -> Self {
+        self.hit_map = hit_map;
         self
     }
 }
@@ -116,7 +119,7 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
     let label = parsed.title.clone();
     let options = RenderOptions::default().with_theme(ChartThemeMode::resolved(vv_chart_palette(dark)));
     let rendered = crate::engine::chart::render(&parsed, &options).map_err(|err| err.to_string())?;
-    let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32);
+    let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32).with_hit_map(rendered.hit_map);
     if let Some(title) = label.filter(|t| !t.trim().is_empty()) {
         out = out.with_label(title);
     }
@@ -133,6 +136,11 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
 /// using resolved VibeValley warm colors (no CSS variables) and LRU caching.
 pub fn render_chart(spec: &str, dark: bool) -> Result<RenderedSvg, String> {
     render_chart_arc(spec, dark).map(|arc| (*arc).clone())
+}
+
+fn render_parsed_chart_arc(spec: &ChartSpec, dark: bool) -> Result<Arc<RenderedSvg>, String> {
+    let json_spec = serde_json::to_string(spec).map_err(|err| err.to_string())?;
+    render_chart_arc(&json_spec, dark)
 }
 
 /// Props of [`VvChart`].
@@ -173,26 +181,38 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
     let async_result: Signal<ChartAsyncSlot> = signal(None);
     let generation = signal(0u64);
     let latest_gen = Arc::new(AtomicU64::new(0));
+    let hidden_series: Signal<BTreeSet<usize>> = signal(BTreeSet::new());
+    let hover_norm: Signal<Option<(f64, f64)>> = signal(None);
+    let layout_size: Signal<Option<(f32, f32)>> = signal(None);
+    let last_spec = signal(SharedString::default());
 
     let effect_latest_gen = Arc::clone(&latest_gen);
     effect(move || {
         let spec = props.spec.get();
+        let title = props.title.get();
         let is_dark = dark();
 
+        if last_spec.get_untracked() != spec {
+            last_spec.set(spec.clone());
+            hidden_series.set(BTreeSet::new());
+            hover_norm.set(None);
+        }
+
+        let effective_spec = effective_chart_spec_text(spec.as_str(), title.as_deref());
         let next_gen = generation.get_untracked().wrapping_add(1);
         generation.set(next_gen);
         effect_latest_gen.store(next_gen, Ordering::Release);
 
-        if !should_offload_chart(spec.as_str()) || cached_render_chart_arc(spec.as_str(), is_dark).is_some() {
+        if !should_offload_chart(&effective_spec) || cached_render_chart_arc(&effective_spec, is_dark).is_some() {
             async_result.set(None);
             return;
         }
 
         async_result.set(None);
-        let spec_owned = spec.to_string();
         let job_latest_gen = Arc::clone(&effect_latest_gen);
         spawn(async move {
-            let rendered = run_offloaded(move || (job_latest_gen.load(Ordering::Acquire) == next_gen).then(|| render_chart_arc(&spec_owned, is_dark))).await;
+            let rendered =
+                run_offloaded(move || (job_latest_gen.load(Ordering::Acquire) == next_gen).then(|| render_chart_arc(&effective_spec, is_dark))).await;
             if let Some(rendered) = rendered
                 && generation.get_untracked() == next_gen
             {
@@ -207,34 +227,111 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
         let streaming = props.streaming.get();
         let is_dark = dark();
         let fallback_label = title.clone().unwrap_or_else(|| SharedString::from("Chart"));
+        let effective_spec = effective_chart_spec_text(spec.as_str(), title.as_deref());
 
-        let result = if should_offload_chart(spec.as_str()) {
+        let base_result = if should_offload_chart(&effective_spec) {
             let current_gen = generation.get_untracked();
             async_result
                 .with(|slot| match slot {
                     Some((gen_id, res)) if *gen_id == current_gen => Some(res.clone()),
                     Some(_) | None => None,
                 })
-                .or_else(|| cached_render_chart_arc(spec.as_str(), is_dark).map(Ok))
+                .or_else(|| cached_render_chart_arc(&effective_spec, is_dark).map(Ok))
         } else {
-            Some(render_chart_arc(spec.as_str(), is_dark))
+            Some(render_chart_arc(&effective_spec, is_dark))
         };
 
-        match result {
-            Some(Ok(rendered)) => {
-                let width = rendered.width.max(1.0);
-                let height = rendered.height.max(1.0);
-                let label = rendered.label.clone().map(SharedString::from).unwrap_or(fallback_label);
-                let src = ImageSrc::svg_markup(&rendered.svg).size(Size::new(px(width), px(height)));
-                image(src)
-                    .test_id("chart-image")
-                    .role(AccessibilityRole::Image)
-                    .accessible(true)
-                    .label(label)
-                    .w(px(width))
-                    .max_w(relative(1.0))
-                    .aspect_ratio(width / height)
-                    .into_element()
+        match base_result {
+            Some(Ok(base_rendered)) => {
+                let base_series: Vec<ChartSeriesMeta> = base_rendered.hit_map.series.clone();
+                let series_count = base_series.len();
+                let hidden = hidden_series.get();
+                let all_hidden = series_count > 1 && hidden.len() >= series_count;
+
+                let active_rendered = if !hidden.is_empty() && !all_hidden {
+                    if let Ok(mut parsed) = crate::engine::chart::parse_spec(spec.as_str()) {
+                        inject_chart_title(&mut parsed, title.as_deref());
+                        let filtered = filter_chart_spec(&parsed, &hidden, &base_series);
+                        render_parsed_chart_arc(&filtered, is_dark).unwrap_or_else(|_| Arc::clone(&base_rendered))
+                    } else {
+                        Arc::clone(&base_rendered)
+                    }
+                } else {
+                    Arc::clone(&base_rendered)
+                };
+
+                let mut root = view().flex_col().max_w(relative(1.0));
+                if all_hidden {
+                    root = root.child(render_chart_all_hidden_placeholder());
+                } else {
+                    let width = active_rendered.width.max(1.0);
+                    let height = active_rendered.height.max(1.0);
+                    let label = active_rendered.label.clone().map(SharedString::from).unwrap_or(fallback_label);
+                    let src = ImageSrc::svg_markup(&active_rendered.svg).size(Size::new(px(width), px(height)));
+                    let img = image(src)
+                        .test_id("chart-image")
+                        .role(AccessibilityRole::Image)
+                        .accessible(true)
+                        .label(label)
+                        .w(px(width))
+                        .max_w(relative(1.0))
+                        .aspect_ratio(width / height);
+
+                    let current_layout = layout_size.get().unwrap_or((width, height));
+                    let hover_el = hover_norm.get().and_then(|(nx, ny)| {
+                        let empty = BTreeSet::new();
+                        let target = active_rendered.hit_map.hit_test(nx, ny, &empty)?;
+                        Some(render_chart_hover_overlay(
+                            &active_rendered.hit_map,
+                            &target,
+                            current_layout.0,
+                            current_layout.1,
+                        ))
+                    });
+
+                    let mut canvas_box = view()
+                        .relative()
+                        .w(px(width))
+                        .max_w(relative(1.0))
+                        .on_layout(move |b: &Bounds<Points>| {
+                            let lw = b.size.width.0;
+                            let lh = b.size.height.0;
+                            if lw > 1.0 && lh > 1.0 {
+                                let prev = layout_size.get_untracked();
+                                if prev.is_none_or(|(pw, ph)| (pw - lw).abs() > 0.5 || (ph - lh).abs() > 0.5) {
+                                    layout_size.set(Some((lw, lh)));
+                                }
+                            }
+                        })
+                        .on_mouse_move(move |e: &MouseEvent| {
+                            let (lw, lh) = layout_size.get_untracked().unwrap_or((width, height));
+                            if lw > 1.0 && lh > 1.0 {
+                                let nx = f64::from(e.position.x.0 / lw).clamp(0.0, 1.0);
+                                let ny = f64::from(e.position.y.0 / lh).clamp(0.0, 1.0);
+                                hover_norm.set(Some((nx, ny)));
+                            }
+                        })
+                        .on_mouse_leave(move |_: &MouseEvent| {
+                            hover_norm.set(None);
+                        })
+                        .child(img);
+
+                    if let Some(overlay) = hover_el {
+                        canvas_box = canvas_box.child(overlay);
+                    }
+                    root = root.child(canvas_box);
+                }
+
+                if series_count > 1 {
+                    root = root.child(render_chart_legend(&base_series, &hidden, move |idx, alt_solo| {
+                        let mut next = hidden_series.get_untracked();
+                        toggle_series_visibility(&mut next, idx, series_count, alt_solo);
+                        hidden_series.set(next);
+                        hover_norm.set(None);
+                    }));
+                }
+
+                root.into_element()
             }
             Some(Err(_)) if streaming => render_chart_loading(),
             Some(Err(err)) => view()
@@ -246,4 +343,19 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
             None => render_chart_loading(),
         }
     }))
+}
+
+fn effective_chart_spec_text(spec: &str, title: Option<&str>) -> String {
+    let Some(fallback) = title.map(str::trim).filter(|t| !t.is_empty()) else {
+        return spec.to_owned();
+    };
+    let Ok(mut parsed) = crate::engine::chart::parse_spec(spec) else {
+        return spec.to_owned();
+    };
+    let had_title = parsed.title.as_deref().map(str::trim).is_some_and(|t| !t.is_empty());
+    if had_title {
+        return spec.to_owned();
+    }
+    inject_chart_title(&mut parsed, Some(fallback));
+    serde_json::to_string(&parsed).unwrap_or_else(|_| spec.to_owned())
 }

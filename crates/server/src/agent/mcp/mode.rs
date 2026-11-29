@@ -1,7 +1,9 @@
 //! Mode-scoped MCP tool exposure and dispatch port (`执行 / 起草 / 只读问答`).
 
+use std::path::Path;
+
 use serde_json::{Value, json};
-use vibevalley_mcp::ToolDef;
+use vibevalley_mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::Session;
 
 use super::resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire};
@@ -70,12 +72,15 @@ pub fn tool_allowed_in_mode(name: &str, mode: HelperRunMode) -> bool {
             | "note_type_list"
             | "note_type_read"
             | "note_link_list"
+            | "entity_link_list"
             | "note_doc_view"
             | "note_base_view"
             | "note_file_list"
             | "note_file_get"
             | "note_suggestion_list"
             | "library_item_list"
+            | "media_job_get"
+            | "media_job_list"
     );
     match mode {
         HelperRunMode::Execution => !matches!(name, "issue_diff_get" | "issue_review"),
@@ -95,6 +100,16 @@ pub trait ToolDispatchPort: Send + Sync {
     fn helper_tools_for_mode(&self, session: Option<&Session>, _mode: HelperRunMode) -> Vec<ToolSpecWire> {
         self.helper_tools_for(session)
     }
+    fn external_tools(&self) -> Vec<ToolDef> {
+        Vec::new()
+    }
+    fn is_external_tool(&self, _name: &str) -> bool {
+        false
+    }
+    fn call_external_async<'a>(&'a self, _server_home: Option<&'a Path>, name: &'a str, _args_json: &'a str) -> BoxFuture<'a, ToolCallResult> {
+        let msg = format!("unknown tool: {name}");
+        Box::pin(async move { ToolCallResult::error(msg) })
+    }
     fn session_for_token<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Option<Session>>;
     fn session_mode_async<'a>(&'a self, session: &'a Session) -> BoxFuture<'a, HelperRunMode>;
     fn call_helper_async<'a>(&'a self, session: Session, name: &'a str, args_json: &'a str) -> BoxFuture<'a, Result<String, String>>;
@@ -105,9 +120,15 @@ pub trait ToolDispatchPort: Send + Sync {
 }
 
 /// Filters `tools` for `bearer_token`'s agent toolsets and session mode, or returns `None` if the token is unknown.
+///
+/// Loopback callers without a session bearer token receive the external `vv_*` toolset.
 pub async fn tools_for_token_async(dispatch: &dyn ToolDispatchPort, tools: &[ToolDef], bearer_token: Option<&str>) -> Option<Vec<ToolDef>> {
     let token = bearer_token.unwrap_or("");
     if token.is_empty() {
+        let external = dispatch.external_tools();
+        if !external.is_empty() {
+            return Some(external);
+        }
         return Some(tools.to_vec());
     }
     let me = dispatch.session_for_token(token).await?;

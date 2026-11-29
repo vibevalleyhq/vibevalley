@@ -25,7 +25,10 @@ impl Shell {
                 if self.chrome.modal_overlay != active {
                     self.chrome.modal_overlay = active;
                     if active {
+                        crate::host::restore_window_first_responder();
                         window.focus(&self.chrome.workbench.read(cx).focus_handle(cx), cx);
+                    } else {
+                        self.restore_surface_focus(window, cx);
                     }
                     cx.notify();
                 }
@@ -37,12 +40,21 @@ impl Shell {
                 let native_changed = self.chrome.native_workspace != next_native;
                 self.chrome.native_workspace = next_native;
                 if self.chrome.native_workspace {
-                    self.with_workspace_project(window, cx, |_, _, _, _| {});
+                    self.with_workspace_project(window, cx, move |s, _, w, cx| {
+                        if native_changed && s.chrome.native_workspace && !s.chrome.modal_overlay {
+                            s.focus_active_pane(w, cx);
+                        }
+                    });
                 }
                 if !path.starts_with("/farm") {
                     self.chrome.native_diorama = None;
                 }
                 let diorama_changed = had_diorama != self.chrome.native_diorama.is_some();
+                if (native_changed && !self.chrome.native_workspace && self.chrome.native_diorama.is_none())
+                    || (diorama_changed && !self.chrome.native_workspace)
+                {
+                    self.restore_surface_focus(window, cx);
+                }
                 self.sync_devtools_route(&path);
                 if route_changed {
                     self.chrome.last_route = Some(path);
@@ -332,6 +344,7 @@ impl Shell {
                 update_menus(cx);
                 crate::tray::refresh();
                 self.notify_locale(loc, cx);
+                self.refresh_island(cx);
                 self.overlays.locale = Some(loc.to_string());
                 Envelope::void()
             }
@@ -361,6 +374,10 @@ impl Shell {
                 };
                 self.set_motion(motion, cx);
                 Envelope::void()
+            }
+            HostOp::Island(req) => {
+                let updated = self.update_island_settings(req, cx);
+                Envelope::ok(island_info_fields(&updated))
             }
             HostOp::Opening(state) => {
                 if let Some(opening) = &self.overlays.launch {
@@ -796,6 +813,16 @@ impl Shell {
     }
 }
 
+fn island_info_fields(settings: &crate::theme::Settings) -> Value {
+    json!({
+        "islandEnabled": settings.island_enabled,
+        "islandTriggerMode": settings.island_trigger_mode,
+        "islandCompactStyle": settings.island_compact_style,
+        "islandRedactDetails": settings.island_redact_details,
+        "islandAgentPolicies": settings.island_agent_policies,
+    })
+}
+
 fn host_info_payload(settings: &crate::theme::Settings, fonts: &[String]) -> Value {
     json!({
         "name": "desktop",
@@ -808,7 +835,12 @@ fn host_info_payload(settings: &crate::theme::Settings, fonts: &[String]) -> Val
         "uiFontSize": settings.ui_font_size,
         "theme": settings.theme.as_str(),
         "motion": settings.effective_motion().as_str(),
-        "capabilities": ["notify", "tray", "locale", "reveal", "theme", "motion", "font", "opening", "openTerminal", "openUrl", "openFile", "assetsDir", "playAudio", "readFile", "commandLine", "pickFile", "pickFolder", "saveFile", "update", "mossVoice", "applet", "captureWebView", "vdp"],
+        "islandEnabled": settings.island_enabled,
+        "islandTriggerMode": settings.island_trigger_mode,
+        "islandCompactStyle": settings.island_compact_style,
+        "islandRedactDetails": settings.island_redact_details,
+        "islandAgentPolicies": settings.island_agent_policies,
+        "capabilities": ["notify", "tray", "locale", "reveal", "theme", "motion", "island", "font", "opening", "openTerminal", "openUrl", "openFile", "assetsDir", "playAudio", "readFile", "commandLine", "pickFile", "pickFolder", "saveFile", "update", "mossVoice", "applet", "captureWebView", "vdp"],
     })
 }
 
@@ -830,6 +862,7 @@ mod tests {
         for (choice, expected) in [(ThemeChoice::Light, "light"), (ThemeChoice::Dark, "dark"), (ThemeChoice::System, "system")] {
             let settings = Settings {
                 theme: choice,
+                island_enabled: false,
                 ..Settings::default()
             };
             vibevalley_workspace::persist::save_setting(&store, SETTINGS_KEY, &settings)
@@ -838,8 +871,14 @@ mod tests {
             let reloaded: Settings = vibevalley_workspace::persist::load_setting(&store, SETTINGS_KEY).await;
             let info = host_info_payload(&reloaded, &["Menlo".into()]);
             assert_eq!(info["theme"], expected);
+            assert_eq!(info["islandEnabled"], false);
+            assert_eq!(info["islandTriggerMode"], "activeOrWaiting");
+            assert_eq!(info["islandCompactStyle"], "avatarsAndAction");
+            assert_eq!(info["islandRedactDetails"], false);
+            assert_eq!(info["islandAgentPolicies"], serde_json::json!({}));
             let caps = info["capabilities"].as_array().expect("capabilities array");
             assert!(caps.iter().any(|c| c == "theme"));
+            assert!(caps.iter().any(|c| c == "island"));
             assert!(caps.iter().any(|c| c == "applet"));
             assert!(caps.iter().any(|c| c == "captureWebView"));
             assert!(!caps.iter().any(|c| c == "seekAudio" || c == "pcm"));

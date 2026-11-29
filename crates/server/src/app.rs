@@ -64,7 +64,7 @@ pub struct TestInternals<'a> {
     pub game: &'a Arc<Game>,
 }
 
-/// Assembled server handle returned by [`create_app`] / [`create_app_blocking`].
+/// Assembled server handle returned by [`create_app`].
 pub struct App {
     router: Arc<Router>,
 }
@@ -122,11 +122,6 @@ impl App {
         self.router.close_subscriptions();
         self.router.remote.close_async().await;
         self.router.core.close_all_async().await;
-    }
-
-    /// Blocking shutdown wrapper for synchronous callers and tests.
-    pub fn close_blocking(&self) {
-        vibevalley_runtime::rt::block_on(self.close());
     }
 }
 
@@ -358,20 +353,9 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let router = Router::new(core.clone(), remote.clone(), gw);
 
     finish_boot_and_start_feeds(&core.ctx, &core.board, &core.channel, &core.cron, &core.note, &core.game, &core.repo);
-    core.orchestration.note.backfill_issue_bodies_async().await;
     core.ctx.feed.flush().await;
     core.board.refresh_queue_async().await.map_err(|e| failed("the queue")(&e))?;
     remote.restore_if_enabled_async(router.clone()).await;
 
     Ok(App { router })
-}
-
-/// Blocking wrapper around [`create_app`] for process boundaries and synchronous tests.
-pub fn create_app_blocking(config: Config) -> Result<App, StartError> {
-    create_app_with_overrides_blocking(config, Overrides::default())
-}
-
-/// Blocking wrapper around [`create_app_with_overrides`] for synchronous tests.
-pub fn create_app_with_overrides_blocking(config: Config, overrides: Overrides) -> Result<App, StartError> {
-    vibevalley_runtime::rt::block_on(create_app_with_overrides(config, overrides))
 }

@@ -61,12 +61,9 @@ test("Channel composer dictates speech via host.asr* and sends dictated message"
   expect((sent!.payload as { text: string }).text).toBe("Check the logs");
 });
 
-test("Composer dictation works in issue comment box and surfaces ASR refusal cleanly", async () => {
+test("Composer surfaces ASR refusal cleanly when voice transcription is unconfigured", async () => {
   setLocale("en");
-  const issueId =
-    scenarios.typical.state.collab.chat?.channels.find((c) => c.type === "thread" && c.subjectId !== undefined)?.subjectId ??
-    scenarios.typical.state.board.issues[1].id;
-  const fake = fakeHost(scenarios.typical, { route: `/issues/${issueId}`, locale: "en" });
+  const fake = fakeHost(scenarios.typical, { route: "/chat", locale: "en" });
   fake.respond("host.asrStart", () => ({
     bizCode: 100004,
     message: "Bind an enabled connection to MOSS Live or Speech Transcription in AI services first",

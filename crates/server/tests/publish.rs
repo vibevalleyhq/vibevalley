@@ -217,7 +217,7 @@ fn the_repos_check_runs_before_the_push() {
 #[test]
 fn only_the_user_publishes() {
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_server::app::create_app_with_overrides_blocking(
+    let app = vibevalley_runtime::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             probe_runtimes: false,
             tick_crons: false,
@@ -229,14 +229,14 @@ fn only_the_user_publishes() {
             publisher: Some(Arc::new(farm().publisher)),
             ..Default::default()
         },
-    )
+    ))
     .unwrap();
     let asked = json!({ "cwd": "/tmp", "branch": "fix", "sha": "0", "base": "main", "title": "t", "body": "" });
     let e = app.router().call_as(Caller::Remote, "repo.pr.submit", asked);
     // The router's `can` refuses it before the endpoint's own rule does.
     let codes = [vibevalley_protocol::BizCode::Forbidden.code(), vibevalley_protocol::BizCode::RepoRefused.code()];
     assert!(codes.contains(&e.biz_code), "{}", e.message);
-    app.close_blocking();
+    vibevalley_runtime::rt::block_on(app.close());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     use vibevalley_protocol::{Landing, PullRequest, PullRequestState};
     use vibevalley_runtime::oar::{Registry, scripted::ScriptedRuntime};
     use vibevalley_server::Config;
-    use vibevalley_server::app::{Overrides, create_app_with_overrides_blocking};
+    use vibevalley_server::app::{Overrides, create_app_with_overrides};
 
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
@@ -272,7 +272,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     let mut registry = Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
 
-    let started = create_app_with_overrides_blocking(
+    let started = vibevalley_runtime::rt::block_on(create_app_with_overrides(
         Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -286,7 +286,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
             publisher: Some(publisher),
             ..Default::default()
         },
-    )
+    ))
     .unwrap();
 
     let repo_dir = root.join("repos/farm");
@@ -422,7 +422,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
         .unwrap();
     assert_eq!(merged.delivered, Some(Landing::PullRequest));
 
-    started.close_blocking();
+    vibevalley_runtime::rt::block_on(started.close());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -436,7 +436,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     use tokio_util::sync::CancellationToken;
     use vibevalley_protocol::{BizCode, PublishPlatform, PullRequestState};
     use vibevalley_server::Config;
-    use vibevalley_server::app::{Overrides, create_app_with_overrides_blocking};
+    use vibevalley_server::app::{Overrides, create_app_with_overrides};
 
     #[derive(Clone, Default)]
     struct MockPrState {
@@ -548,7 +548,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
         let home = app_home.path().to_path_buf();
         let pub_clone = publisher.clone();
         move || {
-            create_app_with_overrides_blocking(
+            vibevalley_runtime::rt::block_on(create_app_with_overrides(
                 Config {
                     probe_runtimes: false,
                     tick_crons: false,
@@ -560,7 +560,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
                     publisher: Some(pub_clone),
                     ..Default::default()
                 },
-            )
+            ))
             .unwrap()
         }
     })
@@ -600,5 +600,5 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     let refreshed = pull_svc.pull_request_state_async("acme/farm", 7, Some(PublishPlatform::Github)).await.unwrap();
     assert_eq!(refreshed, PullRequestState::Merged);
 
-    tokio::task::spawn_blocking(move || app.close_blocking()).await.unwrap();
+    app.close().await;
 }

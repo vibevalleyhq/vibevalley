@@ -211,7 +211,12 @@ impl TerminalView {
     }
 
     pub(super) fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let was_focused = self.focus.is_focused(window);
         window.focus(&self.focus, cx);
+        cx.stop_propagation();
+        if !was_focused {
+            cx.notify();
+        }
         self.cmd_held = event.modifiers.platform;
         self.plain_click_cell = None;
         if self.dismiss_image_preview() {
@@ -295,6 +300,7 @@ impl TerminalView {
         let at = g.cell_at(event.position);
         let exact = g.cell_at_exact(event.position);
         if self.reports_mouse(event.modifiers) {
+            cx.stop_propagation();
             session.send_mouse(MouseInput {
                 kind: MouseKind::Move,
                 at,
@@ -304,6 +310,7 @@ impl TerminalView {
             return;
         }
         if self.dragging && event.pressed_button == Some(MouseButton::Left) {
+            cx.stop_propagation();
             if let Some((anchor, true)) = self.drag_anchor {
                 if anchor == at {
                     return;
@@ -332,12 +339,16 @@ impl TerminalView {
             _ => return,
         };
         if self.reports_mouse(event.modifiers) && (was_dragging || button != TermButton::Left) {
+            cx.stop_propagation();
             session.send_mouse(MouseInput {
                 kind: MouseKind::Release(button),
                 at: g.cell_at(event.position),
                 mods: mods(event.modifiers),
             });
             return;
+        }
+        if was_dragging {
+            cx.stop_propagation();
         }
         if button == TermButton::Left
             && !self.reports_mouse(event.modifiers)
@@ -347,6 +358,7 @@ impl TerminalView {
             && g.cell_at_exact(event.position) == Some(down_cell)
             && let Some(hit) = self.resolve_link_at(down_cell)
         {
+            cx.stop_propagation();
             cx.emit(TerminalEvent::OpenLink(hit.target));
         }
     }
@@ -364,6 +376,7 @@ impl TerminalView {
         let (Some(session), Some(g)) = (self.session().cloned(), self.geometry) else {
             return;
         };
+        cx.stop_propagation();
         let total = self.scroll_remainder + event.delta.pixel_delta(g.line_height).y;
         let lines = (total / g.line_height).trunc() as i32;
         self.scroll_remainder = total - g.line_height * lines as f32;

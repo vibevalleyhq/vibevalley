@@ -4,6 +4,7 @@ pub mod config;
 pub mod detect;
 pub mod diagram;
 pub mod error;
+pub mod hit_map;
 pub mod layout;
 pub mod measure;
 pub mod preprocess;
@@ -17,6 +18,7 @@ pub use config::DiagramConfig;
 pub use detect::{Detected, DiagramType, MermaidType, detect, detect_diagram};
 pub use diagram::{DEFAULT_LIMIT, DEFAULT_MAX_EDGES, DEFAULT_OUTPUT_LIMIT, DiagramSpec, ParseContext, ParsedDiagram, ParsedModel, Registry, RenderContext};
 pub use error::{ErrorCode, PeleError, SourceLocation};
+pub use hit_map::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use measure::{METRICS_MEASURER, MetricsMeasurer, MonoMeasurer, TextMeasurer, TextStyle};
 pub use svg::theme::{ThemeMode, ThemePalette};
 
@@ -127,6 +129,7 @@ pub struct RenderResult {
     pub width: f64,
     pub height: f64,
     pub links: Vec<LinkInfo>,
+    pub hit_map: DiagramHitMap,
 }
 
 fn default_registry() -> &'static Registry {

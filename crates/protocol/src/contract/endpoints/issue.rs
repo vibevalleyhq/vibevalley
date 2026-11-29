@@ -110,15 +110,6 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         result: Some("AppliedIssue"),
     },
     Endpoint {
-        op: "issue.body.ensure",
-        module: "issue",
-        about: &["id"],
-        can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
-        dry_run: None,
-        input: Some("IssueBodyEnsureInput"),
-        result: Some("IssueBodyEnsureResult"),
-    },
-    Endpoint {
         op: "issue.delete",
         module: "issue",
         about: &["id"],
@@ -300,13 +291,6 @@ pub mod ops {
         const NAME: &'static str = "issue.update";
         type Input = t::IssueUpdateInput;
         type Result = t::AppliedIssue;
-    }
-    /// Lazily materializes or returns an issue's collaborative Block Doc body note.
-    pub struct IssueBodyEnsure;
-    impl Op for IssueBodyEnsure {
-        const NAME: &'static str = "issue.body.ensure";
-        type Input = t::IssueBodyEnsureInput;
-        type Result = t::IssueBodyEnsureResult;
     }
     pub struct IssueDelete;
     impl Op for IssueDelete {

@@ -407,12 +407,6 @@ pub enum ExecutionPolicy {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ContextRef {
     #[serde(rename_all = "camelCase")]
-    Issue {
-        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
-        id: IssueId,
-        refining: Option<bool>,
-    },
-    #[serde(rename_all = "camelCase")]
     Channel { id: String },
     #[serde(rename_all = "camelCase")]
     Note {
@@ -830,8 +824,6 @@ pub struct Run {
     pub id: String,
     #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
     pub session: SessionId,
-    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
-    pub issue: Option<IssueId>,
     pub subagents: Option<SessionSubagents>,
     pub triggered_by: RunTrigger,
     pub heard: Vec<String>,

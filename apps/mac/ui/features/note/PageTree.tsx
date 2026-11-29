@@ -6,7 +6,6 @@ import { type Note, NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/p
 
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
-import { ActiveBar } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
@@ -64,13 +63,15 @@ export function PageTree(props: PageTreeProps) {
   const collapsed = signal<ReadonlySet<string>>(new Set());
   const addMenuOpen = signal(false);
 
-  const byId = computed(() => new Map(props.notes.map((n) => [String(n.id), n])));
+  const visibleNotes = computed(() => props.notes.filter((n) => n.inTree !== false || n.id === props.activeId));
+
+  const byId = computed(() => new Map(visibleNotes().map((n) => [String(n.id), n])));
 
   const childrenMap = computed(() => {
     const known = byId();
     const map = new Map<string, Note[]>();
     const roots: Note[] = [];
-    for (const n of props.notes) {
+    for (const n of visibleNotes()) {
       const pid = n.parentId !== undefined && known.has(n.parentId) && n.parentId !== n.id ? n.parentId : undefined;
       if (pid === undefined) {
         roots.push(n);
@@ -92,7 +93,7 @@ export function PageTree(props: PageTreeProps) {
     if (!q && typeFilter === undefined) return undefined;
     const known = byId();
     const keep = new Set<string>();
-    for (const n of props.notes) {
+    for (const n of visibleNotes()) {
       if (typeFilter !== undefined && n.noteType !== typeFilter) continue;
       if (q && !spelled(n.title, q) && !spelled(noteTypeLabel(n.noteType), q) && !n.noteType.toLowerCase().includes(q)) continue;
       let cur: Note | undefined = n;
@@ -280,7 +281,7 @@ export function PageTree(props: PageTreeProps) {
                   <PageTreeRow
                     row={row()}
                     active={row().note.id === props.activeId}
-                    allNotes={props.notes}
+                    allNotes={visibleNotes()}
                     byId={byId()}
                     busy={act.busy()}
                     onSelect={props.onSelect}
@@ -365,35 +366,34 @@ function PageTreeRow(props: {
     <View
       testID={`page-tree-row-${props.row.note.id}`}
       class={`group relative h-7 flex-row items-center gap-1 rounded-md pr-7 ${props.active ? "bg-selected" : "hover:bg-hover"}`}
-      style={{ paddingLeft: 6 + props.row.depth * 14 }}
+      style={{ paddingLeft: 8 + props.row.depth * 14 }}
     >
-      <If when={props.active}>
-        <ActiveBar />
-      </If>
-      <If when={props.row.hasChildren} else={<View class="size-4 shrink-0" />}>
-        <View
-          role="button"
-          testID={`page-tree-toggle-${props.row.note.id}`}
-          accessibilityLabel={props.row.note.title}
-          accessibilityState={{ expanded: props.row.expanded }}
-          onPress={() => props.onToggleExpand(props.row.note.id)}
-          class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-selected"
-        >
-          <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="faint" />
-        </View>
-      </If>
-
       <View
         role="button"
         testID={`page-tree-item-${props.row.note.id}`}
         accessibilityLabel={props.row.note.title}
         accessibilityState={{ selected: props.active }}
         onPress={() => props.onSelect(props.row.note.id)}
-        class="min-w-0 flex-1 flex-row items-center gap-1.5 py-0.5 focus-visible:outline-2 focus-visible:outline-focus"
+        class="min-w-0 flex-1 flex-row items-center gap-2 py-0.5 focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <Icon name={noteIcon(props.row.note)} size={13} tone={props.active ? "ink" : "muted"} />
+        <View class="size-4 shrink-0 items-center justify-center">
+          <Icon name={noteIcon(props.row.note)} size={13} tone={props.active ? "ink" : "muted"} />
+        </View>
         <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.row.note.title}</Text>
       </View>
+
+      <If when={props.row.hasChildren}>
+        <View
+          role="button"
+          testID={`page-tree-toggle-${props.row.note.id}`}
+          accessibilityLabel={props.row.note.title}
+          accessibilityState={{ expanded: props.row.expanded }}
+          onPress={() => props.onToggleExpand(props.row.note.id)}
+          class="size-5 shrink-0 items-center justify-center rounded-sm hover:bg-selected"
+        >
+          <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="faint" />
+        </View>
+      </If>
 
       <Menu
         open={menuOpen()}

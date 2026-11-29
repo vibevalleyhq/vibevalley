@@ -1,12 +1,15 @@
 import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
-import type { Attachment } from "@vibevalley/protocol";
+import type { Attachment, DocView, Issue, Note } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
-async function mountTodoIssue(overrides?: { attachments?: Attachment[]; description?: string; criteria?: string[]; title?: string }) {
+async function mountTodoIssue(
+  overrides?: { attachments?: Attachment[]; description?: string; criteria?: string[]; title?: string },
+  configure?: (fake: ReturnType<typeof fakeHost>, draftTodo: Issue) => void,
+) {
   const baseTodo =
     scenarios.typical.state.board.issues.find((i) => i.status === "backlog") ?? scenarios.typical.state.board.issues.find((i) => i.status === "todo");
   if (!baseTodo) throw new Error("typical scenario must include a backlog or todo issue");
@@ -40,6 +43,7 @@ async function mountTodoIssue(overrides?: { attachments?: Attachment[]; descript
     const id = (payload as { id?: string } | undefined)?.id ?? "";
     return { path: `/tmp/${id}.png`, type: "image/png", name: `${id}.png` };
   });
+  configure?.(fake, draftTodo);
   const app = await open("../../../app/main.tsx", {
     width: 1200,
     height: 800,
@@ -117,34 +121,63 @@ test("TodoDetail renders issue attachments and persists removed attachments on S
   expect((updateCall?.payload as { attachments?: string[] } | undefined)?.attachments).toEqual(["att-log"]);
 });
 
-test("TodoDetail defaults to preview-first Markdown, Compare, visual criteria checklist, and calm action bar with click-to-edit", async () => {
+test("TodoDetail renders collaborative BlockDoc body with Compare, visual criteria checklist, and inline title edit", async () => {
   const longTitle =
     "Investigate and redesign the multi-repository draft issue title input so titles over sixty characters wrap cleanly without horizontal clipping";
-  const compareMarkdown = [
-    "## Summary",
-    "Render formatted **Markdown** and interactive Before/After visual comparisons directly on draft issues.",
-    "",
-    "```compare",
-    JSON.stringify({
-      title: "Draft Detail Visual Check",
-      before: { attachment: "att-before", label: "Before" },
-      after: { attachment: "att-after", label: "After" },
-    }),
-    "```",
-  ].join("\n");
 
-  const { app, fake } = await mountTodoIssue({
-    title: longTitle,
-    description: compareMarkdown,
-    criteria: ["Markdown headings and Compare slider render by default", "Editing controls toggle inline cleanly"],
-  });
+  const { app, fake } = await mountTodoIssue(
+    {
+      title: longTitle,
+      description: "Render formatted Markdown and interactive Before/After visual comparisons directly on draft issues.",
+      criteria: ["Markdown headings and Compare slider render by default", "Editing controls toggle inline cleanly"],
+    },
+    (f, draftTodo) => {
+      const bodyNote: Note = {
+        id: draftTodo.bodyNoteId,
+        title: longTitle,
+        noteType: "doc",
+        sortOrder: 0,
+        by: "user",
+        byName: "User",
+        version: 1,
+        seq: 1,
+        versions: [],
+        at: SCENARIO_NOW - 10_000,
+        updated: SCENARIO_NOW - 1_000,
+      };
+      const docView: DocView = {
+        noteId: draftTodo.bodyNoteId,
+        title: longTitle,
+        blocks: [
+          { id: "h1", type: "heading", level: 2, text: "Summary" },
+          { id: "p1", type: "prose", text: "Render formatted Markdown and interactive Before/After visual comparisons directly on draft issues." },
+          {
+            id: "cmp1",
+            type: "compare",
+            title: "Draft Detail Visual Check",
+            beforeLabel: "Before",
+            beforeAsset: "att-before",
+            afterLabel: "After",
+            afterAsset: "att-after",
+          },
+        ],
+        wordCount: 16,
+        slideCount: 0,
+        extractedLinks: [],
+      };
+      f.respond("note.get", () => bodyNote);
+      f.respond("note.doc.view", () => docView);
+      f.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+      f.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+      f.respond("note.suggestion.list", () => []);
+    },
+  );
 
-  // Preview-first state: wrapping text title, Markdown + Compare preview, visual criteria rows, and calm layout without duplicate banners/compare/trail clutter.
+  // Collaborative BlockDoc body + Compare block, wrapping text title, visual criteria rows, and calm action bar.
+  await fake.pumpUntil(app, () => app.count("id:note-block-doc-view") === 1 && app.count("id:doc-compare-cmp1") === 1);
   expect(app.texts()).toContain(longTitle);
   expect(app.count("id:issue-title-input")).toBe(0);
-  expect(app.count("id:issue-description-preview")).toBe(1);
-  expect(app.count("id:compare-card")).toBe(1);
-  expect(app.count("id:issue-description")).toBe(0);
+  expect(app.count("id:doc-title-input")).toBe(0);
   expect(app.count("id:issue-criteria-preview")).toBe(1);
   expect(app.count("id:todo-criterion")).toBe(2);
   expect(app.count("id:issue-criteria-input")).toBe(0);
@@ -178,12 +211,6 @@ test("TodoDetail defaults to preview-first Markdown, Compare, visual criteria ch
   await app.keyboard.press("escape");
   await fake.pumpUntil(app, () => app.count("id:issue-title-input") === 0);
   expect(app.texts().join("\n")).not.toContain("discarded");
-
-  // Clicking Edit on description switches to multiline textarea and Done returns to rendered preview.
-  await app.press("id:issue-edit-description");
-  await fake.pumpUntil(app, () => app.count("id:issue-description") === 1);
-  await app.press("id:issue-edit-description-done");
-  await fake.pumpUntil(app, () => app.count("id:issue-description-preview") === 1 && app.count("id:compare-card") === 1);
 
   expect(app.count("id:todo-criterion-new-input")).toBe(1);
   await app.type("id:todo-criterion-new-input", "Third criterion | Verified by unit tests");

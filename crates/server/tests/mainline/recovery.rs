@@ -6,10 +6,10 @@ use std::sync::Arc;
 use crate::support::{execute_sql, inspect_db};
 use serde_json::json;
 use vibevalley_protocol::{MessageKind, Outcome};
-use vibevalley_runtime::agent::durable::SubmissionStatus;
 use vibevalley_runtime::oar::Registry;
 use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_server::{App, Config, create_app_blocking};
+use vibevalley_server::runtime::MailboxStatus;
+use vibevalley_server::{App, Config, create_app};
 
 use super::{call, git, until};
 
@@ -69,14 +69,14 @@ fn launch(home: &Path, window: &str) -> (App, vibevalley_server::gateway::http::
             ])
         })),
     )));
-    let server = create_app_blocking(Config {
+    let server = vibevalley_runtime::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(home)
-    })
+    }))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     server.set_mcp_url(format!("{}/mcp", listener.url()));
@@ -163,7 +163,6 @@ fn regression_replies_and_reports_across_process_exit() {
             std::process::exit(81);
         }
         let (issue, thread) = issue_thread(&server);
-        let store = server.test_internals().runtime.durable_store();
         if matches!(window.as_str(), "report" | "posted") {
             let run = until(&server, "settled reply", || {
                 vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(&issue))
@@ -174,17 +173,13 @@ fn regression_replies_and_reports_across_process_exit() {
             assert_eq!(run.outcome, Some(Outcome::Completed));
             let request = reply_id(&server, &thread, FOLLOW_UP);
             assert!(run.heard.contains(&request));
-            let conv = format!("issue:{issue}");
-            let req = request.clone();
-            let sub = vibevalley_runtime::rt::block_on(store.read_async(|tx| {
-                let conv = conv.clone();
-                let req = req.clone();
-                Box::pin(async move { tx.submission_by_request_async(&conv, &req).await })
-            }))
-            .unwrap()
-            .unwrap();
-            assert_eq!(sub.status, SubmissionStatus::Done);
-            assert_eq!(sub.result["runId"], run.id);
+            let entries = vibevalley_runtime::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&run.session)).unwrap();
+            let sub = entries
+                .iter()
+                .find(|m| m.source_message_id.as_deref() == Some(request.as_str()))
+                .expect("mailbox entry persisted");
+            assert_eq!(sub.status, MailboxStatus::Done);
+            assert_eq!(sub.result.as_deref(), Some(run.id.as_str()));
             let mut db = inspect_db(&Path::new(&home).join("server.db"));
             let unsettled_reports: i64 = vibevalley_runtime::rt::block_on(
                 sqlx::query_scalar("SELECT COUNT(*) FROM outbox_item WHERE topic = 'work.session.reported' AND status != 'done'").fetch_one(&mut db),
@@ -239,13 +234,13 @@ fn regression_replies_and_reports_across_process_exit() {
         "CREATE TRIGGER hold_recovery_ins BEFORE INSERT ON session_run WHEN NEW.needs_reconciliation=1 BEGIN SELECT RAISE(ABORT,'recovery held'); END;
          CREATE TRIGGER hold_recovery_upd BEFORE UPDATE ON session_run WHEN NEW.needs_reconciliation=1 BEGIN SELECT RAISE(ABORT,'recovery held'); END;",
     );
-    let failed = create_app_blocking(Config {
+    let failed = vibevalley_runtime::rt::block_on(create_app(Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         ..Config::under(home.path())
-    });
+    }));
     assert!(failed.err().expect("interrupted recovery should fail").to_string().contains("recovery held"));
     execute_sql(&mut db, "DROP TRIGGER hold_recovery_ins; DROP TRIGGER hold_recovery_upd;");
     let (server, listener) = launch(home.path(), "verify");
@@ -280,17 +275,13 @@ fn regression_replies_and_reports_across_process_exit() {
 
     let request = reply_id(&server, &thread, UNKNOWN);
     assert!(runs[2].heard.contains(&request));
-    let conv = format!("issue:{issue}");
-    let req = request.clone();
-    let unknown = vibevalley_runtime::rt::block_on(server.test_internals().runtime.durable_store().read_async(|tx| {
-        let conv = conv.clone();
-        let req = req.clone();
-        Box::pin(async move { tx.submission_by_request_async(&conv, &req).await })
-    }))
-    .unwrap()
-    .unwrap();
-    assert_eq!(unknown.status, SubmissionStatus::Unanswered);
-    assert_eq!(unknown.result["runId"], runs[2].id);
+    let entries = vibevalley_runtime::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&runs[2].session)).unwrap();
+    let unknown = entries
+        .iter()
+        .find(|m| m.source_message_id.as_deref() == Some(request.as_str()))
+        .expect("interrupted mailbox entry persisted");
+    assert_eq!(unknown.status, MailboxStatus::Done);
+    assert_eq!(unknown.result.as_deref(), Some(runs[2].id.as_str()));
     assert_eq!(count_notes(&server, &thread, FOLLOW_UP), 1);
     assert_eq!(count_notes(&server, &thread, UNKNOWN), 0);
     let history = vibevalley_runtime::rt::block_on(server.test_internals().channel.history_async(&thread, None, None)).unwrap();
@@ -307,5 +298,5 @@ fn regression_replies_and_reports_across_process_exit() {
     for summary in [FOLLOW_UP, UNKNOWN] {
         assert_eq!(git_log.lines().filter(|s| *s == summary).count(), 1);
     }
-    server.close_blocking();
+    vibevalley_runtime::rt::block_on(server.close());
 }
