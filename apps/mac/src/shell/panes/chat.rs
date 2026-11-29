@@ -188,10 +188,27 @@ impl Shell {
                     server_for_watch.unsubscribe(sub_id);
                     return;
                 }
-                while let Some(value) = rx.recv().await {
-                    let Ok(ev) = serde_json::from_value::<vibevalley_protocol::SessionWatchEvent>(value) else {
-                        continue;
-                    };
+                let (fwd_tx, mut fwd_rx) = tokio::sync::mpsc::unbounded_channel::<vibevalley_protocol::SessionWatchEvent>();
+                let _pump = cx.background_spawn(async move {
+                    while let Some(value) = rx.recv().await {
+                        if matches!(value.get("kind").and_then(|k| k.as_str()), Some("history" | "event")) {
+                            continue;
+                        }
+                        let Ok(ev) = serde_json::from_value::<vibevalley_protocol::SessionWatchEvent>(value) else {
+                            continue;
+                        };
+                        if matches!(
+                            ev,
+                            vibevalley_protocol::SessionWatchEvent::History { .. } | vibevalley_protocol::SessionWatchEvent::Event { .. }
+                        ) {
+                            continue;
+                        }
+                        if fwd_tx.send(ev).is_err() {
+                            break;
+                        }
+                    }
+                });
+                while let Some(ev) = fwd_rx.recv().await {
                     if this.update(cx, |shell, cx| shell.apply_chat_watch_event(&watch_sid, ev, cx)).is_err() {
                         server_for_watch.unsubscribe(sub_id);
                         return;

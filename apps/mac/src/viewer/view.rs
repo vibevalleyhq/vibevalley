@@ -88,10 +88,25 @@ impl FileViewer {
         }
     }
 
-    /// Marks whether this pane is currently drawn; a hidden HTML preview must hide its native web view.
-    pub fn set_occluded(&mut self, occluded: bool, cx: &gpui::App) {
-        if self.occluded != occluded {
-            self.occluded = occluded;
+    fn drop_html_preview(&mut self) -> bool {
+        self.html_preview_dark = None;
+        self.html_preview.take().is_some()
+    }
+
+    /// Marks whether this pane is currently drawn; a hidden HTML preview drops its native web view
+    /// so `native_views` can empty and re-enable self-pausing `CAMetalDisplayLink`.
+    pub fn set_occluded(&mut self, occluded: bool, cx: &mut Context<Self>) {
+        if self.occluded == occluded {
+            return;
+        }
+        self.occluded = occluded;
+        if occluded {
+            if self.drop_html_preview() {
+                cx.notify();
+            }
+        } else if self.html_preview.is_none() && self.is_html() && self.html_mode == HtmlViewMode::Preview {
+            cx.notify();
+        } else {
             self.sync_html_covered(cx);
         }
     }
@@ -99,11 +114,18 @@ impl FileViewer {
     pub(super) fn set_html_mode(&mut self, mode: HtmlViewMode, cx: &mut Context<Self>) {
         if self.html_mode != mode {
             self.html_mode = mode;
+            if mode != HtmlViewMode::Preview {
+                self.drop_html_preview();
+            }
             cx.notify();
         }
     }
 
     pub(super) fn ensure_html_preview(&mut self, html: Arc<str>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.occluded {
+            self.drop_html_preview();
+            return;
+        }
         let dark = Ui::get(cx).colors.dark;
         if let Some(app) = &self.html_preview {
             if self.html_preview_dark != Some(dark) {
@@ -215,6 +237,8 @@ impl FileViewer {
                 v.reloads += 1;
                 if let (State::Text { html_doc: Some(html), .. }, Some(app)) = (&v.state, &v.html_preview) {
                     let _ = app.read(cx).host().send("html", serde_json::Value::String(html.to_string()));
+                } else if !matches!(v.state, State::Text { html_doc: Some(_), .. }) {
+                    v.drop_html_preview();
                 }
                 if let Some(line) = v.pending_line.take() {
                     v.scroll_to_line(line, cx);
@@ -229,6 +253,7 @@ impl FileViewer {
     pub fn scroll_to_line(&mut self, line: u32, cx: &mut Context<Self>) {
         if self.is_html() {
             self.html_mode = HtmlViewMode::Source;
+            self.drop_html_preview();
         }
         match self.state {
             State::Text { .. } => self.scroll.scroll_to_item(line.saturating_sub(1) as usize, ScrollStrategy::Center),

@@ -35,8 +35,8 @@ pub struct HostedView {
     app: Entity<AppView>,
     view: String,
     outbox: Outbox,
-    /// Last rev the view reported applied, per topic.
-    applied: HashMap<String, u64>,
+    /// Last rev the view reported applied, per topic (updated directly on the engine thread).
+    applied: Arc<parking_lot::Mutex<HashMap<String, u64>>>,
     ready: bool,
     /// The view's engine (its QuickJS VM) runs; `false` only for a [`HostedView::deferred`] view before [`HostedView::start`].
     started: bool,
@@ -104,6 +104,8 @@ impl HostedView {
             .map(|c| c.0.clone())
             .unwrap_or_else(|| Arc::new(connection::Mode::Embedded));
         let mut client = None;
+        let applied = Arc::new(parking_lot::Mutex::new(HashMap::new()));
+        let applied_for_engine = applied.clone();
         let ui_font_size = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.ui_font_size).unwrap_or(13.0);
         let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
         let app = cx.new(|cx| {
@@ -202,6 +204,23 @@ impl HostedView {
                     }
                     return;
                 }
+                if v["type"].as_str() == Some("applied")
+                    && let Some(topic) = v["topic"].as_str()
+                    && let Some(rev) = v["rev"].as_u64()
+                {
+                    if let Some(bridge) = &bridge
+                        && topic.starts_with("slice:")
+                    {
+                        bridge.applied_slice(topic, rev);
+                    }
+                    let mut applied = applied_for_engine.lock();
+                    if let Some(entry) = applied.get_mut(topic) {
+                        *entry = rev;
+                    } else {
+                        applied.insert(topic.to_string(), rev);
+                    }
+                    return;
+                }
                 if let Some(bridge) = &bridge
                     && route_to_bridge(bridge, v)
                 {
@@ -241,7 +260,7 @@ impl HostedView {
             app,
             view: view.to_string(),
             outbox: Outbox::default(),
-            applied: HashMap::new(),
+            applied,
             ready: false,
             started: start,
             errors: Vec::new(),
@@ -257,12 +276,12 @@ impl HostedView {
             }
             EngineMessage::Action(value) => match bridge::parse_action(&value) {
                 Ok(Action::Applied { topic, rev }) => {
-                    self.applied.insert(topic, rev);
+                    self.applied.lock().insert(topic, rev);
                 }
                 Ok(Action::Ready) => {
                     self.ready = true;
                     self.outbox.reset();
-                    self.applied.clear();
+                    self.applied.lock().clear();
                     if crate::vdp_bus::is_vdp_log_active() {
                         self.set_vdp_log_enabled(true, cx);
                     }
@@ -359,13 +378,14 @@ impl HostedView {
 
     /// For the debug dump: what was sent and what the view applied.
     pub fn debug_state(&self) -> Value {
-        let mut topics: Vec<&String> = self.applied.keys().collect();
+        let applied = self.applied.lock();
+        let mut topics: Vec<&String> = applied.keys().collect();
         topics.sort();
         json!({
             "view": self.view,
             "ready": self.ready,
             "started": self.started,
-            "applied": topics.iter().map(|t| json!({ "topic": t, "rev": self.applied[*t], "sent": self.outbox.rev(t) })).collect::<Vec<_>>(),
+            "applied": topics.iter().map(|t| json!({ "topic": t, "rev": applied[*t], "sent": self.outbox.rev(t) })).collect::<Vec<_>>(),
             "errors": self.errors,
         })
     }

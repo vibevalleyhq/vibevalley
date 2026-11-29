@@ -28,11 +28,13 @@ pub struct TerminalView {
     desired_hooks: ResolvedTerminalHooks,
     pub(super) focus: FocusHandle,
     pub(crate) marked: Option<String>,
-    blur_sub: Option<gpui::Subscription>,
+    focus_subs: Vec<gpui::Subscription>,
+    blink_task: Option<gpui::Task<()>>,
     pub(crate) geometry: Option<Geometry>,
     pub(crate) row_cache: Rc<RefCell<RowCache>>,
     pub(crate) blink_on: bool,
     focused: bool,
+    window_active: bool,
     title: Option<String>,
     running_command: Option<String>,
     last_output_at: Option<Instant>,
@@ -79,31 +81,6 @@ impl TerminalView {
             });
         })
         .detach();
-        // Cursor blink. Wakes twice a second and only repaints while the
-        // focused terminal shows a blinking cursor.
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(530)).await;
-                let alive = this.update(cx, |view, cx| {
-                    let blinking = view.focused
-                        && Ui::get(cx).settings.cursor_blink
-                        && Ui::get(cx).settings.effective_motion() != crate::theme::MotionChoice::Off
-                        && view.snapshot().is_some_and(|s| s.cursor.visible && s.cursor.blinking);
-                    if blinking {
-                        view.blink_on = !view.blink_on;
-                        cx.notify();
-                    } else if !view.blink_on {
-                        view.blink_on = true;
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
         let initial_title = spec.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
         let initial_status = classify_terminal_status(false, None, spec.program.as_deref(), initial_title.as_deref(), false, &[], &[], false, false);
         let initial_hooks = spec.hooks.clone();
@@ -115,11 +92,13 @@ impl TerminalView {
             desired_hooks: initial_hooks,
             focus: cx.focus_handle(),
             marked: None,
-            blur_sub: None,
+            focus_subs: Vec::new(),
+            blink_task: None,
             geometry: None,
             row_cache: Rc::default(),
             blink_on: true,
             focused: false,
+            window_active: false,
             title: initial_title,
             running_command: None,
             last_output_at: None,
@@ -321,6 +300,7 @@ impl TerminalView {
         if let Some(geometry) = self.geometry {
             self.spawn(geometry.size, cx);
         }
+        self.sync_blink(false, cx);
         cx.notify();
     }
 
@@ -404,6 +384,7 @@ impl TerminalView {
                         }
                         view.state = State::Running(session);
                         view.last_status = view.terminal_status_at(Instant::now());
+                        view.sync_blink(false, cx);
                         cx.emit(TerminalEvent::Spawned);
                         cx.notify();
                         true
@@ -444,6 +425,7 @@ impl TerminalView {
                 needs_notify = true;
             }
         }
+        self.sync_blink(!needs_notify, cx);
         if needs_notify {
             cx.notify();
         }
@@ -532,6 +514,7 @@ impl TerminalView {
         if let Some(session) = self.session() {
             session.set_theme(Ui::get(cx).colors.term.clone());
         }
+        self.sync_blink(false, cx);
         cx.notify();
     }
 
@@ -548,8 +531,72 @@ impl TerminalView {
         self.wake_cursor(cx);
     }
 
+    fn should_blink(&self, cx: &App) -> bool {
+        self.focused
+            && self.window_active
+            && Ui::get(cx).settings.cursor_blink
+            && Ui::get(cx).settings.effective_motion() != crate::theme::MotionChoice::Off
+            && self.snapshot().is_some_and(|s| s.cursor.visible && s.cursor.blinking)
+    }
+
+    fn start_blink(&mut self, cx: &mut Context<Self>) {
+        self.blink_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(530)).await;
+                let keep_going = this
+                    .update(cx, |view, cx| {
+                        if view.should_blink(cx) {
+                            view.blink_on = !view.blink_on;
+                            cx.notify();
+                            true
+                        } else {
+                            view.blink_task = None;
+                            if !view.blink_on {
+                                view.blink_on = true;
+                                cx.notify();
+                            }
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn stop_blink(&mut self, cx: &mut Context<Self>) {
+        self.blink_task = None;
+        if !self.blink_on {
+            self.blink_on = true;
+            cx.notify();
+        }
+    }
+
+    fn sync_blink(&mut self, notify: bool, cx: &mut Context<Self>) {
+        if self.should_blink(cx) {
+            if self.blink_task.is_none() {
+                self.start_blink(cx);
+            }
+        } else {
+            self.blink_task = None;
+            if !self.blink_on {
+                self.blink_on = true;
+                if notify {
+                    cx.notify();
+                }
+            }
+        }
+    }
+
     fn wake_cursor(&mut self, cx: &mut Context<Self>) {
         self.blink_on = true;
+        if self.should_blink(cx) {
+            self.start_blink(cx);
+        } else {
+            self.blink_task = None;
+        }
         cx.notify();
     }
 
@@ -636,17 +683,31 @@ impl Focusable for TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.blur_sub.is_none() {
+        if self.focus_subs.is_empty() {
             let focus = self.focus.clone();
-            self.blur_sub = Some(cx.on_blur(&focus, window, |view, _, _| {
+            self.focus_subs.push(cx.on_focus(&focus, window, |view, window, cx| {
+                view.focused = true;
+                view.window_active = window.is_window_active();
+                view.sync_blink(true, cx);
+            }));
+            self.focus_subs.push(cx.on_blur(&focus, window, |view, _, cx| {
+                view.focused = false;
                 view.marked = None;
+                view.stop_blink(cx);
+            }));
+            self.focus_subs.push(cx.observe_window_activation(window, |view, window, cx| {
+                view.window_active = window.is_window_active();
+                view.focused = view.focus.is_focused(window);
+                view.sync_blink(true, cx);
             }));
         }
         let was_focused = self.focused;
         self.focused = self.focus.is_focused(window);
+        self.window_active = window.is_window_active();
         if was_focused && !self.focused {
             self.marked = None;
         }
+        self.sync_blink(false, cx);
         let colors = &Ui::get(cx).colors;
         let message = match &self.state {
             State::Failed(error) => Some(format!("Could not start the shell: {error}")),
