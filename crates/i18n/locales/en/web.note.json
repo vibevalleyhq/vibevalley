@@ -91,8 +91,8 @@
     "toggleTitlePlaceholder": "Toggle heading…",
     "toggleBodyPlaceholder": "Toggle notes…",
     "calloutPlaceholder": "Callout content…",
-    "addCol": "+Col",
-    "addRow": "+Row",
+    "addCol": "Add column",
+    "addRow": "Add row",
     "tableAlign": "Cycle alignment",
     "tableMoveColLeft": "Move column left",
     "tableMoveColRight": "Move column right",
@@ -610,5 +610,9 @@
     "emptySource": "Export a render(state, ctx) function returning vv.ui nodes",
     "stateEmpty": "No collaborative state keys yet",
     "saveSource": "Apply Source"
+  },
+  "fallback": {
+    "title": "Section isolated after a render error",
+    "retry": "Retry"
   }
 }

@@ -56,6 +56,31 @@ pub struct OutcomeReview {
     pub evidence_truncated: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeterministicCheckEvidence {
+    pub name: String,
+    pub passed: bool,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DetailedOutcomeReview {
+    pub review: OutcomeReview,
+    pub deterministic_checks: Vec<DeterministicCheckEvidence>,
+    pub require_deterministic_evidence: bool,
+}
+
+impl From<OutcomeReview> for DetailedOutcomeReview {
+    fn from(review: OutcomeReview) -> Self {
+        Self {
+            review,
+            deterministic_checks: Vec::new(),
+            require_deterministic_evidence: false,
+        }
+    }
+}
+
 impl ReviewRequest<'_> {
     pub fn explicit(&self) -> Option<OutcomeReview> {
         self.rubric.filter(|r| !r.markdown.trim().is_empty()).map(|rubric| OutcomeReview {

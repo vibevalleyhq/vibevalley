@@ -215,6 +215,7 @@ fn emit_block(out: &mut String, block: &DocBlock, ctx: &mut EmitCtx<'_>) {
             rows,
             alignments,
             column_widths,
+            ..
         } => emit_table(out, headers, rows, alignments.as_deref(), column_widths.as_deref()),
         BlockKind::Math { expression, display } => emit_math(out, expression, display.unwrap_or(true), ctx),
         BlockKind::Chart { title, kind, labels, series } => {

@@ -91,8 +91,8 @@
     "toggleTitlePlaceholder": "折叠标题…",
     "toggleBodyPlaceholder": "折叠内容…",
     "calloutPlaceholder": "提示正文…",
-    "addCol": "+列",
-    "addRow": "+行",
+    "addCol": "新增列",
+    "addRow": "新增行",
     "tableAlign": "切换列对齐",
     "tableMoveColLeft": "列左移",
     "tableMoveColRight": "列右移",
@@ -610,5 +610,9 @@
     "emptySource": "编写 vv.ui 导出函数以启动 QuickJS 小程序",
     "stateEmpty": "暂无协同状态键值",
     "saveSource": "应用源码"
+  },
+  "fallback": {
+    "title": "内容渲染异常，已安全隔离",
+    "retry": "重试"
   }
 }

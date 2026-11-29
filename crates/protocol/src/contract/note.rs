@@ -2033,6 +2033,7 @@ pub enum BlockKind {
         rows: Vec<Vec<String>>,
         alignments: Option<Vec<String>>,
         column_widths: Option<Vec<u32>>,
+        row_heights: Option<Vec<u32>>,
     },
     #[serde(rename = "bookmark", rename_all = "camelCase")]
     Bookmark {
