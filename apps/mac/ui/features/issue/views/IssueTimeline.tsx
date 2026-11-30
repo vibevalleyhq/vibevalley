@@ -1,7 +1,7 @@
 import { cleanup, computed, List, PanResponder, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import { DAY_MS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
 import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
@@ -14,23 +14,21 @@ import { Segmented } from "../../../design/Segmented";
 import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix, tone } from "../../../design/tone";
-import { useNow } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { type BoardCard, cardAgent, type Tone } from "../model/cards";
 import { type BoardDensity, defaultFields, type IssueFieldVisibility } from "../model/display";
 import { buildIssueIndex, formatIsoDate, indexedBlockersOf } from "../model/meta";
 import {
-  addUtcDays,
   buildScheduleForCards,
   computeTimelineDrag,
+  daysFrom,
   type ScheduledCardRow,
+  type ScheduledSpan,
   type TimelineDragMode,
   type TimelineScale,
   timelineScales,
   timelineScaleSpec,
-  utcDayDiff,
-  utcDayStart,
 } from "../model/schedule";
 import { EmptyNote } from "./Board";
 import { OwnerMark } from "./IssueMetaControls";
@@ -213,7 +211,6 @@ export function IssueTimeline(props: {
   const scrollX = signal(0);
   const scrollY = signal(0);
   const activeDrag = signal<ActiveDragState | undefined>(undefined);
-  const now = useNow(60_000);
   const compact = computed(() => props.density === "compact");
   const fields = computed(() => props.fields ?? defaultFields);
   const rowHeight = () => (compact() ? 30 : 38);
@@ -253,10 +250,28 @@ export function IssueTimeline(props: {
 
   const issueIndex = computed(() => buildIssueIndex(props.allIssues));
   const isSelected = createSelector(() => props.selected);
-  const timeline = computed(() => buildScheduleForCards(props.cards, props.allIssues, scale(), now(), props.summary));
+  // Spans the user dragged, kept over the schedule they were dragged on until the server sends the next one.
+  const landed = signal<{ readonly over: BoardSchedule | undefined; readonly spans: ReadonlyMap<string, ScheduledSpan> }>({
+    over: undefined,
+    spans: new Map(),
+  });
+  const timeline = computed(() => {
+    const schedule = props.summary?.schedule;
+    const grid = buildScheduleForCards(props.cards, scale(), schedule);
+    const { over, spans } = landed();
+    if (over !== schedule || spans.size === 0) return grid;
+    return { ...grid, rows: grid.rows.map((row) => ({ ...row, span: spans.get(row.issue.id) ?? row.span })) };
+  });
+  const land = (issueId: string, span: ScheduledSpan) => {
+    const schedule = untracked(() => props.summary?.schedule);
+    const prev = untracked(landed);
+    const spans = new Map(prev.over === schedule ? prev.spans : []);
+    spans.set(issueId, span);
+    landed.set({ over: schedule, spans });
+  };
   const dayWidth = computed(() => timelineScaleSpec[scale()].dayWidth);
   const totalGridWidth = computed(() => timeline().totalDays * dayWidth());
-  const todayIndex = computed(() => utcDayDiff(timeline().rangeStartMs, timeline().todayDayMs));
+  const todayIndex = computed(() => daysFrom(timeline().rangeStartMs, timeline().todayDayMs));
   const todayX = computed(() => todayIndex() * dayWidth());
   const rows = computed(() => visibleTreeRows(timeline().rows, collapsedParents()));
   const tickWindow = computed(() => computeViewportWindow(scrollX(), gridViewportWidth(), dayWidth(), timeline().ticks.length, TICK_WINDOW_OVERSCAN));
@@ -328,8 +343,8 @@ export function IssueTimeline(props: {
   });
 
   const scheduleToday = (issue: Issue) => {
-    const startAt = utcDayStart(now());
-    const dueAt = addUtcDays(startAt, 2);
+    const startAt = timeline().todayDayMs;
+    const dueAt = startAt + 2 * DAY_MS;
     void props.onUpdateDates(issue.id, { startAt, dueAt });
   };
 
@@ -692,8 +707,9 @@ export function IssueTimeline(props: {
                               activeDrag.set(undefined);
                               if (!commit || !origin) return;
                               const deltaDays = Math.round(dx / untracked(dayWidth));
-                              const next = computeTimelineDrag(origin.issue, origin.span, mode, deltaDays);
+                              const next = computeTimelineDrag(origin.span, mode, deltaDays);
                               if (next.startMs !== origin.span.startMs || next.endMs !== origin.span.endMs) {
+                                land(origin.issue.id, next.span);
                                 void props.onUpdateDates(origin.issue.id, next.dates);
                               }
                             };
@@ -727,11 +743,11 @@ export function IssueTimeline(props: {
                             };
                             const preview = computed(() => {
                               const d = draggingThis();
-                              return d ? computeTimelineDrag(r().issue, r().span, d.mode, d.deltaDays) : undefined;
+                              return d ? computeTimelineDrag(r().span, d.mode, d.deltaDays) : undefined;
                             });
                             const shownStartMs = () => preview()?.startMs ?? r().span.startMs;
                             const shownDurationDays = () => preview()?.durationDays ?? r().span.durationDays;
-                            const barStartIdx = () => utcDayDiff(timeline().rangeStartMs, shownStartMs());
+                            const barStartIdx = () => daysFrom(timeline().rangeStartMs, shownStartMs());
                             const barLeft = () => barStartIdx() * dayWidth() + 2;
                             const barWidth = () => Math.max(Math.max(18, dayWidth() - 4), shownDurationDays() * dayWidth() - 4);
                             const barTone = () => barToneOf(r());

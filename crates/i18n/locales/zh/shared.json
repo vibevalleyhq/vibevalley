@@ -25,6 +25,13 @@
     "done": "已完成",
     "canceled": "已取消"
   },
+  "scope": {
+    "all": "全部",
+    "active": "活跃",
+    "backlog": "需求池",
+    "review": "待验收",
+    "closed": "已关闭"
+  },
   "priority": {
     "urgent": "紧急",
     "high": "高",

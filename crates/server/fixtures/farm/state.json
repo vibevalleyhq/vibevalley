@@ -426,7 +426,83 @@
         },
         "bodyNoteId": "note_i-108"
       }
-    ]
+    ],
+    "boardSummary": {
+      "laneCounts": {
+        "backlog": 0,
+        "todo": 1,
+        "inProgress": 5,
+        "inReview": 2,
+        "done": 0,
+        "canceled": 0
+      },
+      "runningSlots": 0,
+      "maxRunning": 6,
+      "byIssue": {
+        "i-101": {
+          "lane": "in_progress",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-102": {
+          "lane": "in_progress",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-103": {
+          "lane": "in_progress",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-104": {
+          "lane": "in_review",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-105": {
+          "lane": "in_review",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-106": {
+          "lane": "in_progress",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-107": {
+          "lane": "in_progress",
+          "cardKind": "issue",
+          "familyDone": 0,
+          "familyTotal": 0
+        },
+        "i-108": {
+          "lane": "todo",
+          "cardKind": "todo",
+          "familyDone": 0,
+          "familyTotal": 0
+        }
+      },
+      "schedule": {
+        "todayDayMs": 0,
+        "scheduled": [],
+        "unscheduledIds": [
+          "i-101",
+          "i-102",
+          "i-103",
+          "i-104",
+          "i-105",
+          "i-106",
+          "i-107",
+          "i-108"
+        ]
+      }
+    }
   },
   "sessions": {
     "seq": 1,

@@ -2,8 +2,16 @@ import { Clipboard, computed, effect, List, platform, Scroll, signal, Text, untr
 import { isAvailable as mobileAvailable, SegmentedControl } from "nsh/mobile";
 
 import { t } from "@vibevalley/i18n";
-import { ISSUE_STATUS_TONES, type DeliveryReceipt, type Issue, type IssueStatus, type IssueStatusTone } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import {
+  ISSUE_SCOPE_STATUSES,
+  ISSUE_STATUS_TONES,
+  IssueScopeValues,
+  type DeliveryReceipt,
+  type Issue,
+  type IssueScope,
+  type IssueStatus,
+  type IssueStatusTone,
+} from "@vibevalley/protocol";
 
 import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
@@ -11,35 +19,7 @@ import { EmptyPanel, FieldInput, PillButton, SearchInput, SectionCard, SplitPane
 import { WidgetMarkdownText } from "../design/WidgetCard";
 import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 
-type IssueFilterKind = "all" | "active" | "review" | "done";
-
-const FILTERS: readonly IssueFilterKind[] = ["all", "active", "review", "done"];
-
-function filterLabel(kind: IssueFilterKind): string {
-  switch (kind) {
-    case "all":
-      return t("web.remote.issue.filter.all");
-    case "active":
-      return t("web.remote.issue.filter.active");
-    case "review":
-      return t("web.remote.issue.filter.review");
-    case "done":
-      return t("web.remote.issue.filter.done");
-  }
-}
-
-function matchesFilter(issue: Issue, filter: IssueFilterKind): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "active":
-      return issue.status === "backlog" || issue.status === "todo" || issue.status === "in_progress";
-    case "review":
-      return issue.status === "in_review";
-    case "done":
-      return isClosedIssueStatus(issue.status);
-  }
-}
+const FILTERS = IssueScopeValues;
 
 function matchesIssueSearch(issue: Issue, query: string): boolean {
   const hay = [`#${String(issue.number)}`, issue.id, issue.title, issue.description, issue.repo, issue.status].join(" ").toLowerCase();
@@ -93,7 +73,7 @@ export function IssuesTab(props: {
   readonly selectedIssueId: () => string | undefined;
   readonly onSelectIssue: (id: string | undefined) => void;
 }) {
-  const filter = signal<IssueFilterKind>("all");
+  const filter = signal<IssueScope>("all");
   const searchQuery = signal("");
   const commentDrafts = signal<Readonly<Record<string, string>>>({});
   const busy = signal(false);
@@ -107,7 +87,7 @@ export function IssuesTab(props: {
   const allIssues = computed(() => props.session.board()?.issues ?? []);
   const filteredIssues = computed(() => {
     const q = searchQuery().trim().toLowerCase();
-    return allIssues().filter((issue) => matchesFilter(issue, filter()) && (q === "" || matchesIssueSearch(issue, q)));
+    return allIssues().filter((issue) => ISSUE_SCOPE_STATUSES[filter()].includes(issue.status) && (q === "" || matchesIssueSearch(issue, q)));
   });
   const hasFilteredIssues = computed(() => filteredIssues().length > 0);
   const hasActiveFilter = computed(() => filter() !== "all" || searchQuery().trim() !== "");
@@ -139,7 +119,7 @@ export function IssuesTab(props: {
   });
   const hasCommentDraft = computed(() => currentCommentDraft().trim() !== "");
   const canSend = computed(() => !busy() && hasCommentDraft());
-  const filterItems = computed(() => FILTERS.map((kind) => ({ title: filterLabel(kind) })));
+  const filterItems = computed(() => FILTERS.map((kind) => ({ title: t(`shared.scope.${kind}`) })));
   const selectedFilterIndex = computed(() => FILTERS.indexOf(filter()));
 
   const setCommentDraft = (issueId: string, value: string) => {
@@ -231,7 +211,7 @@ export function IssuesTab(props: {
                     testID={`issue-filter-${kind()}`}
                     size="sm"
                     tone={filter() === kind() ? "primary" : "plain"}
-                    label={filterLabel(kind())}
+                    label={t(`shared.scope.${kind()}`)}
                     onPress={() => {
                       hapticSelection();
                       filter.set(kind());

@@ -310,6 +310,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -692,6 +693,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -840,6 +842,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -1039,6 +1042,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -1187,6 +1191,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -1392,6 +1397,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -1460,6 +1466,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -1608,6 +1615,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -1882,6 +1890,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -1950,6 +1959,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -2098,6 +2108,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -2222,6 +2233,7 @@
                 }
               ],
               "lead": "close",
+              "prompt": "stuck_failed",
               "since": 1794500060000,
               "state": "stuck",
               "stuck": "failed"
@@ -2440,6 +2452,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -2508,6 +2521,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -2656,6 +2670,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -2848,6 +2863,7 @@
                 }
               ],
               "lead": "close",
+              "prompt": "stuck_failed",
               "since": 1794500060000,
               "state": "stuck",
               "stuck": "failed"
@@ -3066,6 +3082,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -3134,6 +3151,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -3282,6 +3300,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -3474,6 +3493,7 @@
                 }
               ],
               "lead": "close",
+              "prompt": "stuck_failed",
               "since": 1794500060000,
               "state": "stuck",
               "stuck": "failed"
@@ -3692,6 +3712,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -3760,6 +3781,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -3908,6 +3930,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -4162,6 +4185,7 @@
                 }
               ],
               "lead": "close",
+              "prompt": "stuck_failed",
               "since": 1794500060000,
               "state": "stuck",
               "stuck": "failed"
@@ -4380,6 +4404,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -4448,6 +4473,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -4596,6 +4622,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -5012,6 +5039,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -5080,6 +5108,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -5228,6 +5257,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -5644,6 +5674,7 @@
                 }
               ],
               "lead": "resolve",
+              "prompt": "stuck_conflict",
               "state": "stuck",
               "stuck": "conflict"
             },
@@ -5712,6 +5743,7 @@
                 }
               ],
               "lead": "reopen",
+              "prompt": "canceled_reopenable",
               "since": 1794501320000,
               "state": "canceled"
             },
@@ -5860,6 +5892,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "handed_back",
               "state": "reviewing"
             },
             "status": "in_review",
@@ -6314,6 +6347,7 @@
               }
             ],
             "lead": "resolve",
+            "prompt": "stuck_conflict",
             "state": "stuck",
             "stuck": "conflict"
           },
@@ -6382,6 +6416,7 @@
               }
             ],
             "lead": "reopen",
+            "prompt": "canceled_reopenable",
             "since": 1794501320000,
             "state": "canceled"
           },
@@ -6530,6 +6565,7 @@
               }
             ],
             "lead": "complete",
+            "prompt": "handed_back",
             "state": "reviewing"
           },
           "status": "in_review",

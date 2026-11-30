@@ -284,7 +284,7 @@ pub fn project_board_shared(
     BoardSlice {
         seq,
         issues: shared.derived_issues.clone(),
-        board_summary: Some(summary),
+        board_summary: summary,
         commits,
         repo_health,
     }

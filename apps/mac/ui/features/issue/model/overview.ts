@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { BoardSummary, DoingView, Issue, IssuePromptKind, IssueStage, IssueStageKind, Session, SessionEvent, SessionView } from "@vibevalley/protocol";
+import type { DoingView, Issue, IssuePromptKind, IssueStageKind, Session, SessionEvent, SessionView } from "@vibevalley/protocol";
 import { sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 import { sessionId } from "@vibevalley/protocol/schema";
 
@@ -47,39 +47,6 @@ function criteriaRows(issue: Issue): CriterionRow[] {
   });
 }
 
-/** Derives a prompt kind locally only when `BoardSlice.boardSummary` does not carry this issue. */
-function fallbackPromptOf(stage: IssueStage, issue: Issue): IssuePromptKind | undefined {
-  switch (stage.state) {
-    case "asking":
-      return "asking";
-    case "reviewing":
-      if (issue.deliveryEvidence?.check?.status === "failed") return "review_after_failed_check";
-      return issue.reviewedAt !== undefined ? "reviewed" : "handed_back";
-    case "stuck": {
-      const reason = stage.stuck;
-      if (reason === undefined) return "stuck_unknown";
-      switch (reason) {
-        case "conflict":
-          return "stuck_conflict";
-        case "failed":
-          return "stuck_failed";
-        case "interrupted":
-          return "stuck_interrupted";
-        case "quiet":
-          return "stuck_quiet";
-      }
-      break;
-    }
-    case "canceled":
-      return stage.lead === "reopen" ? "canceled_reopenable" : undefined;
-    case "draft":
-    case "queued":
-    case "working":
-    case "done":
-      return undefined;
-  }
-}
-
 /** Every prompt kind has copy: add one when a prompt kind is added. */
 function userQuestionFromPrompt(prompt: IssuePromptKind, issue: Issue, head: Session): UserQuestion {
   const who = head.name;
@@ -114,10 +81,9 @@ function userQuestionFromPrompt(prompt: IssuePromptKind, issue: Issue, head: Ses
   }
 }
 
-/** The one thing the user is asked for, worded; undefined when nothing is asked of the user. */
-function userQuestion(stage: IssueStage, issue: Issue, head: Session, boardSummary?: BoardSummary): UserQuestion | undefined {
-  const entry = boardSummary?.byIssue[issue.id];
-  const prompt = entry !== undefined ? entry.prompt : fallbackPromptOf(stage, issue);
+/** The one thing the user is asked for (`IssueStage.prompt`), worded; undefined when nothing is asked of the user. */
+function userQuestion(issue: Issue, head: Session): UserQuestion | undefined {
+  const prompt = issue.stage.prompt;
   return prompt !== undefined ? userQuestionFromPrompt(prompt, issue, head) : undefined;
 }
 
@@ -136,7 +102,7 @@ const emptySession = (issue: Issue): Session => ({
 });
 
 /** `sessions` oldest first; `session` the one on the farm now, if any. */
-export function issueState(issue: Issue, sessions: Session[], session: SessionView | undefined, issues: Issue[], boardSummary?: BoardSummary) {
+export function issueState(issue: Issue, sessions: Session[], session: SessionView | undefined, issues: Issue[]) {
   const head = session ?? sessions.at(-1) ?? emptySession(issue);
   const first = sessions[0] ?? head;
   const parent = issues.find((item) => item.id === issue.parent);
@@ -176,7 +142,7 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
     description: issue.description || (title === head.brief ? "" : head.brief),
     repo: issue.repo ?? sessionRepo(head),
     parentText: parent?.title ?? issue.parent ?? "",
-    ask: userQuestion(stage, issue, head, boardSummary),
+    ask: userQuestion(issue, head),
     /** The lead act and the rest the user may do, as the server says. */
     lead: stage.lead,
     others: stage.acts.map((a) => a.act).filter((a) => a !== stage.lead),

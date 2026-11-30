@@ -19,6 +19,7 @@ export const catalogs = {
       },
       outcome: { completed: "已完成", failed: "未通过", interrupted: "已中断" },
       status: { backlog: "需求池", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
+      scope: { all: "全部", active: "活跃", backlog: "需求池", review: "待验收", closed: "已关闭" },
       priority: { urgent: "紧急", high: "高", medium: "普通", low: "低" },
       deliverable: { change: "改动，合进仓库", branch: "改动，分支留着不合", answer: "结论，只查不改代码", pull_request: "提交 PR/MR" },
       delivered: { merged: "合进了主分支", pull_request: "PR 合进去了", kept: "分支留着没合", none: "没有改动要合", submitted: "已提交 PR/MR" },
@@ -1371,7 +1372,7 @@ export const catalogs = {
         allTags: "全部标签",
       },
       dates: { startAt: "计划开始", dueAt: "目标截止", notSet: "未设置", clearDate: "清除日期" },
-      scope: { label: "工单范围", all: "全部", active: "活跃", backlog: "需求池", canceled: "已取消" },
+      scope: { label: "工单范围" },
       reading: "读取中…",
       never: "取消",
       changedTo: "{field}已改为「{value}」",
@@ -3421,14 +3422,7 @@ export const catalogs = {
       },
       channel: { replyPlaceholder: "输入消息回复…", send: "发送", empty: "这个频道还没有消息。" },
       session: { promptPlaceholder: "给执行会话发一条指令…", send: "发送", stop: "停止", events: "轨迹", empty: "当前没有运行中的执行会话。" },
-      issue: {
-        filter: { all: "全部", active: "进行中", review: "待验收", done: "已完成" },
-        comment: "评论",
-        approve: "通过验收",
-        changes: "打回修改",
-        status: "状态",
-        empty: "没有符合条件的工单。",
-      },
+      issue: { comment: "评论", approve: "通过验收", changes: "打回修改", status: "状态", empty: "没有符合条件的工单。" },
       controlPlane: {
         title: "总控端连接",
         subtitle: "选择这台 Mac 运行本机内嵌服务端，还是连接到远端总控端。",
@@ -4514,6 +4508,7 @@ export const catalogs = {
       },
       outcome: { completed: "done", failed: "failed", interrupted: "stopped halfway" },
       status: { backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", canceled: "Canceled" },
+      scope: { all: "All", active: "Active", backlog: "Backlog", review: "In review", closed: "Closed" },
       priority: { urgent: "Urgent", high: "High", medium: "Normal", low: "Low" },
       deliverable: {
         change: "A change, merged into the repo",
@@ -5967,7 +5962,7 @@ export const catalogs = {
         allTags: "All tags",
       },
       dates: { startAt: "Start date", dueAt: "Due date", notSet: "Not set", clearDate: "Clear date" },
-      scope: { label: "Scope", all: "All", active: "Active", backlog: "Backlog", canceled: "Canceled" },
+      scope: { label: "Scope" },
       reading: "Reading…",
       never: "Never mind",
       changedTo: "{field} changed to {value}",
@@ -8073,14 +8068,7 @@ export const catalogs = {
         events: "Trajectory",
         empty: "No active helpers right now.",
       },
-      issue: {
-        filter: { all: "All", active: "Active", review: "In review", done: "Done" },
-        comment: "Comment",
-        approve: "Approve",
-        changes: "Request changes",
-        status: "Status",
-        empty: "No matching issues.",
-      },
+      issue: { comment: "Comment", approve: "Approve", changes: "Request changes", status: "Status", empty: "No matching issues." },
       controlPlane: {
         title: "Control plane connection",
         subtitle: "Choose whether this Mac runs an embedded local server or connects to a remote control plane.",
@@ -9251,6 +9239,11 @@ export interface Messages {
   "shared.repoHealthReason.overdue_issues": undefined;
   "shared.repoHealthReason.stale_activity": undefined;
   "shared.repoHealthReason.stuck_issues": undefined;
+  "shared.scope.active": undefined;
+  "shared.scope.all": undefined;
+  "shared.scope.backlog": undefined;
+  "shared.scope.closed": undefined;
+  "shared.scope.review": undefined;
   "shared.seconds": { readonly n: string | number };
   "shared.stage.asking": undefined;
   "shared.stage.canceled": undefined;
@@ -11011,10 +11004,6 @@ export interface Messages {
   "web.issue.reopen.whatLabel": undefined;
   "web.issue.run.heard": { readonly n: number };
   "web.issue.run.working": undefined;
-  "web.issue.scope.active": undefined;
-  "web.issue.scope.all": undefined;
-  "web.issue.scope.backlog": undefined;
-  "web.issue.scope.canceled": undefined;
   "web.issue.scope.label": undefined;
   "web.issue.sheet.less": undefined;
   "web.issue.sheet.more": undefined;
@@ -12718,10 +12707,6 @@ export interface Messages {
   "web.remote.issue.changes": undefined;
   "web.remote.issue.comment": undefined;
   "web.remote.issue.empty": undefined;
-  "web.remote.issue.filter.active": undefined;
-  "web.remote.issue.filter.all": undefined;
-  "web.remote.issue.filter.done": undefined;
-  "web.remote.issue.filter.review": undefined;
   "web.remote.issue.status": undefined;
   "web.remote.lan.active": undefined;
   "web.remote.lan.hint": undefined;

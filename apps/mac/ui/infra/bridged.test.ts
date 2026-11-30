@@ -2,6 +2,7 @@ import "./polyfill";
 import { host } from "nsh";
 import { afterEach, describe, expect, test } from "nsh/test";
 
+import { sampleBoardSlice } from "../fixtures/board";
 import { useBridge } from "./bridged";
 import { link, setLink, transport } from "./transport";
 
@@ -81,7 +82,7 @@ describe("infra/bridged", () => {
 
     try {
       // The server built every frame from the same generated contract: it arrives as the same object, with nothing logged.
-      const validBoard = { seq: 1, issues: [] };
+      const validBoard = sampleBoardSlice([], 1);
       await fake.emit("frame:slice:board", { rev: 1, data: validBoard });
       expect(receivedSlices).toHaveLength(1);
       expect(receivedSlices[0]).toBe(validBoard);

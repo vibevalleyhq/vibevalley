@@ -522,6 +522,7 @@ mod tests {
             stuck: None,
             lead: None,
             acts: vec![],
+            prompt: None,
         };
         let h_ask = assess_repo_health(&repo, &[asking], now);
         assert_eq!(h_ask.status, RepoHealthStatus::AtRisk);
@@ -542,6 +543,7 @@ mod tests {
             stuck: Some(StuckReason::Conflict),
             lead: None,
             acts: vec![],
+            prompt: None,
         };
         let h_stuck = assess_repo_health(&repo, &[stuck], now);
         assert_eq!(h_stuck.status, RepoHealthStatus::OffTrack);

@@ -90,8 +90,9 @@ impl IssueWorkflow {
         Ok(self.enrich_issues(self.board.issue_list_endpoint_async(filter, clock).await?).await)
     }
 
-    pub async fn history_list_endpoint_async(&self) -> Result<Vec<IssueHistory>, ApiError> {
-        let mut history = self.board.issue_history_list_endpoint_async().await?;
+    pub async fn history_list_endpoint_async(&self, clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
+        let channels = self.channel.projection_chat_bundle_async(true, false).await?.channels.unwrap_or_default();
+        let mut history = self.board.issue_history_list_endpoint_async(&channels, clock).await?;
         let issue_ids: Vec<String> = history.iter().map(|e| e.issue.id.clone()).collect();
         let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.issue.pulls_by_issue_map(&issue_ids),);
         let crons = crons_res.unwrap_or_default();

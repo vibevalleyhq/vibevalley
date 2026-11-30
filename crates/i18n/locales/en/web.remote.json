@@ -98,12 +98,6 @@
     "empty": "No active helpers right now."
   },
   "issue": {
-    "filter": {
-      "all": "All",
-      "active": "Active",
-      "review": "In review",
-      "done": "Done"
-    },
     "comment": "Comment",
     "approve": "Approve",
     "changes": "Request changes",

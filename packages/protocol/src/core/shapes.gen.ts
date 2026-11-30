@@ -41,7 +41,7 @@ export type SliceKind = (typeof SliceKindValues)[number];
 export const NoticeLevelValues = ["info", "warn", "error"] as const;
 export type NoticeLevel = (typeof NoticeLevelValues)[number];
 
-export type BoardSlice = { seq: number, issues: Array<Issue>, boardSummary?: BoardSummary, commits?: CommitCount, repoHealth?: Array<RepoHealth>, };
+export type BoardSlice = { seq: number, issues: Array<Issue>, boardSummary: BoardSummary, commits?: CommitCount, repoHealth?: Array<RepoHealth>, };
 
 export type SessionsSlice = { seq: number, sessions: Array<SessionView>, machines: Array<Machine>, };
 

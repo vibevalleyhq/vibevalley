@@ -362,7 +362,9 @@ fn target_precedence_bearer_delivery_and_no_token_leak_to_different_server() {
     let server_a = MockServer::start(|req| match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/api/v1/issue/list") => MockResponse::ok_envelope(json!([])),
         ("GET", "/api/v1/attachment/att-1") => MockResponse::ok_bytes("text/plain", b"secret-bytes"),
-        ("GET", "/api/v1/slice/board") => MockResponse::sse_event(json!({ "seq": 7, "issues": [] })),
+        ("GET", "/api/v1/slice/board") => {
+            MockResponse::sse_event(json!({ "seq": 7, "issues": [], "boardSummary": vibevalley_protocol::BoardSummary::default() }))
+        }
         _ => MockResponse::error(404, 40400, "not found"),
     });
     let server_b = MockServer::start(|req| match (req.method.as_str(), req.path.as_str()) {

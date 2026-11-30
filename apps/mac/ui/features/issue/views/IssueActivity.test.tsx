@@ -19,6 +19,7 @@ import type {
   SliceBundle,
 } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
@@ -161,7 +162,7 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [issue] },
+    board: sampleBoardSlice([issue], 1),
     collab: {
       ...scenarios.empty.state.collab,
       chat: { channels: [channel], userMentions: [] },
@@ -279,7 +280,7 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [todo] },
+    board: sampleBoardSlice([todo], 1),
     collab: {
       ...scenarios.empty.state.collab,
       chat: { channels: [channel], userMentions: [] },
@@ -355,7 +356,7 @@ test("IssueActivity renders fallback comment composer before a thread channel ex
   };
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [todo] },
+    board: sampleBoardSlice([todo], 1),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${todo.id}`, locale: "en" });
   fake.respond("note.list", () => [linkedNote]);

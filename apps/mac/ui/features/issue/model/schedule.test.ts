@@ -1,14 +1,15 @@
 import "../../../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import { DAY_MS, type BoardSummary, type Issue, type IssueScheduleSpan } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
+import { sampleHistory } from "../../../fixtures/board";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { Registry } from "../../../infra/state/atom";
 import { buildCards } from "./cards";
 import { boardLook, defaultFields, defaultLook, formatCompactDateLabel, isLookCustomized, resetBoardLook, toggleBoardField } from "./display";
-import { addUtcDays, buildMonthGrid, buildScheduleForCards, groupScheduledByDay, shiftIssueDates, shiftMonth, utcDayStart } from "./schedule";
+import { buildMonthGrid, buildScheduleForCards, groupScheduledByDay, shiftIssueDates, shiftMonth } from "./schedule";
 
 function issueStub(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number }): Issue {
   return {
@@ -76,36 +77,34 @@ test("buildScheduleForCards generates scale ticks and month bands across week, m
     dueAt: end,
   });
   const summary = summaryForSpan(issue, start, end, now);
-  const cards = buildCards([{ issue, sessions: [], missingSessions: [] }], { seq: 1, issues: [issue], boardSummary: summary }, undefined, new Set());
+  const cards = buildCards(sampleHistory([issue], [], summary.byIssue), undefined);
 
-  const weekGrid = buildScheduleForCards(cards, [issue], "week", now, summary);
+  const weekGrid = buildScheduleForCards(cards, "week", summary.schedule);
   expect(weekGrid.totalDays).toBeGreaterThanOrEqual(28);
   expect(weekGrid.ticks.some((t) => t.isToday)).toBe(true);
   expect(weekGrid.months.length).toBeGreaterThanOrEqual(2);
 
-  const quarterGrid = buildScheduleForCards(cards, [issue], "quarter", now, summary);
+  const quarterGrid = buildScheduleForCards(cards, "quarter", summary.schedule);
   expect(quarterGrid.totalDays).toBeGreaterThanOrEqual(98);
   expect(quarterGrid.ticks[0]?.isMonday).toBe(true);
 });
 
-test("buildScheduleForCards without a board summary lays out flat local spans", () => {
+test("buildScheduleForCards places only what the server schedules, and draws no axis before the board arrives", () => {
   const now = Date.UTC(2026, 10, 20);
-  const dated = issueStub({ id: "i-dated", number: 2, startAt: Date.UTC(2026, 10, 10), dueAt: Date.UTC(2026, 10, 12) });
+  const start = Date.UTC(2026, 10, 10);
+  const dated = issueStub({ id: "i-dated", number: 2, startAt: start, dueAt: Date.UTC(2026, 10, 12) });
   const undated = issueStub({ id: "i-undated", number: 3 });
-  const cards = buildCards(
-    [
-      { issue: dated, sessions: [], missingSessions: [] },
-      { issue: undated, sessions: [], missingSessions: [] },
-    ],
-    { seq: 1, issues: [dated, undated] },
-    undefined,
-    new Set(),
-  );
-  const grid = buildScheduleForCards(cards, [dated, undated], "month", now);
+  const summary = summaryForSpan(dated, start, Date.UTC(2026, 10, 12), now);
+  const cards = buildCards(sampleHistory([dated, undated], [], summary.byIssue), undefined);
+  const grid = buildScheduleForCards(cards, "month", summary.schedule);
   expect(grid.rows.map((r) => r.issue.id)).toEqual([dated.id]);
-  expect(grid.rows[0]?.span.durationDays).toBe(3);
-  expect(grid.rows[0]?.span.overdue).toBe(true);
+  expect(grid.rows[0]?.span).toBe(summary.byIssue[dated.id]?.schedule);
   expect(grid.unscheduled.map((c) => c.issue.id)).toEqual([undated.id]);
+
+  const loading = buildScheduleForCards(cards, "month", undefined);
+  expect(loading.rows).toEqual([]);
+  expect(loading.ticks).toEqual([]);
+  expect(loading.unscheduled.length).toBe(2);
 });
 
 test("buildMonthGrid creates Mon-Sun calendar grids and groupScheduledByDay maps multi-day spans", () => {
@@ -135,13 +134,8 @@ test("buildMonthGrid creates Mon-Sun calendar grids and groupScheduledByDay maps
     dueAt: end,
   });
   const summary = summaryForSpan(spanIssue, start, end, now);
-  const cards = buildCards(
-    [{ issue: spanIssue, sessions: [], missingSessions: [] }],
-    { seq: 1, issues: [spanIssue], boardSummary: summary },
-    undefined,
-    new Set(),
-  );
-  const gridSchedule = buildScheduleForCards(cards, [spanIssue], "month", now, summary);
+  const cards = buildCards(sampleHistory([spanIssue], [], summary.byIssue), undefined);
+  const gridSchedule = buildScheduleForCards(cards, "month", summary.schedule);
   const byDay = groupScheduledByDay(grid, gridSchedule.rows);
   expect(byDay.get("2026-11-24")).toEqual([]);
   expect(byDay.get("2026-11-25")?.length).toBe(1);
@@ -150,20 +144,22 @@ test("buildMonthGrid creates Mon-Sun calendar grids and groupScheduledByDay maps
   expect(byDay.get("2026-11-28")).toEqual([]);
 });
 
-test("shiftIssueDates shifts explicit dates and falls back cleanly for unscheduled/rolled-up spans", () => {
+test("shiftIssueDates moves the dates a span has, and both ends of a rolled-up span", () => {
   const d1 = Date.UTC(2026, 10, 26);
   const d2 = Date.UTC(2026, 10, 29);
-  expect(shiftIssueDates({ startAt: d1, dueAt: d2 }, 1)).toEqual({
-    startAt: addUtcDays(d1, 1),
-    dueAt: addUtcDays(d2, 1),
+  const span = (more: Partial<IssueScheduleSpan>): IssueScheduleSpan => ({
+    startMs: d1,
+    endMs: d2,
+    durationDays: 4,
+    hasExplicitStart: false,
+    hasExplicitDue: false,
+    rolledUp: false,
+    overdue: false,
+    ...more,
   });
-  expect(shiftIssueDates({ dueAt: d2 }, -2)).toEqual({
-    dueAt: addUtcDays(d2, -2),
-  });
-  expect(shiftIssueDates({}, 1, { startMs: d1, endMs: d2 })).toEqual({
-    startAt: addUtcDays(utcDayStart(d1), 1),
-    dueAt: addUtcDays(utcDayStart(d2), 1),
-  });
+  expect(shiftIssueDates(span({ hasExplicitStart: true, hasExplicitDue: true }), 1)).toEqual({ startAt: d1 + DAY_MS, dueAt: d2 + DAY_MS });
+  expect(shiftIssueDates(span({ startMs: d2, hasExplicitDue: true }), -2)).toEqual({ dueAt: d2 - 2 * DAY_MS });
+  expect(shiftIssueDates(span({ rolledUp: true }), 1)).toEqual({ startAt: d1 + DAY_MS, dueAt: d2 + DAY_MS });
 });
 
 test("boardLook preserves valid timeline/calendar views and falls back for unknown views", () => {

@@ -25,6 +25,7 @@ import {
 import { issueId as toIssueId, noteId as toNoteId, sessionId as toSessionId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { createSlices, SlicesContext } from "../../../infra/frame";
 import { QueryProvider } from "../../../infra/query";
 import { pageRegistry, RegistryContext } from "../../../infra/state/atom";
@@ -499,7 +500,7 @@ setLink({
   slice: (kind, listener) => {
     queueMicrotask(() => {
       if (kind === "sessions") listener({ seq: 1, sessions: [], machines: [] });
-      if (kind === "board") listener({ seq: 1, issues: ISSUES });
+      if (kind === "board") listener(sampleBoardSlice(ISSUES, 1));
     });
     return () => {};
   },

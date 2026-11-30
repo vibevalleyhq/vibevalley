@@ -29,9 +29,11 @@ const baseResponses = workbenchResponsesJson as Record<string, unknown>;
 
 function buildHistory(bundle: SliceBundle): IssueHistory[] {
   const byId = new Map<string, (typeof bundle.sessions.sessions)[number]>(bundle.sessions.sessions.map((s) => [s.id, s]));
-  return bundle.board.issues.map((issue) => {
+  return bundle.board.issues.flatMap((issue) => {
+    const summary = bundle.board.boardSummary.byIssue[issue.id];
+    if (summary === undefined) return [];
     const sessions = issue.assignments.flatMap((a) => a.executions.map((e) => byId.get(e.session))).filter((s): s is NonNullable<typeof s> => s !== undefined);
-    return { issue, sessions, missingSessions: [] };
+    return [{ issue, summary, sessions, missingSessions: [] }];
   });
 }
 

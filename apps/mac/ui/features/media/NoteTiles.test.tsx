@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import { type LibraryItem, LOCAL_USER_PARTICIPANT, type Note, type NotePreview, type NoteType, type SliceBundle } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
+import { withBoardIssues } from "../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
 import { cleanPreviewText } from "./NotePreview";
@@ -284,10 +285,10 @@ test("LibraryPage filters notes and media by repo, issue, and channel and collap
   const baseChannel = baseChat.channels[0];
   const customState: SliceBundle = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: scenarios.typical.state.board.issues.map((i) => (i.id === linkedIssue.id ? linkedIssue : i)),
-    },
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === linkedIssue.id ? linkedIssue : i)),
+    ),
     collab: {
       ...scenarios.typical.state.collab,
       chat: {

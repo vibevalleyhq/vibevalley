@@ -78,6 +78,7 @@ fn stage(state: IssueStageKind, since: Option<i64>, lead: Option<IssueAct>, acts
         stuck: None,
         lead,
         acts,
+        prompt: None,
     }
 }
 
@@ -88,6 +89,7 @@ fn stuck(reason: StuckReason, since: Option<i64>, lead: IssueAct, acts: Vec<Issu
         stuck: Some(reason),
         lead: Some(lead),
         acts,
+        prompt: None,
     }
 }
 
@@ -297,6 +299,7 @@ pub(crate) fn apply_issue_statuses(issues: &mut [Issue], sessions: &[Session]) -
         next.status = status;
         next.refining = drafting;
         next.stage = issue_stage_of(&next, session, has_children);
+        next.stage.prompt = issue_prompt_of(&next);
         next.moves = status_moves(&next);
         if next.status == t.status && next.refining == t.refining && next.stage == t.stage && next.moves == t.moves {
             continue;
@@ -369,7 +372,7 @@ pub fn pick_issues(all: &[Issue], f: &IssueFilter, now: i64) -> Vec<Issue> {
         .filter(|item| {
             (match f.status {
                 Some(s) => item.status == s,
-                None => f.closed == Some(true) || !item.status.is_closed(),
+                None => f.closed == Some(true) || IssueScope::Active.contains(item.status),
             }) && (f.wants_user != Some(true) || item.stage.state.wants_user())
                 && (repo.is_empty() || item.repo.as_deref() == Some(repo))
                 && words.iter().all(|w| format!("{}\n{}", item.title, item.description).contains(w))
@@ -411,7 +414,7 @@ fn issue_lane_of(status: IssueStatus) -> IssueLane {
 }
 
 /// Structured, locale-free user prompt kind for an issue's current stage.
-fn issue_prompt_of(issue: &Issue) -> Option<IssuePromptKind> {
+pub(crate) fn issue_prompt_of(issue: &Issue) -> Option<IssuePromptKind> {
     match issue.stage.state {
         IssueStageKind::Asking => Some(IssuePromptKind::Asking),
         IssueStageKind::Reviewing => {
@@ -442,7 +445,7 @@ fn issue_prompt_of(issue: &Issue) -> Option<IssuePromptKind> {
 
 /// Deterministic board summary folded into `BoardSlice`: identical lane counts
 /// for wide and narrow views, active worker slot usage, and per-issue metadata.
-pub(crate) fn board_summary(issues: &[Issue], sessions: &[Session], channels: &[Channel], evaluated_at: Option<i64>) -> BoardSummary {
+pub fn board_summary(issues: &[Issue], sessions: &[Session], channels: &[Channel], evaluated_at: Option<i64>) -> BoardSummary {
     let lookup = lookup_of(issues, sessions);
     let (board_schedule, schedule_spans) = crate::schedule::compute_board_schedule(issues, evaluated_at.unwrap_or(0));
     let mut on_duty_agents: HashSet<&str> = HashSet::from([DEFAULT_ORCHESTRATOR]);
@@ -498,7 +501,6 @@ pub(crate) fn board_summary(issues: &[Issue], sessions: &[Session], channels: &[
                 card_kind,
                 family_done,
                 family_total,
-                prompt: issue_prompt_of(issue),
                 preview: crate::compare::card_preview_of(issue),
                 schedule: schedule_spans.get(&issue.id).cloned(),
             },
@@ -512,7 +514,7 @@ pub(crate) fn board_summary(issues: &[Issue], sessions: &[Session], channels: &[
         running_slots,
         max_running: MAX_RUNNING as i64,
         by_issue,
-        schedule: Some(board_schedule),
+        schedule: board_schedule,
     }
 }
 

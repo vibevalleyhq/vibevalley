@@ -52,7 +52,8 @@
 - **核心状态保留活跃与近期工单**：全量工单收拢进单张 `issue` 表（内嵌 `delivery_evidence` 与 `queued_words` 列，工单编号走共享 `seq_counter`，建表与查询位于 `crates/server/src/db/{schema,queries,generated}/work_issue.*`；`PutIssue` 使用 `ON CONFLICT(id) DO UPDATE` 避免清空 `cron`、`pull`、`artifact` 的 `ON DELETE SET NULL` 外键；`Issue.cron` 与 `Issue.pull_request` 由各自模块经 `Board::use_cron_of_issue`、`Board::use_pull_of_issue` 同步投影，不在 `issue` 表存冗余列）；`SpaceState.issues` 保留未关工单及最近关闭的 50 张工单（含子工单，`keepClosedIssues`）。
 - **写操作收敛为「挪状态」与「说话」，建单与留言规则内聚在 `Issue`**：流转调 `issue.status.update`，评论调 `issue.comment.create`。`Board::create` 收拢仓库推导、父单继承与派发；端点和工具只做解码与格式化。
 - **看板挪一张工单只写一行**：`edit`（`issue/edit.rs`）在相邻两张未派发工单的 `rank` 之间取中值（排在两端时加减 1024），一次 `UPDATE`、一次发布；间距用完或超出 ±2,000,000,000 时才在一个事务里按 1024 的步长重排全部未派发工单。
-- **引用解析统一在服务内完成**：接口支持传入 `#41`、`41`、工单 UUID 或曾执行该工单的 `Session` ID。
+- **引用解析统一在服务内完成**：接口支持传入 `#41`、`41`、工单 id（如 `i41`）或曾执行该工单的 `Session` ID。`IssueRef::parse`（`crates/protocol`）是唯一的读法：去掉空白和前导 `#`，余下的串与工单 id 原样比对，只有规范十进制数（`41`，不含 `041`、`issue-41`）才再按编号比对；服务端的 `find_issue_by_ref`、MCP 资源与工具，以及桌面笔记里的工单引用（经 `vibevalley/rich` 的 `parseIssueRef`）都用它。
+- **作用域只有一份定义**：`IssueScope`（`all`、`active`、`backlog`、`review`、`closed`）在 `crates/protocol` 定义成员，`active` 即未关闭的全部状态，与不带状态的 `issue.list` 相同；生成的 `ISSUE_SCOPE_STATUSES` 给桌面工具栏与手机筛选共用，两端按 `IssueScopeValues` 的顺序给出全部作用域。
 - **先建工单身份，再派帮工**：即时派活先写 `issue` 表拿编号再开 `Session`，启动失败且工作区干净时撤回新单，已有改动则保留现场。
 - **授权边界 `Mandate`**：工单绑定不可变的 `originTriggerId`，助手建单附言硬限 30 词；仅当 `autoSubmitPr` 为真时允许自动提 PR，`maxBotReviewRounds` 限制自动响应评审轮数。
 - **单轮结局只认结构化 `issue_report`**：帮工通过 `issue_report` 提交状态、问题、`checks`、`answer`、记性与 `prSubmit`，不解析自由正文。
@@ -105,6 +106,8 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 建单、改字段、挪状态、起草和看改动的规则由 `work/issue` 的带类型函数提供；HTTP 端点和助手工具调用同一份函数，工具不经 Hub 再调工单接口。
 
 ### 视图展示槽位与统一 DisplayMenu
+
+看板切片的 `boardSummary` 总是存在：卡片种类、泳道、预览与排期跨度只读 `BoardIssueSummary` 与 `BoardSummary.schedule`（`crates/core` 的 `board_summary` 与 `schedule.rs`）；`issue.history.list` 的每一行也带同一投影（`IssueHistory.summary`），所以「显示更早」的已关闭工单不靠页面推算。用户该回答什么在 `IssueStage.prompt`，随每张工单的 `stage` 一起下发。甘特图拖动后在本地保留拖到的跨度，直到服务端下发下一份排期。
 
 工单页面（`apps/mac/ui/features/issue`）通过单一持久化的 `BoardLook`（`model/display.ts`，键 `vibevalley.board.look`，经 Zod `orFallback` 向后兼容缺省/局部历史配置）统一驱动四种视图（`board`、`list`、`timeline`、`calendar`），由工具栏右上角 `DisplayMenu`（`views/DisplayMenu.tsx`）集中托管排版与字段开关，工具栏仅保留作用域、搜索、属性筛选与视图切换：
 

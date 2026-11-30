@@ -71,8 +71,8 @@ export function IssueCalendar(props: {
   const cursor = signal<{ year: number; month: number }>(initial);
   const expandedDays = signal<ReadonlySet<string>>(new Set());
 
-  const grid = computed(() => buildMonthGrid(cursor().year, cursor().month, now()));
-  const timeline = computed(() => buildScheduleForCards(props.cards, props.allIssues, "month", now(), props.summary));
+  const timeline = computed(() => buildScheduleForCards(props.cards, "month", props.summary?.schedule));
+  const grid = computed(() => buildMonthGrid(cursor().year, cursor().month, timeline().todayDayMs));
   const byDay = computed(() => groupScheduledByDay(grid(), timeline().rows));
 
   const goMonth = (delta: number) => {

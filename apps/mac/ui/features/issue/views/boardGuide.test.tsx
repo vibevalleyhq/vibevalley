@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { Issue, IssueId, RuntimeInfo, SliceBundle } from "@vibevalley/protocol";
 
 import { TOOLTIP_DELAY_MS } from "../../../design/Tip";
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../../../fixtures/scenarios";
@@ -160,10 +161,7 @@ test("empty lanes render actionable contextual guidance and unassigned Todo card
   const assigned = makeTodoIssue("i-assigned", "已指派角色的待办", "laozhou");
   const customState: SliceBundle = {
     ...scenarios.empty.state,
-    board: {
-      seq: 2,
-      issues: [unassigned, assigned],
-    },
+    board: sampleBoardSlice([unassigned, assigned], 2),
   };
   const todoBoard = await mountBoard(
     "typical",
@@ -277,7 +275,7 @@ test("regression: todo add button renders in lane header above cards and draggin
   const second = makeTodoIssue("i-drag-2", "第二张工单");
   const customState: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 2, issues: [first, second] },
+    board: sampleBoardSlice([first, second], 2),
   };
   const { app, fake } = await mountBoard(
     "typical",
@@ -374,7 +372,7 @@ test("regression: Board cards and List rows omit full-body hover tooltips while 
   };
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 5, issues: [item] },
+    board: sampleBoardSlice([item], 5),
   };
   const { app, fake } = await mountBoard(
     "typical",
@@ -432,7 +430,7 @@ test("Kanban drag-and-drop persists exact cross-lane and same-lane insertion slo
   };
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 10, issues: [b1, t1, t2] },
+    board: sampleBoardSlice([b1, t1, t2], 10),
   };
   const statusCalls: unknown[] = [];
   const updateCalls: unknown[] = [];

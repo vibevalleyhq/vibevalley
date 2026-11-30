@@ -64,7 +64,6 @@ fn scenario(name: &str) {
     let want_state = &want_frame["state"];
     let got_bundle = serde_json::to_value(&bundle).unwrap();
 
-    assert!(bundle.board.board_summary.is_some(), "{name}: missing board_summary");
 
     diff("seq", &want_frame["seq"], &got_bundle["seq"], &mut problems);
     diff("board.issues", &want_state["issues"], &got_bundle["board"]["issues"], &mut problems);

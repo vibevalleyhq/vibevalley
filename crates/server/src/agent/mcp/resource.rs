@@ -436,8 +436,7 @@ impl Resource {
 }
 
 fn find_issue(issues: &[Issue], key: &str) -> Option<Issue> {
-    let k = key.trim_start_matches('#');
-    issues.iter().find(|i| i.id == key || i.number.to_string() == k).cloned()
+    vibevalley_protocol::find_issue_by_ref(issues, key).cloned()
 }
 
 #[cfg(test)]

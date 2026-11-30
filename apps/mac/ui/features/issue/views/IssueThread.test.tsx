@@ -5,6 +5,7 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Attachment, Channel, ChatMessage, Issue, IssueId, MessageId, SliceBundle } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
@@ -77,7 +78,7 @@ async function mountIssueThread(messages: ChatMessage[]) {
   const channel = makeThreadChannel(issue.id, "ch-issue-86");
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [issue] },
+    board: sampleBoardSlice([issue], 1),
     collab: {
       ...scenarios.empty.state.collab,
       chat: {

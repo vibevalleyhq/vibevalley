@@ -344,6 +344,79 @@ pub const fn all_issue_status_specs() -> &'static [IssueStatusSpec] {
     &ISSUE_STATUS_SPECS
 }
 
+/// A named set of issue statuses that issue lists filter by, the same on desktop, phone, CLI and agents; both clients
+/// offer every scope, in this order. `Active` is what an unfiltered `issue.list` returns: every status that is not closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum IssueScope {
+    All,
+    Active,
+    Backlog,
+    Review,
+    Closed,
+}
+
+impl IssueScope {
+    pub const ALL: [IssueScope; 5] = [IssueScope::All, IssueScope::Active, IssueScope::Backlog, IssueScope::Review, IssueScope::Closed];
+
+    /// The string on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IssueScope::All => "all",
+            IssueScope::Active => "active",
+            IssueScope::Backlog => "backlog",
+            IssueScope::Review => "review",
+            IssueScope::Closed => "closed",
+        }
+    }
+
+    pub const fn contains(self, status: IssueStatus) -> bool {
+        match self {
+            IssueScope::All => true,
+            IssueScope::Active => !status.spec().closed,
+            IssueScope::Backlog => matches!(status, IssueStatus::Backlog),
+            IssueScope::Review => matches!(status, IssueStatus::InReview),
+            IssueScope::Closed => status.spec().closed,
+        }
+    }
+
+    /// The statuses in this scope, in [`IssueStatus::ALL`] order.
+    pub fn statuses(self) -> Vec<IssueStatus> {
+        IssueStatus::ALL.into_iter().filter(|s| self.contains(*s)).collect()
+    }
+}
+
+/// How a person or agent names one issue: its id (`i12`), its number (`12`), or `#12`.
+/// [`IssueRef::parse`] is the one reading of such a reference; an issue matches when its id or its number does.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueRef {
+    /// The reference without surrounding space and leading `#`, compared with issue ids as is.
+    pub id: String,
+    /// Set when `id` is a plain decimal issue number (`12`, not `012`, `i12` or `issue-12`).
+    pub number: Option<i64>,
+}
+
+impl IssueRef {
+    /// `None` for a reference that is empty once trimmed of space and `#`.
+    pub fn parse(raw: &str) -> Option<IssueRef> {
+        let id = raw.trim().trim_start_matches('#');
+        if id.is_empty() {
+            return None;
+        }
+        let number = id.parse::<i64>().ok().filter(|n| n.to_string() == id);
+        Some(IssueRef { id: id.to_owned(), number })
+    }
+
+    pub fn matches(&self, issue: &Issue) -> bool {
+        issue.id == self.id || self.number == Some(issue.number)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum PullRequestState {
@@ -638,6 +711,8 @@ pub struct IssueStage {
     /// Primary action highlighted for the user, if any.
     pub lead: Option<IssueAct>,
     pub acts: Vec<IssueAction>,
+    /// What the user is asked for at this stage, if anything.
+    pub prompt: Option<IssuePromptKind>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1227,6 +1302,8 @@ pub struct IssueUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct IssueHistory {
     pub issue: Issue,
+    /// The board's per-issue projection, also for closed issues the board slice no longer keeps.
+    pub summary: BoardIssueSummary,
     pub sessions: Vec<Session>,
     #[cfg_attr(feature = "ts-gen", ts(as = "Vec<crate::typescript::SessionId>"))]
     pub missing_sessions: Vec<SessionId>,
@@ -1811,7 +1888,6 @@ pub struct BoardIssueSummary {
     pub card_kind: IssueCardKind,
     pub family_done: i64,
     pub family_total: i64,
-    pub prompt: Option<IssuePromptKind>,
     pub preview: Option<BoardCardPreview>,
     pub schedule: Option<IssueScheduleSpan>,
 }
@@ -1826,7 +1902,7 @@ pub struct BoardSummary {
     pub running_slots: i64,
     pub max_running: i64,
     pub by_issue: BTreeMap<String, BoardIssueSummary>,
-    pub schedule: Option<BoardSchedule>,
+    pub schedule: BoardSchedule,
 }
 
 /// Partial field updates proposed for a backlog issue, applied only after explicit user confirmation.
@@ -1966,6 +2042,8 @@ crate::typescript::module! {
     IssueStatus,
     IssueStatusTone,
     IssueStatusSpec,
+    IssueScope,
+    IssueRef,
     IssueMove,
     IssueMoveOption,
     IssueLane,
@@ -2068,5 +2146,44 @@ mod tests {
         let mut ordered = IssueStatus::ALL;
         ordered.sort_by_key(|s| s.spec().order);
         assert_eq!(ordered, ISSUE_STATUS_ORDER);
+    }
+
+    #[test]
+    fn active_scope_is_every_open_status_including_backlog_and_review() {
+        use IssueStatus as S;
+        assert_eq!(IssueScope::Active.statuses(), vec![S::Backlog, S::Todo, S::InProgress, S::InReview]);
+        assert_eq!(IssueScope::Closed.statuses(), ISSUE_CLOSED_STATUSES.to_vec());
+        assert_eq!(IssueScope::Review.statuses(), vec![S::InReview]);
+        assert_eq!(IssueScope::Backlog.statuses(), vec![S::Backlog]);
+        assert_eq!(IssueScope::All.statuses(), S::ALL.to_vec());
+        for status in S::ALL {
+            assert_ne!(IssueScope::Active.contains(status), IssueScope::Closed.contains(status), "{status:?}");
+        }
+        for scope in IssueScope::ALL {
+            let wire: IssueScope = serde_json::from_value(serde_json::Value::String(scope.as_str().to_owned())).unwrap();
+            assert_eq!(wire, scope);
+        }
+    }
+
+    #[test]
+    fn regression_issue_ref_reads_ids_numbers_and_hash_numbers_only() {
+        let parsed = |raw: &str| IssueRef::parse(raw).map(|r| (r.id, r.number));
+        assert_eq!(parsed(" #12 "), Some(("12".to_owned(), Some(12))));
+        assert_eq!(parsed("12"), Some(("12".to_owned(), Some(12))));
+        assert_eq!(parsed("i12"), Some(("i12".to_owned(), None)));
+        assert_eq!(parsed("issue-12"), Some(("issue-12".to_owned(), None)));
+        assert_eq!(parsed("012"), Some(("012".to_owned(), None)));
+        assert_eq!(parsed(" # "), None);
+
+        let twelve = Issue::new("i12", 12, "t", 1);
+        let other = Issue::new("x7", 7, "t", 1);
+        let issues = [other.clone(), twelve.clone()];
+        assert_eq!(crate::find_issue_by_ref(&issues, "#12").map(|i| &i.id), Some(&twelve.id));
+        assert_eq!(crate::find_issue_by_ref(&issues, "i12").map(|i| &i.id), Some(&twelve.id));
+        assert_eq!(crate::find_issue_by_ref(&issues, "x7").map(|i| &i.id), Some(&other.id));
+        // Not an id here, and not a plain number: a prefix is not stripped to reach a number.
+        assert!(crate::find_issue_by_ref(&issues, "i7").is_none());
+        assert!(crate::find_issue_by_ref(&issues, "issue-7").is_none());
+        assert!(crate::find_issue_by_ref(&issues, "07").is_none());
     }
 }

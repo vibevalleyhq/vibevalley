@@ -8,7 +8,17 @@ import { act, call, frameRev, onLive, sliceFrame, subscribe, type Envelope } fro
 
 const probeBundle: SliceBundle = {
   seq: 2,
-  board: { seq: 2, issues: [] },
+  board: {
+    seq: 2,
+    issues: [],
+    boardSummary: {
+      laneCounts: { backlog: 0, todo: 0, inProgress: 0, inReview: 0, done: 0, canceled: 0 },
+      runningSlots: 0,
+      maxRunning: 6,
+      byIssue: {},
+      schedule: { todayDayMs: 0, scheduled: [], unscheduledIds: [] },
+    },
+  },
   sessions: { seq: 2, sessions: [], machines: [] },
   collab: { seq: 2, channelSummary: { unreadTotal: 0, unreadUnder: {} }, connectors: [] },
   inbox: { seq: 2, items: [], call: "idle", callReason: "" },
