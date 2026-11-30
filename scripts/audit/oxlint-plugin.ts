@@ -1663,38 +1663,46 @@ function stringified(node: AstNode | null | undefined, context: Context, hop = f
   return init?.type === "CallExpression" && returnsStringify(init.arguments[0]);
 }
 
-const bridgeGetter = /^(?:coreBridge|get\w*CoreBridge)$/u;
+const bridgeGetter = /^(?:coreBridge|richNative|get\w*CoreBridge)$/u;
 
-/** `coreBridge()` (or a page's own `getXCoreBridge()`), or a `const` holding what it returned. */
+/** `coreBridge()`, `richNative()`, `getXCoreBridge()`, `host.rich()`, or a `const` holding what it returned. */
 function isBridgeHandle(node: AstNode | null | undefined, context: Context, hop = false): boolean {
   const cur = unwrapChain(node);
   if (cur?.type === "CallExpression") {
     const callee = unwrapChain(cur.callee);
-    return callee?.type === "Identifier" && bridgeGetter.test(callee.name);
+    if (callee?.type === "Identifier" && bridgeGetter.test(callee.name)) return true;
+    if (callee?.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier" && callee.property.name === "rich") return true;
+    return false;
   }
   return !hop && cur?.type === "Identifier" && isBridgeHandle(constInit(cur.name, cur, context), context, true);
 }
 
-// ratchet: Wave 3/4 removes these. Each still hands the native side a string it made with JSON.stringify; delete its
-// entry when the file stops (the test fails on an entry whose file is gone or no longer stringifies).
-export const stringifyBoomerangAllowed = new Set([
-  "apps/mac/ui/design/compareModel.ts",
-  "apps/mac/ui/features/note/WhiteboardView.tsx",
-  "apps/mac/ui/features/note/doc/SvgArtifactBlockView.tsx",
-  "apps/mac/ui/features/note/doc/WidgetBlockView.tsx",
-]);
+/** `const fn = richNative()?.translate` (or `coreBridge()?.foo`): a `const` bound to a method on a bridge handle. */
+function isBridgeMethodHandle(node: AstNode, context: Context): boolean {
+  if (node.type !== "Identifier") return false;
+  const init = unwrapChain(constInit(node.name, node, context));
+  return init?.type === "MemberExpression" && isBridgeHandle(init.object, context);
+}
+
+// ratchet: permanently emptied in Issue #253; never add entries back (verified empty in oxlint-plugin.test.ts).
+export const stringifyBoomerangAllowed = new Set<string>();
 
 const noBridgeStringifyBoomerang = defineRule({
   meta: {
     messages: {
       bridge: says(
-        "a `JSON.stringify` handed to the native core bridge is a boomerang: the page serializes what Rust already had, only for Rust to parse it straight back, on the UI thread on every call",
-        "read the field already projected onto the slice (crates/core/src/projection.rs) or pass the few primitives the bridge needs; a derivation over whole lists belongs in the Rust projection, not in a per-render bridge call",
+        "a `JSON.stringify` handed to the native core/rich bridge is a boomerang: the page serializes what Rust already had, only for Rust to parse it straight back, on the UI thread on every call",
+        "read the field already projected onto the slice (crates/core/src/projection.rs) or pass structured props / Wire<T> / JsonObject; a derivation over whole lists belongs in the Rust projection, not in a per-render bridge call",
         "docs/architecture.md",
       ),
       attr: says(
         "a `JSON.stringify` handed to a native `<{{tag}}>` is a boomerang: the page serializes the value, the native view parses it straight back, on every change",
-        "give the native view the typed slice field or the few values it draws, or let Rust project the payload once; never rebuild a JSON string per render",
+        "give the native view the typed slice field, structured JsObject/JsonObject prop, or the few values it draws, or let Rust project the payload once; never rebuild a JSON string per render",
+        "docs/architecture.md",
+      ),
+      jsonAttr: says(
+        "a `JSON.stringify` handed to `<{{tag}} {{attr}}={...}>` is a boomerang: rebuilding a `*Json` prop string per render serializes structured data only to re-parse it downstream",
+        "pass the typed object or slice field directly (for example `state={...}` or `presences={...}`) instead of a stringified `*Json` prop",
         "docs/architecture.md",
       ),
     },
@@ -1704,14 +1712,23 @@ const noBridgeStringifyBoomerang = defineRule({
     return {
       CallExpression(node) {
         const callee = unwrapChain(node.callee);
-        if (callee?.type !== "MemberExpression" || !isBridgeHandle(callee.object, context)) return;
+        const isBridgeCall =
+          (callee?.type === "MemberExpression" && isBridgeHandle(callee.object, context)) ||
+          (callee?.type === "Identifier" && isBridgeMethodHandle(callee, context));
+        if (!isBridgeCall) return;
         for (const arg of node.arguments) if (stringified(arg, context)) context.report({ node: arg, messageId: "bridge" });
       },
       JSXAttribute(node) {
         if (node.parent.type !== "JSXOpeningElement" || node.value?.type !== "JSXExpressionContainer") return;
         const tag = jsxOpeningTagName(node.parent);
-        if (tag === undefined || !/^Vv[A-Z]/u.test(tag)) return;
-        if (stringified(node.value.expression, context)) context.report({ node, messageId: "attr", data: { tag } });
+        if (tag === undefined) return;
+        const attr = node.name.type === "JSXIdentifier" ? node.name.name : undefined;
+        const isNativeVv = /^Vv[A-Z]/u.test(tag);
+        const isJsonProp = attr !== undefined && /^[a-z]\w*Json$/u.test(attr);
+        if (!isNativeVv && !isJsonProp) return;
+        if (stringified(node.value.expression, context)) {
+          context.report({ node, messageId: isNativeVv ? "attr" : "jsonAttr", data: { tag, attr: attr ?? "" } });
+        }
       },
     };
   },

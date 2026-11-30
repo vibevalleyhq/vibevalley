@@ -388,42 +388,42 @@ impl DioramaScene {
     }
 
     pub fn apply_frame(&mut self, frame: Frame) {
-        self.diff_farm_sounds(frame.seq, &frame.effects);
-        self.diff_board_sounds(frame.seq, &frame.issues);
-        self.diff_session_sounds(frame.seq, &frame.sessions);
-        self.diff_inbox_sounds(frame.seq, frame.call);
+        self.diff_farm_sounds(frame.seq, frame.effects());
+        self.diff_board_sounds(frame.seq, frame.issues());
+        self.diff_session_sounds(frame.seq, frame.sessions());
+        self.diff_inbox_sounds(frame.seq, frame.call());
         self.frame = frame;
         self.sync_from_frame();
         self.touch();
     }
 
-    pub fn apply_farm(&mut self, farm: FarmFrame) {
+    pub fn apply_farm(&mut self, farm: Arc<FarmFrame>) {
         self.diff_farm_sounds(farm.seq.max(0) as u64, &farm.effects);
         self.frame.apply_farm(farm);
         self.sync_from_frame();
         self.touch();
     }
 
-    pub fn apply_board(&mut self, board: BoardSlice) {
+    pub fn apply_board(&mut self, board: Arc<BoardSlice>) {
         self.diff_board_sounds(board.seq.max(0) as u64, &board.issues);
         self.frame.apply_board(board);
         self.sync_from_frame();
         self.touch();
     }
 
-    pub fn apply_sessions(&mut self, sessions: SessionsSlice) {
+    pub fn apply_sessions(&mut self, sessions: Arc<SessionsSlice>) {
         self.diff_session_sounds(sessions.seq.max(0) as u64, &sessions.sessions);
         self.frame.apply_sessions(sessions);
         self.sync_from_frame();
         self.touch();
     }
 
-    pub fn apply_inbox(&mut self, inbox: InboxSlice) {
+    pub fn apply_inbox(&mut self, inbox: Arc<InboxSlice>) {
         self.diff_inbox_sounds(inbox.seq.max(0) as u64, inbox.call);
         self.frame.apply_inbox(inbox);
     }
 
-    pub fn apply_collab(&mut self, collab: CollabSlice) {
+    pub fn apply_collab(&mut self, collab: Arc<CollabSlice>) {
         self.frame.apply_collab(collab);
     }
 
@@ -451,7 +451,7 @@ impl DioramaScene {
         if self.heard_board != Some(seq) {
             if self.heard_board.is_some() {
                 for issue in issues {
-                    let Some(was) = self.frame.issues.iter().find(|i| i.id == issue.id).map(|i| &i.stage) else {
+                    let Some(was) = self.frame.issues().iter().find(|i| i.id == issue.id).map(|i| &i.stage) else {
                         continue;
                     };
                     let now = &issue.stage;
@@ -474,7 +474,7 @@ impl DioramaScene {
         if self.heard_sessions != Some(seq) {
             if self.heard_sessions.is_some() {
                 for session in sessions {
-                    if !self.frame.sessions.iter().any(|s| s.id == session.id) {
+                    if !self.frame.sessions().iter().any(|s| s.id == session.id) {
                         self.sounds.push(HostSoundName::Arrive);
                     }
                 }
@@ -485,10 +485,10 @@ impl DioramaScene {
 
     fn diff_inbox_sounds(&mut self, seq: u64, call: CallState) {
         if self.heard_inbox != Some(seq) {
-            if self.heard_inbox.is_some() && self.frame.call != call {
+            if self.heard_inbox.is_some() && self.frame.call() != call {
                 if call == CallState::Live {
                     self.sounds.push(HostSoundName::VoiceOn);
-                } else if call == CallState::Idle && matches!(self.frame.call, CallState::Live | CallState::Ending) {
+                } else if call == CallState::Idle && matches!(self.frame.call(), CallState::Live | CallState::Ending) {
                     self.sounds.push(HostSoundName::VoiceOff);
                 }
             }
@@ -507,14 +507,14 @@ impl DioramaScene {
     pub fn sync_from_frame(&mut self) {
         let worker_sessions: Vec<&SessionView> = self
             .frame
-            .sessions
+            .sessions()
             .iter()
             .filter(|s| s.is_worker() && self.repo.as_deref().is_none_or(|r| s.repo_name() == Some(r)) && !matches!(s.phase, PhaseView::Closed(_)))
             .collect();
 
         let mut session_by_issue: HashMap<&str, &SessionView> = HashMap::new();
         for s in &worker_sessions {
-            if let Some(iid) = vibevalley_protocol::session_issue_id(&self.frame.issues, &s.id)
+            if let Some(iid) = vibevalley_protocol::session_issue_id(self.frame.issues(), &s.id)
                 && session_by_issue.get(iid).is_none_or(|prev| s.hired_at >= prev.hired_at)
             {
                 session_by_issue.insert(iid, *s);
@@ -524,7 +524,7 @@ impl DioramaScene {
         let mut entries: Vec<(Option<Issue>, Option<SessionView>)> = Vec::new();
         let mut seen_issues: BTreeSet<String> = BTreeSet::new();
 
-        for issue in &self.frame.issues {
+        for issue in self.frame.issues() {
             if !self.repo.as_deref().is_none_or(|r| issue.repo.as_deref() == Some(r)) || !Self::is_active_issue(issue) {
                 continue;
             }
@@ -534,12 +534,12 @@ impl DioramaScene {
         }
 
         for s in &worker_sessions {
-            if let Some(iid) = vibevalley_protocol::session_issue_id(&self.frame.issues, &s.id) {
+            if let Some(iid) = vibevalley_protocol::session_issue_id(self.frame.issues(), &s.id) {
                 if seen_issues.contains(iid) {
                     continue;
                 }
                 seen_issues.insert(iid.to_string());
-                let issue = self.frame.issues.iter().find(|i| i.id == iid).cloned();
+                let issue = self.frame.issues().iter().find(|i| i.id == iid).cloned();
                 entries.push((issue, Some((*s).clone())));
             } else {
                 entries.push((None, Some((*s).clone())));
@@ -731,7 +731,7 @@ impl DioramaScene {
 
         let decorations = self
             .frame
-            .view
+            .view()
             .decorations
             .iter()
             .map(|d| DecorationSync {
@@ -1172,7 +1172,7 @@ mod tests {
         let mut scene = DioramaScene::new_for_test(Some("demo".into()));
         let action = scene.dispatch_building_opens("panel:shop");
         assert_eq!(action, DioramaAction::OpenForm(json!({ "kind": "shop", "repo": "demo" })));
-        scene.apply_farm(FarmFrame {
+        scene.apply_farm(Arc::new(FarmFrame {
             seq: 5,
             view: vibevalley_protocol::FarmView {
                 level: vibevalley_protocol::FarmLevel { level: 1, xp: 0, need: 10 },
@@ -1190,7 +1190,7 @@ mod tests {
             },
             progress: None,
             effects: vec![],
-        });
+        }));
         assert!(
             scene
                 .world
@@ -1220,13 +1220,13 @@ mod tests {
             issues.push(issue);
         }
 
-        scene.apply_board(BoardSlice {
+        scene.apply_board(Arc::new(BoardSlice {
             seq: 1,
             issues,
             board_summary: Default::default(),
             commits: None,
             repo_health: vec![],
-        });
+        }));
         assert_eq!(scene.world.plots.len(), 12, "10 active issues must expand 3x3 grid to 12 dry beds");
         assert!(scene.world.plots.iter().all(|p| !p.locked), "no locked beds");
         assert_eq!(scene.bed_slots.iter().filter(|s| s.issue.is_some()).count(), 10);

@@ -124,6 +124,8 @@ describe("crates/rich/src SSOT rich contract generator", () => {
                 #[prop(default)]
                 pub tone: Prop<Tone>,
                 pub mods: Prop<Modifiers>,
+                #[prop(default)]
+                pub state: Prop<Option<JsonObject>>,
             }
 
             #[component]
@@ -156,6 +158,7 @@ describe("crates/rich/src SSOT rich contract generator", () => {
     expect(out).toContain("detail?: string | null;");
     expect(out).toContain("onTap?: (event: DemoEventPayload) => void;");
     expect(out).toContain("onClose?: () => void;");
+    expect(out).toContain("state?: Readonly<Record<string, unknown>> | null;");
     expect(out).toContain("run: (a: string, mid: string | null | undefined, b: number, tail?: number | null) => string | null;");
     // A Wire<…> is the generated contract type of the same name, imported from the protocol package.
     expect(out).toContain("tokens: (text: string, spec: CompareSpec) => BoardTextToken[];");

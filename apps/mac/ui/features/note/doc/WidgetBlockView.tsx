@@ -8,7 +8,7 @@ import { jsonString } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
-import { followDesignHref, useDesignHost, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
+import { followDesignHref, useDesignHost, type DesignJsonObject, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { api } from "../../../infra/api";
 import { VdpAnchor } from "../../../infra/vdpProbe";
@@ -18,7 +18,7 @@ export type WidgetBlockData = Extract<DocBlock, { readonly type: "widget" }>;
 export type WidgetMode = "preview" | "source" | "state";
 
 const WIDGET_MODES: readonly WidgetMode[] = ["preview", "source", "state"];
-const JsonRecordSchema = z.record(z.string(), z.unknown());
+const JsonRecordSchema = z.record(z.string(), z.json());
 const JsonRecordCodec = jsonString(JsonRecordSchema);
 const CopyPayloadCodec = jsonString(z.object({ text: z.string() }));
 const NavigatePayloadCodec = jsonString(z.object({ path: z.string().optional(), href: z.string().optional() }));
@@ -38,7 +38,7 @@ const FixPayloadCodec = jsonString(
   }),
 );
 
-function parseRecord(raw: string | undefined): Record<string, unknown> {
+function parseRecord(raw: string | undefined): DesignJsonObject {
   if (!raw || raw.trim() === "") return {};
   const parsed = JsonRecordCodec.safeParse(raw);
   return parsed.success ? parsed.data : {};
@@ -59,9 +59,9 @@ export interface WidgetBlockViewProps {
   readonly block: WidgetBlockData;
   readonly onUpdate: (next: WidgetBlockData) => void;
   readonly initialMode?: WidgetMode | undefined;
-  readonly initialState?: Record<string, unknown> | undefined;
+  readonly initialState?: DesignJsonObject | undefined;
   readonly onWidgetAction?: ((event: DesignWidgetActionEvent) => void) | undefined;
-  readonly onStateSync?: ((stateKey: string, state: Record<string, unknown>, patchJson: string) => void) | undefined;
+  readonly onStateSync?: ((stateKey: string, state: DesignJsonObject, patchJson: string) => void) | undefined;
 }
 
 function WidgetErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
@@ -100,7 +100,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
   const mode = signal<WidgetMode>(untracked(() => props.initialMode ?? "preview"));
   const draftTitle = signal(untracked(() => props.block.title ?? ""));
   const draftSource = signal(untracked(() => props.block.source ?? ""));
-  const widgetState = signal<Record<string, unknown>>(untracked(() => props.initialState ?? {}));
+  const widgetState = signal<DesignJsonObject>(untracked(() => props.initialState ?? {}));
   const lastPatchJson = signal("[]");
 
   effect(() => {
@@ -116,7 +116,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
   const stateEntries = computed(() => Object.entries(widgetState()));
   const hasSource = computed(() => (props.block.source ?? "").trim() !== "");
 
-  const persistState = (nextState: Record<string, unknown>, patchJson: string) => {
+  const persistState = (nextState: DesignJsonObject, patchJson: string) => {
     const key = untracked(resolvedStateKey);
     props.onStateSync?.(key, nextState, patchJson);
     const noteId = untracked(activeNoteViewContext)?.noteId;
@@ -227,7 +227,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
           title={props.block.title ?? null}
           source={props.block.source ?? ""}
           propsJson={props.block.propsJson ?? null}
-          stateJson={stateJson()}
+          state={widgetState()}
           stateKey={resolvedStateKey()}
           height={props.block.height ?? null}
           onStateChange={handleStateChange}

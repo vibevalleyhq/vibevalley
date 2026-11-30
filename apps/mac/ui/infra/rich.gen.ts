@@ -125,6 +125,32 @@ export interface VvWhiteboardExportEvent {
   content: string;
 }
 
+/** One live collaborator presence passed directly into `VvWhiteboard` without JSON encoding. */
+export interface VvWhiteboardPresence {
+  id: string;
+  name: string;
+  color?: string | null;
+  kind?: string | null;
+  x?: number | null;
+  y?: number | null;
+  w?: number | null;
+  h?: number | null;
+  status?: string | null;
+  selectedIds?: string[] | null;
+  viewport?: VvWhiteboardPresenceViewport | null;
+  updatedAt?: number | null;
+  hideLabel?: boolean | null;
+}
+
+/** Camera viewport rectangle of a live whiteboard collaborator. */
+export interface VvWhiteboardPresenceViewport {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  zoom?: number | null;
+}
+
 /** Payload emitted when the whiteboard selection changes. */
 export interface VvWhiteboardSelectionEvent {
   /** Serialized JSON array of selected element ID strings. */
@@ -273,8 +299,8 @@ export interface VvGenUiProps extends ComponentHostProps {
   spec: string;
   /** When true, streams incremental JSONL prefixes without finalizing an incomplete trailing line. */
   streaming?: boolean;
-  /** Optional external JSON object state patch synced bidirectionally into the runtime store. */
-  stateJson?: string | null;
+  /** Optional external state object synced bidirectionally into the runtime store. */
+  state?: Readonly<Record<string, unknown>> | null;
   /** Fired when a rendered GenUI control dispatches an action or mutates reactive state. */
   onAction?: (event: VvGenUiActionEvent) => void;
 }
@@ -295,8 +321,8 @@ export interface VvIconProps extends ComponentHostProps {
 export interface VvSvgStageProps extends ComponentHostProps {
   /** Raw SVG markup containing `data-node`, `data-step`, `data-edge-*`, or `data-bind-*` annotations. */
   svgMarkup: string;
-  /** Optional JSON object string binding dynamic SVG text, visibility, and stroke tones. */
-  stateJson?: string | null;
+  /** Optional state object binding dynamic SVG text, visibility, and stroke tones. */
+  state?: Readonly<Record<string, unknown>> | null;
   /** Optional active walkthrough step number (`0` or omitted shows all steps at full opacity). */
   activeStep?: number | null;
   /** Optional maximum display width in points. */
@@ -309,8 +335,8 @@ export interface VvSvgStageProps extends ComponentHostProps {
 export interface VvWhiteboardProps extends ComponentHostProps {
   /** Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board. */
   boardJson: string;
-  /** Optional serialized JSON array of extra live `engine::whiteboard::Presence` objects (e.g. working agents). */
-  presencesJson?: string;
+  /** Optional live collaborator presences (e.g. remote peers and working agents). */
+  presences?: VvWhiteboardPresence[];
   /** Optional base64-encoded Loro CRDT update or snapshot bytes for incremental replica sync. */
   collabUpdateB64?: string;
   /** Monotonic artifact store sequence number reported by the server. */
@@ -345,8 +371,8 @@ export interface VvWidgetProps extends ComponentHostProps {
   source: string;
   /** Optional JSON object string of read-only props exposed at `vv.context.props`. */
   propsJson?: string | null;
-  /** Optional JSON object string of collaborative widget state (`vv.state`). */
-  stateJson?: string | null;
+  /** Optional collaborative widget state object (`vv.state`). */
+  state?: Readonly<Record<string, unknown>> | null;
   /** Optional JSON object string of host context (`note`, `base`, `issue`) for `vv.context`. */
   contextJson?: string | null;
   /** Optional Loro state key (`widget:<state_key>`) associated with this widget instance. */
@@ -379,9 +405,9 @@ export interface VvRichComponents {
 export interface VvI18nModule {
   /**
    * Translates `key` in `locale` (`"zh"` or `"en"`, falling back to `"zh"` then `key`),
-   * optionally filling placeholders from a JSON object of string, number, or boolean values.
+   * optionally filling placeholders from an object of string, number, or boolean values.
    */
-  translate: (locale: string, key: string, paramsJson?: string | null) => string;
+  translate: (locale: string, key: string, params?: Readonly<Record<string, unknown>> | null) => string;
 }
 
 /** Synchronous Hanyu Pinyin search matching exported on `"vibevalley/rich"`. */

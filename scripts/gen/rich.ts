@@ -488,6 +488,7 @@ class TypeMapper {
       return a;
     };
     if (head === "Wire") return this.ts(arg(0), where, true);
+    if (head === "JsonObject") return "Readonly<Record<string, unknown>>";
     if (head === "Option") return `${this.ts(arg(0), where, contract)} | null`;
     if (head === "Vec" || ty.startsWith("[")) {
       const inner = this.ts(head === "Vec" ? arg(0) : ty.slice(1, -1), where, contract);

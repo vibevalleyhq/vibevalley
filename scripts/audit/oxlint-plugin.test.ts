@@ -596,20 +596,25 @@ tester.run("no-bridge-stringify-boomerang", rule("no-bridge-stringify-boomerang"
   valid: [
     "coreBridge()?.markdownToBlocks?.(markdown);",
     "coreBridge()?.waterfallWidths?.(durations, room);",
+    "richNative()?.translate?.('en', 'k', { n: 1 });",
     "const key = JSON.stringify(path); cache.get(key);",
     "localStorage.setItem(key, JSON.stringify(value));",
     "let json = JSON.stringify(a); json = other; coreBridge()?.f?.(json);",
     "otherBridge()?.f?.(JSON.stringify(a));",
-    { code: "const v = <VvGenUi spec={props.spec} stateJson={props.stateJson} />;", filename: "a.tsx" },
+    { code: "const v = <VvGenUi spec={props.spec} state={props.state} />;", filename: "a.tsx" },
     { code: "const v = <Text>{JSON.stringify(entry)}</Text>;", filename: "a.tsx" },
     { code: "const v = <Viewer data={JSON.stringify(entry)} />;", filename: "a.tsx" },
-    { code: "const v = <VvWhiteboard entriesJson={JSON.stringify(e)} />;", filename: inRepo("apps/mac/ui/features/note/WhiteboardView.tsx") },
+    { code: "const v = <LinkedWidget stateJson={props.stateJson} />;", filename: "a.tsx" },
   ],
   invalid: [
     { code: "coreBridge()?.computeSchedule?.(JSON.stringify(issues), now);", errors: [{ messageId: "bridge" }] },
     { code: "coreBridge().readableInput(JSON.stringify(step));", errors: [{ messageId: "bridge" }] },
     { code: "coreBridge()!.formatToolDetails(JSON.stringify(step) as string);", filename: "a.ts", errors: [{ messageId: "bridge" }] },
     { code: "getDesignCoreBridge()?.formatCompareBlock?.(JSON.stringify(spec));", errors: [{ messageId: "bridge" }] },
+    { code: "richNative()?.translate?.('en', 'k', JSON.stringify(params));", errors: [{ messageId: "bridge" }] },
+    { code: "const native = richNative(); native?.inspectSvgStage?.(svg, JSON.stringify(state), 0, false);", errors: [{ messageId: "bridge" }] },
+    { code: "const translate = richNative()?.translate; translate?.('en', 'k', JSON.stringify(params));", errors: [{ messageId: "bridge" }] },
+    { code: "host.rich()?.inspectSvgStage?.(svg, JSON.stringify(state), 0, false);", errors: [{ messageId: "bridge" }] },
     {
       code: "coreBridge()?.projectChatSession?.(JSON.stringify(steps), tokens !== undefined ? JSON.stringify(tokens) : null, w);",
       errors: [{ messageId: "bridge" }, { messageId: "bridge" }],
@@ -625,6 +630,21 @@ tester.run("no-bridge-stringify-boomerang", rule("no-bridge-stringify-boomerang"
     {
       code: "const json = computed(() => { const s = state(); return JSON.stringify(s); }); const v = <VvGenUi stateJson={json()} />;",
       filename: "a.tsx",
+      errors: [{ messageId: "attr" }],
+    },
+    {
+      code: "const v = <LinkedGenUiWidget spec={spec} stateJson={JSON.stringify(state)} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "jsonAttr" }],
+    },
+    {
+      code: "const stateJson = computed(() => JSON.stringify(widgetState())); const v = <LinkedGenUiWidget spec={spec} stateJson={stateJson()} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "jsonAttr" }],
+    },
+    {
+      code: "const v = <VvWhiteboard entriesJson={JSON.stringify(e)} />;",
+      filename: inRepo("apps/mac/ui/features/note/WhiteboardView.tsx"),
       errors: [{ messageId: "attr" }],
     },
   ],
@@ -656,12 +676,8 @@ tester.run("no-hardcoded-closed-statuses", rule("no-hardcoded-closed-statuses"),
 });
 
 describe("the stringify boomerang allowlist", () => {
-  it("names only files that still exist and still stringify (ratchet: Wave 3/4 empties it)", () => {
-    for (const path of stringifyBoomerangAllowed) {
-      const file = resolve(root, path);
-      expect(existsSync(file), path).toBe(true);
-      expect(readFileSync(file, "utf8"), path).toContain("JSON.stringify");
-    }
+  it("stays permanently empty (zero-ceiling ratchet)", () => {
+    expect([...stringifyBoomerangAllowed]).toEqual([]);
   });
 });
 

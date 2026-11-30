@@ -2,6 +2,8 @@
 //! itself, handed to JS as a plain object and read back through serde, so neither side round-trips a JSON string and
 //! `scripts/gen/rich.ts` types it as the generated contract type.
 
+use std::collections::BTreeMap;
+
 use nsh_core::element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -24,5 +26,45 @@ impl<T: Serialize + DeserializeOwned> JsValue for Wire<T> {
     fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
         let json = serde_json::to_value(&self.0).map_err(|e| PropError(e.to_string()))?;
         Ok(JsOwned::new(host, host.json(&json)?))
+    }
+}
+
+/// A plain JS object (`Readonly<Record<string, unknown>>`) handed across `"vibevalley/rich"` directly as a JS object
+/// without stringifying it to JSON and parsing it back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JsonObject(pub BTreeMap<String, serde_json::Value>);
+
+impl JsonObject {
+    pub fn as_map(&self) -> &BTreeMap<String, serde_json::Value> {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<BTreeMap<String, serde_json::Value>> for JsonObject {
+    fn from(map: BTreeMap<String, serde_json::Value>) -> Self {
+        Self(map)
+    }
+}
+
+impl JsValue for JsonObject {
+    fn ts_type(_types: &mut TsTypes) -> String {
+        "Readonly<Record<string, unknown>>".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        match value.to_json()? {
+            serde_json::Value::Object(map) => Ok(Self(map.into_iter().collect())),
+            serde_json::Value::Null => Ok(Self::default()),
+            other => Err(PropError(format!("expected JSON object, got {other}"))),
+        }
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        let map: serde_json::Map<String, serde_json::Value> = self.0.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        Ok(JsOwned::new(host, host.json(&serde_json::Value::Object(map))?))
     }
 }

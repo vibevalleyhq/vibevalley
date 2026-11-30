@@ -21,6 +21,9 @@ import { toast as pushToast, type Tone as ToastTone } from "./toasts";
 
 export type { QrMatrix };
 
+export type DesignJsonValue = string | number | boolean | null | readonly DesignJsonValue[] | { readonly [key: string]: DesignJsonValue };
+export type DesignJsonObject = Readonly<Record<string, DesignJsonValue>>;
+
 export interface DesignProbeNode {
   readonly testId: string;
   readonly role?: string;
@@ -114,14 +117,14 @@ export interface DesignRichNative {
     props: ComponentHostProps & {
       spec: string;
       streaming?: boolean;
-      stateJson?: string;
+      state?: DesignJsonObject | null;
       onAction?: (event: DesignGenUiActionEvent) => void;
     },
   ) => JSX.Element;
   readonly VvSvgStage?: (
     props: ComponentHostProps & {
       svgMarkup: string;
-      stateJson?: string;
+      state?: DesignJsonObject | null;
       activeStep?: number;
       maxWidth?: number;
       onNodeSelect?: (event: DesignSvgNodeSelectEvent) => void;
@@ -158,7 +161,7 @@ export interface DesignRichNative {
       title?: string | null;
       source: string;
       propsJson?: string | null;
-      stateJson?: string | null;
+      state?: DesignJsonObject | null;
       contextJson?: string | null;
       stateKey?: string | null;
       height?: number | null;

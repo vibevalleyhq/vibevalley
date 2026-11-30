@@ -1,6 +1,6 @@
 use nsh_core::element::FunctionKind;
 use nsh_js::{Host, HostOptions};
-use vibevalley_rich::{VvI18n, registry, translate_json};
+use vibevalley_rich::{JsonObject, VvI18n, registry, translate_json};
 
 #[test]
 fn registry_exports_sync_translate_function_and_declarations() {
@@ -29,14 +29,14 @@ fn registry_exports_sync_translate_function_and_declarations() {
         vec![
             ("locale", "string".to_owned(), false),
             ("key", "string".to_owned(), false),
-            ("paramsJson", "string | null".to_owned(), true),
+            ("params", "Readonly<Record<string, unknown>> | null".to_owned(), true),
         ]
     );
     assert_eq!(func.returns.as_deref(), Some("string"));
 
     let dts = nsh_core::element::declarations(&set, &[]);
     assert!(
-        dts.contains("export declare function translate(locale: string, key: string, paramsJson?: string | null): string;"),
+        dts.contains("export declare function translate(locale: string, key: string, params?: Readonly<Record<string, unknown>> | null): string;"),
         "declarations missing sync translate signature:\n{dts}"
     );
 }
@@ -56,7 +56,7 @@ fn translates_zh_and_en_across_shared_and_web_namespaces() {
         assert_eq!(translate_json("zh", key, None), expected_zh, "zh {key}");
         assert_eq!(translate_json("en", key, None), expected_en, "en {key}");
         assert_eq!(VvI18n::translate("zh".into(), key.into(), None), expected_zh);
-        assert_eq!(VvI18n::translate("en".into(), key.into(), Some("{}".into())), expected_en);
+        assert_eq!(VvI18n::translate("en".into(), key.into(), Some(JsonObject::default())), expected_en);
     }
 
     // Verify all web.* catalogs beyond the default non-web Rust subset are embedded.
@@ -144,23 +144,23 @@ fn quickjs_native_module_calls_translate_synchronously() {
             // Omitted optional third argument
             [rich.translate("zh", "shared.action.run_command"), "跑命令"],
             [rich.translate("en", "web.shell.sidebar.title"), "Projects"],
-            // Explicit undefined, null, and empty JSON object
+            // Explicit undefined, null, and empty object
             [rich.translate("zh", "web.issue.family.children", undefined), "子工单"],
             [rich.translate("en", "web.setting.language.title", null), "Language"],
-            [rich.translate("en", "web.setting.language.title", "{}"), "Language"],
+            [rich.translate("en", "web.setting.language.title", {}), "Language"],
             // Parameterized strings, numbers, plurals, and booleans
-            [rich.translate("en", "web.shell.sidebar.terminalCount", JSON.stringify({ n: 2 })), "2 terminals"],
-            [rich.translate("en", "web.issue.detail.runCount", JSON.stringify({ n: 1 })), "1 round"],
-            [rich.translate("en", "web.issue.detail.runCount", JSON.stringify({ n: 3 })), "3 rounds"],
-            [rich.translate("en", "web.channel.replies", JSON.stringify({ n: 1 })), "1 reply"],
-            [rich.translate("en", "web.channel.replies", JSON.stringify({ n: 7 })), "7 replies"],
-            [rich.translate("zh", "web.farm.panel.sow", JSON.stringify({ plot: 4 })), "播种 · 第 4 块地"],
-            [rich.translate("en", "web.issue.detail.noCriteria", JSON.stringify({ answer: true })), "No criteria configured yet; evaluate by the final answer."],
-            [rich.translate("en", "web.issue.detail.noCriteria", JSON.stringify({ answer: false })), "No criteria configured yet; evaluate by the delivered changes."],
-            // Fallbacks: unknown locale -> zh, malformed JSON -> no params, unknown key -> key
+            [rich.translate("en", "web.shell.sidebar.terminalCount", { n: 2 }), "2 terminals"],
+            [rich.translate("en", "web.issue.detail.runCount", { n: 1 }), "1 round"],
+            [rich.translate("en", "web.issue.detail.runCount", { n: 3 }), "3 rounds"],
+            [rich.translate("en", "web.channel.replies", { n: 1 }), "1 reply"],
+            [rich.translate("en", "web.channel.replies", { n: 7 }), "7 replies"],
+            [rich.translate("zh", "web.farm.panel.sow", { plot: 4 }), "播种 · 第 4 块地"],
+            [rich.translate("en", "web.issue.detail.noCriteria", { answer: true }), "No criteria configured yet; evaluate by the final answer."],
+            [rich.translate("en", "web.issue.detail.noCriteria", { answer: false }), "No criteria configured yet; evaluate by the delivered changes."],
+            // Fallbacks: unknown locale -> zh, null values ignored, unknown key -> key
             [rich.translate("de", "web.farm.hud.workbench"), "工作台"],
-            [rich.translate("en", "web.note.page.delete", "{broken"), "Delete"],
-            [rich.translate("en", "missing.key.check", JSON.stringify({ a: 1 })), "missing.key.check"],
+            [rich.translate("en", "shared.doneWith", { what: "ready", extra: null }), "Done, ready"],
+            [rich.translate("en", "missing.key.check", { a: 1 }), "missing.key.check"],
         ];
 
         for (const [actual, expected] of checks) {

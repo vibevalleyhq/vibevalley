@@ -17,7 +17,8 @@ use vibevalley_rich::engine::whiteboard::{
     import_json_canvas, paint_board_frame, paint_grid, paint_minimap, paint_overlay_layer, paint_static_layer,
 };
 use vibevalley_rich::{
-    VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardExportEvent, VvWhiteboardViewportEvent, vv_whiteboard,
+    VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardExportEvent, VvWhiteboardPresence, VvWhiteboardPresenceViewport,
+    VvWhiteboardViewportEvent, vv_whiteboard,
 };
 
 static SYSTEM_FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
@@ -411,7 +412,7 @@ fn board_json_of(entries: &[WhiteboardEntry]) -> String {
 thread_local! {
     static WB_EVENTS: RefCell<RecordedWbEvents> = RefCell::new(RecordedWbEvents::default());
     static WB_SEED_JSON: RefCell<String> = const { RefCell::new(String::new()) };
-    static WB_PRESENCES_JSON: RefCell<String> = const { RefCell::new(String::new()) };
+    static WB_PRESENCES: RefCell<Vec<VvWhiteboardPresence>> = const { RefCell::new(Vec::new()) };
     static WB_COLLAB_UPDATES: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     static WB_REMOTE_COLLAB_B64: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -419,11 +420,11 @@ thread_local! {
 #[component]
 fn WhiteboardTestRoot() -> impl IntoElement {
     let board_json = WB_SEED_JSON.with(|s| s.borrow().clone());
-    let presences_json = WB_PRESENCES_JSON.with(|s| s.borrow().clone());
+    let presences = WB_PRESENCES.with(|s| s.borrow().clone());
     let collab_update_b64 = WB_REMOTE_COLLAB_B64.with(|s| s.borrow().clone());
     vv_whiteboard()
         .board_json(board_json)
-        .presences_json(presences_json)
+        .presences(presences)
         .collab_update_b64(collab_update_b64)
         .title("产品发布时间线")
         .locale("zh")
@@ -485,7 +486,7 @@ fn vv_whiteboard_component_mounts_and_emits_export_and_chat_events() {
 
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
     WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
-    WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
+    WB_PRESENCES.with(|s| s.borrow_mut().clear());
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
     assert!(harness.find_test_id("wb-canvas").is_some(), "wb-canvas should mount");
@@ -514,15 +515,43 @@ fn vv_whiteboard_component_mounts_and_emits_export_and_chat_events() {
 #[test]
 fn vv_whiteboard_presence_follow_banner_and_viewport_callbacks() {
     let board_json = String::new();
-    let presences_json = r##"[
-        {"id":"session-planner","name":"Planner","color":"#3b82f6","kind":"highlight","x":320,"y":180,"w":280,"h":160,"status":"排版中","viewport":{"x":120,"y":80,"w":800,"h":500,"zoom":1.35},"updatedAt":1732000001000},
-        {"id":"session-coder","name":"Coder","color":"teal","kind":"cursor","x":640,"y":420,"status":"连线中","updatedAt":1732000002000}
-    ]"##
-    .to_owned();
+    let presences = vec![
+        VvWhiteboardPresence {
+            id: SharedString::from("session-planner"),
+            name: SharedString::from("Planner"),
+            color: Some(SharedString::from("#3b82f6")),
+            kind: Some(SharedString::from("highlight")),
+            x: Some(320.0),
+            y: Some(180.0),
+            w: Some(280.0),
+            h: Some(160.0),
+            status: Some(SharedString::from("排版中")),
+            viewport: Some(VvWhiteboardPresenceViewport {
+                x: 120.0,
+                y: 80.0,
+                w: 800.0,
+                h: 500.0,
+                zoom: Some(1.35),
+            }),
+            updated_at: Some(1_732_000_001_000),
+            ..VvWhiteboardPresence::default()
+        },
+        VvWhiteboardPresence {
+            id: SharedString::from("session-coder"),
+            name: SharedString::from("Coder"),
+            color: Some(SharedString::from("teal")),
+            kind: Some(SharedString::from("cursor")),
+            x: Some(640.0),
+            y: Some(420.0),
+            status: Some(SharedString::from("连线中")),
+            updated_at: Some(1_732_000_002_000),
+            ..VvWhiteboardPresence::default()
+        },
+    ];
 
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
     WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json);
-    WB_PRESENCES_JSON.with(|s| *s.borrow_mut() = presences_json);
+    WB_PRESENCES.with(|s| *s.borrow_mut() = presences);
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
     let planner_pill = harness
@@ -830,7 +859,7 @@ fn vv_whiteboard_borderless_inline_editor_commits_on_outside_click_and_cancels_o
     }];
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
     WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
-    WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
+    WB_PRESENCES.with(|s| s.borrow_mut().clear());
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
     let stage_id = harness.find_test_id("wb-stage").expect("wb-stage should mount");
@@ -966,7 +995,7 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
     }
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
     WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
-    WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
+    WB_PRESENCES.with(|s| s.borrow_mut().clear());
 
     // 1. Wide desktop viewport: top-right has a single actions pill, bottom-dock is centered,
     //    zoom bar sits at bottom-right baseline, and minimap expands upward above the zoom bar.
@@ -1131,7 +1160,7 @@ fn vv_whiteboard_local_loro_replica_emits_incremental_delta_and_converges_with_r
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
     WB_COLLAB_UPDATES.with(|c| c.borrow_mut().clear());
     WB_SEED_JSON.with(|s| *s.borrow_mut() = "[]".to_owned());
-    WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
+    WB_PRESENCES.with(|s| s.borrow_mut().clear());
     WB_REMOTE_COLLAB_B64.with(|c| *c.borrow_mut() = seed_b64);
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());

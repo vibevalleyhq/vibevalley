@@ -72,5 +72,5 @@ export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined
 export function installNativeI18n(): void {
   const translate = richNative()?.translate;
   if (!translate) return;
-  setTranslator((locale, key, params) => (params ? translate(locale, key, JSON.stringify(params)) : translate(locale, key)));
+  setTranslator((locale, key, params) => translate(locale, key, params));
 }

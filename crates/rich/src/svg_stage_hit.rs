@@ -249,6 +249,18 @@ impl RewriteCtx {
 /// Instruments an SVG document with Papertrails Light/Dark theme tokens, dynamic `state_json`
 /// bindings, step dimming (`opacity="0.24"`), and `usvg`-derived normalized hit boxes.
 pub fn prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> Result<PreparedSvgStage, String> {
+    let state = parse_state_map(state_json);
+    prepare_svg_stage_with_state(svg_markup, &state, active_step, dark)
+}
+
+/// Instruments an SVG document with Papertrails Light/Dark theme tokens, dynamic `state`
+/// bindings, step dimming (`opacity="0.24"`), and `usvg`-derived normalized hit boxes.
+pub fn prepare_svg_stage_with_state(
+    svg_markup: &str,
+    state: &BTreeMap<String, serde_json::Value>,
+    active_step: Option<u32>,
+    dark: bool,
+) -> Result<PreparedSvgStage, String> {
     let trimmed = svg_markup.trim();
     if trimmed.is_empty() {
         return Err("SVG markup is empty".to_owned());
@@ -260,10 +272,9 @@ pub fn prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step
         return Err("root element must be <svg>".to_owned());
     }
 
-    let state = parse_state_map(state_json);
     let mut ctx = RewriteCtx {
         palette: StagePalette::for_mode(dark),
-        state,
+        state: state.clone(),
         active_step: active_step.unwrap_or(0),
         seq: 0,
         nodes: Vec::new(),

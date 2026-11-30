@@ -86,22 +86,22 @@ pub(super) enum GridWire {
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct WirePresence {
-    pub(super) id: Option<String>,
-    pub(super) name: Option<String>,
-    pub(super) color: Option<String>,
-    pub(super) kind: Option<String>,
-    pub(super) x: Option<f64>,
-    pub(super) y: Option<f64>,
-    pub(super) w: Option<f64>,
-    pub(super) h: Option<f64>,
-    pub(super) status: Option<String>,
+pub struct WirePresence {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub kind: Option<String>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub w: Option<f64>,
+    pub h: Option<f64>,
+    pub status: Option<String>,
     #[serde(default)]
-    pub(super) selected_ids: Vec<String>,
-    pub(super) viewport: Option<PresenceViewport>,
-    pub(super) updated_at: Option<i64>,
+    pub selected_ids: Vec<String>,
+    pub viewport: Option<PresenceViewport>,
+    pub updated_at: Option<i64>,
     #[serde(default)]
-    pub(super) hide_label: bool,
+    pub hide_label: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

@@ -91,12 +91,13 @@ pub use typst::{DocPdfInput, ExportedPdf, RenderedTypstSvg, TypstDiagnostic, com
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
     VvWhiteboard, VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardElement, VvWhiteboardEvent, VvWhiteboardExportEvent,
-    VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, vv_whiteboard,
+    VvWhiteboardPresence, VvWhiteboardPresenceViewport, VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, vv_whiteboard,
 };
 pub use widget::{
     VvWidget, VvWidgetActionEvent, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo, WidgetFault,
     WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,
 };
+pub use wire::{JsonObject, Wire};
 
 /// JS module specifier passed to `nativeModule("vibevalley/rich")` and `Registry::ui_set`.
 pub const SPECIFIER: &str = "vibevalley/rich";

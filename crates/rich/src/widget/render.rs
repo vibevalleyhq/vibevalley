@@ -15,7 +15,7 @@ use crate::highlight::highlight_code_arc;
 use crate::icon::vv_icon;
 use crate::markdown_base::{VvMarkdownSize, vv_base_markdown};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, shiki_rgba_to_hsla};
-use crate::widget::sandbox::{WidgetLimits, compile_canvas2d_svg, eval_widget_render, eval_widget_with_event, format_num, parse_state_map, slug_id};
+use crate::widget::sandbox::{WidgetLimits, compile_canvas2d_svg, eval_widget_render, eval_widget_with_event, format_num, slug_id};
 use crate::widget::sdk::{
     WidgetAlign, WidgetFault, WidgetFaultKind, WidgetNode, WidgetTabItem, WidgetTableColumn, WidgetTextAlign, WidgetTone, build_widget_context,
     serialize_ops_json, state_map_to_json,
@@ -31,15 +31,16 @@ type EventDispatcher = Rc<dyn Fn(&str, Option<Value>)>;
 /// Papertrails fault boundary card on timeout, OOM, syntax, or runtime errors.
 #[component]
 pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElement {
-    let local_state: Signal<BTreeMap<String, Value>> = signal(parse_state_map(props.state_json.get_untracked().as_deref()));
-    let (last_ext, last_src) = (signal(props.state_json.get_untracked()), signal(props.source.get_untracked()));
+    let initial_ext = props.state.get_untracked();
+    let local_state: Signal<BTreeMap<String, Value>> = signal(initial_ext.as_ref().map(|s| s.0.clone()).unwrap_or_default());
+    let (last_ext, last_src) = (signal(initial_ext), signal(props.source.get_untracked()));
     let (active_fault, local_tab): (Signal<Option<WidgetFault>>, Signal<Option<String>>) = (signal(None), signal(None));
 
     effect(move || {
-        let ext = props.state_json.get();
+        let ext = props.state.get();
         if ext != last_ext.get_untracked() {
             last_ext.set(ext.clone());
-            local_state.set(parse_state_map(ext.as_deref()));
+            local_state.set(ext.map(|s| s.0).unwrap_or_default());
             active_fault.set(None);
         }
     });

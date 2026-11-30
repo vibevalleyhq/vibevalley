@@ -132,7 +132,7 @@ impl DioramaView {
         if let SceneState::Ready(d) = &mut self.scene {
             if self.frames_seen > 0 {
                 d.apply_frame(std::mem::take(&mut self.frame));
-                d.phone.feed(&d.frame.inbox, Instant::now());
+                d.phone.feed(d.frame.inbox_items(), Instant::now());
             }
             if let Some(repo) = self.props["repo"].as_str() {
                 d.repo = Some(repo.to_string());
@@ -146,7 +146,6 @@ impl DioramaView {
         self.frames_seen += 1;
         match slice {
             DioramaSlice::Farm(farm) => {
-                let farm = Arc::unwrap_or_clone(farm);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_farm(farm);
                 } else {
@@ -154,7 +153,6 @@ impl DioramaView {
                 }
             }
             DioramaSlice::Board(board) => {
-                let board = Arc::unwrap_or_clone(board);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_board(board);
                 } else {
@@ -162,7 +160,6 @@ impl DioramaView {
                 }
             }
             DioramaSlice::Sessions(sessions) => {
-                let sessions = Arc::unwrap_or_clone(sessions);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_sessions(sessions);
                 } else {
@@ -170,16 +167,14 @@ impl DioramaView {
                 }
             }
             DioramaSlice::Inbox(inbox) => {
-                let inbox = Arc::unwrap_or_clone(inbox);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_inbox(inbox);
-                    d.phone.feed(&d.frame.inbox, Instant::now());
+                    d.phone.feed(d.frame.inbox_items(), Instant::now());
                 } else {
                     self.frame.apply_inbox(inbox);
                 }
             }
             DioramaSlice::Collab(collab) => {
-                let collab = Arc::unwrap_or_clone(collab);
                 if let SceneState::Ready(d) = &mut self.scene {
                     d.apply_collab(collab);
                 } else {

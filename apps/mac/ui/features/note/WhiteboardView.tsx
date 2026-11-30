@@ -321,7 +321,6 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const native = richNative();
   if (native) {
     const VvWhiteboard = native.VvWhiteboard;
-    const presencesJson = computed(() => JSON.stringify(presences()));
 
     // Presence is strictly ephemeral via `note.presence.update`; never persist `presence/*`.
     const handleNativeBatch = (ev: VvWhiteboardBatchEvent) => {
@@ -460,7 +459,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             {() => (
               <VvWhiteboard
                 boardJson={boardRaw() ?? ""}
-                presencesJson={presencesJson()}
+                presences={presences()}
                 seq={seq()}
                 readOnly={props.version !== undefined}
                 title={props.note.title}

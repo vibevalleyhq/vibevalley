@@ -226,9 +226,9 @@ impl DioramaView {
             vibevalley_diorama::DioramaHit::Ground => String::new(),
         });
         let toast_text = d.active_toast().map(str::to_string);
-        let has_missed = d.phone.ringing.is_some() || d.phone.missed(&d.frame.inbox).next().is_some();
-        let shop_coins = d.frame.progress.as_ref().map_or(0, |p| p.coins);
-        let daily_summary = d.frame.progress.as_ref().and_then(|p| p.daily.as_ref()).map(|board| {
+        let has_missed = d.phone.ringing.is_some() || d.phone.missed(d.frame.inbox_items()).next().is_some();
+        let shop_coins = d.frame.progress().map_or(0, |p| p.coins);
+        let daily_summary = d.frame.progress().and_then(|p| p.daily.as_ref()).map(|board| {
             let done = board.tasks.iter().filter(|task| task.completed).count() as i64;
             (done, board.tasks.len() as i64)
         });

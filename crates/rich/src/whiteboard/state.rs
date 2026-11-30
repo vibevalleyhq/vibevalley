@@ -10,14 +10,14 @@ use nsh_core::prelude::*;
 
 use crate::engine::whiteboard::{
     ArrowCurve, BoardAction, BoardDoc, ControllerEffect, ElementId, ElementKind, ExportFormat, GridStyle, Modifiers as WbModifiers, Point2,
-    PointerButton as WbPointerButton, Presence, Rect2, ShapeKind, StrokeStyle, Tool, WhiteboardController, board_file_entries, build_export_painter,
-    decode_board_entries, decode_presences_json, encode_element_json, export_json, export_json_canvas, export_svg, merge_live_presences,
+    PointerButton as WbPointerButton, Presence, PresenceViewport, Rect2, ShapeKind, StrokeStyle, Tool, WhiteboardController, WirePresence, board_file_entries,
+    build_export_painter, decode_board_entries, decode_presences_wire, encode_element_json, export_json, export_json_canvas, export_svg, merge_live_presences,
 };
 
 use super::chrome::sanitize_filename;
 use super::props::{
-    VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardEvent, VvWhiteboardExportEvent, VvWhiteboardProps,
-    VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent,
+    VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardEvent, VvWhiteboardExportEvent, VvWhiteboardPresence,
+    VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent,
 };
 use super::replica::WhiteboardLoroReplica;
 
@@ -139,10 +139,45 @@ pub(super) struct SelectionSummary {
 #[derive(Default)]
 pub(super) struct SyncedInputs {
     board: SharedString,
-    presences: SharedString,
+    presences: Vec<VvWhiteboardPresence>,
     collab: SharedString,
     seq: i64,
     title: SharedString,
+}
+
+fn convert_presence_props(items: &[VvWhiteboardPresence]) -> Vec<Presence> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let wire = items
+        .iter()
+        .map(|p| WirePresence {
+            id: Some(p.id.to_string()),
+            name: Some(p.name.to_string()),
+            color: p.color.as_ref().map(|s| s.to_string()),
+            kind: p.kind.as_ref().map(|s| s.to_string()),
+            x: p.x,
+            y: p.y,
+            w: p.w,
+            h: p.h,
+            status: p.status.as_ref().map(|s| s.to_string()),
+            selected_ids: p
+                .selected_ids
+                .as_ref()
+                .map(|ids| ids.iter().map(|s| s.to_string()).collect())
+                .unwrap_or_default(),
+            viewport: p.viewport.as_ref().map(|v| PresenceViewport {
+                x: v.x,
+                y: v.y,
+                w: v.w,
+                h: v.h,
+                zoom: v.zoom,
+            }),
+            updated_at: p.updated_at,
+            hide_label: p.hide_label.unwrap_or(false),
+        })
+        .collect();
+    decode_presences_wire(wire)
 }
 
 #[derive(Clone)]
@@ -579,7 +614,7 @@ impl WbState {
         effect(move || {
             let board_raw = st.props.board_json.get();
             let title = st.props.title.get();
-            let presences_raw = st.props.presences_json.get();
+            let presences_raw = st.props.presences.get();
             let collab_raw = st.props.collab_update_b64.get();
             let seq = st.props.seq.get();
             let smooth = !animations_disabled();
@@ -602,7 +637,7 @@ impl WbState {
                 (ec, pc, cc)
             };
 
-            let live_presences = decode_presences_json(presences_raw.as_str());
+            let live_presences = convert_presence_props(&presences_raw);
             if !entries_changed && !collab_changed && presences_changed {
                 let effs = {
                     let mut ctrl = st.controller.borrow_mut();

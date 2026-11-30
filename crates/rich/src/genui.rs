@@ -23,6 +23,7 @@ use crate::code_block::vv_code_block;
 use crate::diagram::vv_diagram;
 use crate::markdown_base::{VvMarkdownSize, vv_base_markdown};
 use crate::theme::AdaptiveUi;
+use crate::wire::JsonObject;
 
 /// Props of [`VvGenUi`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
@@ -32,9 +33,9 @@ pub struct VvGenUiProps {
     /// When true, streams incremental JSONL prefixes without finalizing an incomplete trailing line.
     #[prop(default)]
     pub streaming: Prop<bool>,
-    /// Optional external JSON object state patch synced bidirectionally into the runtime store.
+    /// Optional external state object synced bidirectionally into the runtime store.
     #[prop(default)]
-    pub state_json: Prop<Option<SharedString>>,
+    pub state: Prop<Option<JsonObject>>,
 }
 
 /// Payload emitted when an interactive control inside [`VvGenUi`] triggers an action or state update.
@@ -60,7 +61,7 @@ struct GenUiSession {
     initialized: bool,
     last_spec: SharedString,
     last_streaming: bool,
-    last_state_json: Option<SharedString>,
+    last_state: Option<JsonObject>,
     is_single_doc: bool,
     runtime: GenUiRuntime,
     errors: Vec<String>,
@@ -73,7 +74,7 @@ impl GenUiSession {
             initialized: false,
             last_spec: SharedString::default(),
             last_streaming: false,
-            last_state_json: None,
+            last_state: None,
             is_single_doc: false,
             runtime: GenUiRuntime::new(),
             errors: Vec::new(),
@@ -95,20 +96,19 @@ impl GenUiSession {
         doc
     }
 
-    fn apply_external_state_json(&mut self, state_json: Option<&SharedString>) -> bool {
-        if self.last_state_json.as_ref() == state_json {
+    fn apply_external_state(&mut self, state: Option<&JsonObject>) -> bool {
+        if self.last_state.as_ref() == state {
             return false;
         }
-        self.last_state_json = state_json.cloned();
-        let Some(raw) = state_json.map(|s| s.trim()).filter(|s| !s.is_empty()) else {
-            return false;
-        };
-        let Ok(patch) = serde_json::from_str::<std::collections::BTreeMap<String, StateValue>>(raw) else {
+        self.last_state = state.cloned();
+        let Some(obj) = state.filter(|s| !s.is_empty()) else {
             return false;
         };
         let prev_rev = self.runtime.state_revision();
-        for (key, value) in patch {
-            let _ = self.runtime.set_state(key, value);
+        for (key, value) in obj.as_map() {
+            if let Ok(state_value) = serde_json::from_value::<StateValue>(value.clone()) {
+                let _ = self.runtime.set_state(key.clone(), state_value);
+            }
         }
         self.runtime.state_revision() != prev_rev
     }
@@ -117,11 +117,11 @@ impl GenUiSession {
         SharedString::from(serde_json::to_string(self.runtime.state().entries()).unwrap_or_else(|_| "{}".to_owned()))
     }
 
-    /// Syncs `spec`/`streaming`/`state_json` into the incremental runtime, returning `true` only when
+    /// Syncs `spec`/`streaming`/`state` into the incremental runtime, returning `true` only when
     /// the resolved UI tree or fallback view needs re-rendering.
-    fn sync(&mut self, spec: &SharedString, streaming: bool, state_json: Option<&SharedString>) -> bool {
+    fn sync(&mut self, spec: &SharedString, streaming: bool, state: Option<&JsonObject>) -> bool {
         if self.initialized && *spec == self.last_spec && streaming == self.last_streaming {
-            return self.apply_external_state_json(state_json);
+            return self.apply_external_state(state);
         }
 
         // Preserve user state edits and incremental node generations while streaming JSONL prefixes.
@@ -142,7 +142,7 @@ impl GenUiSession {
             }
             self.last_spec = spec.clone();
             self.last_streaming = streaming;
-            let _ = self.apply_external_state_json(state_json);
+            let _ = self.apply_external_state(state);
 
             let tree_changed = self.runtime.doc().generation != prev_doc_gen
                 || self.runtime.state_revision() != prev_state_rev
@@ -157,7 +157,7 @@ impl GenUiSession {
         self.errors.clear();
         self.is_single_doc = false;
         self.resolved_cache = None;
-        self.last_state_json = None;
+        self.last_state = None;
 
         let trimmed = spec.trim();
         if !trimmed.is_empty() {
@@ -182,7 +182,7 @@ impl GenUiSession {
             }
         }
 
-        let _ = self.apply_external_state_json(state_json);
+        let _ = self.apply_external_state(state);
         self.last_spec = spec.clone();
         self.last_streaming = streaming;
         true
@@ -217,8 +217,8 @@ pub fn VvGenUi(props: VvGenUiProps, cx: Scope<VvGenUiEvent>) -> impl IntoElement
     effect(move || {
         let spec = props.spec.get();
         let streaming = props.streaming.get();
-        let state_json = props.state_json.get();
-        if sync_session.borrow_mut().sync(&spec, streaming, state_json.as_ref()) {
+        let state = props.state.get();
+        if sync_session.borrow_mut().sync(&spec, streaming, state.as_ref()) {
             render_rev.update(|n| *n = n.wrapping_add(1));
         }
     });
@@ -228,11 +228,11 @@ pub fn VvGenUi(props: VvGenUiProps, cx: Scope<VvGenUiEvent>) -> impl IntoElement
         let _state_rev = revision.get();
         let spec = props.spec.get_untracked();
         let streaming = props.streaming.get_untracked();
-        let state_json = props.state_json.get_untracked();
+        let state = props.state.get_untracked();
 
         let (resolved, first_error) = {
             let mut guard = session.borrow_mut();
-            guard.sync(&spec, streaming, state_json.as_ref());
+            guard.sync(&spec, streaming, state.as_ref());
             let doc = guard.resolve_cached();
             let err = guard.errors.first().cloned();
             (doc, err)

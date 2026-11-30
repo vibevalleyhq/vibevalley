@@ -9,22 +9,22 @@ import { jsonString } from "@vibevalley/protocol/schema";
 import { Button } from "../../../design/Button";
 import { GenUi } from "../../../design/code/GenUi";
 import { TextInput } from "../../../design/Field";
-import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignSvgNodeSelectEvent } from "../../../design/host";
+import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignJsonObject, type DesignSvgNodeSelectEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 
 type SvgArtifactBlockData = Extract<DocBlock, { type: "svgArtifact" }>;
 
-const StateRecordSchema = jsonString(z.record(z.string(), z.unknown()));
+const StateRecordSchema = jsonString(z.record(z.string(), z.json()));
 
-function parseStateRecord(raw: string | undefined): Record<string, unknown> {
+function parseStateRecord(raw: string | undefined): DesignJsonObject {
   if (!raw || raw.trim() === "") return {};
   const parsed = StateRecordSchema.safeParse(raw);
   return parsed.success ? parsed.data : {};
 }
 
-function parseGenUiFallbackPatch(payload: string): Record<string, unknown> {
+function parseGenUiFallbackPatch(payload: string): DesignJsonObject {
   const eqIdx = payload.indexOf("=");
   if (eqIdx <= 0) return {};
   const key = payload.slice(0, eqIdx).trim();
@@ -37,7 +37,7 @@ function parseGenUiFallbackPatch(payload: string): Record<string, unknown> {
   return { [key]: rawVal };
 }
 
-function mergeFallbackSpecState(spec: string, state: Record<string, unknown>): string {
+function mergeFallbackSpecState(spec: string, state: DesignJsonObject): string {
   if (Object.keys(state).length === 0) return spec;
   const trimmed = spec.trim();
   if (!trimmed || (trimmed.startsWith("{") && !trimmed.includes("\n"))) return spec;
@@ -45,18 +45,13 @@ function mergeFallbackSpecState(spec: string, state: Record<string, unknown>): s
   return `${spec.trimEnd()}\n${stateLine}`;
 }
 
-function LinkedGenUiWidget(props: {
-  readonly spec: string;
-  readonly stateJson: string;
-  readonly fallbackSpec: string;
-  readonly onAction: (ev: DesignGenUiActionEvent) => void;
-}) {
+function LinkedGenUiWidget(props: { readonly spec: string; readonly state: DesignJsonObject; readonly onAction: (ev: DesignGenUiActionEvent) => void }) {
   const native = useDesignHost().rich();
   if (native) {
     const VvGenUi = native.VvGenUi;
-    return <VvGenUi spec={props.spec} stateJson={props.stateJson} onAction={props.onAction} />;
+    return <VvGenUi spec={props.spec} state={props.state} onAction={props.onAction} />;
   }
-  return <GenUi spec={props.fallbackSpec} onAction={props.onAction} />;
+  return <GenUi spec={mergeFallbackSpecState(props.spec, props.state)} onAction={props.onAction} />;
 }
 
 export interface SvgArtifactBlockViewProps {
@@ -93,7 +88,7 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
   const host = useDesignHost();
   const activeStep = signal(0);
   const selectedNodeId = signal<string | undefined>(undefined);
-  const widgetState = signal<Record<string, unknown>>({});
+  const widgetState = signal<DesignJsonObject>({});
   const editing = signal(untracked(() => props.initialEditing === true));
 
   const steps = () => props.block.steps ?? [];
@@ -112,8 +107,6 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
     if (!id) return undefined;
     return annotations().find((a) => a.nodeId === id);
   });
-
-  const widgetStateJson = computed(() => JSON.stringify(widgetState()));
 
   const applyNodeSelection = (nodeId: string, stepNum?: number) => {
     selectedNodeId.set(nodeId);
@@ -163,7 +156,7 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
     const native = host.rich();
     if (native?.VvSvgStage) {
       const VvSvgStage = native.VvSvgStage;
-      return <VvSvgStage svgMarkup={props.block.svgMarkup} stateJson={widgetStateJson()} activeStep={activeStep()} onNodeSelect={handleNativeNodeSelect} />;
+      return <VvSvgStage svgMarkup={props.block.svgMarkup} state={widgetState()} activeStep={activeStep()} onNodeSelect={handleNativeNodeSelect} />;
     }
     const svgUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(props.block.svgMarkup)}`;
     return (
@@ -203,7 +196,7 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
     return (
       <View testID={`doc-svg-widget-${props.block.id}`} class="min-w-0 gap-1.5 rounded-md border border-line bg-page p-2.5">
         <Text class="text-2xs font-semibold text-muted">{t("web.note.svgStage.linkedControl")}</Text>
-        <LinkedGenUiWidget spec={spec} stateJson={widgetStateJson()} fallbackSpec={mergeFallbackSpecState(spec, widgetState())} onAction={handleGenUiAction} />
+        <LinkedGenUiWidget spec={spec} state={widgetState()} onAction={handleGenUiAction} />
       </View>
     );
   };

@@ -6,6 +6,8 @@ pub mod sdk;
 
 use nsh_core::prelude::*;
 
+use crate::wire::JsonObject;
+
 /// Props of [`VvWidget`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct VvWidgetProps {
@@ -20,9 +22,9 @@ pub struct VvWidgetProps {
     /// Optional JSON object string of read-only props exposed at `vv.context.props`.
     #[prop(default)]
     pub props_json: Prop<Option<SharedString>>,
-    /// Optional JSON object string of collaborative widget state (`vv.state`).
+    /// Optional collaborative widget state object (`vv.state`).
     #[prop(default)]
-    pub state_json: Prop<Option<SharedString>>,
+    pub state: Prop<Option<JsonObject>>,
     /// Optional JSON object string of host context (`note`, `base`, `issue`) for `vv.context`.
     #[prop(default)]
     pub context_json: Prop<Option<SharedString>>,

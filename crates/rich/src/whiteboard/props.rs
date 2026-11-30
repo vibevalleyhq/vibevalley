@@ -1,13 +1,41 @@
 use nsh_core::prelude::*;
 
+/// Camera viewport rectangle of a live whiteboard collaborator.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvWhiteboardPresenceViewport {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub zoom: Option<f64>,
+}
+
+/// One live collaborator presence passed directly into [`super::VvWhiteboard`] without JSON encoding.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvWhiteboardPresence {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub color: Option<SharedString>,
+    pub kind: Option<SharedString>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub w: Option<f64>,
+    pub h: Option<f64>,
+    pub status: Option<SharedString>,
+    pub selected_ids: Option<Vec<SharedString>>,
+    pub viewport: Option<VvWhiteboardPresenceViewport>,
+    pub updated_at: Option<i64>,
+    pub hide_label: Option<bool>,
+}
+
 /// Props of [`super::VvWhiteboard`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct VvWhiteboardProps {
     /// Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board.
     pub board_json: Prop<SharedString>,
-    /// Optional serialized JSON array of extra live [`crate::engine::whiteboard::Presence`] objects (e.g. working agents).
+    /// Optional live collaborator presences (e.g. remote peers and working agents).
     #[prop(default)]
-    pub presences_json: Prop<SharedString>,
+    pub presences: Prop<Vec<VvWhiteboardPresence>>,
     /// Optional base64-encoded Loro CRDT update or snapshot bytes for incremental replica sync.
     #[prop(default)]
     pub collab_update_b64: Prop<SharedString>,
