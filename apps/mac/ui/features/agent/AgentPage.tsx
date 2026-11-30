@@ -26,7 +26,7 @@ import { ConfigTabs, defaultToolsets, supportOf } from "./AgentConfig";
 import { LookPanel, Stage } from "./AgentLook";
 import { FromTemplate } from "./FromTemplate";
 import { newOrchestrator, OrchestratorProfile } from "./OrchestratorProfile";
-import { localizeAgentProblem } from "./readiness";
+import { agentProblemView } from "./readiness";
 
 function newAgent(runtime: string, catalog: readonly RuntimeInfo[]): Agent {
   const info = catalog.find((r) => r.id === runtime);
@@ -281,7 +281,7 @@ function Problems(props: { problems: AgentProblem[] }) {
       <Scroll accessibilityLabel={t("web.agent.problems")} testID="agent-problems" class="max-h-40 border-t border-line" contentClass="gap-1 px-4 py-3">
         <Each of={props.problems} key={(p) => `${p.level}:${p.text}`}>
           {(i) => {
-            const localized = () => localizeAgentProblem(i().text);
+            const localized = () => agentProblemView(i());
             return (
               <View class="flex-row items-start gap-1.5">
                 <View class="mt-1">

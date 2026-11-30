@@ -39,7 +39,15 @@ pub enum Installation {
     Available { version: Option<String>, path: PathBuf },
     NotInstalled,
     LoginRequired { path: PathBuf },
+    MissingApiKey,
     Unusable { reason: String },
+}
+
+/// Structured error code carried on [`EventKind::Error`] when the failure maps to a typed remediation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    MissingApiKey,
 }
 
 /// What a runtime can do. Options outside these are refused at open time.
@@ -826,6 +834,8 @@ pub enum EventKind {
     },
     Error {
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<ErrorCode>,
     },
     SessionEnded,
 }

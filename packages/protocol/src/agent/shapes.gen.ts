@@ -1,11 +1,12 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
 import type { AgentRole } from "../common/shapes.gen";
+import type { Missing } from "../setting/shapes.gen";
 
 export const AgentProblemLevelValues = ["error", "warn"] as const;
 export type AgentProblemLevel = (typeof AgentProblemLevelValues)[number];
 
-export type AgentProblem = { field: string, level: AgentProblemLevel, text: string, };
+export type AgentProblem = { field: string, level: AgentProblemLevel, text: string, fix?: Missing, };
 
 export const PersonaModeValues = ["append", "replace", "prompt"] as const;
 export type PersonaMode = (typeof PersonaModeValues)[number];

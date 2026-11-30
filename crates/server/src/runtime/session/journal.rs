@@ -68,6 +68,18 @@ fn blank(kind: SessionEventType, text: String) -> SessionEvent {
         interaction: None,
         interaction_resolution: None,
         attachments: None,
+        fix: None,
+    }
+}
+
+/// Maps a typed OAR error code into localized user-facing copy and its settings remediation target.
+pub(crate) fn localize_oar_error(message: &str, code: Option<vibevalley_runtime::oar::ErrorCode>) -> (String, Option<vibevalley_protocol::Missing>) {
+    match code {
+        Some(vibevalley_runtime::oar::ErrorCode::MissingApiKey) => (
+            vibevalley_i18n::t("server.runtime.missingApiKey", &[]),
+            Some(vibevalley_protocol::Missing::DeepseekKey),
+        ),
+        None => (message.to_string(), None),
     }
 }
 
@@ -443,7 +455,13 @@ impl Journal {
     }
 
     pub fn note(&mut self, kind: SessionEventType, text: &str, from: From) {
-        self.add(blank(kind, text.to_string()), from);
+        self.note_with_fix(kind, text, None, from);
+    }
+
+    pub fn note_with_fix(&mut self, kind: SessionEventType, text: &str, fix: Option<vibevalley_protocol::Missing>, from: From) {
+        let mut step = blank(kind, text.to_string());
+        step.fix = fix;
+        self.add(step, from);
         if matches!(kind, SessionEventType::RunError) {
             self.urgent = true;
         }
@@ -1030,7 +1048,10 @@ impl Trajectory {
                                 }
                             }
                             K::Question { text } => j.said(&text, from),
-                            K::Error { message } => j.note(SessionEventType::RunError, &message, from),
+                            K::Error { message, code } => {
+                                let (text, fix) = localize_oar_error(&message, code);
+                                j.note_with_fix(SessionEventType::RunError, &text, fix, from);
+                            }
                             _ => {}
                         }
                     }
@@ -1289,5 +1310,16 @@ mod tests {
             "virtual-clock journal push & close_async must finish instantaneously, took {:?}",
             wall_start.elapsed()
         );
+    }
+
+    #[test]
+    fn localize_oar_error_maps_missing_api_key_with_typed_fix() {
+        let (text, fix) = localize_oar_error("no API key is set for the model", Some(vibevalley_runtime::oar::ErrorCode::MissingApiKey));
+        assert_eq!(text, vibevalley_i18n::t("server.runtime.missingApiKey", &[]));
+        assert_eq!(fix, Some(vibevalley_protocol::Missing::DeepseekKey));
+
+        let (plain_text, plain_fix) = localize_oar_error("exit status 1", None);
+        assert_eq!(plain_text, "exit status 1");
+        assert_eq!(plain_fix, None);
     }
 }

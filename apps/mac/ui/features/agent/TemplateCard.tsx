@@ -17,7 +17,6 @@ import { api } from "../../infra/api";
 import { ready, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { useSkills } from "../runtime";
-import { localizeAgentProblem } from "./readiness";
 
 export type CategoryFilter = "all" | TemplateCategory;
 
@@ -68,9 +67,7 @@ function resolveTargetRuntime(
     case "unsupported":
       return {
         runtime: template.runtime,
-        label: install.signInCommand
-          ? t("web.runtime.signedOut", { runtime: name })
-          : t("web.runtime.unsupportedWhy", { why: localizeAgentProblem(install.reason).text }),
+        label: install.signInCommand ? t("web.runtime.signedOut", { runtime: name }) : t("web.runtime.unsupportedWhy", { why: install.reason }),
         ready: false,
       };
     default:

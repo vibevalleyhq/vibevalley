@@ -305,6 +305,7 @@ fn fold(state: &mut SpaceState, f: &Fact) -> (SliceMask, bool) {
                     at: f.at,
                     spent: f.spent.clone(),
                     answer: f.answer.clone(),
+                    fix: None,
                 });
             });
             (SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM, true)
@@ -1184,6 +1185,7 @@ mod tests {
             at: 200,
             spent: None,
             answer: None,
+            fix: None,
         });
         core.apply(vec![Fact::session_changed(200, s)]);
         let seq_before = core.seq();

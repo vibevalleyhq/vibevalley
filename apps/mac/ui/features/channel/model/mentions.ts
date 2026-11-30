@@ -12,7 +12,7 @@ import {
 } from "@vibevalley/protocol";
 
 import { spelled } from "../../../infra/base/search";
-import { phaseText } from "../views/presence";
+import { sessionPhaseText } from "../views/presence";
 const mentionOf: Record<string, string> = {
   [DEFAULT_ORCHESTRATOR]: t("web.channel.names.mention.orchestrator"),
   [LOCAL_USER_PARTICIPANT]: t("web.channel.names.mention.user"),
@@ -53,7 +53,7 @@ export const nameables = (
   const active = sessions.filter((h) => h.freeUser !== true);
   const working = new Set(active.map((h) => h.profile).filter((p): p is string => p !== undefined));
   return [
-    ...active.filter((h) => h.role === "worker").map((h) => ({ token: `@${h.id}`, name: h.name, note: phaseText(h, now), session: h })),
+    ...active.filter((h) => h.role === "worker").map((h) => ({ token: `@${h.id}`, name: h.name, note: sessionPhaseText(h, now), session: h })),
 
     {
       token: mentionOf[DEFAULT_ORCHESTRATOR] ?? "@orchestrator",

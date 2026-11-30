@@ -153,6 +153,6 @@ impl SessionEngine {
         } else {
             "Did not finish.".into()
         };
-        let _ = self.settle_report_async(session, outcome, summary, spent, None, None, None).await;
+        let _ = self.settle_report_async(session, outcome, summary, spent, None, None, None, None).await;
     }
 }

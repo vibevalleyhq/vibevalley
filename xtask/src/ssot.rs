@@ -1538,7 +1538,7 @@ fn check_doc_blocks_loops(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Strin
                     line: idx + 1,
                     symbol: line.trim().to_owned(),
                     why: "ad-hoc `.blocks` loop skips nested `columns` and `children` (`toggle`) blocks".to_owned(),
-                    fix_hint: "Use `{ visitBlocks, mapBlocks, findBlockById, collectBlockIds }` from `@vibevalley/protocol/rules`".to_owned(),
+                    fix_hint: "Use `{ walkBlocks, mapBlocks, findBlockById, collectBlockIds }` from `apps/mac/ui/infra/docBlocks`".to_owned(),
                 });
             }
         }

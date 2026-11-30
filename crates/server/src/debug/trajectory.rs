@@ -444,7 +444,7 @@ fn session_event_has_silent_error(ev: &SessionEvent) -> bool {
 fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, redactor: &Redactor, count: &mut u32, out: &mut Vec<String>) {
     for native in &rec.native_events {
         match &native.kind {
-            OarEventKind::Error { message } => push_unique_error(out, redactor.redact_str(message, count)),
+            OarEventKind::Error { message, .. } => push_unique_error(out, redactor.redact_str(message, count)),
             OarEventKind::TurnFinished { reason: StopReason::Error, .. } => push_unique_error(out, "turn_finished: error".into()),
             OarEventKind::SessionStarted { .. }
             | OarEventKind::TurnStarted { .. }
@@ -515,7 +515,7 @@ fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, reda
 fn voyage_record_has_silent_error(rec: &VoyageRecord) -> bool {
     for native in &rec.native_events {
         let is_err = match &native.kind {
-            OarEventKind::Error { message } => !message.trim().is_empty(),
+            OarEventKind::Error { message, .. } => !message.trim().is_empty(),
             OarEventKind::TurnFinished { reason: StopReason::Error, .. } => true,
             OarEventKind::SessionStarted { .. }
             | OarEventKind::TurnStarted { .. }

@@ -237,6 +237,8 @@ pub struct LastRun {
     pub spent: Option<Spent>,
     /// The conclusion it handed back in the block an answer issue asks for, when one could be read.
     pub answer: Option<IssueAnswer>,
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -814,6 +816,9 @@ pub struct SessionEvent {
     pub interaction_resolution: Option<SessionInteractionResolution>,
     /// Attachment ids of the images a step carries: pasted into a message, or returned by a tool.
     pub attachments: Option<Vec<String>>,
+    /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -887,6 +892,9 @@ pub struct Run {
     pub outcome: Option<Outcome>,
     pub summary: String,
     pub spent: Option<Spent>,
+    /// Settings fix target when this run failed because of a known configuration gap.
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[skip_serializing_none]

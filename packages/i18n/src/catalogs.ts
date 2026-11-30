@@ -104,7 +104,6 @@ export const catalogs = {
       fine: "配置没问题，可以派活。",
       problems: "派不出去的原因",
       cannot: "派不出去：",
-      missingApiKey: "还没填模型 API 密钥",
       random: "随机一个",
       avatar: "角色头像",
       avatarHint: "在工作台与频道里展示这个头像；留空时显示农场里的小动物。",
@@ -4675,7 +4674,6 @@ export const catalogs = {
       fine: "The configuration is fine: it can be sent work.",
       problems: "Why it cannot be sent",
       cannot: "Cannot be sent: ",
-      missingApiKey: "No model API key set yet",
       random: "A random one",
       avatar: "Role avatar",
       avatarHint: "Shown in lists and chat; when unset, the farm animal face is shown.",
@@ -9479,7 +9477,6 @@ export interface Messages {
   "web.agent.mcpKind": undefined;
   "web.agent.mcpName": undefined;
   "web.agent.mcpTarget": undefined;
-  "web.agent.missingApiKey": undefined;
   "web.agent.mode.external": undefined;
   "web.agent.mode.externalNotice": { readonly code: string | number };
   "web.agent.mode.managed": undefined;

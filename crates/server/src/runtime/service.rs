@@ -89,6 +89,7 @@ pub async fn reopen_sessions_async(ctx: &Arc<Context>, paused_issues: &HashSet<S
                             at,
                             spent: None,
                             answer: None,
+                            fix: None,
                         });
                         if let Some(children) = &session.subagents {
                             session_svc

@@ -780,7 +780,7 @@ impl RemoteSessionInner {
                 seq: err_seq,
                 agent_path: Vec::new(),
                 at_ms,
-                kind: EventKind::Error { message: reason },
+                kind: EventKind::Error { message: reason, code: None },
             },
         );
         if state.fold.turn_active() {

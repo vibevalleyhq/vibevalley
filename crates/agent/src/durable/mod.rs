@@ -40,6 +40,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("{0}")]
     Invalid(String),
+    #[error("no API key is set for the model")]
+    MissingApiKey,
     #[error("missing durable record {0}")]
     Missing(String),
     #[error("durable store is closed")]

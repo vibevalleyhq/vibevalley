@@ -4,6 +4,7 @@ import type { Attachment } from "../attachment/shapes.gen";
 import type { ActorKind, IssueId, NoteId, Outcome, SessionId, Spent } from "../common/shapes.gen";
 import type { Conflict, RepoHealth, ReviewRevision } from "../repo/shapes.gen";
 import type { IssueAnswer, PhaseRestingOnly, Session, SessionEvent } from "../session/shapes.gen";
+import type { Missing } from "../setting/shapes.gen";
 
 /**
  * Lightweight typed owner/actor reference on issues (`user` or `agent`).
@@ -267,7 +268,11 @@ said?: string,
 /**
  * Run id that produced this milestone, if any.
  */
-run?: string, };
+run?: string,
+/**
+ * Settings fix target propagated from a failed run, when actionable.
+ */
+fix?: Missing, };
 
 export type IssueTimeline = { milestones: Array<Milestone>, spent?: Spent, };
 

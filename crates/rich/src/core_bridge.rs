@@ -8,7 +8,8 @@ use vibevalley_core::{brief, compare, note, repo, rules, tool_preview, trajector
 use crate::issue_chip;
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment,
-    CompareSpec, DocBlock, Issue, IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview, WikiSegment,
+    CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview,
+    WikiSegment,
 };
 
 use crate::wire::Wire;
@@ -32,6 +33,11 @@ impl VvCore {
     /// A spec as a fenced ` ```compare ` Markdown block.
     pub fn format_compare_block(spec: Wire<CompareSpec>) -> String {
         compare::format_compare_block(&spec.0)
+    }
+
+    /// True when a compare spec has both before and after images for dual comparison.
+    pub fn is_dual_compare(spec: Wire<CompareSpec>) -> bool {
+        compare::is_dual_compare(&spec.0)
     }
 
     /// Splits swarm board message text into its tokens.
@@ -148,5 +154,20 @@ impl VvCore {
     /// (`vibevalley_core::brief::fold_activity`).
     pub fn fold_activity(entries: Wire<Vec<ActivityFoldEntry>>, comments_only: bool, expanded: Vec<String>) -> Wire<Vec<ActivityFoldRow>> {
         Wire(brief::fold_activity(&entries.0, comments_only, &expanded))
+    }
+
+    /// True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`).
+    pub fn is_text_mime(mime: String, path: String) -> bool {
+        note::path::is_text_file(&mime, &path)
+    }
+
+    /// Formats closed issue status text from status and optional delivery/cancel reason (`vibevalley_core::rules::closed_text_parts`).
+    pub fn closed_text(status: Wire<IssueStatus>, delivered: Option<Wire<Landing>>, canceled: Option<Wire<IssueCanceled>>) -> String {
+        rules::closed_text_parts(status.0, delivered.map(|d| d.0), canceled.map(|c| c.0))
+    }
+
+    /// UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`.
+    pub fn boundary_at_x(line: String, x: f64, x_height: f64) -> u32 {
+        crate::engine::chart::measure::boundary_at_x(&line, x, x_height)
     }
 }

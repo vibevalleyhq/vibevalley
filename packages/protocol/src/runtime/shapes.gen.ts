@@ -1,6 +1,7 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
 import type { Look } from "../agent/shapes.gen";
+import type { Missing } from "../setting/shapes.gen";
 
 export type RuntimeQuota = { left?: number, text: string, };
 
@@ -33,7 +34,7 @@ export type InstallationNotFound = { "status": "not_found", };
 
 export type InstallationChecking = { "status": "checking", };
 
-export type InstallationUnsupported = { "status": "unsupported", reason: string, signInCommand?: string, };
+export type InstallationUnsupported = { "status": "unsupported", reason: string, signInCommand?: string, fix?: Missing, };
 
 /**
  * Told apart by `status`.

@@ -299,6 +299,7 @@ mod tests {
             interaction: None,
             interaction_resolution: None,
             attachments: None,
+            fix: None,
         }
     }
 

@@ -19,11 +19,10 @@ import { orchestratorMood, type OrchestratorMood, useCollabSlice, useSessionsSli
 import { ready, settingsQuery, useAgents, useQuery } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
 import { useRouter } from "../../../infra/router";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { runsHref } from "../../session";
 import { useMarkedChat } from "../model/marks";
 import { archivedOf, type ChatFilter, channelName, channelTime, chatPath, directPeerOf, sidebarChannelsOf, unreadTotal, unreadUnder } from "../model/places";
-import { Count, Dot, dutyShort, HelperFace, phaseDot, phaseText } from "./presence";
+import { Count, Dot, dutyShort, HelperFace, phaseDot, sessionPhaseText } from "./presence";
 import { switcher } from "./QuickSwitcher";
 
 export const orchestratorMoodLabels: Record<OrchestratorMood, string> = {
@@ -341,11 +340,11 @@ function ChannelRow(props: {
     }
     const active = workerSession();
     if (active && active.phase._tag === "working") {
-      return { text: phaseText(active, now()), tone: "accent" };
+      return { text: sessionPhaseText(active, now()), tone: "accent" };
     }
     const last = props.channel.last;
     if (last) {
-      const body = localizeRuntimeError(last.text.replace(/\s+/gu, " ").trim()).text;
+      const body = last.text.replace(/\s+/gu, " ").trim();
       if (body) {
         const isUser = isHumanParticipant(last.from);
         const who = isUser ? t("web.channel.messages.user") : last.name;

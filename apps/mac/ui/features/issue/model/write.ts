@@ -1,4 +1,4 @@
-import { type Applied, type AppliedIssue, type Issue, type IssueUpdate } from "@vibevalley/protocol";
+import { type Applied, type AppliedIssue, type Issue, type IssueUpdate, type Missing } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { api } from "../../../infra/api";
@@ -121,6 +121,7 @@ export interface PendingWords {
   readonly text: string;
   readonly state: "sending" | "failed";
   readonly reason?: string;
+  readonly fix?: Missing;
 }
 
 /** The words said on this issue on their way, oldest first. */
@@ -128,6 +129,8 @@ export function pendingWords(says: readonly Intent<IssueSaid, Applied>[], issue:
   return says
     .filter((s) => s.input.id === issue)
     .map((s) =>
-      s.phase === "failed" ? { key: s.key, text: s.input.text, state: "failed", reason: s.fault.reason } : { key: s.key, text: s.input.text, state: "sending" },
+      s.phase === "failed"
+        ? { key: s.key, text: s.input.text, state: "failed", reason: s.fault.reason, ...(s.fault.fix !== undefined ? { fix: s.fault.fix } : {}) }
+        : { key: s.key, text: s.input.text, state: "sending" },
     );
 }

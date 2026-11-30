@@ -25,7 +25,6 @@ import { omitUndefined } from "../../../infra/base/omit";
 import { matches } from "../../../infra/base/search";
 import { describeSubagents } from "../../session";
 import { endedAt, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
-import { localizeIssueError } from "./issueError";
 import { ownerMatches, statusMatches } from "./meta";
 import type { CardMove } from "./moves";
 import { stageTone } from "./overview";
@@ -310,7 +309,7 @@ export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues
         ].join(" · "),
       );
       const said = now0.lastRun?.summary;
-      if (tag === "waiting" && said) lines.push(localizeIssueError(said).text);
+      if (tag === "waiting" && said) lines.push(said);
       const subagents = session?.subagents;
       const wait =
         subagents && subagents.waits.length > 0

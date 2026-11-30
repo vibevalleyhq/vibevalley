@@ -112,6 +112,7 @@ pub struct RoundEnd {
     pub graded_output: Option<String>,
     pub asked: Vec<Question>,
     pub failure: Option<String>,
+    pub failure_fix: Option<vibevalley_protocol::Missing>,
     pub report: Option<Report>,
     pub run_id: Option<String>,
 }
@@ -1341,8 +1342,16 @@ impl SessionEngine {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .unwrap_or("会话连接在未结束前意外断开");
-                    self.finish_async(&session_id, StopReason::Error, None, &state.said, &state.asked, Some(disconnect_error))
-                        .await;
+                    self.finish_async(
+                        &session_id,
+                        StopReason::Error,
+                        None,
+                        &state.said,
+                        &state.asked,
+                        Some(disconnect_error),
+                        state.failure_fix,
+                    )
+                    .await;
                     if let Some(rounds) = self.0.rounds.get() {
                         rounds.after().await;
                     }
@@ -1387,6 +1396,7 @@ impl SessionEngine {
                 state.said.clear();
                 state.asked.clear();
                 state.failure = None;
+                state.failure_fix = None;
                 state.turn_settled = false;
                 let phase = Phase::working(now(), SessionAction::Thinking, "");
                 let _ = self.persist_phase_change_async(session_id, phase, None, None).await;
@@ -1476,8 +1486,10 @@ impl SessionEngine {
             EventKind::InteractionResolved { request_id, .. } => {
                 self.on_workspace_interaction_resolved(session_id, &request_id);
             }
-            EventKind::Error { message } if root => {
-                state.failure = Some(message);
+            EventKind::Error { message, code } if root => {
+                let (text, fix) = super::journal::localize_oar_error(&message, code);
+                state.failure = Some(text);
+                state.failure_fix = fix;
                 self.0.ctx.live.update_session(session_id, |snap| {
                     let tel = snap.telemetry.get_or_insert_with(Default::default);
                     tel.run_errors += 1;
@@ -1507,8 +1519,16 @@ impl SessionEngine {
                 if is_user {
                     self.on_workspace_turn_finished(session_id, &usage);
                 }
-                self.finish_async(session_id, reason, spent, &state.said, &state.asked, state.failure.as_deref())
-                    .await;
+                self.finish_async(
+                    session_id,
+                    reason,
+                    spent,
+                    &state.said,
+                    &state.asked,
+                    state.failure.as_deref(),
+                    state.failure_fix,
+                )
+                .await;
                 if !is_user && let Some(rounds) = self.0.rounds.get() {
                     rounds.after().await;
                 }
@@ -1767,6 +1787,7 @@ impl SessionEngine {
         spent: Option<Spent>,
         answer: Option<IssueAnswer>,
         run_id: Option<String>,
+        fix: Option<vibevalley_protocol::Missing>,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<()> {
         let at = now();
@@ -1780,6 +1801,7 @@ impl SessionEngine {
             at,
             spent: spent.clone(),
             answer: answer.clone(),
+            fix,
         };
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
         let outbox_payload = OutboxSessionReported {
@@ -1831,6 +1853,7 @@ impl SessionEngine {
                                 r.outcome = Some(outcome);
                                 r.summary = summary.clone();
                                 r.spent = spent.clone();
+                                r.fix = next_last_run.fix;
                                 ctx.service.session.put_run_in_tx(db_tx, &r).await.map_err(DbError::into_durable_error)?;
                                 ctx.service
                                     .session
@@ -1887,7 +1910,17 @@ impl SessionEngine {
 
     /// A round's end: a workspace turn, a talk's answer, or an issue-bound round
     /// delegated to [`Rounds::round_ended`].
-    async fn finish_async(&self, session_id: &str, reason: StopReason, spent: Option<Spent>, said: &str, asked: &[Question], failure: Option<&str>) {
+    #[allow(clippy::too_many_arguments)]
+    async fn finish_async(
+        &self,
+        session_id: &str,
+        reason: StopReason,
+        spent: Option<Spent>,
+        said: &str,
+        asked: &[Question],
+        failure: Option<&str>,
+        failure_fix: Option<vibevalley_protocol::Missing>,
+    ) {
         let Some(session) = self.session_async(session_id).await else { return };
         if session.controller == vibevalley_protocol::SessionController::User && !session.is_board_worker() {
             self.finish_workspace_async(&session, reason, spent, said, failure).await;
@@ -1935,6 +1968,7 @@ impl SessionEngine {
                     graded_output,
                     asked: asked.to_vec(),
                     failure: failure.map(str::to_owned),
+                    failure_fix,
                     report,
                     run_id,
                 })
@@ -1980,7 +2014,10 @@ impl SessionEngine {
             summary = combine_report_and_failure(report.as_ref(), error);
         }
         self.finish_run_record_async(session_id, run_id.as_deref(), outcome).await;
-        if let Err(error) = self.settle_report_async(&session, outcome, summary, spent, None, run_id, None).await {
+        if let Err(error) = self
+            .settle_report_async(&session, outcome, summary, spent, None, run_id, failure_fix, None)
+            .await
+        {
             eprintln!("vibevalley: settling {session_id}: {error}");
             return;
         }
@@ -1996,6 +2033,7 @@ struct PumpState {
     said: String,
     asked: Vec<Question>,
     failure: Option<String>,
+    failure_fix: Option<vibevalley_protocol::Missing>,
     turn_settled: bool,
 }
 
@@ -2414,6 +2452,7 @@ mod tests {
             agent_path: vec![],
             kind: EventKind::Error {
                 message: "ssh transport reset by peer".into(),
+                code: None,
             },
         })
         .unwrap();

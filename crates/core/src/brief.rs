@@ -95,6 +95,7 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
         text: t("server.issue.timeline.opened", &[]),
         said: None,
         run: None,
+        fix: None,
     }];
     let last_done = runs.iter().rposition(|r| r.ended_at.is_some());
     for (i, r) in runs.iter().enumerate() {
@@ -108,22 +109,24 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
             text: start_words(&r.triggered_by, first),
             said: None,
             run: Some(r.id.clone()),
+            fix: None,
         });
         let (Some(ended), Some(outcome)) = (r.ended_at, r.outcome) else { continue };
         let summary_said = Some(plain_text(&r.summary)).filter(|s| !s.is_empty());
-        let (kind, text, said) = match outcome {
+        let (kind, text, said, fix) = match outcome {
             Outcome::Completed if Some(i) == last_done && !issue.questions.is_empty() => {
                 let questions: Vec<&str> = issue.questions.iter().map(|q| q.question.as_str()).collect();
                 (
                     MilestoneKind::Asked,
                     t("server.issue.timeline.asked", &[("questions", questions.join(" / ").into())]),
                     None,
+                    None,
                 )
             }
-            Outcome::Completed if draft => (MilestoneKind::Refined, t("server.issue.timeline.refined", &[]), summary_said),
-            Outcome::Completed => (MilestoneKind::Reported, t("server.issue.timeline.reported", &[]), summary_said),
-            Outcome::Failed => (MilestoneKind::Failed, t("shared.outcome.failed", &[]), summary_said),
-            Outcome::Interrupted => (MilestoneKind::Stopped, t("shared.outcome.interrupted", &[]), summary_said),
+            Outcome::Completed if draft => (MilestoneKind::Refined, t("server.issue.timeline.refined", &[]), summary_said, None),
+            Outcome::Completed => (MilestoneKind::Reported, t("server.issue.timeline.reported", &[]), summary_said, None),
+            Outcome::Failed => (MilestoneKind::Failed, t("shared.outcome.failed", &[]), summary_said, r.fix),
+            Outcome::Interrupted => (MilestoneKind::Stopped, t("shared.outcome.interrupted", &[]), summary_said, r.fix),
         };
         out.push(Milestone {
             at: ended,
@@ -132,6 +135,7 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
             text,
             said,
             run: Some(r.id.clone()),
+            fix,
         });
     }
     let mut sent_back: Vec<(i64, Vec<String>)> = Vec::new();
@@ -150,6 +154,7 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
             text: t("server.issue.timeline.rejected", &[("lines", lines.join(&separator).into())]),
             said: None,
             run: None,
+            fix: None,
         });
     }
     if let Some(at) = issue.reviewed_at {
@@ -160,6 +165,7 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
             text: t("server.issue.timeline.accepted", &[]),
             said: None,
             run: None,
+            fix: None,
         });
     }
     if let Some(at) = issue.closed_at {
@@ -170,6 +176,7 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
             text: closed_text(issue),
             said: None,
             run: None,
+            fix: None,
         });
     }
     // Oldest first; at the same moment, preserve earlier story step first.
@@ -291,6 +298,7 @@ mod tests {
             outcome,
             summary: summary.to_string(),
             spent: None,
+            fix: None,
         }
     }
 

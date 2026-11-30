@@ -957,7 +957,7 @@ impl OarExtension {
                         let decision = decide_headless_permission(cp.permission_mode, "ExitPlanMode", &serde_json::Value::Null);
                         let _ = session.respond_permission(&request_id, decision).await;
                     }
-                    EventKind::Error { message } => {
+                    EventKind::Error { message, .. } => {
                         last_error = Some(message);
                     }
                     EventKind::TurnFinished { reason, usage } => {

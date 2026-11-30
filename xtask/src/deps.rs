@@ -875,7 +875,7 @@ pub fn check_ui_layering(files: &[SourceFile]) -> (usize, Vec<UiLayerViolation>)
                         to_target: format!("apps/mac/ui/{target_rel}"),
                         specifier: specifier.clone(),
                         why: format!("farm skin `{ui_rel}` imports from `features/` ({specifier})"),
-                        fix_hint: "Keep `apps/mac/ui/farm/` decoupled from `features/`; sink shared reads/actions into `apps/mac/ui/infra/` or `@vibevalley/protocol/rules`."
+                        fix_hint: "Keep `apps/mac/ui/farm/` decoupled from `features/`; sink shared reads/actions into `apps/mac/ui/infra/` or `@vibevalley/protocol/ui`."
                             .to_owned(),
                     });
                 }

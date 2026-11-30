@@ -294,6 +294,7 @@ fn problem(field: &str, level: AgentProblemLevel, text: String) -> AgentProblem 
         field: field.into(),
         level,
         text,
+        fix: None,
     }
 }
 
@@ -420,20 +421,28 @@ pub fn agent_problems(agent: &Agent, runtime: Option<&RuntimeInfo>) -> Vec<Agent
         return Vec::new();
     }
     let mut problems = Vec::new();
-    let mut add = |text: String| problems.push(problem("runtime", AgentProblemLevel::Error, text));
     match runtime {
-        None => add(t("server.runtime.unknownRuntime", &[("runtime", agent.runtime.clone().into())])),
+        None => problems.push(problem(
+            "runtime",
+            AgentProblemLevel::Error,
+            t("server.runtime.unknownRuntime", &[("runtime", agent.runtime.clone().into())]),
+        )),
         Some(r) => match &r.installation {
-            Installation::Available(_) if !r.settings.enabled => add(t("server.runtime.disabled", &[])),
+            Installation::Available(_) if !r.settings.enabled => problems.push(problem("runtime", AgentProblemLevel::Error, t("server.runtime.disabled", &[]))),
             Installation::Available(_) => {}
-            Installation::Checking(_) => add(t("server.runtime.stillChecking", &[])),
-            Installation::NotFound(_) => add(t("server.runtime.notInstalled", &[])),
-            Installation::Unsupported(why) => add(why.reason.clone()),
+            Installation::Checking(_) => problems.push(problem("runtime", AgentProblemLevel::Error, t("server.runtime.stillChecking", &[]))),
+            Installation::NotFound(_) => problems.push(problem("runtime", AgentProblemLevel::Error, t("server.runtime.notInstalled", &[]))),
+            Installation::Unsupported(why) => problems.push(AgentProblem {
+                field: "runtime".into(),
+                level: AgentProblemLevel::Error,
+                text: why.reason.clone(),
+                fix: why.fix,
+            }),
         },
     }
     let broke = money_stop(runtime);
     if !broke.is_empty() {
-        add(broke.clone());
+        problems.push(problem("runtime", AgentProblemLevel::Error, broke.clone()));
     }
     let opts = session_options(agent, runtime.map(|r| &r.settings), runtime);
     if broke.is_empty()
@@ -888,5 +897,71 @@ mod tests {
         let total_problems = agent_problems(&mk_agent("antigravity", "gemini-4-neon"), Some(&agy_total));
         assert_eq!(total_problems.len(), 1, "must not duplicate runtime and model quota errors: {total_problems:?}");
         assert_eq!(total_problems[0].field, "runtime");
+    }
+
+    #[test]
+    fn agent_problems_propagates_typed_installation_fix() {
+        use vibevalley_protocol::{AgentRole, Build, Head, Look};
+        let rt = RuntimeInfo {
+            id: "vibevalley".into(),
+            machine_id: None,
+            preset: preset_of("vibevalley"),
+            support: support_of("vibevalley"),
+            installation: Installation::Unsupported(vibevalley_protocol::InstallationUnsupported {
+                reason: t("server.runtime.missingDeepseekKey", &[]),
+                sign_in_command: None,
+                fix: Some(vibevalley_protocol::Missing::DeepseekKey),
+            }),
+            models: None,
+            usage: None,
+            skills: None,
+            mcp_servers: None,
+            tools: None,
+            settings: default_settings(),
+            spent_today: None,
+            quota: None,
+            stop: String::new(),
+            checked_at: 0,
+        };
+        let agent = Agent {
+            id: "w1".into(),
+            code: "W-01".into(),
+            name: "w1".into(),
+            role: AgentRole::Worker,
+            mode: vibevalley_protocol::AgentExecutionMode::Managed,
+            runtime: "vibevalley".into(),
+            model: String::new(),
+            effort: String::new(),
+            persona: String::new(),
+            persona_mode: PersonaMode::Append,
+            duty: String::new(),
+            tags: vec![],
+            skills: vec![],
+            toolsets: vibevalley_protocol::Toolset::defaults_for(AgentRole::Worker),
+            env: BTreeMap::new(),
+            workdir: String::new(),
+            mcp_servers: vec![],
+            disallowed_tools: vec![],
+            enabled: true,
+            machine_id: None,
+            voice: None,
+            from: None,
+            look: Look {
+                species: None,
+                outfit: None,
+                orchestrator: None,
+                build: Build::Biped,
+                head: Head::Rounded,
+                body: String::new(),
+                trim: String::new(),
+                hat: String::new(),
+                eye: String::new(),
+                avatar: None,
+            },
+        };
+        let problems = agent_problems(&agent, Some(&rt));
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].field, "runtime");
+        assert_eq!(problems[0].fix, Some(vibevalley_protocol::Missing::DeepseekKey));
     }
 }

@@ -2,7 +2,7 @@ import { currentLocale, t } from "@vibevalley/i18n";
 import type { Spent } from "@vibevalley/protocol";
 
 /** Runs of white space are one space. */
-export const oneLine = (s: string) => s.replace(/\s+/gu, " ");
+export const singleLine = (s: string) => s.replace(/\s+/gu, " ");
 
 export function ago(at: number, now: number) {
   const s = Math.max(0, Math.round((now - at) / 1000));

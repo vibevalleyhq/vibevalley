@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueRef, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
@@ -424,6 +424,8 @@ export interface VvCoreModule {
   splitCompareBlocks: (text: string) => CompareMarkdownSegment[];
   /** A spec as a fenced ` ```compare ` Markdown block. */
   formatCompareBlock: (spec: CompareSpec) => string;
+  /** True when a compare spec has both before and after images for dual comparison. */
+  isDualCompare: (spec: CompareSpec) => boolean;
   /** Splits swarm board message text into its tokens. */
   parseBoardTokens: (text: string) => BoardTextToken[];
   /** Strips internal orchestrator prompt-injection scaffolding for collapsed trajectory rows. */
@@ -473,6 +475,12 @@ export interface VvCoreModule {
    * (`vibevalley_core::brief::fold_activity`).
    */
   foldActivity: (entries: ActivityFoldEntry[], commentsOnly: boolean, expanded: string[]) => ActivityFoldRow[];
+  /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`). */
+  isTextMime: (mime: string, path: string) => boolean;
+  /** Formats closed issue status text from status and optional delivery/cancel reason (`vibevalley_core::rules::closed_text_parts`). */
+  closedText: (status: IssueStatus, delivered?: Landing | null, canceled?: IssueCanceled | null) => string;
+  /** UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`. */
+  boundaryAtX: (line: string, x: number, xHeight: number) => number;
 }
 
 /** Native SVG & PNG export helpers for charts and Mermaid diagrams, registered on `"vibevalley/rich"`. */

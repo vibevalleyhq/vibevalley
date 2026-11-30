@@ -32,5 +32,7 @@
   "effort": "{model} has no {effort} effort; it has: {levels}",
   "probeTimeout": "The environment check timed out. Check again.",
   "stillChecking": "The environment check is still in progress",
-  "signInRequired": "Sign in to {runtime} in a local terminal, then check again."
+  "signInRequired": "Sign in to {runtime} in a local terminal, then check again.",
+  "missingDeepseekKey": "No DeepSeek key yet",
+  "missingApiKey": "No model API key is configured. Set it up in Settings and try again."
 }

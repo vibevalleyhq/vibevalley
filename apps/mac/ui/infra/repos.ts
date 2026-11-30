@@ -1,10 +1,10 @@
 import { t } from "@vibevalley/i18n";
 import { type LanguageCount, type RepoSummary } from "@vibevalley/protocol";
 
-import { compareText, or } from "./base/search";
+import { compareStrings, or } from "./base/search";
 
 /** Newest commit first, then by name. */
-export const sortRepos = (list: readonly RepoSummary[]) => [...list].toSorted((a, b) => or((b.last ?? 0) - (a.last ?? 0), compareText(a.name, b.name)));
+export const sortRepos = (list: readonly RepoSummary[]) => [...list].toSorted((a, b) => or((b.last ?? 0) - (a.last ?? 0), compareStrings(a.name, b.name)));
 
 /** As toLocaleString('zh-CN') writes it: 「12,345」. */
 export const number = (n: number) => (n < 0 ? "-" : "") + String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
@@ -89,7 +89,7 @@ export function languageShares(counts: readonly LanguageCount[], top: number | u
     const e = merged.get(language.label);
     merged.set(language.label, { language, lines: (e?.lines ?? 0) + c.code + c.comments, files: (e?.files ?? 0) + c.files });
   }
-  const all = [...merged.values()].filter((e) => e.lines > 0).toSorted((a, b) => or(b.lines - a.lines, compareText(a.language.label, b.language.label)));
+  const all = [...merged.values()].filter((e) => e.lines > 0).toSorted((a, b) => or(b.lines - a.lines, compareStrings(a.language.label, b.language.label)));
   const total = all.reduce((n, e) => n + e.lines, 0);
   const cut = top;
   const rest = all.length > cut ? all.slice(cut) : [];

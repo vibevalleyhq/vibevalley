@@ -450,7 +450,7 @@ impl Projector {
                     if root {
                         self.error_in_turn = true;
                     }
-                    out.push((path, EventKind::Error { message }));
+                    out.push((path, EventKind::Error { message, code: None }));
                 }
             }
             "turn/completed" => {
@@ -467,7 +467,7 @@ impl Projector {
                         .map(str::to_string)
                         .or_else(|| root.then(|| self.last_error.clone()).flatten())
                         .unwrap_or_else(|| format!("codex turn {}", str_of(turn, "status").unwrap_or("failed")));
-                    out.push((path.clone(), EventKind::Error { message }));
+                    out.push((path.clone(), EventKind::Error { message, code: None }));
                 }
                 let mut usage = Usage::default();
                 if root && let (Some((input, output)), Some((base_input, base_output))) = (self.total, self.turn_baseline.take()) {
@@ -901,6 +901,7 @@ impl Driver for CodexDriver {
                             Err(message) => {
                                 session.core.emit_root(EventKind::Error {
                                     message: format!("codex refused the turn: {message}"),
+                                    code: None,
                                 });
                                 session.core.emit_root(EventKind::TurnFinished {
                                     reason: StopReason::Error,
@@ -931,6 +932,7 @@ impl Driver for CodexDriver {
                         if let (Err(message), Some(session)) = (result, shared.session.get()) {
                             session.core.emit_root(EventKind::Error {
                                 message: format!("codex refused the steer: {message}"),
+                                code: None,
                             });
                         }
                     }),

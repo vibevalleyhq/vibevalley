@@ -217,7 +217,7 @@ impl<'a> Run<'a> {
                 });
                 self.phase(Some(SessionAction::Thinking));
             }
-            AgentEvent::Error { message } => self.agent(K::Error { message }),
+            AgentEvent::Error { message, code } => self.agent(K::Error { message, code }),
             AgentEvent::Compacted { level, summary } => {
                 self.o
                     .memory

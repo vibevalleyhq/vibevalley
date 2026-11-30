@@ -204,16 +204,15 @@ test("Sidebar only renders channel-readiness-alert when orchestrator readiness i
   expect(missingChat.app.texts().filter((line) => line === "频道").length).toBeGreaterThanOrEqual(2);
 });
 
-test("Chat localizes raw runtime API-key error in channel sidebar preview, thread preview card, and threads list", async () => {
+test("Chat displays server-localized runtime API-key error in channel sidebar preview, thread preview card, and threads list", async () => {
   setLocale("zh");
-  const rawErr = "no API key is set for the model";
   const localized = t("web.issue.error.missingApiKey");
   const base = scenarios.typical;
   const general = makeChannel("general", {
     default: true,
     orchestrator: "orchestrator",
     members: ["orchestrator"],
-    last: { from: "w1", name: "Ada #4", text: rawErr, at: SCENARIO_NOW - 2 * min },
+    last: { from: "w1", name: "Ada #4", text: localized, at: SCENARIO_NOW - 2 * min },
   });
   const thread = makeChannel("general:1", {
     type: "thread",
@@ -223,7 +222,7 @@ test("Chat localizes raw runtime API-key error in channel sidebar preview, threa
     title: "Ada #4",
     name: "Ada #4",
     replies: 1,
-    last: { from: "w1", name: "Ada #4", text: rawErr, at: SCENARIO_NOW - min },
+    last: { from: "w1", name: "Ada #4", text: localized, at: SCENARIO_NOW - min },
   });
   const state: SliceBundle = {
     ...base.state,

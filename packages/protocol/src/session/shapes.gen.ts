@@ -2,6 +2,7 @@
 
 import type { AgentRole, IssueId, NoteId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
 import type { MachinePlatform, MachineStatus } from "../machine/shapes.gen";
+import type { Missing } from "../setting/shapes.gen";
 
 export const SessionActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other", "thinking", "speaking_text", "none"] as const;
 export type SessionAction = (typeof SessionActionValues)[number];
@@ -51,7 +52,7 @@ export type LastRun = { needsReconciliation?: boolean, outcome: Outcome, summary
 /**
  * The conclusion it handed back in the block an answer issue asks for, when one could be read.
  */
-answer?: IssueAnswer, };
+answer?: IssueAnswer, fix?: Missing, };
 
 export const ToolConnectionStatusValues = ["unknown", "starting", "ready", "failed", "cancelled"] as const;
 export type ToolConnectionStatus = (typeof ToolConnectionStatusValues)[number];
@@ -162,7 +163,11 @@ revision: number, time: number, type: SessionEventType, run?: string, call?: num
 /**
  * Attachment ids of the images a step carries: pasted into a message, or returned by a tool.
  */
-attachments?: Array<string>, };
+attachments?: Array<string>,
+/**
+ * Settings fix target when this step reports a known configuration gap (such as a missing API key).
+ */
+fix?: Missing, };
 
 export const RunTriggerKindValues = ["issue", "comment", "cron", "refine", "runtime"] as const;
 export type RunTriggerKind = (typeof RunTriggerKindValues)[number];
@@ -177,7 +182,11 @@ export type Run = {
 /**
  * The external worker disconnected before acknowledging its changes.
  */
-needsReconciliation?: boolean, id: string, session: SessionId, subagents?: SessionSubagents, triggeredBy: RunTrigger, heard: Array<string>, startedAt: number, endedAt?: number, outcome?: Outcome, summary: string, spent?: Spent, };
+needsReconciliation?: boolean, id: string, session: SessionId, subagents?: SessionSubagents, triggeredBy: RunTrigger, heard: Array<string>, startedAt: number, endedAt?: number, outcome?: Outcome, summary: string, spent?: Spent,
+/**
+ * Settings fix target when this run failed because of a known configuration gap.
+ */
+fix?: Missing, };
 
 export type FactSessionPhaseChanged = { "type": "sessionPhaseChanged", at: number, id: SessionId, phase: Phase, channel?: string, spent?: Spent, brief?: string, };
 

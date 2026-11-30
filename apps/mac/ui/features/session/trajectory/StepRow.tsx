@@ -11,11 +11,11 @@ import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
-import { oneLine } from "../../../infra/base/format";
+import { singleLine } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
+import { fixHrefOf } from "../../../infra/readiness";
 import { createEffect, createMemo } from "../../../infra/solid";
-import { collapsedStepSummary, farmToolText, localizeCollapsedSummary, secondsText } from "../runs";
+import { collapsedStepSummary, collapsedSummaryText, farmToolText, secondsText } from "../runs";
 import { compactTokenBadge, type RowSpec, stepTextOf, tagToneOf } from "./model";
 
 export function Row(props: {
@@ -36,7 +36,7 @@ export function Row(props: {
   const bodyText = createMemo(() => stepTextOf(step()));
   const summaryLine = createMemo(() => {
     const pre = props.spec.collapsedSummary;
-    if (pre !== undefined) return localizeCollapsedSummary(pre);
+    if (pre !== undefined) return collapsedSummaryText(pre);
     return collapsedStepSummary(step(), bodyText());
   });
   const durationLabel = () => {
@@ -138,8 +138,8 @@ function StepDrawer(props: { step: SessionEvent; tag: string; body: string; dura
 
 /** `what {args} → result`, the args and result in the code font. */
 function ToolLine(props: { step: SessionEvent; failed: boolean }) {
-  const args = () => oneLine(props.step.input ?? "").trim();
-  const out = () => oneLine(props.step.output ?? "").trim();
+  const args = () => singleLine(props.step.input ?? "").trim();
+  const out = () => singleLine(props.step.output ?? "").trim();
   return (
     <Text class={`truncate text-sm ${props.failed ? "text-berry" : "text-ink"}`}>
       {farmToolText(props.step.text) ?? props.step.text}
@@ -264,7 +264,7 @@ function ErrorDetail(props: { step: SessionEvent }) {
     () => copied.set(false),
     { defer: true },
   );
-  const localized = createMemo(() => localizeRuntimeError(props.step.text));
+  const settingsHref = () => fixHrefOf(props.step.fix);
   const copyRaw = () => {
     void Clipboard.writeText(props.step.text).then(
       () => {
@@ -281,10 +281,10 @@ function ErrorDetail(props: { step: SessionEvent }) {
         <View class="mt-0.5 shrink-0">
           <Icon name="cross" size={12} />
         </View>
-        <Text class="min-w-0 flex-1 select-text text-sm text-berry">{localized().text}</Text>
+        <Text class="min-w-0 flex-1 select-text text-sm text-berry">{props.step.text}</Text>
       </View>
       <View class="flex-row items-center justify-end gap-2">
-        <If when={localized().settingsHref}>
+        <If when={settingsHref()}>
           {(href) => (
             <ButtonLink size="compact" href={href()} icon="settings" testID="error-open-settings">
               {t("web.session.trajectory.openSettings")}

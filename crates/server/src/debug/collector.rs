@@ -613,7 +613,7 @@ fn oar_event_summary(kind: &OarEventKind) -> (&'static str, String) {
         OarEventKind::ToolImages { id, images } => ("tool_images", format!("{id}: {} image(s)", images.len())),
         OarEventKind::HookNotice { hook, message, .. } => ("hook_notice", format!("{hook}: {message}")),
         OarEventKind::TurnFinished { reason, .. } => ("turn_finished", format!("{reason:?}")),
-        OarEventKind::Error { message } => ("error", message.clone()),
+        OarEventKind::Error { message, .. } => ("error", message.clone()),
         OarEventKind::SessionEnded => ("session_ended", String::new()),
     }
 }

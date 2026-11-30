@@ -853,6 +853,9 @@ pub struct Milestone {
     pub said: Option<String>,
     /// Run id that produced this milestone, if any.
     pub run: Option<String>,
+    /// Settings fix target propagated from a failed run, when actionable.
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[skip_serializing_none]

@@ -21,6 +21,7 @@ pub mod m20261128_100005_batch1_drop_dead_tables_and_quarantine_durable;
 pub mod m20261129_100001_batch2_channel_participants_and_queue;
 pub mod m20261129_100002_batch3_note_primitive_and_issue_body;
 pub mod m20261129_100003_batch4_entity_link_and_drop_issue_relations;
+pub mod m20261201_100001_add_session_run_fix;
 
 use sea_orm_migration::prelude::*;
 
@@ -51,6 +52,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_100001_batch2_channel_participants_and_queue::Migration),
             Box::new(m20261129_100002_batch3_note_primitive_and_issue_body::Migration),
             Box::new(m20261129_100003_batch4_entity_link_and_drop_issue_relations::Migration),
+            Box::new(m20261201_100001_add_session_run_fix::Migration),
         ]
     }
 }

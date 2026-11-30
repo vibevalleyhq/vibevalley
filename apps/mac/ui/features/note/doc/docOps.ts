@@ -6,7 +6,7 @@ export { collectBlockIds, findBlockById };
 
 import type { IconName } from "../../../design/icons";
 import { matches } from "../../../infra/base/search";
-import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "../../../infra/docBlocks";
+import { collectBlockIds, findBlockById, mapBlocks, walkBlocks } from "../../../infra/docBlocks";
 import { coreBridge, wikilinkSegments } from "../../../infra/rich";
 import { isValidHashIssueBoundary } from "./richInlineCodec";
 
@@ -1449,7 +1449,7 @@ export type BlockDropTarget =
 
 function findBlockShallowOrNested(blocks: readonly DocBlock[], id: string): DocBlock | undefined {
   let found: DocBlock | undefined;
-  visitBlocks(blocks, (b) => {
+  walkBlocks(blocks, (b) => {
     if (found === undefined && b.id === id) found = b;
   });
   return found;
@@ -1459,13 +1459,13 @@ function isDescendantBlock(container: DocBlock, targetId: string): boolean {
   let matched = false;
   if (container.type === "columns") {
     for (const col of container.columns) {
-      visitBlocks(col.blocks, (b) => {
+      walkBlocks(col.blocks, (b) => {
         if (b.id === targetId) matched = true;
       });
     }
   }
   if (container.children) {
-    visitBlocks(container.children, (b) => {
+    walkBlocks(container.children, (b) => {
       if (b.id === targetId) matched = true;
     });
   }
@@ -1873,7 +1873,7 @@ interface TocEntry {
 export function extractTocEntries(blocks: readonly DocBlock[], maxLevel = 3): readonly TocEntry[] {
   const clampedMax = Math.max(1, Math.min(6, maxLevel));
   const out: TocEntry[] = [];
-  visitBlocks(blocks, (b) => {
+  walkBlocks(blocks, (b) => {
     if (b.type === "heading" && b.level <= clampedMax && b.text.trim() !== "") {
       out.push({ blockId: b.id, level: b.level, text: b.text.trim() });
     }
@@ -1899,7 +1899,7 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
   let wordCount = 0;
   let pageBreaks = 0;
 
-  visitBlocks(blocks, (b) => {
+  walkBlocks(blocks, (b) => {
     blockCount += 1;
     switch (b.type) {
       case "prose":
@@ -1973,7 +1973,7 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
 export function computeSlideIndices(blocks: readonly DocBlock[]): ReadonlyMap<string, number> {
   const map = new Map<string, number>();
   let slide = 1;
-  visitBlocks(blocks, (b) => {
+  walkBlocks(blocks, (b) => {
     if (b.type === "pageBreak") {
       slide += 1;
       map.set(b.id, slide);
@@ -2456,7 +2456,7 @@ export function mergeBlockBackward(
 
 export function neighborBlockId(blocks: readonly DocBlock[], currentId: string, dir: "prev" | "next"): string | undefined {
   const flat: string[] = [];
-  visitBlocks(blocks, (b) => flat.push(b.id));
+  walkBlocks(blocks, (b) => flat.push(b.id));
   const idx = flat.indexOf(currentId);
   if (idx === -1) return undefined;
   return dir === "prev" ? flat[idx - 1] : flat[idx + 1];
@@ -2637,7 +2637,7 @@ export function replaceBlockWithManyById(
 
 function flattenSelectableBlockIds(blocks: readonly DocBlock[]): string[] {
   const ids: string[] = [];
-  visitBlocks(blocks, (b) => ids.push(b.id));
+  walkBlocks(blocks, (b) => ids.push(b.id));
   return ids;
 }
 
@@ -2786,7 +2786,7 @@ export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions
   const open = suggestions.filter((s) => s.status === "open" && s.path === "structure/doc.json");
   if (open.length === 0 || blocks.length === 0) return [];
   const byId = new Map<string, DocBlock>();
-  visitBlocks(blocks, (b) => byId.set(b.id, b));
+  walkBlocks(blocks, (b) => byId.set(b.id, b));
   const out: BlockSuggestionDiff[] = [];
 
   for (const sug of open) {

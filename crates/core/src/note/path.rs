@@ -177,7 +177,15 @@ pub fn infer_mime(path: &str) -> &'static str {
 
 /// Returns true when `mime` is safe to read and write as UTF-8 text.
 pub fn is_text_mime(mime: &str) -> bool {
-    mime.starts_with("text/") || matches!(mime, "application/json" | "image/svg+xml")
+    mime.starts_with("text/") || matches!(mime, "application/json" | "application/javascript" | "image/svg+xml")
+}
+
+/// Returns true when either `mime` or `path`'s extension indicates UTF-8 text content.
+pub fn is_text_file(mime: &str, path: &str) -> bool {
+    if is_text_mime(mime) {
+        return true;
+    }
+    is_text_mime(infer_mime(path)) || matches!(ext_of(path).as_str(), ".ts" | ".tsx" | ".yaml" | ".yml")
 }
 
 /// Infers whether a file should be transported as UTF-8 text or base64 bytes.
@@ -224,4 +232,22 @@ pub fn apply_json_merge_patch(current_raw: Option<&str>, patch_raw: &str) -> Res
     let patch: Value = serde_json::from_str(patch_raw).map_err(|e| e.to_string())?;
     let merged = json_merge_patch(target, patch);
     serde_json::to_string(&merged).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_text_file_accepts_text_mimes_and_extensions() {
+        assert!(is_text_file("text/plain", "asset/blob.bin"));
+        assert!(is_text_file("application/json", "structure/data"));
+        assert!(is_text_file("application/javascript", "structure/run"));
+        assert!(is_text_file("image/svg+xml", "asset/icon"));
+        assert!(is_text_file("application/octet-stream", "structure/spec.yaml"));
+        assert!(is_text_file("application/octet-stream", "structure/View.tsx"));
+        assert!(is_text_file("application/octet-stream", "structure/notes.MD"));
+        assert!(!is_text_file("image/png", "asset/shot.png"));
+        assert!(!is_text_file("application/octet-stream", "asset/archive.zip"));
+    }
 }

@@ -19,7 +19,7 @@ function visitBlocksUntil(blocks: readonly DocBlock[], visitor: (block: DocBlock
  * Exhaustively visits every `DocBlock` in pre-order across top-level blocks,
  * nested `children` (including `toggle` sub-blocks), and `columns` cells.
  */
-export function visitBlocks(blocks: readonly DocBlock[], visitor: (block: DocBlock) => void): void {
+export function walkBlocks(blocks: readonly DocBlock[], visitor: (block: DocBlock) => void): void {
   visitBlocksUntil(blocks, (block) => {
     visitor(block);
     return false;
@@ -63,7 +63,7 @@ export function findBlockById(blocks: readonly DocBlock[], id: string): DocBlock
 /** Collects every `DocBlock.id` across the document tree (including `columns` and `children`). */
 export function collectBlockIds(blocks: readonly DocBlock[]): Set<string> {
   const ids = new Set<string>();
-  visitBlocks(blocks, (block) => {
+  walkBlocks(blocks, (block) => {
     ids.add(block.id);
   });
   return ids;

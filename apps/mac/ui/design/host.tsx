@@ -177,6 +177,7 @@ export interface DesignCoreBridge {
   readonly parseCompareSpec?: (raw: string) => CompareSpec | null;
   readonly splitCompareBlocks?: (text: string) => CompareMarkdownSegment[];
   readonly formatCompareBlock?: (spec: CompareSpec) => string;
+  readonly isDualCompare?: (spec: CompareSpec) => boolean;
   readonly wikilinkSegments?: (text: string) => WikiSegment[];
 }
 

@@ -44,11 +44,11 @@ pub use registry::{Registry, default_runtimes, read_record, set_binary};
 pub use specs::{BUILTIN_RUNTIME_SPECS, RuntimeSpec, runtime_refused_options, runtime_spec, runtime_takes_manual_compaction};
 pub use traits::{Runtime, Session, find_runtime};
 pub use types::{
-    AccountUsage, AgentError, Capabilities, ChildToolCall, ChildTranscriptStep, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind,
-    FileChangeKind, ImageData, Installation, InteractionDecision, InteractionOption, McpServer, ModelInfo, PermissionDecision, PermissionMode, RefusableOption,
-    RemoteDispatchMeta, Result, SessionOptions, SessionStatus, SlashCommand, StopReason, SubagentPlanStatus, SubagentPlanStep, SubagentSnapshot,
-    SubagentStatus, SwarmMember, SwarmMemberState, SwarmMessage, SwarmPlan, SwarmPlanThread, SwarmSnapshot, ToolAction, TurnOptions, Usage, UsageWindow,
-    mcp_config, tool_action,
+    AccountUsage, AgentError, Capabilities, ChildToolCall, ChildTranscriptStep, ContentBlock, ControlAction, ControlOutcome, ControlStatus, ErrorCode, Event,
+    EventKind, FileChangeKind, ImageData, Installation, InteractionDecision, InteractionOption, McpServer, ModelInfo, PermissionDecision, PermissionMode,
+    RefusableOption, RemoteDispatchMeta, Result, SessionOptions, SessionStatus, SlashCommand, StopReason, SubagentPlanStatus, SubagentPlanStep,
+    SubagentSnapshot, SubagentStatus, SwarmMember, SwarmMemberState, SwarmMessage, SwarmPlan, SwarmPlanThread, SwarmSnapshot, ToolAction, TurnOptions, Usage,
+    UsageWindow, mcp_config, tool_action,
 };
 
 #[cfg(test)]

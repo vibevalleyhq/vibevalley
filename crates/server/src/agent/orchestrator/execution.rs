@@ -635,9 +635,13 @@ fn build_outcome_review_task_prompt(title: &str, body_markdown: &str, legacy_des
 }
 
 fn approval_error(error: Error) -> ApiError {
+    if matches!(error, Error::MissingApiKey) {
+        return ApiError::new(BizCode::OrchestratorRefused, vibevalley_i18n::t("server.runtime.missingApiKey", &[]))
+            .with_fix(vibevalley_protocol::Missing::DeepseekKey);
+    }
     let code = match error {
         Error::Missing(_) => BizCode::OrchestratorNotFound,
-        Error::Invalid(_) => BizCode::OrchestratorRefused,
+        Error::Invalid(_) | Error::MissingApiKey => BizCode::OrchestratorRefused,
         Error::Closed | Error::Timeout => BizCode::ServiceUnavailable,
         Error::Commit(_) | Error::Db(_) | Error::Sql(_) | Error::Json(_) => BizCode::InternalError,
     };

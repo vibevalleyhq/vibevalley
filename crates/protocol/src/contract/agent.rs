@@ -39,6 +39,8 @@ pub struct AgentProblem {
     pub field: String,
     pub level: AgentProblemLevel,
     pub text: String,
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

@@ -51,7 +51,7 @@ function makeIssueFixture(overrides: Partial<Omit<Issue, "id">> & { id: string; 
   };
 }
 
-function makeFailedSession(id: string, summary: string): Session {
+function makeFailedSession(id: string, summary: string, fix?: "deepseekKey"): Session {
   return {
     id: id as SessionId,
     controller: "issueBoard",
@@ -65,13 +65,14 @@ function makeFailedSession(id: string, summary: string): Session {
     hiredAt: SCENARIO_NOW - 300_000,
     brief: LONG_TITLE,
     runs: 1,
-    lastRun: { outcome: "failed", summary, at: SCENARIO_NOW - 60_000 },
+    lastRun: { outcome: "failed", summary, at: SCENARIO_NOW - 60_000, ...(fix !== undefined ? { fix } : {}) },
   };
 }
 
-test("IssueDetail shows full unclamped title, omits empty repo crumb, localizes API-key error with Settings link, and renders compact empty attach button", async () => {
+test("IssueDetail shows full unclamped title, omits empty repo crumb, renders server-localized API-key error with Settings link, and renders compact empty attach button", async () => {
   setLocale("zh");
-  const session = makeFailedSession("s-apikey", "no API key is set for the model");
+  const localized = t("web.issue.error.missingApiKey");
+  const session = makeFailedSession("s-apikey", localized, "deepseekKey");
   const issue = makeIssueFixture({
     id: "i-ux-1",
     number: 4,
@@ -100,7 +101,7 @@ test("IssueDetail shows full unclamped title, omits empty repo crumb, localizes 
   fake.respond("issue.timeline.get", {
     milestones: [
       { at: SCENARIO_NOW - 600_000, kind: "opened", text: "开了这个工单" },
-      { at: SCENARIO_NOW - 60_000, kind: "failed", who: "老周", text: "没做成", said: "no API key is set for the model" },
+      { at: SCENARIO_NOW - 60_000, kind: "failed", who: "老周", text: "没做成", said: localized, fix: "deepseekKey" },
     ],
   });
 

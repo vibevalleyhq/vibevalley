@@ -26,7 +26,7 @@ export function formatCompareBlock(spec: CompareSpec): string {
   return getDesignCoreBridge()?.formatCompareBlock?.(spec) ?? `\`\`\`compare\n${JSON.stringify(spec, null, 2)}\n\`\`\``;
 }
 
-/** Returns true when a spec has both Before and After images for dual comparison. */
+/** Returns true when a spec has both Before and After images for dual comparison via Rust `VvCore`. */
 export function isDualCompare(spec: CompareSpec): boolean {
-  return spec.before !== undefined && spec.after !== undefined;
+  return getDesignCoreBridge()?.isDualCompare?.(spec) ?? (spec.before !== undefined && spec.after !== undefined);
 }

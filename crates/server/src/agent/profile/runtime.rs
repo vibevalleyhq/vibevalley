@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     Agent, AgentProblem, AgentProblemLevel, ApiError, BizCode, Installation, InstallationAvailable, InstallationChecking, InstallationNotFound,
-    InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpServerTransportKind, ModelEntry, NoticeLevel,
+    InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpServerTransportKind, Missing, ModelEntry, NoticeLevel,
     RuntimeInfo, RuntimeRef, RuntimeSettings, Via,
 };
 use vibevalley_runtime::machine::{MachineRegistry, MachineStatus as RtMachineStatus};
@@ -489,7 +489,11 @@ impl RuntimeFleet {
             } else {
                 t("server.runtime.oarUnknown", &[])
             };
-            info.installation = Installation::Unsupported(InstallationUnsupported { reason, sign_in_command: None });
+            info.installation = Installation::Unsupported(InstallationUnsupported {
+                reason,
+                sign_in_command: None,
+                fix: None,
+            });
             return info;
         };
         let installation = probe_with_timeout(&self.cancel, runtime.installation())
@@ -501,9 +505,19 @@ impl RuntimeFleet {
             vibevalley_runtime::oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
                 reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
                 sign_in_command: Some(path.to_string_lossy().into_owned()),
+                fix: None,
+            }),
+            vibevalley_runtime::oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
+                reason: t("server.runtime.missingDeepseekKey", &[]),
+                sign_in_command: None,
+                fix: Some(Missing::DeepseekKey),
             }),
             vibevalley_runtime::oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
-            vibevalley_runtime::oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported { reason, sign_in_command: None }),
+            vibevalley_runtime::oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
+                reason,
+                sign_in_command: None,
+                fix: None,
+            }),
             vibevalley_runtime::oar::Installation::Available { version, path } => {
                 if info.support.in_process || path.as_os_str() == "(built in)" {
                     Installation::Available(InstallationAvailable {
@@ -759,10 +773,18 @@ impl RuntimeFleet {
                         vibevalley_runtime::oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
                             reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
                             sign_in_command: Some(path.to_string_lossy().into_owned()),
+                            fix: None,
                         }),
-                        vibevalley_runtime::oar::Installation::Unusable { reason } => {
-                            Installation::Unsupported(InstallationUnsupported { reason, sign_in_command: None })
-                        }
+                        vibevalley_runtime::oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
+                            reason: t("server.runtime.missingDeepseekKey", &[]),
+                            sign_in_command: None,
+                            fix: Some(Missing::DeepseekKey),
+                        }),
+                        vibevalley_runtime::oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
+                            reason,
+                            sign_in_command: None,
+                            fix: None,
+                        }),
                     };
                     Some(self.shown(info))
                 }
@@ -836,6 +858,7 @@ impl RuntimeFleet {
             vibevalley_runtime::oar::Installation::LoginRequired { .. } => {
                 Err(refused(format!("runtime `{runtime_id}` requires sign-in on machine `{machine_id}`")))
             }
+            vibevalley_runtime::oar::Installation::MissingApiKey => Err(refused(t("server.runtime.missingDeepseekKey", &[])).with_fix(Missing::DeepseekKey)),
             vibevalley_runtime::oar::Installation::Unusable { reason } => {
                 Err(refused(format!("runtime `{runtime_id}` on machine `{machine_id}` is unusable: {reason}")))
             }
@@ -935,10 +958,14 @@ impl RuntimeFleet {
         Self::use_binary(bare_runtime, &settings.bin_path);
         let options = session_options(&local_agent, Some(&settings), info.as_ref());
         if let Some(problem) = options.problems.iter().find(|p| p.level == AgentProblemLevel::Error) {
-            return Err(refused(t(
+            let mut err = refused(t(
                 "server.runtime.cannotSend",
                 &[("name", agent.name.clone().into()), ("why", problem.text.clone().into())],
-            )));
+            ));
+            if let Some(fix) = problem.fix {
+                err = err.with_fix(fix);
+            }
+            return Err(err);
         }
         if !options.missing_model.is_empty() {
             self.ctx.live.publish_notice(
@@ -1023,10 +1050,14 @@ impl RuntimeFleet {
                     )));
                 }
                 Installation::Unsupported(u) => {
-                    return Err(refused(t(
+                    let mut err = refused(t(
                         "server.runtime.cannotSend",
                         &[("name", runtime_label(runtime_id).into()), ("why", u.reason.clone().into())],
-                    )));
+                    ));
+                    if let Some(fix) = u.fix {
+                        err = err.with_fix(fix);
+                    }
+                    return Err(err);
                 }
                 Installation::Available(_) | Installation::Checking(_) => {}
             }

@@ -819,6 +819,7 @@ mod tests {
                 interaction: None,
                 interaction_resolution: None,
                 attachments: None,
+                fix: None,
             },
         }));
 
@@ -872,6 +873,7 @@ mod tests {
                 interaction: None,
                 interaction_resolution: None,
                 attachments: None,
+                fix: None,
             },
         }));
         let asking = state.build_glance(&IslandSettings::default());

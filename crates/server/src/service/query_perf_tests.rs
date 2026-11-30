@@ -70,6 +70,7 @@ fn make_event(seq: i64, kind: SessionEventType, run: &str, text: &str) -> Sessio
         interaction: None,
         interaction_resolution: None,
         attachments: None,
+        fix: None,
     }
 }
 

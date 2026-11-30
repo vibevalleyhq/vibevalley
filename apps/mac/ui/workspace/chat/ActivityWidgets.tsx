@@ -196,50 +196,57 @@ function LiveDurationPill(props: { startedAt: number }) {
   return <DurationPill durationMs={elapsed()} />;
 }
 
+type TodoStepGlyph = "done" | "active" | "pending" | "failed" | "skipped";
+
+interface TodoStepVisual {
+  readonly glyph: TodoStepGlyph;
+  readonly activeBg: boolean;
+  readonly textClass: string;
+}
+
+const TODO_STEP_VISUAL: Readonly<Record<TodoStep["status"], TodoStepVisual>> = {
+  done: { glyph: "done", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-muted" },
+  in_progress: { glyph: "active", activeBg: true, textClass: "min-w-0 flex-1 text-xs font-medium text-ink" },
+  pending: { glyph: "pending", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-muted" },
+  failed: { glyph: "failed", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-berry" },
+  skipped: { glyph: "skipped", activeBg: false, textClass: "min-w-0 flex-1 text-xs text-faint line-through" },
+};
+
 function TodoChecklistRows(props: { readonly steps: readonly TodoStep[] }) {
   return (
     <Each of={props.steps} key={(_, idx) => String(idx)}>
-      {(entry) => (
-        <View
-          class="min-h-6 flex-row items-center gap-2 rounded-sm px-2 py-0.5"
-          style={entry().status === "in_progress" ? { backgroundColor: mix("water", 0.08) } : undefined}
-        >
-          <If when={entry().status === "done"}>
-            <View class="size-3 shrink-0 items-center justify-center">
-              <Icon name="ticked" size={12} tone="ok-ink" />
-            </View>
-          </If>
-          <If when={entry().status === "in_progress"}>
-            <View class="size-3 shrink-0 items-center justify-center">
-              <Dot tone="water" size={6} ring={false} />
-            </View>
-          </If>
-          <If when={entry().status === "pending"}>
-            <View class="size-3 shrink-0 items-center justify-center">
-              <View class="size-2 rounded-full border border-faint" />
-            </View>
-          </If>
-          <If when={entry().status === "failed"}>
-            <Icon name="cross" size={12} tone="berry" />
-          </If>
-          <If when={entry().status === "skipped"}>
-            <Icon name="minus" size={12} tone="faint" />
-          </If>
-          <Text
-            class={
-              entry().status === "in_progress"
-                ? "min-w-0 flex-1 text-xs font-medium text-ink"
-                : entry().status === "failed"
-                  ? "min-w-0 flex-1 text-xs text-berry"
-                  : entry().status === "skipped"
-                    ? "min-w-0 flex-1 text-xs text-faint line-through"
-                    : "min-w-0 flex-1 text-xs text-muted"
-            }
+      {(entry) => {
+        const visual = () => TODO_STEP_VISUAL[entry().status];
+        return (
+          <View
+            class="min-h-6 flex-row items-center gap-2 rounded-sm px-2 py-0.5"
+            style={visual().activeBg ? { backgroundColor: mix("water", 0.08) } : undefined}
           >
-            {entry().title}
-          </Text>
-        </View>
-      )}
+            <If when={visual().glyph === "done"}>
+              <View class="size-3 shrink-0 items-center justify-center">
+                <Icon name="ticked" size={12} tone="ok-ink" />
+              </View>
+            </If>
+            <If when={visual().glyph === "active"}>
+              <View class="size-3 shrink-0 items-center justify-center">
+                <Dot tone="water" size={6} ring={false} />
+              </View>
+            </If>
+            <If when={visual().glyph === "pending"}>
+              <View class="size-3 shrink-0 items-center justify-center">
+                <View class="size-2 rounded-full border border-faint" />
+              </View>
+            </If>
+            <If when={visual().glyph === "failed"}>
+              <Icon name="cross" size={12} tone="berry" />
+            </If>
+            <If when={visual().glyph === "skipped"}>
+              <Icon name="minus" size={12} tone="faint" />
+            </If>
+            <Text class={visual().textClass}>{entry().title}</Text>
+          </View>
+        );
+      }}
     </Each>
   );
 }

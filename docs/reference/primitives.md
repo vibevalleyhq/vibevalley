@@ -2,12 +2,17 @@
 
 由 `scripts/gen/primitives.ts` 从各地基文件夹的导出和它们文档注释的第一行写出，不手改；`vp run docs:verify` 查它是不是最新。写一个帮手之前先在这里找一找：已经有的就用，不再写一份。类型不列。
 
-## `packages/protocol/src/rules`
+## `packages/protocol/src/ui`
 
-规则：服务端和页面都跑的纯函数
+桌面与移动端共用的纯界面辅助（媒体源解析、动效与色彩）
 
 | 名字 | 文件 | 说的是 |
 |---|---|---|
+| `MOTION_DURATIONS` | `index.ts` |  |
+| `MOTION_ENTER_CLASSES` | `index.ts` |  |
+| `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
+| `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
+| `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
 | `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. |
 | `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
@@ -22,7 +27,7 @@
 | `Root` | `Root.tsx` |  |
 | `setDefaultActReporter` | `act.ts` | Installs the default refusal reporter (wired to `design/toasts` by `app/DesignHost`). |
 | `createAct` | `act.ts` | `say` tells a refusal; defaults to the installed host reporter unless a caller supplies its own. |
-| `localizeAgentProblem` | `agents.ts` | Localizes raw English engine readiness errors and attaches the matching settings route when actionable. |
+| `agentProblemView` | `agents.ts` | Projects a typed server `AgentProblem` into display copy and its settings route when actionable. |
 | `useWorkAgents` | `agents.ts` | All worker teammates on the roster (both locally dispatched and externally registered). |
 | `useManagedWorkAgents` | `agents.ts` | Only locally dispatched (`managed`) worker teammates eligible for VibeValley OAR execution sessions. |
 | `sortRuntimes` | `agents.ts` |  |
@@ -60,7 +65,7 @@
 | `createSettled` | `base/dom.tsx` | The value once it has stopped changing for `ms`: what is asked of the server while someone types. |
 | `variant` | `base/dom.tsx` |  |
 | `createExternal` | `base/external.ts` | A store outside Solid (subscribe, get) as an accessor. it notifies when `get` returns a different value. |
-| `oneLine` | `base/format.ts` | Runs of white space are one space. |
+| `singleLine` | `base/format.ts` | Runs of white space are one space. |
 | `ago` | `base/format.ts` |  |
 | `tookText` | `base/format.ts` |  |
 | `wallClockText` | `base/format.ts` |  |
@@ -80,7 +85,7 @@
 | `same` | `base/same.ts` |  |
 | `spelled` | `base/search.ts` | The text holds the query, ignoring case, or spells it in pinyin; query is lower case. |
 | `matches` | `base/search.ts` | Every word of the query is somewhere in the texts (spelled), ignoring case; an empty query matches everything. |
-| `compareText` | `base/search.ts` |  |
+| `compareStrings` | `base/search.ts` |  |
 | `or` | `base/search.ts` |  |
 | `createSelector` | `base/selector.ts` | Solid's `createSelector`: `isSelected(key)` is true while `source()` equals `key`, and a change of `source` wakes |
 | `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. |
@@ -106,7 +111,7 @@
 | `channelName` | `channelMeta.ts` | Display name of a channel (title for direct messages, name or title otherwise). |
 | `channelLabel` | `channelMeta.ts` | Prefixed channel label (`#name` for channels/threads, title for direct messages). |
 | `topsOf` | `channelMeta.ts` | The open named channels, in the sidebar order the collab slice sends them in. |
-| `visitBlocks` | `docBlocks.ts` | Exhaustively visits every `DocBlock` in pre-order across top-level blocks, |
+| `walkBlocks` | `docBlocks.ts` | Exhaustively visits every `DocBlock` in pre-order across top-level blocks, |
 | `mapBlocks` | `docBlocks.ts` | Recursively transforms every `DocBlock` across `children` and `columns`, returning updated copies |
 | `findBlockById` | `docBlocks.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
 | `collectBlockIds` | `docBlocks.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
@@ -181,6 +186,7 @@
 | `useQuery` | `query/solid.tsx` |  |
 | `ready` | `query/solid.tsx` |  |
 | `fixOf` | `readiness.ts` | What a feature lacks, in words, and the settings page that fixes it (SettingsStatus.readiness says what lacks). |
+| `fixHrefOf` | `readiness.ts` | Settings route for an optional typed remediation target, or undefined when none applies. |
 | `sortRepos` | `repos.ts` | Newest commit first, then by name. |
 | `number` | `repos.ts` | As toLocaleString('zh-CN') writes it: 「12,345」. |
 | `percent` | `repos.ts` | Formats a 0..1 share as a compact percentage string. |
@@ -223,7 +229,6 @@
 | `attemptCodec` | `router/search.ts` | A decode or an encode, or undefined when it fails; a Schema that decodes asynchronously never admits a value. |
 | `searchParam` | `router/search.ts` | One value of a search key, read with `schema`: a key given twice does not decode. |
 | `search` | `router/search.ts` |  |
-| `localizeRuntimeError` | `runtimeError.ts` | Maps raw English runtime API-key errors (e.g. `no API key is set for the model`) into localized copy with a Settings link. |
 | `useSaveSettings` | `settings.ts` | Saves, and the settings the server answers with are the cached ones from then on. |
 | `useUpdates` | `settings.ts` | The desktop's own update as it is now and as it changes (Host.update); undefined where the host is not updated from |
 | `createSignal` | `solid.ts` |  |

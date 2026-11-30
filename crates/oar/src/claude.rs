@@ -839,7 +839,7 @@ impl Projector {
                         .map(str::to_string)
                         .or_else(|| errors.as_ref().filter(|e| !e.is_null()).map(Value::to_string))
                         .unwrap_or(subtype);
-                    out.push(Out::Event(Vec::new(), EventKind::Error { message: detail }));
+                    out.push(Out::Event(Vec::new(), EventKind::Error { message: detail, code: None }));
                 }
                 // Cache reads and writes are input too (oar's TokenTotals.input).
                 let input_tokens = usage.as_ref().and_then(|u| {

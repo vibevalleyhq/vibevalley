@@ -185,19 +185,19 @@ test("RunsPage shows active rail bar, strips collapsed prompt scaffolding while 
   expect(app.count("id:dashboard-page")).toBe(0);
 });
 
-test("RunsPage localizes raw runtime API-key errors in trajectory step summaries and run/error rows", async () => {
+test("RunsPage renders server-localized API-key errors with typed settings link and raw copy", async () => {
   setLocale("zh");
   const localized = t("web.issue.error.missingApiKey");
   const threadReportPrompt = [
     "【现在】2026-11-26 21:05",
     "[来源：群聊]（帮工写的是它的汇报）",
     "【群聊】#general:1 里有给你的话：",
-    "[target=#general:1 msg=2 from=w1 Ada #4] no API key is set for the model",
+    `[target=#general:1 msg=2 from=w1 Ada #4] ${localized}`,
   ].join("\n");
 
   const fake = fakeHost(scenarios.typical, { route: "/runs?session=orchestrator", locale: "zh" });
   const errEv1: SessionEvent = { seq: 1, run: "r1", type: "user/message", text: threadReportPrompt, time: SCENARIO_NOW - 10_000, revision: 1 };
-  const errEv2: SessionEvent = { seq: 2, run: "r1", type: "run/error", text: "no API key is set for the model", time: SCENARIO_NOW - 9_000, revision: 1 };
+  const errEv2: SessionEvent = { seq: 2, run: "r1", type: "run/error", text: localized, fix: "deepseekKey", time: SCENARIO_NOW - 9_000, revision: 1 };
   fake.respond("session.event.list", () => ({
     events: [errEv1, errEv2],
     hasMore: false,
@@ -213,7 +213,7 @@ test("RunsPage localizes raw runtime API-key errors in trajectory step summaries
       summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
       stepDurations: [{ seq: 1, durationMs: 1_000 }],
       stepMeta: [
-        { seq: 1, durationMs: 1_000, collapsedSummary: "#general:1 · w1 Ada #4: no API key is set for the model" },
+        { seq: 1, durationMs: 1_000, collapsedSummary: `#general:1 · w1 Ada #4: ${localized}` },
         { seq: 2, durationMs: 0 },
       ],
       telemetry: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 1 },
@@ -230,17 +230,17 @@ test("RunsPage localizes raw runtime API-key errors in trajectory step summaries
   });
   await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1 && app.count("id:step-toggle-2") === 1);
 
-  expect(app.texts().join("\n")).not.toContain("no API key is set");
   expect(app.shows(`id:step-toggle-1 >> text:#general:1 · w1 Ada #4: ${localized}`)).toBe(true);
   expect(app.shows(`id:step-toggle-2 >> text:${localized}`)).toBe(true);
 
-  // Expanding run/error opens berry callout with localized text and raw error copy.
+  // Expanding run/error opens berry callout with settings link (from typed `fix`) and copy button.
   await app.press("id:step-toggle-2");
   expect(app.count("id:step-drawer-2")).toBe(1);
   expect(app.count("id:step-drawer-2 >> id:error-callout")).toBe(1);
+  expect(app.count("id:step-drawer-2 >> id:error-open-settings")).toBe(1);
   expect(app.count("id:step-drawer-2 >> id:error-copy-raw")).toBe(1);
   await app.press("id:step-drawer-2 >> id:error-copy-raw");
-  await app.waitUntil(() => app.clipboard() === "no API key is set for the model");
+  await app.waitUntil(() => app.clipboard() === localized);
 });
 
 test("Trajectory supports click-to-inspect structured drawers, waterfall click-to-expand, round folding, and expand/collapse all", async () => {

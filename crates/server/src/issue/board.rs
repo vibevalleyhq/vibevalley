@@ -668,7 +668,16 @@ impl Board {
         };
         sessions.finish_run_record_async(&end.session.id, end.run_id.as_deref(), outcome).await;
         if let Err(error) = sessions
-            .settle_report_async(&end.session, outcome, round.summary, end.spent, round.answer, end.run_id, tx_hook)
+            .settle_report_async(
+                &end.session,
+                outcome,
+                round.summary,
+                end.spent,
+                round.answer,
+                end.run_id,
+                end.failure_fix,
+                tx_hook,
+            )
             .await
         {
             eprintln!("vibevalley: settling {}: {error}", end.session.id);

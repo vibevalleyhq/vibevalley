@@ -16,7 +16,7 @@ import { ago } from "../../infra/base/format";
 import { createSelector } from "../../infra/base/selector";
 import { createMemo } from "../../infra/solid";
 import { createSessionProjection } from "./events";
-import { collapsedStepSummary, localizeCollapsedSummary, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
+import { collapsedStepSummary, collapsedSummaryText, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import { SubagentProgress } from "./SubagentProgress";
 import { Markable } from "./trajectory/Markable";
 import {
@@ -265,7 +265,7 @@ export function Trajectory(props: {
           const s = bySeq().get(seq);
           if (!s) return "";
           const pre = metaBySeq().get(seq)?.collapsedSummary;
-          if (pre !== undefined) return localizeCollapsedSummary(pre);
+          if (pre !== undefined) return collapsedSummaryText(pre);
           return collapsedStepSummary(s, stepTextOf(s));
         }}
         onPick={show}

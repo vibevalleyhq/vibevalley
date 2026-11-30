@@ -7,8 +7,8 @@ import type { Issue, IssueId, IssueStageKind, IssueStatus, Session, SessionId } 
 
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { movesFrom } from "../../../fixtures/issueMoves";
+import { fixHrefOf } from "../../../infra/readiness";
 import { type BoardCard, cardLook, cardMove, cardUrgencyTone, historyKey } from "./cards";
-import { localizeIssueError } from "./issueError";
 import { issueState } from "./overview";
 
 function makeIssue(id: string, state: IssueStageKind): Issue {
@@ -118,18 +118,10 @@ test("cardLook and issueState preserve full titles over 40 chars and quiet draft
   expect(reviewTodoLook.flags).toEqual([]);
 });
 
-test("localizeIssueError maps raw English API-key failures to localized copy with settings href", () => {
-  setLocale("zh");
-  const direct = localizeIssueError("no API key is set for the model");
-  expect(direct.text).toBe(t("web.issue.error.missingApiKey"));
-  expect(direct.settingsHref).toBe("/settings/providers");
-
-  const milestone = localizeIssueError("失败：no DeepSeek API key is set");
-  expect(milestone.text).toBe(`失败：${t("web.issue.error.missingApiKey")}`);
-  expect(milestone.settingsHref).toBe("/settings/providers");
-
-  const unrelated = localizeIssueError("exit status 1");
-  expect(unrelated).toEqual({ text: "exit status 1" });
+test("fixHrefOf maps typed Missing remediation codes to settings routes", () => {
+  expect(fixHrefOf("deepseekKey")).toBe("/settings/providers");
+  expect(fixHrefOf("binding")).toBe("/settings/models");
+  expect(fixHrefOf(undefined)).toBeUndefined();
 });
 
 test("historyKey tracks board seq and non-session issue status changes", () => {

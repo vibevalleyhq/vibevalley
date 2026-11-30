@@ -575,6 +575,7 @@ mod tests {
                 outcome: Some(Outcome::Completed),
                 summary: "ok".into(),
                 spent: Some(Spent { tokens: 120, cny: None }),
+                fix: None,
             },
             Run {
                 needs_reconciliation: false,
@@ -588,6 +589,7 @@ mod tests {
                 outcome: Some(Outcome::Failed),
                 summary: "err".into(),
                 spent: None,
+                fix: None,
             },
         ];
 

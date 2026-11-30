@@ -12,3 +12,6 @@ const placeOf: Record<Missing, string> = {
 
 /** What a feature lacks, in words, and the settings page that fixes it (SettingsStatus.readiness says what lacks). */
 export const fixOf = (missing: Missing) => ({ words: t(`web.setting.missing.${missing}`), href: placeOf[missing] });
+
+/** Settings route for an optional typed remediation target, or undefined when none applies. */
+export const fixHrefOf = (missing: Missing | undefined): string | undefined => (missing !== undefined ? placeOf[missing] : undefined);

@@ -136,6 +136,7 @@ pub enum AgentEvent {
     },
     Error {
         message: String,
+        code: Option<vibevalley_oar::ErrorCode>,
     },
 }
 

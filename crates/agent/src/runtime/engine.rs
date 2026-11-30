@@ -146,9 +146,7 @@ impl Runtime for VibeValleyRuntime {
                 path: PathBuf::from("(built in)"),
             }
         } else {
-            Installation::Unusable {
-                reason: "no DeepSeek API key is set".into(),
-            }
+            Installation::MissingApiKey
         };
         Box::pin(std::future::ready(status))
     }

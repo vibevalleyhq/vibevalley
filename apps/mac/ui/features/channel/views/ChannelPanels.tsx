@@ -18,7 +18,6 @@ import { Keyed, useNow } from "../../../infra/base/dom";
 import { channelOf, defaultOf } from "../../../infra/channelMeta";
 import { orchestratorMood, useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { Link as A, useRouter } from "../../../infra/router";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { useLatest } from "../../../infra/state/atom";
 import { useIntents } from "../../../infra/state/intent";
 import { NoteCard } from "../../note";
@@ -39,7 +38,7 @@ import { BarButton, orchestratorMoodLabels } from "./ChannelSidebar";
 import { Composer, FileDrop } from "./Composer";
 import { notifyOptions } from "./Dialogs";
 import { MessageList } from "./MessageList";
-import { Dot, HelperFace, PhaseGlyph, phaseDot, phaseText } from "./presence";
+import { Dot, HelperFace, PhaseGlyph, phaseDot, sessionPhaseText } from "./presence";
 
 const bad = (reason: string) => toast(reason, "bad");
 
@@ -95,7 +94,7 @@ export function Pins(props: { channel: Channel; onPick: () => void }) {
                 </Text>
                 <Text class="shrink-0 text-2xs text-faint tabular-nums">{workbenchClock(m().at)}</Text>
               </View>
-              <Text class="line-clamp-3 text-sm text-ink">{localizeRuntimeError(m().text).text}</Text>
+              <Text class="line-clamp-3 text-sm text-ink">{m().text}</Text>
               <If when={m().deleted === undefined ? m().note : undefined}>{(card) => <NoteCard card={card()} />}</If>
             </View>
           )}
@@ -173,7 +172,7 @@ export function Members(props: { channel: Channel }) {
                   <Text class="truncate text-sm font-medium text-ink">{h().name}</Text>
                   <View class="flex-row items-center gap-1">
                     <PhaseGlyph phase={h().phase} size={12} />
-                    <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{phaseText(h(), now())}</Text>
+                    <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{sessionPhaseText(h(), now())}</Text>
                   </View>
                 </View>
                 <BarButton
@@ -208,7 +207,7 @@ export function ThreadPane(props: { thread: Channel; point: number | undefined; 
   const status = () => {
     const s = session();
     return s
-      ? `@${s.id} · ${phaseText(s, now())}`
+      ? `@${s.id} · ${sessionPhaseText(s, now())}`
       : props.thread.subjectKind === "issue"
         ? t("web.channel.nobodyOnIt")
         : t("web.channel.replies", { n: props.thread.replies });
@@ -403,7 +402,7 @@ function ThreadItem(props: { thread: Channel; title: string; onOpen: () => void 
                 <Text class="truncate text-xs text-muted">
                   {t("shared.join.labeled", {
                     label: isHumanParticipant(m().from) ? t("web.channel.messages.user") : m().name,
-                    text: localizeRuntimeError(m().text).text,
+                    text: m().text,
                   })}
                 </Text>
               )}
@@ -551,7 +550,7 @@ function FarmSearchBody(props: { onClose: () => void }) {
                   <Text class="text-xs font-semibold text-ink">{isHumanParticipant(h().message.from) ? t("web.channel.messages.user") : h().message.name}</Text>
                   <Text class="text-xs text-muted tabular-nums">{workbenchClock(h().message.at)}</Text>
                 </View>
-                <Text class="line-clamp-2 text-sm text-ink">{localizeRuntimeError(h().message.text).text}</Text>
+                <Text class="line-clamp-2 text-sm text-ink">{h().message.text}</Text>
               </View>
             )}
           </List>

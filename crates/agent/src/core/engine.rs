@@ -414,7 +414,15 @@ impl Engine {
         } else {
             TurnOutcome::Failed
         };
-        self.emit(&tc.task.conversation_id, &tc.task.id, AgentEvent::Error { message: err.to_string() });
+        let code = matches!(err, Error::MissingApiKey).then_some(vibevalley_oar::ErrorCode::MissingApiKey);
+        self.emit(
+            &tc.task.conversation_id,
+            &tc.task.id,
+            AgentEvent::Error {
+                message: err.to_string(),
+                code,
+            },
+        );
         self.emit(
             &tc.task.conversation_id,
             &tc.task.id,
@@ -597,7 +605,10 @@ impl Engine {
             }
             other => other,
         }
-        .map_err(|e| Error::Invalid(e.to_string()))?;
+        .map_err(|e| match e {
+            BrainError::NoKey => Error::MissingApiKey,
+            other => Error::Invalid(other.to_string()),
+        })?;
 
         let usage_totals = UsageTotals::from_usage(&brain.model, resp.usage);
         let mut payload = model_payload(&resp.message);

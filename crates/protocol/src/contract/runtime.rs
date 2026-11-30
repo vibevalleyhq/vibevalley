@@ -185,6 +185,8 @@ pub struct InstallationChecking {}
 pub struct InstallationUnsupported {
     pub reason: String,
     pub sign_in_command: Option<String>,
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 /// Told apart by `status`.

@@ -14,10 +14,12 @@ const branded = <B extends T.Branded<string>>(): z.ZodType<B, string> =>
 export { ParticipantId };
 
 export const AgentProblemLevel = z.enum(T.AgentProblemLevelValues) satisfies Codec<T.AgentProblemLevel>;
+export const Missing = z.enum(T.MissingValues) satisfies Codec<T.Missing>;
 export const AgentProblem = z.object({
   field: z.string(),
   level: AgentProblemLevel,
   text: z.string(),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.AgentProblem>;
 export const PersonaMode = z.enum(T.PersonaModeValues) satisfies Codec<T.PersonaMode>;
 export const Toolset = z.enum(T.ToolsetValues) satisfies Codec<T.Toolset>;
@@ -1238,6 +1240,7 @@ export const LastRun = z.object({
   at: z.number(),
   spent: z.exactOptional(Spent),
   answer: z.exactOptional(IssueAnswer),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.LastRun>;
 export const SessionClose = z.enum(T.SessionCloseValues) satisfies Codec<T.SessionClose>;
 export const PhaseClosed = z.object({
@@ -1793,6 +1796,7 @@ export const SessionEvent = z.object({
   interaction: z.exactOptional(SessionInteractionRequest),
   interactionResolution: z.exactOptional(SessionInteractionResolution),
   attachments: z.exactOptional(z.array(z.string())),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
@@ -1851,6 +1855,7 @@ export const InstallationUnsupported = z.object({
   status: z.literal("unsupported"),
   reason: z.string(),
   signInCommand: z.exactOptional(z.string()),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.InstallationUnsupported>;
 export const Installation = z.discriminatedUnion("status", [InstallationAvailable, InstallationNotFound, InstallationChecking, InstallationUnsupported]) satisfies Codec<T.Installation>;
 export const InventoryEntry = z.object({
@@ -2240,6 +2245,7 @@ export const Next = z.object({
 export const ApiErrorDetail = z.object({
   next: z.exactOptional(z.array(Next)),
   settings: z.exactOptional(VoiceFix),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.ApiErrorDetail>;
 export const BizErrorCode = z.union([z.literal(100001), z.literal(100002), z.literal(100003), z.literal(100004), z.literal(100005), z.literal(100006), z.literal(100007), z.literal(100008), z.literal(100009), z.literal(100010), z.literal(100011), z.literal(200001), z.literal(200002), z.literal(200003), z.literal(200004), z.literal(200005), z.literal(200006), z.literal(300001), z.literal(300002), z.literal(300003), z.literal(300004), z.literal(400001), z.literal(400002), z.literal(400003), z.literal(400004), z.literal(400005), z.literal(400006), z.literal(400007), z.literal(400008), z.literal(500001), z.literal(500002), z.literal(500003), z.literal(500004), z.literal(500005), z.literal(500006), z.literal(600001), z.literal(600002), z.literal(600005), z.literal(600006), z.literal(600007), z.literal(600008), z.literal(600009), z.literal(700001), z.literal(700002), z.literal(700004), z.literal(700005), z.literal(700006), z.literal(700007)]) satisfies Codec<T.BizErrorCode>;
 export const AchievementCategory = z.enum(T.AchievementCategoryValues) satisfies Codec<T.AchievementCategory>;
@@ -3256,6 +3262,7 @@ export const Milestone = z.object({
   text: z.string(),
   said: z.exactOptional(z.string()),
   run: z.exactOptional(z.string()),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.Milestone>;
 export const IssueTimeline = z.object({
   milestones: z.array(Milestone),
@@ -5815,6 +5822,7 @@ export const Run = z.object({
   outcome: z.exactOptional(Outcome),
   summary: z.string(),
   spent: z.exactOptional(Spent),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.Run>;
 export const SessionStopInput = z.object({
   id: z.string(),
@@ -6303,7 +6311,6 @@ export const MemorySource = z.object({
 export const SpacePaths = z.object({
   repos: z.string(),
 }) satisfies Codec<T.SpacePaths>;
-export const Missing = z.enum(T.MissingValues) satisfies Codec<T.Missing>;
 export const Readiness = z.union([z.object({
   ready: z.literal(true),
 }), z.object({

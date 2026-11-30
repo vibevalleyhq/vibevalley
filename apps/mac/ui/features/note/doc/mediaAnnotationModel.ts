@@ -7,7 +7,7 @@ import {
   type MediaAnnotationStatus,
 } from "@vibevalley/protocol";
 
-import { visitBlocks } from "../../../infra/docBlocks";
+import { walkBlocks } from "../../../infra/docBlocks";
 import { coreBridge } from "../../../infra/rich";
 
 export interface ContainedImageFrame {
@@ -254,7 +254,7 @@ export function buildDocAnnotationIndex(blocks: readonly DocBlock[]): DocAnnotat
   const byAnnotationId = new Map<string, DocAnnotationRef>();
   const byBaseRowId = new Map<string, DocAnnotationRef>();
 
-  visitBlocks(blocks, (block) => {
+  walkBlocks(blocks, (block) => {
     if ((block.type === "media" || block.type === "compare") && block.annotations !== undefined) {
       for (const annotation of block.annotations) {
         const ref: DocAnnotationRef = { blockId: block.id, annotation };

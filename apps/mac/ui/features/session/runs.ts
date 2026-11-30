@@ -12,9 +12,8 @@ import {
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
 
-import { big, tookText, oneLine } from "../../infra/base/format";
+import { big, tookText, singleLine } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";
-import { localizeRuntimeError } from "../../infra/runtimeError";
 
 export type { TrajectorySummary };
 export type RunView = TrajectoryRunView;
@@ -192,19 +191,18 @@ export function spanTone(step: SessionEvent): string {
   }
 }
 
-/** Localizes a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
-export function localizeCollapsedSummary(rawSummary: string): string {
-  const resolved = rawSummary === "" ? t("web.session.trajectory.contextUpdate") : rawSummary;
-  return localizeRuntimeError(resolved).text;
+/** Formats a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
+export function collapsedSummaryText(summary: string): string {
+  return summary === "" ? t("web.session.trajectory.contextUpdate") : summary;
 }
 
-/** Strips internal orchestrator prompt-injection scaffolding via Rust `VvCore` and localizes runtime errors. */
+/** Strips internal orchestrator prompt-injection scaffolding via Rust `VvCore`. */
 export function collapsedStepSummary(step: SessionEvent, body: string): string {
   const native = coreBridge()?.collapsedStepSummary;
   if (native !== undefined) {
-    return localizeCollapsedSummary(native(step.type, body));
+    return collapsedSummaryText(native(step.type, body));
   }
-  return localizeRuntimeError(oneLine(body).trim()).text;
+  return collapsedSummaryText(singleLine(body).trim());
 }
 
 /** What started a run, as its fold says it: the first word is the issue, later ones are words carried to it. */

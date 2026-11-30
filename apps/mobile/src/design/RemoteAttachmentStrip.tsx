@@ -1,7 +1,7 @@
 import { computed, Image, openUrl, View } from "nsh";
 
 import type { Attachment } from "@vibevalley/protocol";
-import { resolveResourceUri } from "@vibevalley/protocol/rules";
+import { resolveResourceUri } from "@vibevalley/protocol/ui";
 
 import { Icon } from "./Icon";
 import { StatusTag } from "./ui";

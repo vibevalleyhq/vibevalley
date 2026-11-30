@@ -3,6 +3,7 @@ import { computed, Text, View, type JSX, type PressEvent, type TextLayoutLine, t
 import type { Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
+import { coreBridge } from "../../../infra/rich";
 import { resolveIssueRef } from "./docOps";
 import { markdownToRichNodes, type VvRefAttrs } from "./richInlineCodec";
 
@@ -94,38 +95,16 @@ export function richInlineReadSegments(markdown: string, displayOf: (attrs: Part
   return out;
 }
 
-function isWideChar(ch: string): boolean {
-  const code = ch.codePointAt(0) ?? 0;
-  return (
-    code >= 0x1100 &&
-    (code <= 0x115f ||
-      (code >= 0x2e80 && code <= 0xa4cf) ||
-      (code >= 0xac00 && code <= 0xd7a3) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0xfe30 && code <= 0xfe4f) ||
-      (code >= 0xff00 && code <= 0xff60) ||
-      (code >= 0xffe0 && code <= 0xffe6))
-  );
-}
-
-const NARROW_CHARS = " iljtfrI.,:;'|!()[]`";
-const BROAD_CHARS = "mwMW@%";
-
-/** A character's width in x-heights, roughly: a layout line reports its font's metrics, not where its glyphs sit. */
-function charWidth(ch: string): number {
-  if (isWideChar(ch)) return 2;
-  if (NARROW_CHARS.includes(ch)) return 0.55;
-  if (BROAD_CHARS.includes(ch)) return 1.5;
-  return ch >= "A" && ch <= "Z" ? 1.25 : 1;
-}
-
-/** The character boundary of `line` nearest to `x` points from its start. */
+/** The character boundary of `line` nearest to `x` points from its start, delegated to Rust `VvCore`. */
 function boundaryAtX(line: string, x: number, xHeight: number): number {
+  const native = coreBridge()?.boundaryAtX;
+  if (native !== undefined) return native(line, x, xHeight);
   if (x <= 0 || xHeight <= 0) return 0;
   let walked = 0;
   let index = 0;
   for (const ch of line) {
-    const width = charWidth(ch) * xHeight;
+    const code = ch.codePointAt(0) ?? 0;
+    const width = (code >= 0x1100 ? 2 : 1) * xHeight;
     if (walked + width / 2 >= x) return index;
     walked += width;
     index += ch.length;

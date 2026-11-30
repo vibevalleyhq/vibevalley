@@ -32,13 +32,13 @@ import { useNow } from "../../../infra/base/dom";
 import { shortMomentText, tookText } from "../../../infra/base/format";
 import { perform } from "../../../infra/issueActions";
 import { ready } from "../../../infra/query";
+import { fixHrefOf } from "../../../infra/readiness";
 import { Link as A } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
 import { InlineRichText, IssueBodyEditor } from "../../note";
 import { SubagentProgress } from "../../session";
 import { useIssueRuns } from "../model/history";
 import { issueTag, runText, tagOpen, tagText } from "../model/issue";
-import { localizeIssueError } from "../model/issueError";
 import { issueMove, issueMoveOf, sendMove } from "../model/moves";
 import type { CriterionRow } from "../model/overview";
 import { updateIssueAttachments } from "../model/write";
@@ -414,8 +414,8 @@ function Runs(props: { issue: string; version: string }) {
                 <If when={r().summary}>
                   {(summary) => (
                     <View class="mt-0.5 gap-1">
-                      <Text class="line-clamp-2 text-xs text-muted">{localizeIssueError(summary()).text}</Text>
-                      <If when={localizeIssueError(summary()).settingsHref}>
+                      <Text class="line-clamp-2 text-xs text-muted">{summary()}</Text>
+                      <If when={fixHrefOf(r().fix)}>
                         {(href) => (
                           <TextLink href={href()} testid="run-error-settings">
                             {t("web.issue.error.goSettings")}

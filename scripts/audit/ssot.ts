@@ -125,6 +125,49 @@ const SANCTIONED_TWINS: ReadonlyMap<string, string> = new Map([
   ["mergeChannelMessages", "the client half of a channel follower's merge; crates/protocol/golden/channel_messages.json pins it to crates/core channel"],
 ]);
 
+/** Blanks out the contents of multi-line template literals (preserving newlines) so embedded scripts are not scanned as TS declarations. */
+function maskTemplateLiterals(source: string): string {
+  const out = [...source];
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === "/" && next === "/") {
+      const nl = source.indexOf("\n", i);
+      i = nl === -1 ? source.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      i = end === -1 ? source.length : end + 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      i++;
+      while (i < source.length && source[i] !== ch) i += source[i] === "\\" ? 2 : 1;
+      i++;
+      continue;
+    }
+    if (ch === "`") {
+      i++;
+      while (i < source.length && source[i] !== "`") {
+        if (source[i] === "\\") {
+          if (out[i] !== "\n") out[i] = " ";
+          if (i + 1 < out.length && out[i + 1] !== "\n") out[i + 1] = " ";
+          i += 2;
+          continue;
+        }
+        if (out[i] !== "\n") out[i] = " ";
+        i++;
+      }
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return out.join("");
+}
+
 /**
  * TS functions named like a Rust rule: a hand copy that can drift. A binding that calls the native module
  * (`coreBridge()`, `richNative()`, `getDesignCoreBridge()`) within its first lines is the sanctioned form, not a copy.
@@ -134,7 +177,7 @@ export function rustMirrorsIn(files: readonly SourceFile[], rules: ReadonlySet<s
   const declaration = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=\s*(?:<[^>]*>)?\(/u;
   const hits: Hit[] = [];
   for (const f of files) {
-    const lines = f.text.split("\n");
+    const lines = maskTemplateLiterals(f.text).split("\n");
     lines.forEach((text, i) => {
       const m = declaration.exec(text);
       const name = m?.[1] ?? m?.[2];
@@ -211,7 +254,7 @@ export const RULES: readonly Rule[] = [
     id: "rust-mirror-fn",
     holds: "no hand TS function is named like a Rust domain rule unless it is a binding to the native module",
     fix: "serve the value from Rust (a slice field, an endpoint result, or a `vibevalley/rich` binding) and delete the copy",
-    budget: 12,
+    budget: 0,
     scan: () => rustMirrorsIn([...appCode(), ...handProtocol()], rustRuleNames()),
   },
   {
@@ -229,7 +272,7 @@ export const RULES: readonly Rule[] = [
     id: "domain-module-lines",
     holds: "hand-written domain modules (features/*/model, packages/protocol/rules) only shrink (ratchet, lines)",
     fix: "move the rule to crates/core and send its result; keep only view state and wording in the page",
-    budget: 4341,
+    budget: 4220,
     scan: () =>
       domainModules().flatMap((f) =>
         f.text
@@ -240,9 +283,9 @@ export const RULES: readonly Rule[] = [
   },
   {
     id: "protocol-rules-import",
-    holds: "pages import fewer TS-side rules from @vibevalley/protocol/rules (ratchet)",
-    fix: "use the field Rust computes for it, or a generated helper",
-    budget: 2,
+    holds: "pages import no TS-side rules from @vibevalley/protocol/rules",
+    fix: "use the field Rust computes for it, a generated helper, or @vibevalley/protocol/ui for client-only UI utilities",
+    budget: 0,
     scan: () => grep(appCode(), /from "@vibevalley\/protocol\/rules"/u),
   },
   {
@@ -287,23 +330,23 @@ export const RULES: readonly Rule[] = [
   },
   {
     id: "server-text-localizer",
-    holds: "pages do not read meaning out of server text (a `localize…(raw: string)` that pattern-matches English) (ratchet)",
-    fix: "add the code or field to the contract (an `ApiErrorKind`, a `bizCode`, a typed reason) and word it from that",
-    budget: 3,
+    holds: "pages do not read meaning out of server text (a `localize…(raw: string)` that pattern-matches English)",
+    fix: "add the code or field to the contract (an `ApiErrorKind`, a `bizCode`, a typed `fix: Missing`, or localized server text) and word it from that",
+    budget: 0,
     scan: () => grep(appCode(), /^export function localize\w*\(\s*\w+: string\b/u),
   },
   {
     id: "status-literal",
-    holds: "pages branch on issue status through the generated tables, not string literals (ratchet)",
+    holds: "pages branch on issue status through the generated tables, not string literals",
     fix: "read the status spec (ISSUE_STATUS_SPECS, isClosedIssueStatus, moves) or a server-computed field",
-    budget: 21,
+    budget: 0,
     scan: () => grep(appCode(), /\.status\s*[!=]==\s*"(?:backlog|todo|in_progress|in_review|done|canceled)"/u),
   },
   {
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 241,
+    budget: 230,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
 ];

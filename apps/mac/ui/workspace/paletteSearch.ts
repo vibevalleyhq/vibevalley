@@ -4,7 +4,7 @@ import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type Issue, type Note, type NoteType, type Session, type SessionView } from "@vibevalley/protocol";
 
 import type { IconName } from "../design/icons";
-import { oneLine } from "../infra/base/format";
+import { singleLine } from "../infra/base/format";
 import { matches, spelled } from "../infra/base/search";
 
 export interface PaletteEntryInput extends CommandItem {
@@ -305,7 +305,7 @@ export function buildCommandsPaletteEntries(input: {
   const matchedRuns = [...mergedSessions.values()]
     .filter((s) => {
       const linked = issueBySession.get(s.id);
-      return matches(q, [s.id, s.name, s.profile, s.runtime, repoOf(s), oneLine(s.brief), linked ? `#${linked.number}` : undefined, linked?.title]);
+      return matches(q, [s.id, s.name, s.profile, s.runtime, repoOf(s), singleLine(s.brief), linked ? `#${linked.number}` : undefined, linked?.title]);
     })
     .toSorted((a, b) => {
       const aWorking = a.phase._tag === "working" ? 0 : 1;

@@ -32,5 +32,7 @@
   "effort": "{model} 没有 {effort} 这一档，可选：{levels}",
   "probeTimeout": "检测环境超时。可重新检测。",
   "stillChecking": "环境检测尚未结束",
-  "signInRequired": "请在本机终端登录 {runtime}，再重新检测。"
+  "signInRequired": "请在本机终端登录 {runtime}，再重新检测。",
+  "missingDeepseekKey": "还没填 DeepSeek 的钥匙",
+  "missingApiKey": "未配置模型 API Key，请先在设置中配置后再重试。"
 }

@@ -1,4 +1,4 @@
-import { computed, nativeModule, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Editor, Popover } from "nsh/base";
 import { z } from "zod";
 
@@ -7,6 +7,7 @@ import type { DocBlock } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Markdown } from "../../../design/Markdown";
+import { richNative } from "../../../infra/rich";
 
 type MathBlockData = Extract<DocBlock, { type: "math" }>;
 
@@ -18,31 +19,13 @@ const MathCheckSchema = z.object({
   error: z.string().optional(),
 });
 
-interface RichMathNative {
-  readonly checkMath?: MathCheck | undefined;
-}
-
-let cachedMathNative: RichMathNative | undefined;
-let mathNativeLoaded = false;
-
-function getRichMathNative(): RichMathNative | undefined {
-  if (mathNativeLoaded) return cachedMathNative;
-  mathNativeLoaded = true;
-  try {
-    cachedMathNative = nativeModule<RichMathNative>("vibevalley/rich");
-  } catch {
-    cachedMathNative = undefined;
-  }
-  return cachedMathNative;
-}
-
 export function mathMarkdown(expression: string, display: boolean): string {
   const tex = expression.trim();
   return display ? `$$\n${tex}\n$$` : `$${tex}$`;
 }
 
 export function mathRenderError(expression: string, display: boolean, check?: MathCheck): string | undefined {
-  const fn = check ?? getRichMathNative()?.checkMath;
+  const fn = check ?? richNative()?.checkMath;
   if (!fn) return undefined;
   try {
     const parsed = MathCheckSchema.safeParse(JSON.parse(fn(expression, display)));

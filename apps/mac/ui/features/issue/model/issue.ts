@@ -1,6 +1,8 @@
 import { t } from "@vibevalley/i18n";
 import type { Issue, Run, RunTrigger, Session, SessionView } from "@vibevalley/protocol";
 
+import { coreBridge } from "../../../infra/rich";
+
 export const issueIs = (issue: Issue, id: string) => issue.id === id || (issue.sessions ?? []).some((session) => session === id);
 
 /** undefined while it is still running. */
@@ -34,13 +36,14 @@ export function issueTag(issue: Issue): IssueTag {
 
 export const tagOpen = (tag: IssueTag) => tag !== "closed";
 
-/** What its close says: done with what it delivered, or canceled and why. */
+/** What its close says: done with what it delivered, or canceled and why (via Rust `VvCore`). */
 export const closedText = (pick: Pick<Issue, "status" | "delivered" | "canceled">): string =>
-  pick.delivered
+  coreBridge()?.closedText?.(pick.status, pick.delivered ?? null, pick.canceled ?? null) ??
+  (pick.delivered
     ? t("shared.doneWith", { what: t(`shared.delivered.${pick.delivered}`) })
     : pick.canceled
       ? t("shared.canceledFor", { why: t(`shared.canceled.${pick.canceled}`) })
-      : t(`shared.status.${pick.status}`);
+      : t(`shared.status.${pick.status}`));
 
 export const tagText = (issue: Issue) => (tagOpen(issueTag(issue)) ? t(`shared.status.${issue.status}`) : closedText(issue));
 
