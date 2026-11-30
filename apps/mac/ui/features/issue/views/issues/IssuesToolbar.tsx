@@ -2,6 +2,7 @@ import { Text, View, windowSize } from "nsh";
 import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import { IssueScopeValues } from "@vibevalley/protocol";
 import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../../design/Button";
@@ -16,7 +17,7 @@ import { createMemo } from "../../../../infra/solid";
 import { type BoardCard, type BoardFilter, cardAgent, cardRepo, filterAny, noFilter } from "../../model/cards";
 import { type BoardLook, boardViews, viewLabel } from "../../model/display";
 import { useNameOf } from "../../model/history";
-import { issueScopes, tagSuggestions } from "../../model/meta";
+import { tagSuggestions } from "../../model/meta";
 import { DisplayMenu } from "../DisplayMenu";
 
 export function IssuesToolbar(props: {
@@ -47,14 +48,14 @@ export function IssuesToolbar(props: {
     return base;
   });
   const scopeOptions = createMemo(() =>
-    issueScopes.map((s) => ({
+    IssueScopeValues.map((s) => ({
       value: s,
-      label: t(`web.issue.scope.${s}`),
+      label: t(`shared.scope.${s}`),
     })),
   );
   const isFiltered = createMemo(() => filterAny(props.filter));
   const narrowToolbar = () => windowSize().width < 768;
-  const wideScope = () => windowSize().width >= 1100;
+  const wideScope = () => windowSize().width >= 1240;
   const facetFilterCount = createMemo(
     () => Number(props.filter.repo !== "") + Number(props.filter.agent !== "") + Number(props.filter.tag !== "") + Number(props.filter.status !== ""),
   );

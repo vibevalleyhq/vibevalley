@@ -5,6 +5,7 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
@@ -50,7 +51,7 @@ function buildResponsiveState(): SliceBundle {
   });
   return {
     ...scenarios.empty.state,
-    board: { seq: 20, issues: [parent, child] },
+    board: sampleBoardSlice([parent, child], 20),
   };
 }
 

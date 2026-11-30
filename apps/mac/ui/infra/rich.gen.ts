@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock } from "@vibevalley/protocol";
+import type { BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, IssueRef } from "@vibevalley/protocol";
 
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
@@ -400,6 +400,8 @@ export interface VvCoreModule {
   parseBoardTokens: (text: string) => BoardTextToken[];
   /** Strips internal orchestrator prompt-injection scaffolding for collapsed trajectory rows. */
   collapsedStepSummary: (stepType: string, body: string) => string;
+  /** Reads an issue reference (`i12`, `12`, `#12`) the way the server does; `None` when it is blank. */
+  parseIssueRef: (raw: string) => IssueRef | null;
   /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
 }

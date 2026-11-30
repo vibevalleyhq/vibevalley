@@ -1,4 +1,4 @@
-import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import type { BoardSchedule, Issue } from "@vibevalley/protocol";
 import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { type BoardCard, closedShown, type Lane, lanes } from "./cards";
@@ -16,8 +16,7 @@ export function orderedVisibleCardIds(
   look: BoardLook,
   allIssues: readonly Issue[],
   older: boolean,
-  nowMs = Date.now(),
-  summary?: BoardSummary,
+  schedule?: BoardSchedule,
 ): string[] {
   if (cards.length === 0) return [];
   const groupBy = look.groupBy ?? "none";
@@ -45,7 +44,7 @@ export function orderedVisibleCardIds(
       });
     }
     case "timeline": {
-      const timeline = buildScheduleForCards(cards, allIssues, "month", nowMs, summary);
+      const timeline = buildScheduleForCards(cards, "month", schedule);
       return [...timeline.rows.map((r) => r.card.id), ...timeline.unscheduled.map((c) => c.id)];
     }
     case "calendar":

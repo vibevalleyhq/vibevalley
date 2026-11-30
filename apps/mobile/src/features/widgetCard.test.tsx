@@ -5,6 +5,7 @@ import "@vibevalley/i18n/catalogs";
 
 import { splitMarkdownWidgetBlocks } from "../design/WidgetCard";
 import { PROFILE_STORAGE_KEY, TEST_HARNESS_TOKEN_KEY } from "../infra/storage";
+import { emptyBoardSummary } from "../test/board";
 
 const BASE = "http://127.0.0.1:8891";
 const TOKEN = "vv_dev_mobile_widget_token";
@@ -120,6 +121,7 @@ test("IssuesTab and ChannelsTab render fenced widget blocks as native WidgetCard
           id: "4",
           data: {
             seq: 4,
+            boardSummary: emptyBoardSummary,
             issues: [
               {
                 id: "issue-w1",

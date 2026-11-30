@@ -1,10 +1,8 @@
-import type { BoardSchedule, BoardSummary, Issue, IssueScheduleSpan } from "@vibevalley/protocol";
-import { omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { DAY_MS, type BoardSchedule, type Issue, type IssueScheduleSpan } from "@vibevalley/protocol";
+import { omitUndefined } from "@vibevalley/protocol/rules";
 
 import type { BoardCard } from "./cards";
 import { formatIsoDate } from "./meta";
-
-export const DAY_MS = 86_400_000;
 
 export type TimelineScale = "week" | "month" | "quarter";
 export const timelineScales = ["week", "month", "quarter"] as const satisfies readonly TimelineScale[];
@@ -22,22 +20,6 @@ export const timelineScaleSpec: Record<TimelineScale, TimelineScaleSpec> = {
   quarter: { dayWidth: 14, minDays: 98, padBeforeDays: 14, padAfterDays: 60 },
 };
 
-/** Normalizes any timestamp (ms) to UTC midnight for deterministic day-grid math. */
-export function utcDayStart(ms: number): number {
-  const d = new Date(ms);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
-
-/** Shifts a UTC day-start timestamp by `days`. */
-export function addUtcDays(dayMs: number, days: number): number {
-  return dayMs + days * DAY_MS;
-}
-
-/** Signed integer day distance from `startMs` to `endMs` on UTC day boundaries. */
-export function utcDayDiff(startMs: number, endMs: number): number {
-  return Math.round((utcDayStart(endMs) - utcDayStart(startMs)) / DAY_MS);
-}
-
 /** Returns `{ year, month }` (1-based month 1..12) for a timestamp in UTC. */
 export function monthDateParts(ms: number): { year: number; month: number } {
   const d = new Date(ms);
@@ -54,8 +36,6 @@ export function shiftMonth(year: number, month: number, deltaMonths: number): { 
 function monSunDayIndex(dayMs: number): number {
   return (new Date(dayMs).getUTCDay() + 6) % 7;
 }
-
-const isPositiveTimestamp = (v: number | undefined): v is number => v !== undefined && Number.isFinite(v) && v > 0;
 
 export type ScheduledSpan = IssueScheduleSpan;
 
@@ -120,100 +100,27 @@ export interface MonthGrid {
   readonly weeks: MonthCell[][];
 }
 
-/** Before the first board slice lands every card takes the flat local span path below. */
-function flatSchedule(cards: readonly BoardCard[], todayDayMs: number): BoardSchedule {
-  return { todayDayMs, scheduled: [], unscheduledIds: cards.map((c) => c.issue.id) };
-}
-
 /**
- * Builds timeline rows from the Rust-projected `BoardSummary.schedule` (`BoardSlice.boardSummary`, computed once per
- * board projection) plus pure UTC axis ticks and month bands. `allIssues` is kept for callers; hierarchy comes from the slice.
+ * Lays the server's `BoardSchedule` (spans, hierarchy order and today, all on UTC day starts) over the shown cards and
+ * adds the axis for `scale`. Cards the schedule does not place are unscheduled. Without a board yet there is no axis.
  */
-export function buildScheduleForCards(
-  cards: readonly BoardCard[],
-  _allIssues: readonly Issue[],
-  scale: TimelineScale,
-  now = Date.now(),
-  summary?: BoardSummary,
-): TimelineGrid {
-  const todayDayMs = utcDayStart(now);
+export function buildScheduleForCards(cards: readonly BoardCard[], scale: TimelineScale, boardSchedule: BoardSchedule | undefined): TimelineGrid {
+  if (boardSchedule === undefined) {
+    return { rows: [], unscheduled: [...cards], rangeStartMs: 0, rangeEndMs: 0, totalDays: 0, todayDayMs: 0, ticks: [], months: [] };
+  }
+  const { todayDayMs, scheduled } = boardSchedule;
   const spec = timelineScaleSpec[scale];
-
-  const boardSchedule = summary?.schedule ?? flatSchedule(cards, todayDayMs);
 
   const cardById = new Map(cards.map((c) => [c.issue.id, c]));
   const rows: ScheduledCardRow[] = [];
-  const unscheduled: BoardCard[] = [];
   const seen = new Set<string>();
-
-  for (const entry of boardSchedule.scheduled) {
+  for (const entry of scheduled) {
     const card = cardById.get(entry.issueId);
     if (!card) continue;
     seen.add(card.issue.id);
-    let span = entry.span;
-    // Preserve optimistic local date edits (e.g. Gantt drag / schedule-today) before the server pushes the updated BoardSlice.
-    if (!span.rolledUp) {
-      const startRaw = isPositiveTimestamp(card.issue.startAt) ? utcDayStart(card.issue.startAt) : undefined;
-      const dueRaw = isPositiveTimestamp(card.issue.dueAt) ? utcDayStart(card.issue.dueAt) : undefined;
-      const nextStart = startRaw ?? dueRaw;
-      const nextEnd = dueRaw ?? startRaw;
-      if (nextStart !== undefined && nextEnd !== undefined) {
-        const clampedEnd = Math.max(nextStart, nextEnd);
-        if (clampedEnd !== span.endMs || nextStart !== span.startMs) {
-          span = {
-            ...span,
-            startMs: nextStart,
-            endMs: clampedEnd,
-            durationDays: utcDayDiff(nextStart, clampedEnd) + 1,
-            hasExplicitStart: startRaw !== undefined,
-            hasExplicitDue: dueRaw !== undefined,
-          };
-        }
-      }
-    }
-    rows.push({
-      card,
-      issue: card.issue,
-      span,
-      depth: entry.depth,
-      isParent: entry.isParent,
-      childCount: entry.childCount,
-    });
+    rows.push({ card, issue: card.issue, span: entry.span, depth: entry.depth, isParent: entry.isParent, childCount: entry.childCount });
   }
-  for (const id of boardSchedule.unscheduledIds) {
-    const card = cardById.get(id);
-    if (!card) continue;
-    seen.add(id);
-    const startRaw = isPositiveTimestamp(card.issue.startAt) ? utcDayStart(card.issue.startAt) : undefined;
-    const dueRaw = isPositiveTimestamp(card.issue.dueAt) ? utcDayStart(card.issue.dueAt) : undefined;
-    const nextStart = startRaw ?? dueRaw;
-    const nextEnd = dueRaw ?? startRaw;
-    if (nextStart !== undefined && nextEnd !== undefined) {
-      const clampedEnd = Math.max(nextStart, nextEnd);
-      const closed = isClosedIssueStatus(card.issue.status);
-      rows.push({
-        card,
-        issue: card.issue,
-        span: {
-          startMs: nextStart,
-          endMs: clampedEnd,
-          durationDays: utcDayDiff(nextStart, clampedEnd) + 1,
-          hasExplicitStart: startRaw !== undefined,
-          hasExplicitDue: dueRaw !== undefined,
-          rolledUp: false,
-          overdue: !closed && clampedEnd < todayDayMs,
-        },
-        depth: 0,
-        isParent: false,
-        childCount: 0,
-      });
-    } else {
-      unscheduled.push(card);
-    }
-  }
-  for (const card of cards) {
-    if (!seen.has(card.issue.id)) unscheduled.push(card);
-  }
+  const unscheduled = cards.filter((c) => !seen.has(c.issue.id));
 
   let minDay = todayDayMs;
   let maxDay = todayDayMs;
@@ -222,22 +129,16 @@ export function buildScheduleForCards(
     if (row.span.endMs > maxDay) maxDay = row.span.endMs;
   }
 
-  let rangeStartMs = addUtcDays(minDay, -spec.padBeforeDays);
+  let rangeStartMs = minDay - spec.padBeforeDays * DAY_MS;
   // Align start to Monday on quarter/month scales for crisp week dividers.
-  if (scale !== "week") rangeStartMs = addUtcDays(rangeStartMs, -monSunDayIndex(rangeStartMs));
+  if (scale !== "week") rangeStartMs -= monSunDayIndex(rangeStartMs) * DAY_MS;
+  const rangeEndMs = Math.max(maxDay + spec.padAfterDays * DAY_MS, rangeStartMs + (spec.minDays - 1) * DAY_MS);
+  const totalDays = daysFrom(rangeStartMs, rangeEndMs) + 1;
 
-  let rangeEndMs = addUtcDays(maxDay, spec.padAfterDays);
-  const rawSpanDays = utcDayDiff(rangeStartMs, rangeEndMs) + 1;
-  if (rawSpanDays < spec.minDays) {
-    rangeEndMs = addUtcDays(rangeStartMs, spec.minDays - 1);
-  }
-
-  const totalDays = Math.max(1, utcDayDiff(rangeStartMs, rangeEndMs) + 1);
   const ticks: TimelineTick[] = [];
   const months: TimelineMonthBand[] = [];
-
   for (let i = 0; i < totalDays; i++) {
-    const dayMs = addUtcDays(rangeStartMs, i);
+    const dayMs = rangeStartMs + i * DAY_MS;
     const d = new Date(dayMs);
     const year = d.getUTCFullYear();
     const month = d.getUTCMonth() + 1;
@@ -261,22 +162,17 @@ export function buildScheduleForCards(
     }
   }
 
-  return {
-    rows,
-    unscheduled,
-    rangeStartMs,
-    rangeEndMs,
-    totalDays,
-    todayDayMs,
-    ticks,
-    months,
-  };
+  return { rows, unscheduled, rangeStartMs, rangeEndMs, totalDays, todayDayMs, ticks, months };
 }
 
+/** Whole days from one UTC day start to another; the schedule's values all fall on day starts. */
+export const daysFrom = (startDayMs: number, endDayMs: number): number => Math.round((endDayMs - startDayMs) / DAY_MS);
+
 /**
- * Builds a Mon–Sun calendar month grid (`weeks` of 7 `MonthCell`s) for a 1-based `month` (`1..12`).
+ * Builds a Mon–Sun calendar month grid (`weeks` of 7 `MonthCell`s) for a 1-based `month` (`1..12`); `todayDayMs` is
+ * the board schedule's today.
  */
-export function buildMonthGrid(year: number, month: number, now = Date.now()): MonthGrid {
+export function buildMonthGrid(year: number, month: number, todayDayMs: number): MonthGrid {
   const normalized = new Date(Date.UTC(year, month - 1, 1));
   const targetYear = normalized.getUTCFullYear();
   const targetMonth = normalized.getUTCMonth() + 1;
@@ -284,13 +180,12 @@ export function buildMonthGrid(year: number, month: number, now = Date.now()): M
   const daysInMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
   const leading = monSunDayIndex(firstDayMs);
   const totalCells = Math.ceil((leading + daysInMonth) / 7) * 7;
-  const gridStartMs = addUtcDays(firstDayMs, -leading);
-  const gridEndMs = addUtcDays(gridStartMs, totalCells - 1);
-  const todayDayMs = utcDayStart(now);
+  const gridStartMs = firstDayMs - leading * DAY_MS;
+  const gridEndMs = gridStartMs + (totalCells - 1) * DAY_MS;
 
   const cells: MonthCell[] = [];
   for (let i = 0; i < totalCells; i++) {
-    const dayMs = addUtcDays(gridStartMs, i);
+    const dayMs = gridStartMs + i * DAY_MS;
     const d = new Date(dayMs);
     const cellYear = d.getUTCFullYear();
     const cellMonth = d.getUTCMonth() + 1;
@@ -334,7 +229,7 @@ export function groupScheduledByDay(grid: MonthGrid, rows: readonly ScheduledCar
     if (row.span.endMs < grid.startMs || row.span.startMs > grid.endMs) continue;
     const clampedStart = Math.max(row.span.startMs, grid.startMs);
     const clampedEnd = Math.min(row.span.endMs, grid.endMs);
-    for (let dayMs = clampedStart; dayMs <= clampedEnd; dayMs = addUtcDays(dayMs, 1)) {
+    for (let dayMs = clampedStart; dayMs <= clampedEnd; dayMs += DAY_MS) {
       const key = formatIsoDate(dayMs);
       const list = byDay.get(key);
       if (list) list.push(row);
@@ -344,23 +239,13 @@ export function groupScheduledByDay(grid: MonthGrid, rows: readonly ScheduledCar
   return byDay;
 }
 
-/** Computes shifted `startAt` / `dueAt` timestamps (`deltaDays` days) for quick timeline adjustments. */
-export function shiftIssueDates(
-  issue: Pick<Issue, "startAt" | "dueAt">,
-  deltaDays: number,
-  fallbackSpan?: { readonly startMs: number; readonly endMs: number },
-): { startAt?: number; dueAt?: number } {
-  const hasStart = isPositiveTimestamp(issue.startAt);
-  const hasDue = isPositiveTimestamp(issue.dueAt);
-  if (!hasStart && !hasDue && fallbackSpan) {
-    return {
-      startAt: addUtcDays(utcDayStart(fallbackSpan.startMs), deltaDays),
-      dueAt: addUtcDays(utcDayStart(fallbackSpan.endMs), deltaDays),
-    };
-  }
+/** The `startAt` / `dueAt` patch that moves a span `deltaDays` days: the dates it has, or both when it only rolls up its children's. */
+export function shiftIssueDates(span: ScheduledSpan, deltaDays: number): { startAt?: number; dueAt?: number } {
+  const shift = deltaDays * DAY_MS;
+  const both = !span.hasExplicitStart && !span.hasExplicitDue;
   return omitUndefined({
-    startAt: hasStart ? addUtcDays(utcDayStart(issue.startAt!), deltaDays) : undefined,
-    dueAt: hasDue ? addUtcDays(utcDayStart(issue.dueAt!), deltaDays) : undefined,
+    startAt: both || span.hasExplicitStart ? span.startMs + shift : undefined,
+    dueAt: both || span.hasExplicitDue ? span.endMs + shift : undefined,
   });
 }
 
@@ -371,53 +256,37 @@ export interface TimelineDragResult {
   readonly endMs: number;
   readonly durationDays: number;
   readonly dates: { startAt?: number; dueAt?: number };
+  /** The span as it stands once `dates` land, shown until the server's next schedule replaces it. */
+  readonly span: ScheduledSpan;
 }
 
 /** Computes snapped `[startMs, endMs]` and API date patch for bar drag (`move`) or edge resize (`resize-start` / `resize-end`), clamping `startAt <= dueAt`. */
-export function computeTimelineDrag(
-  issue: Pick<Issue, "startAt" | "dueAt">,
-  span: Pick<ScheduledSpan, "startMs" | "endMs">,
-  mode: TimelineDragMode,
-  deltaDays: number,
-): TimelineDragResult {
-  const baseStart = utcDayStart(span.startMs);
-  const baseEnd = utcDayStart(span.endMs);
+export function computeTimelineDrag(span: ScheduledSpan, mode: TimelineDragMode, deltaDays: number): TimelineDragResult {
+  const shift = deltaDays * DAY_MS;
+  const result = (startMs: number, endMs: number, dates: { startAt?: number; dueAt?: number }): TimelineDragResult => {
+    const durationDays = Math.max(1, daysFrom(startMs, endMs) + 1);
+    const hasExplicitStart = span.hasExplicitStart || dates.startAt !== undefined;
+    const hasExplicitDue = span.hasExplicitDue || dates.dueAt !== undefined;
+    return {
+      startMs,
+      endMs,
+      durationDays,
+      dates,
+      span: { ...span, startMs, endMs, durationDays, hasExplicitStart, hasExplicitDue, rolledUp: span.rolledUp && !hasExplicitStart && !hasExplicitDue },
+    };
+  };
   switch (mode) {
-    case "move": {
-      const startMs = addUtcDays(baseStart, deltaDays);
-      const endMs = addUtcDays(baseEnd, deltaDays);
-      return {
-        startMs,
-        endMs,
-        durationDays: Math.max(1, utcDayDiff(startMs, endMs) + 1),
-        dates: shiftIssueDates(issue, deltaDays, { startMs: baseStart, endMs: baseEnd }),
-      };
-    }
+    case "move":
+      return result(span.startMs + shift, span.endMs + shift, shiftIssueDates(span, deltaDays));
     case "resize-start": {
-      const startMs = Math.min(baseEnd, addUtcDays(baseStart, deltaDays));
-      const endMs = baseEnd;
-      return {
-        startMs,
-        endMs,
-        durationDays: Math.max(1, utcDayDiff(startMs, endMs) + 1),
-        dates: omitUndefined({
-          startAt: startMs,
-          dueAt: isPositiveTimestamp(issue.dueAt) ? utcDayStart(issue.dueAt) : baseEnd !== startMs ? baseEnd : undefined,
-        }),
-      };
+      const startMs = Math.min(span.endMs, span.startMs + shift);
+      const keepsDue = span.hasExplicitDue || span.endMs !== startMs;
+      return result(startMs, span.endMs, omitUndefined({ startAt: startMs, dueAt: keepsDue ? span.endMs : undefined }));
     }
     case "resize-end": {
-      const startMs = baseStart;
-      const endMs = Math.max(baseStart, addUtcDays(baseEnd, deltaDays));
-      return {
-        startMs,
-        endMs,
-        durationDays: Math.max(1, utcDayDiff(startMs, endMs) + 1),
-        dates: omitUndefined({
-          startAt: isPositiveTimestamp(issue.startAt) ? utcDayStart(issue.startAt) : endMs !== baseStart ? baseStart : undefined,
-          dueAt: endMs,
-        }),
-      };
+      const endMs = Math.max(span.startMs, span.endMs + shift);
+      const keepsStart = span.hasExplicitStart || endMs !== span.startMs;
+      return result(span.startMs, endMs, omitUndefined({ startAt: keepsStart ? span.startMs : undefined, dueAt: endMs }));
     }
   }
 }

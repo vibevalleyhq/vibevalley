@@ -125,7 +125,7 @@ impl NoticeLevel {
 pub struct BoardSlice {
     pub seq: i64,
     pub issues: Vec<Issue>,
-    pub board_summary: Option<BoardSummary>,
+    pub board_summary: BoardSummary,
     pub commits: Option<CommitCount>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<RepoHealth>>", optional))]

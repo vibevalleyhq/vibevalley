@@ -350,6 +350,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -513,6 +514,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -725,6 +727,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -980,6 +983,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -1057,6 +1061,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -1255,6 +1260,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -1332,6 +1338,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -1584,6 +1591,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -1661,6 +1669,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -1959,6 +1968,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -2036,6 +2046,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -2348,6 +2359,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -2425,6 +2437,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -2793,6 +2806,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -2870,6 +2884,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -3293,6 +3308,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "stuck_interrupted",
               "since": 1794500060000,
               "state": "stuck",
               "stuck": "interrupted"
@@ -3376,6 +3392,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -3453,6 +3470,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -3867,6 +3885,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "stuck_interrupted",
               "since": 1794500060000,
               "state": "stuck",
               "stuck": "interrupted"
@@ -3950,6 +3969,7 @@
                 }
               ],
               "lead": "complete",
+              "prompt": "reviewed",
               "since": 1794500120000,
               "state": "reviewing"
             },
@@ -4027,6 +4047,7 @@
                 }
               ],
               "lead": "cure",
+              "prompt": "stuck_failed",
               "since": 1794500120000,
               "state": "stuck",
               "stuck": "failed"
@@ -4494,6 +4515,7 @@
               }
             ],
             "lead": "complete",
+            "prompt": "stuck_interrupted",
             "since": 1794500060000,
             "state": "stuck",
             "stuck": "interrupted"
@@ -4577,6 +4599,7 @@
               }
             ],
             "lead": "complete",
+            "prompt": "reviewed",
             "since": 1794500120000,
             "state": "reviewing"
           },
@@ -4654,6 +4677,7 @@
               }
             ],
             "lead": "cure",
+            "prompt": "stuck_failed",
             "since": 1794500120000,
             "state": "stuck",
             "stuck": "failed"

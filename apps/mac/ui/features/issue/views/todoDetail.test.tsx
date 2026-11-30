@@ -5,6 +5,7 @@ import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Attachment, DocView, Issue, Note } from "@vibevalley/protocol";
 
+import { withBoardIssues } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
@@ -27,10 +28,10 @@ async function mountTodoIssue(
   };
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: scenarios.typical.state.board.issues.map((i) => (i.id === draftTodo.id ? draftTodo : i)),
-    },
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === draftTodo.id ? draftTodo : i)),
+    ),
   };
   let allowRefine = false;
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${draftTodo.id}` });
@@ -283,10 +284,10 @@ test("TodoDetail keeps delete out of the inspector: the top bar's more menu asks
   };
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: scenarios.typical.state.board.issues.map((i) => (i.id === tallTodo.id ? tallTodo : i)),
-    },
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === tallTodo.id ? tallTodo : i)),
+    ),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${tallTodo.id}` });
   const app = await open("../../../app/main.tsx", {
@@ -340,10 +341,11 @@ test("TodoDetail truncates long parent trail pill without colliding with #N and 
   };
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: [longParent, childTodo, ...scenarios.typical.state.board.issues.filter((i) => i.id !== longParent.id && i.id !== childTodo.id)],
-    },
+    board: withBoardIssues(scenarios.typical.state.board, [
+      longParent,
+      childTodo,
+      ...scenarios.typical.state.board.issues.filter((i) => i.id !== longParent.id && i.id !== childTodo.id),
+    ]),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${childTodo.id}` });
   const app = await open("../../../app/main.tsx", {
@@ -385,10 +387,10 @@ test("TodoDetail hides inline new/mount repo links when repo is already bound an
   };
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: scenarios.typical.state.board.issues.map((i) => (i.id === boundTodo.id ? boundTodo : i)),
-    },
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === boundTodo.id ? boundTodo : i)),
+    ),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${boundTodo.id}`, locale: "zh" });
   fake.respond("host.pickFolder", () => ({ path: "/Users/dev/extra-repo", name: "extra-repo", git: true }));

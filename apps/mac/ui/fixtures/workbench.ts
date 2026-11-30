@@ -1,9 +1,10 @@
 // Written by write.sh and validated by fixtures.test.ts; VIBEVALLEY_FAKE_SERVER reads this directory.
-import type { AchievementList, Agent, Issue, IssueHistory, SliceBundle } from "@vibevalley/protocol";
+import type { AchievementList, Agent, Issue, SliceBundle } from "@vibevalley/protocol";
 
 import { min, now, sampleIssue as issue, sampleSession as session, working } from "../features/issue/model/issue.samples";
 import { responses as agentsResponses } from "./agents";
 import { responses as assetResponses } from "./assets";
+import { sampleBoardSlice, sampleHistory } from "./board";
 import { chatState, crons, responses as chatResponses } from "./chat";
 import { responses as issuesResponses } from "./issues";
 import { mediaJobs, responses as libraryResponses } from "./library";
@@ -52,10 +53,7 @@ const sessions = [w, r, d];
 
 export const state: SliceBundle = {
   seq: 1,
-  board: {
-    seq: 1,
-    issues,
-  },
+  board: sampleBoardSlice(issues),
   sessions: {
     seq: 1,
     sessions,
@@ -89,11 +87,7 @@ const agent = (id: string, name: string, code = "W-01"): Agent =>
 
 /** `{ op: data }` as vibevalley_bridge::fake reads responses.json. */
 export const responses: Record<string, unknown> = {
-  "issue.history.list": issues.map((i): IssueHistory => ({
-    issue: i,
-    sessions: sessions.filter((s) => i.assignments.some((a) => a.executions.some((e) => e.session === s.id))),
-    missingSessions: [],
-  })),
+  "issue.history.list": sampleHistory(issues, sessions),
   "game.achievement.list": { items: [], standings: [] } satisfies AchievementList,
   "agent.list": [agent("laozhou", "老周", "W-01"), agent("xiaolin", "小林", "W-02")],
   "agent.template.list": [],

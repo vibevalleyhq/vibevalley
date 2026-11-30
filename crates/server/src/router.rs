@@ -167,7 +167,7 @@ impl Router {
             E::IssueCommentCreate => on!(p, IssueCommentCreate, |r| glue::issue_comment(c, r).await?),
             E::IssueDiffGet => on!(p, IssueDiffGet, |r| glue::issue_diff_req_async(c, ctx.caller, &r.id, r.since_tree.as_deref())
                 .await?),
-            E::IssueHistoryList => ret!(ok_json(wf.issue.history_list_endpoint_async().await?)),
+            E::IssueHistoryList => ret!(ok_json(wf.issue.history_list_endpoint_async(&*c.ctx.clock).await?)),
             E::IssueList => on!(p, IssueList, |r| wf.issue.list_endpoint_async(&r, &*c.ctx.clock).await?),
             E::IssueReview => on!(p, IssueReview, |r| glue::issue_review(c, r).await?),
             E::IssueSplit => on!(p, IssueSplit, |r| glue::issue_split_async(c, &r).await?),

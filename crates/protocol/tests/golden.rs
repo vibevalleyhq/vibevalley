@@ -125,6 +125,7 @@ fn slice_bundle_and_slices_round_trip() {
     let board = serde_json::json!({
         "seq": seq,
         "issues": state["issues"],
+        "boardSummary": serde_json::to_value(BoardSummary::default()).unwrap(),
     });
     let sessions = serde_json::json!({
         "seq": seq,

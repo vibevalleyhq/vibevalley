@@ -64,7 +64,6 @@ fn scenario(name: &str) {
     let want_state = &want_frame["state"];
     let got_bundle = serde_json::to_value(&bundle).unwrap();
 
-    assert!(bundle.board.board_summary.is_some(), "{name}: missing board_summary");
     assert!(bundle.collab.channel_summary.is_some(), "{name}: missing channel_summary");
     assert!(bundle.ops.media_summary.is_some(), "{name}: missing media_summary");
 

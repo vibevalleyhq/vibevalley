@@ -438,7 +438,7 @@ pub fn board_slice(state: &SpaceState, seq: i64) -> BoardSlice {
     BoardSlice {
         seq,
         issues: state.issues.clone(),
-        board_summary: Some(board_summary(&state.issues, &state.sessions, channels, None)),
+        board_summary: board_summary(&state.issues, &state.sessions, channels, None),
         commits: state.commits.clone(),
         repo_health: Vec::new(),
     }
@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn dense_board_summary_reconciles_lane_counts_and_running_slots() {
         let dense = preset(Density::Dense);
-        let board = dense.board.board_summary.as_ref().expect("board_summary");
+        let board = &dense.board.board_summary;
         let working_issues = dense.board.issues.iter().filter(|i| i.status == IssueStatus::InProgress).count() as i64;
         assert_eq!(board.lane_counts.in_progress, working_issues);
         assert_eq!(board.running_slots, 6);
@@ -833,7 +833,7 @@ mod tests {
     #[test]
     fn empty_state_produces_zeroed_summaries() {
         let bundle = Core::default().slice_bundle(vec![]);
-        let board = bundle.board.board_summary.as_ref().expect("board_summary");
+        let board = &bundle.board.board_summary;
         assert_eq!(board.lane_counts, BoardLaneCounts::default());
         assert_eq!(board.running_slots, 0);
         assert_eq!(board.max_running, MAX_RUNNING as i64);
@@ -1264,7 +1264,7 @@ mod tests {
         let before = core.state().clone();
         core.apply(vec![add_fact.clone()]);
         let working = core.slice_bundle(vec![]);
-        assert_eq!(working.board.board_summary.as_ref().unwrap().running_slots, 0);
+        assert_eq!(working.board.board_summary.running_slots, 0);
         assert!(working.inbox.items.is_empty());
         assert!(working.farm.view.plots.is_empty());
         assert!(working.farm.view.plays.is_empty());

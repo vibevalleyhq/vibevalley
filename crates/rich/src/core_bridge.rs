@@ -4,7 +4,7 @@
 
 use nsh_core::prelude::module;
 use vibevalley_core::{compare, note, trajectory};
-use vibevalley_protocol::{BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, SessionEventType};
+use vibevalley_protocol::{BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, IssueRef, SessionEventType};
 
 use crate::wire::Wire;
 
@@ -38,6 +38,11 @@ impl VvCore {
     pub fn collapsed_step_summary(step_type: String, body: String) -> String {
         let parsed: SessionEventType = serde_json::from_value(serde_json::Value::String(step_type)).unwrap_or(SessionEventType::UserMessage);
         trajectory::collapsed_step_summary_raw(parsed, &body)
+    }
+
+    /// Reads an issue reference (`i12`, `12`, `#12`) the way the server does; `None` when it is blank.
+    pub fn parse_issue_ref(raw: String) -> Option<Wire<IssueRef>> {
+        IssueRef::parse(&raw).map(Wire)
     }
 
     /// Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`.

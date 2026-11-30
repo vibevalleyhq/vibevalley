@@ -58,7 +58,8 @@
               "status": "backlog",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "canceled_reopenable"
         },
         "bodyNoteId": "note_iss_i10"
       },
@@ -575,7 +576,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_conflict"
         },
         "bodyNoteId": "note_iss_i-ext-conflict"
       },
@@ -737,7 +739,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "asking"
         },
         "bodyNoteId": "note_iss_i33"
       },
@@ -837,7 +840,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i31"
       },
@@ -917,7 +921,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_failed"
         },
         "bodyNoteId": "note_iss_i34"
       }
@@ -938,8 +943,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_conflict"
+          "familyTotal": 0
         },
         "i-ext-en": {
           "lane": "todo",
@@ -951,8 +955,7 @@
           "lane": "canceled",
           "cardKind": "todo",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "canceled_reopenable"
+          "familyTotal": 0
         },
         "i12": {
           "lane": "done",
@@ -982,22 +985,19 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i33": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "asking"
+          "familyTotal": 0
         },
         "i34": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_failed"
+          "familyTotal": 0
         },
         "i40": {
           "lane": "in_progress",

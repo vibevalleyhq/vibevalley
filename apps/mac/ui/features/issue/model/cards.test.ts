@@ -5,6 +5,7 @@ import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Issue, IssueId, IssueStageKind, IssueStatus, Session, SessionId } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { type BoardCard, cardLook, cardMove, cardUrgencyTone, historyKey } from "./cards";
 import { localizeIssueError } from "./issueError";
@@ -134,9 +135,9 @@ test("localizeIssueError maps raw English API-key failures to localized copy wit
 test("historyKey tracks board seq and non-session issue status changes", () => {
   const backlogIssue: Issue = { ...makeIssue("i-draft", "draft"), status: "backlog" };
   const doneIssue: Issue = { ...backlogIssue, status: "done" };
-  const k1 = historyKey({ seq: 1, issues: [backlogIssue] }, []);
-  const k2 = historyKey({ seq: 2, issues: [backlogIssue] }, []);
-  const k3 = historyKey({ seq: 2, issues: [doneIssue] }, []);
+  const k1 = historyKey(sampleBoardSlice([backlogIssue], 1), []);
+  const k2 = historyKey(sampleBoardSlice([backlogIssue], 2), []);
+  const k3 = historyKey(sampleBoardSlice([doneIssue], 2), []);
   expect(k1).not.toBe(k2);
   expect(k2).not.toBe(k3);
   expect(historyKey(undefined, [])).toBe("");

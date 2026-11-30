@@ -64,8 +64,7 @@ pub(crate) fn board_io(e: std::io::Error) -> BoardError {
 
 /// Lookup an issue by id, number, or `#number`.
 pub(crate) fn find_issue<'a>(issues: &'a [Issue], reference: &str) -> Option<&'a Issue> {
-    let r = reference.trim().trim_start_matches('#');
-    issues.iter().find(|t| t.id == r || t.number.to_string() == r)
+    vibevalley_protocol::find_issue_by_ref(issues, reference)
 }
 
 pub(crate) use crate::service::issue::prefers_pull_for_issue;

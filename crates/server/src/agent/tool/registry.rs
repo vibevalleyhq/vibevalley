@@ -91,7 +91,7 @@ impl ToolRegistry {
         let key = key.trim();
         let k = key.trim_start_matches('#');
         let issues = self.ctx.service.issue.all().await.map_err(|e| e.to_string())?;
-        if let Some(found) = issues.iter().find(|i| i.id == key || i.number.to_string() == k).cloned() {
+        if let Some(found) = vibevalley_protocol::find_issue_by_ref(&issues, key).cloned() {
             return Ok(found);
         }
         let sessions = self.ctx.service.session.all().await.unwrap_or_default();

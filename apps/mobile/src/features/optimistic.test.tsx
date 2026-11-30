@@ -3,6 +3,7 @@ import { expect, open, test, type StubRequest, type StubResponse } from "nsh/tes
 import { BizCode } from "@vibevalley/protocol/api";
 
 import { PROFILE_STORAGE_KEY, TEST_HARNESS_TOKEN_KEY } from "../infra/storage";
+import { emptyBoardSummary } from "../test/board";
 import { appended, chatOf } from "../test/watch";
 
 const BASE = "http://127.0.0.1:8890";
@@ -106,6 +107,7 @@ const sampleSessionsSlice = {
 
 const sampleBoardSlice = {
   seq: 4,
+  boardSummary: emptyBoardSummary,
   issues: [
     {
       id: "issue-1",
@@ -471,7 +473,7 @@ test("memoized selectors keep send buttons disabled until non-whitespace draft i
 
   await app.press("id:tab-issues");
   await app.waitFor("id:issue-row-issue-1");
-  await app.press("id:issue-filter-done");
+  await app.press("id:issue-filter-closed");
   expect(app.shows("id:issues-empty")).toBe(true);
   await app.press("id:issue-filter-review");
   await app.waitFor("id:issue-row-issue-1");
@@ -588,6 +590,7 @@ test("SessionsTab isolates confirmedSeqKeys and promptDraft per session", async 
 test("IssuesTab isolates commentDraft per issue and surfaces review errors", async () => {
   const twoIssuesBoard = {
     seq: 4,
+    boardSummary: emptyBoardSummary,
     issues: [
       sampleBoardSlice.issues[0],
       {
@@ -697,6 +700,7 @@ test("ChannelsTab switches channels cleanly in dual-pane and updates rendered me
 test("IssuesTab renders only server-provided moves and omits quick transitions when moves is empty", async () => {
   const board = {
     seq: 5,
+    boardSummary: emptyBoardSummary,
     issues: [
       sampleBoardSlice.issues[0],
       {

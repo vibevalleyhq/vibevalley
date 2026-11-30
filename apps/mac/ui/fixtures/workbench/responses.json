@@ -4,10 +4,11 @@
       "issue": {
         "id": "i21",
         "number": 21,
+        "bodyNoteId": "note_i21",
         "title": "写一句话就能起草工单",
         "priority": "medium",
         "status": "backlog",
-        "createdAt": 1795790575812,
+        "createdAt": 1795981590789,
         "assignments": [],
         "mandate": {
           "strength": "explicit",
@@ -27,6 +28,12 @@
           "acts": []
         }
       },
+      "summary": {
+        "lane": "backlog",
+        "cardKind": "todo",
+        "familyDone": 0,
+        "familyTotal": 0
+      },
       "sessions": [],
       "missingSessions": []
     },
@@ -34,16 +41,17 @@
       "issue": {
         "id": "i22",
         "number": 22,
+        "bodyNoteId": "note_i22",
         "title": "看板拖拽的手感",
         "priority": "high",
         "status": "todo",
-        "createdAt": 1795788355812,
+        "createdAt": 1795979370789,
         "assignments": [
           {
             "id": "a22",
             "issue": "i22",
             "agent": "laozhou",
-            "assignedAt": 1795788355812,
+            "assignedAt": 1795979370789,
             "executions": []
           }
         ],
@@ -65,7 +73,13 @@
           "acts": []
         },
         "repo": "vibevalley",
-        "queuedAt": 1795836895812
+        "queuedAt": 1796027910789
+      },
+      "summary": {
+        "lane": "todo",
+        "cardKind": "todo",
+        "familyDone": 0,
+        "familyTotal": 0
       },
       "sessions": [],
       "missingSessions": []
@@ -74,10 +88,11 @@
       "issue": {
         "id": "i23",
         "number": 23,
+        "bodyNoteId": "note_i23",
         "title": "灵动岛的动画",
         "priority": "low",
         "status": "todo",
-        "createdAt": 1795786135812,
+        "createdAt": 1795977150789,
         "assignments": [],
         "mandate": {
           "strength": "explicit",
@@ -97,6 +112,12 @@
           "acts": []
         }
       },
+      "summary": {
+        "lane": "todo",
+        "cardKind": "todo",
+        "familyDone": 0,
+        "familyTotal": 0
+      },
       "sessions": [],
       "missingSessions": []
     },
@@ -104,16 +125,17 @@
       "issue": {
         "id": "i24",
         "number": 24,
+        "bodyNoteId": "note_i24",
         "title": "首页的加载条",
         "priority": "medium",
         "status": "todo",
-        "createdAt": 1795783915812,
+        "createdAt": 1795974930789,
         "assignments": [
           {
             "id": "a24",
             "issue": "i24",
             "agent": "xiaolin",
-            "assignedAt": 1795783915812,
+            "assignedAt": 1795974930789,
             "executions": []
           }
         ],
@@ -136,6 +158,12 @@
         },
         "repo": "vibevalley"
       },
+      "summary": {
+        "lane": "todo",
+        "cardKind": "todo",
+        "familyDone": 0,
+        "familyTotal": 0
+      },
       "sessions": [],
       "missingSessions": []
     },
@@ -143,21 +171,22 @@
       "issue": {
         "id": "i18",
         "number": 18,
+        "bodyNoteId": "note_i18",
         "title": "修好登录",
         "priority": "urgent",
         "status": "in_progress",
-        "createdAt": 1795797235812,
+        "createdAt": 1795988250789,
         "assignments": [
           {
             "id": "a18",
             "issue": "i18",
             "agent": "laozhou",
-            "assignedAt": 1795797235812,
+            "assignedAt": 1795988250789,
             "executions": [
               {
                 "kind": "worker",
                 "session": "w1",
-                "startedAt": 1795835995812
+                "startedAt": 1796027010789
               }
             ]
           }
@@ -181,6 +210,12 @@
         },
         "repo": "vibevalley"
       },
+      "summary": {
+        "lane": "in_progress",
+        "cardKind": "issue",
+        "familyDone": 0,
+        "familyTotal": 0
+      },
       "sessions": [
         {
           "id": "w1",
@@ -196,11 +231,11 @@
             "permissionMode": "bypass"
           },
           "bindings": [],
-          "hiredAt": 1795834675812,
+          "hiredAt": 1796025690789,
           "runs": 2,
           "phase": {
             "_tag": "working",
-            "since": 1795837015812,
+            "since": 1796028030789,
             "doing": {
               "action": "edit_file",
               "label": "改 session.ts",
@@ -220,21 +255,22 @@
       "issue": {
         "id": "i17",
         "number": 17,
+        "bodyNoteId": "note_i17",
         "title": "补齐看板的测试",
         "priority": "medium",
         "status": "in_review",
-        "createdAt": 1795799455812,
+        "createdAt": 1795990470789,
         "assignments": [
           {
             "id": "a17",
             "issue": "i17",
             "agent": "xiaolin",
-            "assignedAt": 1795799455812,
+            "assignedAt": 1795990470789,
             "executions": [
               {
                 "kind": "worker",
                 "session": "w2",
-                "startedAt": 1795835995812
+                "startedAt": 1796027010789
               }
             ]
           }
@@ -258,6 +294,12 @@
         },
         "repo": "vibevalley"
       },
+      "summary": {
+        "lane": "in_review",
+        "cardKind": "issue",
+        "familyDone": 0,
+        "familyTotal": 0
+      },
       "sessions": [
         {
           "id": "w2",
@@ -273,7 +315,7 @@
             "permissionMode": "bypass"
           },
           "bindings": [],
-          "hiredAt": 1795834675812,
+          "hiredAt": 1796025690789,
           "runs": 2,
           "phase": {
             "_tag": "resting"
@@ -282,7 +324,7 @@
           "lastRun": {
             "outcome": "completed",
             "summary": "登录过期回到登录页，加了两条测试。",
-            "at": 1795836715812
+            "at": 1796027730789
           }
         }
       ],
@@ -292,21 +334,22 @@
       "issue": {
         "id": "i12",
         "number": 12,
+        "bodyNoteId": "note_i12",
         "title": "设置按用途分组",
         "priority": "medium",
         "status": "done",
-        "createdAt": 1795810555812,
+        "createdAt": 1796001570789,
         "assignments": [
           {
             "id": "a12",
             "issue": "i12",
             "agent": "laozhou",
-            "assignedAt": 1795810555812,
+            "assignedAt": 1796001570789,
             "executions": [
               {
                 "kind": "worker",
                 "session": "w3",
-                "startedAt": 1795835995812
+                "startedAt": 1796027010789
               }
             ]
           }
@@ -329,8 +372,14 @@
           "acts": []
         },
         "repo": "vibevalley",
-        "closedAt": 1795829995812,
+        "closedAt": 1796021010789,
         "delivered": "merged"
+      },
+      "summary": {
+        "lane": "done",
+        "cardKind": "issue",
+        "familyDone": 0,
+        "familyTotal": 0
       },
       "sessions": [
         {
@@ -347,7 +396,7 @@
             "permissionMode": "bypass"
           },
           "bindings": [],
-          "hiredAt": 1795819195812,
+          "hiredAt": 1796010210789,
           "runs": 2,
           "phase": {
             "_tag": "done"
@@ -695,7 +744,7 @@
       "path": "/Users/farmer/code/vibevalley",
       "git": true,
       "external": false,
-      "last": 1795826395812,
+      "last": 1796017410789,
       "maxSessions": 3,
       "pullRequest": {
         "available": true,
@@ -707,7 +756,7 @@
       "path": "/Users/farmer/code/site",
       "git": true,
       "external": false,
-      "last": 1795405195812,
+      "last": 1795596210789,
       "maxSessions": 2,
       "pullRequest": {
         "available": false,
@@ -768,12 +817,12 @@
           {
             "label": "5 小时",
             "usedPercent": 38,
-            "resetsAt": 1795844395812
+            "resetsAt": 1796035410789
           },
           {
             "label": "本周",
             "usedPercent": 61,
-            "resetsAt": 1796017195812
+            "resetsAt": 1796208210789
           }
         ]
       },
@@ -820,7 +869,7 @@
         "defaultEffort": "medium",
         "env": {}
       },
-      "checkedAt": 1795837075812,
+      "checkedAt": 1796028090789,
       "id": "claude",
       "preset": {
         "id": "claude",
@@ -874,7 +923,7 @@
           {
             "label": "5 小时",
             "usedPercent": 94,
-            "resetsAt": 1795838395812
+            "resetsAt": 1796029410789
           }
         ]
       },
@@ -895,7 +944,7 @@
         "defaultEffort": "",
         "env": {}
       },
-      "checkedAt": 1795837075812,
+      "checkedAt": 1796028090789,
       "id": "codex",
       "preset": {
         "id": "codex",
@@ -941,7 +990,7 @@
         "defaultEffort": "",
         "env": {}
       },
-      "checkedAt": 1795837075812,
+      "checkedAt": 1796028090789,
       "id": "opencode",
       "preset": {
         "id": "opencode",
@@ -997,7 +1046,7 @@
         "env": {},
         "dailyBudget": 5
       },
-      "checkedAt": 1795837075812,
+      "checkedAt": 1796028090789,
       "id": "vibevalley",
       "preset": {
         "id": "vibevalley",
@@ -1029,12 +1078,12 @@
       {
         "hash": "a1b2c3d",
         "subject": "Send an expired session back to the sign-in page",
-        "at": 1795836655812
+        "at": 1796027670789
       },
       {
         "hash": "e4f5a6b",
         "subject": "Test the expiry on both sides of the boundary",
-        "at": 1795836955812
+        "at": 1796027970789
       }
     ],
     "files": [
@@ -1062,19 +1111,19 @@
   "issue.timeline.get": {
     "milestones": [
       {
-        "at": 1795834795812,
+        "at": 1796025810789,
         "kind": "opened",
         "text": "写下这张工单"
       },
       {
-        "at": 1795835995812,
+        "at": 1796027010789,
         "kind": "started",
         "who": "老周",
         "text": "开始做了",
         "run": "run-1"
       },
       {
-        "at": 1795836355812,
+        "at": 1796027370789,
         "kind": "reported",
         "who": "老周",
         "text": "交回来了",
@@ -1082,14 +1131,14 @@
         "run": "run-1"
       },
       {
-        "at": 1795836655812,
+        "at": 1796027670789,
         "kind": "started",
         "who": "老周",
         "text": "你带了话，接着做一轮",
         "run": "run-2"
       },
       {
-        "at": 1795836835812,
+        "at": 1796027850789,
         "kind": "reported",
         "who": "老周",
         "text": "交回来了",
@@ -1116,7 +1165,7 @@
             "parentThreadId": "main",
             "task": "复查登录提示",
             "status": "completed",
-            "updatedAt": 1795835995812
+            "updatedAt": 1796027010789
           }
         ]
       },
@@ -1124,8 +1173,8 @@
         "kind": "issue"
       },
       "heard": [],
-      "startedAt": 1795835995812,
-      "endedAt": 1795836355812,
+      "startedAt": 1796027010789,
+      "endedAt": 1796027370789,
       "outcome": "completed",
       "summary": "过期回到登录页，加了两条测试。"
     },
@@ -1137,8 +1186,8 @@
         "message": "再补一条跨过期限的测试。"
       },
       "heard": ["再补一条跨过期限的测试。"],
-      "startedAt": 1795836655812,
-      "endedAt": 1795836835812,
+      "startedAt": 1796027670789,
+      "endedAt": 1796027850789,
       "outcome": "completed",
       "summary": "补了跨过期限的测试。"
     }
@@ -1149,7 +1198,7 @@
       {
         "seq": 1,
         "revision": 1,
-        "time": 1795836655812,
+        "time": 1796027670790,
         "type": "run/start",
         "text": "",
         "run": "run-1"
@@ -1157,7 +1206,7 @@
       {
         "seq": 2,
         "revision": 1,
-        "time": 1795836655812,
+        "time": 1796027670790,
         "type": "user/message",
         "text": "修好登录过期：过期就回到登录页，说清楚为什么。",
         "run": "run-1"
@@ -1165,7 +1214,7 @@
       {
         "seq": 3,
         "revision": 1,
-        "time": 1795836656812,
+        "time": 1796027671790,
         "type": "memory/recalled",
         "text": "这个仓库的测试用 vp test；会话的有效期在 session.ts。",
         "run": "run-1"
@@ -1173,7 +1222,7 @@
       {
         "seq": 4,
         "revision": 1,
-        "time": 1795836657812,
+        "time": 1796027672790,
         "type": "assistant/thinking",
         "text": "先看 session.ts 怎么判断过期，再找登录页。",
         "run": "run-1"
@@ -1181,7 +1230,7 @@
       {
         "seq": 5,
         "revision": 1,
-        "time": 1795836659812,
+        "time": 1796027674790,
         "type": "tool/call",
         "text": "",
         "action": "read_file",
@@ -1193,7 +1242,7 @@
       {
         "seq": 6,
         "revision": 1,
-        "time": 1795836660812,
+        "time": 1796027675790,
         "type": "tool/result",
         "text": "",
         "call": 5,
@@ -1204,7 +1253,7 @@
       {
         "seq": 7,
         "revision": 1,
-        "time": 1795836663812,
+        "time": 1796027678790,
         "type": "tool/call",
         "text": "",
         "action": "edit_file",
@@ -1216,7 +1265,7 @@
       {
         "seq": 8,
         "revision": 1,
-        "time": 1795836665812,
+        "time": 1796027680790,
         "type": "tool/result",
         "text": "",
         "call": 7,
@@ -1227,7 +1276,7 @@
       {
         "seq": 9,
         "revision": 1,
-        "time": 1795836669812,
+        "time": 1796027684790,
         "type": "tool/call",
         "text": "",
         "action": "run_command",
@@ -1239,7 +1288,7 @@
       {
         "seq": 10,
         "revision": 1,
-        "time": 1795836690812,
+        "time": 1796027705790,
         "type": "tool/result",
         "text": "",
         "call": 9,
@@ -1250,7 +1299,7 @@
       {
         "seq": 11,
         "revision": 1,
-        "time": 1795836692812,
+        "time": 1796027707790,
         "type": "llm/retry",
         "text": "模型忙，2 秒后再试（第 1 次）",
         "run": "run-1"
@@ -1258,7 +1307,7 @@
       {
         "seq": 12,
         "revision": 1,
-        "time": 1795836697812,
+        "time": 1796027712790,
         "type": "tool/call",
         "text": "",
         "action": "edit_file",
@@ -1270,7 +1319,7 @@
       {
         "seq": 13,
         "revision": 1,
-        "time": 1795836698812,
+        "time": 1796027713790,
         "type": "tool/result",
         "text": "",
         "call": 12,
@@ -1281,7 +1330,7 @@
       {
         "seq": 14,
         "revision": 1,
-        "time": 1795836700812,
+        "time": 1796027715790,
         "type": "tool/call",
         "text": "",
         "action": "run_command",
@@ -1293,7 +1342,7 @@
       {
         "seq": 15,
         "revision": 1,
-        "time": 1795836718812,
+        "time": 1796027733790,
         "type": "tool/result",
         "text": "",
         "call": 14,
@@ -1304,7 +1353,7 @@
       {
         "seq": 16,
         "revision": 1,
-        "time": 1795836719812,
+        "time": 1796027734790,
         "type": "llm/usage",
         "text": "",
         "tokens": {
@@ -1317,7 +1366,7 @@
       {
         "seq": 17,
         "revision": 1,
-        "time": 1795836721812,
+        "time": 1796027736790,
         "type": "assistant/message",
         "text": "改好了：过期回到登录页，登录页说「登录过期了」。加了两条测试，都过了。",
         "run": "run-1"
@@ -1325,7 +1374,7 @@
       {
         "seq": 18,
         "revision": 1,
-        "time": 1795836721812,
+        "time": 1796027736790,
         "type": "run/end",
         "text": "",
         "run": "run-1"
@@ -1333,7 +1382,7 @@
       {
         "seq": 19,
         "revision": 1,
-        "time": 1795836955812,
+        "time": 1796027970790,
         "type": "run/start",
         "text": "",
         "run": "run-2"
@@ -1341,7 +1390,7 @@
       {
         "seq": 20,
         "revision": 1,
-        "time": 1795836955812,
+        "time": 1796027970790,
         "type": "user/message",
         "text": "再补一条跨过期限的测试。",
         "run": "run-2"
@@ -1349,7 +1398,7 @@
       {
         "seq": 21,
         "revision": 1,
-        "time": 1795836957812,
+        "time": 1796027972790,
         "type": "assistant/thinking",
         "text": "在过期前一秒和后一秒各测一次。",
         "run": "run-2"
@@ -1357,7 +1406,7 @@
       {
         "seq": 22,
         "revision": 1,
-        "time": 1795836961812,
+        "time": 1796027976790,
         "type": "tool/call",
         "text": "",
         "action": "run_command",
@@ -1369,7 +1418,472 @@
     ],
     "hasMore": false,
     "oldestSeq": 1,
-    "newestSeq": 22
+    "newestSeq": 22,
+    "trajectory": {
+      "shown": [
+        {
+          "seq": 2,
+          "revision": 1,
+          "time": 1796027670790,
+          "type": "user/message",
+          "text": "修好登录过期：过期就回到登录页，说清楚为什么。",
+          "run": "run-1"
+        },
+        {
+          "seq": 3,
+          "revision": 1,
+          "time": 1796027671790,
+          "type": "memory/recalled",
+          "text": "这个仓库的测试用 vp test；会话的有效期在 session.ts。",
+          "run": "run-1"
+        },
+        {
+          "seq": 4,
+          "revision": 1,
+          "time": 1796027672790,
+          "type": "assistant/thinking",
+          "text": "先看 session.ts 怎么判断过期，再找登录页。",
+          "run": "run-1"
+        },
+        {
+          "seq": 5,
+          "revision": 1,
+          "time": 1796027674790,
+          "type": "tool/call",
+          "text": "",
+          "action": "read_file",
+          "tool": "read",
+          "input": "apps/web/src/base/session.ts",
+          "actionText": "apps/web/src/base/session.ts",
+          "run": "run-1",
+          "output": "export function session() { … }",
+          "ok": true
+        },
+        {
+          "seq": 7,
+          "revision": 1,
+          "time": 1796027678790,
+          "type": "tool/call",
+          "text": "",
+          "action": "edit_file",
+          "tool": "edit",
+          "input": "apps/web/src/base/session.ts",
+          "actionText": "apps/web/src/base/session.ts",
+          "run": "run-1",
+          "output": "+5 −1",
+          "ok": true
+        },
+        {
+          "seq": 9,
+          "revision": 1,
+          "time": 1796027684790,
+          "type": "tool/call",
+          "text": "",
+          "action": "run_command",
+          "tool": "bash",
+          "input": "vp test run src/base/session.test.ts",
+          "actionText": "vp test run src/base/session.test.ts",
+          "run": "run-1",
+          "output": "FAIL session.test.ts > 过期以后回到登录页\n  expected '/signin' to be '/login'",
+          "ok": false
+        },
+        {
+          "seq": 11,
+          "revision": 1,
+          "time": 1796027707790,
+          "type": "llm/retry",
+          "text": "模型忙，2 秒后再试（第 1 次）",
+          "run": "run-1"
+        },
+        {
+          "seq": 12,
+          "revision": 1,
+          "time": 1796027712790,
+          "type": "tool/call",
+          "text": "",
+          "action": "edit_file",
+          "tool": "edit",
+          "input": "apps/web/src/base/session.test.ts",
+          "actionText": "apps/web/src/base/session.test.ts",
+          "run": "run-1",
+          "output": "+1 −1",
+          "ok": true
+        },
+        {
+          "seq": 14,
+          "revision": 1,
+          "time": 1796027715790,
+          "type": "tool/call",
+          "text": "",
+          "action": "run_command",
+          "tool": "bash",
+          "input": "vp test run src/base/session.test.ts",
+          "actionText": "vp test run src/base/session.test.ts",
+          "run": "run-1",
+          "output": "✓ 2 passed",
+          "ok": true
+        },
+        {
+          "seq": 16,
+          "revision": 1,
+          "time": 1796027734790,
+          "type": "llm/usage",
+          "text": "",
+          "tokens": {
+            "input": 18400,
+            "cacheRead": 12100,
+            "output": 2300
+          },
+          "run": "run-1"
+        },
+        {
+          "seq": 17,
+          "revision": 1,
+          "time": 1796027736790,
+          "type": "assistant/message",
+          "text": "改好了：过期回到登录页，登录页说「登录过期了」。加了两条测试，都过了。",
+          "run": "run-1"
+        },
+        {
+          "seq": 20,
+          "revision": 1,
+          "time": 1796027970790,
+          "type": "user/message",
+          "text": "再补一条跨过期限的测试。",
+          "run": "run-2"
+        },
+        {
+          "seq": 21,
+          "revision": 1,
+          "time": 1796027972790,
+          "type": "assistant/thinking",
+          "text": "在过期前一秒和后一秒各测一次。",
+          "run": "run-2"
+        },
+        {
+          "seq": 22,
+          "revision": 1,
+          "time": 1796027976790,
+          "type": "tool/call",
+          "text": "",
+          "action": "run_command",
+          "tool": "bash",
+          "input": "vp test run src/base/session.test.ts",
+          "actionText": "vp test run src/base/session.test.ts",
+          "run": "run-2"
+        }
+      ],
+      "runs": [
+        {
+          "run": "run-1",
+          "steps": [
+            {
+              "seq": 3,
+              "revision": 1,
+              "time": 1796027671790,
+              "type": "memory/recalled",
+              "text": "这个仓库的测试用 vp test；会话的有效期在 session.ts。",
+              "run": "run-1"
+            },
+            {
+              "seq": 4,
+              "revision": 1,
+              "time": 1796027672790,
+              "type": "assistant/thinking",
+              "text": "先看 session.ts 怎么判断过期，再找登录页。",
+              "run": "run-1"
+            },
+            {
+              "seq": 5,
+              "revision": 1,
+              "time": 1796027674790,
+              "type": "tool/call",
+              "text": "",
+              "action": "read_file",
+              "tool": "read",
+              "input": "apps/web/src/base/session.ts",
+              "actionText": "apps/web/src/base/session.ts",
+              "run": "run-1",
+              "output": "export function session() { … }",
+              "ok": true
+            },
+            {
+              "seq": 7,
+              "revision": 1,
+              "time": 1796027678790,
+              "type": "tool/call",
+              "text": "",
+              "action": "edit_file",
+              "tool": "edit",
+              "input": "apps/web/src/base/session.ts",
+              "actionText": "apps/web/src/base/session.ts",
+              "run": "run-1",
+              "output": "+5 −1",
+              "ok": true
+            },
+            {
+              "seq": 9,
+              "revision": 1,
+              "time": 1796027684790,
+              "type": "tool/call",
+              "text": "",
+              "action": "run_command",
+              "tool": "bash",
+              "input": "vp test run src/base/session.test.ts",
+              "actionText": "vp test run src/base/session.test.ts",
+              "run": "run-1",
+              "output": "FAIL session.test.ts > 过期以后回到登录页\n  expected '/signin' to be '/login'",
+              "ok": false
+            },
+            {
+              "seq": 11,
+              "revision": 1,
+              "time": 1796027707790,
+              "type": "llm/retry",
+              "text": "模型忙，2 秒后再试（第 1 次）",
+              "run": "run-1"
+            },
+            {
+              "seq": 12,
+              "revision": 1,
+              "time": 1796027712790,
+              "type": "tool/call",
+              "text": "",
+              "action": "edit_file",
+              "tool": "edit",
+              "input": "apps/web/src/base/session.test.ts",
+              "actionText": "apps/web/src/base/session.test.ts",
+              "run": "run-1",
+              "output": "+1 −1",
+              "ok": true
+            },
+            {
+              "seq": 14,
+              "revision": 1,
+              "time": 1796027715790,
+              "type": "tool/call",
+              "text": "",
+              "action": "run_command",
+              "tool": "bash",
+              "input": "vp test run src/base/session.test.ts",
+              "actionText": "vp test run src/base/session.test.ts",
+              "run": "run-1",
+              "output": "✓ 2 passed",
+              "ok": true
+            },
+            {
+              "seq": 16,
+              "revision": 1,
+              "time": 1796027734790,
+              "type": "llm/usage",
+              "text": "",
+              "tokens": {
+                "input": 18400,
+                "cacheRead": 12100,
+                "output": 2300
+              },
+              "run": "run-1"
+            },
+            {
+              "seq": 17,
+              "revision": 1,
+              "time": 1796027736790,
+              "type": "assistant/message",
+              "text": "改好了：过期回到登录页，登录页说「登录过期了」。加了两条测试，都过了。",
+              "run": "run-1"
+            }
+          ],
+          "asked": {
+            "seq": 2,
+            "revision": 1,
+            "time": 1796027670790,
+            "type": "user/message",
+            "text": "修好登录过期：过期就回到登录页，说清楚为什么。",
+            "run": "run-1"
+          }
+        },
+        {
+          "run": "run-2",
+          "steps": [
+            {
+              "seq": 21,
+              "revision": 1,
+              "time": 1796027972790,
+              "type": "assistant/thinking",
+              "text": "在过期前一秒和后一秒各测一次。",
+              "run": "run-2"
+            },
+            {
+              "seq": 22,
+              "revision": 1,
+              "time": 1796027976790,
+              "type": "tool/call",
+              "text": "",
+              "action": "run_command",
+              "tool": "bash",
+              "input": "vp test run src/base/session.test.ts",
+              "actionText": "vp test run src/base/session.test.ts",
+              "run": "run-2"
+            }
+          ],
+          "asked": {
+            "seq": 20,
+            "revision": 1,
+            "time": 1796027970790,
+            "type": "user/message",
+            "text": "再补一条跨过期限的测试。",
+            "run": "run-2"
+          }
+        }
+      ],
+      "waterfall": {
+        "runs": [
+          [1796027670790, 1796027736790],
+          [1796027970790, 1796027976790]
+        ],
+        "spans": []
+      },
+      "summary": {
+        "runs": 2,
+        "steps": 14,
+        "modelMs": 0,
+        "toolMs": 0,
+        "input": 0,
+        "cacheRead": 0,
+        "output": 0
+      },
+      "stepDurations": [
+        {
+          "seq": 2,
+          "durationMs": 0
+        },
+        {
+          "seq": 3,
+          "durationMs": 0
+        },
+        {
+          "seq": 4,
+          "durationMs": 1000
+        },
+        {
+          "seq": 5,
+          "durationMs": 0
+        },
+        {
+          "seq": 7,
+          "durationMs": 0
+        },
+        {
+          "seq": 9,
+          "durationMs": 0
+        },
+        {
+          "seq": 11,
+          "durationMs": 0
+        },
+        {
+          "seq": 12,
+          "durationMs": 0
+        },
+        {
+          "seq": 14,
+          "durationMs": 0
+        },
+        {
+          "seq": 16,
+          "durationMs": 0
+        },
+        {
+          "seq": 17,
+          "durationMs": 0
+        },
+        {
+          "seq": 20,
+          "durationMs": 0
+        },
+        {
+          "seq": 21,
+          "durationMs": 0
+        },
+        {
+          "seq": 22,
+          "durationMs": 0
+        }
+      ],
+      "stepMeta": [
+        {
+          "seq": 2,
+          "durationMs": 0,
+          "collapsedSummary": "修好登录过期：过期就回到登录页，说清楚为什么。"
+        },
+        {
+          "seq": 3,
+          "durationMs": 0
+        },
+        {
+          "seq": 4,
+          "durationMs": 1000
+        },
+        {
+          "seq": 5,
+          "durationMs": 0,
+          "readableInput": "apps/web/src/base/session.ts"
+        },
+        {
+          "seq": 7,
+          "durationMs": 0,
+          "readableInput": "apps/web/src/base/session.ts"
+        },
+        {
+          "seq": 9,
+          "durationMs": 0,
+          "readableInput": "vp test run src/base/session.test.ts"
+        },
+        {
+          "seq": 11,
+          "durationMs": 0
+        },
+        {
+          "seq": 12,
+          "durationMs": 0,
+          "readableInput": "apps/web/src/base/session.test.ts"
+        },
+        {
+          "seq": 14,
+          "durationMs": 0,
+          "readableInput": "vp test run src/base/session.test.ts"
+        },
+        {
+          "seq": 16,
+          "durationMs": 0
+        },
+        {
+          "seq": 17,
+          "durationMs": 0
+        },
+        {
+          "seq": 20,
+          "durationMs": 0,
+          "collapsedSummary": "再补一条跨过期限的测试。"
+        },
+        {
+          "seq": 21,
+          "durationMs": 0
+        },
+        {
+          "seq": 22,
+          "durationMs": 0,
+          "readableInput": "vp test run src/base/session.test.ts"
+        }
+      ],
+      "telemetry": {
+        "inputTokens": 0,
+        "cacheReadTokens": 0,
+        "outputTokens": 0,
+        "llmRetries": 0,
+        "runErrors": 0
+      }
+    }
   },
   "session.list": [
     {
@@ -1386,11 +1900,11 @@
         "permissionMode": "bypass"
       },
       "bindings": [],
-      "hiredAt": 1795834675812,
+      "hiredAt": 1796025690789,
       "runs": 2,
       "phase": {
         "_tag": "working",
-        "since": 1795836955812,
+        "since": 1796027970789,
         "doing": {
           "action": "edit_file",
           "label": "改 session.ts",
@@ -1426,14 +1940,14 @@
                 "status": "pending"
               }
             ],
-            "updatedAt": 1795837075812
+            "updatedAt": 1796028090789
           },
           {
             "threadId": "review-groups",
             "parentThreadId": "main",
             "task": "核对分组名称",
             "status": "completed",
-            "updatedAt": 1795837015812
+            "updatedAt": 1796028030789
           }
         ]
       }
@@ -1452,11 +1966,11 @@
         "permissionMode": "bypass"
       },
       "bindings": [],
-      "hiredAt": 1795834675812,
+      "hiredAt": 1796025690789,
       "runs": 3,
       "phase": {
         "_tag": "closed",
-        "at": 1795836895812,
+        "at": 1796027910789,
         "closed": "merged"
       },
       "phaseText": "",
@@ -1464,7 +1978,7 @@
       "lastRun": {
         "outcome": "completed",
         "summary": "过期回到登录页，登录页说明原因，加了两条测试。",
-        "at": 1795836835812
+        "at": 1796027850789
       }
     }
   ],
@@ -1508,7 +2022,7 @@
   ],
   "repo.language.list": {
     "repo": "vibevalley",
-    "at": 1795836595812,
+    "at": 1796027610789,
     "languages": [
       {
         "name": "TypeScript",
@@ -1556,954 +2070,978 @@
   },
   "repo.activity.get": {
     "repo": "vibevalley",
-    "at": 1795836595812,
+    "at": 1796027610789,
     "days": [
       {
-        "day": "2026-11-27",
-        "commits": 1
+        "day": "2026-11-30",
+        "commits": 3
       },
       {
-        "day": "2026-11-26",
-        "commits": 6
+        "day": "2026-11-29",
+        "commits": 7
+      },
+      {
+        "day": "2026-11-28",
+        "commits": 3
+      },
+      {
+        "day": "2026-11-27",
+        "commits": 4
       },
       {
         "day": "2026-11-25",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-11-24",
+        "commits": 3
       },
       {
         "day": "2026-11-23",
-        "commits": 5
+        "commits": 8
+      },
+      {
+        "day": "2026-11-22",
+        "commits": 1
       },
       {
         "day": "2026-11-21",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-11-20",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-11-19",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-11-18",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-11-17",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-11-16",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-11-15",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-11-14",
-        "commits": 1
+        "commits": 2
+      },
+      {
+        "day": "2026-11-13",
+        "commits": 3
       },
       {
         "day": "2026-11-12",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-11-11",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-11-10",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-11-09",
-        "commits": 4
-      },
-      {
-        "day": "2026-11-08",
-        "commits": 8
+        "commits": 7
       },
       {
         "day": "2026-11-07",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-11-06",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-11-05",
-        "commits": 1
-      },
-      {
-        "day": "2026-11-04",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-11-03",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-11-02",
+        "commits": 3
       },
       {
         "day": "2026-11-01",
-        "commits": 2
+        "commits": 5
+      },
+      {
+        "day": "2026-10-31",
+        "commits": 1
       },
       {
         "day": "2026-10-30",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-10-29",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-10-28",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-10-27",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-10-26",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-10-25",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-10-24",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-10-23",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-10-22",
+        "commits": 3
       },
       {
         "day": "2026-10-21",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-10-20",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-10-19",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-10-18",
-        "commits": 1
-      },
-      {
-        "day": "2026-10-17",
-        "commits": 8
+        "commits": 4
       },
       {
         "day": "2026-10-16",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-10-15",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-10-14",
-        "commits": 1
-      },
-      {
-        "day": "2026-10-13",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-10-12",
-        "commits": 4
-      },
-      {
-        "day": "2026-10-11",
-        "commits": 6
+        "commits": 5
       },
       {
         "day": "2026-10-10",
-        "commits": 2
+        "commits": 5
       },
       {
         "day": "2026-10-09",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-10-08",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-10-07",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-10-06",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-10-05",
-        "commits": 7
+        "commits": 1
+      },
+      {
+        "day": "2026-10-04",
+        "commits": 3
       },
       {
         "day": "2026-10-03",
-        "commits": 7
-      },
-      {
-        "day": "2026-10-02",
-        "commits": 6
+        "commits": 1
       },
       {
         "day": "2026-10-01",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-09-30",
+        "commits": 3
       },
       {
         "day": "2026-09-29",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-09-28",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-09-27",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-09-26",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-09-25",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-09-24",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-09-23",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-09-22",
-        "commits": 1
-      },
-      {
-        "day": "2026-09-21",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-09-20",
-        "commits": 1
-      },
-      {
-        "day": "2026-09-19",
-        "commits": 6
+        "commits": 2
       },
       {
         "day": "2026-09-18",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-09-17",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-09-16",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-09-15",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-09-14",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-09-13",
-        "commits": 4
+        "commits": 7
+      },
+      {
+        "day": "2026-09-12",
+        "commits": 3
       },
       {
         "day": "2026-09-11",
-        "commits": 1
-      },
-      {
-        "day": "2026-09-10",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-09-09",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-09-08",
+        "commits": 3
       },
       {
         "day": "2026-09-07",
-        "commits": 5
+        "commits": 8
+      },
+      {
+        "day": "2026-09-06",
+        "commits": 1
       },
       {
         "day": "2026-09-05",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-09-04",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-09-03",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-09-02",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-09-01",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-08-31",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-08-30",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-08-29",
-        "commits": 1
+        "commits": 2
+      },
+      {
+        "day": "2026-08-28",
+        "commits": 3
       },
       {
         "day": "2026-08-27",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-08-26",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-08-25",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-08-24",
-        "commits": 4
-      },
-      {
-        "day": "2026-08-23",
-        "commits": 8
+        "commits": 7
       },
       {
         "day": "2026-08-22",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-08-21",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-08-20",
-        "commits": 1
-      },
-      {
-        "day": "2026-08-19",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-08-18",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-08-17",
+        "commits": 3
       },
       {
         "day": "2026-08-16",
-        "commits": 2
+        "commits": 5
+      },
+      {
+        "day": "2026-08-15",
+        "commits": 1
       },
       {
         "day": "2026-08-14",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-08-13",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-08-12",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-08-11",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-08-10",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-08-09",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-08-08",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-08-07",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-08-06",
+        "commits": 3
       },
       {
         "day": "2026-08-05",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-08-04",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-08-03",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-08-02",
-        "commits": 1
+        "commits": 4
       },
       {
-        "day": "2026-08-01",
+        "day": "2026-07-03",
         "commits": 8
       },
       {
-        "day": "2026-07-31",
-        "commits": 7
+        "day": "2026-07-02",
+        "commits": 4
       },
       {
         "day": "2026-07-01",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-06-30",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-06-29",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-06-28",
-        "commits": 4
+        "commits": 7
+      },
+      {
+        "day": "2026-06-27",
+        "commits": 3
       },
       {
         "day": "2026-06-26",
-        "commits": 1
-      },
-      {
-        "day": "2026-06-25",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-06-24",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-06-23",
+        "commits": 3
       },
       {
         "day": "2026-06-22",
-        "commits": 5
+        "commits": 8
+      },
+      {
+        "day": "2026-06-21",
+        "commits": 1
       },
       {
         "day": "2026-06-20",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-06-19",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-06-18",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-06-17",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-06-16",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-06-15",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-06-14",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-06-13",
-        "commits": 1
+        "commits": 2
+      },
+      {
+        "day": "2026-06-12",
+        "commits": 3
       },
       {
         "day": "2026-06-11",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-06-10",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-06-09",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-06-08",
-        "commits": 4
-      },
-      {
-        "day": "2026-06-07",
-        "commits": 8
+        "commits": 7
       },
       {
         "day": "2026-06-06",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-06-05",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-06-04",
-        "commits": 1
-      },
-      {
-        "day": "2026-06-03",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-06-02",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-06-01",
+        "commits": 3
       },
       {
         "day": "2026-05-31",
-        "commits": 2
+        "commits": 5
+      },
+      {
+        "day": "2026-05-30",
+        "commits": 1
       },
       {
         "day": "2026-05-29",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-05-28",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-05-27",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-05-26",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-05-25",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-05-24",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-05-23",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-05-22",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-05-21",
+        "commits": 3
       },
       {
         "day": "2026-05-20",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-05-19",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-05-18",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-05-17",
-        "commits": 1
-      },
-      {
-        "day": "2026-05-16",
-        "commits": 8
+        "commits": 4
       },
       {
         "day": "2026-05-15",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-05-14",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-05-13",
-        "commits": 1
-      },
-      {
-        "day": "2026-05-12",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-05-11",
-        "commits": 4
-      },
-      {
-        "day": "2026-05-10",
-        "commits": 6
+        "commits": 5
       },
       {
         "day": "2026-05-09",
-        "commits": 2
+        "commits": 5
       },
       {
         "day": "2026-05-08",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-05-07",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-05-06",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-05-05",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-05-04",
-        "commits": 7
+        "commits": 1
+      },
+      {
+        "day": "2026-05-03",
+        "commits": 3
       },
       {
         "day": "2026-05-02",
-        "commits": 7
-      },
-      {
-        "day": "2026-05-01",
-        "commits": 6
+        "commits": 1
       },
       {
         "day": "2026-04-30",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-04-29",
+        "commits": 3
       },
       {
         "day": "2026-04-28",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-04-27",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-04-26",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-04-25",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-04-24",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-04-23",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-04-22",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-04-21",
-        "commits": 1
-      },
-      {
-        "day": "2026-04-20",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-04-19",
-        "commits": 1
-      },
-      {
-        "day": "2026-04-18",
-        "commits": 6
+        "commits": 2
       },
       {
         "day": "2026-04-17",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-04-16",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-04-15",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-04-14",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-04-13",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-04-12",
-        "commits": 4
+        "commits": 7
+      },
+      {
+        "day": "2026-04-11",
+        "commits": 3
       },
       {
         "day": "2026-04-10",
-        "commits": 1
-      },
-      {
-        "day": "2026-04-09",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-04-08",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-04-07",
+        "commits": 3
       },
       {
         "day": "2026-04-06",
-        "commits": 5
+        "commits": 8
+      },
+      {
+        "day": "2026-04-05",
+        "commits": 1
       },
       {
         "day": "2026-04-04",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-04-03",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-04-02",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-04-01",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-03-31",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-03-30",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-03-29",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-03-28",
-        "commits": 1
+        "commits": 2
+      },
+      {
+        "day": "2026-03-27",
+        "commits": 3
       },
       {
         "day": "2026-03-26",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-03-25",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-03-24",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-03-23",
-        "commits": 4
-      },
-      {
-        "day": "2026-03-22",
-        "commits": 8
+        "commits": 7
       },
       {
         "day": "2026-03-21",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-03-20",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-03-19",
-        "commits": 1
-      },
-      {
-        "day": "2026-03-18",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-03-17",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-03-16",
+        "commits": 3
       },
       {
         "day": "2026-03-15",
-        "commits": 2
+        "commits": 5
+      },
+      {
+        "day": "2026-03-14",
+        "commits": 1
       },
       {
         "day": "2026-03-13",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-03-12",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-03-11",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-03-10",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-03-09",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-03-08",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-03-07",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-03-06",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-03-05",
+        "commits": 3
       },
       {
         "day": "2026-03-04",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-03-03",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-03-02",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-03-01",
-        "commits": 1
-      },
-      {
-        "day": "2026-02-28",
-        "commits": 8
+        "commits": 4
       },
       {
         "day": "2026-02-27",
-        "commits": 7
+        "commits": 1
       },
       {
         "day": "2026-02-26",
-        "commits": 3
+        "commits": 6
       },
       {
         "day": "2026-02-25",
-        "commits": 1
-      },
-      {
-        "day": "2026-02-24",
-        "commits": 6
+        "commits": 4
       },
       {
         "day": "2026-02-23",
-        "commits": 4
-      },
-      {
-        "day": "2026-02-22",
-        "commits": 6
+        "commits": 5
       },
       {
         "day": "2026-02-21",
-        "commits": 2
+        "commits": 5
       },
       {
         "day": "2026-02-20",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-02-19",
-        "commits": 8
+        "commits": 2
       },
       {
         "day": "2026-02-18",
-        "commits": 4
+        "commits": 7
       },
       {
         "day": "2026-02-17",
-        "commits": 2
+        "commits": 3
       },
       {
         "day": "2026-02-16",
-        "commits": 7
+        "commits": 1
+      },
+      {
+        "day": "2026-02-15",
+        "commits": 3
       },
       {
         "day": "2026-02-14",
-        "commits": 7
-      },
-      {
-        "day": "2026-02-13",
-        "commits": 6
+        "commits": 1
       },
       {
         "day": "2026-02-12",
-        "commits": 4
+        "commits": 5
+      },
+      {
+        "day": "2026-02-11",
+        "commits": 3
       },
       {
         "day": "2026-02-10",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-02-09",
-        "commits": 3
+        "commits": 4
       },
       {
         "day": "2026-02-08",
-        "commits": 5
+        "commits": 8
       },
       {
         "day": "2026-02-07",
-        "commits": 1
+        "commits": 4
       },
       {
         "day": "2026-02-06",
-        "commits": 2
-      },
-      {
-        "day": "2026-02-05",
-        "commits": 7
-      },
-      {
-        "day": "2026-02-04",
         "commits": 3
       },
       {
-        "day": "2026-02-03",
+        "day": "2026-02-05",
         "commits": 1
       },
       {
-        "day": "2026-02-02",
+        "day": "2026-02-04",
         "commits": 6
       }
     ],
@@ -2521,9 +3059,9 @@
         "commits": 129
       }
     ],
-    "total": 1012,
-    "first": 1759549195812,
-    "last": 1795826395812
+    "total": 1039,
+    "first": 1759740210789,
+    "last": 1796017410789
   },
   "channel.message.list": [
     {
@@ -2539,7 +3077,7 @@
       "name": "用户",
       "kind": "chat",
       "text": "登录过期的问题谁来修？",
-      "at": 1795834855812,
+      "at": 1796025870790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2562,7 +3100,7 @@
       "name": "助手",
       "kind": "chat",
       "text": "派给老周了，在工单 #18 里。",
-      "at": 1795834915812,
+      "at": 1796025930790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2585,7 +3123,7 @@
       "name": "助手",
       "kind": "chat",
       "text": "他说半小时左右。",
-      "at": 1795834975812,
+      "at": 1796025990790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2608,7 +3146,7 @@
       "name": "老周",
       "kind": "chat",
       "text": "收到，先看 session.ts。",
-      "at": 1795835035812,
+      "at": 1796026050790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2639,7 +3177,7 @@
       "name": "老周",
       "kind": "report",
       "text": "改好了：过期回到登录页，加了两条测试。",
-      "at": 1795835095812,
+      "at": 1796026110790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2668,7 +3206,7 @@
       "name": "老周",
       "kind": "report",
       "text": "测试起不来：缺一个环境变量。",
-      "at": 1795835155812,
+      "at": 1796026170790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2695,7 +3233,7 @@
       "name": "用户",
       "kind": "chat",
       "text": "设计稿和录屏在这，参考 https://example.com/design",
-      "at": 1795835215812,
+      "at": 1796026230790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2760,7 +3298,7 @@
       "name": "老周",
       "kind": "chat",
       "text": "## 改了什么\n\n- `session.ts`：过期判断\n- `Login.tsx`：提示文案",
-      "at": 1795835275812,
+      "at": 1796026290790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2783,14 +3321,14 @@
       "name": "用户",
       "kind": "chat",
       "text": "周五之前合进去。",
-      "at": 1795835335812,
+      "at": 1796026350790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
       "reactions": [],
       "attachments": [],
       "embeds": [],
-      "edited": 1795837075812,
+      "edited": 1796028090790,
       "outcome": null
     },
     {
@@ -2807,14 +3345,14 @@
       "name": "助手",
       "kind": "chat",
       "text": "记下了：周五之前。",
-      "at": 1795835395812,
+      "at": 1796026410790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
       "reactions": [],
       "attachments": [],
       "embeds": [],
-      "pinned": 1795837135812,
+      "pinned": 1796028150790,
       "outcome": null
     },
     {
@@ -2831,7 +3369,7 @@
       "name": "老周",
       "kind": "chat",
       "text": "（这条删了）",
-      "at": 1795835455812,
+      "at": 1796026470790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
@@ -2839,7 +3377,7 @@
       "attachments": [],
       "embeds": [],
       "agent": "laozhou",
-      "deleted": 1795837135812,
+      "deleted": 1796028150790,
       "outcome": null
     }
   ],
@@ -2858,14 +3396,14 @@
       "name": "助手",
       "kind": "chat",
       "text": "记下了：周五之前。",
-      "at": 1795835395812,
+      "at": 1796026410790,
       "revision": 1,
       "mentions": [],
       "spoken": false,
       "reactions": [],
       "attachments": [],
       "embeds": [],
-      "pinned": 1795837135812,
+      "pinned": 1796028150790,
       "outcome": null
     }
   ],
@@ -3017,7 +3555,7 @@
     "account": "lucas",
     "authMode": "gh",
     "reason": "",
-    "checkedAt": 1795837195812
+    "checkedAt": 1796028210790
   },
   "github.refresh": {
     "installed": true,
@@ -3026,7 +3564,7 @@
     "account": "lucas",
     "authMode": "gh",
     "reason": "",
-    "checkedAt": 1795837195812
+    "checkedAt": 1796028210790
   },
   "attachment.file": {
     "path": "/Users/farmer/.vibevalley/attachments/login.png",
@@ -3072,7 +3610,7 @@
         ],
         "verification": {
           "status": "verified",
-          "checkedAt": 1795837135813
+          "checkedAt": 1796028150791
         }
       },
       {
@@ -3128,7 +3666,7 @@
         ],
         "verification": {
           "status": "verified",
-          "checkedAt": 1795837135813
+          "checkedAt": 1796028150791
         }
       }
     ],
@@ -3188,7 +3726,7 @@
         ],
         "verification": {
           "status": "verified",
-          "checkedAt": 1795837135813
+          "checkedAt": 1796028150791
         }
       },
       {
@@ -3244,7 +3782,7 @@
         ],
         "verification": {
           "status": "verified",
-          "checkedAt": 1795837135813
+          "checkedAt": 1796028150791
         }
       }
     ],
@@ -3304,7 +3842,7 @@
         ],
         "verification": {
           "status": "verified",
-          "checkedAt": 1795837135813
+          "checkedAt": 1796028150791
         }
       },
       {
@@ -3360,7 +3898,7 @@
         ],
         "verification": {
           "status": "verified",
-          "checkedAt": 1795837135813
+          "checkedAt": 1796028150791
         }
       }
     ],
@@ -3407,8 +3945,8 @@
     "pairCode": "",
     "user": "用户",
     "channel": "general",
-    "since": 1795577995813,
-    "lastInbound": 1795836475813,
+    "since": 1795769010791,
+    "lastInbound": 1796027490791,
     "pending": 2,
     "error": ""
   },
@@ -3419,8 +3957,8 @@
     "pairCode": "",
     "user": "用户",
     "channel": "general",
-    "since": 1795577995813,
-    "lastInbound": 1795836475813,
+    "since": 1795769010791,
+    "lastInbound": 1796027490791,
     "pending": 2,
     "error": ""
   },
@@ -3431,8 +3969,8 @@
     "pairCode": "",
     "user": "用户",
     "channel": "general",
-    "since": 1795577995813,
-    "lastInbound": 1795836475813,
+    "since": 1795769010791,
+    "lastInbound": 1796027490791,
     "pending": 2,
     "error": ""
   },
@@ -3446,7 +3984,7 @@
         "author": "agent",
         "repo": "vibevalley",
         "session": "w3",
-        "at": 1795819195812,
+        "at": 1796010210790,
         "recalled": 0,
         "fading": false
       },
@@ -3457,9 +3995,9 @@
         "text": "这个仓库的测试用 vp test；不要开 next dev。",
         "author": "user",
         "repo": "vibevalley",
-        "at": 1795577995812,
+        "at": 1795769010790,
         "recalled": 4,
-        "recalledAt": 1795750795812,
+        "recalledAt": 1795941810790,
         "fading": false
       },
       {
@@ -3470,7 +4008,7 @@
         "author": "agent",
         "session": "w1",
         "repo": "vibevalley",
-        "at": 1794800395812,
+        "at": 1794991410790,
         "recalled": 0,
         "fading": true
       },
@@ -3480,9 +4018,9 @@
         "kind": "note",
         "text": "提交信息写中文，一句话说清改了什么。",
         "author": "user",
-        "at": 1794109195812,
+        "at": 1794300210790,
         "recalled": 9,
-        "recalledAt": 1795829995812,
+        "recalledAt": 1796021010790,
         "fading": false
       },
       {
@@ -3493,7 +4031,7 @@
         "author": "system",
         "repo": "vibevalley",
         "source": "nowledge",
-        "at": 1795318795812,
+        "at": 1795509810790,
         "recalled": 1,
         "fading": false
       }
@@ -3531,14 +4069,14 @@
     "text": "这个仓库的测试用 vp test；不要开 next dev。",
     "author": "user",
     "repo": "vibevalley",
-    "at": 1795577995812,
+    "at": 1795769010790,
     "recalled": 4,
-    "recalledAt": 1795750795812,
+    "recalledAt": 1795941810790,
     "fading": false
   },
   "memory.delete": null,
   "host.assetsDir": {
-    "path": "/Users/lucasay/orca/projects/vibevalley/assets"
+    "path": "/Users/lucasay/orca/projects/vibevalley/.claude/worktrees/agent-a7d429576065b0dd1/assets"
   },
   "host.playSound": null,
   "note.list": [
@@ -3547,12 +4085,6 @@
       "title": "看板拖拽的方案",
       "noteType": "doc",
       "sortOrder": 1,
-      "channel": "general",
-      "said": {
-        "channel": "general",
-        "number": 3
-      },
-      "issue": "i22",
       "by": "w1",
       "byName": "老周",
       "version": 0,
@@ -3572,8 +4104,8 @@
           }
         ]
       },
-      "at": 1795831795812,
-      "updated": 1795836835812
+      "at": 1796022810790,
+      "updated": 1796027850790
     },
     {
       "id": "art-login",
@@ -3581,12 +4113,6 @@
       "noteType": "doc",
       "parentId": "art-plan",
       "sortOrder": 1,
-      "channel": "general",
-      "said": {
-        "channel": "general",
-        "number": 2
-      },
-      "issue": "i18",
       "by": "w1",
       "byName": "老周",
       "version": 2,
@@ -3598,9 +4124,7 @@
           "note": "第一版",
           "by": "w1",
           "byName": "老周",
-          "at": 1795834195812,
-          "channel": "general",
-          "number": 2
+          "at": 1796025210790
         },
         {
           "version": 2,
@@ -3608,9 +4132,7 @@
           "note": "多一条测试",
           "by": "w1",
           "byName": "老周",
-          "at": 1795835995812,
-          "channel": "general",
-          "number": 4
+          "at": 1796027010790
         }
       ],
       "preview": {
@@ -3627,15 +4149,14 @@
           }
         ]
       },
-      "at": 1795834195812,
-      "updated": 1795835995812
+      "at": 1796025210790,
+      "updated": 1796027010790
     },
     {
       "id": "art-deck",
       "title": "本周进展",
       "noteType": "doc",
       "sortOrder": 2,
-      "channel": "general",
       "by": "orchestrator",
       "byName": "助手",
       "version": 1,
@@ -3647,8 +4168,7 @@
           "note": "周会用",
           "by": "orchestrator",
           "byName": "助手",
-          "at": 1795826395812,
-          "channel": "general"
+          "at": 1796017410790
         }
       ],
       "preview": {
@@ -3670,8 +4190,8 @@
           }
         ]
       },
-      "at": 1795826395812,
-      "updated": 1795826395812
+      "at": 1796017410790,
+      "updated": 1796017410790
     },
     {
       "id": "art-mine",
@@ -3694,20 +4214,14 @@
         "totalRows": 2,
         "totalCols": 2
       },
-      "at": 1795743595812,
-      "updated": 1795747195812
+      "at": 1795934610790,
+      "updated": 1795938210790
     },
     {
       "id": "art-launch-board",
       "title": "产品发布时间线",
       "noteType": "canvas",
       "sortOrder": 4,
-      "channel": "general",
-      "said": {
-        "channel": "general",
-        "number": 5
-      },
-      "issue": "i22",
       "by": "orchestrator",
       "byName": "助手",
       "version": 0,
@@ -3743,15 +4257,14 @@
         ],
         "nodeCount": 5
       },
-      "at": 1795834795812,
-      "updated": 1795837075812
+      "at": 1796025810790,
+      "updated": 1796028090790
     },
     {
       "id": "art-reel",
       "title": "灵动岛交互演示",
       "noteType": "media",
       "sortOrder": 5,
-      "issue": "i23",
       "by": "orchestrator",
       "byName": "助手",
       "version": 0,
@@ -3763,8 +4276,8 @@
         "caption": "灵动岛展开、收起与通知提示演示",
         "durationSec": 9
       },
-      "at": 1795836295812,
-      "updated": 1795836595812
+      "at": 1796027310790,
+      "updated": 1796027610790
     }
   ],
   "note.get": {
@@ -3772,12 +4285,6 @@
     "title": "看板拖拽的方案",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 0,
@@ -3797,8 +4304,8 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "note.content.get": {
     "version": 2,
@@ -3880,6 +4387,24 @@
     "activeSheetId": "sheet1",
     "activeViewId": "v_table",
     "activeViewKind": "table",
+    "activeView": {
+      "id": "v_table",
+      "name": "Table",
+      "kind": "table"
+    },
+    "views": [
+      {
+        "id": "v_table",
+        "name": "Table",
+        "kind": "table"
+      },
+      {
+        "id": "v_board",
+        "name": "Board",
+        "kind": "board",
+        "groupBy": "c_status"
+      }
+    ],
     "columns": [
       {
         "id": "c_title",
@@ -3911,9 +4436,11 @@
         ]
       }
     ],
+    "primaryColumnId": "c_title",
     "rows": [
       {
         "id": "r1",
+        "noteId": "art-login",
         "cells": {
           "c_title": {
             "_tag": "text",
@@ -3924,11 +4451,12 @@
             "value": "doing"
           }
         },
-        "createdAt": 1795743595812,
-        "updatedAt": 1795747195812
+        "createdAt": 1795934610790,
+        "updatedAt": 1795938210790
       },
       {
         "id": "r2",
+        "noteId": "art-plan",
         "cells": {
           "c_title": {
             "_tag": "text",
@@ -3939,8 +4467,8 @@
             "value": "todo"
           }
         },
-        "createdAt": 1795743595812,
-        "updatedAt": 1795747195812
+        "createdAt": 1795934610790,
+        "updatedAt": 1795938210790
       }
     ],
     "groups": [],
@@ -3959,6 +4487,24 @@
     "activeSheetId": "sheet1",
     "activeViewId": "v_table",
     "activeViewKind": "table",
+    "activeView": {
+      "id": "v_table",
+      "name": "Table",
+      "kind": "table"
+    },
+    "views": [
+      {
+        "id": "v_table",
+        "name": "Table",
+        "kind": "table"
+      },
+      {
+        "id": "v_board",
+        "name": "Board",
+        "kind": "board",
+        "groupBy": "c_status"
+      }
+    ],
     "columns": [
       {
         "id": "c_title",
@@ -3990,9 +4536,11 @@
         ]
       }
     ],
+    "primaryColumnId": "c_title",
     "rows": [
       {
         "id": "r1",
+        "noteId": "art-login",
         "cells": {
           "c_title": {
             "_tag": "text",
@@ -4003,11 +4551,12 @@
             "value": "doing"
           }
         },
-        "createdAt": 1795743595812,
-        "updatedAt": 1795747195812
+        "createdAt": 1795934610790,
+        "updatedAt": 1795938210790
       },
       {
         "id": "r2",
+        "noteId": "art-plan",
         "cells": {
           "c_title": {
             "_tag": "text",
@@ -4018,8 +4567,8 @@
             "value": "todo"
           }
         },
-        "createdAt": 1795743595812,
-        "updatedAt": 1795747195812
+        "createdAt": 1795934610790,
+        "updatedAt": 1795938210790
       }
     ],
     "groups": [],
@@ -4040,12 +4589,6 @@
     "noteType": "doc",
     "parentId": "art-plan",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 2
-    },
-    "issue": "i18",
     "by": "w1",
     "byName": "老周",
     "version": 2,
@@ -4057,9 +4600,7 @@
         "note": "第一版",
         "by": "w1",
         "byName": "老周",
-        "at": 1795834195812,
-        "channel": "general",
-        "number": 2
+        "at": 1796025210790
       },
       {
         "version": 2,
@@ -4067,9 +4608,7 @@
         "note": "多一条测试",
         "by": "w1",
         "byName": "老周",
-        "at": 1795835995812,
-        "channel": "general",
-        "number": 4
+        "at": 1796027010790
       }
     ],
     "preview": {
@@ -4086,8 +4625,8 @@
         }
       ]
     },
-    "at": 1795834195812,
-    "updated": 1795835995812
+    "at": 1796025210790,
+    "updated": 1796027010790
   },
   "note.link.list": {
     "outgoing": [],
@@ -4098,15 +4637,15 @@
     "backlinks": []
   },
   "entity.link.upsert": {
-    "id": "channel:general:discusses:issue:i1",
-    "sourceKind": "channel",
-    "sourceId": "general",
-    "kind": "discusses",
+    "id": "issue:i1:related:issue:i2",
+    "sourceKind": "issue",
+    "sourceId": "i1",
+    "kind": "related",
     "targetKind": "issue",
-    "targetId": "i1",
+    "targetId": "i2",
     "origin": "explicit",
     "createdBy": "user:self",
-    "createdAt": 1795836895812
+    "createdAt": 1796028210790
   },
   "entity.link.delete": null,
   "note.file.list": {
@@ -4118,14 +4657,14 @@
         "mime": "application/json",
         "size": 133,
         "hash": "48ca9979",
-        "updatedAt": 1795836895812
+        "updatedAt": 1796027910790
       },
       {
         "path": "structure/board.json",
         "mime": "application/json",
         "size": 1427,
         "hash": "d24e81ae",
-        "updatedAt": 1795836895812
+        "updatedAt": 1796027910790
       }
     ]
   },
@@ -4137,7 +4676,7 @@
     "content": "{\n  \"version\": 1,\n  \"blocks\": [\n    {\n      \"id\": \"b1\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"目标\"\n    },\n    {\n      \"id\": \"b2\",\n      \"type\": \"prose\",\n      \"text\": \"卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。\"\n    },\n    {\n      \"id\": \"b3\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"做法\"\n    },\n    {\n      \"id\": \"b4\",\n      \"type\": \"list\",\n      \"ordered\": false,\n      \"items\": [\n        \"按下时量好每列和每张卡的位置\",\n        \"拖动时画一张影子卡，不动原卡\",\n        \"松手时发 issue.status.update\"\n      ]\n    }\n  ]\n}",
     "size": 511,
     "hash": "e5dc8f20",
-    "updatedAt": 1795836895812
+    "updatedAt": 1796027910790
   },
   "note.file.write": {
     "noteId": "art-plan",
@@ -4148,7 +4687,7 @@
         "mime": "application/json",
         "size": 511,
         "hash": "e5dc8f20",
-        "updatedAt": 1795836895812
+        "updatedAt": 1796027910790
       }
     ]
   },
@@ -4179,20 +4718,14 @@
       "totalRows": 2,
       "totalCols": 2
     },
-    "at": 1795743595812,
-    "updated": 1795747195812
+    "at": 1795934610790,
+    "updated": 1795938210790
   },
   "note.version.create": {
     "id": "art-plan",
     "title": "看板拖拽的方案",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 1,
@@ -4212,20 +4745,14 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "note.update": {
     "id": "art-plan",
     "title": "看板拖拽的方案",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 0,
@@ -4245,8 +4772,8 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "note.delete": null,
   "note.cover.set": {
@@ -4256,7 +4783,7 @@
     "seq": 2,
     "width": 640,
     "height": 400,
-    "updatedAt": 1795837195812
+    "updatedAt": 1796028210790
   },
   "note.presence.update": null,
   "note.history.list": [],
@@ -4273,7 +4800,7 @@
         "content": "{\n  \"version\": 1,\n  \"blocks\": [\n    {\n      \"id\": \"b1\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"目标\"\n    },\n    {\n      \"id\": \"b2\",\n      \"type\": \"prose\",\n      \"text\": \"卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。\"\n    },\n    {\n      \"id\": \"b3\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"做法\"\n    },\n    {\n      \"id\": \"b4\",\n      \"type\": \"list\",\n      \"ordered\": false,\n      \"items\": [\n        \"按下时量好每列和每张卡的位置\",\n        \"拖动时画一张影子卡，不动原卡\",\n        \"松手时发 issue.status.update\"\n      ]\n    }\n  ]\n}",
         "size": 511,
         "hash": "e5dc8f20",
-        "updatedAt": 1795836895812
+        "updatedAt": 1796027910790
       }
     ]
   },
@@ -4282,12 +4809,6 @@
     "title": "看板拖拽的方案",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 0,
@@ -4307,20 +4828,14 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "note.history.fork": {
     "id": "art-forked",
     "title": "看板拖拽的方案（分支）",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 0,
@@ -4340,20 +4855,14 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "note.history.undoOrigin": {
     "id": "art-plan",
     "title": "看板拖拽的方案",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 0,
@@ -4373,20 +4882,14 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "note.history.compact": {
     "id": "art-plan",
     "title": "看板拖拽的方案",
     "noteType": "doc",
     "sortOrder": 1,
-    "channel": "general",
-    "said": {
-      "channel": "general",
-      "number": 3
-    },
-    "issue": "i22",
     "by": "w1",
     "byName": "老周",
     "version": 0,
@@ -4406,8 +4909,8 @@
         }
       ]
     },
-    "at": 1795831795812,
-    "updated": 1795836835812
+    "at": 1796022810790,
+    "updated": 1796027850790
   },
   "library.item.add": {
     "attachment": {
@@ -4421,8 +4924,8 @@
       "job": "job-image",
       "jobKind": "image"
     },
-    "addedAt": 1795835395812,
-    "lastAt": 1795835395812
+    "addedAt": 1796026410790,
+    "lastAt": 1796026410790
   },
   "library.item.delete": null,
   "provider.voice.list": {
@@ -4469,8 +4972,8 @@
     },
     "canCancel": false,
     "canRetryDownload": false,
-    "createdAt": 1795835395812,
-    "updatedAt": 1795835415812
+    "createdAt": 1796026410790,
+    "updatedAt": 1796026430790
   },
   "media.speech.create": {
     "kind": "speech",
@@ -4509,8 +5012,8 @@
     "resultInput": null,
     "canCancel": false,
     "canRetryDownload": false,
-    "createdAt": 1795836475812,
-    "updatedAt": 1795836495812
+    "createdAt": 1796027490790,
+    "updatedAt": 1796027510790
   },
   "media.dialogue.create": {
     "model": "moss-speakers",
@@ -4562,8 +5065,8 @@
       ],
       "format": "mp3"
     },
-    "createdAt": 1795835995812,
-    "updatedAt": 1795836015812
+    "createdAt": 1796027010790,
+    "updatedAt": 1796027030790
   },
   "media.job.download": {
     "model": "moss-speakers",
@@ -4615,8 +5118,8 @@
       ],
       "format": "mp3"
     },
-    "createdAt": 1795835995812,
-    "updatedAt": 1795836015812
+    "createdAt": 1796027010790,
+    "updatedAt": 1796027030790
   },
   "media.job.cancel": {
     "kind": "image",
@@ -4635,8 +5138,8 @@
     "problem": "",
     "canCancel": true,
     "canRetryDownload": false,
-    "createdAt": 1795837135812,
-    "updatedAt": 1795837155812
+    "createdAt": 1796028150790,
+    "updatedAt": 1796028170790
   },
   "media.input.adopt": {
     "id": "in-poster",
@@ -4646,8 +5149,8 @@
     "size": 482113,
     "phase": "ready",
     "hash": "2222222222222222222222222222222222222222222222222222222222222222",
-    "createdAt": 1795837195812,
-    "expiresAt": 1795840795812,
+    "createdAt": 1796028210790,
+    "expiresAt": 1796031810790,
     "canDelete": true
   },
   "media.understanding.create": {
@@ -4690,8 +5193,8 @@
     "canCancel": false,
     "canCleanup": false,
     "canRetryDownload": false,
-    "createdAt": 1795835695812,
-    "updatedAt": 1795835715812
+    "createdAt": 1796026710790,
+    "updatedAt": 1796026730790
   },
   "media.transcription.create": {
     "model": "moss-transcribe-diarize-pro",
@@ -4752,7 +5255,7 @@
       "allowUpload": true,
       "diarize": true
     },
-    "createdAt": 1795834495812,
-    "updatedAt": 1795834515812
+    "createdAt": 1796025510790,
+    "updatedAt": 1796025530790
   }
 }

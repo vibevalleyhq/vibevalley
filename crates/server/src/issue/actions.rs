@@ -8,7 +8,7 @@ use vibevalley_core::{Clock, Move};
 use vibevalley_i18n::{Params, t};
 use vibevalley_protocol::{
     ActWords, ActorKind, ApiError, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BacklogTriageSuggestInput, BacklogTriageSuggestion,
-    BizCode, Caller, Changes, DeliveryReceipt, Issue, IssueAction, IssueDigestGetInput, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
+    BizCode, Caller, Changes, Channel, DeliveryReceipt, Issue, IssueAction, IssueDigestGetInput, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
     IssueReviewInput, IssueSplitInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueTimeline, IssueUpdate, IssueUpdateInput, MorningDigest, Next,
     Preview, RepoHealth, Run, Session, StuckReason,
 };
@@ -974,11 +974,16 @@ impl Board {
         Ok(changes)
     }
 
-    pub(crate) async fn issue_history_list_endpoint_async(&self) -> Result<Vec<IssueHistory>, ApiError> {
+    /// Every issue with its sessions and its board projection; `channels` name the agents on duty there.
+    pub(crate) async fn issue_history_list_endpoint_async(&self, channels: &[Channel], clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
         let issues = self.issues_async().await.map_err(api)?;
         let active_sessions = self.sessions_async().await.map_err(api)?;
+        let mut by_issue = vibevalley_core::status::board_summary(&issues, &active_sessions, channels, Some(clock.now_ms())).by_issue;
         let mut out = Vec::with_capacity(issues.len());
         for issue in issues {
+            let Some(summary) = by_issue.remove(&issue.id) else {
+                continue;
+            };
             let ids: Vec<String> = issue.executions().map(|e| e.session().to_string()).collect();
             let mut sessions: Vec<Session> = ids.iter().filter_map(|id| active_sessions.iter().find(|x| &x.id == id).cloned()).collect();
             for id in &ids {
@@ -991,6 +996,7 @@ impl Board {
             let missing_sessions = ids.iter().filter(|id| !sessions.iter().any(|x| &x.id == *id)).cloned().collect();
             out.push(IssueHistory {
                 issue,
+                summary,
                 sessions,
                 missing_sessions,
             });

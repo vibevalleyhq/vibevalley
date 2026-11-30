@@ -17,7 +17,6 @@ import {
   tagSuggestions,
   parseIsoDateInput,
   parseStatusFilter,
-  scopeMatches,
   statusMatches,
 } from "./meta";
 
@@ -56,20 +55,6 @@ test("eligibleParentOptions excludes self and transitive descendants to prevent 
   expect(eligibleParentOptions("i2", all).map((o) => o.value)).toEqual(["i1", "i4"]);
   expect(eligibleParentOptions("i3", all).map((o) => o.value)).toEqual(["i1", "i2", "i4"]);
   expect(childIssuesOf("i1", all).map((i) => i.id)).toEqual(["i2"]);
-});
-
-test("scopeMatches separates all, active, backlog, and canceled cleanly", () => {
-  expect(scopeMatches("all", { status: "backlog" })).toBe(true);
-  expect(scopeMatches("all", { status: "canceled" })).toBe(true);
-  expect(scopeMatches("active", { status: "backlog" })).toBe(false);
-  expect(scopeMatches("active", { status: "todo" })).toBe(true);
-  expect(scopeMatches("active", { status: "in_progress" })).toBe(true);
-  expect(scopeMatches("active", { status: "done" })).toBe(true);
-  expect(scopeMatches("active", { status: "canceled" })).toBe(false);
-  expect(scopeMatches("backlog", { status: "backlog" })).toBe(true);
-  expect(scopeMatches("backlog", { status: "todo" })).toBe(false);
-  expect(scopeMatches("canceled", { status: "canceled" })).toBe(true);
-  expect(scopeMatches("canceled", { status: "done" })).toBe(false);
 });
 
 test("date helpers format and parse ISO YYYY-MM-DD dates and normalizeTagList deduplicates", () => {

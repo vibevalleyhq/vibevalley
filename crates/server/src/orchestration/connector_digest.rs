@@ -806,6 +806,7 @@ mod tests {
             stuck: None,
             lead: None,
             acts: vec![],
+            prompt: None,
         };
 
         let ev = personal_event_for_issue(&issue, None, 2_000, None).unwrap();
@@ -863,6 +864,7 @@ mod tests {
             stuck: None,
             lead: None,
             acts: vec![],
+            prompt: None,
         };
         issue.questions = vec![
             Question {
