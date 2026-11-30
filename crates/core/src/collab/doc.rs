@@ -1363,7 +1363,7 @@ fn doc_block_primary_text(kind: &BlockKind) -> Option<&str> {
         | BlockKind::Toggle { text, .. } => Some(text.as_str()),
         BlockKind::Code { code, .. } => Some(code.as_str()),
         BlockKind::Math { expression, .. } => Some(expression.as_str()),
-        BlockKind::Typst { source, .. } | BlockKind::Diagram { source, .. } => Some(source.as_str()),
+        BlockKind::Diagram { source, .. } => Some(source.as_str()),
         BlockKind::List { .. }
         | BlockKind::Kpi { .. }
         | BlockKind::Chart { .. }
@@ -1396,7 +1396,7 @@ fn primary_text_json_key(kind: &BlockKind) -> Option<&'static str> {
         | BlockKind::Toggle { .. } => Some("text"),
         BlockKind::Code { .. } => Some("code"),
         BlockKind::Math { .. } => Some("expression"),
-        BlockKind::Typst { .. } | BlockKind::Diagram { .. } => Some("source"),
+        BlockKind::Diagram { .. } => Some("source"),
         BlockKind::List { .. }
         | BlockKind::Kpi { .. }
         | BlockKind::Chart { .. }
@@ -1528,7 +1528,7 @@ fn rebuild_doc_block_from_snapshot(
         "math" => {
             obj.insert("expression".into(), Value::String(text_val));
         }
-        "typst" | "diagram" => {
+        "diagram" => {
             obj.insert("source".into(), Value::String(text_val));
         }
         _ => {}

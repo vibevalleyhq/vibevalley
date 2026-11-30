@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+mod command;
 pub mod history;
 pub mod hooks;
 mod input;

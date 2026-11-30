@@ -1,12 +1,12 @@
-//! Native Typst PDF export handler (`note.export.pdf`).
+//! `note.export.html`: a `doc` note as one self-contained, print-ready HTML file under `<home>/exports/`.
 
 use std::path::{Path, PathBuf};
 
 use tokio::io::AsyncWriteExt;
 use vibevalley_core::note::doc::parse_doc_document;
+use vibevalley_export::{DocHtmlInput, render_doc_html};
 use vibevalley_i18n::t;
-use vibevalley_protocol::{ApiError, BizCode, NoteExportPdfRequest, NoteExportPdfResult, NoteType};
-use vibevalley_typst::{DocPdfInput, export_doc_to_pdf};
+use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
 use super::{Manager, note_type_of, q, refused};
 
@@ -18,12 +18,12 @@ fn sanitize_export_stem(id: &str) -> String {
     if cleaned.is_empty() { "note".to_owned() } else { cleaned }
 }
 
-async fn write_pdf_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+async fn write_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
     let parent = target
         .parent()
         .ok_or_else(|| ApiError::new(BizCode::InternalError, "export target missing parent dir"))?;
     tokio::fs::create_dir_all(parent).await.map_err(q)?;
-    let tmp = parent.join(format!(".tmp-{}.pdf", uuid::Uuid::now_v7()));
+    let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::now_v7()));
     {
         let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await.map_err(q)?;
         f.write_all(bytes).await.map_err(q)?;
@@ -36,7 +36,7 @@ async fn write_pdf_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiEr
     Ok(())
 }
 
-pub(super) async fn export_pdf_async(mgr: &Manager, req: &NoteExportPdfRequest) -> Result<NoteExportPdfResult, ApiError> {
+pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
     if req.version.is_none() {
         mgr.flush_pending_writes_async(&req.id).await;
     }
@@ -81,10 +81,11 @@ pub(super) async fn export_pdf_async(mgr: &Manager, req: &NoteExportPdfRequest) 
 
     let preset = req.preset.unwrap_or_default();
     let include_speaker_notes = req.include_speaker_notes.unwrap_or(false);
+    let print = req.print.unwrap_or(false);
     let title = row.title.clone();
 
-    let exported = crate::log::spawn_blocking_traced(move || {
-        export_doc_to_pdf(&DocPdfInput {
+    let html = crate::log::spawn_blocking_traced(move || {
+        render_doc_html(&DocHtmlInput {
             title: &title,
             blocks: &doc.blocks,
             note_dir: Some(&note_dir),
@@ -92,30 +93,26 @@ pub(super) async fn export_pdf_async(mgr: &Manager, req: &NoteExportPdfRequest) 
             cover_focal_y,
             preset,
             include_speaker_notes,
+            print,
         })
     })
     .await
-    .map_err(|e| ApiError::new(BizCode::InternalError, format!("pdf worker failed: {e}")))?
-    .map_err(|msg| ApiError::new(BizCode::InternalError, format!("pdf export failed: {msg}")))?;
+    .map_err(|e| ApiError::new(BizCode::InternalError, format!("html export worker failed: {e}")))?;
 
     let home_dir = live_note_dir
         .parent()
         .and_then(|p| p.parent())
         .map(Path::to_path_buf)
         .unwrap_or_else(std::env::temp_dir);
-    let filename = format!("{}_{}.pdf", sanitize_export_stem(&row.id), preset.as_str());
+    let filename = format!("{}_{}.html", sanitize_export_stem(&row.id), preset.as_str());
     let out_path = home_dir.join("exports").join(&filename);
-    write_pdf_atomic_async(&out_path, &exported.bytes).await?;
+    write_atomic_async(&out_path, html.as_bytes()).await?;
 
     let canonical_out = tokio::fs::canonicalize(&out_path).await.unwrap_or(out_path);
-    let bytes = exported.bytes.len() as u64;
-
-    Ok(NoteExportPdfResult {
+    Ok(NoteExportHtmlResult {
         path: canonical_out.to_string_lossy().into_owned(),
-        url: format!("/api/v1/note/{}/export.pdf?preset={}", row.id, preset.as_str()),
+        url: format!("/api/v1/note/{}/export.html?preset={}", row.id, preset.as_str()),
         filename,
-        bytes,
-        page_count: exported.page_count,
-        bookmark_count: exported.bookmark_count,
+        bytes: html.len() as u64,
     })
 }

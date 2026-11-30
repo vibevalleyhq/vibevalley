@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use portable_pty::CommandBuilder;
+use crate::command::CommandBuilder;
 
 use super::*;
 use crate::{Rgb, SpawnOptions, TermEvent, TermSession, TermSize, Theme};

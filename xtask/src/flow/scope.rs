@@ -65,7 +65,7 @@ impl StepId {
         use Inputs::{Everything, Paths};
         match self {
             StepId::RustClippy | StepId::RustNextest | StepId::RustDoctest | StepId::RustLoom => Paths(&[RUST]),
-            StepId::BuildServerFake | StepId::BuildCli => Paths(&[RUST]),
+            StepId::BuildServerFake | StepId::BuildCli | StepId::AuditDepsBudget => Paths(&[RUST]),
             StepId::VerifyServerTest => Paths(&[RUST, RELEASE, NODE]),
             StepId::PackagesTest => Paths(&[PACKAGES, NODE]),
             StepId::MacNshCheck

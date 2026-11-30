@@ -296,7 +296,7 @@ impl Router {
             E::NoteCollabImport => on!(p, NoteCollabImport, |r| note.collab_import_for_caller_async(ctx, &r).await?),
             E::NoteCoverSet => on!(p, NoteCoverSet, |r| note.set_cover_async(&r).await?),
             E::NoteAssetImport => on!(p, NoteAssetImport, |r| note.import_asset_async(&r).await?),
-            E::NoteExportPdf => on!(p, NoteExportPdf, |r| note.export_pdf_async(&r).await?),
+            E::NoteExportHtml => on!(p, NoteExportHtml, |r| note.export_html_async(&r).await?),
             E::NoteEmbedUnfurl => on!(p, NoteEmbedUnfurl, |r| note.unfurl_embed_async(&r).await?),
             E::ConnectorLogin => on!(p, ConnectorLogin, |r| c.connector.handle_login(r).await?),
             E::ConnectorVerify => on!(p, ConnectorVerify, |r| c.connector.handle_verify(r).await?),

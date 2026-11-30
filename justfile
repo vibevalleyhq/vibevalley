@@ -138,6 +138,11 @@ audit-uml:
 audit-deps-ui:
     {{ xtask }} deps ui --strict
 
+# Third-party crates and duplicate versions in the macOS build, against shrink-only ceilings.
+[group('audit')]
+audit-deps-budget:
+    {{ xtask }} deps-budget
+
 # Rust <-> TS structural drift, from the Rust side.
 [group('audit')]
 audit-rust-ssot:

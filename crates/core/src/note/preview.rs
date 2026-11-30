@@ -308,25 +308,6 @@ fn collect_doc_summary(
                     });
                 }
             }
-            BlockKind::Typst { title, source } => {
-                let clean_title = collapse_whitespace(title.as_deref().unwrap_or(""));
-                let first = source.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-                let summary = if !clean_title.is_empty() {
-                    clean_title
-                } else if !first.is_empty() {
-                    format!("typst: {first}")
-                } else {
-                    "typst".to_owned()
-                };
-                if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {
-                    outline.push(NotePreviewOutlineItem {
-                        depth: 0,
-                        text: truncate_chars(&summary, 80),
-                        kind: "typst".to_owned(),
-                        checked: None,
-                    });
-                }
-            }
             BlockKind::SvgArtifact { title, .. } => {
                 let summary = collapse_whitespace(title.as_deref().unwrap_or("Interactive SVG"));
                 if !summary.is_empty() && outline.len() < OUTLINE_MAX_ITEMS {

@@ -65,7 +65,6 @@ import {
   ToggleBlockView,
 } from "./StructuredBlocks";
 import { SvgArtifactBlockView } from "./SvgArtifactBlockView";
-import { TypstBlockView } from "./TypstBlockView";
 import { WidgetBlockView } from "./WidgetBlockView";
 
 export type { BlockEditorProbeSnapshot, BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
@@ -536,12 +535,6 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
       return (
         <If when={props.block.type === "math" ? props.block : undefined}>
           {(b) => <MathBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
-        </If>
-      );
-    case "typst":
-      return (
-        <If when={props.block.type === "typst" ? props.block : undefined}>
-          {(b) => <TypstBlockView block={b()} onUpdate={(next) => props.onUpdateBlock(b().id, next)} />}
         </If>
       );
     case "svgArtifact":

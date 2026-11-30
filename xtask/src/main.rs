@@ -6,6 +6,7 @@ pub mod arch_metrics;
 mod boundaries;
 mod changed;
 mod deps;
+mod deps_budget;
 mod flow;
 mod map;
 mod qa;
@@ -41,6 +42,8 @@ enum Cmd {
     Boundaries,
     /// Async and concurrency ratchets.
     Ratchets,
+    /// Third-party crates the macOS build compiles, and how many in more than one version, against exact ceilings.
+    DepsBudget,
     /// Check that the generated TypeScript contract matches crates/protocol, or write it with --write.
     Protocol {
         #[arg(long)]
@@ -147,6 +150,7 @@ fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
         Cmd::Flow { cmd } => flow::run(root, cmd),
         Cmd::Boundaries => boundaries::run(root),
         Cmd::Ratchets => ratchets::run(root),
+        Cmd::DepsBudget => deps_budget::run(root),
         Cmd::Protocol { write } => protocol(root, write),
         Cmd::Loom { package } => loom(root, package.as_deref()),
         Cmd::ArchAudit(p) => arch_audit::run(root, &p.args),

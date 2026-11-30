@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { Note, NotePdfPreset } from "@vibevalley/protocol";
+import type { Note, NoteExportPreset } from "@vibevalley/protocol";
 
 import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
@@ -11,21 +11,31 @@ function safeExportStem(title: string): string {
   return (title.trim() || "note").replace(/[\\/:*?"<>|]/gu, "-");
 }
 
-/** Compiles a `doc` note to vector PDF via `note.export.pdf` and prompts the host Save dialog. */
-export async function exportNotePdf(
-  note: Note,
-  preset: NotePdfPreset,
-  opts?: { readonly version?: number | undefined; readonly includeSpeakerNotes?: boolean | undefined },
-): Promise<boolean> {
-  const res = await api.note.export.pdf({
+type ExportOptions = { readonly version?: number | undefined; readonly includeSpeakerNotes?: boolean | undefined };
+
+function exportHtml(note: Note, preset: NoteExportPreset, print: boolean, opts?: ExportOptions) {
+  return api.note.export.html({
     id: note.id,
     preset,
+    print,
     ...(opts?.version !== undefined && opts.version > 0 ? { version: opts.version } : {}),
     ...(opts?.includeSpeakerNotes !== undefined ? { includeSpeakerNotes: opts.includeSpeakerNotes } : {}),
   });
-  const saved = await saveFile(res.path, res.filename);
+}
+
+/** Writes a `doc` note as a print-ready page and opens it in the browser, whose print dialog saves it as PDF. */
+export async function exportNotePdf(note: Note, preset: NoteExportPreset, opts?: ExportOptions): Promise<void> {
+  const res = await exportHtml(note, preset, true, opts);
+  await api.host.openFile({ path: res.path });
+  toast(t("web.note.export.printReady"));
+}
+
+/** Writes a `doc` note as one self-contained HTML file and prompts the host Save dialog. */
+export async function exportNoteHtml(note: Note, opts?: ExportOptions): Promise<boolean> {
+  const res = await exportHtml(note, "doc", false, opts);
+  const saved = await saveFile(res.path, `${safeExportStem(note.title)}.html`);
   if (saved.saved) {
-    toast(t("web.note.export.pdfReady", { pages: res.pageCount }));
+    toast(t("web.note.export.htmlReady"));
   }
   return saved.saved;
 }

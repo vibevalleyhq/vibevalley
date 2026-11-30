@@ -1280,11 +1280,10 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
         source: "flowchart LR\n  A[Offer Signed] --> B[Admin Laptop + Badge]\n  B --> C[Mentor + Repo Access]\n  C --> D[Week-1 Checkin]",
       },
       {
-        id: "b_typst",
-        type: "typst",
-        title: "网关稳态延迟与容量边界公式（Typst 矢量排版）",
-        source:
-          '#table(\n  columns: (auto, 1fr, auto),\n  stroke: (x: none, y: 0.5pt),\n  table.header([*指标*], [*表达式*], [*目标*]),\n  [稳态上界], [$ T_"p99" <= T_0 + lambda / (mu - lambda) $], [< 8.0 ms],\n  [连接池余量], [$ rho = N_"active" / N_"max" $], [< 0.65],\n)',
+        id: "b_gateway_bound",
+        type: "math",
+        expression: "T_{p99} \\le T_0 + \\frac{\\lambda}{\\mu - \\lambda}",
+        display: true,
       },
       { id: "b_w5_svg_h2", type: "heading", level: 2, text: "交互式架构诠释画布与联动状态控件" },
       {
