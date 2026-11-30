@@ -56,18 +56,19 @@ async function mountChat(density: ScenarioDensity, configure?: (fake: FakeHost) 
   return { app, fake };
 }
 
-test("sidebarChannelsOf pins the default channel first and sorts channels and directs by recent activity", () => {
+test("sidebarChannelsOf keeps the order the collab slice sends and picks open channels and directs by filter", () => {
+  // In the order crates/core sort_channels_for_sidebar gives: default, then by recent activity, then archived.
   const chat: Chat = {
     channels: [
-      makeChannel("old-group", { at: SCENARIO_NOW - 120 * min }),
+      makeChannel("general", { default: true, at: SCENARIO_NOW - 200 * min }),
+      makeChannel("t1", { type: "thread", parent: "general", at: SCENARIO_NOW - 1 * min }),
       makeDirect("dm-orc", "全能主助手", "orchestrator", {
         at: SCENARIO_NOW - 50 * min,
         last: { from: "orchestrator", name: "全能主助手", text: "你好", at: SCENARIO_NOW - 2 * min },
       }),
-      makeChannel("general", { default: true, at: SCENARIO_NOW - 200 * min }),
       makeDirect("dm-worker", "小林", agentParticipant("xiaolin"), { at: SCENARIO_NOW - 10 * min }),
+      makeChannel("old-group", { at: SCENARIO_NOW - 120 * min }),
       makeChannel("archived-group", { archived: SCENARIO_NOW - 5 * min, at: SCENARIO_NOW - 1 * min }),
-      makeChannel("t1", { type: "thread", parent: "general", at: SCENARIO_NOW - 1 * min }),
     ],
     userMentions: [],
   };
@@ -112,7 +113,7 @@ test("Sidebar renders a unified chat list without session section, filters chann
   };
   const state: SliceBundle = {
     ...base.state,
-    collab: { ...base.state.collab, chat: customChat, channelSummary: undefined },
+    collab: { ...base.state.collab, chat: customChat, channelSummary: { unreadTotal: 3, unreadUnder: { general: 3 } } },
   };
   const { app, fake } = await mountChat("typical", undefined, { state });
   await fake.pumpUntil(app, () => app.count("id:channels-side") === 1);
@@ -232,7 +233,7 @@ test("Chat localizes raw runtime API-key error in channel sidebar preview, threa
         userMentions: [],
         channels: [general, thread],
       },
-      channelSummary: undefined,
+      channelSummary: { unreadTotal: 0, unreadUnder: {} },
     },
   };
   const { app, fake } = await mountChat(

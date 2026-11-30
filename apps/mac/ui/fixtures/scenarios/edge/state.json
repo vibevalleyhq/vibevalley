@@ -2287,23 +2287,6 @@
     "chat": {
       "channels": [
         {
-          "id": "dm-orch",
-          "type": "direct",
-          "default": false,
-          "peer": "profile:orchestrator",
-          "orchestrator": "orchestrator",
-          "category": "",
-          "position": 1,
-          "notify": "all",
-          "name": "助手",
-          "description": "",
-          "subjectKind": null,
-          "replies": 0,
-          "unread": 2,
-          "title": "助手",
-          "at": 1795194263624
-        },
-        {
           "id": "general",
           "type": "channel",
           "default": true,
@@ -2343,6 +2326,23 @@
           "unread": 37,
           "title": "PR 校验失败排查",
           "at": 1795194323624
+        },
+        {
+          "id": "dm-orch",
+          "type": "direct",
+          "default": false,
+          "peer": "profile:orchestrator",
+          "orchestrator": "orchestrator",
+          "category": "",
+          "position": 1,
+          "notify": "all",
+          "name": "助手",
+          "description": "",
+          "subjectKind": null,
+          "replies": 0,
+          "unread": 2,
+          "title": "助手",
+          "at": 1795194263624
         }
       ],
       "userMentions": [

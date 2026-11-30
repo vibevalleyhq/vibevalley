@@ -4,6 +4,7 @@ import { t } from "@vibevalley/i18n";
 import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
 import { channelLabel } from "@vibevalley/protocol/rules";
 import { messageId } from "@vibevalley/protocol/schema";
+import { mergeChannelMessages } from "@vibevalley/protocol/store";
 
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
@@ -16,18 +17,6 @@ interface OptimisticChannelMessage {
   readonly channelId: string;
   readonly sendKey: string;
   readonly message: ChatMessage;
-}
-
-function mergeMessages(existing: readonly ChatMessage[], incoming: readonly ChatMessage[]): ChatMessage[] {
-  const byId = new Map<string, ChatMessage>();
-  for (const msg of existing) byId.set(msg.id, msg);
-  for (const msg of incoming) {
-    const prev = byId.get(msg.id);
-    if (!prev || msg.revision >= prev.revision) {
-      byId.set(msg.id, msg);
-    }
-  }
-  return [...byId.values()].toSorted((a, b) => a.number - b.number);
 }
 
 export function ChannelsTab(props: {
@@ -104,7 +93,7 @@ export function ChannelsTab(props: {
     loading.set(true);
 
     const applyReloadedMessages = (reloaded: readonly ChatMessage[]) => {
-      const ordered = mergeMessages([], reloaded);
+      const ordered = mergeChannelMessages([], reloaded);
       messages.set(ordered);
       const reloadedKeys = new Set(ordered.map((m) => m.sendKey).filter((k): k is string => k !== undefined));
       if (reloadedKeys.size > 0) {
@@ -117,7 +106,7 @@ export function ChannelsTab(props: {
       try {
         const listed = await props.session.api.channel.message.list({ id: channelId, limit: 50 }, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        const ordered = mergeMessages([], listed);
+        const ordered = mergeChannelMessages([], listed);
         messages.set(ordered);
         for (const msg of ordered) {
           if (msg.revision > maxRevision) maxRevision = msg.revision;
@@ -138,7 +127,7 @@ export function ChannelsTab(props: {
           switch (ev._tag) {
             case "Message": {
               const incoming = ev.message;
-              messages.update((prev) => mergeMessages(prev, [incoming]));
+              messages.update((prev) => mergeChannelMessages(prev, [incoming]));
               pendingMessages.update((prev) => {
                 let matched = false;
                 return prev.filter((item) => {

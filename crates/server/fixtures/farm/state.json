@@ -651,6 +651,12 @@
       ],
       "userMentions": []
     },
+    "channelSummary": {
+      "unreadTotal": 1,
+      "unreadUnder": {
+        "farm-chat": 1
+      }
+    },
     "connectors": []
   },
   "inbox": {
@@ -661,7 +667,11 @@
   },
   "ops": {
     "seq": 1,
-    "crons": []
+    "crons": [],
+    "mediaSummary": {
+      "activeCount": 0,
+      "activeIds": []
+    }
   },
   "farm": {
     "seq": 1,

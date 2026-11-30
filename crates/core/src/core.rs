@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use vibevalley_i18n::t;
 use vibevalley_protocol::*;
 
-use crate::channel::{with_channel, with_message, with_user_mentions};
+use crate::channel::{sort_channels_for_sidebar, with_channel, with_message, with_user_mentions};
 use crate::game::{effects_of, empty_play, free_station, play_of, played_doing, played_run, stationed, view_of};
 use crate::inbox::inbox;
 use crate::rules::{farm_of, phase_words};
@@ -458,11 +458,15 @@ pub fn sessions_slice(state: &SpaceState, seq: i64) -> SessionsSlice {
 }
 
 pub fn collab_slice(state: &SpaceState, seq: i64) -> CollabSlice {
-    let channels = state.chat.as_ref().map_or(&[][..], |c| &c.channels[..]);
+    let chat = state.chat.clone().map(|mut c| {
+        sort_channels_for_sidebar(&mut c.channels);
+        c
+    });
+    let channels = chat.as_ref().map_or(&[][..], |c| &c.channels[..]);
     CollabSlice {
         seq,
-        chat: state.chat.clone(),
-        channel_summary: Some(channel_summary(channels)),
+        channel_summary: channel_summary(channels),
+        chat,
         connectors: state.connectors.clone(),
     }
 }
@@ -481,7 +485,7 @@ pub fn ops_slice(state: &SpaceState, seq: i64) -> OpsSlice {
         seq,
         crons: state.crons.iter().map(cron_view).collect(),
         media: state.media.clone(),
-        media_summary: Some(media_summary(state.media.as_deref())),
+        media_summary: media_summary(state.media.as_deref()),
     }
 }
 
@@ -839,11 +843,11 @@ mod tests {
         assert_eq!(board.max_running, MAX_RUNNING as i64);
         assert!(board.by_issue.is_empty());
 
-        let media = bundle.ops.media_summary.as_ref().expect("media_summary");
+        let media = &bundle.ops.media_summary;
         assert_eq!(media.active_count, 0);
         assert!(media.active_ids.is_empty());
 
-        let channel = bundle.collab.channel_summary.as_ref().expect("channel_summary");
+        let channel = &bundle.collab.channel_summary;
         assert_eq!(channel.unread_total, 0);
         assert!(channel.unread_under.is_empty());
     }

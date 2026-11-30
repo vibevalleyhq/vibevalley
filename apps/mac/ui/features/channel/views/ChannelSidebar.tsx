@@ -123,9 +123,8 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
   const menuOpen = signal(false);
   const items = computed(() => sidebarChannelsOf(chat(), filter()));
   const archived = computed(() => archivedOf(chat()));
-  const channelSummary = computed(() => (chat() === collab()?.chat ? collab()?.channelSummary : undefined));
-  const totalUnread = computed(() => unreadTotal(chat(), channelSummary()));
-  const unreadOf = (c: Channel) => unreadUnder(chat(), c, channelSummary());
+  const totalUnread = computed(() => unreadTotal(collab()?.channelSummary));
+  const unreadOf = (c: Channel) => unreadUnder(c, collab()?.channelSummary);
   const archivedUnread = computed(() => archived().reduce((sum, c) => sum + unreadOf(c), 0));
   const lacks = computed(() => {
     const readiness = ready(settings, undefined)?.readiness.orchestrator;

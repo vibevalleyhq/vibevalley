@@ -1484,7 +1484,7 @@ export const SessionsSlice = z.object({
 export const CollabSlice = z.object({
   seq: z.number(),
   chat: z.exactOptional(Chat),
-  channelSummary: z.exactOptional(ChannelSummary),
+  channelSummary: ChannelSummary,
   connectors: z.array(ConnectorStatus),
 }) satisfies Codec<T.CollabSlice>;
 export const InboxSlice = z.object({
@@ -1518,7 +1518,7 @@ export const OpsSlice = z.object({
   seq: z.number(),
   crons: z.array(CronView),
   media: z.exactOptional(z.array(MediaJob)),
-  mediaSummary: z.exactOptional(MediaSummary),
+  mediaSummary: MediaSummary,
 }) satisfies Codec<T.OpsSlice>;
 export const FarmLevel = z.object({
   level: z.number(),

@@ -123,6 +123,7 @@ export function rustRuleNames(): ReadonlySet<string> {
 /** TS twins of a Rust function that are meant to exist, each pinned to Rust by a shared golden. */
 const SANCTIONED_TWINS: ReadonlyMap<string, string> = new Map([
   ["applyChatDelta", "the client half of the chat fold; crates/protocol/golden/chat_watch.json pins it to crates/core chat_watch"],
+  ["mergeChannelMessages", "the client half of a channel follower's merge; crates/protocol/golden/channel_messages.json pins it to crates/core channel"],
 ]);
 
 /**

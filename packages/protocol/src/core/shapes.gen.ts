@@ -45,11 +45,15 @@ export type BoardSlice = { seq: number, issues: Array<Issue>, boardSummary?: Boa
 
 export type SessionsSlice = { seq: number, sessions: Array<SessionView>, machines: Array<Machine>, };
 
-export type CollabSlice = { seq: number, chat?: Chat, channelSummary?: ChannelSummary, connectors: Array<ConnectorStatus>, };
+export type CollabSlice = { seq: number,
+/**
+ * Channels in sidebar order (`vibevalley_core::channel::sort_channels_for_sidebar`): pages filter, never re-sort.
+ */
+chat?: Chat, channelSummary: ChannelSummary, connectors: Array<ConnectorStatus>, };
 
 export type InboxSlice = { seq: number, items: Array<InboxItem>, call: CallState, callReason: string, };
 
-export type OpsSlice = { seq: number, crons: Array<CronView>, media?: Array<MediaJob>, mediaSummary?: MediaSummary, };
+export type OpsSlice = { seq: number, crons: Array<CronView>, media?: Array<MediaJob>, mediaSummary: MediaSummary, };
 
 /**
  * Offline snapshot, scenario, and fixture bundle; never served as an HTTP endpoint.

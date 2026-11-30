@@ -1,6 +1,7 @@
 import {
   type ChatProjectionDelta,
   type ChatSessionProjection,
+  type ChatMessage,
   type ChatTelemetry,
   type Session,
   type SessionInteractionRequest,
@@ -165,6 +166,21 @@ export function applyChatDelta(chat: ChatSessionProjection, delta: ChatProjectio
     telemetry: delta.telemetry,
     ...(delta.latestTodos !== undefined ? { latestTodos: delta.latestTodos } : {}),
   };
+}
+
+/**
+ * What a follower of one channel holds after `more` arrives (a `channel.message.list` page or a `channel.follow` event):
+ * one copy per message number, ascending. An arriving copy replaces the held one unless its `revision` is older, since a
+ * page read and an event can cross in flight. Held to `merge_channel_messages` in `crates/core/src/channel.rs` by
+ * `crates/protocol/golden/channel_messages.json`.
+ */
+export function mergeChannelMessages(held: readonly ChatMessage[], more: readonly ChatMessage[]): ChatMessage[] {
+  const byNumber = new Map(held.map((m) => [m.number, m]));
+  for (const m of more) {
+    const had = byNumber.get(m.number);
+    if (had === undefined || m.revision >= had.revision) byNumber.set(m.number, m);
+  }
+  return [...byNumber.values()].toSorted((a, b) => a.number - b.number);
 }
 
 /** A `SessionWatchEvent` placed into the watched session: the server's state, its chat snapshot, or a chat delta. */

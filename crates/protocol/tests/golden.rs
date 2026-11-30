@@ -133,6 +133,7 @@ fn slice_bundle_and_slices_round_trip() {
     });
     let collab = serde_json::json!({
         "seq": seq,
+        "channelSummary": { "unreadTotal": 0, "unreadUnder": {} },
         "connectors": state["connectors"],
     });
     let inbox = serde_json::json!({
@@ -144,6 +145,7 @@ fn slice_bundle_and_slices_round_trip() {
     let ops = serde_json::json!({
         "seq": seq,
         "crons": state["crons"],
+        "mediaSummary": { "activeCount": 0, "activeIds": [] },
     });
     let farm = serde_json::json!({
         "seq": seq,

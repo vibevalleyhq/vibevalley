@@ -1277,37 +1277,6 @@
     "chat": {
       "channels": [
         {
-          "id": "design",
-          "type": "channel",
-          "default": false,
-          "orchestrator": "orchestrator",
-          "category": "",
-          "position": 1,
-          "notify": "all",
-          "name": "design",
-          "description": "UI 与设计系统",
-          "subjectKind": null,
-          "replies": 0,
-          "title": "design",
-          "at": 1795190843624
-        },
-        {
-          "id": "dm-laozhou",
-          "type": "direct",
-          "default": false,
-          "peer": "profile:laozhou",
-          "orchestrator": "orchestrator",
-          "category": "",
-          "position": 1,
-          "notify": "all",
-          "name": "老周",
-          "description": "",
-          "subjectKind": null,
-          "replies": 0,
-          "title": "老周",
-          "at": 1795193843624
-        },
-        {
           "id": "general",
           "type": "channel",
           "default": true,
@@ -1346,6 +1315,37 @@
           "replies": 4,
           "title": "登录过期讨论",
           "at": 1795194143624
+        },
+        {
+          "id": "dm-laozhou",
+          "type": "direct",
+          "default": false,
+          "peer": "profile:laozhou",
+          "orchestrator": "orchestrator",
+          "category": "",
+          "position": 1,
+          "notify": "all",
+          "name": "老周",
+          "description": "",
+          "subjectKind": null,
+          "replies": 0,
+          "title": "老周",
+          "at": 1795193843624
+        },
+        {
+          "id": "design",
+          "type": "channel",
+          "default": false,
+          "orchestrator": "orchestrator",
+          "category": "",
+          "position": 1,
+          "notify": "all",
+          "name": "design",
+          "description": "UI 与设计系统",
+          "subjectKind": null,
+          "replies": 0,
+          "title": "design",
+          "at": 1795190843624
         }
       ],
       "userMentions": [

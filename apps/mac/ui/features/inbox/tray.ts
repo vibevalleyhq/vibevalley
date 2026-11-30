@@ -12,7 +12,7 @@ export function traySummary(slices: {
 }): HostTrayPayload {
   const working = (slices.sessions?.sessions ?? []).filter((h) => h.role === "worker" && !isFreeUserSession(h) && h.phase._tag === "working").length;
   const waiting = slices.inbox.items.flatMap((c) => (c.words.tray ? [c.words.tray] : []));
-  const unread = unreadTotal(slices.collab?.chat, slices.collab?.channelSummary);
+  const unread = unreadTotal(slices.collab?.channelSummary);
   const lines = [
     slices.inbox.call === "live" ? (working > 0 ? t("web.inbox.tray.working", { n: working }) : t("web.inbox.tray.idle")) : t("web.inbox.tray.off"),
     ...waiting,
