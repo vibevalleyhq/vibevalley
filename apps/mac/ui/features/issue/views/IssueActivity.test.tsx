@@ -181,7 +181,7 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
     newestSeq: 5,
     trajectory: {
       shown: shownEvents1,
-      runs: [{ run: "r1", steps: shownEvents1 }],
+      runs: [{ run: "r1", steps: shownEvents1, summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 10_000, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: { runs: [], spans: [] },
       summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 10_000, input: 0, cacheRead: 0, output: 0 },
       stepDurations: [
@@ -297,7 +297,7 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
     newestSeq: 2,
     trajectory: {
       shown: [events[1]],
-      runs: [{ run: "r-draft", steps: [events[1]] }],
+      runs: [{ run: "r-draft", steps: [events[1]], summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: { runs: [], spans: [] },
       summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
       stepDurations: [{ seq: 2, durationMs: 0 }],

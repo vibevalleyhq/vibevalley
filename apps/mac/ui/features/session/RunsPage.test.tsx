@@ -128,9 +128,9 @@ test("RunsPage shows active rail bar, strips collapsed prompt scaffolding while 
     newestSeq: 2,
     trajectory: {
       shown: [ev1, ev2],
-      runs: [{ run: "r1", asked: ev1, steps: [ev2] }],
+      runs: [{ run: "r1", asked: ev1, steps: [ev2], summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: {
-        runs: [[SCENARIO_NOW - 10_000, SCENARIO_NOW - 10_000]],
+        runs: [{ start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 10_000, share: 1 }],
         spans: [
           { lane: "asked", start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 10_000, seq: 1 },
           { lane: "model", start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 10_000, seq: 2 },
@@ -205,9 +205,9 @@ test("RunsPage localizes raw runtime API-key errors in trajectory step summaries
     newestSeq: 2,
     trajectory: {
       shown: [errEv1, errEv2],
-      runs: [{ run: "r1", asked: errEv1, steps: [errEv2] }],
+      runs: [{ run: "r1", asked: errEv1, steps: [errEv2], summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: {
-        runs: [[SCENARIO_NOW - 10_000, SCENARIO_NOW - 9_000]],
+        runs: [{ start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 9_000, share: 1 }],
         spans: [{ lane: "asked", start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 9_000, seq: 1 }],
       },
       summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
@@ -273,13 +273,18 @@ test("Trajectory supports click-to-inspect structured drawers, waterfall click-t
     trajectory: {
       shown: trShown,
       runs: [
-        { run: "r1", asked: trShown[0], steps: [trShown[1], trShown[2], trShown[3]] },
-        { run: "r2", asked: trShown[4], steps: [trShown[5]] },
+        {
+          run: "r1",
+          asked: trShown[0],
+          steps: [trShown[1], trShown[2], trShown[3]],
+          summary: { runs: 1, steps: 4, modelMs: 1_500, toolMs: 1_500, input: 0, cacheRead: 0, output: 0 },
+        },
+        { run: "r2", asked: trShown[4], steps: [trShown[5]], summary: { runs: 1, steps: 2, modelMs: 1_000, toolMs: 0, input: 0, cacheRead: 0, output: 0 } },
       ],
       waterfall: {
         runs: [
-          [SCENARIO_NOW - 20_000, SCENARIO_NOW - 16_000],
-          [SCENARIO_NOW - 10_000, SCENARIO_NOW - 9_000],
+          { start: SCENARIO_NOW - 20_000, end: SCENARIO_NOW - 16_000, share: 0.8 },
+          { start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 9_000, share: 0.2 },
         ],
         spans: [
           { lane: "asked", start: SCENARIO_NOW - 20_000, end: SCENARIO_NOW - 19_000, seq: 1 },
@@ -420,8 +425,8 @@ test("RunsPage displays telemetry rollup badges, spent cost, and context meter o
         newestSeq: 3,
         trajectory: {
           shown: w2Events,
-          runs: [{ run: "r-w2", steps: w2Events }],
-          waterfall: { runs: [[SCENARIO_NOW - 5_000, SCENARIO_NOW - 3_000]], spans: [] },
+          runs: [{ run: "r-w2", steps: w2Events, summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 3_000, cacheRead: 1_000, output: 1_000 } }],
+          waterfall: { runs: [{ start: SCENARIO_NOW - 5_000, end: SCENARIO_NOW - 3_000, share: 1 }], spans: [] },
           summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 3_000, cacheRead: 1_000, output: 1_000 },
           stepDurations: [{ seq: 2, durationMs: 1_000 }],
           stepMeta: [
@@ -676,9 +681,9 @@ test("Trajectory folds empty waterfall lanes into a note and the hover-only mark
     newestSeq: 2,
     trajectory: {
       shown: [ev1, ev2],
-      runs: [{ run: "r1", asked: ev1, steps: [ev2] }],
+      runs: [{ run: "r1", asked: ev1, steps: [ev2], summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: {
-        runs: [[SCENARIO_NOW - 10_000, SCENARIO_NOW - 9_000]],
+        runs: [{ start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 9_000, share: 1 }],
         spans: [{ lane: "asked", start: SCENARIO_NOW - 10_000, end: SCENARIO_NOW - 9_000, seq: 1 }],
       },
       summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },

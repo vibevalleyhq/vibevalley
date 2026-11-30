@@ -173,14 +173,27 @@ export type SessionGetInput = { id: string, };
 
 export type SessionEventListInput = { id: string, run?: string, beforeSeq?: number, afterSeq?: number, limit?: number, };
 
-export type TrajectoryRunView = { run?: string, asked?: SessionEvent, steps: Array<SessionEvent>, };
+export type TrajectoryRunView = { run?: string, asked?: SessionEvent, steps: Array<SessionEvent>,
+/**
+ * This run's own footer numbers (`runs` is 1); idle waits between turns are not model or tool time.
+ */
+summary: TrajectorySummary, };
 
 export const TrajectoryWaterfallLaneValues = ["asked", "model", "tool"] as const;
 export type TrajectoryWaterfallLane = (typeof TrajectoryWaterfallLaneValues)[number];
 
 export type TrajectoryLaneSpan = { lane: TrajectoryWaterfallLane, start: number, end: number, seq: number, };
 
-export type TrajectoryWaterfall = { runs: Array<[number, number]>, spans: Array<TrajectoryLaneSpan>, };
+/**
+ * One run on the waterfall: its time range and its share of the track's width.
+ */
+export type TrajectoryWaterfallRun = { start: number, end: number,
+/**
+ * Fraction of the track (all shares sum to 1); extreme duration ratios are damped so short runs stay legible.
+ */
+share: number, };
+
+export type TrajectoryWaterfall = { runs: Array<TrajectoryWaterfallRun>, spans: Array<TrajectoryLaneSpan>, };
 
 export type TrajectorySummary = { runs: number, steps: number, modelMs: number, toolMs: number, input: number, cacheRead: number, output: number, };
 
