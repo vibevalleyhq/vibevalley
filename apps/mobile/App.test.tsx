@@ -21,6 +21,7 @@ import {
   TOKEN_ACCOUNT_KEY,
   type SecureTokenStore,
 } from "./src/infra/storage";
+import { emptyBoardSummary } from "./src/test/board";
 import { chatOf } from "./src/test/watch";
 
 const BASE = "http://127.0.0.1:8890";
@@ -179,6 +180,7 @@ const sampleSessionsSlice = {
 
 const sampleBoardSlice = {
   seq: 4,
+  boardSummary: emptyBoardSummary,
   issues: [
     {
       id: "issue-1",
@@ -564,7 +566,13 @@ test("all 4 tabs exercise Inbox approve/deny/answer, Channels history+follow+sen
   expect(app.shows("id:issue-row-issue-2")).toBe(false);
   expect(app.shows("id:issue-row-issue-3")).toBe(false);
 
-  await app.press("id:issue-filter-done");
+  // Active is every open status, the same set as the desktop scope and the server's unfiltered list: in_review included.
+  await app.press("id:issue-filter-active");
+  expect(app.shows("id:issue-row-issue-1")).toBe(true);
+  expect(app.shows("id:issue-row-issue-2")).toBe(true);
+  expect(app.shows("id:issue-row-issue-3")).toBe(false);
+
+  await app.press("id:issue-filter-closed");
   expect(app.shows("id:issue-row-issue-3")).toBe(true);
   expect(app.shows("id:issue-row-issue-1")).toBe(false);
 

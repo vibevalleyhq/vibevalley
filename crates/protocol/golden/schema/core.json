@@ -1798,7 +1798,25 @@
  "BoardSlice": [
   {
    "seq": 1,
-   "issues": []
+   "issues": [],
+   "boardSummary": {
+    "laneCounts": {
+     "backlog": 0,
+     "todo": 0,
+     "inProgress": 0,
+     "inReview": 0,
+     "done": 0,
+     "canceled": 0
+    },
+    "runningSlots": 0,
+    "maxRunning": 6,
+    "byIssue": {},
+    "schedule": {
+     "todayDayMs": 0,
+     "scheduled": [],
+     "unscheduledIds": []
+    }
+   }
   },
   {
    "seq": 2,
@@ -1811,6 +1829,24 @@
       "commits": 3
      }
     ]
+   },
+   "boardSummary": {
+    "laneCounts": {
+     "backlog": 0,
+     "todo": 0,
+     "inProgress": 0,
+     "inReview": 0,
+     "done": 0,
+     "canceled": 0
+    },
+    "runningSlots": 0,
+    "maxRunning": 6,
+    "byIssue": {},
+    "schedule": {
+     "todayDayMs": 0,
+     "scheduled": [],
+     "unscheduledIds": []
+    }
    }
   }
  ],
@@ -1837,6 +1873,10 @@
  "CollabSlice": [
   {
    "seq": 1,
+   "channelSummary": {
+    "unreadTotal": 0,
+    "unreadUnder": {}
+   },
    "connectors": []
   },
   {
@@ -1844,6 +1884,10 @@
    "chat": {
     "channels": [],
     "userMentions": []
+   },
+   "channelSummary": {
+    "unreadTotal": 0,
+    "unreadUnder": {}
    },
    "connectors": []
   }
@@ -1865,12 +1909,20 @@
  "OpsSlice": [
   {
    "seq": 1,
-   "crons": []
+   "crons": [],
+   "mediaSummary": {
+    "activeCount": 0,
+    "activeIds": []
+   }
   },
   {
    "seq": 2,
    "crons": [],
-   "media": []
+   "media": [],
+   "mediaSummary": {
+    "activeCount": 0,
+    "activeIds": []
+   }
   }
  ],
  "SliceBundle": [
@@ -1878,7 +1930,25 @@
    "seq": 1,
    "board": {
     "seq": 1,
-    "issues": []
+    "issues": [],
+    "boardSummary": {
+     "laneCounts": {
+      "backlog": 0,
+      "todo": 0,
+      "inProgress": 0,
+      "inReview": 0,
+      "done": 0,
+      "canceled": 0
+     },
+     "runningSlots": 0,
+     "maxRunning": 6,
+     "byIssue": {},
+     "schedule": {
+      "todayDayMs": 0,
+      "scheduled": [],
+      "unscheduledIds": []
+     }
+    }
    },
    "sessions": {
     "seq": 1,
@@ -1887,6 +1957,10 @@
    },
    "collab": {
     "seq": 1,
+    "channelSummary": {
+     "unreadTotal": 0,
+     "unreadUnder": {}
+    },
     "connectors": []
    },
    "inbox": {
@@ -1897,7 +1971,11 @@
    },
    "ops": {
     "seq": 1,
-    "crons": []
+    "crons": [],
+    "mediaSummary": {
+     "activeCount": 0,
+     "activeIds": []
+    }
    },
    "farm": {
     "seq": 1,

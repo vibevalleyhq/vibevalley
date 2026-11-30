@@ -701,13 +701,23 @@ describe("the remote link and transport", () => {
   });
 
   it("surfaces decode errors on malformed slice, live, and subscribe SSE frames without freezing subsequent valid frames", async () => {
+    const emptyBoardSummary = {
+      laneCounts: { backlog: 0, todo: 0, inProgress: 0, inReview: 0, done: 0, canceled: 0 },
+      runningSlots: 0,
+      maxRunning: 6,
+      byIssue: {},
+      schedule: { todayDayMs: 0, scheduled: [], unscheduledIds: [] },
+    };
     const decodeErrors: RemoteDecodeError[] = [];
     const boardSeqs: number[] = [];
     const liveTexts: string[] = [];
     const subEvents: unknown[] = [];
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-    const sliceStream = streamFromChunks(['id: 1\ndata: {"seq":"not-a-number"}\n\n', 'id: 2\ndata: {"seq":2,"issues":[]}\n\n'], { holdOpen: true });
+    const sliceStream = streamFromChunks(
+      ['id: 1\ndata: {"seq":"not-a-number"}\n\n', `id: 2\ndata: ${JSON.stringify({ seq: 2, issues: [], boardSummary: emptyBoardSummary })}\n\n`],
+      { holdOpen: true },
+    );
     const liveStream = streamFromChunks(
       ['event: lagged\ndata: {"skipped":4}\n\n', 'data: {"type":"unknown_kind"}\n\n', 'data: {"type":"notice","at":1,"level":"info","text":"recovered"}\n\n'],
       { holdOpen: true },

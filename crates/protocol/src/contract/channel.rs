@@ -198,7 +198,7 @@ pub struct Channel {
     pub members: Option<Vec<String>>,
     pub parent: Option<String>,
     pub category: String,
-    /// Sidebar sort order (ascending); omitted sorts after placed channels.
+    /// Where the user placed it in the sidebar (ascending); unplaced ones follow by latest activity.
     pub position: Option<i64>,
     pub archived: Option<i64>,
     pub notify: Notify,

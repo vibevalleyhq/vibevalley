@@ -273,6 +273,26 @@ fn issue_status_specs_decl() -> Decl {
     }
 }
 
+fn issue_scope_statuses_decl() -> Decl {
+    let mut text = String::from("export const ISSUE_SCOPE_STATUSES: Readonly<Record<IssueScope, readonly IssueStatus[]>> = {\n");
+    for scope in crate::contract::IssueScope::ALL {
+        let key = serde_json::to_string(scope.as_str()).expect("serialize issue scope");
+        let statuses = scope
+            .statuses()
+            .into_iter()
+            .map(|s| serde_json::to_string(s.as_str()).expect("serialize issue status"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        text.push_str(&format!("  {key}: [{statuses}],\n"));
+    }
+    text.push_str("};");
+    Decl {
+        name: "ISSUE_SCOPE_STATUSES".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
 /// The strings of `type X = "a" | "b";`, when that is all it is.
 fn string_union(decl: &str) -> Option<Vec<&str>> {
     let body = decl.split_once(" = ")?.1.strip_suffix(';')?;
@@ -315,6 +335,8 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             m.decls.insert(specs_pos + 1, issue_status_order_decl());
             m.decls.insert(specs_pos + 2, issue_status_tones_decl());
             m.decls.insert(specs_pos + 3, issue_status_specs_decl());
+            let scope_pos = m.decls.iter().position(|d| d.name == "IssueScope").map_or(m.decls.len(), |i| i + 1);
+            m.decls.insert(scope_pos, issue_scope_statuses_decl());
         }
         if m.name == "envelope" {
             m.decls.extend(biz_code_decls());

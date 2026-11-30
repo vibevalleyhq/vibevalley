@@ -6,7 +6,6 @@ import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
 import { motionDuration } from "../../../design/motion";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { useOrchestrators } from "../../../infra/agents";
 import { api, reasonOf } from "../../../infra/api";
 import { useActive } from "../../../infra/base/activity";
 import { useBoardSlice, useRefreshSlice, useSessionsSlice } from "../../../infra/frame";
@@ -23,7 +22,6 @@ import { type BoardCard, type BoardFilter, buildCards, cardMove, cardRepo, filte
 import { boardLook, type GroupBy, type HierarchyMode, hierarchyShows } from "../model/display";
 import { useIssueHistory } from "../model/history";
 import { issueIs } from "../model/issue";
-import type { IssueScope } from "../model/meta";
 import { issueMove, movedCards, type PendingPlacement, placedCards, sendMove } from "../model/moves";
 import { issueSearch } from "../model/navigation";
 import { orderedVisibleCardIds, stepFocusId } from "../model/triage";
@@ -102,7 +100,7 @@ export function IssuesPage(props: { rest: string }) {
   const repo = () => searchValues().repo ?? "";
   const agent = () => searchValues().agent ?? "";
   const tag = () => searchValues().tag ?? "";
-  const scope = (): IssueScope => searchValues().scope ?? "all";
+  const scope = () => searchValues().scope ?? "all";
   const status = () => searchValues().status ?? "";
   const query = signal("");
   const filter = (): BoardFilter => ({ query: query(), repo: repo(), agent: agent(), tag: tag(), scope: scope(), status: status() });
@@ -172,14 +170,12 @@ export function IssuesPage(props: { rest: string }) {
   };
   const notice = dispatchedNotice(open);
 
-  const orchestrators = useOrchestrators();
-  const orchestratorIds = createMemo(() => new Set(orchestrators().map((a) => a.id)));
   const moves = useIntents(issueMove);
   const pendingPlacements = signal<readonly PendingPlacement[]>([]);
   const labelSets = useIntents(issueSet);
   const act = createAct();
   const all = createMemo(() => {
-    const base = buildCards(history.rows() ?? [], board(), sessions()?.sessions, orchestratorIds());
+    const base = buildCards(history.rows() ?? [], sessions()?.sessions);
     const cards = placedCards(movedCards(base, moves.list()), pendingPlacements());
     const pendingLabels = labelSets.list();
     if (pendingLabels.length === 0) return cards;
@@ -190,7 +186,7 @@ export function IssuesPage(props: { rest: string }) {
   const effectiveGroupBy = (): GroupBy => look().groupBy ?? "none";
   const effectiveHierarchy = (): HierarchyMode => look().hierarchy ?? "all";
   const visibleCards = createMemo(() => shown().filter((c) => hierarchyShows(effectiveHierarchy(), c, allIssues())));
-  const orderedIds = createMemo(() => orderedVisibleCardIds(visibleCards(), look(), allIssues(), older(), Date.now(), board()?.boardSummary));
+  const orderedIds = createMemo(() => orderedVisibleCardIds(visibleCards(), look(), allIssues(), older(), board()?.boardSummary.schedule));
   const focusedId = signal<string | undefined>(undefined);
   createEffect(
     () =>

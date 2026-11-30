@@ -87,3 +87,5 @@ export const LOCAL_USER_PARTICIPANT = "user:self";
 export const MEMORY_KEEP = 300;
 
 export const QUOTA_LOW = 15.0;
+
+export const DAY_MS = 86400000;

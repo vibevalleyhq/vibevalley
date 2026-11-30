@@ -58,7 +58,8 @@
               "status": "backlog",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "canceled_reopenable"
         },
         "bodyNoteId": "note_iss_i10"
       },
@@ -2209,7 +2210,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "asking"
         },
         "bodyNoteId": "note_iss_i33"
       },
@@ -2309,7 +2311,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i31"
       },
@@ -2389,7 +2392,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_failed"
         },
         "bodyNoteId": "note_iss_i34"
       },
@@ -2558,7 +2562,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d103"
       },
@@ -2727,7 +2732,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d107"
       },
@@ -2896,7 +2902,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d111"
       },
@@ -3065,7 +3072,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d115"
       },
@@ -3234,7 +3242,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d119"
       },
@@ -3403,7 +3412,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d123"
       },
@@ -3572,7 +3582,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d127"
       },
@@ -3741,7 +3752,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d131"
       },
@@ -3910,7 +3922,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d135"
       },
@@ -4079,7 +4092,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d139"
       },
@@ -4248,7 +4262,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d143"
       },
@@ -4417,7 +4432,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d147"
       },
@@ -4586,7 +4602,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-d151"
       }
@@ -4625,8 +4642,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d104": {
           "lane": "done",
@@ -4650,8 +4666,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d108": {
           "lane": "done",
@@ -4675,8 +4690,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d112": {
           "lane": "done",
@@ -4700,8 +4714,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d116": {
           "lane": "done",
@@ -4725,8 +4738,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d120": {
           "lane": "done",
@@ -4750,8 +4762,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d124": {
           "lane": "done",
@@ -4775,8 +4786,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d128": {
           "lane": "done",
@@ -4800,8 +4810,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d132": {
           "lane": "done",
@@ -4825,8 +4834,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d136": {
           "lane": "done",
@@ -4850,8 +4858,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d140": {
           "lane": "done",
@@ -4875,8 +4882,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d144": {
           "lane": "done",
@@ -4900,8 +4906,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d148": {
           "lane": "done",
@@ -4925,8 +4930,7 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-d152": {
           "lane": "done",
@@ -4944,8 +4948,7 @@
           "lane": "canceled",
           "cardKind": "todo",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "canceled_reopenable"
+          "familyTotal": 0
         },
         "i12": {
           "lane": "done",
@@ -4975,22 +4978,19 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i33": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "asking"
+          "familyTotal": 0
         },
         "i34": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_failed"
+          "familyTotal": 0
         },
         "i40": {
           "lane": "in_progress",
@@ -5503,37 +5503,6 @@
     "chat": {
       "channels": [
         {
-          "id": "design",
-          "type": "channel",
-          "default": false,
-          "orchestrator": "orchestrator",
-          "category": "",
-          "position": 1,
-          "notify": "all",
-          "name": "design",
-          "description": "UI 与设计系统",
-          "subjectKind": null,
-          "replies": 0,
-          "title": "design",
-          "at": 1795190843624
-        },
-        {
-          "id": "dm-laozhou",
-          "type": "direct",
-          "default": false,
-          "peer": "profile:laozhou",
-          "orchestrator": "orchestrator",
-          "category": "",
-          "position": 1,
-          "notify": "all",
-          "name": "老周",
-          "description": "",
-          "subjectKind": null,
-          "replies": 0,
-          "title": "老周",
-          "at": 1795193843624
-        },
-        {
           "id": "general",
           "type": "channel",
           "default": true,
@@ -5572,6 +5541,37 @@
           "replies": 4,
           "title": "登录过期讨论",
           "at": 1795194143624
+        },
+        {
+          "id": "dm-laozhou",
+          "type": "direct",
+          "default": false,
+          "peer": "profile:laozhou",
+          "orchestrator": "orchestrator",
+          "category": "",
+          "position": 1,
+          "notify": "all",
+          "name": "老周",
+          "description": "",
+          "subjectKind": null,
+          "replies": 0,
+          "title": "老周",
+          "at": 1795193843624
+        },
+        {
+          "id": "design",
+          "type": "channel",
+          "default": false,
+          "orchestrator": "orchestrator",
+          "category": "",
+          "position": 1,
+          "notify": "all",
+          "name": "design",
+          "description": "UI 与设计系统",
+          "subjectKind": null,
+          "replies": 0,
+          "title": "design",
+          "at": 1795190843624
         }
       ],
       "userMentions": [

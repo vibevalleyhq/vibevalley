@@ -82,6 +82,39 @@ export const ISSUE_STATUS_SPECS: Readonly<Record<IssueStatus, IssueStatusSpec>> 
 };
 
 /**
+ * A named set of issue statuses that issue lists filter by, the same on desktop, phone, CLI and agents; both clients
+ * offer every scope, in this order. `Active` is what an unfiltered `issue.list` returns: every status that is not closed.
+ */
+export const IssueScopeValues = ["all", "active", "backlog", "review", "closed"] as const;
+/**
+ * A named set of issue statuses that issue lists filter by, the same on desktop, phone, CLI and agents; both clients
+ * offer every scope, in this order. `Active` is what an unfiltered `issue.list` returns: every status that is not closed.
+ */
+export type IssueScope = (typeof IssueScopeValues)[number];
+
+export const ISSUE_SCOPE_STATUSES: Readonly<Record<IssueScope, readonly IssueStatus[]>> = {
+  "all": ["backlog", "todo", "in_progress", "in_review", "done", "canceled"],
+  "active": ["backlog", "todo", "in_progress", "in_review"],
+  "backlog": ["backlog"],
+  "review": ["in_review"],
+  "closed": ["done", "canceled"],
+};
+
+/**
+ * How a person or agent names one issue: its id (`i12`), its number (`12`), or `#12`.
+ * [`IssueRef::parse`] is the one reading of such a reference; an issue matches when its id or its number does.
+ */
+export type IssueRef = {
+/**
+ * The reference without surrounding space and leading `#`, compared with issue ids as is.
+ */
+id: string,
+/**
+ * Set when `id` is a plain decimal issue number (`12`, not `012`, `i12` or `issue-12`).
+ */
+number?: number, };
+
+/**
  * What moving an issue to another status does. The server decides it (`vibevalley_core::status_move`); the UI only
  * asks for words where the move needs them and sends the status. For sent issues, `in_progress` and `in_review`
  * belong to the session; unsent issues can also be tracked across them with `Track`.
@@ -118,9 +151,9 @@ export type BoardScheduleEntry = { issueId: IssueId, span: IssueScheduleSpan, de
 
 export type BoardSchedule = { todayDayMs: number, scheduled: Array<BoardScheduleEntry>, unscheduledIds: Array<IssueId>, };
 
-export type BoardIssueSummary = { lane: IssueLane, cardKind: IssueCardKind, familyDone: number, familyTotal: number, prompt?: IssuePromptKind, preview?: BoardCardPreview, schedule?: IssueScheduleSpan, };
+export type BoardIssueSummary = { lane: IssueLane, cardKind: IssueCardKind, familyDone: number, familyTotal: number, preview?: BoardCardPreview, schedule?: IssueScheduleSpan, };
 
-export type BoardSummary = { laneCounts: BoardLaneCounts, runningSlots: number, maxRunning: number, byIssue: { [key in string]: BoardIssueSummary }, schedule?: BoardSchedule, };
+export type BoardSummary = { laneCounts: BoardLaneCounts, runningSlots: number, maxRunning: number, byIssue: { [key in string]: BoardIssueSummary }, schedule: BoardSchedule, };
 
 export const PullRequestStateValues = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PullRequestStateValues)[number];
@@ -163,7 +196,11 @@ export type IssueStage = { state: IssueStageKind, since?: number, stuck?: StuckR
 /**
  * Primary action highlighted for the user, if any.
  */
-lead?: IssueAct, acts: Array<IssueAction>, };
+lead?: IssueAct, acts: Array<IssueAction>,
+/**
+ * What the user is asked for at this stage, if anything.
+ */
+prompt?: IssuePromptKind, };
 
 export const MilestoneKindValues = ["opened", "refined", "started", "reported", "asked", "failed", "stopped", "rejected", "accepted", "closed"] as const;
 export type MilestoneKind = (typeof MilestoneKindValues)[number];
@@ -280,7 +317,11 @@ relations?: Array<IssueRelation>,
  */
 deliveryReceipt?: DeliveryReceipt, };
 
-export type IssueHistory = { issue: Issue, sessions: Array<Session>, missingSessions: Array<SessionId>, };
+export type IssueHistory = { issue: Issue,
+/**
+ * The board's per-issue projection, also for closed issues the board slice no longer keeps.
+ */
+summary: BoardIssueSummary, sessions: Array<Session>, missingSessions: Array<SessionId>, };
 
 export type IssueRefineRequest = { text?: string,
 /**

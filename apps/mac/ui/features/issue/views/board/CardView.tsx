@@ -1,7 +1,7 @@
 import { computed, effect, Image, PanResponder, signal, Text, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Issue } from "@vibevalley/protocol";
+import type { BoardCardPreview, Issue } from "@vibevalley/protocol";
 
 import { Icon } from "../../../../design/Icon";
 import type { IconName } from "../../../../design/icons";
@@ -11,20 +11,7 @@ import { mix, tone } from "../../../../design/tone";
 import { fileUrl, useAttachmentFile } from "../../../../infra/attachmentFile";
 import { createEffect } from "../../../../infra/solid";
 import { useVdpNode } from "../../../../infra/vdpProbe";
-import {
-  type BoardCard,
-  cardAgent,
-  type CardLook,
-  cardLook,
-  type CardPreview,
-  cardPreviewOf,
-  cardRepo,
-  cardUrgencyTone,
-  type Lane,
-  laneLabel,
-  laneStatus,
-  ownStatus,
-} from "../../model/cards";
+import { type BoardCard, cardAgent, type CardLook, cardLook, cardRepo, cardUrgencyTone, type Lane, laneLabel, laneStatus, ownStatus } from "../../model/cards";
 import { type BoardDensity, defaultFields, formatCompactDateLabel, type HierarchyMode, type IssueFieldVisibility } from "../../model/display";
 import { useIssues, useNameOf } from "../../model/history";
 import { blockerIssuesOf, childIssuesOf, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../../model/meta";
@@ -68,7 +55,7 @@ function SmallIconButton(props: { label: string; icon: IconName; onPress: () => 
   );
 }
 
-function CardThumbnail(props: { preview: CardPreview }) {
+function CardThumbnail(props: { preview: BoardCardPreview }) {
   const file = useAttachmentFile(() => props.preview.attachmentId ?? "");
   const src = computed(() => {
     if (props.preview.url !== undefined && props.preview.url !== "") return props.preview.url;
@@ -113,7 +100,7 @@ export function CardSurface(props: {
   const fallbackIssues = () => props.allIssues ?? issues();
   const look = computed(() => props.look ?? cardLook(props.card, nameOf(), props.issueIndex?.byId ?? fallbackIssues(), Date.now()));
   const repo = computed(() => cardRepo(props.card));
-  const preview = computed(() => cardPreviewOf(props.card));
+  const preview = computed(() => props.card.preview);
   const fields = computed(() => props.fields ?? defaultFields);
   const compact = computed(() => props.density === "compact");
   const isInteractive = computed(() => props.interactive !== false);

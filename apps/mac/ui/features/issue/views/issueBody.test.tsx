@@ -5,6 +5,7 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { DocView, Issue, IssueId, Note, NoteId, Suggestion, SuggestionId } from "@vibevalley/protocol";
 
+import { withBoardIssues } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { buildFamilyMermaidDag } from "./FamilyDetail";
@@ -55,10 +56,10 @@ test("TodoDetail renders embedded collaborative BlockDocView directly from issue
   const docView = makeDocView(bodyNote.id);
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: scenarios.typical.state.board.issues.map((i) => (i.id === draftTodo.id ? draftTodo : i)),
-    },
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === draftTodo.id ? draftTodo : i)),
+    ),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${draftTodo.id}`, locale: "en" });
   fake.respond("note.get", () => bodyNote);
@@ -108,10 +109,10 @@ test("IssueDetail renders pending agent note_suggestion on materialized body and
   ];
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: scenarios.typical.state.board.issues.map((i) => (i.id === activeIssue.id ? activeIssue : i)),
-    },
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === activeIssue.id ? activeIssue : i)),
+    ),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${activeIssue.id}`, locale: "en" });
   fake.respond("note.get", () => bodyNote);
@@ -164,10 +165,7 @@ test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActiv
   };
   const state = {
     ...scenarios.typical.state,
-    board: {
-      ...scenarios.typical.state.board,
-      issues: [parentIssue, childIssue],
-    },
+    board: withBoardIssues(scenarios.typical.state.board, [parentIssue, childIssue]),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${parentIssue.id}`, locale: "en" });
   fake.respond("issue.conversation.get", () => null);

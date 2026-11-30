@@ -148,7 +148,7 @@ mod tests {
         frame.apply_board(BoardSlice {
             seq: 1,
             issues: vec![issue],
-            board_summary: None,
+            board_summary: Default::default(),
             commits: None,
             repo_health: vec![],
         });

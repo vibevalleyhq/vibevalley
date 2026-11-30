@@ -25,6 +25,13 @@
     "done": "Done",
     "canceled": "Canceled"
   },
+  "scope": {
+    "all": "All",
+    "active": "Active",
+    "backlog": "Backlog",
+    "review": "In review",
+    "closed": "Closed"
+  },
   "priority": {
     "urgent": "Urgent",
     "high": "High",

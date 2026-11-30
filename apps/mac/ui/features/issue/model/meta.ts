@@ -23,23 +23,6 @@ export function tagSuggestions(issues: readonly Pick<Issue, "tags" | "createdAt"
     .map(([tag]) => tag);
 }
 
-export const issueScopes = ["all", "active", "backlog", "canceled"] as const;
-export type IssueScope = (typeof issueScopes)[number];
-
-/** Scope filter matching for IssuesPage toolbar: all (default), active (excludes backlog drafts & canceled), backlog, or canceled. */
-export function scopeMatches(scope: IssueScope, issue: Pick<Issue, "status">): boolean {
-  switch (scope) {
-    case "all":
-      return true;
-    case "active":
-      return issue.status !== "backlog" && issue.status !== "canceled";
-    case "backlog":
-      return issue.status === "backlog";
-    case "canceled":
-      return issue.status === "canceled";
-  }
-}
-
 /** Deduplicated trimmed tag list preserving insertion order. */
 export function normalizeTagList(tags: readonly string[]): string[] {
   const out: string[] = [];

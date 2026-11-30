@@ -22,7 +22,6 @@ import { api, background, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
-import { useBoardSlice } from "../../../infra/frame";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
 import { Link as A, useRouter } from "../../../infra/router";
@@ -81,7 +80,6 @@ export function IssueDetail(props: {
   onOpen?: ((id: string) => void) | undefined;
   onParent?: (() => void) | undefined;
 }) {
-  const board = useBoardSlice();
   const router = useRouter();
   const chrome = IssueChromeContext();
   const issues = useIssues();
@@ -92,7 +90,7 @@ export function IssueDetail(props: {
   const sets = useIntents(issueSet);
   const labeled = createMemo(() => labeledIssue(issues().find((item) => item.id === props.issue.id) ?? props.issue, sets.list()));
   const live = () => labeled().issue;
-  const s = createMemo(() => issueState(movedIssue(live(), moves.list()), props.sessions, props.session, issues(), board()?.boardSummary));
+  const s = createMemo(() => issueState(movedIssue(live(), moves.list()), props.sessions, props.session, issues()));
   const head = () => s().head;
   // The box under the block holds an answer, the findings of reject, a word to the helper, or what a reopen asks for.
   const acts = createIssueActs(() => props.issue, {

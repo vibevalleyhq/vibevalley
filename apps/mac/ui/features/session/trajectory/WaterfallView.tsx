@@ -1,19 +1,17 @@
 import { colorScheme, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { SessionEvent, TrajectoryWaterfall } from "@vibevalley/protocol";
+import type { TrajectoryWaterfall } from "@vibevalley/protocol";
 
 import { Bubble } from "../../../design/Tip";
 import { tone } from "../../../design/tone";
 import { createMemo } from "../../../infra/solid";
-import { lanes, EMPTY_TRAJECTORY, secondsText, waterfallWidths } from "../runs";
+import { lanes, EMPTY_TRAJECTORY, secondsText } from "../runs";
 import { laneNames } from "./model";
 
-/** Runs side by side by how long each took; the idle time between them is a fixed gap. */
+/** Runs side by side, each as wide as the server's share for it; the idle time between them is a fixed gap. */
 export function WaterfallView(props: {
-  steps: SessionEvent[];
   waterfall?: TrajectoryWaterfall | undefined;
-  end: number;
   selectedSeq?: number | undefined;
   colorOf: (seq: number) => string;
   summaryOf: (seq: number) => string;
@@ -38,27 +36,24 @@ export function WaterfallView(props: {
     const runs = fall().runs;
     if (width() <= 0 || runs.length === 0) return [];
     const room = Math.max(0, width() - between * (runs.length - 1));
-    const took = runs.map(([a, b]) => b - a);
-    const widths = waterfallWidths(took, room);
     const lefts: number[] = [];
     let x = 0;
-    for (const w of widths) {
+    for (const run of runs) {
       lefts.push(x);
-      x += w + between;
+      x += run.share * room + between;
     }
     const at = (r: number, t: number) => {
-      const left = lefts[r] ?? 0;
-      const runTook = took[r] ?? 0;
-      const runStart = runs[r]?.[0] ?? 0;
-      const runWidth = widths[r] ?? 0;
-      return left + (runTook > 0 ? ((t - runStart) / runTook) * runWidth : 0);
+      const run = runs.at(r);
+      if (run === undefined) return 0;
+      const runTook = run.end - run.start;
+      return (lefts[r] ?? 0) + (runTook > 0 ? ((t - run.start) / runTook) * run.share * room : 0);
     };
     const minTickWidth = 6;
     let r = 0;
     const rowOf = shownLanes();
     return fall().spans.map((span) => {
-      while (r + 1 < runs.length && span.start >= (runs[r + 1]?.[0] ?? 0)) r++;
-      while (r > 0 && span.start < (runs[r]?.[0] ?? 0)) r--;
+      while (r + 1 < runs.length && span.start >= (runs[r + 1]?.start ?? 0)) r++;
+      while (r > 0 && span.start < (runs[r]?.start ?? 0)) r--;
       const rawLeft = at(r, span.start);
       const barWidth = Math.max(minTickWidth, at(r, span.end) - rawLeft - 1);
       const left = Math.min(rawLeft, Math.max(0, width() - barWidth));

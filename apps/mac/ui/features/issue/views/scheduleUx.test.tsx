@@ -4,13 +4,17 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
+import { DAY_MS, type Issue, type IssueId, type IssueScheduleSpan, type SliceBundle } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
-import { addUtcDays, computeTimelineDrag, DAY_MS, timelineScaleSpec, utcDayStart } from "../model/schedule";
+import { computeTimelineDrag, timelineScaleSpec } from "../model/schedule";
 import { computeViewportWindow, createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
+
+const addUtcDays = (dayMs: number, days: number) => dayMs + days * DAY_MS;
+const utcDayStart = (ms: number) => ms - (ms % DAY_MS);
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
@@ -37,30 +41,38 @@ function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
 test("computeTimelineDrag snaps move and edge resizes while clamping startAt <= dueAt", () => {
   const d1 = Date.UTC(2026, 10, 20);
   const d2 = Date.UTC(2026, 10, 23);
-  const span = { startMs: d1, endMs: d2 };
+  const span: IssueScheduleSpan = {
+    startMs: d1,
+    endMs: d2,
+    durationDays: 4,
+    hasExplicitStart: true,
+    hasExplicitDue: true,
+    rolledUp: false,
+    overdue: false,
+  };
 
-  const moved = computeTimelineDrag({ startAt: d1, dueAt: d2 }, span, "move", 2);
+  const moved = computeTimelineDrag(span, "move", 2);
   expect(moved.startMs).toBe(addUtcDays(d1, 2));
   expect(moved.endMs).toBe(addUtcDays(d2, 2));
   expect(moved.durationDays).toBe(4);
   expect(moved.dates).toEqual({ startAt: addUtcDays(d1, 2), dueAt: addUtcDays(d2, 2) });
 
   // Left handle clamped so startAt never exceeds dueAt.
-  const clampedStart = computeTimelineDrag({ startAt: d1, dueAt: d2 }, span, "resize-start", 10);
+  const clampedStart = computeTimelineDrag(span, "resize-start", 10);
   expect(clampedStart.startMs).toBe(d2);
   expect(clampedStart.endMs).toBe(d2);
   expect(clampedStart.durationDays).toBe(1);
   expect(clampedStart.dates).toEqual({ startAt: d2, dueAt: d2 });
 
   // Right handle clamped so dueAt never precedes startAt.
-  const clampedEnd = computeTimelineDrag({ startAt: d1, dueAt: d2 }, span, "resize-end", -10);
+  const clampedEnd = computeTimelineDrag(span, "resize-end", -10);
   expect(clampedEnd.startMs).toBe(d1);
   expect(clampedEnd.endMs).toBe(d1);
   expect(clampedEnd.durationDays).toBe(1);
   expect(clampedEnd.dates).toEqual({ startAt: d1, dueAt: d1 });
 
   // Due-only issue extended rightward preserves startMs as startAt.
-  const dueOnlyExtended = computeTimelineDrag({ dueAt: d1 }, { startMs: d1, endMs: d1 }, "resize-end", 2);
+  const dueOnlyExtended = computeTimelineDrag({ ...span, endMs: d1, durationDays: 1, hasExplicitStart: false }, "resize-end", 2);
   expect(dueOnlyExtended.dates).toEqual({ startAt: d1, dueAt: addUtcDays(d1, 2) });
 });
 
@@ -314,6 +326,32 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   expect(app.count("id:timeline-unscheduled-item")).toBe(1);
   await app.press("id:timeline-schedule-today-i-unsched");
   await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "issue.update").length >= 5);
+  expect(fake.calls.filter((c) => c.op === "issue.update").at(4)?.payload).toMatchObject({
+    id: "i-unsched",
+    startAt: todayMs,
+    dueAt: addUtcDays(todayMs, 2),
+  });
+
+  // The server answers the date edits with the next board: the child spans Nov 21..26 and the unscheduled item Nov 20..22.
+  const movedChildSpan = { ...childSpan, startMs: todayMs + DAY_MS, endMs: addUtcDays(todayMs, 6), durationDays: 6 };
+  await fake.setSlice(app, "board", {
+    ...state.board,
+    seq: 32,
+    boardSummary: {
+      ...state.board.boardSummary,
+      schedule: {
+        todayDayMs: todayMs,
+        scheduled: [
+          { issueId: epicParent.id, span: epicSpan, depth: 0, isParent: true, childCount: 1 },
+          { issueId: childScheduled.id, span: movedChildSpan, depth: 1, isParent: false, childCount: 0 },
+          { issueId: extraA.id, span: extraASpan, depth: 0, isParent: false, childCount: 0 },
+          { issueId: extraB.id, span: extraBSpan, depth: 0, isParent: false, childCount: 0 },
+          { issueId: unscheduled.id, span: extraBSpan, depth: 0, isParent: false, childCount: 0 },
+        ],
+        unscheduledIds: [],
+      },
+    },
+  });
 
   // Clicking a Gantt bar opens Quick-Peek modal.
   await app.press("id:timeline-lane-i-child-1 >> id:timeline-bar");
@@ -425,7 +463,7 @@ test("IssueTimeline frame queue cancels pending requestAnimationFrame callbacks 
   });
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [scheduled] },
+    board: sampleBoardSlice([scheduled], 1),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
   fake.respond("issue.history.list", [{ issue: scheduled, sessions: [], missingSessions: [] }]);

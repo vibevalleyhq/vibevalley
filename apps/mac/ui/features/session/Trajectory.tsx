@@ -1,7 +1,7 @@
 import { List, Scroll, signal, Text, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Session, SessionEvent, SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
+import type { Session, SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { SearchField } from "../../design/Field";
@@ -16,19 +16,16 @@ import { ago } from "../../infra/base/format";
 import { createSelector } from "../../infra/base/selector";
 import { createMemo } from "../../infra/solid";
 import { createSessionProjection } from "./events";
-import { collapsedStepSummary, lastTime, localizeCollapsedSummary, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
+import { collapsedStepSummary, localizeCollapsedSummary, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import { SubagentProgress } from "./SubagentProgress";
 import { Markable } from "./trajectory/Markable";
 import {
-  computeRunDurationMs,
-  emptySummary,
   haystack,
   isErrorStep,
   type MarkWrong,
   matchesStepFilter,
   type RowSpec,
   type RunGroup,
-  sanitizeTrajectorySummary,
   type StepFilter,
   stepFilterLabel,
   stepFilters,
@@ -76,7 +73,6 @@ export function TrajectoryLog(props: {
         }
       >
         <Trajectory
-          steps={proj().steps}
           trajectory={proj().trajectory}
           now={now()}
           asked={props.asked}
@@ -90,7 +86,6 @@ export function TrajectoryLog(props: {
 }
 
 export function Trajectory(props: {
-  steps: SessionEvent[];
   trajectory?: SessionTrajectoryProjection | undefined;
   now: number;
   asked?: string | undefined;
@@ -108,10 +103,6 @@ export function Trajectory(props: {
   const wrong = signal<ReadonlyMap<number, string>>(new Map());
   const rowRefs = new Map<number, ViewRef>();
 
-  const end = createMemo(() => {
-    const last = props.steps.at(-1)?.time ?? props.now;
-    return props.working === true && props.now > last ? props.now : last;
-  });
   const activeProj = createMemo(() => props.trajectory ?? EMPTY_TRAJECTORY);
   const shown = createMemo(() => activeProj()?.shown ?? []);
   const errorCount = createMemo(() => shown().filter(isErrorStep).length);
@@ -123,7 +114,7 @@ export function Trajectory(props: {
   const bySeq = createMemo(() => new Map(shown().map((s) => [s.seq, s])));
   const metaBySeq = createMemo((): ReadonlyMap<number, TrajectoryStepMeta> => new Map((activeProj()?.stepMeta ?? []).map((m) => [m.seq, m])));
   const durations = createMemo(() => new Map((activeProj()?.stepDurations ?? []).map((d) => [d.seq, d.durationMs])));
-  const summary = createMemo(() => summaryText(sanitizeTrajectorySummary(activeProj()?.summary ?? emptySummary, props.steps, props.working === true, end())));
+  const summary = createMemo(() => summaryText(activeProj().summary));
 
   const groups = createMemo((): readonly RunGroup[] => {
     const firstAsked = shown().find((s) => s.type === "user/message" && s.under === undefined)?.seq;
@@ -156,23 +147,17 @@ export function Trajectory(props: {
       if (rows.length === 0) return;
       const isLast = idx === views.length - 1;
       const isLive = props.working === true && isLast;
-      const runEnd = isLive ? end() : (lastTime(view) ?? end());
       const firstStep = allSteps.at(0);
       const toolsCount = allSteps.filter((s) => s.type === "tool/call").length;
-      let tokIn = 0;
-      let tokOut = 0;
-      for (const s of allSteps) {
-        if (s.tokens) {
-          tokIn += Math.round(s.tokens.input + s.tokens.cacheRead);
-          tokOut += Math.round(s.tokens.output);
-        }
-      }
+      const runSummary = view.summary;
+      const tokIn = runSummary.input + runSummary.cacheRead;
+      const tokOut = runSummary.output;
       out.push({
         key: view.run ?? `earlier-${firstStep?.seq ?? idx}`,
         label: view.run !== undefined ? t("web.session.trajectory.run", { n }) : t("web.session.trajectory.earlier"),
         when: firstStep !== undefined ? ago(firstStep.time, props.now) : "",
-        took: secondsText(computeRunDurationMs(allSteps, isLive, runEnd)),
-        stepsCount: allSteps.filter((s) => s.type !== "llm/usage").length,
+        took: secondsText(runSummary.modelMs + runSummary.toolMs),
+        stepsCount: runSummary.steps,
         toolsCount,
         tokens: tokIn + tokOut > 0 ? `${tokensText(tokIn)}/${tokensText(tokOut)}` : undefined,
         live: isLive,
@@ -270,9 +255,7 @@ export function Trajectory(props: {
         />
       </View>
       <WaterfallView
-        steps={props.steps}
         waterfall={activeProj()?.waterfall}
-        end={end()}
         selectedSeq={marked()}
         colorOf={(seq) => {
           const s = bySeq().get(seq);

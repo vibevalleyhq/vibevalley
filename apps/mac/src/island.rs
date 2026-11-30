@@ -211,7 +211,7 @@ mod tests {
         let board = BoardSlice {
             seq: 5,
             issues: vec![working, asking, stuck, done],
-            board_summary: None,
+            board_summary: Default::default(),
             commits: None,
             repo_health: Vec::new(),
         };

@@ -125,7 +125,7 @@ impl NoticeLevel {
 pub struct BoardSlice {
     pub seq: i64,
     pub issues: Vec<Issue>,
-    pub board_summary: Option<BoardSummary>,
+    pub board_summary: BoardSummary,
     pub commits: Option<CommitCount>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<RepoHealth>>", optional))]
@@ -150,8 +150,9 @@ pub struct SessionsSlice {
 #[serde(rename_all = "camelCase")]
 pub struct CollabSlice {
     pub seq: i64,
+    /// Channels in sidebar order (`vibevalley_core::channel::sort_channels_for_sidebar`): pages filter, never re-sort.
     pub chat: Option<Chat>,
-    pub channel_summary: Option<ChannelSummary>,
+    pub channel_summary: ChannelSummary,
     pub connectors: Vec<ConnectorStatus>,
 }
 
@@ -176,7 +177,7 @@ pub struct OpsSlice {
     pub seq: i64,
     pub crons: Vec<CronView>,
     pub media: Option<Vec<MediaJob>>,
-    pub media_summary: Option<MediaSummary>,
+    pub media_summary: MediaSummary,
 }
 
 /// Offline snapshot, scenario, and fixture bundle; never served as an HTTP endpoint.

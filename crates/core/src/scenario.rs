@@ -1183,6 +1183,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
     if let Some(unknown) = state.issues.iter_mut().find(|i| i.id == "i-edge-stuck-unknown") {
         unknown.stage.state = IssueStageKind::Stuck;
         unknown.stage.stuck = None;
+        unknown.stage.prompt = crate::status::issue_prompt_of(unknown);
     }
     let seq = b.core.seq();
     crate::slice_bundle(&state, b.effects.clone(), seq)
@@ -1707,7 +1708,7 @@ mod tests {
                 }
             }
 
-            let board = bundle.board.board_summary.as_ref().expect("board_summary populated");
+            let board = &bundle.board.board_summary;
             assert_eq!(board.max_running, MAX_RUNNING as i64);
             assert_eq!(
                 board.lane_counts.backlog
@@ -1724,15 +1725,13 @@ mod tests {
             for summary in board.by_issue.values() {
                 lanes.insert(summary.lane);
                 card_kinds.insert(summary.card_kind);
-                if let Some(prompt) = summary.prompt {
-                    prompt_kinds.insert(prompt);
-                }
                 if summary.family_total >= 6 {
                     saw_deep_family = true;
                 }
             }
+            prompt_kinds.extend(bundle.board.issues.iter().filter_map(|i| i.stage.prompt));
 
-            let channel_summary = bundle.collab.channel_summary.as_ref().expect("channel_summary populated");
+            let channel_summary = &bundle.collab.channel_summary;
             if channel_summary.unread_total >= 999 {
                 saw_999_unread = true;
             }
@@ -1781,15 +1780,15 @@ mod tests {
 
         // Verify Edge-specific summaries deterministically.
         let edge = preset(Density::Edge);
-        let media = edge.ops.media_summary.as_ref().expect("edge media_summary");
+        let media = &edge.ops.media_summary;
         assert_eq!(media.active_count, 3);
         assert_eq!(media.active_ids, vec!["job-edge-queued", "job-edge-generating", "job-edge-downloading"]);
-        let chat = edge.collab.channel_summary.as_ref().expect("edge channel_summary");
+        let chat = &edge.collab.channel_summary;
         assert_eq!(chat.unread_total, 1287);
         assert_eq!(chat.unread_under.get("general"), Some(&1285));
         assert_eq!(chat.unread_under.get("t-edge-burst"), Some(&37));
         assert_eq!(chat.unread_under.get("dm-orch"), Some(&2));
-        let board = edge.board.board_summary.as_ref().expect("edge board_summary");
+        let board = &edge.board.board_summary;
         // Running worker slots in Edge: w-edge-quiet (Working) + w-edge-fam4 (Working) = 2; orch-1 (Orchestrator) is excluded.
         assert_eq!(board.running_slots, 2);
         let fam = board.by_issue.get("i-edge-family").expect("edge family summary");

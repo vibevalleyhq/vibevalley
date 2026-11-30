@@ -7,6 +7,7 @@ export { collectBlockIds, findBlockById };
 
 import type { IconName } from "../../../design/icons";
 import { matches } from "../../../infra/base/search";
+import { coreBridge } from "../../../infra/rich";
 import { isValidHashIssueBoundary } from "./richInlineCodec";
 
 export type BlockType = DocBlock["type"];
@@ -1983,17 +1984,15 @@ export function buildChartSpecJson(block: Extract<DocBlock, { type: "chart" }>, 
   });
 }
 
-export function resolveIssueRef(issues: readonly Issue[], idOrNumber: string): Issue | undefined {
-  const clean = idOrNumber.trim().replace(/^#/u, "");
-  if (!clean) return undefined;
-  const direct = issues.find((i) => i.id === idOrNumber || i.id === clean);
-  if (direct) return direct;
-  const match = /^(?:i|issue[-_:]?)?(\d+)$/iu.exec(clean);
-  if (match?.[1]) {
-    const num = Number.parseInt(match[1], 10);
-    return issues.find((i) => i.number === num);
-  }
-  return undefined;
+/**
+ * The issue `raw` names (`i12`, `12`, `#12`), read by the server's `IssueRef::parse` through `VvCore`. Without
+ * `VvCore` (headless `nsh test`) only an exact id matches.
+ */
+export function resolveIssueRef(issues: readonly Issue[], raw: string): Issue | undefined {
+  const bridge = coreBridge();
+  const ref = bridge?.parseIssueRef ? bridge.parseIssueRef(raw) : { id: raw };
+  if (!ref) return undefined;
+  return issues.find((i) => i.id === ref.id || (ref.number !== undefined && i.number === ref.number));
 }
 
 export function filterIssuesForList(

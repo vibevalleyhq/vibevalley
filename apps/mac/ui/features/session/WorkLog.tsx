@@ -24,7 +24,6 @@ import {
   lastTime,
   EMPTY_TRAJECTORY,
   runLabel,
-  runMs,
   runTitle,
   type RunView,
   spanLabel,
@@ -157,6 +156,11 @@ function RunFold(props: {
   const toggled = signal<boolean>();
   const open = computed(() => toggled() ?? props.last);
   const end = () => (props.live ? props.now : (lastTime(props.run) ?? props.now));
+  // A live run's clock ticks from its first step; a finished run shows the server's active time.
+  const took = () => {
+    const started = (props.run.asked ?? props.run.steps[0])?.time;
+    return props.live && started !== undefined ? Math.max(0, props.now - started) : props.run.summary.modelMs + props.run.summary.toolMs;
+  };
   const hasError = computed(() => props.run.steps.some((s) => s.type === "run/error"));
   const shown = computed(() => {
     const answer = answerOf(props.run);
@@ -195,7 +199,7 @@ function RunFold(props: {
         </View>
         <Text class="shrink-0 text-xs font-semibold text-ink">{props.label}</Text>
         <Text class={`min-w-0 flex-1 truncate text-2xs tabular-nums ${props.live ? "font-medium text-water" : hasError() ? "text-berry" : "text-muted"}`}>
-          {`${t("web.session.log.steps", { n: props.run.steps.length, took: tookText(runMs(props.run, end())) })}${props.live ? t("web.session.log.live") : ""}`}
+          {`${t("web.session.log.steps", { n: props.run.steps.length, took: tookText(took()) })}${props.live ? t("web.session.log.live") : ""}`}
         </Text>
         <If when={props.run.asked}>{(asked) => <When at={asked().time} now={props.now} />}</If>
       </View>

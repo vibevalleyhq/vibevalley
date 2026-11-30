@@ -5,6 +5,7 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Attachment, Channel, ChatMessage, Issue, IssueId, MessageId, SliceBundle } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../fixtures/board";
 import { fakeHost } from "../fixtures/fakeHost";
 import { movesFrom } from "../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../fixtures/scenarios";
@@ -98,7 +99,7 @@ test("Markdown renders Compare inline with side-by-side, slider, lightbox, annot
           channels: [makeTestChannel(channelId)],
           userMentions: [],
         },
-        channelSummary: undefined,
+        channelSummary: { unreadTotal: 0, unreadUnder: {} },
       },
     };
 
@@ -227,7 +228,7 @@ test("Composer CompareUploadDialog picks and uploads two images and inserts comp
           channels: [makeTestChannel(channelId)],
           userMentions: [],
         },
-        channelSummary: undefined,
+        channelSummary: { unreadTotal: 0, unreadUnder: {} },
       },
     };
 
@@ -328,7 +329,7 @@ test("IssueAttachments omits redundant Compare upload action while preserving fi
 
     const state: SliceBundle = {
       ...scenarios.empty.state,
-      board: { seq: 12, issues: [issue] },
+      board: sampleBoardSlice([issue], 12),
     };
     const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${issue.id}`, locale: "zh" });
     fake.respond("issue.history.list", [{ issue, sessions: [], missingSessions: [] }]);

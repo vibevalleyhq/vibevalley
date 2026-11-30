@@ -788,6 +788,7 @@ export const IssueAction = z.discriminatedUnion("does", [z.object({
   does: z.literal("stop"),
   act: IssueAct,
 })]) satisfies Codec<T.IssueAction>;
+export const IssuePromptKind = z.enum(T.IssuePromptKindValues) satisfies Codec<T.IssuePromptKind>;
 export const IssueStageKind = z.enum(T.IssueStageKindValues) satisfies Codec<T.IssueStageKind>;
 export const StuckReason = z.enum(T.StuckReasonValues) satisfies Codec<T.StuckReason>;
 export const IssueStage = z.object({
@@ -796,6 +797,7 @@ export const IssueStage = z.object({
   stuck: z.exactOptional(StuckReason),
   lead: z.exactOptional(IssueAct),
   acts: z.array(IssueAction),
+  prompt: z.exactOptional(IssuePromptKind),
 }) satisfies Codec<T.IssueStage>;
 export const Landing = z.enum(T.LandingValues) satisfies Codec<T.Landing>;
 export const Priority = z.enum(T.PriorityValues) satisfies Codec<T.Priority>;
@@ -1371,7 +1373,6 @@ export const BoardCardPreview = z.object({
 }) satisfies Codec<T.BoardCardPreview>;
 export const IssueCardKind = z.enum(T.IssueCardKindValues) satisfies Codec<T.IssueCardKind>;
 export const IssueLane = z.enum(T.IssueLaneValues) satisfies Codec<T.IssueLane>;
-export const IssuePromptKind = z.enum(T.IssuePromptKindValues) satisfies Codec<T.IssuePromptKind>;
 export const IssueScheduleSpan = z.object({
   startMs: z.number(),
   endMs: z.number(),
@@ -1386,7 +1387,6 @@ export const BoardIssueSummary = z.object({
   cardKind: IssueCardKind,
   familyDone: z.number(),
   familyTotal: z.number(),
-  prompt: z.exactOptional(IssuePromptKind),
   preview: z.exactOptional(BoardCardPreview),
   schedule: z.exactOptional(IssueScheduleSpan),
 }) satisfies Codec<T.BoardIssueSummary>;
@@ -1415,7 +1415,7 @@ export const BoardSummary = z.object({
   runningSlots: z.number(),
   maxRunning: z.number(),
   byIssue: z.record(z.string(), BoardIssueSummary),
-  schedule: z.exactOptional(BoardSchedule),
+  schedule: BoardSchedule,
 }) satisfies Codec<T.BoardSummary>;
 export const RepoHealthReason = z.enum(T.RepoHealthReasonValues) satisfies Codec<T.RepoHealthReason>;
 export const RepoHealthStatus = z.enum(T.RepoHealthStatusValues) satisfies Codec<T.RepoHealthStatus>;
@@ -1437,7 +1437,7 @@ export const RepoHealth = z.object({
 export const BoardSlice = z.object({
   seq: z.number(),
   issues: z.array(Issue),
-  boardSummary: z.exactOptional(BoardSummary),
+  boardSummary: BoardSummary,
   commits: z.exactOptional(CommitCount),
   repoHealth: z.exactOptional(z.array(RepoHealth)),
 }) satisfies Codec<T.BoardSlice>;
@@ -1484,7 +1484,7 @@ export const SessionsSlice = z.object({
 export const CollabSlice = z.object({
   seq: z.number(),
   chat: z.exactOptional(Chat),
-  channelSummary: z.exactOptional(ChannelSummary),
+  channelSummary: ChannelSummary,
   connectors: z.array(ConnectorStatus),
 }) satisfies Codec<T.CollabSlice>;
 export const InboxSlice = z.object({
@@ -1518,7 +1518,7 @@ export const OpsSlice = z.object({
   seq: z.number(),
   crons: z.array(CronView),
   media: z.exactOptional(z.array(MediaJob)),
-  mediaSummary: z.exactOptional(MediaSummary),
+  mediaSummary: MediaSummary,
 }) satisfies Codec<T.OpsSlice>;
 export const FarmLevel = z.object({
   level: z.number(),
@@ -3204,6 +3204,11 @@ export const IssueStatusSpec = z.object({
   order: z.number(),
   tone: IssueStatusTone,
 }) satisfies Codec<T.IssueStatusSpec>;
+export const IssueScope = z.enum(T.IssueScopeValues) satisfies Codec<T.IssueScope>;
+export const IssueRef = z.object({
+  id: z.string(),
+  number: z.exactOptional(z.number()),
+}) satisfies Codec<T.IssueRef>;
 export const MilestoneKind = z.enum(T.MilestoneKindValues) satisfies Codec<T.MilestoneKind>;
 export const Milestone = z.object({
   at: z.number(),
@@ -3299,6 +3304,7 @@ export const IssueUpdate = z.object({
 }) satisfies Codec<T.IssueUpdate>;
 export const IssueHistory = z.object({
   issue: Issue,
+  summary: BoardIssueSummary,
   sessions: z.array(Session),
   missingSessions: z.array(SessionId),
 }) satisfies Codec<T.IssueHistory>;
@@ -5733,22 +5739,6 @@ export const SessionEventListInput = z.object({
   afterSeq: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionEventListInput>;
-export const TrajectoryRunView = z.object({
-  run: z.exactOptional(z.string()),
-  asked: z.exactOptional(SessionEvent),
-  steps: z.array(SessionEvent),
-}) satisfies Codec<T.TrajectoryRunView>;
-export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
-export const TrajectoryLaneSpan = z.object({
-  lane: TrajectoryWaterfallLane,
-  start: z.number(),
-  end: z.number(),
-  seq: z.number(),
-}) satisfies Codec<T.TrajectoryLaneSpan>;
-export const TrajectoryWaterfall = z.object({
-  runs: z.array(z.tuple([z.number(), z.number()])),
-  spans: z.array(TrajectoryLaneSpan),
-}) satisfies Codec<T.TrajectoryWaterfall>;
 export const TrajectorySummary = z.object({
   runs: z.number(),
   steps: z.number(),
@@ -5758,6 +5748,28 @@ export const TrajectorySummary = z.object({
   cacheRead: z.number(),
   output: z.number(),
 }) satisfies Codec<T.TrajectorySummary>;
+export const TrajectoryRunView = z.object({
+  run: z.exactOptional(z.string()),
+  asked: z.exactOptional(SessionEvent),
+  steps: z.array(SessionEvent),
+  summary: TrajectorySummary,
+}) satisfies Codec<T.TrajectoryRunView>;
+export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
+export const TrajectoryLaneSpan = z.object({
+  lane: TrajectoryWaterfallLane,
+  start: z.number(),
+  end: z.number(),
+  seq: z.number(),
+}) satisfies Codec<T.TrajectoryLaneSpan>;
+export const TrajectoryWaterfallRun = z.object({
+  start: z.number(),
+  end: z.number(),
+  share: z.number(),
+}) satisfies Codec<T.TrajectoryWaterfallRun>;
+export const TrajectoryWaterfall = z.object({
+  runs: z.array(TrajectoryWaterfallRun),
+  spans: z.array(TrajectoryLaneSpan),
+}) satisfies Codec<T.TrajectoryWaterfall>;
 export const TrajectoryStepDuration = z.object({
   seq: z.number(),
   durationMs: z.number(),

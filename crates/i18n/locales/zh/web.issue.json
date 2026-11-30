@@ -59,11 +59,7 @@
     "clearDate": "清除日期"
   },
   "scope": {
-    "label": "工单范围",
-    "all": "全部",
-    "active": "活跃",
-    "backlog": "需求池",
-    "canceled": "已取消"
+    "label": "工单范围"
   },
   "reading": "读取中…",
   "never": "取消",

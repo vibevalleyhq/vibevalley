@@ -1,27 +1,29 @@
 import { list, t } from "@vibevalley/i18n";
-import type {
-  BoardCardPreview,
-  BoardSlice,
-  BoardSummary,
-  Issue,
-  IssueHistory,
-  IssueLane,
-  IssueMove,
-  IssueStageKind,
-  IssueStatus,
-  Priority,
-  Session,
-  SessionView,
+import {
+  ISSUE_SCOPE_STATUSES,
+  type BoardCardPreview,
+  type BoardSlice,
+  type BoardSummary,
+  type Issue,
+  type IssueHistory,
+  type IssueLane,
+  type IssueMove,
+  type IssueScope,
+  type IssueStageKind,
+  type IssueStatus,
+  type Priority,
+  type Session,
+  type SessionView,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, executionsOf, omitUndefined, sessionIdsOf, stageWantsUser, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { assignedAgentOf, omitUndefined, sessionIdsOf, stageWantsUser, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { ago, tookText } from "../../../infra/base/format";
 import { matches } from "../../../infra/base/search";
 import { describeSubagents } from "../../session";
-import { endedAt, assignedOnDuty, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
+import { endedAt, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
 import { localizeIssueError } from "./issueError";
-import { type IssueScope, scopeMatches, statusMatches } from "./meta";
+import { statusMatches } from "./meta";
 import type { CardMove } from "./moves";
 import { stageTone } from "./overview";
 
@@ -58,10 +60,6 @@ export function cardStatusLabel(card: BoardCard): string {
   return t(`shared.status.${card.issue.status}`);
 }
 
-function laneOf(s: IssueStatus): Lane {
-  return s;
-}
-
 export const closedShown = 15;
 
 // The board's and the list's rows.
@@ -77,13 +75,18 @@ export function boardRows(
   if (!board) return undefined;
   const read = new Map((history ?? []).map((r) => [r.issue.id, r]));
   const present = new Map<string, Session>((sessions ?? []).map((s) => [s.id, s]));
-  const live = board.issues.map((issue): IssueHistory => {
+  const live = board.issues.flatMap((issue): IssueHistory[] => {
+    const summary = board.boardSummary.byIssue[issue.id];
+    if (summary === undefined) return [];
     const row = read.get(issue.id);
-    return {
-      issue,
-      sessions: sessionIdsOf(issue).flatMap((id) => present.get(id) ?? row?.sessions.find((s) => s.id === id) ?? seen.get(id) ?? []),
-      missingSessions: (row?.missingSessions ?? []).filter((id) => sessionIdsOf(issue).includes(id) && !present.has(id)),
-    };
+    return [
+      {
+        issue,
+        summary,
+        sessions: sessionIdsOf(issue).flatMap((id) => present.get(id) ?? row?.sessions.find((s) => s.id === id) ?? seen.get(id) ?? []),
+        missingSessions: (row?.missingSessions ?? []).filter((id) => sessionIdsOf(issue).includes(id) && !present.has(id)),
+      },
+    ];
   });
   if (!older || !history) return live;
   const kept = new Set(board.issues.map((i) => i.id));
@@ -114,14 +117,9 @@ export const cardRepo = (c: BoardCard) => c.issue.repo;
 export const cardAgent = (c: BoardCard) => assignedAgentOf(c.issue);
 const cardTags = (c: BoardCard) => c.issue.tags ?? [];
 
-export function buildCards(
-  rows: IssueHistory[],
-  board: BoardSlice | undefined,
-  sessions: readonly SessionView[] | undefined,
-  orchestrators: ReadonlySet<string>,
-): BoardCard[] {
+/** One card per row, of the kind and in the lane the server's `BoardIssueSummary` gives it. */
+export function buildCards(rows: IssueHistory[], sessions: readonly SessionView[] | undefined): BoardCard[] {
   const cards: BoardCard[] = [];
-  const byIssue = board?.boardSummary?.byIssue;
   const families = new Map<string, Issue[]>();
   for (const row of rows) {
     if (!row.issue.parent) continue;
@@ -130,48 +128,36 @@ export function buildCards(
     families.set(row.issue.parent, children);
   }
   for (const row of rows) {
-    const issue = row.issue;
-    const summary = byIssue?.[issue.id];
+    const { issue, summary } = row;
     const base = {
       id: issue.id,
-      lane: summary?.lane ?? laneOf(issue.status),
+      lane: summary.lane,
       issue,
-      ...(summary?.preview !== undefined ? { preview: summary.preview } : {}),
+      ...(summary.preview !== undefined ? { preview: summary.preview } : {}),
     };
-    const children = families.get(issue.id) ?? [];
-    if (summary !== undefined) {
-      switch (summary.cardKind) {
-        case "family":
-          cards.push({ kind: "family", ...base, children, progress: { done: summary.familyDone, total: summary.familyTotal } });
-          break;
-        case "orchestrator":
-          cards.push({ kind: "orchestrator", ...base });
-          break;
-        case "todo":
-          cards.push({ kind: "todo", ...base });
-          break;
-        case "issue":
-          if (row.missingSessions.length > 0 || row.sessions.length === 0) cards.push({ kind: "missing", ...base, missing: row.missingSessions });
-          else
-            cards.push(
-              omitUndefined({
-                kind: "issue" as const,
-                ...base,
-                sessions: row.sessions,
-                tag: issueTag(issue),
-                session: issueSession(sessions, issue),
-              }),
-            );
-          break;
-      }
-      continue;
-    }
-    if (children.length > 0) cards.push({ kind: "family", ...base, children });
-    else if (assignedOnDuty(issue, orchestrators)) cards.push({ kind: "orchestrator", ...base });
-    else {
-      if (executionsOf(issue).length === 0) cards.push({ kind: "todo", ...base });
-      else if (row.missingSessions.length > 0 || row.sessions.length === 0) cards.push({ kind: "missing", ...base, missing: row.missingSessions });
-      else cards.push(omitUndefined({ kind: "issue" as const, ...base, sessions: row.sessions, tag: issueTag(issue), session: issueSession(sessions, issue) }));
+    switch (summary.cardKind) {
+      case "family":
+        cards.push({ kind: "family", ...base, children: families.get(issue.id) ?? [], progress: { done: summary.familyDone, total: summary.familyTotal } });
+        break;
+      case "orchestrator":
+        cards.push({ kind: "orchestrator", ...base });
+        break;
+      case "todo":
+        cards.push({ kind: "todo", ...base });
+        break;
+      case "issue":
+        if (row.missingSessions.length > 0 || row.sessions.length === 0) cards.push({ kind: "missing", ...base, missing: row.missingSessions });
+        else
+          cards.push(
+            omitUndefined({
+              kind: "issue" as const,
+              ...base,
+              sessions: row.sessions,
+              tag: issueTag(issue),
+              session: issueSession(sessions, issue),
+            }),
+          );
+        break;
     }
   }
   return cards;
@@ -198,16 +184,6 @@ export function laneCountOf(lane: Lane, cards: readonly BoardCard[], summary: Bo
     }
   }
   return cards.filter((c) => c.lane === lane).length;
-}
-
-export type CardPreview = BoardCardPreview;
-
-/** First previewable image for a board card: prefers Rust-projected preview (`BoardIssueSummary.preview`), then image attachment fallback. */
-export function cardPreviewOf(card: BoardCard): CardPreview | undefined {
-  if (card.preview !== undefined) return card.preview;
-  const imageAttachment = card.issue.attachments?.find((att) => att.type.startsWith("image/"));
-  if (imageAttachment) return { attachmentId: imageAttachment.id, isCompare: false };
-  return undefined;
 }
 
 function cardWords(c: BoardCard): (string | undefined)[] {
@@ -238,7 +214,7 @@ export interface BoardFilter {
 export const noFilter: BoardFilter = { query: "", repo: "", agent: "", tag: "", scope: "all", status: "" };
 export const filterAny = (f: BoardFilter) => f.query.trim() !== "" || f.repo !== "" || f.agent !== "" || f.tag !== "" || f.scope !== "all" || f.status !== "";
 export const filterShows = (f: BoardFilter, c: BoardCard) =>
-  scopeMatches(f.scope, c.issue) &&
+  ISSUE_SCOPE_STATUSES[f.scope].includes(c.issue.status) &&
   statusMatches(f.status, c.issue) &&
   (f.repo === "" || cardRepo(c) === f.repo) &&
   (f.agent === "" || cardAgent(c) === f.agent) &&

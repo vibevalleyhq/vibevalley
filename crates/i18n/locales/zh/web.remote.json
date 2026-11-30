@@ -98,12 +98,6 @@
     "empty": "当前没有运行中的执行会话。"
   },
   "issue": {
-    "filter": {
-      "all": "全部",
-      "active": "进行中",
-      "review": "待验收",
-      "done": "已完成"
-    },
     "comment": "评论",
     "approve": "通过验收",
     "changes": "打回修改",

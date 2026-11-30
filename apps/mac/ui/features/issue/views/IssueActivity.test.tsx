@@ -19,6 +19,7 @@ import type {
   SliceBundle,
 } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
@@ -161,7 +162,7 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [issue] },
+    board: sampleBoardSlice([issue], 1),
     collab: {
       ...scenarios.empty.state.collab,
       chat: { channels: [channel], userMentions: [] },
@@ -181,7 +182,7 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
     newestSeq: 5,
     trajectory: {
       shown: shownEvents1,
-      runs: [{ run: "r1", steps: shownEvents1 }],
+      runs: [{ run: "r1", steps: shownEvents1, summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 10_000, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: { runs: [], spans: [] },
       summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 10_000, input: 0, cacheRead: 0, output: 0 },
       stepDurations: [
@@ -279,7 +280,7 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [todo] },
+    board: sampleBoardSlice([todo], 1),
     collab: {
       ...scenarios.empty.state.collab,
       chat: { channels: [channel], userMentions: [] },
@@ -297,7 +298,7 @@ test("TodoDetail renders unified issue-activity stream with milestones, comments
     newestSeq: 2,
     trajectory: {
       shown: [events[1]],
-      runs: [{ run: "r-draft", steps: [events[1]] }],
+      runs: [{ run: "r-draft", steps: [events[1]], summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
       waterfall: { runs: [], spans: [] },
       summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
       stepDurations: [{ seq: 2, durationMs: 0 }],
@@ -355,7 +356,7 @@ test("IssueActivity renders fallback comment composer before a thread channel ex
   };
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 1, issues: [todo] },
+    board: sampleBoardSlice([todo], 1),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${todo.id}`, locale: "en" });
   fake.respond("note.list", () => [linkedNote]);

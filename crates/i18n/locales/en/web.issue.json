@@ -59,11 +59,7 @@
     "clearDate": "Clear date"
   },
   "scope": {
-    "label": "Scope",
-    "all": "All",
-    "active": "Active",
-    "backlog": "Backlog",
-    "canceled": "Canceled"
+    "label": "Scope"
   },
   "reading": "Reading…",
   "never": "Never mind",

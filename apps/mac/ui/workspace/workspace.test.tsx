@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { ChatProjectionDelta, ChatSessionProjection, RuntimeInfo } from "@vibevalley/protocol";
 import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
+import { sampleBoardSlice } from "../fixtures/board";
 import type { FilesFrame } from "./FileTree";
 import type { GitFrame } from "./GitPanel";
 
@@ -150,10 +151,10 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
-  await host.pushFrame(app, "slice:board", { seq: 1, issues: [] });
+  await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
   await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
   const repoListCallsAfterFirstState = host.calls.filter((c) => c.op === "repo.list").length;
-  await host.pushFrame(app, "slice:board", { seq: 2, issues: [] });
+  await host.pushFrame(app, "slice:board", sampleBoardSlice([], 2));
   await host.pushFrame(app, "slice:sessions", { seq: 2, sessions: [], machines: [] });
   expect(host.calls.filter((c) => c.op === "repo.list").length).toBe(repoListCallsAfterFirstState);
   await host.pushFrame(app, "rail", {
@@ -255,7 +256,7 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
-  await host.pushFrame(app, "slice:board", { seq: 1, issues: [] });
+  await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
   await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
   await host.pushFrame(app, "rail", {
     panel: "files",
@@ -443,7 +444,7 @@ test("workspace sidebar right-click opens standalone RepoDetailPanel for managed
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
-  await host.pushFrame(app, "slice:board", { seq: 1, issues: [] });
+  await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
   await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
   await host.pushFrame(app, "rail", {
     panel: "files",
@@ -2258,7 +2259,7 @@ test("Sidebar distinguishes mounted external repos from managed repos and refres
     host: host.options,
   });
   await host.pump(app);
-  await host.pushFrame(app, "slice:board", { seq: 1, issues: [] });
+  await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
   await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
   await host.pushFrame(app, "rail", { projects: [], panel: "files" });
   expect(app.texts()).toContain("managed-app");

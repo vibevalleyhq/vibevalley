@@ -25,6 +25,7 @@ fn registry_exports_sync_vv_core_functions() {
         "parseBoardTokens",
         "collapsedStepSummary",
         "markdownToBlocks",
+        "parseIssueRef",
     ] {
         let func = core_mod
             .functions
@@ -74,6 +75,12 @@ fn quickjs_native_module_calls_vv_core_synchronously() {
         if (tokens[0].kind !== "mention" || tokens[2].kind !== "tag" || tokens[4].kind !== "seq") {
             throw new Error("parseBoardTokens failed");
         }
+
+        const hashRef = rich.parseIssueRef(" #12 ");
+        if (hashRef.id !== "12" || hashRef.number !== 12) throw new Error("parseIssueRef #12 failed");
+        const idRef = rich.parseIssueRef("i12");
+        if (idRef.id !== "i12" || idRef.number != null) throw new Error("parseIssueRef i12 must stay an id, not number 12");
+        if (rich.parseIssueRef(" # ") !== null) throw new Error("parseIssueRef blank must be null");
 
         const summary = rich.collapsedStepSummary("user/message", "【现在】10:00\n[来源：用户]\n用户说：修 bug");
         if (summary !== "修 bug") throw new Error("collapsedStepSummary failed: " + summary);

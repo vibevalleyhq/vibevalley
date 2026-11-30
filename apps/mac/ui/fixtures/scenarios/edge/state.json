@@ -64,7 +64,8 @@
               "status": "backlog",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "canceled_reopenable"
         },
         "bodyNoteId": "note_iss_i-edge-canceled"
       },
@@ -601,7 +602,8 @@
               "status": "backlog",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "canceled_reopenable"
         },
         "bodyNoteId": "note_iss_i-edge-fam-3"
       },
@@ -940,7 +942,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_unknown"
         },
         "bodyNoteId": "note_iss_i-edge-stuck-unknown"
       },
@@ -1022,7 +1025,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_quiet"
         },
         "bodyNoteId": "note_iss_i-edge-quiet"
       },
@@ -1104,7 +1108,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "asking"
         },
         "bodyNoteId": "note_iss_i-edge-ask"
       },
@@ -1194,7 +1199,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_interrupted"
         },
         "bodyNoteId": "note_iss_i-edge-interrupted"
       },
@@ -1274,7 +1280,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_failed"
         },
         "bodyNoteId": "note_iss_i-edge-failed"
       },
@@ -1362,7 +1369,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "stuck_conflict"
         },
         "bodyNoteId": "note_iss_i-edge-conflict"
       },
@@ -1457,7 +1465,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "handed_back"
         },
         "bodyNoteId": "note_iss_i-edge-handed"
       },
@@ -1541,7 +1550,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "reviewed"
         },
         "bodyNoteId": "note_iss_i-edge-reviewed"
       },
@@ -1648,7 +1658,8 @@
               "status": "canceled",
               "words": "none"
             }
-          ]
+          ],
+          "prompt": "review_after_failed_check"
         },
         "bodyNoteId": "note_iss_i-edge-pr-open"
       },
@@ -1750,22 +1761,19 @@
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "asking"
+          "familyTotal": 0
         },
         "i-edge-canceled": {
           "lane": "canceled",
           "cardKind": "todo",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "canceled_reopenable"
+          "familyTotal": 0
         },
         "i-edge-conflict": {
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_conflict"
+          "familyTotal": 0
         },
         "i-edge-draft": {
           "lane": "backlog",
@@ -1777,8 +1785,7 @@
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_failed"
+          "familyTotal": 0
         },
         "i-edge-fam-1": {
           "lane": "done",
@@ -1796,8 +1803,7 @@
           "lane": "canceled",
           "cardKind": "todo",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "canceled_reopenable"
+          "familyTotal": 0
         },
         "i-edge-fam-4": {
           "lane": "in_progress",
@@ -1827,15 +1833,13 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "handed_back"
+          "familyTotal": 0
         },
         "i-edge-interrupted": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_interrupted"
+          "familyTotal": 0
         },
         "i-edge-land-kept": {
           "lane": "done",
@@ -1877,29 +1881,25 @@
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "review_after_failed_check"
+          "familyTotal": 0
         },
         "i-edge-quiet": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_quiet"
+          "familyTotal": 0
         },
         "i-edge-reviewed": {
           "lane": "in_review",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "reviewed"
+          "familyTotal": 0
         },
         "i-edge-stuck-unknown": {
           "lane": "in_progress",
           "cardKind": "issue",
           "familyDone": 0,
-          "familyTotal": 0,
-          "prompt": "stuck_unknown"
+          "familyTotal": 0
         }
       },
       "schedule": {
@@ -2287,23 +2287,6 @@
     "chat": {
       "channels": [
         {
-          "id": "dm-orch",
-          "type": "direct",
-          "default": false,
-          "peer": "profile:orchestrator",
-          "orchestrator": "orchestrator",
-          "category": "",
-          "position": 1,
-          "notify": "all",
-          "name": "助手",
-          "description": "",
-          "subjectKind": null,
-          "replies": 0,
-          "unread": 2,
-          "title": "助手",
-          "at": 1795194263624
-        },
-        {
           "id": "general",
           "type": "channel",
           "default": true,
@@ -2343,6 +2326,23 @@
           "unread": 37,
           "title": "PR 校验失败排查",
           "at": 1795194323624
+        },
+        {
+          "id": "dm-orch",
+          "type": "direct",
+          "default": false,
+          "peer": "profile:orchestrator",
+          "orchestrator": "orchestrator",
+          "category": "",
+          "position": 1,
+          "notify": "all",
+          "name": "助手",
+          "description": "",
+          "subjectKind": null,
+          "replies": 0,
+          "unread": 2,
+          "title": "助手",
+          "at": 1795194263624
         }
       ],
       "userMentions": [

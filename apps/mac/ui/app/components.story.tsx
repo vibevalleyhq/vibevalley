@@ -102,8 +102,15 @@ const emptyStoryTelemetry = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 
 
 const liveOnlyTrajectory: SessionTrajectoryProjection = {
   shown: [liveOnlySteps[1], liveOnlySteps[2]],
-  runs: [{ run: "r-live", asked: liveOnlySteps[1], steps: [liveOnlySteps[2]] }],
-  waterfall: { runs: [[SCENARIO_NOW - 9_000, SCENARIO_NOW - 8_000]], spans: [] },
+  runs: [
+    {
+      run: "r-live",
+      asked: liveOnlySteps[1],
+      steps: [liveOnlySteps[2]],
+      summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
+    },
+  ],
+  waterfall: { runs: [{ start: SCENARIO_NOW - 9_000, end: SCENARIO_NOW - 8_000, share: 1 }], spans: [] },
   summary: { runs: 1, steps: 2, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
   stepDurations: [
     { seq: 11, durationMs: 1_000 },
@@ -118,7 +125,7 @@ const liveOnlyTrajectory: SessionTrajectoryProjection = {
 
 const failedOnlyTrajectory: SessionTrajectoryProjection = {
   shown: [failedOnlySteps[1]],
-  runs: [{ run: "r-fail", steps: [failedOnlySteps[1]] }],
+  runs: [{ run: "r-fail", steps: [failedOnlySteps[1]], summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
   waterfall: { runs: [], spans: [] },
   summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
   stepDurations: [],
@@ -130,13 +137,18 @@ const finishedAndLiveMerged3: SessionEvent = { ...finishedAndLiveSteps[2], outpu
 const finishedAndLiveTrajectory: SessionTrajectoryProjection = {
   shown: [finishedAndLiveSteps[1], finishedAndLiveMerged3, finishedAndLiveSteps[4], finishedAndLiveSteps[7]],
   runs: [
-    { run: "r1", asked: finishedAndLiveSteps[1], steps: [finishedAndLiveMerged3, finishedAndLiveSteps[4]] },
-    { run: "r2", steps: [finishedAndLiveSteps[7]] },
+    {
+      run: "r1",
+      asked: finishedAndLiveSteps[1],
+      steps: [finishedAndLiveMerged3, finishedAndLiveSteps[4]],
+      summary: { runs: 1, steps: 3, modelMs: 19_000, toolMs: 1_000, input: 0, cacheRead: 0, output: 0 },
+    },
+    { run: "r2", steps: [finishedAndLiveSteps[7]], summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } },
   ],
   waterfall: {
     runs: [
-      [SCENARIO_NOW - 119_000, SCENARIO_NOW - 100_000],
-      [SCENARIO_NOW - 9_000, SCENARIO_NOW - 9_000],
+      { start: SCENARIO_NOW - 119_000, end: SCENARIO_NOW - 100_000, share: 1 },
+      { start: SCENARIO_NOW - 9_000, end: SCENARIO_NOW - 9_000, share: 0 },
     ],
     spans: [],
   },
@@ -372,7 +384,7 @@ function ComponentBench() {
           <WorkLog steps={[]} now={SCENARIO_NOW} />
         </View>
         <View testID="domain-trajectory">
-          <Trajectory steps={finishedAndLiveSteps} trajectory={finishedAndLiveTrajectory} now={SCENARIO_NOW} working />
+          <Trajectory trajectory={finishedAndLiveTrajectory} now={SCENARIO_NOW} working />
         </View>
         {subagentData ? <SubagentProgress session="w1" progress={subagentData} now={SCENARIO_NOW} /> : null}
       </View>

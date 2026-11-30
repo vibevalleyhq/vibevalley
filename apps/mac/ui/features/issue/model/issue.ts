@@ -1,8 +1,6 @@
 import { t } from "@vibevalley/i18n";
 import type { Issue, Run, RunTrigger, Session, SessionView } from "@vibevalley/protocol";
-import { assignedAgentOf, closedText, latestSessionIdOf, sessionIdsOf } from "@vibevalley/protocol/rules";
-/** Assigned to an agent on duty (the orchestrators today): it answers it, no helper is hired for it. */
-export const assignedOnDuty = (issue: Issue, onDuty: ReadonlySet<string>) => onDuty.has(assignedAgentOf(issue) ?? "");
+import { closedText, latestSessionIdOf, sessionIdsOf } from "@vibevalley/protocol/rules";
 
 export const issueIs = (issue: Issue, id: string) => issue.id === id || sessionIdsOf(issue).some((session) => session === id);
 

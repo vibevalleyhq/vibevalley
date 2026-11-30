@@ -5,6 +5,7 @@ import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
@@ -128,7 +129,7 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
   let boundApp: Awaited<ReturnType<typeof open>> | undefined;
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: boardSeq, issues: [current] },
+    board: sampleBoardSlice([current], boardSeq),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${current.id}`, locale: "zh" });
   fake.respond("issue.history.list", () => [{ issue: current, sessions: [], missingSessions: [] }]);
@@ -147,7 +148,7 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
     const nextSeq = ++boardSeq;
     if (boundApp) {
       queueMicrotask(() => {
-        void fake.setSlice(boundApp!, "board", { seq: nextSeq, issues: [current] });
+        void fake.setSlice(boundApp!, "board", sampleBoardSlice([current], nextSeq));
       });
     }
     return { ...current, seq: nextSeq };

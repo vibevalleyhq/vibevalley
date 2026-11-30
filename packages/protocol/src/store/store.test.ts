@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 
-import type { BoardSlice, SliceKind } from "../index";
-import { ChatProjectionDelta, ChatSessionProjection, SessionId } from "../schema";
-import { applyChatDelta, applySessionWatchEvent, createSliceStore, EMPTY_CHAT, EMPTY_SESSION_WATCH_STATE, type SliceMap } from "./index";
+import type { BoardSlice, ChatMessage as Message, SliceKind } from "../index";
+import { ChatMessage, ChatProjectionDelta, ChatSessionProjection, SessionId } from "../schema";
+import { applyChatDelta, applySessionWatchEvent, createSliceStore, EMPTY_CHAT, EMPTY_SESSION_WATCH_STATE, mergeChannelMessages, type SliceMap } from "./index";
 
 describe("client SliceStore & SessionWatch reducer", () => {
   test("createSliceStore refcounts subscriptions, preserves snapshot on refresh, and reconnects active channels", () => {
@@ -66,6 +66,14 @@ describe("client SliceStore & SessionWatch reducer", () => {
       .parse(JSON.parse(readFileSync(new URL("../../../../crates/protocol/golden/chat_watch.json", import.meta.url), "utf8")));
     expect(golden.deltas.length).toBeGreaterThan(10);
     expect(golden.deltas.reduce(applyChatDelta, golden.snapshot)).toEqual(golden.final);
+  });
+
+  test("merging the batches a channel follower receives gives the messages Rust merged (crates/core channel_messages golden)", () => {
+    const golden = z
+      .object({ batches: z.array(z.array(ChatMessage)), final: z.array(ChatMessage) })
+      .parse(JSON.parse(readFileSync(new URL("../../../../crates/protocol/golden/channel_messages.json", import.meta.url), "utf8")));
+    expect(golden.batches.length).toBeGreaterThan(10);
+    expect(golden.batches.reduce<Message[]>(mergeChannelMessages, [])).toEqual(golden.final);
   });
 
   test("applySessionWatchEvent takes the server's state, snapshot and deltas as they come", () => {

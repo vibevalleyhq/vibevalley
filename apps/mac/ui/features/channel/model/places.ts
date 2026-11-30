@@ -20,8 +20,9 @@ export { channelLabel, channelName, topsOf };
 
 const isTop = (c: Channel) => c.type !== "thread";
 
-export const archivedOf = (chat: Chat | undefined): Channel[] =>
-  (chat?.channels.filter((c) => c.type === "channel" && c.archived !== undefined) ?? []).toSorted((a, b) => (b.archived ?? 0) - (a.archived ?? 0));
+// The collab slice sends channels in sidebar order (default, placed, recent, archived): these only pick from it.
+
+export const archivedOf = (chat: Chat | undefined): Channel[] => chat?.channels.filter((c) => c.type === "channel" && c.archived !== undefined) ?? [];
 
 export type ChatFilter = "all" | "group" | "direct";
 
@@ -29,7 +30,7 @@ export const directPeerOf = (c: Channel | undefined): string | undefined =>
   c?.type === "direct" && c.peer !== undefined ? participantRawId(c.peer) : undefined;
 
 export function sidebarChannelsOf(chat: Chat | undefined, filter: ChatFilter = "all"): Channel[] {
-  const list = (chat?.channels ?? []).filter((c) => {
+  return (chat?.channels ?? []).filter((c) => {
     if (c.archived !== undefined) return false;
     switch (filter) {
       case "all":
@@ -40,16 +41,10 @@ export function sidebarChannelsOf(chat: Chat | undefined, filter: ChatFilter = "
         return c.type === "direct";
     }
   });
-  return list.toSorted((a, b) => {
-    if (a.default !== b.default) return a.default ? -1 : 1;
-    return or((b.last?.at ?? b.at) - (a.last?.at ?? a.at), compareText(a.id, b.id));
-  });
 }
 
 export const threadsIn = (chat: Chat | undefined, channel: Channel, archived = false): Channel[] =>
-  (chat?.channels.filter((c) => c.type === "thread" && c.parent === channel.id && (c.archived !== undefined) === archived) ?? []).toSorted(
-    (a, b) => (b.last?.at ?? b.at) - (a.last?.at ?? a.at),
-  );
+  chat?.channels.filter((c) => c.type === "thread" && c.parent === channel.id && (c.archived !== undefined) === archived) ?? [];
 
 export function pointedAt(path: string): number | undefined {
   const m = /[?&]m=(\d+)/u.exec(path);
@@ -92,17 +87,12 @@ export function linkedMessages(text: string, chat: Chat | undefined, host: strin
 
 export const unreadIn = (c: Channel) => c.unread ?? 0;
 
-export const unreadTotal = (chat: Chat | undefined, summary?: ChannelSummary) =>
-  summary !== undefined ? summary.unreadTotal : (chat?.channels ?? []).reduce((n, c) => n + unreadIn(c), 0);
+export const unreadTotal = (summary: ChannelSummary | undefined) => summary?.unreadTotal ?? 0;
 
 export const newestUnread = (c: Channel) => (unreadIn(c) > 0 ? c.lastNumber : undefined);
 
-export const unreadUnder = (chat: Chat | undefined, channel: Channel, summary?: ChannelSummary) => {
-  if (summary !== undefined && Object.hasOwn(summary.unreadUnder, channel.id)) {
-    return summary.unreadUnder[channel.id] ?? 0;
-  }
-  return (chat?.channels ?? []).filter((c) => c.id === channel.id || c.parent === channel.id).reduce((n, c) => n + unreadIn(c), 0);
-};
+/** A channel's unread with its threads', as the collab slice counts it. */
+export const unreadUnder = (channel: Channel, summary: ChannelSummary | undefined) => summary?.unreadUnder[channel.id] ?? 0;
 
 const findLast = <T>(xs: readonly T[] | undefined, test: (x: T) => boolean) => xs?.findLast(test);
 
@@ -268,7 +258,7 @@ export function switchTargets(
     ...all.map((c): SwitchTarget => {
       switch (c.type) {
         case "channel":
-          return { kind: "channel", id: c.id, label: `#${channelName(c)}`, hint: c.category, unread: unreadUnder(chat, c, named.channelSummary), at: at(c) };
+          return { kind: "channel", id: c.id, label: `#${channelName(c)}`, hint: c.category, unread: unreadUnder(c, named.channelSummary), at: at(c) };
         case "direct":
           return { kind: "direct", id: c.id, label: `@${channelName(c)}`, hint: t("web.channel.switcher.direct"), unread: unreadIn(c), at: at(c) };
         case "thread":

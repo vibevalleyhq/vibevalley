@@ -1012,6 +1012,8 @@ pub struct TrajectoryRunView {
     pub run: Option<String>,
     pub asked: Option<SessionEvent>,
     pub steps: Vec<SessionEvent>,
+    /// This run's own footer numbers (`runs` is 1); idle waits between turns are not model or tool time.
+    pub summary: TrajectorySummary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1050,13 +1052,26 @@ pub struct TrajectoryLaneSpan {
     pub seq: i64,
 }
 
+/// One run on the waterfall: its time range and its share of the track's width.
 #[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct TrajectoryWaterfallRun {
+    pub start: i64,
+    pub end: i64,
+    /// Fraction of the track (all shares sum to 1); extreme duration ratios are damped so short runs stay legible.
+    pub share: f64,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct TrajectoryWaterfall {
-    pub runs: Vec<[i64; 2]>,
+    pub runs: Vec<TrajectoryWaterfallRun>,
     pub spans: Vec<TrajectoryLaneSpan>,
 }
 
@@ -1916,6 +1931,7 @@ crate::typescript::module! {
     TrajectoryRunView,
     TrajectoryWaterfallLane,
     TrajectoryLaneSpan,
+    TrajectoryWaterfallRun,
     TrajectoryWaterfall,
     TrajectorySummary,
     TrajectoryStepDuration,

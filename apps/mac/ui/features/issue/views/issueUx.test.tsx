@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { Agent, DocView, Issue, IssueId, Note, Session, SessionId, SliceBundle } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
+import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
@@ -28,7 +29,13 @@ function makeIssueFixture(overrides: Partial<Omit<Issue, "id">> & { id: string; 
     assignments: [],
     blockedBy: [],
     createdAt: SCENARIO_NOW - 600_000,
-    stage: { state: "stuck", stuck: "failed", acts: [{ act: "resume", does: "move", status: "todo", words: "optional" }], lead: "resume" },
+    stage: {
+      state: "stuck",
+      stuck: "failed",
+      acts: [{ act: "resume", does: "move", status: "todo", words: "optional" }],
+      lead: "resume",
+      prompt: "stuck_failed",
+    },
     ...overrides,
     id: overrides.id as IssueId,
   };
@@ -72,7 +79,7 @@ test("IssueDetail shows full unclamped title, omits empty repo crumb, localizes 
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 10, issues: [issue] },
+    board: sampleBoardSlice([issue], 10),
     sessions: { ...scenarios.empty.state.sessions, sessions: [] },
   };
 
@@ -161,7 +168,7 @@ test("IssueDetail renders inline comment composer when an issue thread channel e
   };
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 12, issues: [issue] },
+    board: sampleBoardSlice([issue], 12),
     collab: {
       ...scenarios.empty.state.collab,
       chat: {
@@ -206,7 +213,7 @@ test("Board integrates filter bar, preserves long card titles, and suppresses un
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 11, issues: [draftIssue, readyTodo] },
+    board: sampleBoardSlice([draftIssue, readyTodo], 11),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
   fake.respond("issue.history.list", [
@@ -302,6 +309,7 @@ test("Board uses professional PM lane labels without concurrency badge, renders 
             preview: { attachmentId: "att-shot", isCompare: false },
           },
         },
+        schedule: { todayDayMs: 0, scheduled: [], unscheduledIds: [compareIssue.id, imageIssue.id] },
       },
     },
   };
@@ -427,7 +435,7 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 20, issues: [parentIssue, childIssue, canceledIssue] },
+    board: sampleBoardSlice([parentIssue, childIssue, canceledIssue], 20),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
   fake.respond("issue.history.list", [
@@ -472,10 +480,12 @@ test("Board renders tags, parent badges, scope toggle, and TodoDetail supports t
   expect(app.count("id:issue-syncing")).toBe(1);
   await fake.pumpUntil(app, () => fake.calls.filter((c) => c.op === "issue.history.list").length > historyCallsBefore);
 
-  // Scope toggle filters to Backlog (2) and Canceled (1).
+  // Scope toggle filters to Backlog (2), Active (2: every open status, backlog included) and Closed (1: the canceled one).
   await app.press("id:issue-scope-backlog");
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 2);
-  await app.press("id:issue-scope-canceled");
+  await app.press("id:issue-scope-active");
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === 2);
+  await app.press("id:issue-scope-closed");
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 1);
   await app.press("id:issue-scope-all");
   await fake.pumpUntil(app, () => app.count("id:issue-card") === 3);
@@ -565,7 +575,7 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
 
   const state: SliceBundle = {
     ...scenarios.typical.state,
-    board: { seq: 30, issues: [parentOne, parentTwo, targetIssue] },
+    board: sampleBoardSlice([parentOne, parentTwo, targetIssue], 30),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
   fake.respond("issue.history.list", [
@@ -727,7 +737,7 @@ test("Searchable OwnerPicker sets owner on NewIssue, TodoDetail, and IssueDetail
   const base = scenarios.typical;
   const state: SliceBundle = {
     ...base.state,
-    board: { seq: 15, issues: [targetIssue, runningIssue] },
+    board: sampleBoardSlice([targetIssue, runningIssue], 15),
   };
   const fake = fakeHost({ state, responses: base.responses }, { route: "/issues", locale: "zh" });
   fake.respond("issue.create", (payload: unknown) => {
@@ -881,7 +891,7 @@ test("Group By renders collapsible groups across Kanban & List, and hierarchy mo
   const allIssues = [parentOne, childOne, childTwo, standalone];
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 20, issues: allIssues },
+    board: sampleBoardSlice(allIssues, 20),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
   fake.respond(
@@ -1191,7 +1201,7 @@ test("Keyboard j/k/Enter/e navigation composes with Hierarchy while cards and ro
   const all = [t1, t2, t3, childHidden];
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 40, issues: all },
+    board: sampleBoardSlice(all, 40),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "en" });
   fake.respond(
@@ -1278,7 +1288,7 @@ test("Issue detail displays and updates non-blocking relations without blocking 
   });
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 50, issues: [primary, peer] },
+    board: sampleBoardSlice([primary, peer], 50),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${primary.id}`, locale: "en" });
   fake.respond("issue.history.list", [
@@ -1330,7 +1340,7 @@ test("Quick-Peek header status badge matches TodoDetail inspector status label o
   });
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 60, issues: [draftIssue] },
+    board: sampleBoardSlice([draftIssue], 60),
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues", locale: "zh" });
   fake.respond("issue.history.list", [{ issue: draftIssue, sessions: [], missingSessions: [] }]);
@@ -1571,7 +1581,7 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   const base = scenarios.typical;
   const state: SliceBundle = {
     ...base.state,
-    board: { seq: 15, issues: [externalOwned] },
+    board: sampleBoardSlice([externalOwned], 15),
   };
   const fake = fakeHost({ state, responses: base.responses }, { route: "/issues", locale: "zh" });
   fake.respond("agent.list", () => [...baseAgents, externalTeammate]);
@@ -1675,7 +1685,7 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
 
   const state: SliceBundle = {
     ...scenarios.empty.state,
-    board: { seq: 30, issues: [issue] },
+    board: sampleBoardSlice([issue], 30),
     sessions: { ...scenarios.empty.state.sessions, sessions: [{ ...session, phase: { _tag: "resting" }, phaseText: "resting" }] },
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${issue.id}`, locale: "zh" });

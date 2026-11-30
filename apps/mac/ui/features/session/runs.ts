@@ -40,8 +40,6 @@ export const EMPTY_TRAJECTORY: SessionTrajectoryProjection = {
   stepMeta: [],
   telemetry: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 0 },
 };
-const WATERFALL_RATIO_THRESHOLD = 8;
-const WATERFALL_MIN_RUN_PX = 44;
 
 function groupByRun(steps: readonly SessionEvent[]): Map<string, SessionEvent[]> {
   const byRun = new Map<string, SessionEvent[]>();
@@ -88,11 +86,6 @@ interface Span {
 export function spansOf(r: RunView, end: number): Span[] {
   const all = allOf(r);
   return all.map((s, i) => ({ step: s, ms: Math.max(0, (all[i + 1]?.time ?? end) - s.time) }));
-}
-
-export function runMs(r: RunView, end: number) {
-  const first = allOf(r).at(0);
-  return first ? Math.max(0, end - first.time) : 0;
 }
 
 export const lastTime = (r: RunView) => allOf(r).at(-1)?.time;
@@ -227,34 +220,6 @@ export function runLabel(steps: SessionEvent[], orchestrator: boolean) {
   const took = orchestrator && first && last && steps.length > 1 ? last.time - first.time : undefined;
   if (took !== undefined && took >= 1000) return t("web.session.runs.thoughtFor", { took: tookText(took), n: tools });
   return tools > 0 ? t("web.session.runs.usedTools", { n: tools }) : t("web.session.runs.process");
-}
-
-/** Allocates damped horizontal pixel widths for waterfall runs (matching `vibevalley_core::trajectory::waterfall_widths`). */
-export function waterfallWidths(durations: readonly number[], room: number): number[] {
-  if (room <= 0 || !Number.isFinite(room) || durations.length === 0) return [];
-  const safe = durations.map((d) => (Number.isFinite(d) && d > 0 ? d : 0));
-  let total = 0;
-  let positiveCount = 0;
-  let minPos = Number.POSITIVE_INFINITY;
-  let maxPos = 0;
-  for (const d of safe) {
-    total += d;
-    if (d > 0) {
-      positiveCount += 1;
-      if (d < minPos) minPos = d;
-      if (d > maxPos) maxPos = d;
-    }
-  }
-  if (total <= 0) return safe.map(() => room / safe.length);
-  if (maxPos / minPos <= WATERFALL_RATIO_THRESHOLD) {
-    return safe.map((d) => (room * d) / total);
-  }
-  const minRunPx = Math.min(WATERFALL_MIN_RUN_PX, room / safe.length);
-  const extraRoom = room - positiveCount * minRunPx;
-  const weights = safe.map((d) => (d > 0 ? Math.sqrt(d) : 0));
-  let weightTotal = 0;
-  for (const w of weights) weightTotal += w;
-  return safe.map((d, i) => (d > 0 ? minRunPx + (extraRoom * weights[i]) / weightTotal : 0));
 }
 
 /** null with no usage recorded. */

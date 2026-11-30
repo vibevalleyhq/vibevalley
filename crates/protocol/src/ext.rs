@@ -31,6 +31,7 @@ pub(crate) fn ts_constants() -> Vec<(&'static str, serde_json::Value)> {
         ("LOCAL_USER_PARTICIPANT", LOCAL_USER_PARTICIPANT.into()),
         ("MEMORY_KEEP", MEMORY_KEEP.into()),
         ("QUOTA_LOW", QUOTA_LOW.into()),
+        ("DAY_MS", DAY_MS.into()),
     ]
 }
 
@@ -176,6 +177,7 @@ impl IssueStage {
             stuck: None,
             lead: None,
             acts: vec![],
+            prompt: None,
         }
     }
 }
@@ -250,6 +252,12 @@ pub fn session_issue<'a>(issues: &'a [Issue], session_id: &str) -> Option<&'a Is
     issues
         .iter()
         .find(|issue| issue.latest_session_id().is_some_and(|s| *s == session_id) || issue.executions().any(|exec| exec.session() == session_id))
+}
+
+/// The issue a reference (`i12`, `12`, `#12`) names; see [`IssueRef::parse`].
+pub fn find_issue_by_ref<'a>(issues: &'a [Issue], reference: &str) -> Option<&'a Issue> {
+    let r = IssueRef::parse(reference)?;
+    issues.iter().find(|issue| r.matches(issue))
 }
 
 pub fn session_issue_id<'a>(issues: &'a [Issue], session_id: &str) -> Option<&'a str> {

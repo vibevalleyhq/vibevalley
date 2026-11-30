@@ -9,12 +9,14 @@ use vibevalley_protocol::{
     ActivityCommandPreview, ActivityEditedFile, ActivityStep, ActivitySummary, BoardTextToken, BoardTextTokenKind, ChatFeedItem, ChatSessionProjection,
     ChatTelemetry, ChatToolStepProjection, EventTokens, SessionEvent, SessionEventType, SessionTelemetry, SessionTrajectoryProjection, TodoChecklist, TodoStep,
     TodoStepStatus, ToolAction, ToolDetails, ToolTarget, TrajectoryLaneSpan, TrajectoryRunView, TrajectoryStepDuration, TrajectoryStepMeta, TrajectorySummary,
-    TrajectoryWaterfall, TrajectoryWaterfallLane,
+    TrajectoryWaterfall, TrajectoryWaterfallLane, TrajectoryWaterfallRun,
 };
 
 pub const DEFAULT_STEP_LIMIT: usize = 240;
 const WATERFALL_RATIO_THRESHOLD: f64 = 8.0;
-const WATERFALL_MIN_RUN_PX: f64 = 44.0;
+const WATERFALL_MIN_RUN_SHARE: f64 = 0.08;
+/// A model turn that starts longer than this after it was asked was queued or paused; the wait is not model time.
+const MODEL_WAIT_LIMIT_MS: i64 = 30 * 60_000;
 const TOOL_INPUT_PATH_KEYS: [&str; 6] = ["path", "file_path", "filePath", "TargetFile", "AbsolutePath", "file"];
 const TOOL_INPUT_LINE_KEYS: [&str; 5] = ["line", "start_line", "StartLine", "lineNumber", "offset"];
 
@@ -161,6 +163,7 @@ pub fn runs_of(steps: &[SessionEvent]) -> Vec<TrajectoryRunView> {
                 run: s.run.clone(),
                 asked: None,
                 steps: Vec::new(),
+                summary: TrajectorySummary::default(),
             });
         }
         let view = views.last_mut().expect("non-empty run view");
@@ -239,32 +242,33 @@ pub fn step_durations_of(log: &[SessionEvent], end_ms: i64) -> Vec<TrajectorySte
         .collect()
 }
 
-/// Allocates horizontal pixel widths for waterfall runs; dampens extreme duration ratios
+/// Each run's fraction of the waterfall track (summing to 1); dampens extreme duration ratios
 /// so short runs remain legible.
-pub fn waterfall_widths(durations: &[f64], room: f64) -> Vec<f64> {
-    if room <= 0.0 || !room.is_finite() || durations.is_empty() {
+pub fn waterfall_shares(durations: &[f64]) -> Vec<f64> {
+    if durations.is_empty() {
         return Vec::new();
     }
+    let n = durations.len() as f64;
     let safe: Vec<f64> = durations.iter().map(|&d| if d.is_finite() && d > 0.0 { d } else { 0.0 }).collect();
     let total: f64 = safe.iter().sum();
     if total <= 0.0 {
-        return vec![room / safe.len() as f64; safe.len()];
+        return vec![1.0 / n; safe.len()];
     }
 
     let positive_count = safe.iter().filter(|&&d| d > 0.0).count();
     let min_pos = safe.iter().copied().filter(|&d| d > 0.0).fold(f64::INFINITY, f64::min);
     let max_pos = safe.iter().copied().filter(|&d| d > 0.0).fold(0.0_f64, f64::max);
     if max_pos / min_pos <= WATERFALL_RATIO_THRESHOLD {
-        return safe.into_iter().map(|d| (room * d) / total).collect();
+        return safe.into_iter().map(|d| d / total).collect();
     }
 
-    let min_run_px = WATERFALL_MIN_RUN_PX.min(room / safe.len() as f64);
-    let extra_room = room - (positive_count as f64) * min_run_px;
+    let min_share = WATERFALL_MIN_RUN_SHARE.min(1.0 / n);
+    let extra = 1.0 - (positive_count as f64) * min_share;
     let weights: Vec<f64> = safe.iter().map(|&d| if d > 0.0 { d.sqrt() } else { 0.0 }).collect();
     let weight_total: f64 = weights.iter().sum();
     safe.iter()
         .zip(weights.iter())
-        .map(|(&d, &w)| if d > 0.0 { min_run_px + (extra_room * w) / weight_total } else { 0.0 })
+        .map(|(&d, &w)| if d > 0.0 { min_share + (extra * w) / weight_total } else { 0.0 })
         .collect()
 }
 
@@ -276,7 +280,7 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
         .cloned()
         .collect();
     let views = runs_of(&top);
-    let mut runs: Vec<[i64; 2]> = Vec::new();
+    let mut ranges: Vec<[i64; 2]> = Vec::new();
     let mut spans: Vec<TrajectoryLaneSpan> = Vec::new();
 
     for (g, view) in views.iter().enumerate() {
@@ -286,7 +290,7 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
         };
         let from = first.time;
         let to = if g + 1 == views.len() && end_ms > last.time { end_ms } else { last.time };
-        runs.push([from, to]);
+        ranges.push([from, to]);
 
         let mut calls: BTreeMap<i64, i64> = BTreeMap::new();
         let mut waiting = from;
@@ -307,6 +311,7 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
         for (i, e) in steps.iter().enumerate() {
             match e.r#type {
                 SessionEventType::UserMessage => {
+                    close_open(prev, &mut open, &mut spans);
                     spans.push(TrajectoryLaneSpan {
                         lane: TrajectoryWaterfallLane::Asked,
                         start: e.time,
@@ -317,7 +322,8 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
                 }
                 SessionEventType::AssistantThinking | SessionEventType::AssistantMessage | SessionEventType::ToolCall => {
                     if open.is_none() {
-                        open = Some((waiting, e.seq));
+                        let start = if e.time - waiting > MODEL_WAIT_LIMIT_MS { e.time } else { waiting };
+                        open = Some((start, e.seq));
                     }
                     if e.r#type == SessionEventType::ToolCall {
                         calls.insert(e.seq, e.time);
@@ -367,6 +373,12 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
         }
     }
 
+    let took: Vec<f64> = ranges.iter().map(|[from, to]| (to - from) as f64).collect();
+    let runs = ranges
+        .iter()
+        .zip(waterfall_shares(&took))
+        .map(|(&[start, end], share)| TrajectoryWaterfallRun { start, end, share })
+        .collect();
     TrajectoryWaterfall { runs, spans }
 }
 
@@ -530,10 +542,36 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
     source_label
 }
 
+/// Fills each run view's own summary from the raw events behind it (a `tool/result` goes with its call).
+fn with_run_summaries(mut views: Vec<TrajectoryRunView>, events: &[SessionEvent], end_ms: i64) -> Vec<TrajectoryRunView> {
+    let mut view_of: HashMap<i64, usize> = HashMap::new();
+    for (i, view) in views.iter().enumerate() {
+        for e in view.asked.iter().chain(&view.steps) {
+            view_of.insert(e.seq, i);
+        }
+    }
+    let mut raw: Vec<Vec<SessionEvent>> = vec![Vec::new(); views.len()];
+    for e in events {
+        let key = if e.r#type == SessionEventType::ToolResult {
+            e.call.unwrap_or(e.seq)
+        } else {
+            e.seq
+        };
+        if let Some(&i) = view_of.get(&key) {
+            raw[i].push(e.clone());
+        }
+    }
+    let last = views.len().saturating_sub(1);
+    for (i, (view, log)) in views.iter_mut().zip(raw).enumerate() {
+        view.summary = summary_of(&log, if i == last { end_ms } else { 0 });
+    }
+    views
+}
+
 /// Projects the full trajectory payload (`shown`, `runs`, `waterfall`, `summary`, `step_durations`, `step_meta`, `telemetry`).
 pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajectoryProjection {
     let shown = shown_events(events);
-    let runs = runs_of(&shown);
+    let runs = with_run_summaries(runs_of(&shown), events, end_ms);
     let waterfall = waterfall_of(events, end_ms);
     let summary = summary_of(events, end_ms);
     let step_durations = step_durations_of(events, end_ms);
@@ -1162,36 +1200,52 @@ mod tests {
     }
 
     #[test]
-    fn waterfall_widths_handles_empty_zero_mild_and_extreme_ratios() {
-        assert!(waterfall_widths(&[], 400.0).is_empty());
-        assert!(waterfall_widths(&[100.0, 200.0], 0.0).is_empty());
-        assert!(waterfall_widths(&[100.0, 200.0], -10.0).is_empty());
+    fn waterfall_shares_handle_empty_zero_mild_and_extreme_ratios() {
+        assert!(waterfall_shares(&[]).is_empty());
 
-        assert_eq!(waterfall_widths(&[0.0, 0.0, 0.0], 300.0), vec![100.0, 100.0, 100.0]);
-        assert_eq!(waterfall_widths(&[-5.0, 0.0], 200.0), vec![100.0, 100.0]);
+        assert_eq!(waterfall_shares(&[0.0, 0.0, 0.0]), vec![1.0 / 3.0; 3]);
+        assert_eq!(waterfall_shares(&[-5.0, 0.0]), vec![0.5, 0.5]);
 
-        let mild = waterfall_widths(&[10_000.0, 40_000.0, 30_000.0], 800.0);
-        assert!((mild[0] - 100.0).abs() < 1e-6);
-        assert!((mild[1] - 400.0).abs() < 1e-6);
-        assert!((mild[2] - 300.0).abs() < 1e-6);
+        let mild = waterfall_shares(&[10_000.0, 40_000.0, 30_000.0]);
+        assert!((mild[0] - 0.125).abs() < 1e-9);
+        assert!((mild[1] - 0.5).abs() < 1e-9);
+        assert!((mild[2] - 0.375).abs() < 1e-9);
 
         let eleven_seconds = 11_000.0;
         let seven_hours = ((7 * 60 + 36) * 60_000) as f64;
-        let widths = waterfall_widths(&[eleven_seconds, seven_hours], 560.0);
-        assert_eq!(widths.len(), 2);
-        assert!(widths[0] >= 44.0);
-        assert!(widths[1] > widths[0]);
-        assert!((widths.iter().sum::<f64>() - 560.0).abs() < 1e-6);
+        let shares = waterfall_shares(&[eleven_seconds, seven_hours]);
+        assert_eq!(shares.len(), 2);
+        assert!(shares[0] >= WATERFALL_MIN_RUN_SHARE);
+        assert!(shares[1] > shares[0]);
+        assert!((shares.iter().sum::<f64>() - 1.0).abs() < 1e-9);
 
-        let with_zero = waterfall_widths(&[0.0, eleven_seconds, seven_hours], 560.0);
+        let with_zero = waterfall_shares(&[0.0, eleven_seconds, seven_hours]);
         assert_eq!(with_zero[0], 0.0);
-        assert!(with_zero[1] >= 44.0);
+        assert!(with_zero[1] >= WATERFALL_MIN_RUN_SHARE);
         assert!(with_zero[2] > with_zero[1]);
-        assert!((with_zero.iter().sum::<f64>() - 560.0).abs() < 1e-6);
+        assert!((with_zero.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+    }
 
-        let tight = waterfall_widths(&[1_000.0, 1_000_000.0], 60.0);
-        assert!(tight[0] >= 30.0);
-        assert!((tight.iter().sum::<f64>() - 60.0).abs() < 1e-6);
+    #[test]
+    fn projection_gives_each_run_its_own_summary_and_waterfall_share() {
+        let mut result = at(3, SessionEventType::ToolResult, Some("r1"), 4_000);
+        result.call = Some(2);
+        let log = [
+            at(1, SessionEventType::UserMessage, Some("r1"), 1_000),
+            at(2, SessionEventType::ToolCall, Some("r1"), 2_000),
+            result,
+            at(4, SessionEventType::AssistantMessage, Some("r1"), 5_000),
+            at(5, SessionEventType::UserMessage, Some("r2"), 9_000),
+            at(6, SessionEventType::AssistantMessage, Some("r2"), 9_500),
+        ];
+        let p = project_trajectory(&log, 9_500);
+        assert_eq!(p.runs.len(), 2);
+        assert_eq!((p.runs[0].summary.model_ms, p.runs[0].summary.tool_ms), (2_000, 2_000));
+        assert_eq!((p.runs[0].summary.runs, p.runs[0].summary.steps), (1, 3));
+        assert_eq!((p.runs[1].summary.model_ms, p.runs[1].summary.tool_ms), (500, 0));
+        assert_eq!(p.summary.model_ms, p.runs.iter().map(|r| r.summary.model_ms).sum::<i64>());
+        assert_eq!(p.waterfall.runs.len(), 2);
+        assert!((p.waterfall.runs.iter().map(|r| r.share).sum::<f64>() - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -1244,6 +1298,59 @@ mod tests {
             collapsed_step_summary_raw(SessionEventType::UserMessage, "Fix login timeout"),
             "Fix login timeout"
         );
+    }
+
+    fn at(seq: i64, r#type: SessionEventType, run: Option<&str>, time: i64) -> SessionEvent {
+        let mut e = step(seq, r#type);
+        e.run = run.map(Into::into);
+        e.time = time;
+        e
+    }
+
+    const HOUR: i64 = 3_600_000;
+    const MIN: i64 = 60_000;
+
+    #[test]
+    fn regression_summary_closes_model_time_at_each_new_user_message() {
+        // Two turns twelve hours apart in one run-less log: the idle night is not model time.
+        let log = [
+            at(1, SessionEventType::UserMessage, None, 1_000),
+            at(2, SessionEventType::AssistantMessage, None, 6_000),
+            at(3, SessionEventType::UserMessage, None, 1_000 + 12 * HOUR + 5 * MIN),
+            at(4, SessionEventType::AssistantMessage, None, 5_000 + 12 * HOUR + 5 * MIN),
+        ];
+        let summary = summary_of(&log, 5_000 + 12 * HOUR + 5 * MIN);
+        assert_eq!(summary.model_ms, 9_000);
+        assert_eq!(summary.tool_ms, 0);
+    }
+
+    #[test]
+    fn regression_summary_skips_a_long_wait_before_the_model_starts() {
+        // A message queued overnight: the model's time starts when it first answers, not when it was asked.
+        let log = [
+            at(1, SessionEventType::UserMessage, Some("r1"), 1_000),
+            at(2, SessionEventType::AssistantThinking, Some("r1"), 1_000 + 12 * HOUR),
+            at(3, SessionEventType::AssistantMessage, Some("r1"), 4_000 + 12 * HOUR),
+        ];
+        let summary = summary_of(&log, 4_000 + 12 * HOUR);
+        assert_eq!(summary.model_ms, 3_000);
+    }
+
+    #[test]
+    fn summary_counts_model_and_tool_time_of_a_finished_run() {
+        let mut result = at(4, SessionEventType::ToolResult, Some("r1"), 15_500);
+        result.call = Some(3);
+        let log = [
+            at(1, SessionEventType::UserMessage, Some("r1"), 10_000),
+            at(2, SessionEventType::AssistantThinking, Some("r1"), 12_000),
+            at(3, SessionEventType::ToolCall, Some("r1"), 13_000),
+            result,
+            at(5, SessionEventType::AssistantMessage, Some("r1"), 16_500),
+            at(6, SessionEventType::ToolCall, Some("r1"), 16_500),
+        ];
+        let summary = summary_of(&log, 16_500);
+        assert_eq!(summary.model_ms, 4_000);
+        assert_eq!(summary.tool_ms, 2_500);
     }
 
     #[test]

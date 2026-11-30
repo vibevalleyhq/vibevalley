@@ -189,7 +189,7 @@ function MobileShell(props: MobileAppProps) {
       case "sessions":
         return activeSessionsCount();
       case "channels":
-        return session.collab()?.channelSummary?.unreadTotal ?? 0;
+        return session.collab()?.channelSummary.unreadTotal ?? 0;
       case "issues":
         return 0;
     }

@@ -6,7 +6,19 @@
 
 ## 读取频道消息
 
-原生工作台经进程内桥调用 `channel.message.list` 读取最新一页。向前翻页时，`before` 取当前最早的消息号。工作台从已读到的最大修订号订阅 `channel.follow`，按消息号合并新增和修改，保留修订号较大的版本。读取分页和申报已读位置是两次调用。[工作台消息列表](apps/mac/ui/infra/channelFollow.ts) · [频道契约](crates/protocol/src/contract/endpoints/channel.rs)
+原生工作台和手机经 `channel.message.list` 读取最新一页。向前翻页时，`before` 取当前最早的消息号。客户端从已读到的最大修订号订阅 `channel.follow`。分页和事件用同一条合并规则：按消息号一条一份、升序；到达的副本修订号不比手上的旧就替换。分页和事件可能在途中交错，所以不能按到达顺序直接覆盖。规则定义在 `crates/core/src/channel.rs` 的 `merge_channel_messages`；客户端用 `@vibevalley/protocol/store` 的 `mergeChannelMessages`，由 `crates/protocol/golden/channel_messages.json` 钉住两边一致。读取分页和申报已读位置是两次调用。[工作台消息列表](apps/mac/ui/infra/channelFollow.ts) · [频道契约](crates/protocol/src/contract/endpoints/channel.rs)
+
+## 频道顺序与未读
+
+`collab` 切片按一个顺序发送频道，桌面侧栏、手机列表和连接器选择都照这个顺序显示，页面只做筛选、不重排。顺序由 `crates/core/src/channel.rs` 的 `sort_channels_for_sidebar` 计算：
+
+1. 默认频道在最前。
+2. 未归档的排在已归档的前面。
+3. 未归档的：用户放过位置（`position`，经 `channel.update` 的 `before`）的按位置升序在前，其余按最近活动（`last.at`，没有则 `at`）从新到旧。
+4. 已归档的：按归档时间从新到旧。
+5. 相同时按 id。
+
+未读总数和每个频道连同其串的未读由切片的 `channelSummary`（`unreadTotal`、`unreadUnder`）给出，这个字段总会发送，页面不自己累加。媒体页「生成中」的任务同理只读 `ops` 切片总会发送的 `mediaSummary.activeIds`。
 
 命令行通过 HTTP `/api/v1` 访问同一频道服务。执行 `vibevalley channel message list general --limit 10` 可读取田头最近十条消息。
 

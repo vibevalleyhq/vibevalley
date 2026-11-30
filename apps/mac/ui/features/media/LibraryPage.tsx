@@ -136,7 +136,7 @@ export function LibraryPage() {
   const jobs = (): readonly MediaJob[] => ops()?.media ?? [];
   const mediaSummary = () => ops()?.mediaSummary;
   const working = createMemo(() => making(jobs(), mediaSummary()));
-  const activeMediaCount = () => mediaSummary()?.activeCount ?? working().length;
+  const activeMediaCount = () => mediaSummary()?.activeCount ?? 0;
 
   const pinnedSet = createMemo(() => new Set(pinnedKeys()));
   const pinnedOnly = () => isPinnedBucket(bucket());

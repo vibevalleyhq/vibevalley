@@ -30,16 +30,24 @@ export function scenarioTrajectory(events: SessionEvent[]): SessionTrajectoryPro
   for (const s of shown) {
     let cur = runs.at(-1);
     if (!cur || cur.run !== s.run) {
-      cur = { ...(s.run !== undefined ? { run: s.run } : {}), steps: [] };
+      cur = {
+        ...(s.run !== undefined ? { run: s.run } : {}),
+        steps: [],
+        summary: { runs: 1, steps: 0, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
+      };
       runs.push(cur);
     }
     if (!cur.asked && cur.steps.length === 0 && s.type === "user/message") cur.asked = s;
     else cur.steps.push(s);
+    cur.summary.steps += 1;
   }
   return {
     shown,
     runs,
-    waterfall: { runs: runs.map((r) => [r.asked?.time ?? r.steps[0]?.time ?? 0, r.steps.at(-1)?.time ?? r.asked?.time ?? 0]), spans: [] },
+    waterfall: {
+      runs: runs.map((r) => ({ start: r.asked?.time ?? r.steps[0]?.time ?? 0, end: r.steps.at(-1)?.time ?? r.asked?.time ?? 0, share: 1 / runs.length })),
+      spans: [],
+    },
     summary: { runs: runs.length, steps: shown.length, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
     stepDurations: shown.map((s) => ({ seq: s.seq, durationMs: s.seq === 4 ? 1_000 : 0 })),
     stepMeta: shown.map((s) => ({
