@@ -42,8 +42,8 @@ test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projectio
     { id: "c_title", name: "Title", kind: "text" },
     { id: "c_due", name: "Due", kind: "date" },
   ];
-  expect(rowTitleOf(firstRow, cols)).toBe("Alpha");
-  const tl = projectBaseTimeline(rows, cols, "week");
+  expect(rowTitleOf(firstRow, "c_title")).toBe("Alpha");
+  const tl = projectBaseTimeline(rows, cols, "week", "c_title");
   expect(tl.dateColumnId).toBe("c_due");
   expect(tl.bars).toHaveLength(1);
   expect(tl.bars[0]?.widthPct).toBeGreaterThan(0);

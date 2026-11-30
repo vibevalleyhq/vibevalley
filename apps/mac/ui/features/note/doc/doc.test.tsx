@@ -638,6 +638,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
         { id: "c_before", name: "现状 Before 图", kind: "media" },
         { id: "c_after", name: "改后 After 验收图", kind: "media" },
       ],
+      primaryColumnId: "c_issue",
       rows: [
         {
           id: "r1",

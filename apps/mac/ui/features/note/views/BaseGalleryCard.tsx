@@ -78,6 +78,7 @@ export function BaseGalleryCard(props: {
   readonly baseNoteId: NoteId;
   readonly row: BaseRow;
   readonly columns: readonly BaseColumn[];
+  readonly titleColumnId: string | undefined;
   readonly gallery?: BaseGalleryConfig | undefined;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
@@ -115,7 +116,7 @@ export function BaseGalleryCard(props: {
   );
   const coverUrl = computed(() => resolvedCover() ?? rawCover());
 
-  const title = computed(() => rowTitleOf(props.row, props.columns));
+  const title = computed(() => rowTitleOf(props.row, props.titleColumnId));
 
   const visiblePreviewColumns = computed(() => {
     const primary = props.columns.find((c) => c.isPrimary === true) ?? props.columns.find((c) => c.kind === "text");

@@ -2723,7 +2723,10 @@ pub struct BaseViewSnapshot {
     pub active_view: BaseViewConfig,
     pub views: Vec<BaseViewConfig>,
     pub decoration: Option<BaseDecoration>,
+    /// The view's shown columns, hidden ones left out and in the view's order: draw them as they come.
     pub columns: Vec<BaseColumn>,
+    /// The sheet's title column (`primary_column`), which names a row even when the view hides it.
+    pub primary_column_id: Option<String>,
     pub rows: Vec<BaseRow>,
     /// The column the lanes in `groups` are drawn from: the view's `groupBy`, or for a board without one, its first
     /// select column, else its first agent column. Absent when the view has no lanes.

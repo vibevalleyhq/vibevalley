@@ -130,6 +130,7 @@ const SAMPLE_BASE_SNAP: BaseViewSnapshot = {
     },
     { id: "c_issue", name: "Issue", kind: "issueRef", width: 110 },
   ],
+  primaryColumnId: "c_title",
   rows: [
     {
       id: "rev_1",

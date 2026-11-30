@@ -61,6 +61,7 @@ const SNAPSHOT: BaseViewSnapshot = {
       ],
     },
   ],
+  primaryColumnId: "c_title",
   rows: ROWS,
   totalRows: ROWS.length,
   groups: [],

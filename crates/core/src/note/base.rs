@@ -1191,6 +1191,7 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         views: sheet.views.clone(),
         decoration: view.decoration.clone().or_else(|| sheet.decoration.clone()),
         columns,
+        primary_column_id: primary_column(sheet).map(|c| c.id.clone()),
         rows,
         group_column_id,
         groups,
@@ -2181,6 +2182,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(snap.rows[0].id, "r2");
+        assert_eq!(snap.primary_column_id.as_deref(), Some("c_title"));
         assert_eq!(snap.groups.len(), 2);
         assert_eq!(snap.summaries[0].value, "40");
         assert_eq!(snap.summaries[1].value, "20");

@@ -174,14 +174,9 @@ export function BaseView(props: BaseViewProps) {
   );
   const viewKind = computed((): BaseViewKind => localViewKind() ?? props.snapshot?.activeViewKind ?? activeView().kind);
   const rawColumns = computed(() => props.snapshot?.columns ?? []);
-  const columns = computed(() => {
-    const hidden = new Set(activeView().hiddenColumns ?? []);
-    const order = activeView().columnOrder ?? [];
-    const visible = rawColumns().filter((c) => !hidden.has(c.id));
-    if (order.length === 0) return visible;
-    const rank = new Map(order.map((id, i) => [id, i]));
-    return [...visible].toSorted((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
-  });
+  // The server already left out the hidden columns and put the rest in the view's order.
+  const columns = rawColumns;
+  const titleColumnId = computed(() => props.snapshot?.primaryColumnId);
 
   const rows = computed(() => {
     const optMap = optimisticCells();
@@ -413,9 +408,7 @@ export function BaseView(props: BaseViewProps) {
   });
   const laneLabel = (g: BaseGroupSnapshot) => (g.uncategorized === true ? t("web.note.base.uncategorized") : g.label);
 
-  const timelineData = computed(() => projectBaseTimeline(filteredRows(), columns(), timelineScale()));
-
-  const titleColumnId = computed(() => columns().find((c) => c.isPrimary === true)?.id ?? columns().find((c) => c.kind === "text")?.id ?? columns()[0]?.id);
+  const timelineData = computed(() => projectBaseTimeline(filteredRows(), columns(), timelineScale(), titleColumnId()));
 
   const previewColumns = computed(() => {
     const tColId = titleColumnId();
@@ -1270,7 +1263,7 @@ export function BaseView(props: BaseViewProps) {
                                             }`}
                                           >
                                             <View class="flex-row items-center justify-between gap-2">
-                                              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), columns())}</Text>
+                                              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), titleColumnId())}</Text>
                                               <If when={r().noteId}>
                                                 <Icon name="notes" size={12} tone="accent" />
                                               </If>
@@ -1343,6 +1336,7 @@ export function BaseView(props: BaseViewProps) {
                               baseNoteId={props.note.id}
                               row={row()}
                               columns={columns()}
+                              titleColumnId={titleColumnId()}
                               gallery={activeView().gallery}
                               width={galleryCardWidth()}
                               notes={props.notes}
@@ -1527,6 +1521,7 @@ export function BaseView(props: BaseViewProps) {
             row={drawerRow()}
             baseNoteId={props.note.id}
             columns={columns()}
+            titleColumnId={titleColumnId()}
             notes={props.notes}
             issues={props.issues}
             agents={agents()}

@@ -178,6 +178,7 @@ const initialSnapshot: BaseViewSnapshot = {
       agentConfig: { promptTemplate: "Review {{Title}}" },
     },
   ],
+  primaryColumnId: "c_title",
   rows: [
     {
       id: "r1",

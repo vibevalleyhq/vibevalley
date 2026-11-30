@@ -363,17 +363,10 @@ export function findSelectOption(col: BaseColumn, value: string): BaseSelectOpti
   return col.options?.find((opt) => opt.value === value);
 }
 
-export function rowTitleOf(row: BaseRow, columns: readonly BaseColumn[]): string {
-  const titleCol =
-    columns.find((c) => c.isPrimary === true) ??
-    columns.find((c) => c.kind === "text" && /title|name/iu.test(c.id)) ??
-    columns.find((c) => c.kind === "text" && /title|name/iu.test(c.name)) ??
-    columns.find((c) => c.kind === "text");
-  if (titleCol) {
-    const val = baseCellAsText(row.cells[titleCol.id]).trim();
-    if (val) return val;
-  }
-  return row.id;
+/** The row's name: its cell in the title column the server chose (`BaseViewSnapshot.primaryColumnId`), else its id. */
+export function rowTitleOf(row: BaseRow, titleColumnId: string | undefined): string {
+  const val = titleColumnId === undefined ? "" : baseCellAsText(row.cells[titleColumnId]).trim();
+  return val || row.id;
 }
 
 export function firstMediaOfRow(row: BaseRow, columns: readonly BaseColumn[], notesById: ReadonlyMap<string, Note>): string | undefined {
@@ -424,10 +417,15 @@ function formatShortUtcDate(ms: number): string {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 }
 
-export function projectBaseTimeline(rows: readonly BaseRow[], columns: readonly BaseColumn[], scale: "week" | "month"): TimelineProjection {
+export function projectBaseTimeline(
+  rows: readonly BaseRow[],
+  columns: readonly BaseColumn[],
+  scale: "week" | "month",
+  titleColumnId: string | undefined,
+): TimelineProjection {
   const dateCol = columns.find((c) => c.kind === "date");
   const rawSpans = rows.map((row) => {
-    const title = rowTitleOf(row, columns);
+    const title = rowTitleOf(row, titleColumnId);
     const rawDate = dateCol ? baseCellAsText(row.cells[dateCol.id]).trim() : "";
     let startMs: number | undefined;
     let endMs: number | undefined;

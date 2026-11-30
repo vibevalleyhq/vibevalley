@@ -802,6 +802,7 @@ export const BaseViewSnapshot = z.object({
   views: z.array(BaseViewConfig),
   decoration: z.exactOptional(BaseDecoration),
   columns: z.array(BaseColumn),
+  primaryColumnId: z.exactOptional(z.string()),
   rows: z.array(BaseRow),
   groupColumnId: z.exactOptional(z.string()),
   groups: z.array(BaseGroupSnapshot),

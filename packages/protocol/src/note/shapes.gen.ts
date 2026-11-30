@@ -597,7 +597,15 @@ export type BaseViewRequest = { id: NoteId, sheetId?: string, viewId?: string,
  */
 query?: string, };
 
-export type BaseViewSnapshot = { noteId: NoteId, sheets: Array<BaseSheetMeta>, activeSheetId: string, activeViewId: string, activeViewKind: BaseViewKind, activeView: BaseViewConfig, views: Array<BaseViewConfig>, decoration?: BaseDecoration, columns: Array<BaseColumn>, rows: Array<BaseRow>,
+export type BaseViewSnapshot = { noteId: NoteId, sheets: Array<BaseSheetMeta>, activeSheetId: string, activeViewId: string, activeViewKind: BaseViewKind, activeView: BaseViewConfig, views: Array<BaseViewConfig>, decoration?: BaseDecoration,
+/**
+ * The view's shown columns, hidden ones left out and in the view's order: draw them as they come.
+ */
+columns: Array<BaseColumn>,
+/**
+ * The sheet's title column (`primary_column`), which names a row even when the view hides it.
+ */
+primaryColumnId?: string, rows: Array<BaseRow>,
 /**
  * The column the lanes in `groups` are drawn from: the view's `groupBy`, or for a board without one, its first
  * select column, else its first agent column. Absent when the view has no lanes.
