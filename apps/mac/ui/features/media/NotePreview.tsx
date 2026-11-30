@@ -9,6 +9,7 @@ import { mix } from "../../design/tone";
 import { fileUrl } from "../../infra/attachmentFile";
 import { wikilinkSegments } from "../../infra/rich";
 import { noteIcon } from "../note";
+import { durationText } from "./items";
 
 type PreviewByTag<Tag extends NotePreviewData["_tag"]> = Extract<NotePreviewData, { readonly _tag: Tag }>;
 
@@ -301,52 +302,70 @@ function CanvasPreview(props: {
   const shapes = computed(() => props.data.shapes.filter((s) => s.kind !== "text" || cleanPreviewText(s.label ?? "", props.ctx) !== "").slice(0, 24));
   const innerW = computed(() => Math.max(40, props.width - 24));
   const innerH = computed(() => Math.max(30, props.height - 24));
-  const bounds = computed(() => {
-    let maxX = 1;
-    let maxY = 1;
-    for (const s of shapes()) {
+  const placedShapes = computed(() => {
+    const list = shapes();
+    if (list.length === 0) return [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const s of list) {
+      minX = Math.min(minX, s.x);
+      minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.w);
       maxY = Math.max(maxY, s.y + s.h);
     }
-    return { maxX, maxY };
+    const spanX = Math.max(1e-3, maxX - minX);
+    const spanY = Math.max(1e-3, maxY - minY);
+    const availW = innerW();
+    const availH = innerH();
+    const scale = Math.min(availW / spanX, availH / spanY);
+    const offsetX = (availW - spanX * scale) / 2;
+    const offsetY = (availH - spanY * scale) / 2;
+    const boxes = list.map((s) => {
+      const left = Math.max(0, Math.min(availW - 14, Math.round(offsetX + (s.x - minX) * scale)));
+      const top = Math.max(0, Math.min(availH - 10, Math.round(offsetY + (s.y - minY) * scale)));
+      const w = Math.max(14, Math.min(availW - left, Math.round(s.w * scale)));
+      const h = Math.max(10, Math.min(availH - top, Math.round(s.h * scale)));
+      const label = cleanPreviewText(s.label ?? "", props.ctx);
+      return { left, top, w, h, kind: s.kind, label };
+    });
+    return boxes.map((box, idx) => {
+      const occludedBySibling =
+        box.kind === "container" &&
+        boxes.some(
+          (other, otherIdx) =>
+            otherIdx !== idx &&
+            other.kind !== "container" &&
+            other.left < box.left + box.w &&
+            other.left + other.w > box.left &&
+            other.top < box.top + 14 &&
+            other.top + other.h > box.top,
+        );
+      return {
+        ...box,
+        showLabel: box.label !== "" && box.w >= 44 && box.h >= 16 && !occludedBySibling,
+      };
+    });
   });
   return (
     <View class="relative flex-1 overflow-hidden p-3">
       <View class="relative flex-1">
-        <Each of={shapes()} key="index">
+        <Each of={placedShapes()} key="index">
           {(shape) => {
-            const left = () => {
-              const norm = shape().x <= 1 && bounds().maxX <= 1.2 ? shape().x : shape().x / bounds().maxX;
-              return Math.round(Math.min(0.92, Math.max(0, norm)) * innerW());
-            };
-            const top = () => {
-              const norm = shape().y <= 1 && bounds().maxY <= 1.2 ? shape().y : shape().y / bounds().maxY;
-              return Math.round(Math.min(0.88, Math.max(0, norm)) * innerH());
-            };
-            const w = () => {
-              const norm = shape().w <= 1 && bounds().maxX <= 1.2 ? shape().w : shape().w / bounds().maxX;
-              return Math.max(14, Math.min(innerW() - left(), Math.round(Math.max(0.08, norm) * innerW())));
-            };
-            const h = () => {
-              const norm = shape().h <= 1 && bounds().maxY <= 1.2 ? shape().h : shape().h / bounds().maxY;
-              return Math.max(10, Math.min(innerH() - top(), Math.round(Math.max(0.08, norm) * innerH())));
-            };
-            const kind = () => shape().kind;
             const boxClass = () => {
-              if (kind() === "sticky") return "rounded-xs border border-line bg-warn-soft";
-              if (kind() === "container") return "rounded-sm border border-dashed border-line-strong";
-              if (kind() === "text") return "";
+              if (shape().kind === "sticky") return "rounded-xs border border-line bg-warn-soft";
+              if (shape().kind === "container") return "rounded-sm border border-dashed border-line-strong";
+              if (shape().kind === "text") return "";
               return "rounded-xs border border-line bg-page";
             };
-            const label = () => cleanPreviewText(shape().label ?? "", props.ctx);
-            const showLabel = () => label() !== "" && w() >= 44 && h() >= 16;
             return (
               <View
-                class={`absolute overflow-hidden ${kind() === "container" ? "justify-start pt-0.5" : "justify-center"} ${boxClass()}`}
-                style={{ left: left(), top: top(), width: w(), height: h() }}
+                class={`absolute overflow-hidden ${shape().kind === "container" ? "justify-start pt-0.5" : "justify-center"} ${boxClass()}`}
+                style={{ left: shape().left, top: shape().top, width: shape().w, height: shape().h }}
               >
-                <If when={showLabel()}>
-                  <Text class="truncate px-1 text-2xs text-muted">{label()}</Text>
+                <If when={shape().showLabel}>
+                  <Text class="truncate px-1 text-2xs leading-none text-muted">{shape().label}</Text>
                 </If>
               </View>
             );
@@ -395,7 +414,7 @@ function MediaPreview(props: {
           <View class="flex-row items-center justify-between gap-2">
             <Text class="text-2xs text-faint">{localizedMediaKind(props.data.mediaKind)}</Text>
             <If when={props.data.durationSec !== undefined && props.data.durationSec > 0}>
-              <Text class="text-2xs text-faint tabular-nums">{`${(props.data.durationSec ?? 0).toFixed(1)}s`}</Text>
+              <Text class="text-2xs text-faint tabular-nums">{durationText(props.data.durationSec ?? 0)}</Text>
             </If>
           </View>
         </View>

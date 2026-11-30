@@ -65,19 +65,26 @@ async function mountLibrary(
   return { app, fake };
 }
 
-test("noteMetaLine omits local default user name and shows agent collaborator name", () => {
+test("noteMetaLine shows localized 'You' for human user, agent display name, and version only when > 1", () => {
   setLocale("en");
-  const mine = makeNote({ id: "n-mine", title: "Spec", noteType: "doc", by: LOCAL_USER_PARTICIPANT, byName: "LocalUser", version: 2 });
-  const lineMine = noteMetaLine(mine, SCENARIO_NOW);
-  expect(lineMine).toContain(t("web.note.types.doc"));
-  expect(lineMine).toContain(t("web.library.inspector.versionBadge", { version: 2 }));
-  expect(lineMine).not.toContain("LocalUser");
+  const mineV1 = makeNote({ id: "n-mine-1", title: "Spec", noteType: "doc", by: LOCAL_USER_PARTICIPANT, byName: "用户", version: 1 });
+  const lineMineV1 = noteMetaLine(mineV1, SCENARIO_NOW);
+  expect(lineMineV1).toContain(t("web.note.types.doc"));
+  expect(lineMineV1).toContain(t("web.note.blocks.user"));
+  expect(lineMineV1).not.toContain("用户");
+  expect(lineMineV1).not.toContain(t("web.library.inspector.versionBadge", { version: 1 }));
+
+  const mineV2 = makeNote({ id: "n-mine-2", title: "Spec", noteType: "doc", by: LOCAL_USER_PARTICIPANT, byName: "LocalUser", version: 2 });
+  const lineMineV2 = noteMetaLine(mineV2, SCENARIO_NOW);
+  expect(lineMineV2).toContain(t("web.note.blocks.user"));
+  expect(lineMineV2).not.toContain("LocalUser");
+  expect(lineMineV2).toContain(t("web.library.inspector.versionBadge", { version: 2 }));
 
   const agent = makeNote({ id: "n-agent", title: "Tracker", noteType: "base", by: "w1", byName: "Alex", version: 1 });
   const lineAgent = noteMetaLine(agent, SCENARIO_NOW);
   expect(lineAgent).toContain(t("web.note.types.base"));
   expect(lineAgent).toContain("Alex");
-  expect(lineAgent).toContain(t("web.library.inspector.versionBadge", { version: 1 }));
+  expect(lineAgent).not.toContain(t("web.library.inspector.versionBadge", { version: 1 }));
 });
 
 test("NoteTiles renders all 3+1 structured previews, covers, and clean installed-applet footer", async () => {
@@ -133,7 +140,7 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
         _tag: "media",
         mediaKind: "video",
         caption: "Opening Hook",
-        durationSec: 8,
+        durationSec: 142,
       },
     }),
     makeNote({
@@ -152,7 +159,7 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
     }),
   ];
 
-  const { app } = await mountLibrary(allFour, (fake) => {
+  const { app, fake } = await mountLibrary(allFour, (fake) => {
     fake.respond("host.appletList", () => [
       {
         noteId: "p-doc-covered",
@@ -179,6 +186,8 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
   expect(texts).toContain("Core Goals");
   expect(texts).toContain("1240");
   expect(texts).toContain("Opening Hook");
+  expect(texts).toContain("2:22");
+  expect(texts).not.toContain("142.0s");
   expect(texts).not.toContain(t("web.note.applet.badgeInstalled"));
 
   const first = app.layout("id:library-note-p-doc");
@@ -193,15 +202,27 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
   expect(third!.x).toBeGreaterThan(second!.x);
   expect(app.count("id:library-note-cover-p-doc-covered-scrim")).toBe(0);
 
+  // Hover toolbar floats in the preview top-right corner and does not shrink or overlap the title.
   const preview = app.layout("id:library-note-preview-p-doc")!;
   const actions = app.layout("id:library-note-actions-p-doc")!;
-  expect(actions.y).toBeGreaterThanOrEqual(preview.y + preview.height);
+  expect(actions.y).toBeGreaterThanOrEqual(preview.y);
+  expect(actions.y + actions.height).toBeLessThanOrEqual(preview.y + preview.height);
+  expect(actions.x + actions.width).toBeLessThanOrEqual(preview.x + preview.width);
   const restingTitle = app.layout("id:library-note-title-p-doc")!;
   await app.hover("id:library-note-p-doc");
   const hoveredTitle = app.layout("id:library-note-title-p-doc")!;
-  expect(hoveredTitle.x + hoveredTitle.width).toBeLessThanOrEqual(actions.x);
-  expect(hoveredTitle.width).toBeLessThan(restingTitle.width);
+  expect(hoveredTitle.width).toBe(restingTitle.width);
   expect(app.count("id:library-note-actions-p-doc")).toBe(1);
+
+  // Delete is tucked inside the card's `...` menu and requires ConfirmDialog confirmation.
+  expect(app.count("id:library-note-delete-p-doc")).toBe(0);
+  expect(app.count("id:library-note-more-p-doc")).toBe(1);
+  await app.press("id:library-note-more-p-doc");
+  await fake.pumpUntil(app, () => app.count("id:more-delete") === 1);
+  await app.press("id:more-delete");
+  await fake.pumpUntil(app, () => app.count("id:library-note-delete-sure") === 1);
+  await app.press("id:library-note-delete-sure");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "note.delete"));
 });
 
 test("cleanPreviewText strips markdown syntax, resolves wikilinks, and hides data URIs", () => {
@@ -369,4 +390,33 @@ test("LibraryPage filters notes and media by repo, issue, and channel and collap
   await app.setViewport(900, 720);
   await fake.pumpUntil(app, () => app.count("id:library-filter-popover") === 1);
   expect(app.count("id:library-filter-bar")).toBe(0);
+});
+
+test("CanvasPreview fits content bounds without half-clipped container labels and Library keeps count only on tabs", async () => {
+  setLocale("en");
+  const { app } = await mountLibrary([
+    makeNote({
+      id: "wb-bounds",
+      title: "Gateway Diagram",
+      noteType: "canvas",
+      preview: {
+        _tag: "canvas",
+        shapes: [
+          { x: 48, y: 84, w: 492, h: 264, kind: "container", label: "Ingress & Auth" },
+          { x: 68, y: 132, w: 200, h: 88, kind: "card", label: "OAuth2 KeyLock" },
+        ],
+        nodeCount: 2,
+      },
+    }),
+  ]);
+
+  const texts = app.texts();
+  // Container label renders cleanly when content bounds leave enough header clearance.
+  expect(texts).toContain("Ingress & Auth");
+  expect(texts).toContain("OAuth2 KeyLock");
+  // Total count appears only on the tab chip, not in the sidebar or toolbar header.
+  expect(app.count("id:content-nav-recent")).toBe(1);
+  expect(app.count("id:library-make-btn")).toBe(0);
+  expect(app.count("id:library-upload")).toBe(0);
+  expect(app.count("id:library-templates-btn")).toBe(0);
 });

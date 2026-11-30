@@ -9,4 +9,13 @@ export { NoteLinkPills, resolveDescriptionNoteLinks } from "./NoteLinkPills";
 export { NotePage } from "./NotePage";
 export { PresenterPage } from "./PresenterPage";
 export { StandaloneNotePage } from "./StandaloneNotePage";
-export { activeNoteViewContext, clearActiveNoteViewContext, createTypedNote, issueLinksQuery, noteChatFocus } from "./store";
+export {
+  activeNoteViewContext,
+  clearActiveNoteViewContext,
+  createTypedNote,
+  importNoteFile,
+  issueLinksQuery,
+  noteChatFocus,
+  noteFileNameRe,
+  uploadNoteOrMediaEntries,
+} from "./store";

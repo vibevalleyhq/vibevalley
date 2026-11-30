@@ -1,28 +1,29 @@
-import { Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { Picker, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import { NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/protocol";
+import { type NoteId, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
 import { motionClass, popupTransition } from "../../../design/motion";
+import { readFiles } from "../../../design/picked";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { libraryQuery } from "../../../infra/libraryQuery";
-import { ready, useQuery, useQueryClient } from "../../../infra/query";
+import { attachmentData } from "../../../infra/attachment";
+import { ready, useQueryClient } from "../../../infra/query";
 import { useLocation, useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import {
   activeNoteType,
   type ContentBucket,
   contentBrowseBucket,
+  contentFocusMediaId,
   contentSidebarOpen,
-  countContentHub,
   openContentSearch,
   openTemplatePicker,
   pinnedKeys,
@@ -30,10 +31,9 @@ import {
 } from "../../../infra/state/contentNav";
 import { defineStored } from "../../../infra/state/stored";
 import { isVdpEnabled, useVdpNode } from "../../../infra/vdpProbe";
-import { useInstalledApplets } from "../InstallAppletModal";
 import { noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNotes } from "../NoteCard";
 import { PageTree } from "../PageTree";
-import { createTypedNote } from "../store";
+import { createTypedNote, uploadNoteOrMediaEntries } from "../store";
 
 const pinnedSectionOpen = defineStored("content.sidebar.pinned", z.boolean(), true);
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
@@ -50,19 +50,7 @@ export function ContentSidebar() {
   const newMenuOpen = signal(false);
 
   const notes = useNotes(() => ({}));
-  const media = useQuery(() => libraryQuery({ text: "", sort: "recent" }), { interval: () => 10_000, keepPrevious: true });
-  const installedApplets = useInstalledApplets();
-
   const allNotes = createMemo(() => ready(notes, undefined) ?? []);
-  const allMedia = createMemo(() => ready(media, undefined) ?? []);
-  const installedIds = createMemo(
-    () =>
-      new Set(
-        installedApplets()
-          .filter((item) => item.installed)
-          .map((item) => item.noteId),
-      ),
-  );
 
   const inBrowse = createMemo(() => location().pathname === "/library" || location().pathname.startsWith("/library/"));
   const activeNoteId = createMemo((): NoteId | undefined => {
@@ -72,15 +60,6 @@ export function ContentSidebar() {
     return first ? noteId(first) : undefined;
   });
   const bucket = () => contentBrowseBucket();
-
-  const counts = createMemo(() =>
-    countContentHub({
-      notes: allNotes(),
-      media: allMedia(),
-      pinned: new Set(pinnedKeys()),
-      installedNoteIds: installedIds(),
-    }),
-  );
 
   const pinnedNotes = createMemo(() => {
     const pinnedSet = new Set(pinnedKeys());
@@ -99,6 +78,33 @@ export function ContentSidebar() {
       const made = await createTypedNote(noteType, noteTypeLabel(noteType));
       await queries.invalidate({ prefix: ["notes"] });
       router.navigate(noteHref(made.id));
+    });
+  };
+
+  const openMake = () => {
+    newMenuOpen.set(false);
+    const b = bucket();
+    const makeKind = b.kind === "media" && b.fileKind === "audio" ? "audio" : "image";
+    router.navigate(`/library?make=${makeKind}`);
+  };
+
+  const uploadFiles = () => {
+    newMenuOpen.set(false);
+    if (act.busy()) return;
+    void act.run(async () => {
+      const chosenFiles = readFiles(await Picker.pickFiles({ multiple: true }));
+      if (chosenFiles.length === 0) return;
+      const { lastNote, lastMedia } = await uploadNoteOrMediaEntries(
+        chosenFiles.map((file) => ({ name: file.name, type: file.type, data: attachmentData(file) })),
+        queries,
+      );
+      if (lastNote !== undefined && lastMedia === undefined) {
+        router.navigate(noteHref(lastNote.id));
+      }
+      if (lastMedia !== undefined) {
+        contentFocusMediaId.set(lastMedia.attachment.id);
+        if (!inBrowse()) router.navigate("/library");
+      }
     });
   };
 
@@ -180,6 +186,14 @@ export function ContentSidebar() {
             <Icon name="skill" size={13} tone="accent" />
             <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.library.content.newFromTemplate")}</Text>
           </MenuItem>
+          <MenuItem testID="content-new-make" disabled={act.busy()} onSelect={() => openMake()} class={menuItemClass}>
+            <Icon name="generate" size={13} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.library.make")}</Text>
+          </MenuItem>
+          <MenuItem testID="content-new-upload" disabled={act.busy()} onSelect={() => uploadFiles()} class={menuItemClass}>
+            <Icon name="upload" size={13} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.library.upload")}</Text>
+          </MenuItem>
         </Menu>
       </View>
 
@@ -188,7 +202,6 @@ export function ContentSidebar() {
           testID="content-nav-notes-all"
           icon="catalog"
           label={t("web.library.content.recent")}
-          count={counts().total}
           active={inBrowse()}
           onPress={() => openLibrary({ kind: "recent" })}
         />
@@ -254,7 +267,7 @@ export function ContentSidebar() {
   );
 }
 
-function NavRow(props: { testID: string; icon: IconName; iconTone?: string | undefined; label: string; count: number; active: boolean; onPress: () => void }) {
+function NavRow(props: { testID: string; icon: IconName; iconTone?: string | undefined; label: string; count?: number; active: boolean; onPress: () => void }) {
   let rowRef: ViewRef | undefined;
   const vdpTestId = untracked(() => props.testID);
   useVdpNode({
@@ -284,8 +297,8 @@ function NavRow(props: { testID: string; icon: IconName; iconTone?: string | und
         <Icon name={props.icon} size={14} tone={props.iconTone ?? (props.active ? "ink" : "muted")} />
       </View>
       <Text class={`min-w-0 flex-1 truncate text-sm font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.label}</Text>
-      <If when={props.count > 0}>
-        <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.count)}</Text>
+      <If when={(props.count ?? 0) > 0}>
+        <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.count ?? 0)}</Text>
       </If>
     </View>
   );

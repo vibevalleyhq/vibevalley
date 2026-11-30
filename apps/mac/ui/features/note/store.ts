@@ -9,6 +9,7 @@ import type {
   BaseRunAgentColumnResult,
   BaseUpsertRowRequest,
   BaseViewMutateRequest,
+  LibraryItem,
   Note,
   NoteFileContent,
   NoteFileWriteItem,
@@ -24,6 +25,7 @@ import type {
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { api } from "../../infra/api";
+import { decodeBase64Utf8 } from "../../infra/attachment";
 import { followNotePresence, followSuggestions } from "../../infra/gateway";
 import { defineQuery, type QueryClient } from "../../infra/query";
 import { noteSuffixOf } from "./html";
@@ -359,4 +361,68 @@ export function createBaseHostActions(deps: {
       invalidateBase(true);
     },
   };
+}
+
+export const noteFileNameRe = /\.(?:base\.json|canvas\.json|whiteboard\.json|media\.json|md|markdown)$/iu;
+
+function plainTextToDocJson(text: string): string {
+  const blocks = text
+    .split(/\r?\n\r?\n/u)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+    .map((chunk, i) => ({ id: `b${i + 1}`, type: "prose", text: chunk }));
+  return `${JSON.stringify({ version: 1, blocks }, null, 2)}\n`;
+}
+
+function inferNoteFile(filename: string, content: string): { readonly title: string; readonly noteType: NoteType; readonly content: string } {
+  const trimmed = filename.trim();
+  if (/\.base\.json$/iu.test(trimmed)) {
+    return { title: trimmed.replace(/\.base\.json$/iu, "") || trimmed, noteType: "base", content };
+  }
+  if (/\.(?:canvas|whiteboard)\.json$/iu.test(trimmed)) {
+    return { title: trimmed.replace(/\.(?:canvas|whiteboard)\.json$/iu, "") || trimmed, noteType: "canvas", content };
+  }
+  if (/\.media\.json$/iu.test(trimmed)) {
+    return { title: trimmed.replace(/\.media\.json$/iu, "") || trimmed, noteType: "media", content };
+  }
+  return {
+    title: trimmed.replace(/\.(?:doc\.md|md|markdown)$/iu, "") || trimmed,
+    noteType: "doc",
+    content: plainTextToDocJson(content),
+  };
+}
+
+export function importNoteFile(filename: string, content: string): Promise<Note> {
+  const inferred = inferNoteFile(filename, content);
+  return api.note.create({
+    title: inferred.title,
+    noteType: inferred.noteType,
+    content: inferred.content,
+  });
+}
+
+export async function uploadNoteOrMediaEntries(
+  entries: readonly { readonly name: string; readonly type: string; readonly data: Promise<string> }[],
+  queries: QueryClient,
+): Promise<{ readonly lastNote: Note | undefined; readonly lastMedia: LibraryItem | undefined }> {
+  let lastMedia: LibraryItem | undefined;
+  let lastNote: Note | undefined;
+  for (const entry of entries) {
+    const data = await entry.data;
+    const filename = entry.name.trim() || "file";
+    if (noteFileNameRe.test(filename)) {
+      lastNote = await importNoteFile(filename, decodeBase64Utf8(data));
+    } else {
+      const kept = await api.attachment.create({
+        name: filename,
+        type: entry.type === "" ? "application/octet-stream" : entry.type,
+        data,
+      });
+      lastMedia = await api.library.item.add({ attachment: kept.id });
+    }
+  }
+  if (lastNote !== undefined) {
+    await queries.invalidate({ prefix: ["notes"] });
+  }
+  return { lastNote, lastMedia };
 }
