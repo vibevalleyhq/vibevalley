@@ -3,13 +3,13 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { BaseColumnKindValues, type BaseColumn, type BaseRow, type NoteId } from "@vibevalley/protocol";
+import { BaseColumnKindValues, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
 import { parseBoardDocument } from "../WhiteboardView";
-import { baseCellAsText, cleanWikilinkText, columnKindIcon, formatCompactDateCell, parseDateRangeCell, projectBaseTimeline, rowTitleOf } from "./baseModel";
+import { baseCellAsText, cleanWikilinkText, columnKindIcon, formatCompactDateCell, parseDateRangeCell, rowTitleOf, timelineViewOf } from "./baseModel";
 import { buildSandboxedHtml } from "./noteFiles";
 
-test("baseModel covers all 15 BaseColumnKinds, timeline projection, and sandboxed HTML", () => {
+test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
   expect(BaseColumnKindValues).toHaveLength(15);
   for (const kind of BaseColumnKindValues) expect(columnKindIcon(kind)).toBeTruthy();
 
@@ -24,15 +24,23 @@ test("baseModel covers all 15 BaseColumnKinds, timeline projection, and sandboxe
     },
   };
   const rows: BaseRow[] = [firstRow];
-  const cols: BaseColumn[] = [
-    { id: "c_title", name: "Title", kind: "text" },
-    { id: "c_due", name: "Due", kind: "date" },
-  ];
   expect(rowTitleOf(firstRow, "c_title")).toBe("Alpha");
-  const tl = projectBaseTimeline(rows, cols, "week", "c_title");
+  const tl = timelineViewOf(
+    {
+      dateColumnId: "c_due",
+      minMs: 0,
+      maxMs: 7 * 86_400_000,
+      ticks: [],
+      bars: [
+        { rowId: "r1", startMs: 0, endMs: 86_400_000, leftPct: 0, widthPct: 14 },
+        { rowId: "gone", startMs: 0, endMs: 86_400_000, leftPct: 0, widthPct: 14 },
+      ],
+    },
+    new Map(rows.map((r) => [r.id, r])),
+    "c_title",
+  );
   expect(tl.dateColumnId).toBe("c_due");
-  expect(tl.bars).toHaveLength(1);
-  expect(tl.bars[0]?.widthPct).toBeGreaterThan(0);
+  expect(tl.bars.map((b) => [b.row.id, b.title])).toEqual([["r1", "Alpha"]]);
 
   const board = parseBoardDocument(
     JSON.stringify({ version: 1, grid: "architectural", viewport: { x: 10, y: 20, zoom: 1.5 }, elements: { a: { id: "a", type: "text", label: "Hi" } } }),

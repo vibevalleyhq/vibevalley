@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use vibevalley_protocol::{
     BaseCellValue, BaseColumn, BaseColumnKind, BaseFilterConjunction, BaseFilterGroup, BaseFilterOp, BaseFilterRule, BaseGroupSnapshot, BaseRow, BaseSheet,
-    BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseUpsertRowRequest, BaseViewConfig, BaseViewKind, BaseViewRequest,
-    BaseViewSnapshot, EntityKind, JsNumber, NoteLinkRef, RelationKind,
+    BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseTimeline, BaseTimelineBar, BaseTimelineSpan, BaseTimelineTick,
+    BaseUpsertRowRequest, BaseViewConfig, BaseViewKind, BaseViewRequest, BaseViewSnapshot, EntityKind, JsNumber, NoteLinkRef, RelationKind,
 };
 
 use crate::note::links::{dedup_links, extract_markdown_links};
@@ -900,35 +900,6 @@ pub enum BaseTimelineScale {
     Month,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BaseTimelineTick {
-    pub key: String,
-    pub label: String,
-    pub left_pct: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BaseTimelineBar {
-    pub row_id: String,
-    pub start_ms: i64,
-    pub end_ms: i64,
-    pub left_pct: f64,
-    pub width_pct: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BaseTimelineSpan {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_column_id: Option<String>,
-    pub min_ms: i64,
-    pub max_ms: i64,
-    pub ticks: Vec<BaseTimelineTick>,
-    pub bars: Vec<BaseTimelineBar>,
-}
-
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = year - i64::from(month <= 2);
     let era = y.div_euclid(400);
@@ -1189,6 +1160,10 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
     let groups = build_base_groups(&sheet.columns, &rows, group_column_id.as_deref(), view.hide_empty_groups.unwrap_or(false));
     let summaries = compute_base_summaries(&rows, view.summaries.as_deref().unwrap_or(&[]));
     let total_rows = rows.len() as u32;
+    let timeline = (view.kind == BaseViewKind::Timeline).then(|| BaseTimeline {
+        week: project_base_timeline(&rows, &columns, BaseTimelineScale::Week),
+        month: project_base_timeline(&rows, &columns, BaseTimelineScale::Month),
+    });
 
     Ok(BaseViewSnapshot {
         note_id: note_id.to_owned(),
@@ -1206,6 +1181,7 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         groups,
         summaries,
         total_rows,
+        timeline,
     })
 }
 
@@ -2172,6 +2148,37 @@ mod tests {
         assert_ne!(found.summaries, all.summaries);
         assert_eq!(found.summaries[0].value, "10");
         assert!(view(Some("alpha nothing-like-this")).rows.is_empty(), "every word must match");
+    }
+
+    #[test]
+    fn a_timeline_view_carries_its_projection_at_both_scales() {
+        let doc = sample_base_doc();
+        let mut files = BTreeMap::new();
+        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
+        let view = |view_id: &str| {
+            project_base_view(
+                "n_base",
+                &files,
+                &BaseViewRequest {
+                    id: "n_base".to_owned(),
+                    sheet_id: None,
+                    view_id: Some(view_id.to_owned()),
+                    query: None,
+                },
+            )
+            .unwrap()
+        };
+        let timeline = view("timeline").timeline.expect("a timeline view carries its projection");
+        let rows = view("timeline").rows;
+        for span in [&timeline.week, &timeline.month] {
+            assert_eq!(
+                span.bars.iter().map(|b| b.row_id.as_str()).collect::<Vec<_>>(),
+                rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(timeline.week.ticks.len(), 7);
+        assert_eq!(timeline.month.ticks.len(), 4);
+        assert!(view("table").timeline.is_none(), "other views do not pay for it");
     }
 
     #[test]

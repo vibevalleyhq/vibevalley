@@ -755,6 +755,33 @@ export const BaseSheetMeta = z.object({
   rowCount: z.number(),
 }) satisfies Codec<T.BaseSheetMeta>;
 
+export const BaseTimelineTick = z.object({
+  key: z.string(),
+  label: z.string(),
+  leftPct: z.number(),
+}) satisfies Codec<T.BaseTimelineTick>;
+
+export const BaseTimelineBar = z.object({
+  rowId: z.string(),
+  startMs: z.number(),
+  endMs: z.number(),
+  leftPct: z.number(),
+  widthPct: z.number(),
+}) satisfies Codec<T.BaseTimelineBar>;
+
+export const BaseTimelineSpan = z.object({
+  dateColumnId: z.exactOptional(z.string()),
+  minMs: z.number(),
+  maxMs: z.number(),
+  ticks: z.array(BaseTimelineTick),
+  bars: z.array(BaseTimelineBar),
+}) satisfies Codec<T.BaseTimelineSpan>;
+
+export const BaseTimeline = z.object({
+  week: BaseTimelineSpan,
+  month: BaseTimelineSpan,
+}) satisfies Codec<T.BaseTimeline>;
+
 export const BaseSummaryResult = z.object({
   columnId: z.string(),
   op: BaseSummaryOp,

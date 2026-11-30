@@ -3,6 +3,7 @@ import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
+  BASE_DATE_RANGE_SEPARATORS,
   BaseSummaryOpValues,
   type BaseCellValue,
   type BaseColumn,
@@ -51,8 +52,8 @@ import {
   findSelectOption,
   formatCompactDateCell,
   optionToneLook,
-  projectBaseTimeline,
   rowTitleOf,
+  timelineViewOf,
   summaryOpLabel,
 } from "./baseModel";
 import { BaseRowDrawer } from "./BaseRowDrawer";
@@ -400,7 +401,7 @@ export function BaseView(props: BaseViewProps) {
   });
   const laneLabel = (g: BaseGroupSnapshot) => (g.uncategorized === true ? t("web.note.base.uncategorized") : g.label);
 
-  const timelineData = computed(() => projectBaseTimeline(filteredRows(), columns(), timelineScale(), titleColumnId()));
+  const timelineData = computed(() => timelineViewOf(props.snapshot?.timeline?.[timelineScale()], rowsById(), titleColumnId()));
 
   const previewColumns = computed(() => {
     const tColId = titleColumnId();
@@ -1455,7 +1456,7 @@ export function BaseView(props: BaseViewProps) {
                                   if (col?.constraints?.isRange === true || b.row.cells[dateColId]?._tag === "dateRange") {
                                     commitCell(b.row, dateColId, { _tag: "dateRange", start: sStr, end: eStr });
                                   } else {
-                                    const serialized = sStr === eStr ? sStr : `${sStr} -> ${eStr}`;
+                                    const serialized = sStr === eStr ? sStr : `${sStr} ${BASE_DATE_RANGE_SEPARATORS[0]} ${eStr}`;
                                     commitCell(b.row, dateColId, { _tag: "text", value: serialized });
                                   }
                                 },

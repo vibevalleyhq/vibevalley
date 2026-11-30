@@ -2667,6 +2667,51 @@ pub struct BaseSheetMeta {
     pub row_count: u32,
 }
 
+/// A tick on a timeline's scale: a short UTC date at `leftPct` of its width.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineTick {
+    pub key: String,
+    pub label: String,
+    pub left_pct: f64,
+}
+
+/// A row's bar on a timeline: its days (a row without a date starts the day it was made) and where it sits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineBar {
+    pub row_id: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub left_pct: f64,
+    pub width_pct: f64,
+}
+
+/// A timeline at one scale: the date column it reads, its window, ticks and one bar per row in row order.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineSpan {
+    pub date_column_id: Option<String>,
+    pub min_ms: i64,
+    pub max_ms: i64,
+    pub ticks: Vec<BaseTimelineTick>,
+    pub bars: Vec<BaseTimelineBar>,
+}
+
+/// A timeline view's projection at both scales, so switching between them asks nothing of the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimeline {
+    pub week: BaseTimelineSpan,
+    pub month: BaseTimelineSpan,
+}
+
 /// One lane of a grouped view. A row dropped on the lane takes `cell` in the group column; an `uncategorized` lane
 /// (no value) clears that cell instead; a lane with neither (a group column of a kind that cannot be set by
 /// dragging) is not a drop target.
@@ -2738,6 +2783,8 @@ pub struct BaseViewSnapshot {
     pub groups: Vec<BaseGroupSnapshot>,
     pub summaries: Vec<BaseSummaryResult>,
     pub total_rows: u32,
+    /// Present for a timeline view: its rows laid out on the first date column it shows.
+    pub timeline: Option<BaseTimeline>,
 }
 
 #[skip_serializing_none]
@@ -3066,6 +3113,10 @@ crate::typescript::module! {
     BaseViewConfig,
     BaseSheet,
     BaseSheetMeta,
+    BaseTimelineTick,
+    BaseTimelineBar,
+    BaseTimelineSpan,
+    BaseTimeline,
     BaseGroupSnapshot,
     BaseSummaryResult,
     BaseViewRequest,

@@ -222,6 +222,8 @@ export {
   type BaseFilterRule,
   type BaseGalleryConfig,
   type BaseGroupSnapshot,
+  type BaseTimelineSpan,
+  type BaseTimelineTick,
   type BaseRow,
   type BaseRowMutateRequest,
   type BaseRunAgentColumnRequest,

@@ -7,6 +7,7 @@ import {
   type BaseColumnMutateRequest,
   type BaseRowMutateRequest,
   type BaseRunAgentColumnRequest,
+  type BaseTimelineSpan,
   type BaseUpsertRowRequest,
   type BaseViewMutateRequest,
   type BaseViewSnapshot,
@@ -236,6 +237,18 @@ const initialSnapshot: BaseViewSnapshot = {
   ],
   summaries: [{ columnId: "c_score", op: "sum", value: "30" }],
   totalRows: 2,
+};
+
+// What the server's project_base_timeline returns for the two seeded rows, at both scales.
+const STORY_TIMELINE_SPAN: BaseTimelineSpan = {
+  dateColumnId: "c_due",
+  minMs: Date.UTC(2026, 10, 20),
+  maxMs: Date.UTC(2026, 10, 27),
+  ticks: [{ key: "tick-0", label: "11/20", leftPct: 0 }],
+  bars: [
+    { rowId: "r1", startMs: Date.UTC(2026, 10, 20), endMs: Date.UTC(2026, 10, 23), leftPct: 0, widthPct: 42 },
+    { rowId: "r2", startMs: Date.UTC(2026, 10, 22), endMs: Date.UTC(2026, 10, 25), leftPct: 28, widthPct: 42 },
+  ],
 };
 
 const filesStore = new Map<string, Map<string, NoteFileContent>>([
@@ -648,7 +661,7 @@ function BaseViewsBench() {
                       const cur = snap();
                       const matched = cur.views.find((v) => v.id === viewId || v.kind === viewId);
                       if (matched) {
-                        const { groupColumnId: _previous, ...rest } = cur;
+                        const { groupColumnId: _group, timeline: _timeline, ...rest } = cur;
                         snap.set({
                           ...rest,
                           activeSheetId: sheetId,
@@ -656,6 +669,7 @@ function BaseViewsBench() {
                           activeViewKind: matched.kind,
                           activeView: matched,
                           ...(matched.groupBy !== undefined ? { groupColumnId: matched.groupBy } : {}),
+                          ...(matched.kind === "timeline" ? { timeline: { week: STORY_TIMELINE_SPAN, month: STORY_TIMELINE_SPAN } } : {}),
                         });
                       }
                       lastEvent.set(`selectView:${sheetId}:${viewId}`);

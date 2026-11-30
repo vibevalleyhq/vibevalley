@@ -90,6 +90,7 @@ import {
   SuggestionStatus,
   SvgNodeAnnotation,
   ViewportRect,
+  BaseTimeline,
 } from "./schema.gen";
 import type * as T from "./shapes.gen";
 
@@ -808,6 +809,7 @@ export const BaseViewSnapshot = z.object({
   groups: z.array(BaseGroupSnapshot),
   summaries: z.array(BaseSummaryResult),
   totalRows: z.number().int().min(0),
+  timeline: z.exactOptional(BaseTimeline),
 }) satisfies Codec<T.BaseViewSnapshot>;
 
 export const BaseUpsertRowRequest = z.object({

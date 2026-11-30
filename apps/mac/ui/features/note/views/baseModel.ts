@@ -1,6 +1,8 @@
 import { t } from "@vibevalley/i18n";
 import {
   BASE_DATE_RANGE_SEPARATORS,
+  type BaseTimelineSpan,
+  type BaseTimelineTick,
   type BaseCellValue,
   type BaseColumn,
   type BaseColumnKind,
@@ -361,24 +363,12 @@ interface TimelineBarItem {
   readonly widthPct: number;
 }
 
-interface TimelineProjection {
+export interface TimelineView {
   readonly dateColumnId: string | undefined;
   readonly minMs: number;
   readonly maxMs: number;
-  readonly ticks: readonly { readonly key: string; readonly label: string; readonly leftPct: number }[];
+  readonly ticks: readonly BaseTimelineTick[];
   readonly bars: readonly TimelineBarItem[];
-}
-
-const DAY_MS = 86_400_000;
-
-function parseIsoDayMs(raw: string): number | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/u.exec(raw.trim());
-  if (!m) return undefined;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  return Date.UTC(year, month - 1, day);
 }
 
 function formatShortUtcDate(ms: number): string {
@@ -386,74 +376,26 @@ function formatShortUtcDate(ms: number): string {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 }
 
-export function projectBaseTimeline(
-  rows: readonly BaseRow[],
-  columns: readonly BaseColumn[],
-  scale: "week" | "month",
-  titleColumnId: string | undefined,
-): TimelineProjection {
-  const dateCol = columns.find((c) => c.kind === "date");
-  const rawSpans = rows.map((row) => {
-    const title = rowTitleOf(row, titleColumnId);
-    const rawDate = dateCol ? baseCellAsText(row.cells[dateCol.id]).trim() : "";
-    let startMs: number | undefined;
-    let endMs: number | undefined;
-    if (rawDate) {
-      const parts = rawDate.split(/\s*(?:->|to|\/|\.\.)\s*/iu);
-      startMs = parseIsoDayMs(parts[0] ?? rawDate);
-      endMs = parts[1] ? parseIsoDayMs(parts[1]) : startMs;
-    }
-    const fallbackStart = row.createdAt > 0 ? row.createdAt : Date.UTC(2026, 0, 1);
-    const s = startMs ?? fallbackStart;
-    const e = Math.max(s + DAY_MS, (endMs ?? s) + DAY_MS);
-    return {
+/**
+ * The server's timeline (`BaseViewSnapshot.timeline`) with each bar joined to its row for drawing: the row, its title
+ * and how its dates read. Rows the page no longer has are left out.
+ */
+export function timelineViewOf(span: BaseTimelineSpan | undefined, rowsById: ReadonlyMap<string, BaseRow>, titleColumnId: string | undefined): TimelineView {
+  if (!span) return { dateColumnId: undefined, minMs: 0, maxMs: 0, ticks: [], bars: [] };
+  const bars: TimelineBarItem[] = [];
+  for (const bar of span.bars) {
+    const row = rowsById.get(bar.rowId);
+    if (!row) continue;
+    const rawDate = span.dateColumnId === undefined ? "" : baseCellAsText(row.cells[span.dateColumnId]).trim();
+    bars.push({
       row,
-      title,
-      startMs: s,
-      endMs: e,
-      dateLabel: rawDate ? formatCompactDateCell(rawDate) : formatShortUtcDate(s),
-    };
-  });
-
-  if (rawSpans.length === 0) {
-    return { dateColumnId: dateCol?.id, minMs: 0, maxMs: DAY_MS * 7, ticks: [], bars: [] };
+      title: rowTitleOf(row, titleColumnId),
+      startMs: bar.startMs,
+      endMs: bar.endMs,
+      dateLabel: rawDate ? formatCompactDateCell(rawDate) : formatShortUtcDate(bar.startMs),
+      leftPct: bar.leftPct,
+      widthPct: bar.widthPct,
+    });
   }
-
-  const minMs = Math.min(...rawSpans.map((s) => s.startMs));
-  const rawMax = Math.max(...rawSpans.map((s) => s.endMs));
-  const minWindow = scale === "week" ? DAY_MS * 7 : DAY_MS * 28;
-  const spanMs = Math.max(minWindow, rawMax - minMs);
-  const maxMs = minMs + spanMs;
-
-  const tickCount = scale === "week" ? 7 : 4;
-  const ticks = Array.from({ length: tickCount }, (_, i) => {
-    const tMs = minMs + (spanMs * i) / tickCount;
-    return {
-      key: `tick-${i}`,
-      label: formatShortUtcDate(tMs),
-      leftPct: (i / tickCount) * 100,
-    };
-  });
-
-  const bars: TimelineBarItem[] = rawSpans.map((s) => {
-    const leftPct = Math.max(0, Math.min(96, ((s.startMs - minMs) / spanMs) * 100));
-    const widthPct = Math.max(4, Math.min(100 - leftPct, ((s.endMs - s.startMs) / spanMs) * 100));
-    return {
-      row: s.row,
-      title: s.title,
-      startMs: s.startMs,
-      endMs: s.endMs,
-      dateLabel: s.dateLabel,
-      leftPct,
-      widthPct,
-    };
-  });
-
-  return {
-    dateColumnId: dateCol?.id,
-    minMs,
-    maxMs,
-    ticks,
-    bars,
-  };
+  return { dateColumnId: span.dateColumnId, minMs: span.minMs, maxMs: span.maxMs, ticks: span.ticks, bars };
 }
