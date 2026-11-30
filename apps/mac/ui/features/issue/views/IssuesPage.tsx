@@ -1,7 +1,6 @@
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { IssueScope } from "@vibevalley/protocol";
 import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
 
 import { motionDuration } from "../../../design/motion";

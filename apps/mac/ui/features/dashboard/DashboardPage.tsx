@@ -90,7 +90,7 @@ function DashboardOverview() {
 
   const workingSessions = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => !isFreeUserSession(s) && s.phase._tag === "working"));
   const waitingCount = computed(() => waitingOnUser(inbox()?.items ?? []));
-  const laneCounts = computed(() => board()?.boardSummary?.laneCounts);
+  const laneCounts = computed(() => board()?.boardSummary.laneCounts);
   const openIssueCount = computed(() => (laneCounts()?.todo ?? 0) + (laneCounts()?.inProgress ?? 0));
   const reviewIssueCount = computed(() => laneCounts()?.inReview ?? 0);
   const todoIssueCount = computed(() => laneCounts()?.todo ?? 0);

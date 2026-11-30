@@ -1750,7 +1750,16 @@
             "run": "run-1",
             "text": "第 58 步：校验状态与界面性能指标"
           }
-        ]
+        ],
+        "summary": {
+          "runs": 1,
+          "steps": 56,
+          "modelMs": 114000,
+          "toolMs": 1353000,
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0
+        }
       },
       {
         "run": "run-2",
@@ -1775,13 +1784,30 @@
             "tool": "bash",
             "input": "vp test run"
           }
-        ]
+        ],
+        "summary": {
+          "runs": 1,
+          "steps": 2,
+          "modelMs": 14000,
+          "toolMs": 0,
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0
+        }
       }
     ],
     "waterfall": {
       "runs": [
-        [1795194264624, 1795194379624],
-        [1795194399624, 1795194413624]
+        {
+          "start": 1795194264624,
+          "end": 1795194379624,
+          "share": 0.702724391601967
+        },
+        {
+          "start": 1795194399624,
+          "end": 1795194413624,
+          "share": 0.29727560839803285
+        }
       ],
       "spans": [
         {

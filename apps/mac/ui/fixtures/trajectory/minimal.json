@@ -150,11 +150,26 @@
             "run": "run-1",
             "text": "已修复过期跳转并补充回归测试。"
           }
-        ]
+        ],
+        "summary": {
+          "runs": 1,
+          "steps": 4,
+          "modelMs": 148000,
+          "toolMs": 1000,
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0
+        }
       }
     ],
     "waterfall": {
-      "runs": [[1795194264624, 1795194413624]],
+      "runs": [
+        {
+          "start": 1795194264624,
+          "end": 1795194413624,
+          "share": 1.0
+        }
+      ],
       "spans": [
         {
           "lane": "asked",

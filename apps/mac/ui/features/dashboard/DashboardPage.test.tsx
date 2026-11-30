@@ -137,7 +137,7 @@ test("DashboardPage omits redundant profile hero card, hides zero pending rows, 
   await fake.setSlice(app, "board", {
     ...typicalBoard,
     issues: [],
-    ...(typicalBoard.boardSummary ? { boardSummary: { ...typicalBoard.boardSummary, laneCounts: emptyLanes, byIssue: {} } } : {}),
+    boardSummary: { ...typicalBoard.boardSummary, laneCounts: emptyLanes, byIssue: {} },
   });
   await fake.pumpUntil(app, () => app.count("id:dashboard-pending-empty") === 1);
   expect(app.count("id:dashboard-pending-review")).toBe(0);
