@@ -21,6 +21,12 @@ fn send_watch_event<T: serde::Serialize>(sink: &crate::context::Sink, event: &T)
     sink.send(event)
 }
 
+/// A session as its endpoints answer it: with the telemetry the sessions slice shows too.
+fn settled(mut session: Session) -> Session {
+    session.telemetry = vibevalley_core::settled_session_telemetry(&session);
+    session
+}
+
 fn watch_stopped(sink: &crate::context::Sink) -> bool {
     sink.stopped() || sink.events.is_closed()
 }
@@ -32,13 +38,14 @@ impl SessionEngine {
         let mut out: Vec<_> = all
             .into_iter()
             .filter(|x| (profile.is_empty() || x.profile_id() == Some(profile.as_str())) && controller.is_none_or(|c| x.controller == c))
+            .map(settled)
             .collect();
         out.sort_by_key(|s| std::cmp::Reverse(s.hired_at));
         Ok(out)
     }
 
     pub(crate) async fn get_endpoint_async(&self, id: &str) -> Result<Session, ApiError> {
-        self.session_with_telemetry_async(id).await.ok_or_else(|| helper_ref(id))
+        self.session_with_telemetry_async(id).await.map(settled).ok_or_else(|| helper_ref(id))
     }
 
     pub(crate) async fn event_list_endpoint_async(&self, input: &SessionEventListInput) -> Result<SessionEventPage, ApiError> {

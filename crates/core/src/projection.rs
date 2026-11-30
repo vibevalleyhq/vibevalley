@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use vibevalley_protocol::{
     BoardSlice, CallState, Channel, Chat, CollabSlice, CommitCount, ConnectorStatus, ContextRef, Cron, EventTokens, FarmFrame, GameEffect, InboxItem,
-    InboxSlice, Issue, Machine, MediaJob, OpsSlice, Phase, Progress, Session, SessionController, SessionEvent, SessionEventType, SessionId, SessionPlay,
-    SessionSubagents, SessionTelemetry, SessionsSlice, Spent, ToolConnection, UserMention,
+    InboxSlice, Issue, Machine, MediaJob, OpsSlice, Outcome, Phase, Progress, Session, SessionController, SessionEvent, SessionEventType, SessionId,
+    SessionPlay, SessionSubagents, SessionTelemetry, SessionsSlice, Spent, ToolConnection, UserMention,
 };
 
 use crate::channel::{sort_channels_for_sidebar, trim_channels};
@@ -212,6 +212,25 @@ pub fn fold_session_telemetry(events: &[SessionEvent]) -> Option<SessionTelemetr
         }
     }
     any.then_some(dst)
+}
+
+/// The one telemetry a session is shown with: its folded log, raised to what its phase already says.
+/// A working retry counts as at least `max(1, attempt)` retries, and a failed phase or failed last run
+/// as at least one error, before the log has recorded them.
+pub fn settled_session_telemetry(session: &Session) -> Option<SessionTelemetry> {
+    let retry_floor = match &session.phase {
+        Phase::Working(p) => p.retry.as_ref().map_or(0, |r| r.attempt.max(1)),
+        _ => 0,
+    };
+    let failed = matches!(session.phase, Phase::Failed(_)) || session.last_run.as_ref().is_some_and(|r| r.outcome == Outcome::Failed);
+    let error_floor = i64::from(failed);
+    if retry_floor == 0 && error_floor == 0 {
+        return session.telemetry.clone();
+    }
+    let mut tel = session.telemetry.clone().unwrap_or_default();
+    tel.llm_retries = tel.llm_retries.max(retry_floor);
+    tel.run_errors = tel.run_errors.max(error_floor);
+    Some(tel)
 }
 
 /// Overlays ephemeral [`LiveSessionOverlay`] entries onto DB-backed sessions.
@@ -719,6 +738,45 @@ mod tests {
         }
 
         assert_state_parity(&state, vec![], 99);
+    }
+
+    #[test]
+    fn settled_session_telemetry_counts_what_the_phase_already_says() {
+        let session = |phase: serde_json::Value, telemetry: Option<SessionTelemetry>| -> Session {
+            let mut s: Session = serde_json::from_value(serde_json::json!({
+                "bindings": [], "brief": "", "controller": "issueBoard", "hiredAt": 1, "id": "w1", "name": "w1",
+                "phase": phase, "policy": {"kind": "directCwd", "permissionMode": "bypass", "repo": "demo"},
+                "runs": 1, "runtime": "claude"
+            }))
+            .expect("session");
+            s.telemetry = telemetry;
+            s
+        };
+        let resting = serde_json::json!({"_tag": "resting"});
+        assert_eq!(settled_session_telemetry(&session(resting.clone(), None)), None);
+
+        let logged = SessionTelemetry {
+            input_tokens: 10,
+            llm_retries: 3,
+            run_errors: 2,
+            ..SessionTelemetry::default()
+        };
+        assert_eq!(settled_session_telemetry(&session(resting, Some(logged.clone()))), Some(logged.clone()));
+
+        let failed = settled_session_telemetry(&session(serde_json::json!({"_tag": "failed"}), None)).expect("a failure counts");
+        assert_eq!((failed.run_errors, failed.llm_retries), (1, 0));
+
+        let retrying = serde_json::json!({
+            "_tag": "working", "since": 1, "retry": {"attempt": 0},
+            "doing": {"action": "run_command", "label": "vp test"}
+        });
+        let live = settled_session_telemetry(&session(retrying.clone(), Some(logged))).expect("telemetry");
+        assert_eq!(
+            (live.llm_retries, live.run_errors, live.input_tokens),
+            (3, 2, 10),
+            "never lowers what the log counted"
+        );
+        assert_eq!(settled_session_telemetry(&session(retrying, None)).map(|t| t.llm_retries), Some(1));
     }
 
     #[test]
