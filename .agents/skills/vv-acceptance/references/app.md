@@ -12,7 +12,7 @@
 
 ## 准备
 
-1. `vp run nsh:install`（一次），`vp run mac:check`：类型检查，并把页面的包打到 `apps/mac/ui/build/`，调试构建的应用从这里读。
+1. `just nsh-install`（一次），`just check --only mac`：类型检查，并把页面的包打到 `apps/mac/ui/build/`，调试构建的应用从这里读。
 2. `cargo build -p vibevalley-mac --features shot`：不带 `shot` 时 `shot:` 一步只报「build with --features shot」。
 3. 改了 TSX 只用重跑第 1 步；改了 Rust 重跑第 2 步。
 
@@ -135,7 +135,7 @@ vp run ui:gallery -- --out /tmp/vv-app-gallery
 
 ## 出错时
 
-- **视图说包没打出来**：没有 nsh 或没跑 `vp run mac:check`；看构建时 `cargo:warning=nsh build` 的行。
+- **视图说包没打出来**：没有 nsh 或没跑 `just mac-build-app`；看构建时 `cargo:warning=nsh build` 的行。
 - **`shot` 没写出文件**：构建没带 `--features shot`，或路径的目录不存在；看 `app.log`。
 - **页面是空的或一直在读**：通过 `vibevalley debug state --json`（或 VDP `Shell.getState`）看那个视图有没有收到 `state` 帧；用真服务端时看 `app.log` 里 `vibevalley server:` 的行。
 - **`key` 一步写着 `handled=false`**：焦点不在认这个快捷键的地方；先 `mouse:click` 到那个窗格。

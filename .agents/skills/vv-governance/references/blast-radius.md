@@ -15,7 +15,7 @@
 |---|---|---|
 | L1 | 肉眼读 diff 推断 | 仅用于提出假设，不能作安全证明 |
 | L2 | 全仓静态检索与跨层导航 | `cargo xtask trace <op\|slice>`、`cargo xtask deps`、`git grep` |
-| L3 | 编译与类型门禁通过 | `cargo clippy --workspace --all-targets -- -D warnings`、`cargo xtask protocol`、`vp check --deny-warnings` |
+| L3 | 编译与类型门禁通过 | `cargo clippy --workspace --all-targets -- -D warnings`、`just gen-protocol-check`、`vp check --deny-warnings` |
 | L4 | 真实代码执行覆盖目标路径 | 离线集成/单元测试、协议往返测试、迁移回放或脚本实跑 |
 | L5 | 隔离沙箱端到端实证 | `scripts/release/verify-server.ts` 真实接口调用或 `vp run vdp` 真实页面截图 |
 

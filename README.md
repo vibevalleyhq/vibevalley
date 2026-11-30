@@ -65,8 +65,8 @@ flowchart LR
 ```bash
 git clone https://github.com/vibevalleyhq/vibevalley.git && cd vibevalley
 vp install
-vp run nsh:install                  # 安装打包工作台所需的 nsh 命令行
-vp run mac:check                    # 校验并构建工作台页面包
+just nsh-install                    # 安装打包工作台所需的 nsh 命令行（需 brew install just）
+just check --only mac               # 校验并构建工作台页面包
 cargo run -p vibevalley-mac         # 启动原生 macOS 应用（内嵌服务端）
 ```
 

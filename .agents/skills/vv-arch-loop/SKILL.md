@@ -1,6 +1,6 @@
 ---
 name: vv-arch-loop
-description: 用静态分析驱动 VibeValley 的大面积架构重构闭环（诊断 → 分诊 → 修复 → 验证 → 棘轮）：先用 `cargo xtask diagnose --json`、`arch-audit`、`ssot-check`、`clippy`、`deadcode` 和 `rust-analyzer` 拿到确凿热点，再把系统性平面和局部单点切开、并行分工、分工具修复，验完立刻收紧 `xtask` 天花板和 `clippy.toml`。用在：要做跨模块重构、拆大文件、清并发债/锁热点/DAG 环、或者用户说「跑架构诊断」「按分析器重构」「收紧棘轮」「arch loop」时。
+description: 用静态分析驱动 VibeValley 的大面积架构重构闭环（诊断 → 分诊 → 修复 → 验证 → 棘轮）：先用 `cargo xtask diagnose --json`、`arch-audit`、`ssot`、`clippy`、`deadcode` 和 `rust-analyzer` 拿到确凿热点，再把系统性平面和局部单点切开、并行分工、分工具修复，验完立刻收紧 `xtask` 天花板和 `clippy.toml`。用在：要做跨模块重构、拆大文件、清并发债/锁热点/DAG 环、或者用户说「跑架构诊断」「按分析器重构」「收紧棘轮」「arch loop」时。
 ---
 
 # 分析器驱动的架构重构闭环（5 步）
@@ -20,14 +20,14 @@ cargo xtask diagnose --json
 # 2) 按域看锁分布与扁平服务端架构红线
 cargo xtask arch-audit --report-locks
 
-# 3) Rust <-> TS SSOT 漂移与跨文件结构克隆（已并入 cargo xtask audit）
-cargo xtask ssot-check --dupes --json
+# 3) Rust <-> TS SSOT 漂移与跨文件结构克隆（门禁里由 just audit-rust-ssot 跑 ssot --strict）
+cargo xtask ssot --dupes --json
 
 # 4) 编译器与语义禁令（含根目录 clippy.toml 的 disallowed-methods / disallowed-types）
 cargo clippy --workspace --all-targets -- -D warnings
 
 # 5) TS 侧死代码与未使用导出
-vp run deadcode
+just deadcode
 ```
 
 需要精确调用图、trait 实现列表或跨 crate 引用时，用 `cargo xtask trace`、`cargo xtask map --surface` 与 `rust-analyzer`（符号引用/类型解析），不引入外部重复扫描器，也不靠全文字符串盲搜。
@@ -61,19 +61,19 @@ vp run deadcode
 
 ## 第 4 步：验证（Verify）
 
-改完先跑窄检查（迭代用 `make rust-fast`，严禁并发多个 `cargo` 进程），合批前跑齐对应层级的硬门禁：
+改完先跑窄检查（迭代用 `just check`，修完用 `just resume`；严禁并发多个 `cargo` 进程，flow 自己一次只跑一个），合批前跑齐对应层级的硬门禁：
 
 ```bash
 # 1) 格式、架构边界与编译器语义门禁
-cargo fmt --all --check
-cargo xtask audit
-cargo clippy --workspace --all-targets -- -D warnings
+just rust-fmt
+just check --only audit
+just rust-clippy
 
-# 2) 全量单元与集成测试（优先 nextest）
-cargo xtask check
+# 2) 全量单元与集成测试（nextest）
+just rust-nextest
 
 # 3) 并发状态机穷尽检查（涉及 runtime/server 锁、取消、mailbox、通道时必跑）
-cargo xtask loom
+just rust-loom
 
 # 4) SQLite + PostgreSQL 双库测试（涉及 db / entity / migration / service 查询时必跑）
 cargo test -p vibevalley-server --features postgres

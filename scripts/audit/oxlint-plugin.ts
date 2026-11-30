@@ -151,7 +151,7 @@ const noCjkLiteral = defineRule({
     messages: {
       cjk: says(
         "words written in code are not translated: an English farm would show them in Chinese",
-        'add a key to crates/i18n/locales/zh/{{catalog}}.json and en/{{catalog}}.json, run `vp run i18n:gen`, and write `t("{{catalog}}.<key>")`',
+        'add a key to crates/i18n/locales/zh/{{catalog}}.json and en/{{catalog}}.json, run `just gen-i18n`, and write `t("{{catalog}}.<key>")`',
         "packages/i18n/README.md",
       ),
     },

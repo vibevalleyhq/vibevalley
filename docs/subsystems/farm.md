@@ -71,5 +71,5 @@
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-mac -p vibevalley-diorama`（纳入 `cargo xtask check`）：覆盖 `diorama/frame.rs`、`diorama/scene.rs`、`diorama/opening.rs` 与 `vibevalley-diorama` 的映射、缓存与渲染逻辑。
+- `cargo test -p vibevalley-mac -p vibevalley-diorama`（纳入 `just check` 的 `rust` 道）：覆盖 `diorama/frame.rs`、`diorama/scene.rs`、`diorama/opening.rs` 与 `vibevalley-diorama` 的映射、缓存与渲染逻辑。
 - 在真的应用上：照 [验收的应用分册](.agents/skills/vv-acceptance/references/app.md)，脚本里用 `diorama:farm` 或 `hosted:vv {"route":"/farm"}` 打开、`diorama_clock` 切时段、`shot` 截图。

@@ -87,7 +87,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 | `api.host.<名字>(…)`（生成） | `call`，`op` 是 `host.<名字>` | 外壳的 `Shell::host_call` 答，结果类型由 `HOST_ENDPOINTS` 定 |
 | `frame(name)`、`onHostEvent(name, fn)` | `watch` | `frame:<name>` 与宿主事件，类型分别由生成的 `HostFrameTypes`、`HostEventTypes` 定 |
 
-- **`call` 不抛**：失败是 `bizCode` 非 0 的信封；没有宿主或超时回 `ServiceUnavailable`。关闭工作区对话标签页直接经 `Server::call("session.closeWorkspace", ...)` 停机回收，不经进程全局静态锁；音频与语音句柄经 `Server::speech_streams()` / `Server::voice() -> Option<SharedLiveVoice>`（`LiveVoicePort`）获取，桌面宿主 `apps/mac/src/` 不导入 `vibevalley_server::<domain>::*`（由 `cargo xtask audit` 守住），`LateServer` 同步转发 `subscribe_with`、`voice` 与 `remote_auth`，启动期经 `Started::set_mcp_url` 注入 `/mcp` 地址。
+- **`call` 不抛**：失败是 `bizCode` 非 0 的信封；没有宿主或超时回 `ServiceUnavailable`。关闭工作区对话标签页直接经 `Server::call("session.closeWorkspace", ...)` 停机回收，不经进程全局静态锁；音频与语音句柄经 `Server::speech_streams()` / `Server::voice() -> Option<SharedLiveVoice>`（`LiveVoicePort`）获取，桌面宿主 `apps/mac/src/` 不导入 `vibevalley_server::<domain>::*`（由 `just audit-boundaries` 守住），`LateServer` 同步转发 `subscribe_with`、`voice` 与 `remote_auth`，启动期经 `Started::set_mcp_url` 注入 `/mcp` 地址。
 - **工作台按 6 个一级入口与 5 栏设置组织**：左侧导航主栏（`places.ts`）固定收敛为频道（`/chat`）、工单（`/issues`）、项目（`/repos`）、笔记（`/library`）、队友（`/agents`）与设置（`/settings`）6 项一级位置；环境（`/runtimes`）与运行中心（`/runs`）作为次级/工具入口可达；设置页收拢为「通用 / 模型 / 语音 / 连接 / 关于」5 栏，所有面向用户的菜单与设置沿用日常中文词汇（如模型、成员、设置），避免内部工程缩写或农场隐喻外溢。
 - **统一作品中心、上下文模板与工作区预览**：`/library` 与 `/notes/*` 共用嵌套布局 `ContentShell`（`apps/mac/ui/features/note/hub/`），提供可折叠统一侧栏 `ContentSidebar`（铺平高亮选中态、与标题同轴对齐的 `PageTree`，顶栏 `+ 新建` 下拉提供 3+1 原语直创（`⌘N`）与模板跳转，底部常驻「模板中心」入口与右侧工具栏 `library-templates-btn` 打开 66 套双语模板库 `TemplateModal`（`⌘⇧N`；位于具体类型分区或详情页时自动预选对应分类）；在宿主支持 `applet` 能力时提供「已安装应用」独立筛选视图与作品卡片一键「安装为桌面应用 / 打开独立应用」入口，`⌘\` 切换，全屏演示 `contentPresenting` 时自动收起）、统一搜索 `ContentSearchModal`；[LibraryPage.tsx](apps/mac/ui/features/media/LibraryPage.tsx) 工具栏支持按关联仓库、计划/工单与频道归属联动筛选作品与素材（窄屏收起为筛选浮层），媒体库仅在支持 AI 生成的类别（全部/图片/音频）展示「生成」入口，视频与其它不支持；右侧 `HistoryPanel` 收敛版本快照与历史回放。`ContentShell` 持续记录当前作品路径（剥离 `?make=`/`?nav`/`?understand` 瞬态参数），离开再点左栏「作品」或访问 `/content` 时经 `safeLastContentPath()` 恢复上次视图。工作区文件树点击暂不支持应用内预览的二进制/文档格式（如 `.pdf`、`.zip`、音视频等）时，以锚定浮层询问「用默认方式打开」或「在应用内打开」，原生二进制/超大占位卡同步提供「用默认方式打开」与「在 Finder 中显示」。
 - **工作台的请求只经生成的客户端**：页面调 `api.<模块>.<操作>(…)`（服务端、原生与 `host.*` 操作同一张 `OpTypes`），不按操作名拼字符串，也不再对答案做 Zod 解码。底下是一条未定型的 `Link`（`apps/mac/ui/infra/transport.ts` 的 `setLink`）：应用里是桥（`bridged.ts` 的 `useBridge()`），测试和故事换成基于 `SliceBundle` 的替身（`infra/fixtures.ts`）。桌面上的 `Link` 一律经 `trusted(link)` 定型，因为进程内的服务端和外壳用同一份生成的契约序列化每个值（[契约](docs/subsystems/foundation.md#契约规则和数据库)）。
@@ -183,8 +183,8 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 
 ## 怎么验证
 
-- `cargo xtask check`：`apps/mac` 和它用的 crate 的格式、clippy 与测试（涵盖 `apps/mac/src/diorama/` 场景映射与开场资源测试）。
-- `vp run mac:check`：`apps/mac/ui` 的 nsh 类型检查、打包、`vp lint --deny-warnings` 与全量 `nsh/test` 单元测试及集成测试（含 `interactions.test.tsx`、`scenarios.test.tsx`）。
-- `vp run mobile:check` 与 `vpx scripts/gen/icons.ts --check`：`apps/mobile` 的 nsh 类型检查、打包、无头组件测试、`vp lint --deny-warnings` 与 97 枚 reicons 矢量路径同步检查。
+- `just check --only rust`：`apps/mac` 和它用的 crate 的格式、clippy 与测试（涵盖 `apps/mac/src/diorama/` 场景映射与开场资源测试）。
+- `just check --only mac`：`apps/mac/ui` 的 nsh 类型检查、打包、`vp lint --deny-warnings` 与全量 `nsh/test` 单元测试及集成测试（含 `interactions.test.tsx`、`scenarios.test.tsx`）。
+- `just check --only mobile` 与 `just gen-icons-check`：`apps/mobile` 的 nsh 类型检查、打包、无头组件测试、`vp lint --deny-warnings` 与 97 枚 reicons 矢量路径同步检查。
 - `apps/mac/ui/{app,workspace}/*.test.{ts,tsx}`、`apps/mac/ui/features/**`: `nsh/test` 写的页面、工作区外壳、主题令牌与领域逻辑测试，用样例的 `Transport`。
 - 在真的应用上：一键运行 `vp run ui:gallery`（[画廊脚本](scripts/audit/ui-gallery.ts)）或按 [验收的应用分册](.agents/skills/vv-acceptance/references/app.md)，用 VDP 调试端口（`VIBEVALLEY_DEBUG_PORT=0` + `vibevalley debug`）走一遍并截图。

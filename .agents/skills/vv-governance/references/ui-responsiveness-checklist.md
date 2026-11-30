@@ -37,7 +37,7 @@
 改动涉及 Mac 工作台、Mobile 或共享包时，运行下列检查并附真实输出：
 
 ```bash
-vp run mac:check
-vp run mobile:check
+just check --only mac
+just check --only mobile
 vp check
 ```

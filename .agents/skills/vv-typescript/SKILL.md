@@ -5,7 +5,7 @@ description: 在 VibeValley 里写、改、评审原生应用的页面、官网�
 
 # 在这个仓库写普通 TypeScript
 
-原生应用的页面（`apps/mac/ui`）、官网、各个包和脚本都是普通 TypeScript：`async`/`await`、`AbortSignal`、工厂函数，运行时校验只用 Zod。服务端、命令行和应用的外壳是 Rust（`crates/`、`apps/mac/src`），不照这一篇。`apps/mac/ui` 由 nsh 查类型（`vp run mac:check`），lint 不扫它；别处由 `vp check` 查。
+原生应用的页面（`apps/mac/ui`）、官网、各个包和脚本都是普通 TypeScript：`async`/`await`、`AbortSignal`、工厂函数，运行时校验只用 Zod。服务端、命令行和应用的外壳是 Rust（`crates/`、`apps/mac/src`），不照这一篇。`apps/mac/ui` 由 nsh 查类型、`mac-lint` 跑 lint（`just check --only mac`），`vp check` 不扫它；别处由 `vp check` 查。
 
 ## 1. 错误
 
@@ -43,7 +43,7 @@ description: 在 VibeValley 里写、改、评审原生应用的页面、官网�
 
 页面收到的东西（接口的结果、帧、订阅的事件、存在本机的 JSON）都用 Zod 4 解，进门一次，门内是类型。
 
-- **类型由 Rust 的契约生成**：`shapes.gen.ts` 是生成的类型（`cargo xtask protocol --write`），手写的 `schema.ts` 里每个 Schema 写成 `export const Issue = z.object({ … }) satisfies Codec<T.Issue>`（`Codec<A>` 是 `z.ZodType<A, Wire<A>>`，在 `packages/protocol/src/codec.ts`），两边对不上就编不过。用 `satisfies` 而不是 `: Codec<…>`：Schema 保住自己的类型（对象的 `.shape`、`.extend`，接口的入参要拼它）。
+- **类型由 Rust 的契约生成**：`shapes.gen.ts` 是生成的类型（`just gen-protocol`），手写的 `schema.ts` 里每个 Schema 写成 `export const Issue = z.object({ … }) satisfies Codec<T.Issue>`（`Codec<A>` 是 `z.ZodType<A, Wire<A>>`，在 `packages/protocol/src/codec.ts`），两边对不上就编不过。用 `satisfies` 而不是 `: Codec<…>`：Schema 保住自己的类型（对象的 `.shape`、`.extend`，接口的入参要拼它）。
 - **可选字段用 `z.exactOptional(x)`**（仓库开着 `exactOptionalPropertyTypes`，`.optional()` 会多出 `| undefined`）。
 - **品牌主键**：门内造一个用 `packages/protocol/src/schemaHelpers.ts` 的铸造函数（`issueId(s)`），不写 `as`。
 - **解的时候**：门口用 `X.parse(v)`（错了抛 `ZodError`，网关答 `InvalidInput`）；要自己处理错的用 `X.safeParse(v)`。不要 `as` 一个没解过的值。

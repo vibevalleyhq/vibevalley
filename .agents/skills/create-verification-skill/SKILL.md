@@ -14,7 +14,7 @@ description: 为 VibeValley 的一类改动写验收的一份分册（.agents/sk
 按顺序问，答「能」就去做那件事，不写分册：
 
 1. 能不能改代码，让这类错误写不出来（类型、不变量、只留一个入口）？
-2. 能不能写成测试或检查，进 `cargo xtask check`、`vp run packages:check`、`vp run docs:verify`？服务端的集成测试（`crates/server/tests/`）起真的服务端，用 oar 的 scripted 运行时（`crates/oar/src/scripted.rs`）、替身农机 `pi`（`crates/server/src/fake/runtime.rs`）和真的 git 仓库；页面用 `nsh/test` 喂样例的 `Transport`，纸雕场景映射与开场资源在 `apps/mac/src/diorama/` 单测里查；大部分行为都能这样测。
+2. 能不能写成测试或检查，进 `just check` 的某条道（`rust`、`ts`、`docs` 等）？服务端的集成测试（`crates/server/tests/`）起真的服务端，用 oar 的 scripted 运行时（`crates/oar/src/scripted.rs`）、替身农机 `pi`（`crates/server/src/fake/runtime.rs`）和真的 git 仓库；页面用 `nsh/test` 喂样例的 `Transport`，纸雕场景映射与开场资源在 `apps/mac/src/diorama/` 单测里查；大部分行为都能这样测。
 
 只有要真的跑起来看、要判断（画面对不对、交互顺不顺、真的帮工能不能开工）的，才写分册。一份分册里能改成检查的步骤，也宜改成检查，分册里只留一句命令。
 
@@ -35,7 +35,7 @@ description: 为 VibeValley 的一类改动写验收的一份分册（.agents/sk
 
 放在 `.agents/skills/vv-acceptance/references/<块>.md`，`<块>` 用实际的概念或目录名（`server`、`page`、`mobile`），不用皮的叫法。分册没有 frontmatter：agent 什么时候读它，由入口的表决定。
 
-开头一句指回入口（`[验收](.agents/skills/vv-acceptance/SKILL.md)的一份分册`），说它证明什么。正文用这几节，名字固定，`vp run docs:verify` 会查：
+开头一句指回入口（`[验收](.agents/skills/vv-acceptance/SKILL.md)的一份分册`），说它证明什么。正文用这几节，名字固定，`just docs-skills` 会查：
 
 - `## 什么时候用`：哪些路径、哪类改动；哪些改动只跑检查就够、不用它。
 - `## 准备`：要先有什么（生成的代码最新、构建、模拟器、钥匙），每条带命令。
@@ -55,7 +55,7 @@ description: 为 VibeValley 的一类改动写验收的一份分册（.agents/sk
 ## 5. 登记
 
 1. 在 [vv-acceptance 的入口](.agents/skills/vv-acceptance/SKILL.md)「什么时候用」的表里加一行：改了什么、读哪份、证明什么；入口的 `description` 补上触发它的路径和说法。
-2. 跑 `vp run docs:verify`：它查每份分册有那几节，入口的表正好列全分册。
+2. 跑 `just docs-skills`：它查每份分册有那几节，入口的表正好列全分册。
 
 ## 维护
 
