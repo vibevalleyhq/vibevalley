@@ -201,7 +201,8 @@ test("CommandLineRow: a file already at the link is a warning with a way to find
   });
   await fake.pumpUntil(app, () => app.count("id:cli-taken") === 1);
   expect(app.texts()).toContain(t("web.setting.about.cliTaken", { link: "/Users/me/.local/bin/vibevalley" }));
-  expect(app.count("id:cli-install")).toBe(1);
+  expect(app.count("id:cli-install")).toBe(0);
+  expect(app.count("id:cli-replace")).toBe(1);
   await app.press("id:cli-reveal");
   await fake.pump(app);
   expect(fake.calls.find((c) => c.op === "host.reveal")?.payload).toBe("/Users/me/.local/bin/vibevalley");

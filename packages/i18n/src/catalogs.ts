@@ -186,7 +186,7 @@ export const catalogs = {
       ownSkills: "{runtime} 自己装的技能",
       ownSkillsTip: "环境自己报告的，在这台机器上已经能用，不用在这里勾。",
       mcp: "MCP 服务器",
-      mcpHint: "派出执行会话时交给环境（oar 的 SessionOptions.mcpServers）。",
+      mcpHint: "派出执行会话时自动注入的 MCP 服务。",
       removeNamed: "删除 {name}",
       mcpKind: "MCP 的种类",
       mcpName: "MCP 名字",
@@ -3317,7 +3317,7 @@ export const catalogs = {
         deepseek: "DeepSeek 大模型（主助手对话、思考链与文本润色）",
         minimax: "MiniMax 文本、语音与多模态模型",
         moss: "MOSS 语音听写（ASR）、语音合成（TTS）、实时通话、视觉与生图",
-        kimi: "Kimi (Moonshot) 长上下文与 $web_search 联网模型",
+        kimi: "Kimi (Moonshot) 长上下文与内置联网搜索模型",
         openrouter: "OpenRouter 多模型聚合路由与在线检索通道",
         qwen: "阿里百炼通义千问（Qwen / Qwen-VL / 万相）",
         zhipu: "智谱 GLM 大模型（GLM-4 / CogView / 推理模型）",
@@ -3623,16 +3623,16 @@ export const catalogs = {
       ownProcess: "· 作为单独的命令行进程运行",
       refused: "不接受的开 session 参数",
       acceptsAll: "都接受。",
-      queries: "oar 提供的查询",
+      queries: "支持的能力查询",
       noEffort: "这个模型没有推理强度可选。",
       settings: "设置",
       discard: "放弃",
       save: "保存",
-      enabled: "让 agent 用它",
-      enabledHint: "停用后，用它的 agent 都派不出去。",
+      enabled: "启用此环境",
+      enabledHint: "停用后，使用该环境的队友将无法派发任务。",
       binPath: "命令路径",
-      binPathHint: "对应 oar 的 OAR_{id}_BIN。留空就在 PATH 里找。",
-      binPathResolved: "当前：{path} · 对应 oar 的 OAR_{id}_BIN，留空就在 PATH 里找。",
+      binPathHint: "可执行文件路径，留空则从系统 PATH 查找。",
+      binPathResolved: "当前：{path} · 留空则从系统 PATH 查找。",
       auto: "自动查找",
       defaultModel: "默认模型",
       defaultModelHint: "agent 没指定模型时用它。",
@@ -3687,7 +3687,16 @@ export const catalogs = {
         who: "谁在用",
         nobody: "还没有 agent 带这个技能。到 agent 的「技能」页签里勾上。",
       },
-      quota: { session: "当前会话", weekly: "本周额度", week: "本周（{models}）", oneWeek: "· 一周", unreported: "不报额度", signedOut: "没登录" },
+      quota: {
+        session: "当前会话",
+        weekly: "本周额度",
+        week: "本周（{models}）",
+        allModels: "全部模型",
+        oauthApps: "OAuth 应用",
+        oneWeek: "· 一周",
+        unreported: "不报额度",
+        signedOut: "没登录",
+      },
       spentToday: "今天执行会话花了约 {spent}，没设每日预算。",
       spentTodayBudget: "今天执行会话花了约 {spent}，每日预算 {budget}。",
       signInTerminal: "打开终端登录",
@@ -3747,6 +3756,38 @@ export const catalogs = {
         savedToast: "已保存 MCP 服务器 {name}",
         removedToast: "已移除 MCP 服务器 {name}",
         toggledToast: "{enabled, select, true {已启用 MCP 服务器 {name}} other {已停用 MCP 服务器 {name}}}",
+      },
+      builtInSkills: {
+        collector: {
+          name: "收集素材",
+          description: "按需检索图片、参考资料与链接并整理入媒体库，附带来源与授权说明。",
+          summary:
+            "当你需要搜集配图、设计参考或网页资料时启用。\n\n- **检索与筛选**：按用途和风格筛选可靠来源，确认原页面内容与授权许可。\n- **自动入库**：将整理好的素材保存到「媒体库」，并记录来源链接与采集者。",
+        },
+        notes: {
+          name: "笔记与表格",
+          description: "创建和协作编辑文档、多维数据表、空间画布以及音视频转写笔记。",
+          summary:
+            "在工作台为你创建或更新结构化笔记。\n\n- **文档**：撰写方案、复盘与验收汇报，支持图表、KPI 与双向链接。\n- **多维表与画布**：维护多列台账、空间白板与多媒体转写内容，支持实时协同。",
+        },
+        pages: {
+          name: "网页和报表",
+          description: "生成包含图表、看板或交互小工具的自包含调研报表与展示页。",
+          summary:
+            "当你需要交互式看板、调研报表或独立演示页时启用。\n\n- **自包含交付**：样式、脚本与数据完整打包，支持图表与静态资源内联。\n- **安全沙箱**：页面在本地离线沙箱中运行，不发起外部网络请求。",
+        },
+        reviewer: {
+          name: "代码审查",
+          description: "只读审查分支改动或指定代码，按严重程度列出逻辑、安全与测试问题。",
+          summary:
+            "用于只读代码评审，不修改仓库文件或提交代码。\n\n- **正确性与边界**：核对逻辑缺陷、空值/并发边界与错误处理。\n- **安全与测试**：检查输入校验、密钥泄露风险及对应测试覆盖情况。",
+        },
+        slides: {
+          name: "幻灯片与演示大纲",
+          description: "整理演示提纲与汇报结构，输出分页演示文档或空间视觉展板。",
+          summary:
+            "当你需要制作演示提纲或汇报幻灯片时启用。\n\n- **分页大纲**：按演讲节奏编排标题、要点、图表与分页结构。\n- **视觉展板**：按需搭配空间画布与配图完成自由排版。",
+        },
       },
     },
     "web.session": {
@@ -3936,7 +3977,6 @@ export const catalogs = {
         on: "接上了",
         closed: "关着",
         configure: "配置 {label}",
-        enabled: "启用",
         enable: "启用 {label}",
         noKey: "本机的不用 key",
         address: "{label} 的地址",
@@ -3958,6 +3998,7 @@ export const catalogs = {
         statusHint: "优先使用 GitHub Token 直连，未配置时回退到本机 gh 登录",
         mode: { token: "已通过 Token 直连", gh: "已通过 gh 登录", none: "均未配置" },
         token: "GitHub 令牌",
+        tokenInput: "输入令牌",
         tokenHint: "用于直接调用 GitHub REST API（创建、刷新、合并 PR 与检查状态），也可用环境变量 GITHUB_TOKEN",
         tokenPlaceholder: "ghp_… 或 github_pat_…（不改就空着）",
         tokenConfigured: "已配置 Token",
@@ -4047,6 +4088,14 @@ export const catalogs = {
         islandPolicyAlertsOnly: "仅提问与异常",
         islandPolicyMuted: "静默隐藏",
         islandShowEngineBadge: "环境角标",
+        islandColAgent: "队友",
+        islandColVisibility: "显示级别",
+        islandColRing: "状态环颜色",
+        ringAuto: "自动（随状态）",
+        ringLeaf: "绿色",
+        ringWheat: "琥珀色",
+        ringBerry: "红色",
+        ringWater: "蓝色",
       },
       appearance: {
         theme: "主题",
@@ -4085,7 +4134,7 @@ export const catalogs = {
         taglineHint: "一句话说明你当前关注的项目或方向",
         taglinePlaceholder: "例如：打造全原生 AI 工作台",
         avatar: "头像",
-        avatarHint: "上传自定义图片，或从 Papertrails 角色头像中选择",
+        avatarHint: "上传自定义图片，或从内置角色头像中选择",
         upload: "上传图片",
         uploading: "上传中…",
         clearCustom: "移除自定义头像",
@@ -4095,7 +4144,6 @@ export const catalogs = {
       },
       mcp: {
         intro: "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
-        detected: "已检测到应用",
         notDetected: "未检测到",
         statusInstalled: "已接入 ({transport})",
         statusOutdated: "需要更新 ({current})",
@@ -4126,6 +4174,7 @@ export const catalogs = {
         cleanupLegacyGlobal: "一键清理全局残留",
         cleanedLegacyToast: "已清理 {count} 处旧版全局 MCP 配置",
         params: "接入参数",
+        hostsTitle: "本机编码工具",
       },
       data: {
         storageTitle: "存储后端",
@@ -4801,7 +4850,7 @@ export const catalogs = {
       ownSkills: "Skills {runtime} installed itself",
       ownSkillsTip: "Reported by the environment: already usable on this machine, no need to tick them here.",
       mcp: "MCP servers",
-      mcpHint: "Given to the environment when a session opens (oar's SessionOptions.mcpServers).",
+      mcpHint: "MCP servers passed to the environment when a session opens.",
       removeNamed: "Delete {name}",
       mcpKind: "MCP kind",
       mcpName: "MCP name",
@@ -4833,7 +4882,7 @@ export const catalogs = {
         managed: "Managed",
         external: "External",
         externalNotice:
-          "Registered as an external coding teammate ({code}). It is not auto-dispatched to VibeValley's OAR queue and can serve as issue assignee or note collaborator.",
+          "Registered as an external coding teammate ({code}). It is not auto-dispatched to VibeValley's execution queue and can serve as issue assignee or note collaborator.",
       },
       templates: {
         title: "Templates",
@@ -8068,7 +8117,7 @@ export const catalogs = {
         deepseek: "DeepSeek models for assistant chat, reasoning, and text polish",
         minimax: "MiniMax chat, speech, and multimodal models",
         moss: "MOSS ASR dictation, TTS speech, realtime voice, vision, and image generation",
-        kimi: "Kimi (Moonshot) long-context models with built-in $web_search",
+        kimi: "Kimi (Moonshot) long-context models with built-in web search",
         openrouter: "OpenRouter multi-model router with live :online search",
         qwen: "Alibaba Cloud DashScope Qwen chat and multimodal models",
         zhipu: "Zhipu GLM chat, reasoning, and vision models",
@@ -8381,16 +8430,16 @@ export const catalogs = {
       ownProcess: "· Runs as its own command-line process",
       refused: "Session options it refuses",
       acceptsAll: "Accepts them all.",
-      queries: "Queries oar offers",
+      queries: "Supported queries",
       noEffort: "This model has no effort levels.",
       settings: "Settings",
       discard: "Discard",
       save: "Save",
-      enabled: "Let agents use it",
-      enabledHint: "Disabled, the agents using it cannot be sent.",
+      enabled: "Enable environment",
+      enabledHint: "Disabled, teammates using it cannot be dispatched.",
       binPath: "Command path",
-      binPathHint: "oar's OAR_{id}_BIN. Empty searches the PATH.",
-      binPathResolved: "Resolved: {path} · oar's OAR_{id}_BIN; empty searches PATH.",
+      binPathHint: "Executable path; leave empty to search PATH.",
+      binPathResolved: "Resolved: {path} · Leave empty to search PATH.",
       auto: "Find it",
       defaultModel: "Default model",
       defaultModelHint: "Used when an agent names no model.",
@@ -8451,6 +8500,8 @@ export const catalogs = {
         session: "This session",
         weekly: "This week's allowance",
         week: "This week ({models})",
+        allModels: "all models",
+        oauthApps: "OAuth apps",
         oneWeek: "· a week",
         unreported: "reports no allowance",
         signedOut: "Not signed in",
@@ -8514,6 +8565,38 @@ export const catalogs = {
         savedToast: "Saved MCP server {name}",
         removedToast: "Removed MCP server {name}",
         toggledToast: "{enabled, select, true {Enabled MCP server {name}} other {Disabled MCP server {name}}}",
+      },
+      builtInSkills: {
+        collector: {
+          name: "Collect Assets",
+          description: "Search for images, references, and web resources, then save them to the library with source and license details.",
+          summary:
+            "Use when you need images, design references, or web materials gathered for a task.\n\n- **Search & verify**: Check reliable sources, original pages, and usage licenses.\n- **Save to Library**: Store curated items in the Library with source URLs and attribution.",
+        },
+        notes: {
+          name: "Notes & Bases",
+          description: "Create and collaborate on structured documents, multi-dimensional tables, spatial canvases, and media notes.",
+          summary:
+            "Create and update structured workspace notes.\n\n- **Documents**: Write specs, retrospectives, and reports with charts, KPIs, and backlinks.\n- **Bases & Canvases**: Maintain typed tables, spatial boards, and media transcripts with real-time collaboration.",
+        },
+        pages: {
+          name: "Web Pages & Reports",
+          description: "Build self-contained interactive dashboards, research reports, or demo pages with charts.",
+          summary:
+            "Use when you need an interactive dashboard, research report, or standalone demo page.\n\n- **Self-contained output**: Styles, scripts, charts, and assets bundled cleanly.\n- **Offline sandbox**: Runs locally in an isolated sandbox without external network requests.",
+        },
+        reviewer: {
+          name: "Code Review",
+          description: "Read-only review of branch diffs or code changes, listing logic, security, and test findings by severity.",
+          summary:
+            "Read-only code review that never modifies repository files or commits.\n\n- **Correctness & edge cases**: Check logic bugs, null/concurrency boundaries, and error handling.\n- **Security & tests**: Verify input validation, secret safety, and test coverage.",
+        },
+        slides: {
+          name: "Slides & Outlines",
+          description: "Structure presentation outlines and reports into paginated slide decks or visual boards.",
+          summary:
+            "Use when preparing presentation outlines or slide decks.\n\n- **Paginated outlines**: Organize headings, key points, charts, and slide breaks.\n- **Visual boards**: Pair with spatial canvases and assets for custom layouts.",
+        },
       },
     },
     "web.session": {
@@ -8713,7 +8796,6 @@ export const catalogs = {
         on: "On",
         closed: "Off",
         configure: "Set up {label}",
-        enabled: "On",
         enable: "Turn on {label}",
         noKey: "A local one needs no key",
         address: "{label}'s address",
@@ -8735,6 +8817,7 @@ export const catalogs = {
         statusHint: "Uses GitHub Token when configured; falls back to local gh login",
         mode: { token: "Connected via Token", gh: "Signed in via gh", none: "Not configured" },
         token: "GitHub Token",
+        tokenInput: "Token value",
         tokenHint: "Used to call the GitHub REST API directly for PRs and checks; can also be set via GITHUB_TOKEN",
         tokenPlaceholder: "ghp_… or github_pat_… (leave empty to keep)",
         tokenConfigured: "Token configured",
@@ -8825,6 +8908,14 @@ export const catalogs = {
         islandPolicyAlertsOnly: "Alerts only",
         islandPolicyMuted: "Muted",
         islandShowEngineBadge: "Engine badge",
+        islandColAgent: "Teammate",
+        islandColVisibility: "Visibility",
+        islandColRing: "Ring color",
+        ringAuto: "Auto (by status)",
+        ringLeaf: "Green",
+        ringWheat: "Amber",
+        ringBerry: "Red",
+        ringWater: "Blue",
       },
       appearance: {
         theme: "Theme",
@@ -8863,7 +8954,7 @@ export const catalogs = {
         taglineHint: "A short bio or focus note",
         taglinePlaceholder: "e.g. Building native AI workflows",
         avatar: "Avatar",
-        avatarHint: "Upload a custom image or pick a Papertrails preset",
+        avatarHint: "Upload a custom image or pick a preset avatar",
         upload: "Upload image",
         uploading: "Uploading…",
         clearCustom: "Remove custom",
@@ -8873,7 +8964,6 @@ export const catalogs = {
       },
       mcp: {
         intro: "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
-        detected: "Detected",
         notDetected: "Not detected",
         statusInstalled: "Installed ({transport})",
         statusOutdated: "Outdated ({current})",
@@ -8904,6 +8994,7 @@ export const catalogs = {
         cleanupLegacyGlobal: "Clean legacy global",
         cleanedLegacyToast: "Removed {count} legacy global MCP config(s)",
         params: "Connection",
+        hostsTitle: "Coding Tools",
       },
       data: {
         storageTitle: "Storage Backend",
@@ -13118,11 +13209,26 @@ export interface Messages {
   "web.runtime.available": undefined;
   "web.runtime.balance": { readonly enough: boolean; readonly provider: string | number };
   "web.runtime.binPath": undefined;
-  "web.runtime.binPathHint": { readonly id: string | number };
-  "web.runtime.binPathResolved": { readonly id: string | number; readonly path: string | number };
+  "web.runtime.binPathHint": undefined;
+  "web.runtime.binPathResolved": { readonly path: string | number };
   "web.runtime.budget": undefined;
   "web.runtime.budgetHint": { readonly pi: boolean; readonly spent: string | number };
   "web.runtime.budgetLabel": undefined;
+  "web.runtime.builtInSkills.collector.description": undefined;
+  "web.runtime.builtInSkills.collector.name": undefined;
+  "web.runtime.builtInSkills.collector.summary": undefined;
+  "web.runtime.builtInSkills.notes.description": undefined;
+  "web.runtime.builtInSkills.notes.name": undefined;
+  "web.runtime.builtInSkills.notes.summary": undefined;
+  "web.runtime.builtInSkills.pages.description": undefined;
+  "web.runtime.builtInSkills.pages.name": undefined;
+  "web.runtime.builtInSkills.pages.summary": undefined;
+  "web.runtime.builtInSkills.reviewer.description": undefined;
+  "web.runtime.builtInSkills.reviewer.name": undefined;
+  "web.runtime.builtInSkills.reviewer.summary": undefined;
+  "web.runtime.builtInSkills.slides.description": undefined;
+  "web.runtime.builtInSkills.slides.name": undefined;
+  "web.runtime.builtInSkills.slides.summary": undefined;
   "web.runtime.can": undefined;
   "web.runtime.capability.accountUsage": undefined;
   "web.runtime.capability.checkUpdate": undefined;
@@ -13239,6 +13345,8 @@ export interface Messages {
   "web.runtime.ownProcess": undefined;
   "web.runtime.queries": undefined;
   "web.runtime.quickActions": undefined;
+  "web.runtime.quota.allModels": undefined;
+  "web.runtime.quota.oauthApps": undefined;
   "web.runtime.quota.oneWeek": undefined;
   "web.runtime.quota.session": undefined;
   "web.runtime.quota.signedOut": undefined;
@@ -13556,6 +13664,9 @@ export interface Messages {
   "web.setting.general.island": undefined;
   "web.setting.general.islandAgentsHint": undefined;
   "web.setting.general.islandAgentsTitle": undefined;
+  "web.setting.general.islandColAgent": undefined;
+  "web.setting.general.islandColRing": undefined;
+  "web.setting.general.islandColVisibility": undefined;
   "web.setting.general.islandHint": undefined;
   "web.setting.general.islandPolicyAlertsOnly": undefined;
   "web.setting.general.islandPolicyMuted": undefined;
@@ -13575,6 +13686,11 @@ export interface Messages {
   "web.setting.general.islandTriggerAlerts": undefined;
   "web.setting.general.islandTriggerAlways": undefined;
   "web.setting.general.languageHint": undefined;
+  "web.setting.general.ringAuto": undefined;
+  "web.setting.general.ringBerry": undefined;
+  "web.setting.general.ringLeaf": undefined;
+  "web.setting.general.ringWater": undefined;
+  "web.setting.general.ringWheat": undefined;
   "web.setting.general.start": undefined;
   "web.setting.general.startHint": undefined;
   "web.setting.general.starts.farm": undefined;
@@ -13595,6 +13711,7 @@ export interface Messages {
   "web.setting.github.token": undefined;
   "web.setting.github.tokenConfigured": undefined;
   "web.setting.github.tokenHint": undefined;
+  "web.setting.github.tokenInput": undefined;
   "web.setting.github.tokenPlaceholder": undefined;
   "web.setting.integrations.chatHint": undefined;
   "web.setting.integrations.githubHint": undefined;
@@ -13611,10 +13728,10 @@ export interface Messages {
   "web.setting.mcp.configPath": undefined;
   "web.setting.mcp.copiedSnippet": undefined;
   "web.setting.mcp.copySnippet": undefined;
-  "web.setting.mcp.detected": undefined;
   "web.setting.mcp.gitExcludeHint": undefined;
   "web.setting.mcp.gitExcludeLabel": undefined;
   "web.setting.mcp.hideSnippet": undefined;
+  "web.setting.mcp.hostsTitle": undefined;
   "web.setting.mcp.httpEndpoint": undefined;
   "web.setting.mcp.install": undefined;
   "web.setting.mcp.installedToast": { readonly label: string | number };
@@ -13707,7 +13824,6 @@ export interface Messages {
   "web.setting.source.closed": undefined;
   "web.setting.source.configure": { readonly label: string | number };
   "web.setting.source.enable": { readonly label: string | number };
-  "web.setting.source.enabled": undefined;
   "web.setting.source.everything": undefined;
   "web.setting.source.everythingHint": undefined;
   "web.setting.source.key": { readonly label: string | number };

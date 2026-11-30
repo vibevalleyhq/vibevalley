@@ -8,6 +8,7 @@ import { ConfirmButton } from "../../design/ConfirmButton";
 import { SettingRow } from "../../design/domain/settings";
 import { Icon } from "../../design/Icon";
 import { OutLink } from "../../design/IconButton";
+import { Banner } from "../../design/layout";
 import { motionClass } from "../../design/motion";
 import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
@@ -358,66 +359,61 @@ export function CommandLineRow(props: {
 }) {
   const reveal = currentHost().reveal;
   const hint = (s: HostCommandLineState) =>
-    s.taken
-      ? undefined
-      : !s.installed
-        ? t("web.setting.about.cliHint", { command: s.command })
-        : s.onPath
-          ? t("web.setting.about.cliReady", { command: s.command })
-          : t("web.setting.about.cliNotOnPath", { link: s.link });
+    !s.installed
+      ? t("web.setting.about.cliHint", { command: s.command })
+      : s.onPath
+        ? t("web.setting.about.cliReady", { command: s.command })
+        : t("web.setting.about.cliNotOnPath", { link: s.link });
   return (
     <If when={props.state()}>
       {(s) => (
-        <SettingRow
-          label={t("web.setting.about.cli")}
-          hint={hint(s())}
-          last={props.last}
-          below={
-            // A file already at the link is a problem to clear, not a description.
-            <If when={s().taken}>
-              <>
-                <View testID="cli-taken" role="alert" class="min-w-0 flex-1 flex-row items-start gap-1.5">
-                  <View class="mt-0.5 shrink-0">
-                    <Icon name="warn" size={12} tone="wheat" />
-                  </View>
-                  <Text class="min-w-0 flex-1 text-xs leading-snug font-medium text-warn-ink">{t("web.setting.about.cliTaken", { link: s().link })}</Text>
-                </View>
-                <If when={reveal}>
-                  {(r) => (
-                    <Button size="compact" icon="open" testID="cli-reveal" onPress={() => r()(s().link)}>
-                      {t("web.setting.about.reveal")}
+        <View>
+          <SettingRow label={t("web.setting.about.cli")} hint={hint(s())} last={props.last === true && !s().taken}>
+            <If
+              when={s().installed}
+              else={
+                <If
+                  when={s().taken}
+                  else={
+                    <Button icon="terminal" testID="cli-install" onPress={props.onInstall}>
+                      {t("web.setting.about.cliInstall")}
                     </Button>
-                  )}
+                  }
+                >
+                  <ConfirmButton
+                    tone="danger"
+                    label={t("web.setting.about.cliReplace")}
+                    question={t("web.setting.about.cliReplaceQuestion")}
+                    consequences={[t("web.setting.about.cliReplaceConsequence", { link: s().link })]}
+                    confirm={t("web.setting.about.cliReplace")}
+                    testid="cli-replace"
+                    onConfirm={props.onReplace}
+                  />
                 </If>
-                <ConfirmButton
-                  tone="danger"
-                  label={t("web.setting.about.cliReplace")}
-                  question={t("web.setting.about.cliReplaceQuestion")}
-                  consequences={[t("web.setting.about.cliReplaceConsequence", { link: s().link })]}
-                  confirm={t("web.setting.about.cliReplace")}
-                  testid="cli-replace"
-                  onConfirm={props.onReplace}
-                />
-              </>
-            </If>
-          }
-        >
-          <Text testID="cli-state" class="font-mono text-xs text-muted">
-            {s().command}
-          </Text>
-          <If
-            when={s().installed}
-            else={
-              <Button icon="terminal" testID="cli-install" disabled={s().taken} onPress={props.onInstall}>
-                {t("web.setting.about.cliInstall")}
+              }
+            >
+              <Button testID="cli-remove" onPress={props.onRemove}>
+                {t("web.setting.about.cliRemove")}
               </Button>
-            }
-          >
-            <Button testID="cli-remove" onPress={props.onRemove}>
-              {t("web.setting.about.cliRemove")}
-            </Button>
+            </If>
+          </SettingRow>
+          <If when={s().taken}>
+            <View class={`px-4 pb-3 pt-2 ${props.last === true ? "" : "border-b border-line"}`}>
+              <Banner tone="warn" size="sm" role="alert">
+                <View testID="cli-taken" class="flex-row items-center justify-between gap-3">
+                  <Text class="min-w-0 flex-1 text-xs leading-snug font-medium text-warn-ink">{t("web.setting.about.cliTaken", { link: s().link })}</Text>
+                  <If when={reveal}>
+                    {(r) => (
+                      <Button size="compact" icon="open" testID="cli-reveal" onPress={() => r()(s().link)}>
+                        {t("web.setting.about.reveal")}
+                      </Button>
+                    )}
+                  </If>
+                </View>
+              </Banner>
+            </View>
           </If>
-        </SettingRow>
+        </View>
       )}
     </If>
   );

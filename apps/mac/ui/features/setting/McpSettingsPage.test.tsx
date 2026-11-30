@@ -134,9 +134,13 @@ test("McpSettingsPage lists project-scoped hosts, installs with gitExclude, clea
   expect(app.shows("id:mcp-status-codex >> text:Outdated (stdio)")).toBe(true);
   expect(app.count("id:mcp-legacy-global")).toBe(1);
   expect(app.count("id:mcp-snippet-codex")).toBe(0);
+  expect(app.count("id:mcp-path-antigravity")).toBe(0);
+  expect(app.texts().filter((line) => line === "Antigravity")).toHaveLength(1);
+  expect(app.texts()).not.toContain("Detected");
 
   await app.press("id:mcp-snippet-toggle-antigravity");
   await fake.pumpUntil(app, () => app.count("id:mcp-snippet-antigravity") === 1);
+  expect(app.count("id:mcp-path-antigravity")).toBe(1);
   expect(app.texts().some((line) => line.includes("httpUrl"))).toBe(true);
 
   await app.press("id:mcp-snippet-toggle-antigravity");
@@ -165,6 +169,8 @@ test("McpSettingsPage lists project-scoped hosts, installs with gitExclude, clea
       .map((c) => (c.payload as { host: McpHostId }).host),
   ).toEqual(["claude", "codex"]);
 
+  await app.press("id:mcp-snippet-toggle-codex");
+  await fake.pumpUntil(app, () => app.count("id:mcp-copy-codex") === 1);
   await app.press("id:mcp-copy-codex");
   await app.waitUntil(() => (app.clipboard() ?? "").includes("http://127.0.0.1:8790/mcp"));
 });

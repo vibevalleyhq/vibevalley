@@ -44,16 +44,16 @@
   "ownProcess": "· 作为单独的命令行进程运行",
   "refused": "不接受的开 session 参数",
   "acceptsAll": "都接受。",
-  "queries": "oar 提供的查询",
+  "queries": "支持的能力查询",
   "noEffort": "这个模型没有推理强度可选。",
   "settings": "设置",
   "discard": "放弃",
   "save": "保存",
-  "enabled": "让 agent 用它",
-  "enabledHint": "停用后，用它的 agent 都派不出去。",
+  "enabled": "启用此环境",
+  "enabledHint": "停用后，使用该环境的队友将无法派发任务。",
   "binPath": "命令路径",
-  "binPathHint": "对应 oar 的 OAR_{id}_BIN。留空就在 PATH 里找。",
-  "binPathResolved": "当前：{path} · 对应 oar 的 OAR_{id}_BIN，留空就在 PATH 里找。",
+  "binPathHint": "可执行文件路径，留空则从系统 PATH 查找。",
+  "binPathResolved": "当前：{path} · 留空则从系统 PATH 查找。",
   "auto": "自动查找",
   "defaultModel": "默认模型",
   "defaultModelHint": "agent 没指定模型时用它。",
@@ -110,6 +110,8 @@
     "session": "当前会话",
     "weekly": "本周额度",
     "week": "本周（{models}）",
+    "allModels": "全部模型",
+    "oauthApps": "OAuth 应用",
     "oneWeek": "· 一周",
     "unreported": "不报额度",
     "signedOut": "没登录"
@@ -186,5 +188,32 @@
     "savedToast": "已保存 MCP 服务器 {name}",
     "removedToast": "已移除 MCP 服务器 {name}",
     "toggledToast": "{enabled, select, true {已启用 MCP 服务器 {name}} other {已停用 MCP 服务器 {name}}}"
+  },
+  "builtInSkills": {
+    "collector": {
+      "name": "收集素材",
+      "description": "按需检索图片、参考资料与链接并整理入媒体库，附带来源与授权说明。",
+      "summary": "当你需要搜集配图、设计参考或网页资料时启用。\n\n- **检索与筛选**：按用途和风格筛选可靠来源，确认原页面内容与授权许可。\n- **自动入库**：将整理好的素材保存到「媒体库」，并记录来源链接与采集者。"
+    },
+    "notes": {
+      "name": "笔记与表格",
+      "description": "创建和协作编辑文档、多维数据表、空间画布以及音视频转写笔记。",
+      "summary": "在工作台为你创建或更新结构化笔记。\n\n- **文档**：撰写方案、复盘与验收汇报，支持图表、KPI 与双向链接。\n- **多维表与画布**：维护多列台账、空间白板与多媒体转写内容，支持实时协同。"
+    },
+    "pages": {
+      "name": "网页和报表",
+      "description": "生成包含图表、看板或交互小工具的自包含调研报表与展示页。",
+      "summary": "当你需要交互式看板、调研报表或独立演示页时启用。\n\n- **自包含交付**：样式、脚本与数据完整打包，支持图表与静态资源内联。\n- **安全沙箱**：页面在本地离线沙箱中运行，不发起外部网络请求。"
+    },
+    "reviewer": {
+      "name": "代码审查",
+      "description": "只读审查分支改动或指定代码，按严重程度列出逻辑、安全与测试问题。",
+      "summary": "用于只读代码评审，不修改仓库文件或提交代码。\n\n- **正确性与边界**：核对逻辑缺陷、空值/并发边界与错误处理。\n- **安全与测试**：检查输入校验、密钥泄露风险及对应测试覆盖情况。"
+    },
+    "slides": {
+      "name": "幻灯片与演示大纲",
+      "description": "整理演示提纲与汇报结构，输出分页演示文档或空间视觉展板。",
+      "summary": "当你需要制作演示提纲或汇报幻灯片时启用。\n\n- **分页大纲**：按演讲节奏编排标题、要点、图表与分页结构。\n- **视觉展板**：按需搭配空间画布与配图完成自由排版。"
+    }
   }
 }

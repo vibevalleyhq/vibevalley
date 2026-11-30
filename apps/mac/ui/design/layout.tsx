@@ -423,7 +423,7 @@ function ToggleSwitch(props: {
       accessibilityLabel={props.ariaLabel}
       onChange={(e) => props.onChange(e.checked)}
       class={props.class}
-      trackClass="h-4 w-7 justify-center rounded-full border border-line bg-selected p-0.5 checked:border-accent checked:bg-accent focus-visible:outline-2 focus-visible:outline-focus"
+      trackClass="h-4 w-7 justify-center rounded-full border border-line-strong bg-idle p-0.5 checked:border-accent checked:bg-accent focus-visible:outline-2 focus-visible:outline-focus"
       thumbClass={`size-2.5 rounded-full bg-paper shadow-raise ${motionClass("transition-transform duration-180 ease-out")} checked:translate-x-3`}
     />
   );

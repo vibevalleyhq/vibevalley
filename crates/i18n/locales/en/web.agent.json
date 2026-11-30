@@ -121,7 +121,7 @@
   "ownSkills": "Skills {runtime} installed itself",
   "ownSkillsTip": "Reported by the environment: already usable on this machine, no need to tick them here.",
   "mcp": "MCP servers",
-  "mcpHint": "Given to the environment when a session opens (oar's SessionOptions.mcpServers).",
+  "mcpHint": "MCP servers passed to the environment when a session opens.",
   "removeNamed": "Delete {name}",
   "mcpKind": "MCP kind",
   "mcpName": "MCP name",
@@ -155,7 +155,7 @@
   "mode": {
     "managed": "Managed",
     "external": "External",
-    "externalNotice": "Registered as an external coding teammate ({code}). It is not auto-dispatched to VibeValley's OAR queue and can serve as issue assignee or note collaborator."
+    "externalNotice": "Registered as an external coding teammate ({code}). It is not auto-dispatched to VibeValley's execution queue and can serve as issue assignee or note collaborator."
   },
   "templates": {
     "title": "Templates",

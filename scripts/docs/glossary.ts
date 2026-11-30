@@ -124,6 +124,15 @@ const wordsOnly = (text: string) => text.replace(/\{\s*[A-Za-z_]\w*\s*(?:,\s*\w+
 
 const hasLatin = (text: string, word: string) => new RegExp(`(?<![A-Za-z])${word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}s?(?![A-Za-z])`, "iu").test(text);
 
+const INTERNAL_UI_PATTERNS: readonly { readonly re: RegExp; readonly label: string; readonly settingOnly?: boolean }[] = [
+  { re: /\boar\b/iu, label: "oar" },
+  { re: /\bOAR_[A-Za-z_{}]*_BIN\b/u, label: "OAR_*_BIN" },
+  { re: /\$web_search\b/u, label: "$web_search" },
+  { re: /\blibrary_item_add\b/u, label: "library_item_add" },
+  { re: /\bSessionOptions\b/u, label: "SessionOptions" },
+  { re: /\bPapertrails\b/u, label: "Papertrails", settingOnly: true },
+];
+
 /** Each catalog message that says a word the glossary rules out, in the repository's says form. */
 export function wordProblems(glossary: Glossary, locale: "zh" | "en", messages: ReadonlyMap<string, string>): string[] {
   const avoided = avoidedWords(glossary)[locale];
@@ -140,6 +149,14 @@ export function wordProblems(glossary: Glossary, locale: "zh" | "en", messages: 
       if (!found) continue;
       problems.push(`${locale}: ${key} says ${a.word}, which the user is not told (docs/README.md:${a.line}). Fix: say ${a.use}. ${see}`);
       if (han.test(a.word)) text = text.split(a.word).join("\u0000".repeat(a.word.length));
+    }
+    if (key.startsWith("web.") && !key.startsWith("web.library.cards.") && !key.startsWith("web.devtools.")) {
+      for (const rule of INTERNAL_UI_PATTERNS) {
+        if (rule.settingOnly === true && !key.startsWith("web.setting.")) continue;
+        if (rule.re.test(text)) {
+          problems.push(`${locale}: ${key} exposes internal term ${rule.label}, which should not appear in user-facing UI. ${see}`);
+        }
+      }
     }
   }
   return problems;

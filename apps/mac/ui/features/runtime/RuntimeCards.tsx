@@ -297,8 +297,7 @@ export function SettingsCard(props: { info: RuntimeInfo; onSaved: (got: RuntimeI
   };
   const binPathHint = () => {
     const cmd = resolvedCommand();
-    const upper = props.info.id.toUpperCase();
-    return cmd ? t("web.runtime.binPathResolved", { path: cmd, id: upper }) : t("web.runtime.binPathHint", { id: upper });
+    return cmd ? t("web.runtime.binPathResolved", { path: cmd }) : t("web.runtime.binPathHint");
   };
   return (
     <SettingsGroup

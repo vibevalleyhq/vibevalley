@@ -121,7 +121,7 @@
   "ownSkills": "{runtime} 自己装的技能",
   "ownSkillsTip": "环境自己报告的，在这台机器上已经能用，不用在这里勾。",
   "mcp": "MCP 服务器",
-  "mcpHint": "派出执行会话时交给环境（oar 的 SessionOptions.mcpServers）。",
+  "mcpHint": "派出执行会话时自动注入的 MCP 服务。",
   "removeNamed": "删除 {name}",
   "mcpKind": "MCP 的种类",
   "mcpName": "MCP 名字",

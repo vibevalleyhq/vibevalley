@@ -20,6 +20,7 @@ import { AgentCodeBadge, AgentFace } from "../../design/domain/Face";
 import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { Toggle } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
+import { Tip } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { api, reasonOf } from "../../infra/api";
 import { ready, useAgents } from "../../infra/query";
@@ -76,6 +77,21 @@ function swatchBgClass(swatch: RingSwatch): string {
       return "bg-berry";
     case "water":
       return "bg-water";
+  }
+}
+
+function swatchLabel(swatch: RingSwatch): string {
+  switch (swatch) {
+    case "auto":
+      return t("web.setting.general.ringAuto");
+    case "leaf":
+      return t("web.setting.general.ringLeaf");
+    case "wheat":
+      return t("web.setting.general.ringWheat");
+    case "berry":
+      return t("web.setting.general.ringBerry");
+    case "water":
+      return t("web.setting.general.ringWater");
   }
 }
 
@@ -289,14 +305,22 @@ export function GeneralGroups() {
           <IslandPreviewStrip enabled={islandEnabled()} style={compactStyle()} redact={redactDetails()} agents={agents()} policies={agentPolicies()} />
         </SettingRow>
         <If when={agents().length > 0}>
-          <View testID="setting-island-agents" class="gap-2.5 border-t border-line px-4 py-3">
-            <View class="gap-0.5">
+          <View testID="setting-island-agents" class="border-t border-line">
+            <View class="gap-0.5 border-b border-line px-4 py-3">
               <Text class="text-sm font-medium text-ink">{t("web.setting.general.islandAgentsTitle")}</Text>
               <Text class="text-xs leading-snug text-muted">{t("web.setting.general.islandAgentsHint")}</Text>
             </View>
-            <View class="gap-2">
+            <View class="flex-row items-center justify-between gap-2 border-b border-line bg-side px-4 py-2">
+              <Text class="min-w-32 flex-1 text-2xs font-medium text-muted">{t("web.setting.general.islandColAgent")}</Text>
+              <View class="flex-row items-center gap-3">
+                <Text class="text-2xs font-medium text-muted">{t("web.setting.general.islandColVisibility")}</Text>
+                <Text class="w-24 text-center text-2xs font-medium text-muted">{t("web.setting.general.islandColRing")}</Text>
+                <Text class="w-14 text-right text-2xs font-medium text-muted">{t("web.setting.general.islandShowEngineBadge")}</Text>
+              </View>
+            </View>
+            <View>
               <Each of={agents()} key={(a) => a.id}>
-                {(agent) => {
+                {(agent, index) => {
                   const policy = () => agentPolicies()[agent().id] ?? {};
                   const vis = () => policy().visibility ?? "normal";
                   const activeRing = (): RingSwatch => {
@@ -308,14 +332,16 @@ export function GeneralGroups() {
                   return (
                     <View
                       testID={`setting-island-agent-${agent().id}`}
-                      class="flex-row flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-page px-3 py-2"
+                      class={`flex-row flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${
+                        index() === agents().length - 1 ? "" : "border-b border-line"
+                      }`}
                     >
-                      <View class="min-w-36 flex-row items-center gap-2">
-                        <AgentFace agentId={agent().id} look={agent().look} runtime={agent().runtime} size={26} name={agent().name} />
+                      <View class="min-w-32 flex-1 flex-row items-center gap-2">
+                        <AgentFace agentId={agent().id} look={agent().look} runtime={agent().runtime} size={24} name={agent().name} />
                         <Text class="truncate text-sm font-medium text-ink">{agent().name}</Text>
                         <AgentCodeBadge code={agent().code} compact />
                       </View>
-                      <View class="flex-row flex-wrap items-center gap-2.5">
+                      <View class="flex-row flex-wrap items-center gap-3">
                         <Segmented
                           label={`${agent().name} ${t("web.setting.general.islandAgentsTitle")}`}
                           testid={`setting-island-agent-vis-${agent().id}`}
@@ -323,37 +349,38 @@ export function GeneralGroups() {
                           options={HostIslandAgentVisibilityValues.map((v) => ({ value: v, label: visibilityLabel(v) }))}
                           onChange={(next) => updateAgentPolicy(agent().id, (curr) => ({ ...curr, visibility: next }))}
                         />
-                        <View class="flex-row items-center gap-1 rounded-md border border-line bg-side px-1.5 py-1">
+                        <View class="w-24 flex-row items-center justify-center gap-1">
                           <Each of={RING_SWATCHES} key={(s) => s}>
                             {(swatch) => {
                               const selected = () => activeRing() === swatch();
                               return (
-                                <View
-                                  role="button"
-                                  testID={`setting-island-agent-ring-${agent().id}-${swatch()}`}
-                                  accessibilityLabel={`${agent().name} ${swatch()}`}
-                                  accessibilityState={{ selected: selected() }}
-                                  onPress={() =>
-                                    updateAgentPolicy(agent().id, (curr) => {
-                                      const next: HostIslandAgentPolicy = { ...curr };
-                                      if (swatch() === "auto") {
-                                        delete next.ringTone;
-                                      } else {
-                                        next.ringTone = swatch();
-                                      }
-                                      return next;
-                                    })
-                                  }
-                                  class={`size-3.5 rounded-full border ${swatchBgClass(swatch())} ${
-                                    selected() ? "border-ink ring-1 ring-focus" : "border-transparent opacity-70 hover:opacity-100"
-                                  }`}
-                                />
+                                <Tip text={swatchLabel(swatch())}>
+                                  <View
+                                    role="button"
+                                    testID={`setting-island-agent-ring-${agent().id}-${swatch()}`}
+                                    accessibilityLabel={`${agent().name} ${swatchLabel(swatch())}`}
+                                    accessibilityState={{ selected: selected() }}
+                                    onPress={() =>
+                                      updateAgentPolicy(agent().id, (curr) => {
+                                        const next: HostIslandAgentPolicy = { ...curr };
+                                        if (swatch() === "auto") {
+                                          delete next.ringTone;
+                                        } else {
+                                          next.ringTone = swatch();
+                                        }
+                                        return next;
+                                      })
+                                    }
+                                    class={`size-3.5 rounded-full border ${swatchBgClass(swatch())} ${
+                                      selected() ? "border-ink ring-1 ring-focus" : "border-transparent opacity-70 hover:opacity-100"
+                                    }`}
+                                  />
+                                </Tip>
                               );
                             }}
                           </Each>
                         </View>
-                        <View class="flex-row items-center gap-1.5">
-                          <Text class="text-xs text-muted">{t("web.setting.general.islandShowEngineBadge")}</Text>
+                        <View class="w-14 items-end">
                           <Toggle
                             bare
                             ariaLabel={`${agent().name} ${t("web.setting.general.islandShowEngineBadge")}`}

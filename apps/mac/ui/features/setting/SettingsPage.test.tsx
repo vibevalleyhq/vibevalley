@@ -602,6 +602,7 @@ test("SettingsPage general renders Dynamic Island toggle, granular controls, and
 
   await app.press("id:setting-island-agent-vis-laozhou-pinned");
   await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.visibility === "pinned");
+  expect(app.texts()).toContain("Ring color");
 
   await app.press("id:setting-island-agent-ring-laozhou-wheat");
   await fake.pumpUntil(app, () => islandAgentPolicies.laozhou?.ringTone === "wheat");
@@ -627,4 +628,54 @@ test("SettingsPage centres its reading column on a wide window instead of leavin
   const left = column.x - pane.x;
   const right = pane.x + pane.width - (column.x + column.width);
   expect(Math.abs(left - right)).toBeLessThanOrEqual(24);
+});
+
+test("SkillsPage renders user-perspective titles and summaries for built-in skills without internal tool names or farm terms", async () => {
+  setLocale("zh");
+  const fake = fakeHost(scenarios.typical, { route: "/settings/capabilities/skills", locale: "zh" });
+  const runtimes = (scenarios.typical.responses["runtime.list"] as readonly Record<string, unknown>[]).map((r) => ({
+    ...r,
+    skills: [],
+  }));
+  fake.respond("runtime.list", () => runtimes);
+  fake.respond("skill.list", () => [
+    {
+      id: "collector",
+      name: "收集素材",
+      description: "raw",
+      body: "找到的东西放进素材库（`library_item_add`），用户在「素材库」页按「帮工拿回来的」就能看到",
+      builtIn: true,
+    },
+    {
+      id: "notes",
+      name: "notes",
+      description: "raw",
+      body: "先调 note_type_read 读规范，再通过 note_doc_* 增量协同交付",
+      builtIn: true,
+    },
+  ]);
+
+  const app = await open("../../app/main.tsx", {
+    width: 1100,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:built-in-skill") === 1);
+
+  const texts = app.texts().join("\n");
+  expect(texts).toContain("收集素材");
+  expect(texts).toContain("笔记与表格");
+  expect(texts).not.toContain("library_item_add");
+  expect(texts).not.toContain("帮工拿回来的");
+});
+
+test("windowLabel localizes Current week (all models) in zh", async () => {
+  const { windowLabel } = await import("../runtime/quota");
+  setLocale("zh");
+  expect(windowLabel("Current week (all models)")).toBe("本周（全部模型）");
+  setLocale("en");
+  expect(windowLabel("Current week (all models)")).toBe("This week (all models)");
 });
