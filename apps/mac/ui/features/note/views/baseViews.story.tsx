@@ -230,8 +230,8 @@ const initialSnapshot: BaseViewSnapshot = {
     },
   ],
   groups: [
-    { key: "todo", label: "Todo", rowIds: ["r2"], count: 1 },
-    { key: "doing", label: "Doing", rowIds: ["r1"], count: 1 },
+    { key: "todo", label: "Todo", rowIds: ["r2"], count: 1, cell: { _tag: "text", value: "todo" } },
+    { key: "doing", label: "Doing", rowIds: ["r1"], count: 1, cell: { _tag: "text", value: "doing" } },
   ],
   summaries: [{ columnId: "c_score", op: "sum", value: "30" }],
   totalRows: 2,
@@ -647,7 +647,15 @@ function BaseViewsBench() {
                       const cur = snap();
                       const matched = cur.views.find((v) => v.id === viewId || v.kind === viewId);
                       if (matched) {
-                        snap.set({ ...cur, activeSheetId: sheetId, activeViewId: matched.id, activeViewKind: matched.kind, activeView: matched });
+                        const { groupColumnId: _previous, ...rest } = cur;
+                        snap.set({
+                          ...rest,
+                          activeSheetId: sheetId,
+                          activeViewId: matched.id,
+                          activeViewKind: matched.kind,
+                          activeView: matched,
+                          ...(matched.groupBy !== undefined ? { groupColumnId: matched.groupBy } : {}),
+                        });
                       }
                       lastEvent.set(`selectView:${sheetId}:${viewId}`);
                     }}

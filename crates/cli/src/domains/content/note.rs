@@ -819,6 +819,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 sheet_id: sheet,
                 row_id: row,
                 cells,
+                clear_cells: Vec::new(),
                 origin,
             };
             client

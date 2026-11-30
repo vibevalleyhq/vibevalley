@@ -735,19 +735,20 @@ fn compare_rows(a: &BaseRow, b: &BaseRow, sorts: &[BaseSortRule]) -> Ordering {
     a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id))
 }
 
-/// Groups `rows` into canonical Kanban / board buckets ordered by column select options then encounter order.
+/// The lanes of `rows` grouped by `group_col_id`: one per option in option order, then the values met in rows, then
+/// the rows without a value (`uncategorized`, kept only when it has rows). A multi-select row sits in the lane of
+/// each of its items. Each lane carries the cell a row dropped on it takes (see [`BaseGroupSnapshot`]).
 pub fn build_base_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&str>, hide_empty: bool) -> Vec<BaseGroupSnapshot> {
     let Some(col_id) = group_col_id else {
         return Vec::new();
     };
     let col = columns.iter().find(|c| c.id == col_id);
+    let kind = col.map(|c| c.kind);
     let mut buckets: HashMap<String, Vec<String>> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut label_map: HashMap<String, String> = HashMap::new();
 
-    if let Some(col) = col
-        && let Some(options) = &col.options
-    {
+    if let Some(options) = col.and_then(|c| c.options.as_ref()) {
         for opt in options {
             order.push(opt.value.clone());
             label_map.insert(opt.value.clone(), opt.label.clone().unwrap_or_else(|| opt.value.clone()));
@@ -756,35 +757,70 @@ pub fn build_base_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id:
     }
 
     for row in rows {
-        let key = row
-            .cells
-            .get(col_id)
-            .map(cell_as_text)
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_default();
-        if !buckets.contains_key(&key) {
-            order.push(key.clone());
+        for key in lane_keys(kind, row.cells.get(col_id)) {
+            if !buckets.contains_key(&key) {
+                order.push(key.clone());
+            }
+            buckets.entry(key).or_default().push(row.id.clone());
         }
-        buckets.entry(key).or_default().push(row.id.clone());
     }
 
     order
         .into_iter()
         .filter_map(|key| {
             let row_ids = buckets.remove(&key)?;
-            if row_ids.is_empty() && (key.is_empty() || hide_empty) {
+            let uncategorized = key.is_empty();
+            if row_ids.is_empty() && (uncategorized || hide_empty) {
                 return None;
             }
-            let label = if key.is_empty() {
-                "Uncategorized".to_owned()
+            let label = if uncategorized {
+                String::new()
             } else {
                 label_map.get(&key).cloned().unwrap_or_else(|| key.clone())
             };
+            let cell = if uncategorized { None } else { lane_cell(kind, &key) };
             let count = row_ids.len() as u32;
-            Some(BaseGroupSnapshot { key, label, row_ids, count })
+            Some(BaseGroupSnapshot {
+                key,
+                label,
+                row_ids,
+                count,
+                cell,
+                uncategorized,
+            })
         })
         .collect()
+}
+
+/// The lanes a cell puts its row in: each item of a multi-select, else the cell's text; `""` (uncategorized) when empty.
+fn lane_keys(kind: Option<BaseColumnKind>, cell: Option<&BaseCellValue>) -> Vec<String> {
+    let mut keys: Vec<String> = match (kind, cell) {
+        (Some(BaseColumnKind::MultiSelect), Some(BaseCellValue::Strings { items })) => {
+            let mut seen = Vec::new();
+            for item in items.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if !seen.iter().any(|s: &String| s == item) {
+                    seen.push(item.to_owned());
+                }
+            }
+            seen
+        }
+        (_, Some(cell)) => Some(cell_as_text(cell).trim().to_owned()).filter(|s| !s.is_empty()).into_iter().collect(),
+        (_, None) => Vec::new(),
+    };
+    if keys.is_empty() {
+        keys.push(String::new());
+    }
+    keys
+}
+
+/// The cell that puts a row in lane `key`, for the column kinds a drag can set.
+fn lane_cell(kind: Option<BaseColumnKind>, key: &str) -> Option<BaseCellValue> {
+    match kind? {
+        BaseColumnKind::Text | BaseColumnKind::Select | BaseColumnKind::Url => Some(text_cell(key)),
+        BaseColumnKind::MultiSelect => Some(BaseCellValue::Strings { items: vec![key.to_owned()] }),
+        BaseColumnKind::AgentRef => Some(BaseCellValue::AgentRef { agent_id: key.to_owned() }),
+        _ => None,
+    }
 }
 
 /// Computes canonical column summary aggregations (`count`, `count_empty`, `count_filled`, `percent_filled`, `unique`, `sum`, `avg`, `min`, `max`).
@@ -1085,8 +1121,7 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
                             .views
                             .iter()
                             .find_map(|v| v.group_by.clone())
-                            .or_else(|| sheet.columns.iter().find(|c| c.kind == BaseColumnKind::Select).map(|c| c.id.clone()))
-                            .or_else(|| sheet.columns.iter().find(|c| c.kind == BaseColumnKind::AgentRef).map(|c| c.id.clone()))
+                            .or_else(|| default_board_group_column(&sheet.columns))
                     } else {
                         base_cfg.group_by.clone()
                     };
@@ -1136,7 +1171,12 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         rows.sort_by(|a, b| compare_rows(a, b, sorts));
     }
 
-    let groups = build_base_groups(&sheet.columns, &rows, view.group_by.as_deref(), view.hide_empty_groups.unwrap_or(false));
+    let group_column_id = view
+        .group_by
+        .clone()
+        .filter(|id| sheet.columns.iter().any(|c| &c.id == id))
+        .or_else(|| (view.kind == BaseViewKind::Board).then(|| default_board_group_column(&sheet.columns)).flatten());
+    let groups = build_base_groups(&sheet.columns, &rows, group_column_id.as_deref(), view.hide_empty_groups.unwrap_or(false));
     let summaries = compute_base_summaries(&rows, view.summaries.as_deref().unwrap_or(&[]));
     let total_rows = rows.len() as u32;
 
@@ -1151,10 +1191,20 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         decoration: view.decoration.clone().or_else(|| sheet.decoration.clone()),
         columns,
         rows,
+        group_column_id,
         groups,
         summaries,
         total_rows,
     })
+}
+
+/// The lanes a board without a `groupBy` is drawn in: its first select column, else its first agent column.
+fn default_board_group_column(columns: &[BaseColumn]) -> Option<String> {
+    columns
+        .iter()
+        .find(|c| c.kind == BaseColumnKind::Select)
+        .or_else(|| columns.iter().find(|c| c.kind == BaseColumnKind::AgentRef))
+        .map(|c| c.id.clone())
 }
 
 /// Evaluates all [`BaseColumnKind::Formula`] columns in `columns` against `row`
@@ -1903,6 +1953,9 @@ pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, 
         for (col_id, val) in &req.cells {
             existing.cells.insert(col_id.clone(), val.clone());
         }
+        for col_id in &req.clear_cells {
+            existing.cells.remove(col_id);
+        }
         existing.updated_at = now;
     } else {
         let mut cells = BTreeMap::new();
@@ -1913,6 +1966,9 @@ pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, 
         }
         for (col_id, val) in &req.cells {
             cells.insert(col_id.clone(), val.clone());
+        }
+        for col_id in &req.clear_cells {
+            cells.remove(col_id);
         }
         sheet.rows.push(BaseRow {
             id: row_id.clone(),
@@ -2593,8 +2649,97 @@ mod tests {
     }
 
     #[test]
+    fn regression_board_lanes_carry_the_cell_a_drop_writes_for_every_groupable_kind() {
+        // The board once wrote `{_tag:"text"}` into whatever column it grouped by, and lost drops on the ""
+        // uncategorized lane: agent and multi-select columns refused the text, and that lane ignored the drop.
+        let columns: Vec<BaseColumn> = serde_json::from_value(serde_json::json!([
+            { "id": "title", "name": "Title", "kind": "text", "isPrimary": true },
+            { "id": "tags", "name": "Tags", "kind": "multiSelect", "options": [{ "value": "ui" }, { "value": "api" }] },
+            { "id": "owner", "name": "Owner", "kind": "agentRef" },
+            { "id": "points", "name": "Points", "kind": "number" }
+        ]))
+        .expect("columns");
+        let row = |id: &str, cells: serde_json::Value| BaseRow {
+            id: id.to_owned(),
+            cells: serde_json::from_value(cells).expect("cells"),
+            ..Default::default()
+        };
+        let rows = vec![
+            row(
+                "r1",
+                serde_json::json!({ "tags": { "_tag": "strings", "items": ["ui", "api"] }, "owner": { "_tag": "agentRef", "agentId": "laozhou" } }),
+            ),
+            row("r2", serde_json::json!({ "points": { "_tag": "number", "value": 3 } })),
+        ];
+
+        let tags = build_base_groups(&columns, &rows, Some("tags"), false);
+        let lane = |groups: &[BaseGroupSnapshot], key: &str| groups.iter().find(|g| g.key == key).cloned().expect(key);
+        assert_eq!(lane(&tags, "ui").row_ids, vec!["r1"], "a multi-select row sits in the lane of each item");
+        assert_eq!(lane(&tags, "api").row_ids, vec!["r1"]);
+        assert_eq!(lane(&tags, "ui").cell, Some(BaseCellValue::Strings { items: vec!["ui".to_owned()] }));
+        let none = lane(&tags, "");
+        assert!(
+            none.uncategorized && none.cell.is_none() && none.label.is_empty(),
+            "the uncategorized lane clears the cell"
+        );
+        assert_eq!(none.row_ids, vec!["r2"]);
+
+        let owners = build_base_groups(&columns, &rows, Some("owner"), false);
+        assert_eq!(
+            lane(&owners, "laozhou").cell,
+            Some(BaseCellValue::AgentRef {
+                agent_id: "laozhou".to_owned()
+            })
+        );
+
+        let points = build_base_groups(&columns, &rows, Some("points"), false);
+        let three = lane(&points, "3");
+        assert!(three.cell.is_none() && !three.uncategorized, "a number lane is not a drop target");
+    }
+
+    #[test]
+    fn upsert_row_clears_the_listed_cells_after_setting_the_others() {
+        let mut doc = parse_base_document(r#"{"version":1,"sheets":[{"id":"s1","name":"S","columns":[],"rows":[],"views":[]}]}"#).expect("doc");
+        let sheet_id = "s1".to_owned();
+        let set = |cells: serde_json::Value, clear: &[&str]| BaseUpsertRowRequest {
+            id: "n1".to_owned(),
+            sheet_id: Some(sheet_id.clone()),
+            row_id: Some("r1".to_owned()),
+            cells: serde_json::from_value(cells).expect("cells"),
+            clear_cells: clear.iter().map(|s| (*s).to_owned()).collect(),
+            origin: None,
+        };
+        upsert_row(
+            &mut doc,
+            &set(
+                serde_json::json!({ "a": { "_tag": "text", "value": "x" }, "b": { "_tag": "text", "value": "y" } }),
+                &[],
+            ),
+            1,
+            "r1",
+        )
+        .expect("insert");
+        upsert_row(&mut doc, &set(serde_json::json!({ "c": { "_tag": "text", "value": "z" } }), &["a"]), 2, "r1").expect("update");
+        let row = &doc.sheets[0].rows[0];
+        assert_eq!(row.cells.keys().map(String::as_str).collect::<Vec<_>>(), vec!["b", "c"]);
+    }
+
+    #[test]
+    fn a_board_without_group_by_is_drawn_in_its_first_select_then_agent_column() {
+        let columns: Vec<BaseColumn> = serde_json::from_value(serde_json::json!([
+            { "id": "title", "name": "Title", "kind": "text" },
+            { "id": "owner", "name": "Owner", "kind": "agentRef" }
+        ]))
+        .expect("columns");
+        assert_eq!(default_board_group_column(&columns).as_deref(), Some("owner"));
+        let mut with_select = columns.clone();
+        with_select.push(serde_json::from_value(serde_json::json!({ "id": "status", "name": "Status", "kind": "select" })).expect("col"));
+        assert_eq!(default_board_group_column(&with_select).as_deref(), Some("status"));
+    }
+
+    #[test]
     fn multi_view_rules_match_shared_rust_ts_golden_fixture() {
-        let raw = include_str!("../../../../packages/protocol/src/rules/base.golden.json");
+        let raw = include_str!("base.golden.json");
         let fixture: BaseGoldenFixture = serde_json::from_str(raw).expect("parse base.golden.json");
 
         assert_eq!(

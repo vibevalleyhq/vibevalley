@@ -788,6 +788,8 @@ export const BaseGroupSnapshot = z.object({
   label: z.string(),
   rowIds: z.array(z.string()),
   count: z.number().int().min(0),
+  cell: z.exactOptional(BaseCellValue),
+  uncategorized: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.BaseGroupSnapshot>;
 
 export const BaseViewSnapshot = z.object({
@@ -801,6 +803,7 @@ export const BaseViewSnapshot = z.object({
   decoration: z.exactOptional(BaseDecoration),
   columns: z.array(BaseColumn),
   rows: z.array(BaseRow),
+  groupColumnId: z.exactOptional(z.string()),
   groups: z.array(BaseGroupSnapshot),
   summaries: z.array(BaseSummaryResult),
   totalRows: z.number().int().min(0),
@@ -811,6 +814,7 @@ export const BaseUpsertRowRequest = z.object({
   sheetId: z.exactOptional(z.string()),
   rowId: z.exactOptional(z.string()),
   cells: z.record(z.string(), BaseCellValue),
+  clearCells: z.exactOptional(z.array(z.string())),
   origin: z.exactOptional(z.string()),
 }) satisfies Codec<T.BaseUpsertRowRequest>;
 

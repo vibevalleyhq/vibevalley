@@ -1061,6 +1061,7 @@ pub(super) async fn tool_base_upsert_row(tools: &ToolRegistry, raw_args: Value) 
         sheet_id: non_empty_trimmed(args.sheet_id),
         row_id: non_empty_trimmed(args.row_id),
         cells: args.cells,
+        clear_cells: Vec::new(),
         origin: Some(origin),
     };
     match tools.note.base_upsert_row_async(&maker, &req).await {

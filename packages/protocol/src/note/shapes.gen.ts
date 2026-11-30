@@ -578,15 +578,37 @@ export type BaseSheet = { id: string, name: string, columns: Array<BaseColumn>, 
 
 export type BaseSheetMeta = { id: string, name: string, rowCount: number, };
 
-export type BaseGroupSnapshot = { key: string, label: string, rowIds: Array<string>, count: number, };
+/**
+ * One lane of a grouped view. A row dropped on the lane takes `cell` in the group column; an `uncategorized` lane
+ * (no value) clears that cell instead; a lane with neither (a group column of a kind that cannot be set by
+ * dragging) is not a drop target.
+ */
+export type BaseGroupSnapshot = { key: string,
+/**
+ * The option's label; empty for the `uncategorized` lane, which the UI words in its own language.
+ */
+label: string, rowIds: Array<string>, count: number, cell?: BaseCellValue, uncategorized?: boolean, };
 
 export type BaseSummaryResult = { columnId: string, op: BaseSummaryOp, value: string, };
 
 export type BaseViewRequest = { id: NoteId, sheetId?: string, viewId?: string, };
 
-export type BaseViewSnapshot = { noteId: NoteId, sheets: Array<BaseSheetMeta>, activeSheetId: string, activeViewId: string, activeViewKind: BaseViewKind, activeView: BaseViewConfig, views: Array<BaseViewConfig>, decoration?: BaseDecoration, columns: Array<BaseColumn>, rows: Array<BaseRow>, groups: Array<BaseGroupSnapshot>, summaries: Array<BaseSummaryResult>, totalRows: number, };
+export type BaseViewSnapshot = { noteId: NoteId, sheets: Array<BaseSheetMeta>, activeSheetId: string, activeViewId: string, activeViewKind: BaseViewKind, activeView: BaseViewConfig, views: Array<BaseViewConfig>, decoration?: BaseDecoration, columns: Array<BaseColumn>, rows: Array<BaseRow>,
+/**
+ * The column the lanes in `groups` are drawn from: the view's `groupBy`, or for a board without one, its first
+ * select column, else its first agent column. Absent when the view has no lanes.
+ */
+groupColumnId?: string, groups: Array<BaseGroupSnapshot>, summaries: Array<BaseSummaryResult>, totalRows: number, };
 
-export type BaseUpsertRowRequest = { id: NoteId, sheetId?: string, rowId?: string, cells: { [key in string]: BaseCellValue }, origin?: string, };
+export type BaseUpsertRowRequest = { id: NoteId, sheetId?: string, rowId?: string,
+/**
+ * Cells to set; the row's other cells stay as they are.
+ */
+cells: { [key in string]: BaseCellValue },
+/**
+ * Columns whose cells to remove, leaving them empty; applied after `cells`.
+ */
+clearCells?: Array<string>, origin?: string, };
 
 export const BaseTemplateKindValues = ["blank", "book_shelf", "game_library", "review_ledger", "watchlist"] as const;
 export type BaseTemplateKind = (typeof BaseTemplateKindValues)[number];

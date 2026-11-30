@@ -2663,16 +2663,24 @@ pub struct BaseSheetMeta {
     pub row_count: u32,
 }
 
+/// One lane of a grouped view. A row dropped on the lane takes `cell` in the group column; an `uncategorized` lane
+/// (no value) clears that cell instead; a lane with neither (a group column of a kind that cannot be set by
+/// dragging) is not a drop target.
 #[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct BaseGroupSnapshot {
     pub key: String,
+    /// The option's label; empty for the `uncategorized` lane, which the UI words in its own language.
     pub label: String,
     pub row_ids: Vec<String>,
     pub count: u32,
+    pub cell: Option<BaseCellValue>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+    pub uncategorized: bool,
 }
 
 #[skip_serializing_none]
@@ -2715,6 +2723,9 @@ pub struct BaseViewSnapshot {
     pub decoration: Option<BaseDecoration>,
     pub columns: Vec<BaseColumn>,
     pub rows: Vec<BaseRow>,
+    /// The column the lanes in `groups` are drawn from: the view's `groupBy`, or for a board without one, its first
+    /// select column, else its first agent column. Absent when the view has no lanes.
+    pub group_column_id: Option<String>,
     pub groups: Vec<BaseGroupSnapshot>,
     pub summaries: Vec<BaseSummaryResult>,
     pub total_rows: u32,
@@ -2730,7 +2741,12 @@ pub struct BaseUpsertRowRequest {
     pub id: NoteId,
     pub sheet_id: Option<String>,
     pub row_id: Option<String>,
+    /// Cells to set; the row's other cells stay as they are.
     pub cells: BTreeMap<String, BaseCellValue>,
+    /// Columns whose cells to remove, leaving them empty; applied after `cells`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+    pub clear_cells: Vec<String>,
     pub origin: Option<String>,
 }
 

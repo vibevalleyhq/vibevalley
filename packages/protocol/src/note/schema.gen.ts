@@ -755,13 +755,6 @@ export const BaseSheetMeta = z.object({
   rowCount: z.number(),
 }) satisfies Codec<T.BaseSheetMeta>;
 
-export const BaseGroupSnapshot = z.object({
-  key: z.string(),
-  label: z.string(),
-  rowIds: z.array(z.string()),
-  count: z.number(),
-}) satisfies Codec<T.BaseGroupSnapshot>;
-
 export const BaseSummaryResult = z.object({
   columnId: z.string(),
   op: BaseSummaryOp,
