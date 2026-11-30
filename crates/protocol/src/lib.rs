@@ -8,6 +8,7 @@ pub mod home;
 #[cfg(feature = "host")]
 mod host_api;
 mod native;
+pub mod relay;
 pub mod secret;
 #[cfg(feature = "ts-gen")]
 pub mod typescript;
