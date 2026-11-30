@@ -269,7 +269,7 @@ mod tests {
     }
 
     /// The merge clients do, pinned for TypeScript: `packages/protocol/src/store/store.test.ts` merges these batches
-    /// into nothing and must reach `final`. `VIBEVALLEY_WRITE_GOLDENS=1` rewrites the file after a deliberate change.
+    /// into nothing and must reach `final`. `just gen-goldens` rewrites the file after a deliberate change.
     #[test]
     fn the_shared_golden_merges_to_the_same_messages() {
         let path = format!("{}/../protocol/golden/channel_messages.json", env!("CARGO_MANIFEST_DIR"));
@@ -284,6 +284,6 @@ mod tests {
         }
         // Compared as JSON values: the formatter may lay the file out its own way.
         let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap_or_default();
-        assert_eq!(kept, golden, "{path} is stale: rerun with VIBEVALLEY_WRITE_GOLDENS=1");
+        assert_eq!(kept, golden, "{path} is stale: run `just gen-goldens`");
     }
 }

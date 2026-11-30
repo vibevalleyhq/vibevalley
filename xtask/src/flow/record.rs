@@ -32,11 +32,16 @@ pub enum Status {
     Skipped {
         reason: String,
     },
+    /// Not run again: it passed in `run` and nothing it reads has changed since.
+    Reused {
+        run: String,
+    },
 }
 
 impl Status {
+    /// Passed now or, with the same inputs, before: what lets the steps after it run.
     pub fn passed(&self) -> bool {
-        matches!(self, Status::Passed)
+        matches!(self, Status::Passed | Status::Reused { .. })
     }
 }
 
@@ -53,6 +58,9 @@ pub struct StepReport {
     /// Crates Cargo compiled or checked in this step, read from its log; `dep:` marks a third-party crate.
     #[serde(default)]
     pub compiled: Vec<String>,
+    /// Why the view selected it: the changed file it reads, or that the view runs every step.
+    #[serde(default)]
+    pub why: String,
 }
 
 impl StepReport {
@@ -77,6 +85,9 @@ pub struct RunReport {
     pub rustc: String,
     #[serde(default)]
     pub lock: String,
+    /// The `flow run` arguments, so `just resume` can run the same selection again.
+    #[serde(default)]
+    pub argv: Vec<String>,
     pub passed: bool,
     pub wall_secs: f64,
     pub steps: Vec<StepReport>,
@@ -163,7 +174,7 @@ impl History {
             return;
         };
         for s in steps {
-            if matches!(s.status, Status::Skipped { .. }) {
+            if matches!(s.status, Status::Skipped { .. } | Status::Reused { .. }) {
                 continue;
             }
             let sample = Sample {
@@ -200,6 +211,41 @@ pub fn lock_hash(root: &Path) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     fs::read(root.join("Cargo.lock")).unwrap_or_default().hash(&mut hasher);
     format!("{:016x}", hasher.finish())
+}
+
+/// Each step's inputs key from the run it last passed in: `target/flow/ledger.json`.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Ledger {
+    passed: BTreeMap<String, LedgerEntry>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct LedgerEntry {
+    key: String,
+    run: String,
+}
+
+impl Ledger {
+    pub fn load(root: &Path) -> Ledger {
+        fs::read_to_string(flow_dir(root).join("ledger.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, root: &Path) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        fs::write(flow_dir(root).join("ledger.json"), json).map_err(|e| format!("flow: cannot write ledger.json: {e}"))
+    }
+
+    /// The run a step passed in with exactly this inputs key, if any.
+    pub fn passed_with(&self, step: &str, key: &str) -> Option<&str> {
+        self.passed.get(step).filter(|e| e.key == key).map(|e| e.run.as_str())
+    }
+
+    pub fn record(&mut self, step: String, key: String, run: String) {
+        self.passed.insert(step, LedgerEntry { key, run });
+    }
 }
 
 pub fn format_secs(d: Duration) -> String {

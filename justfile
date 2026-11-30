@@ -23,7 +23,8 @@ default:
 
 # ── flow: views over the atoms (cargo xtask flow) ────────────────────────────
 
-# The everyday gate. Flags: --only/--skip <lane|atom>, --keep-going, --jobs N, --json.
+# Flags: --all, --fresh, --base <ref>, --only/--skip <lane|atom>, --keep-going, --jobs N, --json.
+# The everyday gate: only the steps the change since --base reaches, each reused if it passed with the same inputs.
 [group('flow')]
 check *args:
     cargo xtask flow run check {{ args }}
@@ -57,6 +58,11 @@ fix *args:
 [group('flow')]
 plan view="pr" *args:
     cargo xtask flow plan {{ view }} {{ args }}
+
+# The last run's view again, after a fix: steps whose inputs did not change are reused, the rest run.
+[group('flow')]
+resume:
+    cargo xtask flow resume
 
 # The last run, slowest step first.
 [group('flow')]
@@ -156,9 +162,30 @@ gen-protocol:
 gen-protocol-check:
     cargo xtask protocol
 
+# Their checks run with the core tests in rust-nextest.
+# The vibevalley-core goldens (slice projection, chat watch, channel), rewritten from Rust after a deliberate change.
 [group('gen')]
-gen-goldens-check:
-    cargo xtask goldens
+gen-goldens:
+    VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core
+
+# The multi-density scenario fixtures and trajectories the pages run on; checked by the core tests.
+[group('gen')]
+gen-scenarios:
+    cargo run -q -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures
+
+# The workbench fixtures the app serves with VIBEVALLEY_FAKE_SERVER, from apps/mac/ui/fixtures/workbench.ts.
+[group('gen')]
+gen-workbench:
+    sh apps/mac/ui/fixtures/write.sh
+
+# Lays the written fixtures out as the repo formatter does (vp check), so a gen leaves no diff of its own.
+[group('gen')]
+gen-fixtures-fmt:
+    vp fmt apps/mac/ui/fixtures
+
+[group('gen')]
+gen-workbench-check:
+    sh apps/mac/ui/fixtures/write.sh --check
 
 [group('gen')]
 gen-capabilities:

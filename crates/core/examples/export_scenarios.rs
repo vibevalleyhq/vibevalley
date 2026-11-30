@@ -2,7 +2,7 @@
 //! each density's `scenarios/<slug>/state.json` (the slice bundle) and `trajectory/<slug>.json` (its run's
 //! `session.event.list` page).
 //!
-//! Run: `cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures`
+//! Run: `just gen-scenarios` (the gen-scenarios atom), or with `--check` to compare.
 
 use std::path::PathBuf;
 
@@ -50,7 +50,7 @@ fn main() {
 
     if check && !stale.is_empty() {
         eprintln!(
-            "scenario fixtures drifted:\n- {}\nRun: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- {}",
+            "scenario fixtures drifted:\n- {}\nRun `just gen-scenarios` (writes {})",
             stale.join("\n- "),
             out_root.display()
         );

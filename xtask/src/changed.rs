@@ -209,7 +209,7 @@ pub fn parse_changed_args(argv: &[String]) -> Result<RustChangedOptions, String>
     })
 }
 
-fn run_capture(cmd: &str, args: &[&str], cwd: &Path) -> Result<String, String> {
+pub(crate) fn run_capture(cmd: &str, args: &[&str], cwd: &Path) -> Result<String, String> {
     let out = Command::new(cmd)
         .args(args)
         .current_dir(cwd)
@@ -229,7 +229,7 @@ fn run_capture(cmd: &str, args: &[&str], cwd: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn collect_changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
+pub(crate) fn collect_changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
     let mut files = BTreeSet::new();
     let add_lines = |out: String, set: &mut BTreeSet<String>| {
         for line in out.lines() {

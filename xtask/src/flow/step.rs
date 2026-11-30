@@ -18,7 +18,7 @@ pub enum StepId {
     AuditContract,
     Deadcode,
     GenProtocolCheck,
-    GenGoldensCheck,
+    GenWorkbenchCheck,
     GenCapabilitiesCheck,
     GenPrimitivesCheck,
     GenIconsCheck,
@@ -32,6 +32,10 @@ pub enum StepId {
     GenRich,
     GenTokens,
     GenI18n,
+    GenGoldens,
+    GenScenarios,
+    GenWorkbench,
+    GenFixturesFmt,
     PackagesBuild,
     PackagesBuiltTypes,
     PackagesTest,
@@ -148,7 +152,7 @@ pub const ALL: &[StepId] = &[
     I::AuditContract,
     I::Deadcode,
     I::GenProtocolCheck,
-    I::GenGoldensCheck,
+    I::GenWorkbenchCheck,
     I::GenCapabilitiesCheck,
     I::GenPrimitivesCheck,
     I::GenIconsCheck,
@@ -162,6 +166,10 @@ pub const ALL: &[StepId] = &[
     I::GenRich,
     I::GenTokens,
     I::GenI18n,
+    I::GenGoldens,
+    I::GenScenarios,
+    I::GenWorkbench,
+    I::GenFixturesFmt,
     I::PackagesBuild,
     I::PackagesBuiltTypes,
     I::PackagesTest,
@@ -208,7 +216,7 @@ impl StepId {
             I::AuditContract => spec("audit-contract", S::Static, L::Audit, R::Light, &[]),
             I::Deadcode => spec("deadcode", S::Lanes, L::Ts, R::Light, &[I::PackagesBuild]),
             I::GenProtocolCheck => spec("gen-protocol-check", S::Static, L::Gen, R::Cargo, &[]),
-            I::GenGoldensCheck => spec("gen-goldens-check", S::Static, L::Gen, R::Cargo, &[]),
+            I::GenWorkbenchCheck => spec("gen-workbench-check", S::Static, L::Gen, R::Light, &[I::PackagesBuild]),
             I::GenCapabilitiesCheck => spec("gen-capabilities-check", S::Static, L::Gen, R::Light, &[]),
             I::GenPrimitivesCheck => spec("gen-primitives-check", S::Static, L::Gen, R::Light, &[]),
             I::GenIconsCheck => spec("gen-icons-check", S::Static, L::Gen, R::Light, &[]),
@@ -223,6 +231,17 @@ impl StepId {
             I::GenRich => spec("gen-rich", S::Static, L::Gen, R::Light, &[]),
             I::GenTokens => spec("gen-tokens", S::Static, L::Gen, R::Light, &[]),
             I::GenI18n => spec("gen-i18n", S::Static, L::Gen, R::Light, &[]),
+            I::GenGoldens => spec("gen-goldens", S::Static, L::Gen, R::Cargo, &[]),
+            I::GenScenarios => spec("gen-scenarios", S::Static, L::Gen, R::Cargo, &[]),
+            // The workbench fixtures are written from TS that reads the generated contract, catalogs and scenarios.
+            I::GenWorkbench => spec(
+                "gen-workbench",
+                S::Static,
+                L::Gen,
+                R::Light,
+                &[I::PackagesBuild, I::GenProtocol, I::GenI18n, I::GenScenarios],
+            ),
+            I::GenFixturesFmt => spec("gen-fixtures-fmt", S::Static, L::Gen, R::Light, &[I::GenScenarios, I::GenWorkbench]),
             I::PackagesBuild => spec("packages-build", S::Static, L::Ts, R::Light, &[]),
             I::PackagesBuiltTypes => spec("packages-built-types", S::Static, L::Ts, R::Light, &[I::PackagesBuild]),
             I::PackagesTest => spec("packages-test", S::Lanes, L::Ts, R::Light, &[I::PackagesBuild]),
@@ -254,6 +273,31 @@ impl StepId {
             I::FixRust => spec("fix-rust", S::Static, L::Fix, R::Light, &[]),
             I::FixTs => spec("fix-ts", S::Static, L::Fix, R::Light, &[I::PackagesBuild]),
         }
+    }
+
+    /// Steps that write files (the generators, the fixes): never reused from an earlier run.
+    pub fn writes(self) -> bool {
+        matches!(
+            self,
+            I::GenProtocol
+                | I::GenCapabilities
+                | I::GenPrimitives
+                | I::GenIcons
+                | I::GenRich
+                | I::GenTokens
+                | I::GenI18n
+                | I::GenGoldens
+                | I::GenScenarios
+                | I::GenWorkbench
+                | I::GenFixturesFmt
+                | I::FixRust
+                | I::FixTs
+        )
+    }
+
+    /// Steps that run the nsh test runner, which a worktree installs with `just nsh-install` and CI does not have.
+    pub fn needs_nsh(self) -> bool {
+        matches!(self.spec().lane, Lane::Mac | Lane::Mobile) || matches!(self, I::GenWorkbench | I::GenWorkbenchCheck)
     }
 
     pub fn recipe(self) -> &'static str {

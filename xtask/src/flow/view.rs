@@ -42,14 +42,15 @@ impl View {
             View::Check => gate && !matches!(spec.lane, Lane::Mobile) && id != StepId::Deadcode,
             View::Pr => gate,
             View::Ci => {
-                gate && match spec.lane {
-                    Lane::Rust | Lane::Mac | Lane::Mobile => false,
-                    // The Rust audits run the xtask binary; the contract audit is TS.
-                    Lane::Audit => id == StepId::AuditContract,
-                    // The sandbox needs the Rust binaries that CI does not build.
-                    Lane::Ts if id == StepId::VerifyServerTest => false,
-                    _ => spec.resource != Resource::Cargo,
-                }
+                gate && !id.needs_nsh()
+                    && match spec.lane {
+                        Lane::Rust | Lane::Mac | Lane::Mobile => false,
+                        // The Rust audits run the xtask binary; the contract audit is TS.
+                        Lane::Audit => id == StepId::AuditContract,
+                        // The sandbox needs the Rust binaries that CI does not build.
+                        Lane::Ts if id == StepId::VerifyServerTest => false,
+                        _ => spec.resource != Resource::Cargo,
+                    }
             }
             View::Gen => is_writer(id),
             View::GenCheck => spec.lane == Lane::Gen && !is_writer(id),
@@ -81,11 +82,9 @@ impl View {
     }
 }
 
+/// The generators that write files; the fixes write too but belong to their own view.
 fn is_writer(id: StepId) -> bool {
-    matches!(
-        id,
-        StepId::GenProtocol | StepId::GenCapabilities | StepId::GenPrimitives | StepId::GenIcons | StepId::GenRich | StepId::GenTokens | StepId::GenI18n
-    )
+    id.writes() && id.spec().lane != Lane::Fix
 }
 
 #[cfg(test)]
@@ -116,6 +115,7 @@ mod tests {
             let spec = id.spec();
             assert_ne!(spec.resource, Resource::Cargo, "{id:?}");
             assert!(!matches!(spec.lane, Lane::Rust | Lane::Mac | Lane::Mobile), "{id:?}");
+            assert!(!id.needs_nsh(), "{id:?}");
         }
         assert!(View::Ci.steps().contains(&StepId::AuditContract));
         assert!(!View::Ci.steps().contains(&StepId::BuildServerFake));
@@ -124,7 +124,9 @@ mod tests {
 
     #[test]
     fn gen_writes_and_gen_check_only_checks() {
-        assert!(View::Gen.steps().iter().all(|id| is_writer(*id)));
+        // The workbench writer reads the packages' declarations, so gen builds them first; nothing else.
+        assert!(View::Gen.steps().iter().all(|id| is_writer(*id) || *id == StepId::PackagesBuild));
+        assert!(View::Gen.steps().contains(&StepId::GenWorkbench));
         assert!(View::GenCheck.steps().iter().all(|id| !is_writer(*id)));
         assert!(View::GenCheck.steps().contains(&StepId::GenProtocolCheck));
     }

@@ -10,7 +10,7 @@
         "title": "写一句话就能起草工单",
         "priority": "medium",
         "status": "backlog",
-        "createdAt": 1795981590789,
+        "createdAt": 1793476980000,
         "assignments": [],
         "mandate": {
           "strength": "explicit",
@@ -37,13 +37,13 @@
         "title": "看板拖拽的手感",
         "priority": "high",
         "status": "todo",
-        "createdAt": 1795979370789,
+        "createdAt": 1793474760000,
         "assignments": [
           {
             "id": "a22",
             "issue": "i22",
             "agent": "laozhou",
-            "assignedAt": 1795979370789,
+            "assignedAt": 1793474760000,
             "executions": []
           }
         ],
@@ -66,7 +66,7 @@
           "acts": []
         },
         "repo": "vibevalley",
-        "queuedAt": 1796027910789
+        "queuedAt": 1793523300000
       },
       {
         "id": "i23",
@@ -75,7 +75,7 @@
         "title": "灵动岛的动画",
         "priority": "low",
         "status": "todo",
-        "createdAt": 1795977150789,
+        "createdAt": 1793472540000,
         "assignments": [],
         "mandate": {
           "strength": "explicit",
@@ -102,13 +102,13 @@
         "title": "首页的加载条",
         "priority": "medium",
         "status": "todo",
-        "createdAt": 1795974930789,
+        "createdAt": 1793470320000,
         "assignments": [
           {
             "id": "a24",
             "issue": "i24",
             "agent": "xiaolin",
-            "assignedAt": 1795974930789,
+            "assignedAt": 1793470320000,
             "executions": []
           }
         ],
@@ -139,18 +139,18 @@
         "title": "修好登录",
         "priority": "urgent",
         "status": "in_progress",
-        "createdAt": 1795988250789,
+        "createdAt": 1793483640000,
         "assignments": [
           {
             "id": "a18",
             "issue": "i18",
             "agent": "laozhou",
-            "assignedAt": 1795988250789,
+            "assignedAt": 1793483640000,
             "executions": [
               {
                 "kind": "worker",
                 "session": "w1",
-                "startedAt": 1796027010789
+                "startedAt": 1793522400000
               }
             ]
           }
@@ -183,18 +183,18 @@
         "title": "补齐看板的测试",
         "priority": "medium",
         "status": "in_review",
-        "createdAt": 1795990470789,
+        "createdAt": 1793485860000,
         "assignments": [
           {
             "id": "a17",
             "issue": "i17",
             "agent": "xiaolin",
-            "assignedAt": 1795990470789,
+            "assignedAt": 1793485860000,
             "executions": [
               {
                 "kind": "worker",
                 "session": "w2",
-                "startedAt": 1796027010789
+                "startedAt": 1793522400000
               }
             ]
           }
@@ -227,18 +227,18 @@
         "title": "设置按用途分组",
         "priority": "medium",
         "status": "done",
-        "createdAt": 1796001570789,
+        "createdAt": 1793496960000,
         "assignments": [
           {
             "id": "a12",
             "issue": "i12",
             "agent": "laozhou",
-            "assignedAt": 1796001570789,
+            "assignedAt": 1793496960000,
             "executions": [
               {
                 "kind": "worker",
                 "session": "w3",
-                "startedAt": 1796027010789
+                "startedAt": 1793522400000
               }
             ]
           }
@@ -263,7 +263,7 @@
           "acts": []
         },
         "repo": "vibevalley",
-        "closedAt": 1796021010789,
+        "closedAt": 1793516400000,
         "delivered": "merged"
       }
     ],
@@ -346,11 +346,11 @@
           "permissionMode": "bypass"
         },
         "bindings": [],
-        "hiredAt": 1796025690789,
+        "hiredAt": 1793521080000,
         "runs": 2,
         "phase": {
           "_tag": "working",
-          "since": 1796028030789,
+          "since": 1793523420000,
           "doing": {
             "action": "edit_file",
             "label": "改 session.ts",
@@ -358,8 +358,6 @@
           }
         },
         "phaseText": "",
-        "issue": "i18",
-        "repo": "vibevalley",
         "spent": {
           "tokens": 182400,
           "cny": 0.42
@@ -379,18 +377,16 @@
           "permissionMode": "bypass"
         },
         "bindings": [],
-        "hiredAt": 1796025690789,
+        "hiredAt": 1793521080000,
         "runs": 2,
         "phase": {
           "_tag": "resting"
         },
         "phaseText": "",
-        "issue": "i17",
-        "repo": "vibevalley",
         "lastRun": {
           "outcome": "completed",
           "summary": "登录过期回到登录页，加了两条测试。",
-          "at": 1796027730789
+          "at": 1793523120000
         }
       },
       {
@@ -407,14 +403,12 @@
           "permissionMode": "bypass"
         },
         "bindings": [],
-        "hiredAt": 1796010210789,
+        "hiredAt": 1793505600000,
         "runs": 2,
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "",
-        "issue": "i12",
-        "repo": "vibevalley"
+        "phaseText": ""
       }
     ],
     "machines": []
@@ -434,7 +428,7 @@
           "subjectKind": null,
           "replies": 0,
           "title": "general",
-          "at": 1796024610790,
+          "at": 1793520000000,
           "repo": "vibevalley",
           "lastNumber": 11,
           "read": 8,
@@ -443,7 +437,7 @@
             "from": "orchestrator",
             "name": "助手",
             "text": "记下了：周五之前。",
-            "at": 1796026410790
+            "at": 1793521800000
           }
         },
         {
@@ -457,7 +451,7 @@
           "subjectKind": null,
           "replies": 0,
           "title": "设计",
-          "at": 1796024610790,
+          "at": 1793520000000,
           "unread": 2,
           "lastNumber": 4,
           "read": 2
@@ -473,7 +467,7 @@
           "subjectKind": null,
           "replies": 0,
           "title": "发版",
-          "at": 1796024610790
+          "at": 1793520000000
         },
         {
           "id": "t-login",
@@ -486,7 +480,7 @@
           "subjectKind": "issue",
           "replies": 4,
           "title": "修好登录",
-          "at": 1796024610790,
+          "at": 1793520000000,
           "parent": "general",
           "root": "m2",
           "rootNumber": 2,
@@ -497,7 +491,7 @@
             "from": "w1",
             "name": "老周",
             "text": "先看 session.ts。",
-            "at": 1796027610790
+            "at": 1793523000000
           }
         },
         {
@@ -511,7 +505,7 @@
           "subjectKind": null,
           "replies": 0,
           "title": "小林",
-          "at": 1796024610790,
+          "at": 1793520000000,
           "peer": "xiaolin"
         }
       ],
@@ -535,8 +529,8 @@
         "pairCode": "",
         "user": "用户",
         "channel": "general",
-        "since": 1795769010791,
-        "lastInbound": 1796027490791,
+        "since": 1793264400000,
+        "lastInbound": 1793522880000,
         "pending": 2,
         "error": ""
       },
@@ -570,8 +564,8 @@
         },
         "tz": "Asia/Shanghai",
         "enabled": true,
-        "created": 1795423410790,
-        "lastRun": 1795941810790,
+        "created": 1792918800000,
+        "lastRun": 1793437200000,
         "by": "user",
         "pending": false,
         "whenText": "每天 09:30",
@@ -605,8 +599,8 @@
         },
         "canCancel": false,
         "canRetryDownload": false,
-        "createdAt": 1796026410790,
-        "updatedAt": 1796026430790
+        "createdAt": 1793521800000,
+        "updatedAt": 1793521820000
       },
       {
         "kind": "image",
@@ -625,8 +619,8 @@
         "problem": "",
         "canCancel": true,
         "canRetryDownload": false,
-        "createdAt": 1796028150790,
-        "updatedAt": 1796028170790
+        "createdAt": 1793523540000,
+        "updatedAt": 1793523560000
       },
       {
         "kind": "speech",
@@ -665,8 +659,8 @@
         "resultInput": null,
         "canCancel": false,
         "canRetryDownload": false,
-        "createdAt": 1796027490790,
-        "updatedAt": 1796027510790
+        "createdAt": 1793522880000,
+        "updatedAt": 1793522900000
       },
       {
         "model": "moss-speakers",
@@ -718,8 +712,8 @@
           ],
           "format": "mp3"
         },
-        "createdAt": 1796027010790,
-        "updatedAt": 1796027030790
+        "createdAt": 1793522400000,
+        "updatedAt": 1793522420000
       },
       {
         "model": "moss-transcribe-diarize-pro",
@@ -780,8 +774,8 @@
           "allowUpload": true,
           "diarize": true
         },
-        "createdAt": 1796025510790,
-        "updatedAt": 1796025530790
+        "createdAt": 1793520900000,
+        "updatedAt": 1793520920000
       },
       {
         "kind": "understanding",
@@ -823,8 +817,8 @@
         "canCancel": false,
         "canCleanup": false,
         "canRetryDownload": false,
-        "createdAt": 1796026710790,
-        "updatedAt": 1796026730790
+        "createdAt": 1793522100000,
+        "updatedAt": 1793522120000
       }
     ],
     "mediaSummary": {

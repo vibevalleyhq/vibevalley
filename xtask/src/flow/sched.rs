@@ -27,10 +27,19 @@ extern "C" fn on_interrupt(_: libc::c_int) {
 }
 
 pub struct Plan {
-    pub steps: Vec<(StepId, Vec<String>)>,
+    pub steps: Vec<PlannedStep>,
     pub keep_going: bool,
     pub jobs: usize,
     pub heavy: usize,
+}
+
+pub struct PlannedStep {
+    pub id: StepId,
+    pub args: Vec<String>,
+    /// Why the view selected it.
+    pub why: String,
+    /// The run it passed in with the same inputs, when it is reused instead of run.
+    pub reused_from: Option<String>,
 }
 
 struct Running {
@@ -57,10 +66,17 @@ pub fn run(root: &Path, dir: &Path, plan: &Plan, history: &History) -> Result<Ou
         libc::signal(libc::SIGINT, on_interrupt as *const () as libc::sighandler_t);
         libc::signal(libc::SIGTERM, on_interrupt as *const () as libc::sighandler_t);
     }
-    let selected: BTreeSet<StepId> = plan.steps.iter().map(|(id, _)| *id).collect();
-    let args: BTreeMap<StepId, Vec<String>> = plan.steps.iter().cloned().collect();
+    let selected: BTreeSet<StepId> = plan.steps.iter().map(|p| p.id).collect();
+    let args: BTreeMap<StepId, Vec<String>> = plan.steps.iter().map(|p| (p.id, p.args.clone())).collect();
     let mut states: BTreeMap<StepId, State> = selected.iter().map(|id| (*id, State::Pending)).collect();
     let mut out = Progress::new(plan.steps.len(), history);
+    for p in &plan.steps {
+        if let Some(run) = &p.reused_from {
+            let status = Status::Reused { run: run.clone() };
+            out.finished(p.id, &status, Duration::ZERO);
+            states.insert(p.id, State::Done(status, Duration::ZERO));
+        }
+    }
     let started = Instant::now();
     let mut stop: Option<String> = None;
     let xtask_bin = root.join("target").join("debug").join("xtask");
@@ -193,20 +209,22 @@ pub fn run(root: &Path, dir: &Path, plan: &Plan, history: &History) -> Result<Ou
     let steps = plan
         .steps
         .iter()
-        .map(|(id, a)| {
+        .map(|p| {
+            let id = &p.id;
             let State::Done(status, took) = &states[id] else {
                 unreachable!("every step is done")
             };
             let spec = id.spec();
             StepReport {
                 recipe: spec.recipe.to_owned(),
-                args: a.clone(),
+                args: p.args.clone(),
                 lane: spec.lane.name().to_owned(),
                 stage: format!("{:?}", spec.stage).to_lowercase(),
                 status: status.clone(),
                 secs: took.as_secs_f64(),
                 log: dir.join(format!("{}.log", spec.recipe)),
                 compiled: compiled_in(&dir.join(format!("{}.log", spec.recipe))),
+                why: p.why.clone(),
             }
         })
         .collect();
@@ -320,6 +338,7 @@ impl<'h> Progress<'h> {
             Status::Failed { code } => format!("  ✘ {} {} (exit {code})", id.recipe(), format_secs(took)),
             Status::TimedOut => format!("  ✘ {} timed out after {}", id.recipe(), format_secs(took)),
             Status::Skipped { reason } => format!("  · {} skipped: {reason}", id.recipe()),
+            Status::Reused { run } => format!("  ↺ {} reused: nothing it reads changed since {run}", id.recipe()),
         };
         eprintln!("{line}");
     }

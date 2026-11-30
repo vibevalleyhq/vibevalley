@@ -46,8 +46,6 @@ enum Cmd {
         #[arg(long)]
         write: bool,
     },
-    /// The vibevalley-core note golden tests.
-    Goldens,
     /// Loom models of the concurrent state machines, for one package or for all of them.
     Loom {
         #[arg(short, long)]
@@ -150,7 +148,6 @@ fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
         Cmd::Boundaries => boundaries::run(root),
         Cmd::Ratchets => ratchets::run(root),
         Cmd::Protocol { write } => protocol(root, write),
-        Cmd::Goldens => run_cargo(root, &["test", "-p", "vibevalley-core", "--test", "note_golden"], &[]),
         Cmd::Loom { package } => loom(root, package.as_deref()),
         Cmd::ArchAudit(p) => arch_audit::run(root, &p.args),
         Cmd::Diagnose(p) => arch_metrics::run(root, &p.args),

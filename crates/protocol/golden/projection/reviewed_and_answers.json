@@ -86,6 +86,7 @@
       "fact": {
         "at": 1794500000000,
         "issue": {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -101,11 +102,8 @@
               "issue": "i50"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w50"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i50",
           "checks": [],
           "createdAt": 1794389000000,
           "criteria": [],
@@ -123,13 +121,15 @@
           "priority": "medium",
           "questions": [],
           "reviewedAt": 1794500060000,
+          "sessions": [
+            "w50"
+          ],
           "stage": {
             "acts": [],
             "state": "queued"
           },
           "status": "todo",
-          "title": "Issue 50",
-          "bodyNoteId": "note_iss_i50"
+          "title": "Issue 50"
         },
         "type": "issueChanged"
       },
@@ -140,6 +140,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -155,11 +156,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -174,30 +172,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -219,8 +220,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           }
         ],
         "machines": [],
@@ -284,6 +284,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -299,11 +300,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -318,30 +316,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -367,8 +368,7 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           }
         ],
         "machines": [],
@@ -452,6 +452,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -467,11 +468,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -486,30 +484,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -535,8 +536,7 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           }
         ],
         "machines": [],
@@ -620,6 +620,7 @@
       "fact": {
         "at": 1794500000000,
         "issue": {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -635,11 +636,8 @@
               "issue": "i51"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w51"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i51",
           "checks": [],
           "createdAt": 1794386780000,
           "criteria": [],
@@ -656,13 +654,15 @@
           "number": 51,
           "priority": "high",
           "questions": [],
+          "sessions": [
+            "w51"
+          ],
           "stage": {
             "acts": [],
             "state": "queued"
           },
           "status": "todo",
-          "title": "Issue 51",
-          "bodyNoteId": "note_iss_i51"
+          "title": "Issue 51"
         },
         "type": "issueChanged"
       },
@@ -673,6 +673,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -688,11 +689,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -707,30 +705,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -756,10 +757,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -775,11 +776,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -794,29 +792,32 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -838,8 +839,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           }
         ],
         "machines": [],
@@ -937,6 +937,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -952,11 +953,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -971,30 +969,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1020,10 +1021,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1039,11 +1040,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -1058,25 +1056,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1103,8 +1104,7 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           }
         ],
         "machines": [],
@@ -1222,6 +1222,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1237,11 +1238,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -1256,30 +1254,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1305,10 +1306,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1324,11 +1325,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -1343,25 +1341,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1388,8 +1389,7 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           }
         ],
         "machines": [],
@@ -1507,6 +1507,7 @@
       "fact": {
         "at": 1794500000000,
         "issue": {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -1522,11 +1523,8 @@
               "issue": "i52"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w52"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i52",
           "checks": [],
           "createdAt": 1794384560000,
           "criteria": [],
@@ -1548,13 +1546,15 @@
             "url": "https://github.com/a/b/pull/1"
           },
           "questions": [],
+          "sessions": [
+            "w52"
+          ],
           "stage": {
             "acts": [],
             "state": "queued"
           },
           "status": "todo",
-          "title": "Issue 52",
-          "bodyNoteId": "note_iss_i52"
+          "title": "Issue 52"
         },
         "type": "issueChanged"
       },
@@ -1565,6 +1565,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1580,11 +1581,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -1599,30 +1597,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1648,10 +1649,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1667,11 +1668,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -1686,25 +1684,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1731,10 +1732,10 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1750,11 +1751,8 @@
                 "issue": "i52"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w52"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i52",
             "checks": [],
             "createdAt": 1794384560000,
             "criteria": [],
@@ -1769,24 +1767,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 52,
@@ -1797,6 +1795,9 @@
               "url": "https://github.com/a/b/pull/1"
             },
             "questions": [],
+            "sessions": [
+              "w52"
+            ],
             "stage": {
               "acts": [
                 {
@@ -1818,8 +1819,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 52",
-            "bodyNoteId": "note_iss_i52"
+            "title": "Issue 52"
           }
         ],
         "machines": [],
@@ -1954,6 +1954,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -1969,11 +1970,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -1988,30 +1986,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2037,10 +2038,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2056,11 +2057,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -2075,25 +2073,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2120,10 +2121,10 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2139,11 +2140,8 @@
                 "issue": "i52"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w52"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i52",
             "checks": [],
             "createdAt": 1794384560000,
             "criteria": [],
@@ -2158,24 +2156,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 52,
@@ -2186,6 +2184,9 @@
               "url": "https://github.com/a/b/pull/1"
             },
             "questions": [],
+            "sessions": [
+              "w52"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2204,8 +2205,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 52",
-            "bodyNoteId": "note_iss_i52"
+            "title": "Issue 52"
           }
         ],
         "machines": [],
@@ -2357,6 +2357,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2372,11 +2373,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -2391,30 +2389,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2440,10 +2441,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2459,11 +2460,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -2478,25 +2476,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2523,10 +2524,10 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2542,11 +2543,8 @@
                 "issue": "i52"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w52"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i52",
             "checks": [],
             "createdAt": 1794384560000,
             "criteria": [],
@@ -2561,24 +2559,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 52,
@@ -2589,6 +2587,9 @@
               "url": "https://github.com/a/b/pull/1"
             },
             "questions": [],
+            "sessions": [
+              "w52"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2607,8 +2608,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 52",
-            "bodyNoteId": "note_iss_i52"
+            "title": "Issue 52"
           }
         ],
         "machines": [],
@@ -2760,6 +2760,7 @@
       "fact": {
         "at": 1794500000000,
         "issue": {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -2775,11 +2776,8 @@
               "issue": "i53"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w53"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i53",
           "checks": [],
           "createdAt": 1794382340000,
           "criteria": [],
@@ -2803,13 +2801,15 @@
           "number": 53,
           "priority": "high",
           "questions": [],
+          "sessions": [
+            "w53"
+          ],
           "stage": {
             "acts": [],
             "state": "queued"
           },
           "status": "todo",
-          "title": "Issue 53",
-          "bodyNoteId": "note_iss_i53"
+          "title": "Issue 53"
         },
         "type": "issueChanged"
       },
@@ -2820,6 +2820,7 @@
         "crons": [],
         "issues": [
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2835,11 +2836,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -2854,30 +2852,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2903,10 +2904,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -2922,11 +2923,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -2941,25 +2939,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -2986,10 +2987,10 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -3005,11 +3006,8 @@
                 "issue": "i52"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w52"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i52",
             "checks": [],
             "createdAt": 1794384560000,
             "criteria": [],
@@ -3024,24 +3022,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 52,
@@ -3052,6 +3050,9 @@
               "url": "https://github.com/a/b/pull/1"
             },
             "questions": [],
+            "sessions": [
+              "w52"
+            ],
             "stage": {
               "acts": [
                 {
@@ -3070,10 +3071,10 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 52",
-            "bodyNoteId": "note_iss_i52"
+            "title": "Issue 52"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -3089,11 +3090,8 @@
                 "issue": "i53"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w53"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i53",
             "checks": [],
             "createdAt": 1794382340000,
             "criteria": [],
@@ -3115,29 +3113,32 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 53,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w53"
+            ],
             "stage": {
               "acts": [
                 {
@@ -3159,8 +3160,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 53",
-            "bodyNoteId": "note_iss_i53"
+            "title": "Issue 53"
           }
         ],
         "machines": [],
@@ -3314,6 +3314,7 @@
         "issue": {
           "assignments": [],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i54",
           "checks": [],
           "createdAt": 1794380120000,
           "criteria": [],
@@ -3340,8 +3341,7 @@
             "state": "queued"
           },
           "status": "todo",
-          "title": "Issue 54",
-          "bodyNoteId": "note_iss_i54"
+          "title": "Issue 54"
         },
         "type": "issueChanged"
       },
@@ -3354,6 +3354,7 @@
           {
             "assignments": [],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i54",
             "checks": [],
             "createdAt": 1794380120000,
             "criteria": [],
@@ -3373,24 +3374,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 54,
@@ -3418,10 +3419,10 @@
               "stuck": "interrupted"
             },
             "status": "in_progress",
-            "title": "Issue 54",
-            "bodyNoteId": "note_iss_i54"
+            "title": "Issue 54"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -3437,11 +3438,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -3456,30 +3454,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -3505,10 +3506,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -3524,11 +3525,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -3543,25 +3541,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -3588,10 +3589,10 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -3607,11 +3608,8 @@
                 "issue": "i52"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w52"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i52",
             "checks": [],
             "createdAt": 1794384560000,
             "criteria": [],
@@ -3626,24 +3624,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 52,
@@ -3654,6 +3652,9 @@
               "url": "https://github.com/a/b/pull/1"
             },
             "questions": [],
+            "sessions": [
+              "w52"
+            ],
             "stage": {
               "acts": [
                 {
@@ -3672,10 +3673,10 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 52",
-            "bodyNoteId": "note_iss_i52"
+            "title": "Issue 52"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -3691,11 +3692,8 @@
                 "issue": "i53"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w53"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i53",
             "checks": [],
             "createdAt": 1794382340000,
             "criteria": [],
@@ -3717,29 +3715,32 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 53,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w53"
+            ],
             "stage": {
               "acts": [
                 {
@@ -3761,8 +3762,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 53",
-            "bodyNoteId": "note_iss_i53"
+            "title": "Issue 53"
           }
         ],
         "machines": [],
@@ -3947,6 +3947,7 @@
           {
             "assignments": [],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i54",
             "checks": [],
             "createdAt": 1794380120000,
             "criteria": [],
@@ -3966,24 +3967,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 54,
@@ -4011,10 +4012,10 @@
               "stuck": "interrupted"
             },
             "status": "in_progress",
-            "title": "Issue 54",
-            "bodyNoteId": "note_iss_i54"
+            "title": "Issue 54"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -4030,11 +4031,8 @@
                 "issue": "i50"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w50"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i50",
             "checks": [],
             "createdAt": 1794389000000,
             "criteria": [],
@@ -4049,30 +4047,33 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_progress",
-                "does": "track"
+                "does": "track",
+                "to": "in_progress"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 50,
             "priority": "medium",
             "questions": [],
             "reviewedAt": 1794500060000,
+            "sessions": [
+              "w50"
+            ],
             "stage": {
               "acts": [
                 {
@@ -4098,10 +4099,10 @@
               "state": "reviewing"
             },
             "status": "in_review",
-            "title": "Issue 50",
-            "bodyNoteId": "note_iss_i50"
+            "title": "Issue 50"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -4117,11 +4118,8 @@
                 "issue": "i51"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w51"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i51",
             "checks": [],
             "createdAt": 1794386780000,
             "criteria": [],
@@ -4136,25 +4134,28 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 51,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w51"
+            ],
             "stage": {
               "acts": [
                 {
@@ -4181,10 +4182,10 @@
               "stuck": "failed"
             },
             "status": "in_progress",
-            "title": "Issue 51",
-            "bodyNoteId": "note_iss_i51"
+            "title": "Issue 51"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -4200,11 +4201,8 @@
                 "issue": "i52"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w52"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i52",
             "checks": [],
             "createdAt": 1794384560000,
             "criteria": [],
@@ -4219,24 +4217,24 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 52,
@@ -4247,6 +4245,9 @@
               "url": "https://github.com/a/b/pull/1"
             },
             "questions": [],
+            "sessions": [
+              "w52"
+            ],
             "stage": {
               "acts": [
                 {
@@ -4265,10 +4266,10 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 52",
-            "bodyNoteId": "note_iss_i52"
+            "title": "Issue 52"
           },
           {
+            "assignedAgent": "lab",
             "assignments": [
               {
                 "agent": "lab",
@@ -4284,11 +4285,8 @@
                 "issue": "i53"
               }
             ],
-            "assignedAgent": "lab",
-            "sessions": [
-              "w53"
-            ],
             "blockedBy": [],
+            "bodyNoteId": "note_iss_i53",
             "checks": [],
             "createdAt": 1794382340000,
             "criteria": [],
@@ -4310,29 +4308,32 @@
             },
             "moves": [
               {
-                "to": "backlog",
-                "does": "track"
+                "does": "track",
+                "to": "backlog"
               },
               {
-                "to": "todo",
-                "does": "round"
+                "does": "round",
+                "to": "todo"
               },
               {
-                "to": "in_review",
-                "does": "track"
+                "does": "track",
+                "to": "in_review"
               },
               {
-                "to": "done",
-                "does": "complete"
+                "does": "complete",
+                "to": "done"
               },
               {
-                "to": "canceled",
-                "does": "cancel"
+                "does": "cancel",
+                "to": "canceled"
               }
             ],
             "number": 53,
             "priority": "high",
             "questions": [],
+            "sessions": [
+              "w53"
+            ],
             "stage": {
               "acts": [
                 {
@@ -4354,8 +4355,7 @@
               "state": "working"
             },
             "status": "in_progress",
-            "title": "Issue 53",
-            "bodyNoteId": "note_iss_i53"
+            "title": "Issue 53"
           }
         ],
         "machines": [],
@@ -4593,6 +4593,7 @@
         {
           "assignments": [],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i54",
           "checks": [],
           "createdAt": 1794380120000,
           "criteria": [],
@@ -4612,24 +4613,24 @@
           },
           "moves": [
             {
-              "to": "backlog",
-              "does": "track"
+              "does": "track",
+              "to": "backlog"
             },
             {
-              "to": "todo",
-              "does": "round"
+              "does": "round",
+              "to": "todo"
             },
             {
-              "to": "in_review",
-              "does": "track"
+              "does": "track",
+              "to": "in_review"
             },
             {
-              "to": "done",
-              "does": "complete"
+              "does": "complete",
+              "to": "done"
             },
             {
-              "to": "canceled",
-              "does": "cancel"
+              "does": "cancel",
+              "to": "canceled"
             }
           ],
           "number": 54,
@@ -4657,10 +4658,10 @@
             "stuck": "interrupted"
           },
           "status": "in_progress",
-          "title": "Issue 54",
-          "bodyNoteId": "note_iss_i54"
+          "title": "Issue 54"
         },
         {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -4676,11 +4677,8 @@
               "issue": "i50"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w50"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i50",
           "checks": [],
           "createdAt": 1794389000000,
           "criteria": [],
@@ -4695,30 +4693,33 @@
           },
           "moves": [
             {
-              "to": "backlog",
-              "does": "track"
+              "does": "track",
+              "to": "backlog"
             },
             {
-              "to": "todo",
-              "does": "round"
+              "does": "round",
+              "to": "todo"
             },
             {
-              "to": "in_progress",
-              "does": "track"
+              "does": "track",
+              "to": "in_progress"
             },
             {
-              "to": "done",
-              "does": "complete"
+              "does": "complete",
+              "to": "done"
             },
             {
-              "to": "canceled",
-              "does": "cancel"
+              "does": "cancel",
+              "to": "canceled"
             }
           ],
           "number": 50,
           "priority": "medium",
           "questions": [],
           "reviewedAt": 1794500060000,
+          "sessions": [
+            "w50"
+          ],
           "stage": {
             "acts": [
               {
@@ -4744,10 +4745,10 @@
             "state": "reviewing"
           },
           "status": "in_review",
-          "title": "Issue 50",
-          "bodyNoteId": "note_iss_i50"
+          "title": "Issue 50"
         },
         {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -4763,11 +4764,8 @@
               "issue": "i51"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w51"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i51",
           "checks": [],
           "createdAt": 1794386780000,
           "criteria": [],
@@ -4782,25 +4780,28 @@
           },
           "moves": [
             {
-              "to": "backlog",
-              "does": "track"
+              "does": "track",
+              "to": "backlog"
             },
             {
-              "to": "todo",
-              "does": "round"
+              "does": "round",
+              "to": "todo"
             },
             {
-              "to": "in_review",
-              "does": "track"
+              "does": "track",
+              "to": "in_review"
             },
             {
-              "to": "canceled",
-              "does": "cancel"
+              "does": "cancel",
+              "to": "canceled"
             }
           ],
           "number": 51,
           "priority": "high",
           "questions": [],
+          "sessions": [
+            "w51"
+          ],
           "stage": {
             "acts": [
               {
@@ -4827,10 +4828,10 @@
             "stuck": "failed"
           },
           "status": "in_progress",
-          "title": "Issue 51",
-          "bodyNoteId": "note_iss_i51"
+          "title": "Issue 51"
         },
         {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -4846,11 +4847,8 @@
               "issue": "i52"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w52"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i52",
           "checks": [],
           "createdAt": 1794384560000,
           "criteria": [],
@@ -4865,24 +4863,24 @@
           },
           "moves": [
             {
-              "to": "backlog",
-              "does": "track"
+              "does": "track",
+              "to": "backlog"
             },
             {
-              "to": "todo",
-              "does": "round"
+              "does": "round",
+              "to": "todo"
             },
             {
-              "to": "in_review",
-              "does": "track"
+              "does": "track",
+              "to": "in_review"
             },
             {
-              "to": "done",
-              "does": "complete"
+              "does": "complete",
+              "to": "done"
             },
             {
-              "to": "canceled",
-              "does": "cancel"
+              "does": "cancel",
+              "to": "canceled"
             }
           ],
           "number": 52,
@@ -4893,6 +4891,9 @@
             "url": "https://github.com/a/b/pull/1"
           },
           "questions": [],
+          "sessions": [
+            "w52"
+          ],
           "stage": {
             "acts": [
               {
@@ -4911,10 +4912,10 @@
             "state": "working"
           },
           "status": "in_progress",
-          "title": "Issue 52",
-          "bodyNoteId": "note_iss_i52"
+          "title": "Issue 52"
         },
         {
+          "assignedAgent": "lab",
           "assignments": [
             {
               "agent": "lab",
@@ -4930,11 +4931,8 @@
               "issue": "i53"
             }
           ],
-          "assignedAgent": "lab",
-          "sessions": [
-            "w53"
-          ],
           "blockedBy": [],
+          "bodyNoteId": "note_iss_i53",
           "checks": [],
           "createdAt": 1794382340000,
           "criteria": [],
@@ -4956,29 +4954,32 @@
           },
           "moves": [
             {
-              "to": "backlog",
-              "does": "track"
+              "does": "track",
+              "to": "backlog"
             },
             {
-              "to": "todo",
-              "does": "round"
+              "does": "round",
+              "to": "todo"
             },
             {
-              "to": "in_review",
-              "does": "track"
+              "does": "track",
+              "to": "in_review"
             },
             {
-              "to": "done",
-              "does": "complete"
+              "does": "complete",
+              "to": "done"
             },
             {
-              "to": "canceled",
-              "does": "cancel"
+              "does": "cancel",
+              "to": "canceled"
             }
           ],
           "number": 53,
           "priority": "high",
           "questions": [],
+          "sessions": [
+            "w53"
+          ],
           "stage": {
             "acts": [
               {
@@ -5000,8 +5001,7 @@
             "state": "working"
           },
           "status": "in_progress",
-          "title": "Issue 53",
-          "bodyNoteId": "note_iss_i53"
+          "title": "Issue 53"
         }
       ],
       "machines": [],
@@ -5013,6 +5013,7 @@
           "cwd": "/tmp/worktrees/demo.50",
           "hiredAt": 1794500000000,
           "id": "w50",
+          "issue": "i50",
           "lastRun": {
             "at": 1794500120000,
             "outcome": "completed",
@@ -5023,14 +5024,13 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看",
-          "issue": "i50",
-          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
             "repo": "demo"
           },
           "profile": "lab",
+          "repo": "demo",
           "role": "worker",
           "runs": 1,
           "runtime": "claude"
@@ -5042,6 +5042,7 @@
           "cwd": "/tmp/worktrees/demo.51",
           "hiredAt": 1794500000000,
           "id": "w51",
+          "issue": "i51",
           "lastRun": {
             "at": 1794500120000,
             "outcome": "completed",
@@ -5052,14 +5053,13 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看",
-          "issue": "i51",
-          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
             "repo": "demo"
           },
           "profile": "lab",
+          "repo": "demo",
           "role": "worker",
           "runs": 1,
           "runtime": "claude"
@@ -5071,6 +5071,7 @@
           "cwd": "/tmp/worktrees/demo.52",
           "hiredAt": 1794500000000,
           "id": "w52",
+          "issue": "i52",
           "lastRun": {
             "at": 1794500120000,
             "outcome": "completed",
@@ -5081,14 +5082,13 @@
             "_tag": "resting"
           },
           "phaseText": "歇着（上一轮已完成）",
-          "issue": "i52",
-          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
             "repo": "demo"
           },
           "profile": "lab",
+          "repo": "demo",
           "role": "worker",
           "runs": 1,
           "runtime": "claude"
@@ -5100,6 +5100,7 @@
           "cwd": "/tmp/worktrees/demo.53",
           "hiredAt": 1794500000000,
           "id": "w53",
+          "issue": "i53",
           "name": "Helper w53",
           "phase": {
             "_tag": "working",
@@ -5111,14 +5112,13 @@
             "since": 1794500000000
           },
           "phaseText": "在跑命令：vp test",
-          "issue": "i53",
-          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
             "repo": "demo"
           },
           "profile": "lab",
+          "repo": "demo",
           "role": "worker",
           "runs": 0,
           "runtime": "claude"
@@ -5137,13 +5137,13 @@
             "closed": "merged"
           },
           "phaseText": "",
-          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
             "repo": "demo"
           },
           "profile": "lab",
+          "repo": "demo",
           "role": "worker",
           "runs": 0,
           "runtime": "claude"

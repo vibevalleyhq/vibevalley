@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { placeholderKinds, placeholders } from "@vibevalley/i18n";
@@ -225,16 +225,15 @@ function check(): string[] {
   return problems;
 }
 
-/** What gen would leave on disk, formatted as vp fmt leaves it. */
+/** What gen would leave on disk, formatted as vp fmt leaves it. Through stdin: a file in the tree would race the
+ * linter that the flow runs beside this check. */
 function formatted(text: string): string {
-  const tmp = join(pkg, "src", ".catalogs.check.ts");
-  writeFileSync(tmp, text);
-  try {
-    execFileSync("vp", ["fmt", relative(root, tmp)], { cwd: root, stdio: "ignore" });
-    return readFileSync(tmp, "utf8");
-  } finally {
-    unlinkSync(tmp);
-  }
+  return execFileSync("vp", ["fmt", `--stdin-filepath=${relative(root, catalogsFile)}`], {
+    cwd: root,
+    input: text,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "ignore"],
+  });
 }
 
 function find(text: string) {
