@@ -2,7 +2,18 @@
 import { context, nativeModule, untracked, type ComponentHostProps, type JSX, type Modifiers, type ViewRef } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
 
-import type { Agent, Attachment, AttachmentFile, HostMotionChoice, Missing, QrMatrix, RuntimeInfo, SettingsStatus } from "@vibevalley/protocol";
+import type {
+  Agent,
+  Attachment,
+  AttachmentFile,
+  CompareMarkdownSegment,
+  CompareSpec,
+  HostMotionChoice,
+  Missing,
+  QrMatrix,
+  RuntimeInfo,
+  SettingsStatus,
+} from "@vibevalley/protocol";
 
 import { installScrollbarTheme } from "./scrollbar";
 import { toast as pushToast, type Tone as ToastTone } from "./toasts";
@@ -156,10 +167,11 @@ export interface DesignRichNative {
   ) => JSX.Element;
 }
 
+/** The part of the native `VvCore` module design components use (`infra/rich.gen.ts`, generated from crates/rich). */
 export interface DesignCoreBridge {
-  readonly parseCompareSpec?: (raw: string) => string | null;
-  readonly splitCompareBlocks?: (text: string) => string;
-  readonly formatCompareBlock?: (specJson: string) => string | null;
+  readonly parseCompareSpec?: (raw: string) => CompareSpec | null;
+  readonly splitCompareBlocks?: (text: string) => CompareMarkdownSegment[];
+  readonly formatCompareBlock?: (spec: CompareSpec) => string;
 }
 
 type DesignRichModule = DesignRichNative & DesignCoreBridge;

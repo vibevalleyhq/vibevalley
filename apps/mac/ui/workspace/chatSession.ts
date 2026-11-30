@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import type {
   ActivitySummary,
   BoardTextToken,
@@ -29,7 +27,6 @@ import type {
   ToolDetails,
 } from "@vibevalley/protocol";
 import { PriorityValues } from "@vibevalley/protocol";
-import { BoardTextToken as BoardTextTokenSchema, jsonString } from "@vibevalley/protocol/schema";
 
 import { api, reasonOf } from "../infra/api";
 import { formatTokens } from "../infra/base/format";
@@ -92,7 +89,6 @@ export interface WorkspaceRuntimeOption {
 }
 
 const DEFAULT_EFFORTS: readonly ThoughtLevel[] = PriorityValues.filter((p): p is Exclude<Priority, "urgent"> => p !== "urgent").toReversed();
-const BoardTokenArraySchema = z.array(BoardTextTokenSchema);
 
 export function asThoughtLevel(value: string | undefined): ThoughtLevel | undefined {
   switch (value) {
@@ -241,16 +237,10 @@ export async function fetchChildTranscript(id: string, conversationId: string, l
   return outcome(api.session.childTranscript({ id, conversationId, limit }).then((t) => ({ steps: t.steps })));
 }
 
-const BoardTokenArrayJsonSchema = jsonString(BoardTokenArraySchema);
-
 /** Splits swarm board message tokens (`@mention`, `#seq`, `[done]`/`[stall]`) via Rust `VvCore`. */
 export function parseBoardTokens(text: string): BoardTextToken[] {
-  const json = coreBridge()?.parseBoardTokens?.(text);
-  if (json !== undefined) {
-    const parsed = BoardTokenArrayJsonSchema.safeParse(json);
-    if (parsed.success && parsed.data.length > 0) return parsed.data;
-  }
-  return [{ kind: "text", value: text }];
+  const tokens = coreBridge()?.parseBoardTokens?.(text);
+  return tokens !== undefined && tokens.length > 0 ? tokens : [{ kind: "text", value: text }];
 }
 
 export async function stopWorkspaceSession(id: string): Promise<Outcome> {

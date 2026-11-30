@@ -41,7 +41,7 @@ test("thin chatSession bindings forward to Rust VvCore bridge cleanly", () => {
   expect(thinkingPreview("a".repeat(20), 10)).toBe("aaaaaaaaa…");
 
   const restore = setCoreBridgeForTest({
-    parseBoardTokens: () => JSON.stringify([{ kind: "mention", value: "@verifier" }]),
+    parseBoardTokens: () => [{ kind: "mention", value: "@verifier" }],
   });
   try {
     expect(parseBoardTokens("@verifier")).toEqual([{ kind: "mention", value: "@verifier" }]);

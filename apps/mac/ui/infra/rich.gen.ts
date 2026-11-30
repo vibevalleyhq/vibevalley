@@ -2,6 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
+import type { BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock } from "@vibevalley/protocol";
 
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
@@ -389,18 +390,18 @@ export interface VvPinyinModule {
 
 /** Synchronous core computation and projection helpers exported on `"vibevalley/rich"`. */
 export interface VvCoreModule {
-  /** Parses and validates raw JSON from a fenced `compare` block into canonical JSON. */
-  parseCompareSpec: (raw: string) => string | null;
-  /** Splits Markdown text around valid fenced ` ```compare ` blocks, returning `CompareMarkdownSegment[]` JSON. */
-  splitCompareBlocks: (text: string) => string;
-  /** Serializes a validated `CompareSpec` JSON string into a fenced ` ```compare ` Markdown block. */
-  formatCompareBlock: (specJson: string) => string | null;
-  /** Parses swarm board message tokens (`BoardTextToken[]` JSON). */
-  parseBoardTokens: (text: string) => string;
+  /** Parses and validates the raw JSON of a fenced `compare` block (the user's text) into its spec. */
+  parseCompareSpec: (raw: string) => CompareSpec | null;
+  /** Splits Markdown text around valid fenced ` ```compare ` blocks. */
+  splitCompareBlocks: (text: string) => CompareMarkdownSegment[];
+  /** A spec as a fenced ` ```compare ` Markdown block. */
+  formatCompareBlock: (spec: CompareSpec) => string;
+  /** Splits swarm board message text into its tokens. */
+  parseBoardTokens: (text: string) => BoardTextToken[];
   /** Strips internal orchestrator prompt-injection scaffolding for collapsed trajectory rows. */
   collapsedStepSummary: (stepType: string, body: string) => string;
-  /** Converts Markdown text into a canonical `DocBlock[]` JSON array via `vibevalley_core::note::doc::markdown_to_blocks`. */
-  markdownToBlocks: (markdown: string) => string;
+  /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
+  markdownToBlocks: (markdown: string) => DocBlock[];
 }
 
 /** Native SVG & PNG export helpers for charts and Mermaid diagrams, registered on `"vibevalley/rich"`. */

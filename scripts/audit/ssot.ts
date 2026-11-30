@@ -152,7 +152,7 @@ export const RULES: readonly Rule[] = [
     id: "contract-codec-in-app",
     holds: "pages do not import generated Zod codecs: everything they read is already typed (ratchet, untrusted inputs only)",
     fix: "drop the decode and use the typed value; for an input from outside the process (a dropped file, storage), keep it and say why",
-    budget: 19,
+    budget: 17,
     scan: () => codecImportsIn(appCode()),
   },
   {
@@ -166,7 +166,7 @@ export const RULES: readonly Rule[] = [
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 247,
+    budget: 241,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
 ];

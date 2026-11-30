@@ -47,13 +47,13 @@ test("compareModel delegates parse/split/format cleanly to Rust VvCore bridge", 
   const restore = setCoreBridgeForTest({
     parseCompareSpec: (raw) => {
       seenRaw = raw;
-      return JSON.stringify(spec);
+      return spec;
     },
     splitCompareBlocks: (text) => {
       seenSplit = text;
-      return JSON.stringify([{ kind: "compare", raw: JSON.stringify(spec), spec }]);
+      return [{ kind: "compare", raw: JSON.stringify(spec), spec }];
     },
-    formatCompareBlock: (specJson) => `\`\`\`compare\n${specJson}\n\`\`\``,
+    formatCompareBlock: (given) => `\`\`\`compare\n${JSON.stringify(given)}\n\`\`\``,
   });
   try {
     expect(parseCompareSpec("{}")).toEqual(spec);
