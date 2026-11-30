@@ -432,8 +432,8 @@ export abstract class VibeValleyApiMethods {
       unfurl: (a: T.NoteEmbedUnfurlRequest, options?: { signal?: AbortSignal }): Promise<T.EmbedMeta> => this.call("note.embed.unfurl", a, options),
     },
     export: {
-      /** Exports a `doc` note to a publication-grade vector PDF via Typst. */
-      pdf: (a: T.NoteExportPdfRequest, options?: { signal?: AbortSignal }): Promise<T.NoteExportPdfResult> => this.call("note.export.pdf", a, options),
+      /** Exports a `doc` note to one self-contained, print-ready HTML file; printing it from a browser makes the PDF. */
+      html: (a: T.NoteExportHtmlRequest, options?: { signal?: AbortSignal }): Promise<T.NoteExportHtmlResult> => this.call("note.export.html", a, options),
     },
     file: {
       /** Lists files (`manifest.json`, `structure/*`, `asset/*`) inside a note directory. */

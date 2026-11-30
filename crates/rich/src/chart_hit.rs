@@ -585,11 +585,6 @@ impl VvRichExport {
         }
     }
 
-    /// Compiles a standalone Typst snippet to SVG + retina PNG preview and structured diagnostics.
-    pub fn render_typst_svg(source: String, note_dir: Option<String>, dark: bool, max_width: Option<f64>) -> String {
-        crate::typst::render_typst_svg_json(&source, note_dir.as_deref(), dark, max_width)
-    }
-
     /// Typesets a LaTeX formula and returns `{ ok }` or `{ ok: false, error }` so editors can show why it stays source.
     pub fn check_math(source: String, display: bool) -> String {
         match crate::math::math_render_error(&source, display) {

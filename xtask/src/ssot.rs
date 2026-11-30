@@ -1467,7 +1467,7 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
 const DOC_BLOCKS_LOOP_ALLOWLIST: &[&str] = &[
     "crates/core/src/note/doc.rs",
     "crates/core/src/collab/doc.rs",
-    "crates/engines/typst/src/doc_to_typst.rs",
+    "crates/engines/export/src/html.rs",
     "apps/mac/ui/features/note/doc/docOps.ts",
     "apps/mac/ui/features/note/PresenterPage.tsx",
 ];

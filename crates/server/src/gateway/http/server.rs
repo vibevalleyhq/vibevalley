@@ -160,7 +160,7 @@ fn authenticated_api_routes() -> Router<HttpState> {
         .route("/api/v1/issue/watch/{id}", get(issue_watch).post(command))
         .route("/api/v1/attachment/{id}", get(attachment).post(command))
         .route("/api/v1/note/{id}/cover", get(note_cover).post(command))
-        .route("/api/v1/note/{id}/export.pdf", get(note_export_pdf).post(command))
+        .route("/api/v1/note/{id}/export.html", get(note_export_html).post(command))
         .route(
             "/api/v1/media/input/{id}/content",
             get(media::content)
@@ -505,23 +505,23 @@ async fn note_cover(State(state): State<HttpState>, AuthenticatedQuery(ctx): Aut
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NoteExportPdfQuery {
+struct NoteExportHtmlQuery {
     version: Option<i64>,
     preset: Option<String>,
     include_speaker_notes: Option<bool>,
 }
 
 #[derive(serde::Deserialize)]
-struct NoteExportPdfReply {
+struct NoteExportHtmlReply {
     path: String,
     filename: String,
 }
 
-async fn note_export_pdf(
+async fn note_export_html(
     State(state): State<HttpState>,
     AuthenticatedQuery(ctx): AuthenticatedQuery,
     Path(id): Path<String>,
-    Query(query): Query<NoteExportPdfQuery>,
+    Query(query): Query<NoteExportHtmlQuery>,
     headers: HeaderMap,
 ) -> Response {
     let mut payload = serde_json::Map::new();
@@ -535,19 +535,19 @@ async fn note_export_pdf(
     if let Some(notes) = query.include_speaker_notes {
         payload.insert("includeSpeakerNotes".to_owned(), Value::Bool(notes));
     }
-    let envelope = state.server.call_with_async(ctx, "note.export.pdf".into(), Value::Object(payload)).await;
+    let envelope = state.server.call_with_async(ctx, "note.export.html".into(), Value::Object(payload)).await;
     if envelope.biz_code != 0 {
         return reply(envelope);
     }
-    let Some(exported) = envelope.data.and_then(|d| serde_json::from_value::<NoteExportPdfReply>(d).ok()) else {
-        return refuse(BizCode::InternalError, "note.export.pdf answered no path");
+    let Some(exported) = envelope.data.and_then(|d| serde_json::from_value::<NoteExportHtmlReply>(d).ok()) else {
+        return refuse(BizCode::InternalError, "note.export.html answered no path");
     };
     let spec = FileRangeSpec {
         path: std::path::Path::new(&exported.path),
-        content_type: "application/pdf",
+        content_type: "text/html; charset=utf-8",
         filename: &exported.filename,
         cache_control: "private, no-cache",
-        truncated_msg: "exported pdf truncated",
+        truncated_msg: "exported html truncated",
     };
     match serve_file_range(&headers, spec).await {
         Ok(response) => response,

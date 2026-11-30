@@ -498,16 +498,6 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             if let Some(raw_lang) = lang.as_deref() {
                 let mut parts = raw_lang.splitn(2, char::is_whitespace);
                 let head = parts.next().unwrap_or("");
-                if head.eq_ignore_ascii_case("typst") {
-                    let title = parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-                    blocks.push(DocBlock {
-                        id: next_id(idx),
-                        kind: BlockKind::Typst { source: code, title },
-                        collapsed: None,
-                        children: None,
-                    });
-                    continue;
-                }
                 if head.eq_ignore_ascii_case("svg-artifact") || head.eq_ignore_ascii_case("svgartifact") {
                     let title = parts.next().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
                     if let Ok(parsed) = serde_json::from_str::<DocBlock>(&code)
@@ -954,14 +944,6 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
                 out.push(format!("${expression}$"));
             }
         }
-        BlockKind::Typst { source, title } => {
-            let clean_title = title.as_deref().map(str::trim).filter(|s| !s.is_empty());
-            if let Some(t) = clean_title {
-                out.push(format!("```typst {t}\n{source}\n```"));
-            } else {
-                out.push(format!("```typst\n{source}\n```"));
-            }
-        }
         BlockKind::SvgArtifact {
             title,
             svg_markup,
@@ -1115,7 +1097,6 @@ fn collect_block_links(block: &DocBlock, out: &mut Vec<NoteLinkRef>) {
         | BlockKind::Embed { .. }
         | BlockKind::Toc { .. }
         | BlockKind::Math { .. }
-        | BlockKind::Typst { .. }
         | BlockKind::MotionScene { .. }
         | BlockKind::Widget { .. }
         | BlockKind::Divider => {}
@@ -1162,7 +1143,7 @@ pub fn block_primary_text(kind: &BlockKind) -> Option<&str> {
         | BlockKind::Toggle { text, .. } => Some(text.as_str()),
         BlockKind::Code { code, .. } => Some(code.as_str()),
         BlockKind::Math { expression, .. } => Some(expression.as_str()),
-        BlockKind::Typst { source, .. } | BlockKind::Diagram { source, .. } => Some(source.as_str()),
+        BlockKind::Diagram { source, .. } => Some(source.as_str()),
         BlockKind::List { .. }
         | BlockKind::Kpi { .. }
         | BlockKind::Chart { .. }
@@ -1196,7 +1177,7 @@ pub fn block_primary_text_mut(kind: &mut BlockKind) -> Option<&mut String> {
         | BlockKind::Toggle { text, .. } => Some(text),
         BlockKind::Code { code, .. } => Some(code),
         BlockKind::Math { expression, .. } => Some(expression),
-        BlockKind::Typst { source, .. } | BlockKind::Diagram { source, .. } => Some(source),
+        BlockKind::Diagram { source, .. } => Some(source),
         BlockKind::List { .. }
         | BlockKind::Kpi { .. }
         | BlockKind::Chart { .. }
@@ -1448,7 +1429,7 @@ fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
                 words += item.split_whitespace().count() as u32;
             }
         }
-        BlockKind::Code { code, .. } | BlockKind::Typst { source: code, .. } => {
+        BlockKind::Code { code, .. } => {
             words += code.split_whitespace().count() as u32;
         }
         BlockKind::PageBreak { .. } => {
@@ -1832,26 +1813,6 @@ mod tests {
         let compare_reparsed = markdown_to_blocks(&compare_exported);
         assert_eq!(compare_reparsed.len(), 1);
         assert_eq!(compare_reparsed[0].kind, blocks[4].kind);
-    }
-
-    #[test]
-    fn typst_blocks_roundtrip_markdown_cleanly() {
-        let md = "```typst Architecture Theorem\n= Typst Section\n$ E = m c^2 $\n```\n\n```typst\n#table(columns: 2, [A], [B])\n```";
-        let blocks = markdown_to_blocks(md);
-        assert_eq!(blocks.len(), 2);
-        assert!(matches!(
-            &blocks[0].kind,
-            BlockKind::Typst { source, title } if title.as_deref() == Some("Architecture Theorem") && source.contains("= Typst Section")
-        ));
-        assert!(matches!(
-            &blocks[1].kind,
-            BlockKind::Typst { source, title } if title.is_none() && source.contains("#table")
-        ));
-        let exported = blocks_to_markdown(&blocks);
-        let reparsed = markdown_to_blocks(&exported);
-        assert_eq!(reparsed.len(), 2);
-        assert_eq!(reparsed[0].kind, blocks[0].kind);
-        assert_eq!(reparsed[1].kind, blocks[1].kind);
     }
 
     #[test]

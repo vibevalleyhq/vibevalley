@@ -438,8 +438,6 @@ export interface VvRichExportModule {
   exportDiagram: (source: string, dark: boolean, includePng: boolean) => string;
   /** Renders a Mermaid preview SVG payload (used by interactive split editor & lightbox). */
   renderDiagramPreview: (source: string, dark: boolean) => string;
-  /** Compiles a standalone Typst snippet to SVG + retina PNG preview and structured diagnostics. */
-  renderTypstSvg: (source: string, noteDir: string | null | undefined, dark: boolean, maxWidth?: number | null) => string;
   /** Typesets a LaTeX formula and returns `{ ok }` or `{ ok: false, error }` so editors can show why it stays source. */
   checkMath: (source: string, display: boolean) => string;
   /**

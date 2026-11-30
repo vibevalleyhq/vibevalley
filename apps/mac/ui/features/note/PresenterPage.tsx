@@ -55,8 +55,6 @@ function summarizeBlock(block: DocBlock): string {
       return block.title ?? "Chart";
     case "math":
       return block.expression;
-    case "typst":
-      return block.title ?? block.source.split("\n")[0] ?? "Typst";
     case "svgArtifact":
       return block.title ?? "Interactive SVG";
     case "embed":

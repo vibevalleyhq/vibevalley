@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand, ValueEnum};
 use vibevalley_protocol::{
     BaseCellValue, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, DocBlock, EntityKind, EntityLinkListRequest, Note, NoteCoverSetRequest,
-    NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteExportPdfRequest, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileEncoding,
-    NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult, NoteGetInput, NoteHistoryCompactRequest,
-    NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteListRequest,
-    NotePdfPreset, NoteReadRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteSuggestionListInput, NoteTreeMoveRequest, NoteType,
-    NoteTypeReadRequest, NoteUpdateRequest, NoteVersionRequest, Suggestion, SuggestionChange, ops,
+    NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteExportHtmlRequest, NoteExportPreset, NoteFileDeleteRequest, NoteFileDeleteResult,
+    NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult, NoteGetInput,
+    NoteHistoryCompactRequest, NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryRestoreRequest,
+    NoteHistoryUndoOriginRequest, NoteListRequest, NoteReadRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteSuggestionListInput,
+    NoteTreeMoveRequest, NoteType, NoteTypeReadRequest, NoteUpdateRequest, NoteVersionRequest, Suggestion, SuggestionChange, ops,
 };
 
 use crate::client::{Client, Done, Failure};
@@ -78,21 +78,21 @@ impl From<LinkEntityKindArg> for EntityKind {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum NoteExportFormatArg {
-    Pdf,
+    Html,
     Md,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum NotePdfPresetArg {
+pub enum NoteExportPresetArg {
     Doc,
     Slides,
 }
 
-impl From<NotePdfPresetArg> for NotePdfPreset {
-    fn from(value: NotePdfPresetArg) -> Self {
+impl From<NoteExportPresetArg> for NoteExportPreset {
+    fn from(value: NoteExportPresetArg) -> Self {
         match value {
-            NotePdfPresetArg::Doc => NotePdfPreset::Doc,
-            NotePdfPresetArg::Slides => NotePdfPreset::Slides,
+            NoteExportPresetArg::Doc => NoteExportPreset::Doc,
+            NoteExportPresetArg::Slides => NoteExportPreset::Slides,
         }
     }
 }
@@ -137,19 +137,19 @@ pub enum NoteAction {
         #[arg(long)]
         version: Option<i64>,
     },
-    /// Export a `doc` note to vector PDF or Markdown
+    /// Export a `doc` note to print-ready HTML (print it from a browser to get a PDF) or Markdown
     #[command(
-        after_help = "Examples:\n  vibevalley note export n1 --format pdf --preset doc -o report.pdf\n  vibevalley note export n1 --format pdf --preset slides --speaker-notes -o deck.pdf"
+        after_help = "Examples:\n  vibevalley note export n1 --format html --preset doc -o report.html\n  vibevalley note export n1 --format html --preset slides --speaker-notes -o deck.html"
     )]
     Export {
         /// Note id
         note: String,
-        /// Export format (`pdf` or `md`)
-        #[arg(long, value_enum, default_value_t = NoteExportFormatArg::Pdf)]
+        /// Export format (`html` or `md`)
+        #[arg(long, value_enum, default_value_t = NoteExportFormatArg::Html)]
         format: NoteExportFormatArg,
-        /// PDF layout preset (`doc` or `slides`)
-        #[arg(long, value_enum, default_value_t = NotePdfPresetArg::Doc)]
-        preset: NotePdfPresetArg,
+        /// Page layout (`doc` or `slides`)
+        #[arg(long, value_enum, default_value_t = NoteExportPresetArg::Doc)]
+        preset: NoteExportPresetArg,
         /// Include presenter speaker notes (when `--preset slides`)
         #[arg(long)]
         speaker_notes: bool,
@@ -651,13 +651,14 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             version,
             output,
         } => match format {
-            NoteExportFormatArg::Pdf => {
+            NoteExportFormatArg::Html => {
                 let res = client
-                    .ask::<ops::NoteExportPdf>(&NoteExportPdfRequest {
+                    .ask::<ops::NoteExportHtml>(&NoteExportHtmlRequest {
                         id: note,
                         version,
                         preset: Some(preset.into()),
                         include_speaker_notes: speaker_notes.then_some(true),
+                        print: None,
                     })
                     .await?;
                 if let Some(out_path) = output {
@@ -665,9 +666,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                     std::fs::write(&out_path, &bytes)
                         .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
                 }
-                client.output.show(&res, |r| {
-                    format!("{}  {} pages  {} bookmarks  {}B", r.path, r.page_count, r.bookmark_count, r.bytes)
-                });
+                client.output.show(&res, |r| format!("{}  {}B", r.path, r.bytes));
                 Ok(())
             }
             NoteExportFormatArg::Md => {

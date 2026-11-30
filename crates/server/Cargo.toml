@@ -80,9 +80,9 @@ vibevalley-git = { version = "0.1.0", path = "../git" }
 vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
 vibevalley-kit = { workspace = true, features = ["storage-fs", "storage-s3", "db-sql", "net-client", "net-gateway"] }
 vibevalley-mcp = { workspace = true }
+vibevalley-export = { path = "../engines/export" }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
 vibevalley-runtime = { version = "0.1.0", path = "../runtime" }
-vibevalley-typst = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]

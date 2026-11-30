@@ -2794,7 +2794,6 @@ export const catalogs = {
           embed: { label: "外部富嵌入", desc: "YouTube、B站、X 与网页隐私门面卡片" },
           toc: { label: "目录", desc: "根据标题实时生成大纲" },
           math: { label: "数学公式", desc: "LaTeX 公式块" },
-          typst: { label: "Typst 高阶排版", desc: "复杂公式推导、三线表与论文级矢量排版块" },
           svgArtifact: { label: "交互式架构画布", desc: "可点击分步导览的 SVG 架构图并联动控件" },
           motionScene: { label: "Dolly 2D 动效", desc: "WebView 矢量场景树与单帧时间轴动效" },
           columns: { label: "分栏布局", desc: "并排 2–4 栏排版" },
@@ -3133,24 +3132,15 @@ export const catalogs = {
         dismiss: "收起",
         imported: "已导入笔记资源目录",
       },
-      typst: {
-        titlePlaceholder: "Typst 模块标题（可选）",
-        editSource: "编辑源码",
-        done: "完成预览",
-        diagnostics: "第 {line} 行第 {col} 列：{message}",
-        rendering: "正在排版…",
-        snippetMath: "多行推导",
-        snippetTable: "三线表",
-        snippetAlgo: "算法框",
-        snippetPlot: "矢量框图",
-      },
       export: {
         pdfDoc: "导出 PDF 文档",
         pdfSlides: "导出 PDF 演示讲义",
+        html: "导出 HTML",
         markdown: "导出 Markdown",
         longPng: "导出长图",
-        pdfReady: "PDF 已导出（{pages} 页）",
+        printReady: "已在浏览器中打开：在打印对话框里选「存储为 PDF」",
         pngReady: "长图已导出",
+        htmlReady: "HTML 已导出",
       },
       svgStage: {
         titlePlaceholder: "架构画布标题（可选）",
@@ -7422,7 +7412,6 @@ export const catalogs = {
           embed: { label: "Rich Embed", desc: "YouTube, Bilibili, X/Twitter, and Web privacy facade card" },
           toc: { label: "Table of Contents", desc: "Live outline from document headings" },
           math: { label: "Math Formula", desc: "LaTeX equation block" },
-          typst: { label: "Typst Typesetting", desc: "Publication-grade equations, three-line tables, and vector layouts" },
           svgArtifact: { label: "Interactive SVG Stage", desc: "Walkthrough SVG architecture diagram with linked widgets" },
           motionScene: { label: "Dolly 2D Motion", desc: "Deterministic 2D scene tree & SVG animation in WebView" },
           columns: { label: "Columns", desc: "Side-by-side 2-4 column layout" },
@@ -7768,24 +7757,15 @@ export const catalogs = {
         dismiss: "Dismiss",
         imported: "Imported into note assets",
       },
-      typst: {
-        titlePlaceholder: "Typst section title (optional)",
-        editSource: "Edit Source",
-        done: "Done",
-        diagnostics: "Line {line}, Col {col}: {message}",
-        rendering: "Typesetting…",
-        snippetMath: "Aligned Math",
-        snippetTable: "Booktabs Table",
-        snippetAlgo: "Algorithm Box",
-        snippetPlot: "Vector Diagram",
-      },
       export: {
         pdfDoc: "Export PDF (Document)",
         pdfSlides: "Export PDF (Slides)",
+        html: "Export HTML",
         markdown: "Export Markdown",
         longPng: "Export Long PNG",
-        pdfReady: "Exported PDF ({pages} pages)",
+        printReady: "Opened in your browser: choose “Save as PDF” in the print dialog",
         pngReady: "Exported PNG snapshot",
+        htmlReady: "Exported HTML",
       },
       svgStage: {
         titlePlaceholder: "Stage title (optional)",
@@ -12265,8 +12245,6 @@ export interface Messages {
   "web.note.doc.slash.todo.label": undefined;
   "web.note.doc.slash.toggle.desc": undefined;
   "web.note.doc.slash.toggle.label": undefined;
-  "web.note.doc.slash.typst.desc": undefined;
-  "web.note.doc.slash.typst.label": undefined;
   "web.note.doc.slash.widget.desc": undefined;
   "web.note.doc.slash.widget.label": undefined;
   "web.note.doc.slashCat.basic": undefined;
@@ -12323,12 +12301,14 @@ export interface Messages {
   "web.note.embed.unloadPlayer": undefined;
   "web.note.embed.upgradeCard": undefined;
   "web.note.embed.upgradePlayer": undefined;
+  "web.note.export.html": undefined;
+  "web.note.export.htmlReady": undefined;
   "web.note.export.longPng": undefined;
   "web.note.export.markdown": undefined;
   "web.note.export.pdfDoc": undefined;
-  "web.note.export.pdfReady": { readonly pages: string | number };
   "web.note.export.pdfSlides": undefined;
   "web.note.export.pngReady": undefined;
+  "web.note.export.printReady": undefined;
   "web.note.fallback.retry": undefined;
   "web.note.fallback.title": undefined;
   "web.note.files.codeMode": undefined;
@@ -12446,15 +12426,6 @@ export interface Messages {
   "web.note.types.canvas": undefined;
   "web.note.types.doc": undefined;
   "web.note.types.media": undefined;
-  "web.note.typst.diagnostics": { readonly col: string | number; readonly line: string | number; readonly message: string | number };
-  "web.note.typst.done": undefined;
-  "web.note.typst.editSource": undefined;
-  "web.note.typst.rendering": undefined;
-  "web.note.typst.snippetAlgo": undefined;
-  "web.note.typst.snippetMath": undefined;
-  "web.note.typst.snippetPlot": undefined;
-  "web.note.typst.snippetTable": undefined;
-  "web.note.typst.titlePlaceholder": undefined;
   "web.note.whiteboard.arrow": undefined;
   "web.note.whiteboard.body": undefined;
   "web.note.whiteboard.card": undefined;

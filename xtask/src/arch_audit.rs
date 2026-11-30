@@ -91,8 +91,7 @@ pub const MAC_JSON_SLICE_DECODE_CEILING: usize = 0;
 /// Shrink-only ceiling for non-test `rasterize_svg_to_png_data_url(` calls or
 /// `"data:image/png;base64"` construction outside functions whose name contains `export`
 /// (and outside the `rasterize_svg_to_png_data_url` helper definition itself).
-/// Ratcheted at 1 (`crates/rich/src/typst.rs::render_typst_svg_json`); Wave 3 tightens to 0.
-pub const NON_EXPORT_PNG_DATA_URL_CEILING: usize = 1;
+pub const NON_EXPORT_PNG_DATA_URL_CEILING: usize = 0;
 
 /// Default non-test code line ceiling for `mod.rs` facade files across `crates/**/src/` and `apps/mac/src/`.
 pub const MOD_RS_NON_TEST_LINE_CEILING: usize = 200;
@@ -3646,34 +3645,25 @@ mod tests {
         assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
         assert_eq!(clean.non_export_png_data_url_count, 0);
 
-        // One non-export site matches the Wave 2 ratchet ceiling (1) under strict(), but fails ceiling 0.
+        // Under strict() the ceiling is 0: one non-export site fails.
         dir.write(
-            "crates/rich/src/typst.rs",
+            "crates/rich/src/thumb.rs",
             r#"use crate::chart_hit::rasterize_svg_to_png_data_url;
-pub fn render_typst_svg_json(svg: &str) -> Option<String> {
+pub fn render_thumb_json(svg: &str) -> Option<String> {
     rasterize_svg_to_png_data_url(svg, 2.0).ok()
 }
 "#,
         );
-        let at_ratchet = audit_server_architecture_strict(&dir.0).unwrap();
-        assert_eq!(at_ratchet.non_export_png_data_url_count, 1);
-        assert!(
-            at_ratchet.violations.is_empty(),
-            "expected 0 violations at ceiling 1, got: {:?}",
-            at_ratchet.violations
-        );
+        let one = audit_server_architecture_strict(&dir.0).unwrap();
+        assert_eq!(one.non_export_png_data_url_count, 1);
+        assert_eq!(tags(&one.violations), vec!["no-non-export-png-data-url@crates/rich/src/thumb.rs:3"]);
 
-        let zero_fail = audit_server_architecture_with_config(
-            &dir.0,
-            ArchAuditConfig {
-                non_export_png_data_url_ceiling: 0,
-                ..ArchAuditConfig::strict()
-            },
-        )
-        .unwrap();
-        assert_eq!(tags(&zero_fail.violations), vec!["no-non-export-png-data-url@crates/rich/src/typst.rs:3"]);
-
-        // Adding a second non-export site (direct data:image/png;base64 construction) exceeds strict ceiling 1.
+        // A raised ceiling admits it; a second site (direct data:image/png;base64 construction) goes over again.
+        let raised = ArchAuditConfig {
+            non_export_png_data_url_ceiling: 1,
+            ..ArchAuditConfig::strict()
+        };
+        assert!(audit_server_architecture_with_config(&dir.0, raised).unwrap().violations.is_empty());
         dir.write(
             "crates/rich/src/preview.rs",
             r#"pub fn build_preview_uri(b64: &str) -> String {
@@ -3681,12 +3671,12 @@ pub fn render_typst_svg_json(svg: &str) -> Option<String> {
 }
 "#,
         );
-        let dirty = audit_server_architecture_strict(&dir.0).unwrap();
+        let dirty = audit_server_architecture_with_config(&dir.0, raised).unwrap();
         assert_eq!(dirty.non_export_png_data_url_count, 2);
         assert_eq!(tags(&dirty.violations), vec!["no-non-export-png-data-url@crates/rich/src/preview.rs:2"]);
         assert_eq!(dirty.violations[0].details.len(), 2);
         assert!(dirty.violations[0].details.iter().any(|d| d.contains("crates/rich/src/preview.rs:2")));
-        assert!(dirty.violations[0].details.iter().any(|d| d.contains("crates/rich/src/typst.rs:3")));
+        assert!(dirty.violations[0].details.iter().any(|d| d.contains("crates/rich/src/thumb.rs:3")));
     }
 
     #[test]

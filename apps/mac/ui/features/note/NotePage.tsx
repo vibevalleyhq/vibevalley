@@ -28,7 +28,7 @@ import { useRouter, useSearch } from "../../infra/router";
 import { activeNoteType, contentSidebarOpen, isPinned, openTemplatePicker, togglePinned } from "../../infra/state/contentNav";
 import { BlockDocView } from "./BlockDocView";
 import { CollabToolbar } from "./CollabToolbar";
-import { exportNoteLongPng, exportNotePdf } from "./exportNote";
+import { exportNoteHtml, exportNoteLongPng, exportNotePdf } from "./exportNote";
 import { HistoryPanel } from "./HistoryPanel";
 import { InstallAppletModal, useInstalledNoteApplet } from "./InstallAppletModal";
 import { kindLabel, noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNote, useNotes } from "./NoteCard";
@@ -516,6 +516,14 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 >
                   <Icon name="presenter" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfSlides")}</Text>
+                </MenuItem>
+                <MenuItem
+                  testID="note-export-html"
+                  onSelect={() => void exportNoteHtml(props.note, { version: effectiveVersion() }).catch((e) => toast(reasonOf(e), "bad"))}
+                  class={menuItemClass}
+                >
+                  <Icon name="web" size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.html")}</Text>
                 </MenuItem>
                 <MenuItem
                   testID="note-export"

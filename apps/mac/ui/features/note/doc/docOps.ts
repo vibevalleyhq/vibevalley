@@ -32,7 +32,6 @@ type SlashI18nId =
   | "bookmark"
   | "toc"
   | "math"
-  | "typst"
   | "svgArtifact"
   | "embed"
   | "motionScene"
@@ -230,16 +229,6 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     shortcut: "$$",
     icon: "understand",
     keywords: ["math", "latex", "formula", "equation", "gongshi"],
-  },
-  {
-    key: "typst",
-    type: "typst",
-    category: "structure",
-    labelKey: "web.note.doc.slash.typst.label",
-    descKey: "web.note.doc.slash.typst.desc",
-    shortcut: "```typst",
-    icon: "notes",
-    keywords: ["typst", "pdf", "typeset", "latex", "paiban"],
   },
   {
     key: "svgArtifact",
@@ -496,13 +485,6 @@ export function createDefaultBlock(
       return { id, type: "toc", maxLevel: 3 };
     case "math":
       return { id, type: "math", expression: "E = mc^2", display: true };
-    case "typst":
-      return {
-        id,
-        type: "typst",
-        title: "Typst",
-        source: "= Typst\n$ sum_(k=1)^n k = (n(n+1)) / 2 $",
-      };
     case "svgArtifact":
       return {
         id,
@@ -724,9 +706,6 @@ export function matchMarkdownInputRule(text: string, blockId: string, onEnter = 
     const lang = (fenceMatch?.[1] ?? "").trim();
     if (lang.toLowerCase() === "mermaid") {
       return { block: { id: blockId, type: "diagram", source: "flowchart LR\n  A --> B" } };
-    }
-    if (lang.toLowerCase() === "typst") {
-      return { block: { id: blockId, type: "typst", source: "" } };
     }
     if (lang.toLowerCase() === "svg-artifact" || lang.toLowerCase() === "svgartifact") {
       return { block: createDefaultBlock("svgArtifact", { id: blockId }) };
@@ -992,8 +971,6 @@ function extractBlockText(block: DocBlock): string {
       return block.code;
     case "math":
       return block.expression;
-    case "typst":
-      return block.source;
     case "svgArtifact":
       return block.title ?? "";
     case "embed":
@@ -1076,8 +1053,6 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
       return { id: block.id, type: "code", language: block.type === "code" ? block.language : "plaintext", code: text, ...extra };
     case "math":
       return { id: block.id, type: "math", expression: text, display: true, ...extra };
-    case "typst":
-      return { id: block.id, type: "typst", source: text || "= Typst\n", ...extra };
     case "diagram":
       return { id: block.id, type: "diagram", source: text || "flowchart LR\n  A --> B", ...extra };
     default:
@@ -1923,9 +1898,6 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
         break;
       case "math":
         wordCount += countTextWords(b.expression);
-        break;
-      case "typst":
-        wordCount += countTextWords(b.source);
         break;
       case "svgArtifact":
         wordCount += countTextWords(b.title);
@@ -2861,7 +2833,6 @@ function primaryTextOfBlock(block: DocBlock): string | undefined {
       return block.code;
     case "math":
       return block.expression;
-    case "typst":
     case "diagram":
       return block.source;
     default:
@@ -2914,7 +2885,6 @@ function withPrimaryText(block: DocBlock, text: string): DocBlock {
       return { ...block, code: text };
     case "math":
       return { ...block, expression: text };
-    case "typst":
     case "diagram":
       return { ...block, source: text };
     default:

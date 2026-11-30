@@ -19,7 +19,7 @@ use vibevalley_i18n::{list, t};
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, EmbedMeta, EntityKind, EntityLinkListRequest, EntityLinkListResult, EntityRef, Note as Wire, NoteAssetImportRequest,
     NoteAssetImportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteContent, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest,
-    NoteEmbedUnfurlRequest, NoteEvent, NoteExportPdfRequest, NoteExportPdfResult, NoteFileContent, NoteFileDeleteRequest, NoteFileDeleteResult,
+    NoteEmbedUnfurlRequest, NoteEvent, NoteExportHtmlRequest, NoteExportHtmlResult, NoteFileContent, NoteFileDeleteRequest, NoteFileDeleteResult,
     NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileListResult, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult,
     NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteLinkRef, NoteListRequest, NotePresenceEvent, NotePreview, NoteRequest,
     NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteType, NoteUpdateRequest, NoteVersion, NoteVersionRequest, Preview,
@@ -391,8 +391,8 @@ impl Manager {
         super::asset_import::import_asset_async(self, req).await
     }
 
-    pub async fn export_pdf_async(&self, req: &NoteExportPdfRequest) -> Result<NoteExportPdfResult, ApiError> {
-        super::export::export_pdf_async(self, req).await
+    pub async fn export_html_async(&self, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
+        super::export::export_html_async(self, req).await
     }
 
     pub async fn unfurl_embed_async(&self, req: &NoteEmbedUnfurlRequest) -> Result<EmbedMeta, ApiError> {
