@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use portable_pty::CommandBuilder;
+use crate::command::CommandBuilder;
 
 pub const ENV_TERM_HISTORY_FILE: &str = "VV_TERM_HISTORY_FILE";
 pub const ENV_ORIG_ZDOTDIR: &str = "VV_ORIG_ZDOTDIR";
