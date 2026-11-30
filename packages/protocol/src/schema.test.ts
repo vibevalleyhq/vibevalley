@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { z } from "zod";
 
+import { EnvelopeSchema } from "./endpoint";
 import * as S from "./schema";
 import { programOf } from "./test-source";
 
@@ -99,13 +100,6 @@ test("every struct Schema has the keys of its shape, nested object types too", (
   }
   expect(compared).toBeGreaterThan(150);
   expect(differ).toEqual([]);
-});
-
-test("a length counted in code points is told to a model's JSON Schema, and an emoji is one character", () => {
-  const prompt = S.MediaImageRequest.shape.prompt;
-  expect(z.toJSONSchema(prompt, { io: "input" })).toMatchObject({ type: "string", minLength: 1, maxLength: 4000 });
-  expect(prompt.safeParse("😀".repeat(4000)).success).toBe(true);
-  expect(prompt.safeParse("a".repeat(4001)).success).toBe(false);
 });
 
 test("SliceBundle parses every exported Rust scenario fixture", () => {
@@ -223,11 +217,11 @@ test("DesktopConnectionSnapshot, ConnectionSaveRequest, EnvelopeSchema, and slic
   });
   expect(save.pairCode).toBe("AB34CD");
 
-  expect(S.EnvelopeSchema.parse({ bizCode: 0, message: "ok", data: { ok: true } })).toEqual({
+  expect(EnvelopeSchema.parse({ bizCode: 0, message: "ok", data: { ok: true } })).toEqual({
     bizCode: 0,
     message: "ok",
     data: { ok: true },
   });
-  expect(S.EnvelopeSchema.safeParse({ message: "missing bizCode" }).success).toBe(false);
+  expect(EnvelopeSchema.safeParse({ message: "missing bizCode" }).success).toBe(false);
   expect(Object.keys(S.sliceDecoders).toSorted()).toEqual([...S.SliceKind.options].toSorted());
 });

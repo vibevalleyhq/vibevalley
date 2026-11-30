@@ -1,5 +1,5 @@
 import type { Endpoint } from "../endpoint";
-import * as S from "./schema";
+import * as S from "../schema";
 import type * as T from "./shapes.gen";
 
 export interface ProviderHandlers {

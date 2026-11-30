@@ -3,7 +3,7 @@ import { cleanup, host, signal, type Signal } from "nsh";
 import { z } from "zod";
 
 import type { ConnectionSaveRequest, Envelope, LiveEvent, SessionWatchEvent, SliceKind, SliceMap } from "@vibevalley/protocol";
-import { BizCode } from "@vibevalley/protocol/api";
+import { BizCode, EnvelopeSchema } from "@vibevalley/protocol/api";
 import {
   type AppletInstallInput,
   AppletOpenResult,
@@ -22,7 +22,7 @@ import {
   NoteAppletInfo,
   ThemeChoice,
 } from "@vibevalley/protocol/host";
-import { DesktopConnectionSnapshot as DesktopConnectionSnapshotSchema, EnvelopeSchema, sliceDecoders } from "@vibevalley/protocol/schema";
+import { DesktopConnectionSnapshot as DesktopConnectionSnapshotSchema, sliceDecoders } from "@vibevalley/protocol/schema";
 
 import { readHostViewName } from "./hostParams";
 

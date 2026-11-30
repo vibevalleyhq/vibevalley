@@ -1,10 +1,9 @@
 import { z } from "zod";
 
 import { VibeValleyApiError } from "../client";
-import { LiveEvent, sliceDecoders } from "../core/schema";
 import type { LiveEvent as LiveEventShape, SliceKind, SliceMap } from "../core/shapes";
 import { ApiErrorEnvelope, apiSuccessEnvelope, BizCode, bizCodeMeta, type Envelope, EnvelopeSchema, pathOf } from "../endpoint";
-import { RemotePairExchangeResult } from "./schema";
+import { LiveEvent, RemotePairExchangeResult, sliceDecoders } from "../schema";
 import type { RemotePairExchangeRequest, RemotePairExchangeResult as RemotePairExchangeResultShape } from "./shapes.gen";
 
 export type RemoteConnectionState = "connecting" | "connected" | "reconnecting" | "unauthorized" | "offline";

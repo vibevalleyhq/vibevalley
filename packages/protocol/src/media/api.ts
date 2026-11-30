@@ -1,10 +1,8 @@
 import { z } from "zod";
 
-import { Preview } from "../common/schema";
 import { type Endpoint, input } from "../endpoint";
+import * as S from "../schema";
 import type * as T from "../shapes";
-import * as A from "./audio-schema";
-import * as S from "./schema";
 
 const libraryItemInput = input({ id: z.string() });
 
@@ -44,18 +42,18 @@ export interface MediaHandlers {
 }
 
 export const mediaEndpoints: readonly Endpoint[] = [
-  { op: "media.dialogue.create", about: [], input: A.MediaSpeakersRequest, result: A.MediaAudioJob, can: ["user", "orchestrator"] },
-  { op: "media.voiceDesign.create", about: [], input: A.MediaVoiceDesignRequest, result: A.MediaAudioJob, can: ["user", "orchestrator"] },
-  { op: "media.clone.create", about: [], input: A.MediaCloneRequest, result: A.MediaAudioJob, can: ["user"] },
-  { op: "media.transcription.create", about: [], input: A.MediaTranscriptionRequest, result: A.MediaAudioJob, can: ["user"] },
-  { op: "media.audio.resume", about: ["id"], input: S.MediaJobRequest, result: A.MediaAudioJob, can: ["user"] },
-  { op: "media.audio.previewCleanup", about: ["id"], input: S.MediaJobRequest, result: Preview, can: ["user"] },
-  { op: "media.audio.cleanup", about: ["id"], input: S.MediaJobRequest, result: A.MediaAudioJob, can: ["user"], dryRun: "media.audio.previewCleanup" },
+  { op: "media.dialogue.create", about: [], input: S.MediaSpeakersRequest, result: S.MediaAudioJob, can: ["user", "orchestrator"] },
+  { op: "media.voiceDesign.create", about: [], input: S.MediaVoiceDesignRequest, result: S.MediaAudioJob, can: ["user", "orchestrator"] },
+  { op: "media.clone.create", about: [], input: S.MediaCloneRequest, result: S.MediaAudioJob, can: ["user"] },
+  { op: "media.transcription.create", about: [], input: S.MediaTranscriptionRequest, result: S.MediaAudioJob, can: ["user"] },
+  { op: "media.audio.resume", about: ["id"], input: S.MediaJobRequest, result: S.MediaAudioJob, can: ["user"] },
+  { op: "media.audio.previewCleanup", about: ["id"], input: S.MediaJobRequest, result: S.Preview, can: ["user"] },
+  { op: "media.audio.cleanup", about: ["id"], input: S.MediaJobRequest, result: S.MediaAudioJob, can: ["user"], dryRun: "media.audio.previewCleanup" },
   { op: "media.input.create", about: [], input: S.MediaInputRequest, result: S.MediaInput, can: ["user"] },
   { op: "media.input.adopt", about: [], input: input({ attachment: z.string() }), result: S.MediaInput, can: ["user"] },
   { op: "media.input.list", about: [], input: undefined, result: z.array(S.MediaInput), can: ["user"] },
   { op: "media.input.delete", about: ["id"], input: S.MediaJobRequest, result: undefined, can: ["user"], dryRun: "media.input.previewDelete" },
-  { op: "media.input.previewDelete", about: ["id"], input: S.MediaJobRequest, result: Preview, can: ["user"] },
+  { op: "media.input.previewDelete", about: ["id"], input: S.MediaJobRequest, result: S.Preview, can: ["user"] },
   { op: "media.image.create", about: [], input: S.MediaImageRequest, result: S.MediaImageJob, can: ["user", "orchestrator", "session"] },
   { op: "media.understanding.create", about: [], input: S.MediaUnderstandingRequest, result: S.MediaUnderstandingJob, can: ["user"] },
   { op: "media.understanding.authorize", about: ["id"], input: S.MediaUnderstandingAuthorizationRequest, result: S.MediaUnderstandingJob, can: ["user"] },
@@ -71,12 +69,12 @@ export const mediaEndpoints: readonly Endpoint[] = [
   },
   { op: "media.job.get", about: ["id"], input: S.MediaJobRequest, result: S.MediaJob, can: ["user", "orchestrator", "session"] },
   { op: "media.job.cancel", about: ["id"], input: S.MediaJobRequest, result: S.MediaJob, can: ["user", "orchestrator", "session"] },
-  { op: "media.job.previewRelease", about: ["id"], input: S.MediaJobRequest, result: Preview, can: ["user"] },
+  { op: "media.job.previewRelease", about: ["id"], input: S.MediaJobRequest, result: S.Preview, can: ["user"] },
   { op: "media.job.release", about: ["id"], input: S.MediaJobRequest, result: S.MediaJob, can: ["user"], dryRun: "media.job.previewRelease" },
   { op: "media.job.download", about: ["id"], input: S.MediaJobRequest, result: S.MediaJob, can: ["user", "orchestrator", "session"] },
   { op: "media.job.list", about: [], input: undefined, result: z.array(S.MediaJob), can: ["user", "orchestrator", "session"] },
   { op: "library.item.list", about: [], input: S.LibraryListRequest, result: S.LibraryItems, can: ["user", "remote", "orchestrator", "session"] },
   { op: "library.item.add", about: [], input: S.LibraryAddRequest, result: S.LibraryItem, can: ["user", "remote", "orchestrator", "session"] },
   { op: "library.item.delete", about: ["id"], input: libraryItemInput, result: undefined, can: ["user", "remote"], dryRun: "library.item.previewDelete" },
-  { op: "library.item.previewDelete", about: ["id"], input: libraryItemInput, result: Preview, can: ["user", "remote"] },
+  { op: "library.item.previewDelete", about: ["id"], input: libraryItemInput, result: S.Preview, can: ["user", "remote"] },
 ];

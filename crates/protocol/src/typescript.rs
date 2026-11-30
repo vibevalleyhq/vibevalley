@@ -349,7 +349,7 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
         }
         out_files.push((format!("packages/protocol/src/{}/shapes.gen.ts", m.name), out));
     }
-    out_files.extend(zod::emit_schema_files(&modules, HEADER, BRAND_NAMES));
+    out_files.push(zod::emit_schema_file(&modules, HEADER, BRAND_NAMES).unwrap_or_else(|e| panic!("{e}")));
     out_files
 }
 
