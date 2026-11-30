@@ -39,11 +39,11 @@ done
 vp install --frozen-lockfile
 vp check --deny-warnings
 if "$protocol"; then
-    cargo xtask protocol
+    for a in gen-protocol-check gen-goldens-check; do just "$a"; done
 fi
 if "$rust"; then
-    cargo xtask check
-    cargo xtask audit
+    # One `just` per atom: a recipe with parameters would take the next names as its arguments.
+    for a in rust-fmt rust-clippy rust-nextest rust-doctest audit-boundaries audit-ratchets audit-arch audit-uml audit-deps-ui audit-rust-ssot; do just "$a"; done
 fi
 if "$packages"; then
     vp run packages:check

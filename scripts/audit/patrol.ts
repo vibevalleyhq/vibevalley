@@ -45,7 +45,7 @@ export interface ExitEvaluation {
 }
 
 export interface SensorSpec {
-  readonly id: "deadcode" | "xtask-audit" | "ssot-check" | "diagnose" | "dry" | "crap";
+  readonly id: "deadcode" | "rust-audit" | "ssot-dupes" | "diagnose" | "dry" | "crap";
   readonly profile: "fast" | "full";
   readonly cmd: string;
   readonly args: readonly string[];
@@ -56,42 +56,42 @@ export const PATROL_SENSORS: readonly SensorSpec[] = [
   {
     id: "deadcode",
     profile: "fast",
-    cmd: "vp",
-    args: ["run", "deadcode"],
+    cmd: "just",
+    args: ["deadcode"],
     description: "Unused TS files, exports, and dependencies (knip)",
   },
   {
-    id: "xtask-audit",
+    id: "rust-audit",
     profile: "fast",
-    cmd: "cargo",
-    args: ["xtask", "audit"],
+    cmd: "just",
+    args: ["audit-boundaries", "audit-ratchets", "audit-arch", "audit-uml", "audit-deps-ui", "audit-rust-ssot"],
     description: "Rust module boundaries, ratchets, arch-audit, UML strict, UI deps, and SSOT",
   },
   {
-    id: "ssot-check",
+    id: "ssot-dupes",
     profile: "fast",
-    cmd: "cargo",
-    args: ["xtask", "ssot-check", "--dupes", "--json"],
+    cmd: "just",
+    args: ["xtask", "ssot", "--dupes", "--json"],
     description: "Rust <-> TS SSOT drift and cross-file structural duplicates",
   },
   {
     id: "diagnose",
     profile: "fast",
-    cmd: "cargo",
+    cmd: "just",
     args: ["xtask", "diagnose", "--json", "--top", "10"],
     description: "Architectural hotspots (LOC, pub surface, fan-in/out, locks, diagnostics)",
   },
   {
     id: "dry",
     profile: "full",
-    cmd: "cargo",
+    cmd: "just",
     args: ["xtask", "dry"],
     description: "Normalized structural clone scan across Rust and TypeScript",
   },
   {
     id: "crap",
     profile: "full",
-    cmd: "cargo",
+    cmd: "just",
     args: ["xtask", "crap"],
     description: "Cyclomatic complexity & coverage CRAP hotspot ranking",
   },
@@ -351,7 +351,7 @@ export function summarizeSensorOutput(sensor: SensorSpec, stdout: string, stderr
     }
   }
 
-  if (sensor.id === "ssot-check") {
+  if (sensor.id === "ssot-dupes") {
     const parsed = SsotJsonSchema.safeParse(extractJsonText(stdout));
     if (parsed.success) {
       const items = Array.isArray(parsed.data) ? parsed.data : (parsed.data.findings ?? parsed.data.violations ?? []);
@@ -422,7 +422,7 @@ export function runSensors(sensors: readonly SensorSpec[], cwd: string): SensorR
 }
 
 function usage(): string {
-  return `Usage: vp run patrol -- <command> [options]
+  return `Usage: just patrol <command> [options]
 
 Commands:
   scan     Run deterministic repo sensors sequentially (never concurrent cargo)

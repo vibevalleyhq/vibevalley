@@ -122,13 +122,13 @@ describe("Base row payload and sensor parsing", () => {
   });
 
   test("selects fast vs full sensors and validates explicit sensor names", () => {
-    expect(selectSensors("fast").map((s) => s.id)).toEqual(["deadcode", "xtask-audit", "ssot-check", "diagnose"]);
-    expect(selectSensors("full").map((s) => s.id)).toEqual(["deadcode", "xtask-audit", "ssot-check", "diagnose", "dry", "crap"]);
+    expect(selectSensors("fast").map((s) => s.id)).toEqual(["deadcode", "rust-audit", "ssot-dupes", "diagnose"]);
+    expect(selectSensors("full").map((s) => s.id)).toEqual(["deadcode", "rust-audit", "ssot-dupes", "diagnose", "dry", "crap"]);
     expect(selectSensors("fast", "diagnose,deadcode").map((s) => s.id)).toEqual(["diagnose", "deadcode"]);
     expect(() => selectSensors("fast", "nonexistent")).toThrow(/unknown sensor/u);
   });
 
-  test("summarizes diagnose and ssot-check JSON outputs cleanly", () => {
+  test("summarizes diagnose and ssot dupes JSON outputs cleanly", () => {
     const diagnoseSpec = PATROL_SENSORS.find((s) => s.id === "diagnose")!;
     const diagRes = summarizeSensorOutput(
       diagnoseSpec,
@@ -145,7 +145,7 @@ describe("Base row payload and sensor parsing", () => {
     expect(diagRes.summary).toBe("1 diagnostics, 1 hotspots");
     expect(diagRes.topFindings[0]).toContain("lock-hotspot");
 
-    const ssotSpec = PATROL_SENSORS.find((s) => s.id === "ssot-check")!;
+    const ssotSpec = PATROL_SENSORS.find((s) => s.id === "ssot-dupes")!;
     const ssotRes = summarizeSensorOutput(
       ssotSpec,
       JSON.stringify({ findings: [{ rule: "ssot-drift", file: "packages/protocol/src/x.ts", line: 4, why: "mismatch" }], duplicates: [{ id: 1 }] }),
@@ -169,7 +169,7 @@ describe("patrol CLI end-to-end", () => {
       expect(scan.status).toBe(0);
       const scanJson = JSON.parse(scan.stdout) as { dryRun: boolean; sensors: { id: string }[] };
       expect(scanJson.dryRun).toBe(true);
-      expect(scanJson.sensors.map((s) => s.id)).toEqual(["deadcode", "xtask-audit", "ssot-check", "diagnose"]);
+      expect(scanJson.sensors.map((s) => s.id)).toEqual(["deadcode", "rust-audit", "ssot-dupes", "diagnose"]);
 
       const rec = spawnSync(
         process.execPath,

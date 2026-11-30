@@ -40,6 +40,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 backon = "1"
 base64 = "0.23.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive", "string"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
 hex = "0.4.3"
 hmac = "0.13.0"

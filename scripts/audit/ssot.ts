@@ -156,7 +156,7 @@ export const RULES: readonly Rule[] = [
   {
     id: "hand-protocol-module",
     holds: "packages/protocol has no hand-written per-module schema.ts or api.ts, and no hand decoder tables",
-    fix: "declare the shape or endpoint in crates/protocol/src/contract and run `make protocol-write`; delete the hand file",
+    fix: "declare the shape or endpoint in crates/protocol/src/contract and run `just gen-protocol`; delete the hand file",
     budget: 0,
     scan: () =>
       [
@@ -330,10 +330,10 @@ export function coverage() {
 }
 
 const GENERATOR_CHECKS: readonly (readonly [string, readonly string[]])[] = [
-  ["cargo", ["xtask", "protocol", "--skip-goldens"]],
-  ["vpx", ["scripts/gen/i18n.ts", "check"]],
-  ["vpx", ["scripts/gen/primitives.ts", "--check"]],
-  ["vpx", ["scripts/gen/capabilities.ts", "--check"]],
+  ["just", ["gen-protocol-check"]],
+  ["just", ["gen-i18n-check"]],
+  ["just", ["gen-primitives-check"]],
+  ["just", ["gen-capabilities-check"]],
 ];
 
 function main(argv: readonly string[]) {
