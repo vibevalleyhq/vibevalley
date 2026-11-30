@@ -2390,6 +2390,10 @@ pub struct BaseAgentColumnConfig {
     pub spawn_issue_repo: Option<String>,
 }
 
+/// What joins the two days of a date range written as text (`2026-01-01 -> 2026-01-05`): the one list the server's
+/// validation, its timeline and the page's date cells all split on.
+pub const BASE_DATE_RANGE_SEPARATORS: [&str; 2] = ["->", ".."];
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]

@@ -48,7 +48,6 @@ import {
   baseCellAsText,
   columnKindIcon,
   columnWidthPx,
-  defaultCellForColumn,
   findSelectOption,
   formatCompactDateCell,
   optionToneLook,
@@ -273,15 +272,8 @@ export function BaseView(props: BaseViewProps) {
   const addRow = (preset?: Readonly<Record<string, BaseCellValue>>) => {
     focusedCell.set(undefined);
     rowIdsBeforeAdd.set(new Set(untracked(filteredRows).map((r) => r.id)));
-    const cells: Record<string, BaseCellValue> = {};
-    for (const col of rawColumns()) {
-      if (col.kind === "formula") continue;
-      cells[col.id] = col.defaultValue ?? defaultCellForColumn(col);
-    }
-    const titleCol = rawColumns().find((c) => c.isPrimary === true) ?? rawColumns().find((c) => c.kind === "text");
-    // Leave the title empty: a placeholder like "New row 11" would be saved as real data.
-    if (titleCol && !titleCol.defaultValue) cells[titleCol.id] = { _tag: "text", value: "" };
-    if (preset) Object.assign(cells, preset);
+    // Only what the page chose (a lane's cell); the server fills each column's defaultValue, as for any other writer.
+    const cells: Record<string, BaseCellValue> = { ...preset };
     void Promise.resolve(
       props.onUpsertRow({
         id: props.note.id,

@@ -34,7 +34,7 @@ import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { createTypedNote, noteBaseQuery } from "../store";
-import { baseCellAsMediaItems, baseCellAsStrings, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook } from "../views/baseModel";
+import { baseCellAsMediaItems, baseCellAsStrings, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
 import { buildVisualReviewBaseDocument, filterIssuesForList, resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
@@ -662,7 +662,7 @@ function renderBaseEmbedCell(
   }
   if (col.kind === "rating") {
     const val = cell?._tag === "number" ? Math.max(0, Math.round(cell.value)) : 0;
-    const max = Math.max(1, Math.min(10, col.constraints?.ratingMax ?? 5));
+    const { max } = ratingRangeOf(col);
     return (
       <View class="flex-row items-center gap-0.5">
         <Text class="text-2xs font-semibold text-warn-ink tabular-nums">{"★".repeat(Math.min(val, max))}</Text>

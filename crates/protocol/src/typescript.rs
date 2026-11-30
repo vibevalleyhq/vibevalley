@@ -137,6 +137,19 @@ fn note_types_decl() -> Decl {
     }
 }
 
+fn base_date_range_separators_decl() -> Decl {
+    let names = crate::contract::BASE_DATE_RANGE_SEPARATORS
+        .iter()
+        .map(|s| serde_json::to_string(s).expect("serialize separator"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Decl {
+        name: "BASE_DATE_RANGE_SEPARATORS".to_owned(),
+        text: format!("export const BASE_DATE_RANGE_SEPARATORS = [{names}] as const;"),
+        is_unit_enum: false,
+    }
+}
+
 fn note_type_specs_decl() -> Decl {
     let mut text = String::from("export const NOTE_TYPE_SPECS: Readonly<Record<NoteType, NoteTypeSpec>> = {\n");
     for spec in crate::contract::all_type_specs() {
@@ -280,6 +293,7 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             let specs_pos = m.decls.iter().position(|d| d.name == "NoteTypeSpec").map_or(m.decls.len(), |i| i + 1);
             m.decls.insert(specs_pos, note_types_decl());
             m.decls.insert(specs_pos + 1, note_type_specs_decl());
+            m.decls.push(base_date_range_separators_decl());
         }
     }
     fold_tags(&mut modules);

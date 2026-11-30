@@ -6,26 +6,12 @@ import "@vibevalley/i18n/catalogs";
 import { BaseColumnKindValues, type BaseColumn, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
 import { parseBoardDocument } from "../WhiteboardView";
-import {
-  baseCellAsText,
-  cleanWikilinkText,
-  columnKindIcon,
-  defaultCellForColumn,
-  formatCompactDateCell,
-  parseDateRangeCell,
-  projectBaseTimeline,
-  rowTitleOf,
-} from "./baseModel";
+import { baseCellAsText, cleanWikilinkText, columnKindIcon, formatCompactDateCell, parseDateRangeCell, projectBaseTimeline, rowTitleOf } from "./baseModel";
 import { buildSandboxedHtml } from "./noteFiles";
 
-test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projection, and sandboxed HTML", () => {
+test("baseModel covers all 15 BaseColumnKinds, timeline projection, and sandboxed HTML", () => {
   expect(BaseColumnKindValues).toHaveLength(15);
-  for (const kind of BaseColumnKindValues) {
-    const col: BaseColumn = { id: `c_${kind}`, name: kind, kind };
-    expect(columnKindIcon(kind)).toBeTruthy();
-    const def = defaultCellForColumn(col);
-    expect(typeof baseCellAsText(def)).toBe("string");
-  }
+  for (const kind of BaseColumnKindValues) expect(columnKindIcon(kind)).toBeTruthy();
 
   const firstRow: BaseRow = {
     id: "r1",
@@ -58,6 +44,11 @@ test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projectio
   expect(html).toContain("connect-src 'none'");
 
   expect(parseDateRangeCell("2026-11-23 -> 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
+  // regression: the page once read `→` and ` to ` as ranges the server refuses to store; it splits where the server does.
+  expect(parseDateRangeCell("2026-11-23 .. 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
+  expect(parseDateRangeCell("2026-11-23 → 2026-11-26").isRange).toBe(false);
+  expect(parseDateRangeCell("2026-11-23 to 2026-11-26").isRange).toBe(false);
+  expect(baseCellAsText({ _tag: "dateRange", start: "2026-11-23", end: "2026-11-23" })).toBe("2026-11-23");
   expect(formatCompactDateCell("2026-11-23 -> 2026-11-26")).toBe("11/23 → 11/26");
   expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29 → 27/1/3");
   expect(formatCompactDateCell("2026-11-23")).toBe("2026-11-23");

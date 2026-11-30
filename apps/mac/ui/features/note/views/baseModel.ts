@@ -1,6 +1,14 @@
 import { t } from "@vibevalley/i18n";
-import type { BaseCellValue, BaseColumn, BaseColumnKind, BaseRow, BaseSelectOption, BaseSummaryOp, Note } from "@vibevalley/protocol";
-import { issueId, noteId } from "@vibevalley/protocol/schema";
+import {
+  BASE_DATE_RANGE_SEPARATORS,
+  type BaseCellValue,
+  type BaseColumn,
+  type BaseColumnKind,
+  type BaseRow,
+  type BaseSelectOption,
+  type BaseSummaryOp,
+  type Note,
+} from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
 
@@ -152,16 +160,14 @@ function extractIsoDay(raw: string | undefined): string | undefined {
   return ISO_DAY_EXACT_RE.test(trimmed) ? trimmed : undefined;
 }
 
+/** Splits a text date range at the first of the server's separators it holds (`BASE_DATE_RANGE_SEPARATORS`). */
 export function parseDateRangeCell(raw: string): ParsedDateCell {
   const trimmed = raw.trim();
   if (!trimmed) return { isRange: false, start: undefined, end: undefined };
-  if (/(?:->|→|\.\.|\s+to\s+)/iu.test(trimmed)) {
-    const parts = trimmed.split(/\s*(?:->|→|\.\.|\s+to\s+)\s*/iu);
-    return {
-      isRange: true,
-      start: extractIsoDay(parts[0]),
-      end: extractIsoDay(parts[1]),
-    };
+  for (const sep of BASE_DATE_RANGE_SEPARATORS) {
+    const at = trimmed.indexOf(sep);
+    if (at < 0) continue;
+    return { isRange: true, start: extractIsoDay(trimmed.slice(0, at)), end: extractIsoDay(trimmed.slice(at + sep.length)) };
   }
   return { isRange: false, start: extractIsoDay(trimmed), end: undefined };
 }
@@ -220,7 +226,8 @@ export function baseCellAsText(cell: BaseCellValue | undefined): string {
         ? `${formatBaseNumber(cell.current)} / ${formatBaseNumber(cell.total)}`
         : `${formatBaseNumber(cell.current)}%`;
     case "dateRange":
-      return cell.end ? `${cell.start} -> ${cell.end}` : cell.start;
+      // As `cell_as_text`: a range ending the day it starts is that one day.
+      return cell.end && cell.end !== cell.start ? `${cell.start} -> ${cell.end}` : cell.start;
     case "issueRef":
       return cell.issueId;
     case "noteRef":
@@ -255,25 +262,17 @@ export function baseCellAsNumber(cell: BaseCellValue | undefined): number {
   }
 }
 
+/** Whether a checkbox cell is ticked: only a bool cell is, as checkbox columns hold nothing else (formulas return bool cells too). */
 export function baseCellAsBool(cell: BaseCellValue | undefined): boolean {
-  if (!cell) return false;
-  switch (cell._tag) {
-    case "bool":
-      return cell.value;
-    case "text":
-      return cell.value.trim().toLowerCase() === "true";
-    case "number":
-      return cell.value !== 0;
-    case "progress":
-      return cell.current > 0;
-    case "strings":
-    case "dateRange":
-    case "issueRef":
-    case "noteRef":
-    case "agentRef":
-    case "agentRun":
-      return false;
-  }
+  return cell?._tag === "bool" && cell.value;
+}
+
+/**
+ * A rating column's stars. The server sends rating columns with `ratingMax` and `min` resolved (`rating_range`); the
+ * fallback only covers a column the page has not had back from it yet.
+ */
+export function ratingRangeOf(col: BaseColumn): { readonly min: number; readonly max: number } {
+  return { min: col.constraints?.min ?? 0, max: Math.max(1, col.constraints?.ratingMax ?? 5) };
 }
 
 export function baseCellAsStrings(cell: BaseCellValue | undefined): string[] {
@@ -326,36 +325,6 @@ export function baseCellAsMediaItems(cell: BaseCellValue | undefined): string[] 
     case "agentRef":
     case "agentRun":
       return [];
-  }
-}
-
-export function defaultCellForColumn(col: BaseColumn): BaseCellValue {
-  switch (col.kind) {
-    case "text":
-    case "date":
-    case "media":
-    case "formula":
-    case "url":
-      return { _tag: "text", value: "" };
-    case "select":
-      return { _tag: "text", value: col.options?.[0]?.value ?? "" };
-    case "number":
-    case "rating":
-      return { _tag: "number", value: 0 };
-    case "progress":
-      return { _tag: "progress", current: 0, total: 100 };
-    case "checkbox":
-      return { _tag: "bool", value: false };
-    case "multiSelect":
-      return { _tag: "strings", items: [] };
-    case "issueRef":
-      return { _tag: "issueRef", issueId: issueId("") };
-    case "noteRef":
-      return { _tag: "noteRef", noteId: noteId("") };
-    case "agentRef":
-      return { _tag: "agentRef", agentId: "" };
-    case "agentAction":
-      return { _tag: "agentRun", status: "idle", updatedAt: Date.now() };
   }
 }
 

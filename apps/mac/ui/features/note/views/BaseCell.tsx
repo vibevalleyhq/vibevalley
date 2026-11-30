@@ -24,12 +24,12 @@ import {
   baseCellAsNumber,
   baseCellAsStrings,
   baseCellAsText,
-  defaultCellForColumn,
   findSelectOption,
   formatBaseNumber,
   formatCompactDateCell,
   optionToneLook,
   parseDateRangeCell,
+  ratingRangeOf,
 } from "./baseModel";
 
 export type BaseCellNavDirection = "up" | "down" | "left" | "right" | "next" | "prev";
@@ -49,7 +49,8 @@ export interface BaseCellContext {
   readonly dense?: boolean | undefined;
   readonly focused?: boolean | undefined;
   readonly errorMessage?: string | undefined;
-  readonly onCommitCell: (colId: string, next: BaseCellValue) => void;
+  /** Writes `next` into the cell, or clears it when undefined. */
+  readonly onCommitCell: (colId: string, next: BaseCellValue | undefined) => void;
   readonly onRunAgentRow: (colId: string, rowId: string) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
@@ -295,8 +296,8 @@ export function BaseCellControl(props: BaseCellContext) {
         return;
       case "rating": {
         const cur = Math.round(baseCellAsNumber(props.cell));
-        const max = Math.max(1, Math.min(10, props.col.constraints?.ratingMax ?? 5));
-        props.onCommitCell(props.col.id, { _tag: "number", value: cur >= max ? 1 : cur + 1 });
+        const { min, max } = ratingRangeOf(props.col);
+        props.onCommitCell(props.col.id, { _tag: "number", value: cur >= max ? Math.max(1, min) : cur + 1 });
         return;
       }
       case "agentAction":
@@ -327,7 +328,7 @@ export function BaseCellControl(props: BaseCellContext) {
           "backspace",
           () => {
             if (props.col.kind !== "formula" && props.col.kind !== "agentAction") {
-              props.onCommitCell(props.col.id, defaultCellForColumn(props.col));
+              props.onCommitCell(props.col.id, undefined);
             }
           },
           { when: "always" },
@@ -664,7 +665,7 @@ export function BaseCellControl(props: BaseCellContext) {
 
       <If when={props.col.kind === "rating"}>
         <View testID={`base-cell-rating-${props.rowId}-${props.col.id}`} class="h-7 flex-row items-center gap-0.5 px-1.5">
-          <Each of={Array.from({ length: Math.max(1, Math.min(10, props.col.constraints?.ratingMax ?? 5)) }, (_, idx) => idx + 1)} key={(n) => String(n)}>
+          <Each of={Array.from({ length: ratingRangeOf(props.col).max }, (_, idx) => idx + 1)} key={(n) => String(n)}>
             {(star) => {
               const filled = () => Math.round(baseCellAsNumber(props.cell)) >= star();
               return (
@@ -674,8 +675,9 @@ export function BaseCellControl(props: BaseCellContext) {
                   accessibilityLabel={t("web.note.base.ratingStar", { n: star() })}
                   tooltip={<Bubble text={t("web.note.base.ratingStar", { n: star() })} />}
                   onPress={() => {
+                    // Pressing the current star clears the rating rather than writing 0, which `min` may refuse.
                     const current = Math.round(baseCellAsNumber(props.cell));
-                    props.onCommitCell(props.col.id, { _tag: "number", value: current === star() ? 0 : star() });
+                    props.onCommitCell(props.col.id, current === star() ? undefined : { _tag: "number", value: star() });
                   }}
                   class={`size-4 items-center justify-center rounded-xs hover:bg-hover ${filled() ? "" : "opacity-40 hover:opacity-100"}`}
                 >

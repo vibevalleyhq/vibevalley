@@ -262,6 +262,7 @@ export {
   type MediaAnnotationStatus,
   NOTE_TYPE_SPECS,
   NOTE_TYPES,
+  BASE_DATE_RANGE_SEPARATORS,
   type Note,
   type NoteAnnotationDeleteRequest,
   type NoteAnnotationMutationResult,

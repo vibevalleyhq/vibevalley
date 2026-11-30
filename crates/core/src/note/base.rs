@@ -188,7 +188,7 @@ fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<Str
             if t.is_empty() {
                 return Ok((None, None));
             }
-            if let Some((a, b)) = t.split_once("->").or_else(|| t.split_once("..")) {
+            if let Some((a, b)) = split_date_range(t) {
                 let sa = a.trim();
                 let sb = b.trim();
                 if !sa.is_empty() && date_prefix(sa).is_none() {
@@ -209,6 +209,17 @@ fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<Str
         }
         _ => Err("expected date text or dateRange".to_owned()),
     }
+}
+
+/// A rating column's range of stars: `ratingMax`, else `max`, else 5; from `min`, else 0.
+pub fn rating_range(constraints: Option<&vibevalley_protocol::BaseColumnConstraints>) -> (f64, f64) {
+    let max = constraints
+        .and_then(|c| c.rating_max)
+        .map(f64::from)
+        .or_else(|| constraints.and_then(|c| c.max).map(|m| m.0))
+        .unwrap_or(5.0);
+    let min = constraints.and_then(|c| c.min).map(|m| m.0).unwrap_or(0.0);
+    (min, max)
 }
 
 /// Validates a complete or merged row `cells` map against `sheet.columns` constraints and uniqueness across `existing_rows`.
@@ -390,12 +401,7 @@ pub fn validate_row_cells(
             BaseColumnKind::Rating => {
                 if let BaseCellValue::Number { value } = val {
                     let n = value.0;
-                    let max_stars = constraints
-                        .and_then(|c| c.rating_max)
-                        .map(f64::from)
-                        .or_else(|| constraints.and_then(|c| c.max).map(|m| m.0))
-                        .unwrap_or(5.0);
-                    let min_stars = constraints.and_then(|c| c.min).map(|m| m.0).unwrap_or(0.0);
+                    let (min_stars, max_stars) = rating_range(constraints);
                     if !n.is_finite() || n < min_stars || n > max_stars {
                         errors.push(BaseValidationError {
                             column_id: col.id.clone(),
@@ -969,9 +975,9 @@ fn format_short_utc_date(ms: i64) -> String {
     format!("{month}/{day}")
 }
 
-fn date_range_separator_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)\s*(?:->|to|/|\.\.)\s*").expect("valid date range regex"))
+/// The two days of a text date range, split at the first [`BASE_DATE_RANGE_SEPARATORS`] it holds.
+fn split_date_range(text: &str) -> Option<(&str, &str)> {
+    vibevalley_protocol::BASE_DATE_RANGE_SEPARATORS.iter().find_map(|sep| text.split_once(sep))
 }
 
 /// Projects `rows` into canonical timeline span ticks and percentage bar positions.
@@ -989,7 +995,6 @@ pub fn project_base_timeline(rows: &[BaseRow], columns: &[BaseColumn], scale: Ba
         };
     }
 
-    let sep = date_range_separator_regex();
     let mut raw_spans: Vec<(&str, i64, i64)> = Vec::with_capacity(rows.len());
     for row in rows {
         let raw_date = date_col
@@ -1000,13 +1005,9 @@ pub fn project_base_timeline(rows: &[BaseRow], columns: &[BaseColumn], scale: Ba
         let (start_ms, end_ms) = if raw_date.is_empty() {
             (None, None)
         } else {
-            let mut parts = sep.split(&raw_date);
-            let first = parts.next().unwrap_or(&raw_date);
+            let (first, second) = split_date_range(&raw_date).map_or((raw_date.as_str(), ""), |(a, b)| (a.trim(), b.trim()));
             let s = parse_iso_day_ms(first);
-            let e = match parts.next() {
-                Some(second) if !second.is_empty() => parse_iso_day_ms(second),
-                _ => s,
-            };
+            let e = if second.is_empty() { s } else { parse_iso_day_ms(second) };
             (s, e)
         };
         let fallback_start = if row.created_at > 0 {
@@ -1154,6 +1155,14 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
     if let Some(order) = view.column_order.as_deref().filter(|o| !o.is_empty()) {
         let pos_map: HashMap<&str, usize> = order.iter().enumerate().map(|(i, id)| (id.as_str(), i)).collect();
         columns.sort_by_key(|c| pos_map.get(c.id.as_str()).copied().unwrap_or(usize::MAX));
+    }
+
+    // Rating columns go out with their range resolved, so the page draws the stars the server accepts.
+    for col in columns.iter_mut().filter(|c| c.kind == BaseColumnKind::Rating) {
+        let (min, max) = rating_range(col.constraints.as_ref());
+        let constraints = col.constraints.get_or_insert_with(Default::default);
+        constraints.rating_max = Some(max.round().clamp(0.0, f64::from(u8::MAX)) as u8);
+        constraints.min = Some(JsNumber(min));
     }
 
     let lookup = ColumnLookup::new(&sheet.columns);

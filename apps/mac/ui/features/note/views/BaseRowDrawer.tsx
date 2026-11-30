@@ -36,7 +36,7 @@ interface BaseRowDrawerProps {
   readonly canCreatePage: boolean;
   readonly cellErrors?: ReadonlyMap<string, string> | undefined;
   readonly onClose: () => void;
-  readonly onCommitCell: (row: BaseRow, colId: string, next: BaseCellValue) => void;
+  readonly onCommitCell: (row: BaseRow, colId: string, next: BaseCellValue | undefined) => void;
   readonly onRunAgentRow: (colId: string, rowId: string) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;

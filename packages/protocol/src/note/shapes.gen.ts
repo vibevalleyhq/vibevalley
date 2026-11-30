@@ -643,3 +643,5 @@ export type BaseRowMutateRequest = { id: NoteId, sheetId?: string, op: BaseMutat
 export type BaseRunAgentColumnRequest = { id: NoteId, sheetId?: string, columnId: string, rowIds?: Array<string>, origin?: string, };
 
 export type BaseRunAgentColumnResult = { noteId: NoteId, sheetId: string, columnId: string, executed: number, updatedRowIds: Array<string>, spawnedIssueIds: Array<string>, };
+
+export const BASE_DATE_RANGE_SEPARATORS = ["->", ".."] as const;
