@@ -23,9 +23,18 @@
     "blockedBy": [],
     "status": "in_review",
     "moves": [
-      "todo",
-      "done",
-      "canceled"
+      {
+        "to": "todo",
+        "does": "round"
+      },
+      {
+        "to": "done",
+        "does": "complete"
+      },
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -84,7 +93,10 @@
     "blockedBy": [],
     "status": "canceled",
     "moves": [
-      "backlog"
+      {
+        "to": "backlog",
+        "does": "revive"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -132,7 +144,10 @@
     "blockedBy": [],
     "status": "done",
     "moves": [
-      "backlog"
+      {
+        "to": "backlog",
+        "does": "revive"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -178,8 +193,14 @@
     "blockedBy": [],
     "status": "todo",
     "moves": [
-      "backlog",
-      "canceled"
+      {
+        "to": "backlog",
+        "does": "unqueue"
+      },
+      {
+        "to": "canceled",
+        "does": "drop"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -225,8 +246,14 @@
     "blockedBy": [],
     "status": "backlog",
     "moves": [
-      "todo",
-      "canceled"
+      {
+        "to": "todo",
+        "does": "start"
+      },
+      {
+        "to": "canceled",
+        "does": "drop"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -284,7 +311,10 @@
     "blockedBy": [],
     "status": "in_progress",
     "moves": [
-      "canceled"
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -345,8 +375,14 @@
     "blockedBy": [],
     "status": "in_progress",
     "moves": [
-      "todo",
-      "canceled"
+      {
+        "to": "todo",
+        "does": "round"
+      },
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -416,9 +452,18 @@
     "blockedBy": [],
     "status": "in_review",
     "moves": [
-      "todo",
-      "done",
-      "canceled"
+      {
+        "to": "todo",
+        "does": "round"
+      },
+      {
+        "to": "done",
+        "does": "complete"
+      },
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -481,9 +526,18 @@
     "blockedBy": [],
     "status": "in_review",
     "moves": [
-      "todo",
-      "done",
-      "canceled"
+      {
+        "to": "todo",
+        "does": "round"
+      },
+      {
+        "to": "done",
+        "does": "complete"
+      },
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "answer",
     "findings": [],
@@ -552,7 +606,10 @@
     "blockedBy": [],
     "status": "in_progress",
     "moves": [
-      "canceled"
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "change",
     "findings": [],
@@ -620,8 +677,14 @@
     "blockedBy": [],
     "status": "in_progress",
     "moves": [
-      "todo",
-      "canceled"
+      {
+        "to": "todo",
+        "does": "round"
+      },
+      {
+        "to": "canceled",
+        "does": "cancel"
+      }
     ],
     "deliver": "change",
     "findings": [],
