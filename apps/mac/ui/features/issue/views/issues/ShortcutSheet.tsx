@@ -16,7 +16,7 @@ type ShortcutKey =
   | "web.issue.shortcuts.help";
 
 /** The board's keys, in the order a user meets them; `keys` are shown as keycaps. */
-export const ISSUE_SHORTCUTS: readonly { readonly keys: readonly string[]; readonly label: ShortcutKey }[] = [
+const ISSUE_SHORTCUTS: readonly { readonly keys: readonly string[]; readonly label: ShortcutKey }[] = [
   { keys: ["C"], label: "web.issue.shortcuts.new" },
   { keys: ["J", "↓"], label: "web.issue.shortcuts.next" },
   { keys: ["K", "↑"], label: "web.issue.shortcuts.previous" },
