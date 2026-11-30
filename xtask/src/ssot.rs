@@ -1,4 +1,4 @@
-//! Rust <-> TS SSOT drift and structural clone radar (`cargo xtask ssot-check`).
+//! Rust <-> TS SSOT drift and structural clone radar (`cargo xtask ssot`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -18,7 +18,7 @@ const CLONE_SHINGLE_LINES: usize = 5;
 const CLONE_MAX_SHINGLE_FREQ: usize = 24;
 
 const USAGE: &str = "\
-Usage: cargo xtask ssot-check [--json] [--strict] [--dupes] [--min-lines N] [--rule <id>]
+Usage: cargo xtask ssot [--json] [--strict] [--dupes] [--min-lines N] [--rule <id>]
 
 Audit Rust <-> TypeScript SSOT invariants and structural clones:
   - ts-enum-mirror          TS string literal arrays duplicating Rust contract enums (>= 3 variants)
@@ -270,7 +270,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             "--dupes" => cfg.dupes = true,
             "--min-lines" => {
                 let Some(val) = args.get(i + 1) else {
-                    eprintln!("xtask ssot-check: --min-lines requires a positive integer\n\n{USAGE}");
+                    eprintln!("xtask ssot: --min-lines requires a positive integer\n\n{USAGE}");
                     return Ok(2);
                 };
                 cfg.min_lines = parse_positive_usize(val).ok_or_else(|| format!("invalid --min-lines value: {val}"))?;
@@ -282,11 +282,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             }
             "--rule" => {
                 let Some(val) = args.get(i + 1) else {
-                    eprintln!("xtask ssot-check: --rule requires a rule id\n\n{USAGE}");
+                    eprintln!("xtask ssot: --rule requires a rule id\n\n{USAGE}");
                     return Ok(2);
                 };
                 let Some(rule) = SsotRule::parse(val) else {
-                    eprintln!("xtask ssot-check: unknown rule `{val}`\n\n{USAGE}");
+                    eprintln!("xtask ssot: unknown rule `{val}`\n\n{USAGE}");
                     return Ok(2);
                 };
                 cfg.rule_filter = Some(rule);
@@ -295,13 +295,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             _ if arg.starts_with("--rule=") => {
                 let val = &arg["--rule=".len()..];
                 let Some(rule) = SsotRule::parse(val) else {
-                    eprintln!("xtask ssot-check: unknown rule `{val}`\n\n{USAGE}");
+                    eprintln!("xtask ssot: unknown rule `{val}`\n\n{USAGE}");
                     return Ok(2);
                 };
                 cfg.rule_filter = Some(rule);
             }
             other => {
-                eprintln!("xtask ssot-check: unknown option `{other}`\n\n{USAGE}");
+                eprintln!("xtask ssot: unknown option `{other}`\n\n{USAGE}");
                 return Ok(2);
             }
         }
@@ -314,7 +314,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
 
     let report = check_workspace(root, cfg)?;
     if cfg.json {
-        let json = serde_json::to_string_pretty(&report).map_err(|err| format!("failed to serialize ssot-check JSON: {err}"))?;
+        let json = serde_json::to_string_pretty(&report).map_err(|err| format!("failed to serialize ssot JSON: {err}"))?;
         println!("{json}");
     } else {
         print!("{}", format_report(&report));
@@ -423,7 +423,7 @@ pub fn check_workspace(root: &Path, cfg: SsotConfig) -> Result<SsotReport, Strin
 fn format_report(report: &SsotReport) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "ssot-check: {} files scanned, {} findings (ts-enum-mirror={}, host-dto-bypass={}, env-registry-drift={}, doc-blocks-loop={}, structural-clone-radar={})\n",
+        "ssot: {} files scanned, {} findings (ts-enum-mirror={}, host-dto-bypass={}, env-registry-drift={}, doc-blocks-loop={}, structural-clone-radar={})\n",
         report.summary.files_scanned,
         report.summary.total_findings,
         report.counts_by_rule.get("ts-enum-mirror").copied().unwrap_or(0),

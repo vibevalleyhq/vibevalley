@@ -374,7 +374,7 @@ mod tests {
     }
 
     /// The fold clients do, pinned for TypeScript: `packages/protocol/src/store/store.test.ts` applies these deltas to
-    /// the snapshot and must reach `final`. `VIBEVALLEY_WRITE_GOLDENS=1` rewrites the file after a deliberate change.
+    /// the snapshot and must reach `final`. `just gen-goldens` rewrites the file after a deliberate change.
     #[test]
     fn the_shared_golden_folds_to_the_same_projection() {
         let path = format!("{}/../protocol/golden/chat_watch.json", env!("CARGO_MANIFEST_DIR"));
@@ -399,6 +399,6 @@ mod tests {
         }
         // Compared as JSON values: the formatter may lay the file out its own way.
         let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap_or_default();
-        assert_eq!(kept, golden, "{path} is stale: rerun with VIBEVALLEY_WRITE_GOLDENS=1");
+        assert_eq!(kept, golden, "{path} is stale: run `just gen-goldens`");
     }
 }

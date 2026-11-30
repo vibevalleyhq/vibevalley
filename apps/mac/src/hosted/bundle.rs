@@ -42,7 +42,7 @@ const BUNDLE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/ui/bundle.js"));
 #[cfg(any(not(debug_assertions), vv_embed_ui))]
 const BUNDLE_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui/bundle.nshc"));
 #[cfg(all(debug_assertions, not(vv_embed_ui)))]
-const BUNDLE_JS: &str = "throw new Error('VibeValley UI bundle missing on disk: run vp run mac:check.');\n";
+const BUNDLE_JS: &str = "throw new Error('VibeValley UI bundle missing on disk: run just mac-build-app.');\n";
 #[cfg(all(debug_assertions, not(vv_embed_ui)))]
 const BUNDLE_NSHC: &[u8] = &[];
 const CAPABILITIES: &str = include_str!(concat!(env!("OUT_DIR"), "/ui/capabilities.json"));
@@ -52,7 +52,7 @@ const SHELL_BUNDLE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/ui-shell/b
 #[cfg(any(not(debug_assertions), vv_embed_ui))]
 const SHELL_BUNDLE_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui-shell/bundle.nshc"));
 #[cfg(all(debug_assertions, not(vv_embed_ui)))]
-const SHELL_BUNDLE_JS: &str = "throw new Error('VibeValley shell UI bundle missing on disk: run vp run mac:check.');\n";
+const SHELL_BUNDLE_JS: &str = "throw new Error('VibeValley shell UI bundle missing on disk: run just mac-build-shell.');\n";
 #[cfg(all(debug_assertions, not(vv_embed_ui)))]
 const SHELL_BUNDLE_NSHC: &[u8] = &[];
 const SHELL_CAPABILITIES: &str = include_str!(concat!(env!("OUT_DIR"), "/ui-shell/capabilities.json"));

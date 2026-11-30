@@ -12,7 +12,7 @@ description: 在 VibeValley 的工作台（apps/mac/ui，nsh 的 Tailwind class�
 | 谁读 class | nsh（不是浏览器，没有 CSS 文件） | Tailwind v4 的 Vite 插件 |
 | 元素 | nsh 的 `View`、`Text` 等，属性是 `class` 和对象 `style` | DOM 元素 |
 | 令牌在哪 | 颜色在 `apps/mac/ui/design/theme.json`，字号、圆角、缓动、字体、阴影在 `apps/mac/ui/nsh.json` 的 `tailwind` | `apps/site/src/ui/global.css` 的 `@theme static` |
-| 谁查 | `vp run mac:check` 只查类型；lint 不扫 `apps/mac/ui` | `vp check`：`vibevalley/style-attrs` 拦 `className`、`classList` 和只写死值的 `style` |
+| 谁查 | `just check --only mac`：nsh 查类型，`mac-lint` 跑 `vp lint`；`vp check` 不扫 `apps/mac/ui` | `vp check`：`vibevalley/style-attrs` 拦 `className`、`classList` 和只写死值的 `style` |
 
 工作区外壳组件（`apps/mac/ui/workspace/`）与工作台同样使用 `theme.json` / `nsh.json` 的 Tailwind class，并通过 [chrome.tsx](apps/mac/ui/workspace/chrome.tsx) 复用 `design/Icon`、`design/Tip` 的 `Bubble` 与 `design/Button` 的 `Button`。
 
@@ -58,7 +58,7 @@ description: 在 VibeValley 的工作台（apps/mac/ui，nsh 的 Tailwind class�
 
 ## 验证
 
-1. 工作台跑 `vp run mac:check`，官网跑 `vp check`。
+1. 工作台跑 `just check --only mac`，官网跑 `vp check`。
 2. 工作台照 [vv-acceptance 的应用分册](.agents/skills/vv-acceptance/references/app.md)截图：改之前截一份基准，改完用同一份脚本再截，浅色、深色各一张，逐张比：
 
    ```bash

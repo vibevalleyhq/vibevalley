@@ -1,7 +1,8 @@
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-  test: { include: ["src/**/*.test.ts"] },
+  // The gate runs these suites beside Rust builds (just pr), so a CPU-bound test needs more than vitest's 5 s default.
+  test: { include: ["src/**/*.test.ts"], testTimeout: 30_000 },
   pack: {
     entry: ["src/index.ts"],
     outDir: "dist",

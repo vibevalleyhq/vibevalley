@@ -236,7 +236,7 @@ if (import.meta.main) {
   );
 
   if (values["dry-run"]) {
-    if (runVerify) console.log("[dry-run] make verify");
+    if (runVerify) console.log("[dry-run] just pr");
     if (mutatesPackageJson) console.log(`[dry-run] write package.json version=${targetVersion}`);
     console.log(`[dry-run] vpx ${packageArgs.join(" ")}`);
     if (values.install) console.log(`[dry-run] install ${builtApp} -> /Applications/${bundleName}.app`);
@@ -246,7 +246,7 @@ if (import.meta.main) {
   }
 
   if (runVerify) {
-    execFileSync("make", ["verify"], { cwd: root, stdio: "inherit" });
+    execFileSync("just", ["pr"], { cwd: root, stdio: "inherit" });
   }
   if (mutatesPackageJson) {
     writeRootVersion(root, targetVersion);

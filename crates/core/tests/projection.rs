@@ -25,92 +25,107 @@ fn diff(path: &str, want: &Value, got: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn scenario(name: &str) {
-    let path = format!("{}/../protocol/golden/projection/{name}.json", env!("CARGO_MANIFEST_DIR"));
-    let golden: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+/// Where each part of a golden's final `frame` comes from in the projected bundle. Optional parts are absent from
+/// the golden when the projection has none. Comparing and rewriting both read this one table.
+const FRAME_PARTS: &[(&str, &str, bool)] = &[
+    ("/seq", "/seq", false),
+    ("/state/issues", "/board/issues", false),
+    ("/state/commits", "/board/commits", true),
+    ("/state/sessions", "/sessions/sessions", false),
+    ("/state/machines", "/sessions/machines", false),
+    ("/state/chat", "/collab/chat", true),
+    ("/state/connectors", "/collab/connectors", false),
+    ("/inbox", "/inbox/items", false),
+    ("/state/call", "/inbox/call", false),
+    ("/state/callReason", "/inbox/callReason", false),
+    ("/state/crons", "/ops/crons", false),
+    ("/state/media", "/ops/media", true),
+    ("/state/progress", "/farm/progress", true),
+    ("/effects", "/farm/effects", false),
+];
+
+/// Sets `value` at a JSON pointer whose parent exists, or removes the key when `value` is absent.
+fn put(target: &mut Value, pointer: &str, value: Option<Value>) {
+    let (parent, key) = pointer.rsplit_once('/').expect("pointer has a key");
+    let Some(Value::Object(map)) = target.pointer_mut(parent) else {
+        panic!("golden has no object at {parent}")
+    };
+    match value {
+        Some(v) => {
+            map.insert(key.to_owned(), v);
+        }
+        None => {
+            map.remove(key);
+        }
+    }
+}
+
+/// The golden as the Rust projection writes it: every fold's facts kept, their outcomes and the final frame
+/// recomputed.
+fn projected(golden: &Value) -> Value {
+    let mut out = golden.clone();
     let mut state = empty_space_state();
     let mut seq = 0;
     let mut all_effects: Vec<GameEffect> = vec![];
-    let mut problems = vec![];
-    for (i, fold) in golden["folds"].as_array().unwrap().iter().enumerate() {
+    for fold in out["folds"].as_array_mut().unwrap() {
         let fact: Fact = serde_json::from_value(fold["fact"].clone()).unwrap();
         let before = state.clone();
-        let dirty = reduce(&mut state, &fact);
-        let changed = !dirty.is_empty();
+        let changed = !reduce(&mut state, &fact).is_empty();
         let effects = if changed { game::effects_of(&before, &fact) } else { vec![] };
-        let kind = fold["fact"]["type"].as_str().unwrap();
-        if Value::Bool(changed) != fold["changed"] {
-            problems.push(format!("fact {i} ({kind}): changed {changed}, want {}", fold["changed"]));
-        }
-        diff(
-            &format!("fact {i} ({kind}) effects"),
-            &fold["effects"],
-            &serde_json::to_value(&effects).unwrap(),
-            &mut problems,
-        );
-        diff(
-            &format!("fact {i} ({kind}) state"),
-            &fold["state"],
-            &serde_json::to_value(&state).unwrap(),
-            &mut problems,
-        );
+        fold["changed"] = Value::Bool(changed);
+        fold["effects"] = serde_json::to_value(&effects).unwrap();
+        fold["state"] = serde_json::to_value(&state).unwrap();
         if changed {
             seq += 1;
             all_effects.extend(effects);
         }
     }
-    let bundle = slice_bundle(&state, all_effects, seq);
-    let want_frame = &golden["frame"];
-    let want_state = &want_frame["state"];
-    let got_bundle = serde_json::to_value(&bundle).unwrap();
+    let bundle = serde_json::to_value(slice_bundle(&state, all_effects, seq)).unwrap();
+    let frame = &mut out["frame"];
+    for (want, got, optional) in FRAME_PARTS {
+        let value = bundle.pointer(got).cloned().filter(|v| !(*optional && v.is_null()));
+        put(frame, want, value);
+    }
+    let mut view = bundle["farm"]["view"].clone();
+    view["achievements"] = serde_json::to_value(game::standings_of(state.progress.as_ref())).unwrap();
+    frame["view"] = view;
+    out
+}
 
-    diff("seq", &want_frame["seq"], &got_bundle["seq"], &mut problems);
-    diff("board.issues", &want_state["issues"], &got_bundle["board"]["issues"], &mut problems);
-    diff(
-        "board.commits",
-        want_state.get("commits").unwrap_or(&Value::Null),
-        got_bundle["board"].get("commits").unwrap_or(&Value::Null),
-        &mut problems,
+/// `just gen-goldens` (VIBEVALLEY_WRITE_GOLDENS=1) rewrites the outcomes after a deliberate change; the facts
+/// stay as written.
+fn scenario(name: &str) {
+    let path = format!("{}/../protocol/golden/projection/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let got = projected(&golden);
+    if std::env::var_os("VIBEVALLEY_WRITE_GOLDENS").is_some() {
+        std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&got).unwrap())).unwrap();
+        return;
+    }
+    let mut problems = vec![];
+    for (i, (want, got)) in golden["folds"].as_array().unwrap().iter().zip(got["folds"].as_array().unwrap()).enumerate() {
+        let kind = want["fact"]["type"].as_str().unwrap();
+        for part in ["changed", "effects", "state"] {
+            diff(&format!("fact {i} ({kind}) {part}"), &want[part], &got[part], &mut problems);
+        }
+    }
+    let absent = Value::Null;
+    for (want, _, _) in FRAME_PARTS {
+        let pointer = format!("/frame{want}");
+        diff(
+            want,
+            golden.pointer(&pointer).unwrap_or(&absent),
+            got.pointer(&pointer).unwrap_or(&absent),
+            &mut problems,
+        );
+    }
+    diff("view", &golden["frame"]["view"], &got["frame"]["view"], &mut problems);
+    assert!(
+        problems.is_empty(),
+        "{name}: {} differences (run `just gen-goldens` after a deliberate change)\n{}",
+        problems.len(),
+        problems.join("\n")
     );
-    diff("sessions.sessions", &want_state["sessions"], &got_bundle["sessions"]["sessions"], &mut problems);
-    diff("sessions.machines", &want_state["machines"], &got_bundle["sessions"]["machines"], &mut problems);
-    diff(
-        "collab.chat",
-        want_state.get("chat").unwrap_or(&Value::Null),
-        got_bundle["collab"].get("chat").unwrap_or(&Value::Null),
-        &mut problems,
-    );
-    diff(
-        "collab.connectors",
-        &want_state["connectors"],
-        &got_bundle["collab"]["connectors"],
-        &mut problems,
-    );
-    diff("inbox.items", &want_frame["inbox"], &got_bundle["inbox"]["items"], &mut problems);
-    diff("inbox.call", &want_state["call"], &got_bundle["inbox"]["call"], &mut problems);
-    diff("inbox.callReason", &want_state["callReason"], &got_bundle["inbox"]["callReason"], &mut problems);
-    diff("ops.crons", &want_state["crons"], &got_bundle["ops"]["crons"], &mut problems);
-    diff(
-        "ops.media",
-        want_state.get("media").unwrap_or(&Value::Null),
-        got_bundle["ops"].get("media").unwrap_or(&Value::Null),
-        &mut problems,
-    );
-    diff(
-        "farm.progress",
-        want_state.get("progress").unwrap_or(&Value::Null),
-        got_bundle["farm"].get("progress").unwrap_or(&Value::Null),
-        &mut problems,
-    );
-    diff("farm.effects", &want_frame["effects"], &got_bundle["farm"]["effects"], &mut problems);
-
-    let mut want_view = want_frame["view"].clone();
-    let want_achievements = want_view.as_object_mut().and_then(|o| o.remove("achievements")).unwrap_or(Value::Null);
-    diff("farm.view", &want_view, &got_bundle["farm"]["view"], &mut problems);
-    let got_standings = serde_json::to_value(game::standings_of(state.progress.as_ref())).unwrap();
-    diff("achievements", &want_achievements, &got_standings, &mut problems);
-
-    assert!(problems.is_empty(), "{name}: {} differences\n{}", problems.len(), problems.join("\n"));
 }
 
 #[test]

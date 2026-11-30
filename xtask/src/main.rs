@@ -1,10 +1,12 @@
-//! Native Rust workspace governance & verification task runner (`cargo xtask`).
+//! Rust workspace checks and analysis tools (`cargo xtask`). Each gate command does one thing; the `justfile`
+//! names it as an atom, and composing atoms is the job of the flow, not of a subcommand here.
 
 pub mod arch_audit;
 pub mod arch_metrics;
 mod boundaries;
 mod changed;
 mod deps;
+mod flow;
 mod map;
 mod qa;
 mod ratchets;
@@ -14,6 +16,90 @@ mod trace;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+use clap::{Args, Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    name = "cargo xtask",
+    bin_name = "cargo xtask",
+    about = "Rust workspace checks (one job each) and analysis tools"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Compose justfile atoms into a view and run it: progress, staged fail-fast, parallel lanes, logs, report.
+    Flow {
+        #[command(subcommand)]
+        cmd: flow::FlowCmd,
+    },
+    /// Module boundaries: the flat DAG, gateway isolation and the {db,service} data edge.
+    Boundaries,
+    /// Async and concurrency ratchets.
+    Ratchets,
+    /// Check that the generated TypeScript contract matches crates/protocol, or write it with --write.
+    Protocol {
+        #[arg(long)]
+        write: bool,
+    },
+    /// Loom models of the concurrent state machines, for one package or for all of them.
+    Loom {
+        #[arg(short, long)]
+        package: Option<String>,
+    },
+    /// Server architecture rules and the lock report.
+    #[command(disable_help_flag = true)]
+    ArchAudit(Passthrough),
+    /// Architectural metrics, hotspots and diagnostics.
+    #[command(disable_help_flag = true)]
+    Diagnose(Passthrough),
+    /// Trace a contract symbol, op or slice across the layers.
+    #[command(disable_help_flag = true)]
+    Trace(Passthrough),
+    /// Module facades, pub surface and fn complexity.
+    #[command(disable_help_flag = true)]
+    Map(Passthrough),
+    /// Module and crate dependency graph, cycles and UI layering.
+    #[command(disable_help_flag = true)]
+    Deps(Passthrough),
+    /// Rust <-> TS SSOT drift and structural clones.
+    #[command(disable_help_flag = true)]
+    Ssot(Passthrough),
+    /// Cyclomatic complexity and coverage CRAP scores.
+    #[command(disable_help_flag = true)]
+    Crap(Passthrough),
+    /// Structural clones within each language.
+    #[command(disable_help_flag = true)]
+    Dry(Passthrough),
+    /// Hash-cached, coverage-gated mutation tests.
+    #[command(disable_help_flag = true)]
+    Mutate(Passthrough),
+    /// Dependency rule, architecture lenses, UML export and viewer.
+    #[command(disable_help_flag = true)]
+    Uml(Passthrough),
+    /// Changed Rust crates and their reverse dependents.
+    #[command(disable_help_flag = true)]
+    Changed(Passthrough),
+}
+
+/// A tool keeps its own option parser; everything after the subcommand goes to it unchanged.
+#[derive(Args)]
+struct Passthrough {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
+}
+
+const LOOM_PACKAGES: [&str; 5] = [
+    "vibevalley-kit",
+    "vibevalley-oar",
+    "vibevalley-machine",
+    "vibevalley-runtime",
+    "vibevalley-server",
+];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -32,105 +118,11 @@ fn run_cargo(root: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Result<i
     Ok(status.code().unwrap_or(1))
 }
 
-fn print_usage() {
-    println!(
-        "\
-Usage: cargo xtask <command> [options]
-
-Commands:
-  check                                Run fmt --check, clippy -D warnings, and nextest/test
-  changed [--base <ref>] [--fast] [--dry-run] [--skip-fmt]
-                                       Check affected Rust crates and transitive reverse dependents
-  loom                                 Run loom concurrency tests (runtime & server)
-  goldens [--check]                    Run vibevalley-core note golden tests
-  protocol [--write] [--skip-goldens]  Check (or with --write, regenerate) TS contract & goldens
-  audit [--boundaries] [--ratchets] [--arch] [--uml] [--deps] [--ssot]
-                                       Run module-boundary, ratchet, arch, UML strict, UI deps, and SSOT audits
-  arch-audit [--report-locks] [--json] Run flat server architecture audit (14 rules) & lock report
-  diagnose [--json] [--top <N>]        Compute architectural metrics, hotspots & prescriptive diagnostics
-  trace <op|slice|orphans|query> [--layer <name>] [--json]
-                                       Trace a contract symbol, op, or slice across all 6 layers
-  map [filter] [--surface] [--json] [--top <N>]
-                                       Map module facades, pub/pub(crate) surface, and fn complexity
-  deps [crate|ui] [--cycles] [--dot] [--ui] [--json]
-                                       Inspect module/crate dependency graph, cycles, and UI layering
-  ssot-check [--dupes] [--strict] [--min-lines N] [--rule <id>] [--json]
-                                       Audit Rust <-> TS SSOT drift and structural clones
-  crap [options] [<path>...]           Compute cyclomatic complexity & coverage CRAP scores
-  dry [options] [<path>...]            Detect normalized structural clones within each language
-  mutate [options] [<path>...]         Run incremental hash-cached, coverage-gated mutation tests
-  uml [viewer | arch | --svg <out>] [<path>...]
-                                       Verify dependency rule, run arch lenses, export UML, or launch viewer"
-    );
-}
-
-fn handle_no_extra_args(args: &[String], usage: &str, allow_check_flag: bool) -> Option<i32> {
-    match args {
-        [] => None,
-        [flag] if flag == "--help" || flag == "-h" => {
-            println!("{usage}");
-            Some(0)
-        }
-        [flag] if allow_check_flag && flag == "--check" => None,
-        _ => {
-            eprintln!("{usage}");
-            Some(2)
-        }
-    }
-}
-
-fn cmd_check(root: &Path, args: &[String]) -> Result<i32, String> {
-    if let Some(code) = handle_no_extra_args(args, "Usage: cargo xtask check", false) {
-        return Ok(code);
-    }
-
-    println!("xtask check: cargo fmt --all --check");
-    let fmt = run_cargo(root, &["fmt", "--all", "--check"], &[])?;
-    if fmt != 0 {
-        return Ok(fmt);
-    }
-
-    println!("xtask check: cargo clippy --workspace --all-targets -- -D warnings");
-    let clippy = run_cargo(root, &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &[])?;
-    if clippy != 0 {
-        return Ok(clippy);
-    }
-
-    if changed::has_nextest() {
-        println!("xtask check: cargo nextest run --workspace --no-fail-fast");
-        let nextest = run_cargo(root, &["nextest", "run", "--workspace", "--no-fail-fast"], &[])?;
-        if nextest != 0 {
-            return Ok(nextest);
-        }
-        println!("xtask check: cargo test --workspace --doc");
-        run_cargo(root, &["test", "--workspace", "--doc"], &[])
-    } else {
-        println!("xtask check: cargo test --workspace");
-        run_cargo(root, &["test", "--workspace"], &[])
-    }
-}
-
-fn cmd_loom(root: &Path, args: &[String]) -> Result<i32, String> {
-    const ALL_PACKAGES: [&str; 5] = [
-        "vibevalley-kit",
-        "vibevalley-oar",
-        "vibevalley-machine",
-        "vibevalley-runtime",
-        "vibevalley-server",
-    ];
-    let packages: Vec<&str> = match args {
-        [] => ALL_PACKAGES.to_vec(),
-        [flag] if flag == "--help" || flag == "-h" => {
-            println!("Usage: cargo xtask loom [-p <package>]");
-            return Ok(0);
-        }
-        [flag, pkg] if flag == "-p" || flag == "--package" => vec![pkg.as_str()],
-        _ => {
-            eprintln!("Usage: cargo xtask loom [-p <package>]");
-            return Ok(2);
-        }
+fn loom(root: &Path, package: Option<&str>) -> Result<i32, String> {
+    let packages = match package {
+        Some(pkg) => vec![pkg],
+        None => LOOM_PACKAGES.to_vec(),
     };
-
     for pkg in packages {
         let code = run_cargo(
             root,
@@ -144,158 +136,36 @@ fn cmd_loom(root: &Path, args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-fn cmd_goldens(root: &Path, args: &[String]) -> Result<i32, String> {
-    if let Some(code) = handle_no_extra_args(args, "Usage: cargo xtask goldens [--check]", true) {
-        return Ok(code);
-    }
-    run_cargo(root, &["test", "-p", "vibevalley-core", "--test", "note_golden"], &[])
+fn protocol(root: &Path, write: bool) -> Result<i32, String> {
+    let args = ["test", "-p", "vibevalley-protocol", "--features", "ts-gen", "--test", "typescript"];
+    let env: &[(&str, &str)] = if write { &[("VIBEVALLEY_WRITE_TS", "1")] } else { &[] };
+    run_cargo(root, &args, env)
 }
 
-fn cmd_protocol(root: &Path, args: &[String]) -> Result<i32, String> {
-    let mut write = false;
-    let mut skip_goldens = false;
-    for arg in args {
-        match arg.as_str() {
-            "--write" => write = true,
-            "--check" => write = false,
-            "--skip-goldens" => skip_goldens = true,
-            "--help" | "-h" => {
-                println!("Usage: cargo xtask protocol [--write] [--skip-goldens]");
-                return Ok(0);
-            }
-            other => {
-                eprintln!("Usage: cargo xtask protocol [--write] [--skip-goldens] (unknown option {other})");
-                return Ok(2);
-            }
-        }
-    }
-
-    if write {
-        return run_cargo(
-            root,
-            &["test", "-p", "vibevalley-protocol", "--features", "ts-gen", "--test", "typescript"],
-            &[("VIBEVALLEY_WRITE_TS", "1")],
-        );
-    }
-
-    let proto = run_cargo(
-        root,
-        &["test", "-p", "vibevalley-protocol", "--features", "ts-gen", "--test", "typescript"],
-        &[],
-    )?;
-    if proto != 0 || skip_goldens {
-        return Ok(proto);
-    }
-    cmd_goldens(root, &["--check".to_owned()])
-}
-
-fn cmd_audit(root: &Path, args: &[String]) -> Result<i32, String> {
-    let mut want_boundaries = false;
-    let mut want_ratchets = false;
-    let mut want_arch = false;
-    let mut want_uml = false;
-    let mut want_deps = false;
-    let mut want_ssot = false;
-    for arg in args {
-        match arg.as_str() {
-            "--boundaries" => want_boundaries = true,
-            "--ratchets" => want_ratchets = true,
-            "--arch" => want_arch = true,
-            "--uml" => want_uml = true,
-            "--deps" => want_deps = true,
-            "--ssot" => want_ssot = true,
-            "--help" | "-h" => {
-                println!("Usage: cargo xtask audit [--boundaries] [--ratchets] [--arch] [--uml] [--deps] [--ssot]");
-                return Ok(0);
-            }
-            other => {
-                eprintln!("Usage: cargo xtask audit [--boundaries] [--ratchets] [--arch] [--uml] [--deps] [--ssot] (unknown option {other})");
-                return Ok(2);
-            }
-        }
-    }
-
-    let run_all = !want_boundaries && !want_ratchets && !want_arch && !want_uml && !want_deps && !want_ssot;
-    let mut exit_code = 0;
-
-    if run_all || want_boundaries {
-        let code = boundaries::run(root)?;
-        if code != 0 {
-            exit_code = code;
-        }
-    }
-    if run_all || want_ratchets {
-        let code = ratchets::run(root)?;
-        if code != 0 {
-            exit_code = code;
-        }
-    }
-    if run_all || want_arch {
-        let code = arch_audit::run(root, &[])?;
-        if code != 0 {
-            exit_code = code;
-        }
-    }
-    if run_all || want_uml {
-        let code = qa::uml::arch::run(root, &["--strict".to_owned(), "--no-git".to_owned()])?;
-        if code != 0 {
-            exit_code = code;
-        }
-    }
-    if run_all || want_deps {
-        let code = deps::run(root, &["ui".to_owned(), "--strict".to_owned()])?;
-        if code != 0 {
-            exit_code = code;
-        }
-    }
-    if run_all || want_ssot {
-        let code = ssot::run(root, &["--strict".to_owned()])?;
-        if code != 0 {
-            exit_code = code;
-        }
-    }
-    Ok(exit_code)
-}
-
-fn dispatch(root: &Path, args: &[String]) -> Result<i32, String> {
-    let Some((sub, rest)) = args.split_first() else {
-        print_usage();
-        return Ok(2);
-    };
-
-    match sub.as_str() {
-        "--help" | "-h" | "help" => {
-            print_usage();
-            Ok(0)
-        }
-        "check" => cmd_check(root, rest),
-        "changed" => changed::run(root, rest),
-        "loom" => cmd_loom(root, rest),
-        "goldens" => cmd_goldens(root, rest),
-        "protocol" => cmd_protocol(root, rest),
-        "audit" => cmd_audit(root, rest),
-        "arch-audit" => arch_audit::run(root, rest),
-        "diagnose" => arch_metrics::run(root, rest),
-        "trace" => trace::run(root, rest),
-        "map" => map::run(root, rest),
-        "deps" => deps::run(root, rest),
-        "ssot-check" => ssot::run(root, rest),
-        "crap" => qa::crap::run(root, rest),
-        "dry" => qa::dry::run(root, rest),
-        "mutate" => qa::mutate::run(root, rest),
-        "uml" => qa::uml::run(root, rest),
-        other => {
-            eprintln!("xtask: unknown subcommand `{other}`\n");
-            print_usage();
-            Ok(2)
-        }
+fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
+    match command {
+        Cmd::Flow { cmd } => flow::run(root, cmd),
+        Cmd::Boundaries => boundaries::run(root),
+        Cmd::Ratchets => ratchets::run(root),
+        Cmd::Protocol { write } => protocol(root, write),
+        Cmd::Loom { package } => loom(root, package.as_deref()),
+        Cmd::ArchAudit(p) => arch_audit::run(root, &p.args),
+        Cmd::Diagnose(p) => arch_metrics::run(root, &p.args),
+        Cmd::Trace(p) => trace::run(root, &p.args),
+        Cmd::Map(p) => map::run(root, &p.args),
+        Cmd::Deps(p) => deps::run(root, &p.args),
+        Cmd::Ssot(p) => ssot::run(root, &p.args),
+        Cmd::Crap(p) => qa::crap::run(root, &p.args),
+        Cmd::Dry(p) => qa::dry::run(root, &p.args),
+        Cmd::Mutate(p) => qa::mutate::run(root, &p.args),
+        Cmd::Uml(p) => qa::uml::run(root, &p.args),
+        Cmd::Changed(p) => changed::run(root, &p.args),
     }
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let root = workspace_root();
-    match dispatch(&root, &args) {
+    let cli = Cli::parse();
+    match dispatch(&workspace_root(), cli.command) {
         Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Err(err) => {
             eprintln!("{err}");

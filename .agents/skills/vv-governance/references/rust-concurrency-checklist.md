@@ -45,8 +45,8 @@
 改动涉及上述任一节时，运行下列对应检查并附真实输出：
 
 ```bash
-vp run audit:rust
-vp run audit:boundaries
-vp run rust:loom
-vp run rust:check
+just audit-ratchets
+just audit-boundaries
+just rust-loom
+just check --only rust
 ```

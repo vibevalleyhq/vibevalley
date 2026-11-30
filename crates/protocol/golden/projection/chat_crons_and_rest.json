@@ -1,3022 +1,3022 @@
 {
- "folds": [
-  {
-   "fact": {
-    "type": "channelChanged",
-    "at": 1794500000000,
-    "channel": {
-     "id": "c1",
-     "type": "channel",
-     "default": true,
-     "category": "work",
-     "notify": "all",
-     "description": "",
-     "subjectKind": null,
-     "replies": 0,
-     "title": "c1",
-     "at": 1794500000000,
-     "name": "general"
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "channelChanged",
-    "at": 1794500000000,
-    "channel": {
-     "id": "c2",
-     "type": "channel",
-     "default": false,
-     "category": "work",
-     "notify": "all",
-     "description": "",
-     "subjectKind": null,
-     "replies": 0,
-     "title": "c2",
-     "at": 1794500000000,
-     "name": "dev"
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev"
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "channelChanged",
-    "at": 1794500000000,
-    "channel": {
-     "id": "c2",
-     "type": "channel",
-     "default": false,
-     "category": "work",
-     "notify": "all",
-     "description": "",
-     "subjectKind": null,
-     "replies": 0,
-     "title": "c2",
-     "at": 1794500000000,
-     "name": "dev"
-    }
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev"
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "channelChanged",
-    "at": 1794500000000,
-    "channel": {
-     "id": "t1",
-     "type": "thread",
-     "default": false,
-     "category": "work",
-     "notify": "all",
-     "description": "",
-     "subjectKind": null,
-     "replies": 0,
-     "title": "t1",
-     "at": 1794500000000,
-     "parent": "c2",
-     "root": "m1",
-     "rootNumber": 1
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev"
-      },
-      {
-       "id": "t1",
-       "type": "thread",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "t1",
-       "at": 1794500000000,
-       "parent": "c2",
-       "root": "m1",
-       "rootNumber": 1
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "messageChanged",
-    "at": 1794500000000,
-    "message": {
-     "id": "m1",
-     "number": 1,
-     "channel": "c2",
-     "from": "w1",
-     "actor": {
-      "kind": "agent",
-      "id": "w1",
-      "role": "worker",
-      "name": "Helper w1"
-     },
-     "name": "Helper w1",
-     "kind": "chat",
-     "text": "message 1 @user",
-     "mentions": [
-      "user"
-     ],
-     "outcome": null,
-     "spoken": false,
-     "at": 1794500060000,
-     "revision": 1,
-     "reactions": [],
-     "attachments": [],
-     "embeds": []
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev",
-       "lastNumber": 1
-      },
-      {
-       "id": "t1",
-       "type": "thread",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "t1",
-       "at": 1794500000000,
-       "parent": "c2",
-       "root": "m1",
-       "rootNumber": 1
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "messageChanged",
-    "at": 1794500000000,
-    "message": {
-     "id": "m1",
-     "number": 1,
-     "channel": "c2",
-     "from": "w1",
-     "actor": {
-      "kind": "agent",
-      "id": "w1",
-      "role": "worker",
-      "name": "Helper w1"
-     },
-     "name": "Helper w1",
-     "kind": "chat",
-     "text": "message 1 @user",
-     "mentions": [
-      "user"
-     ],
-     "outcome": null,
-     "spoken": false,
-     "at": 1794500060000,
-     "revision": 1,
-     "reactions": [],
-     "attachments": [],
-     "embeds": []
-    }
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev",
-       "lastNumber": 1
-      },
-      {
-       "id": "t1",
-       "type": "thread",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "t1",
-       "at": 1794500000000,
-       "parent": "c2",
-       "root": "m1",
-       "rootNumber": 1
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "messageChanged",
-    "at": 1794500000000,
-    "message": {
-     "id": "m9",
-     "number": 9,
-     "channel": "nowhere",
-     "from": "w1",
-     "actor": {
-      "kind": "agent",
-      "id": "w1",
-      "role": "worker",
-      "name": "Helper w1"
-     },
-     "name": "Helper w1",
-     "kind": "chat",
-     "text": "message 9 @user",
-     "mentions": [
-      "user"
-     ],
-     "outcome": null,
-     "spoken": false,
-     "at": 1794500540000,
-     "revision": 1,
-     "reactions": [],
-     "attachments": [],
-     "embeds": []
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev",
-       "lastNumber": 1
-      },
-      {
-       "id": "t1",
-       "type": "thread",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "t1",
-       "at": 1794500000000,
-       "parent": "c2",
-       "root": "m1",
-       "rootNumber": 1
-      }
-     ],
-     "userMentions": []
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "userMentionsChanged",
-    "at": 1794500000000,
-    "mentions": [
-     {
-      "message": {
-       "id": "m1",
-       "number": 1,
-       "channel": "c2",
-       "from": "w1",
-       "actor": {
-        "kind": "agent",
-        "id": "w1",
-        "role": "worker",
-        "name": "Helper w1"
-       },
-       "name": "Helper w1",
-       "kind": "chat",
-       "text": "message 1 @user",
-       "mentions": [
-        "user"
-       ],
-       "outcome": null,
-       "spoken": false,
-       "at": 1794500060000,
-       "revision": 1,
-       "reactions": [],
-       "attachments": [],
-       "embeds": []
-      },
-      "channel": "c2",
-      "address": "#dev"
-     },
-     {
-      "message": {
-       "id": "m2",
-       "number": 2,
-       "channel": "c1",
-       "from": "orchestrator",
-       "actor": {
-        "kind": "agent",
-        "id": "orchestrator",
-        "role": "orchestrator"
-       },
-       "name": "管家",
-       "kind": "chat",
-       "text": "message 2 @user",
-       "mentions": [
-        "user"
-       ],
-       "outcome": null,
-       "spoken": false,
-       "at": 1794500120000,
-       "revision": 1,
-       "reactions": [],
-       "attachments": [],
-       "embeds": []
-      },
-      "channel": "c1",
-      "address": "#general"
-     }
-    ]
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      },
-      {
-       "id": "c2",
-       "type": "channel",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c2",
-       "at": 1794500000000,
-       "name": "dev",
-       "lastNumber": 1
-      },
-      {
-       "id": "t1",
-       "type": "thread",
-       "default": false,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "t1",
-       "at": 1794500000000,
-       "parent": "c2",
-       "root": "m1",
-       "rootNumber": 1
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "channelRemoved",
-    "at": 1794500000000,
-    "id": "c2"
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "channelRemoved",
-    "at": 1794500000000,
-    "id": "c2"
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "cronChanged",
-    "at": 1794500000000,
-    "cron": {
-     "id": "k1",
-     "name": "Daily digest",
-     "text": "summarize",
-     "channel": "c1",
-     "when": {
-      "kind": "daily",
-      "time": "09:00"
-     },
-     "tz": "Asia/Shanghai",
-     "enabled": false,
-     "created": 1794500000000,
-     "by": "agent",
-     "pending": true
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "cronChanged",
-    "at": 1794500000000,
-    "cron": {
-     "id": "k2",
-     "name": "Once",
-     "text": "o",
-     "channel": "c1",
-     "when": {
-      "kind": "once",
-      "at": 1794499940000
-     },
-     "tz": "UTC",
-     "enabled": false,
-     "created": 1794500000000,
-     "by": "user",
-     "pending": false
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     },
-     {
-      "id": "k2",
-      "name": "Once",
-      "text": "o",
-      "channel": "c1",
-      "when": {
-       "kind": "once",
-       "at": 1794499940000
-      },
-      "tz": "UTC",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "user",
-      "pending": false
-     }
-    ],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "cronChanged",
-    "at": 1794500000000,
-    "cron": {
-     "id": "k2",
-     "name": "Once",
-     "text": "o",
-     "channel": "c1",
-     "when": {
-      "kind": "once",
-      "at": 1794499940000
-     },
-     "tz": "UTC",
-     "enabled": false,
-     "created": 1794500000000,
-     "by": "user",
-     "pending": false
-    }
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     },
-     {
-      "id": "k2",
-      "name": "Once",
-      "text": "o",
-      "channel": "c1",
-      "when": {
-       "kind": "once",
-       "at": 1794499940000
-      },
-      "tz": "UTC",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "user",
-      "pending": false
-     }
-    ],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "cronRemoved",
-    "at": 1794500000000,
-    "id": "k2"
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "cronRemoved",
-    "at": 1794500000000,
-    "id": "k2"
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "connectorChanged",
-    "at": 1794500000000,
-    "status": {
-     "id": "weixin",
-     "state": "off",
-     "qr": "",
-     "pairCode": "",
-     "pending": 0,
-     "error": ""
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "off",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "connectorChanged",
-    "at": 1794500000000,
-    "status": {
-     "id": "weixin",
-     "state": "off",
-     "qr": "",
-     "pairCode": "",
-     "pending": 0,
-     "error": ""
-    }
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "off",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "connectorChanged",
-    "at": 1794500000000,
-    "status": {
-     "id": "weixin",
-     "state": "connected",
-     "qr": "",
-     "pairCode": "",
-     "pending": 0,
-     "error": ""
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "machineChanged",
-    "at": 1794500000000,
-    "machine": {
-     "id": "here",
-     "name": "Mac",
-     "here": true,
-     "online": true,
-     "joinedAt": 1794500000000
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [
-     {
-      "id": "here",
-      "name": "Mac",
-      "here": true,
-      "online": true,
-      "joinedAt": 1794500000000
-     }
-    ],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "machineChanged",
-    "at": 1794500000000,
-    "machine": {
-     "id": "here",
-     "name": "Mac",
-     "here": true,
-     "online": true,
-     "joinedAt": 1794500000000
-    }
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [
-     {
-      "id": "here",
-      "name": "Mac",
-      "here": true,
-      "online": true,
-      "joinedAt": 1794500000000
-     }
-    ],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "machineChanged",
-    "at": 1794500000000,
-    "machine": {
-     "id": "here",
-     "name": "Mac",
-     "here": true,
-     "online": false,
-     "joinedAt": 1794500000000
-    }
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "idle",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [
-     {
-      "id": "here",
-      "name": "Mac",
-      "here": true,
-      "online": false,
-      "joinedAt": 1794500000000
-     }
-    ],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "callChanged",
-    "at": 1794500000000,
-    "state": "live",
-    "reason": ""
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "live",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [
-     {
-      "id": "here",
-      "name": "Mac",
-      "here": true,
-      "online": false,
-      "joinedAt": 1794500000000
-     }
-    ],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "callChanged",
-    "at": 1794500000000,
-    "state": "live",
-    "reason": ""
-   },
-   "changed": false,
-   "effects": [],
-   "state": {
-    "call": "live",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [
-     {
-      "id": "here",
-      "name": "Mac",
-      "here": true,
-      "online": false,
-      "joinedAt": 1794500000000
-     }
-    ],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    }
-   }
-  },
-  {
-   "fact": {
-    "type": "mediaChanged",
-    "at": 1794500000000,
-    "jobs": []
-   },
-   "changed": true,
-   "effects": [],
-   "state": {
-    "call": "live",
-    "callReason": "",
-    "sessions": [],
-    "plays": {},
-    "crons": [
-     {
-      "id": "k1",
-      "name": "Daily digest",
-      "text": "summarize",
-      "channel": "c1",
-      "when": {
-       "kind": "daily",
-       "time": "09:00"
-      },
-      "tz": "Asia/Shanghai",
-      "enabled": false,
-      "created": 1794500000000,
-      "by": "agent",
-      "pending": true
-     }
-    ],
-    "issues": [],
-    "connectors": [
-     {
-      "id": "weixin",
-      "state": "connected",
-      "qr": "",
-      "pairCode": "",
-      "pending": 0,
-      "error": ""
-     }
-    ],
-    "machines": [
-     {
-      "id": "here",
-      "name": "Mac",
-      "here": true,
-      "online": false,
-      "joinedAt": 1794500000000
-     }
-    ],
-    "chat": {
-     "channels": [
-      {
-       "id": "c1",
-       "type": "channel",
-       "default": true,
-       "category": "work",
-       "notify": "all",
-       "description": "",
-       "subjectKind": null,
-       "replies": 0,
-       "title": "c1",
-       "at": 1794500000000,
-       "name": "general"
-      }
-     ],
-     "userMentions": [
-      {
-       "message": {
-        "id": "m1",
-        "number": 1,
-        "channel": "c2",
-        "from": "w1",
-        "actor": {
-         "kind": "agent",
-         "id": "w1",
-         "role": "worker",
-         "name": "Helper w1"
-        },
-        "name": "Helper w1",
-        "kind": "chat",
-        "text": "message 1 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500060000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c2",
-       "address": "#dev"
-      },
-      {
-       "message": {
-        "id": "m2",
-        "number": 2,
-        "channel": "c1",
-        "from": "orchestrator",
-        "actor": {
-         "kind": "agent",
-         "id": "orchestrator",
-         "role": "orchestrator"
-        },
-        "name": "管家",
-        "kind": "chat",
-        "text": "message 2 @user",
-        "mentions": [
-         "user"
-        ],
-        "outcome": null,
-        "spoken": false,
-        "at": 1794500120000,
-        "revision": 1,
-        "reactions": [],
-        "attachments": [],
-        "embeds": []
-       },
-       "channel": "c1",
-       "address": "#general"
-      }
-     ]
-    },
-    "media": []
-   }
-  }
- ],
- "frame": {
-  "seq": 16,
-  "state": {
-   "call": "live",
-   "callReason": "",
-   "media": [],
-   "chat": {
-    "channels": [
-     {
-      "id": "c1",
-      "type": "channel",
-      "default": true,
-      "category": "work",
-      "notify": "all",
-      "name": "general",
-      "description": "",
-      "subjectKind": null,
-      "replies": 0,
-      "title": "c1",
-      "at": 1794500000000
-     }
-    ],
-    "userMentions": [
-     {
-      "message": {
-       "id": "m1",
-       "number": 1,
-       "channel": "c2",
-       "from": "w1",
-       "actor": {
-        "kind": "agent",
-        "id": "w1",
-        "role": "worker",
-        "name": "Helper w1"
-       },
-       "name": "Helper w1",
-       "kind": "chat",
-       "text": "message 1 @user",
-       "mentions": [
-        "user"
-       ],
-       "outcome": null,
-       "spoken": false,
-       "at": 1794500060000,
-       "revision": 1,
-       "reactions": [],
-       "attachments": [],
-       "embeds": []
-      },
-      "channel": "c2",
-      "address": "#dev"
-     },
-     {
-      "message": {
-       "id": "m2",
-       "number": 2,
-       "channel": "c1",
-       "from": "orchestrator",
-       "actor": {
-        "kind": "agent",
-        "id": "orchestrator",
-        "role": "orchestrator"
-       },
-       "name": "管家",
-       "kind": "chat",
-       "text": "message 2 @user",
-       "mentions": [
-        "user"
-       ],
-       "outcome": null,
-       "spoken": false,
-       "at": 1794500120000,
-       "revision": 1,
-       "reactions": [],
-       "attachments": [],
-       "embeds": []
-      },
-      "channel": "c1",
-      "address": "#general"
-     }
-    ]
-   },
-   "issues": [],
-   "connectors": [
+  "folds": [
     {
-     "id": "weixin",
-     "state": "connected",
-     "qr": "",
-     "pairCode": "",
-     "pending": 0,
-     "error": ""
-    }
-   ],
-   "machines": [
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "channel": {
+          "at": 1794500000000,
+          "category": "work",
+          "default": true,
+          "description": "",
+          "id": "c1",
+          "name": "general",
+          "notify": "all",
+          "replies": 0,
+          "subjectKind": null,
+          "title": "c1",
+          "type": "channel"
+        },
+        "type": "channelChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
     {
-     "id": "here",
-     "name": "Mac",
-     "here": true,
-     "online": false,
-     "joinedAt": 1794500000000
-    }
-   ],
-   "sessions": [],
-   "crons": [
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "channel": {
+          "at": 1794500000000,
+          "category": "work",
+          "default": false,
+          "description": "",
+          "id": "c2",
+          "name": "dev",
+          "notify": "all",
+          "replies": 0,
+          "subjectKind": null,
+          "title": "c2",
+          "type": "channel"
+        },
+        "type": "channelChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
     {
-     "id": "k1",
-     "name": "Daily digest",
-     "text": "summarize",
-     "channel": "c1",
-     "when": {
-      "kind": "daily",
-      "time": "09:00"
-     },
-     "tz": "Asia/Shanghai",
-     "enabled": false,
-     "created": 1794500000000,
-     "by": "agent",
-     "pending": true,
-     "whenText": "每天 09:00",
-     "nextText": "等你同意"
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "channel": {
+          "at": 1794500000000,
+          "category": "work",
+          "default": false,
+          "description": "",
+          "id": "c2",
+          "name": "dev",
+          "notify": "all",
+          "replies": 0,
+          "subjectKind": null,
+          "title": "c2",
+          "type": "channel"
+        },
+        "type": "channelChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "channel": {
+          "at": 1794500000000,
+          "category": "work",
+          "default": false,
+          "description": "",
+          "id": "t1",
+          "notify": "all",
+          "parent": "c2",
+          "replies": 0,
+          "root": "m1",
+          "rootNumber": 1,
+          "subjectKind": null,
+          "title": "t1",
+          "type": "thread"
+        },
+        "type": "channelChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "t1",
+              "notify": "all",
+              "parent": "c2",
+              "replies": 0,
+              "root": "m1",
+              "rootNumber": 1,
+              "subjectKind": null,
+              "title": "t1",
+              "type": "thread"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "message": {
+          "actor": {
+            "id": "w1",
+            "kind": "agent",
+            "name": "Helper w1",
+            "role": "worker"
+          },
+          "at": 1794500060000,
+          "attachments": [],
+          "channel": "c2",
+          "embeds": [],
+          "from": "w1",
+          "id": "m1",
+          "kind": "chat",
+          "mentions": [
+            "user"
+          ],
+          "name": "Helper w1",
+          "number": 1,
+          "outcome": null,
+          "reactions": [],
+          "revision": 1,
+          "spoken": false,
+          "text": "message 1 @user"
+        },
+        "type": "messageChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "lastNumber": 1,
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "t1",
+              "notify": "all",
+              "parent": "c2",
+              "replies": 0,
+              "root": "m1",
+              "rootNumber": 1,
+              "subjectKind": null,
+              "title": "t1",
+              "type": "thread"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "message": {
+          "actor": {
+            "id": "w1",
+            "kind": "agent",
+            "name": "Helper w1",
+            "role": "worker"
+          },
+          "at": 1794500060000,
+          "attachments": [],
+          "channel": "c2",
+          "embeds": [],
+          "from": "w1",
+          "id": "m1",
+          "kind": "chat",
+          "mentions": [
+            "user"
+          ],
+          "name": "Helper w1",
+          "number": 1,
+          "outcome": null,
+          "reactions": [],
+          "revision": 1,
+          "spoken": false,
+          "text": "message 1 @user"
+        },
+        "type": "messageChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "lastNumber": 1,
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "t1",
+              "notify": "all",
+              "parent": "c2",
+              "replies": 0,
+              "root": "m1",
+              "rootNumber": 1,
+              "subjectKind": null,
+              "title": "t1",
+              "type": "thread"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "message": {
+          "actor": {
+            "id": "w1",
+            "kind": "agent",
+            "name": "Helper w1",
+            "role": "worker"
+          },
+          "at": 1794500540000,
+          "attachments": [],
+          "channel": "nowhere",
+          "embeds": [],
+          "from": "w1",
+          "id": "m9",
+          "kind": "chat",
+          "mentions": [
+            "user"
+          ],
+          "name": "Helper w1",
+          "number": 9,
+          "outcome": null,
+          "reactions": [],
+          "revision": 1,
+          "spoken": false,
+          "text": "message 9 @user"
+        },
+        "type": "messageChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "lastNumber": 1,
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "t1",
+              "notify": "all",
+              "parent": "c2",
+              "replies": 0,
+              "root": "m1",
+              "rootNumber": 1,
+              "subjectKind": null,
+              "title": "t1",
+              "type": "thread"
+            }
+          ],
+          "userMentions": []
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "mentions": [
+          {
+            "address": "#dev",
+            "channel": "c2",
+            "message": {
+              "actor": {
+                "id": "w1",
+                "kind": "agent",
+                "name": "Helper w1",
+                "role": "worker"
+              },
+              "at": 1794500060000,
+              "attachments": [],
+              "channel": "c2",
+              "embeds": [],
+              "from": "w1",
+              "id": "m1",
+              "kind": "chat",
+              "mentions": [
+                "user"
+              ],
+              "name": "Helper w1",
+              "number": 1,
+              "outcome": null,
+              "reactions": [],
+              "revision": 1,
+              "spoken": false,
+              "text": "message 1 @user"
+            }
+          },
+          {
+            "address": "#general",
+            "channel": "c1",
+            "message": {
+              "actor": {
+                "id": "orchestrator",
+                "kind": "agent",
+                "role": "orchestrator"
+              },
+              "at": 1794500120000,
+              "attachments": [],
+              "channel": "c1",
+              "embeds": [],
+              "from": "orchestrator",
+              "id": "m2",
+              "kind": "chat",
+              "mentions": [
+                "user"
+              ],
+              "name": "管家",
+              "number": 2,
+              "outcome": null,
+              "reactions": [],
+              "revision": 1,
+              "spoken": false,
+              "text": "message 2 @user"
+            }
+          }
+        ],
+        "type": "userMentionsChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "c2",
+              "lastNumber": 1,
+              "name": "dev",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c2",
+              "type": "channel"
+            },
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": false,
+              "description": "",
+              "id": "t1",
+              "notify": "all",
+              "parent": "c2",
+              "replies": 0,
+              "root": "m1",
+              "rootNumber": 1,
+              "subjectKind": null,
+              "title": "t1",
+              "type": "thread"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "id": "c2",
+        "type": "channelRemoved"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "id": "c2",
+        "type": "channelRemoved"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "cron": {
+          "by": "agent",
+          "channel": "c1",
+          "created": 1794500000000,
+          "enabled": false,
+          "id": "k1",
+          "name": "Daily digest",
+          "pending": true,
+          "text": "summarize",
+          "tz": "Asia/Shanghai",
+          "when": {
+            "kind": "daily",
+            "time": "09:00"
+          }
+        },
+        "type": "cronChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "cron": {
+          "by": "user",
+          "channel": "c1",
+          "created": 1794500000000,
+          "enabled": false,
+          "id": "k2",
+          "name": "Once",
+          "pending": false,
+          "text": "o",
+          "tz": "UTC",
+          "when": {
+            "at": 1794499940000,
+            "kind": "once"
+          }
+        },
+        "type": "cronChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          },
+          {
+            "by": "user",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k2",
+            "name": "Once",
+            "pending": false,
+            "text": "o",
+            "tz": "UTC",
+            "when": {
+              "at": 1794499940000,
+              "kind": "once"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "cron": {
+          "by": "user",
+          "channel": "c1",
+          "created": 1794500000000,
+          "enabled": false,
+          "id": "k2",
+          "name": "Once",
+          "pending": false,
+          "text": "o",
+          "tz": "UTC",
+          "when": {
+            "at": 1794499940000,
+            "kind": "once"
+          }
+        },
+        "type": "cronChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          },
+          {
+            "by": "user",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k2",
+            "name": "Once",
+            "pending": false,
+            "text": "o",
+            "tz": "UTC",
+            "when": {
+              "at": 1794499940000,
+              "kind": "once"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "id": "k2",
+        "type": "cronRemoved"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "id": "k2",
+        "type": "cronRemoved"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "status": {
+          "error": "",
+          "id": "weixin",
+          "pairCode": "",
+          "pending": 0,
+          "qr": "",
+          "state": "off"
+        },
+        "type": "connectorChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "off"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "status": {
+          "error": "",
+          "id": "weixin",
+          "pairCode": "",
+          "pending": 0,
+          "qr": "",
+          "state": "off"
+        },
+        "type": "connectorChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "off"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "status": {
+          "error": "",
+          "id": "weixin",
+          "pairCode": "",
+          "pending": 0,
+          "qr": "",
+          "state": "connected"
+        },
+        "type": "connectorChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "machine": {
+          "here": true,
+          "id": "here",
+          "joinedAt": 1794500000000,
+          "name": "Mac",
+          "online": true
+        },
+        "type": "machineChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [
+          {
+            "here": true,
+            "id": "here",
+            "joinedAt": 1794500000000,
+            "name": "Mac",
+            "online": true
+          }
+        ],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "machine": {
+          "here": true,
+          "id": "here",
+          "joinedAt": 1794500000000,
+          "name": "Mac",
+          "online": true
+        },
+        "type": "machineChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [
+          {
+            "here": true,
+            "id": "here",
+            "joinedAt": 1794500000000,
+            "name": "Mac",
+            "online": true
+          }
+        ],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "machine": {
+          "here": true,
+          "id": "here",
+          "joinedAt": 1794500000000,
+          "name": "Mac",
+          "online": false
+        },
+        "type": "machineChanged"
+      },
+      "state": {
+        "call": "idle",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [
+          {
+            "here": true,
+            "id": "here",
+            "joinedAt": 1794500000000,
+            "name": "Mac",
+            "online": false
+          }
+        ],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "reason": "",
+        "state": "live",
+        "type": "callChanged"
+      },
+      "state": {
+        "call": "live",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [
+          {
+            "here": true,
+            "id": "here",
+            "joinedAt": 1794500000000,
+            "name": "Mac",
+            "online": false
+          }
+        ],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": false,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "reason": "",
+        "state": "live",
+        "type": "callChanged"
+      },
+      "state": {
+        "call": "live",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [
+          {
+            "here": true,
+            "id": "here",
+            "joinedAt": 1794500000000,
+            "name": "Mac",
+            "online": false
+          }
+        ],
+        "plays": {},
+        "sessions": []
+      }
+    },
+    {
+      "changed": true,
+      "effects": [],
+      "fact": {
+        "at": 1794500000000,
+        "jobs": [],
+        "type": "mediaChanged"
+      },
+      "state": {
+        "call": "live",
+        "callReason": "",
+        "chat": {
+          "channels": [
+            {
+              "at": 1794500000000,
+              "category": "work",
+              "default": true,
+              "description": "",
+              "id": "c1",
+              "name": "general",
+              "notify": "all",
+              "replies": 0,
+              "subjectKind": null,
+              "title": "c1",
+              "type": "channel"
+            }
+          ],
+          "userMentions": [
+            {
+              "address": "#dev",
+              "channel": "c2",
+              "message": {
+                "actor": {
+                  "id": "w1",
+                  "kind": "agent",
+                  "name": "Helper w1",
+                  "role": "worker"
+                },
+                "at": 1794500060000,
+                "attachments": [],
+                "channel": "c2",
+                "embeds": [],
+                "from": "w1",
+                "id": "m1",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "Helper w1",
+                "number": 1,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 1 @user"
+              }
+            },
+            {
+              "address": "#general",
+              "channel": "c1",
+              "message": {
+                "actor": {
+                  "id": "orchestrator",
+                  "kind": "agent",
+                  "role": "orchestrator"
+                },
+                "at": 1794500120000,
+                "attachments": [],
+                "channel": "c1",
+                "embeds": [],
+                "from": "orchestrator",
+                "id": "m2",
+                "kind": "chat",
+                "mentions": [
+                  "user"
+                ],
+                "name": "管家",
+                "number": 2,
+                "outcome": null,
+                "reactions": [],
+                "revision": 1,
+                "spoken": false,
+                "text": "message 2 @user"
+              }
+            }
+          ]
+        },
+        "connectors": [
+          {
+            "error": "",
+            "id": "weixin",
+            "pairCode": "",
+            "pending": 0,
+            "qr": "",
+            "state": "connected"
+          }
+        ],
+        "crons": [
+          {
+            "by": "agent",
+            "channel": "c1",
+            "created": 1794500000000,
+            "enabled": false,
+            "id": "k1",
+            "name": "Daily digest",
+            "pending": true,
+            "text": "summarize",
+            "tz": "Asia/Shanghai",
+            "when": {
+              "kind": "daily",
+              "time": "09:00"
+            }
+          }
+        ],
+        "issues": [],
+        "machines": [
+          {
+            "here": true,
+            "id": "here",
+            "joinedAt": 1794500000000,
+            "name": "Mac",
+            "online": false
+          }
+        ],
+        "media": [],
+        "plays": {},
+        "sessions": []
+      }
     }
-   ]
-  },
-  "inbox": [
-   {
-    "id": "m2",
-    "kind": "mention",
-    "from": {
-     "kind": "orchestrator"
-    },
-    "who": "主助手",
-    "text": "message 2 @user",
-    "at": 1794500120000,
-    "target": {
-     "kind": "chat",
-     "channel": "c1"
-    },
-    "words": {
-     "label": "找你",
-     "title": "主助手 叫你",
-     "body": "message 2 @user",
-     "tray": ""
-    }
-   },
-   {
-    "id": "m1",
-    "kind": "mention",
-    "from": {
-     "kind": "session",
-     "id": "w1",
-     "name": "Helper w1",
-     "agent": ""
-    },
-    "who": "Helper w1",
-    "text": "message 1 @user",
-    "at": 1794500060000,
-    "target": {
-     "kind": "chat",
-     "channel": "c2"
-    },
-    "words": {
-     "label": "找你",
-     "title": "Helper w1 叫你",
-     "body": "message 1 @user",
-     "tray": ""
-    }
-   },
-   {
-    "id": "k1:ask",
-    "kind": "cron-ask",
-    "from": {
-     "kind": "orchestrator"
-    },
-    "who": "主助手",
-    "text": "Daily digest",
-    "at": 1794500000000,
-    "target": {
-     "kind": "chat",
-     "channel": "c1"
-    },
-    "words": {
-     "label": "定时任务等你同意",
-     "title": "主助手想定一个定时任务",
-     "body": "「Daily digest」：同意了才开始",
-     "tray": "定时任务「Daily digest」等你同意"
-    }
-   }
   ],
-  "view": {
-   "level": {
-    "level": 1,
-    "xp": 0,
-    "need": 10
-   },
-   "plots": {},
-   "plays": {},
-   "achievements": [
-    {
-     "id": "s_open",
-     "tier": 0,
-     "count": 0,
-     "next": 1
+  "frame": {
+    "effects": [],
+    "inbox": [
+      {
+        "at": 1794500120000,
+        "from": {
+          "kind": "orchestrator"
+        },
+        "id": "m2",
+        "kind": "mention",
+        "target": {
+          "channel": "c1",
+          "kind": "chat"
+        },
+        "text": "message 2 @user",
+        "who": "主助手",
+        "words": {
+          "body": "message 2 @user",
+          "label": "找你",
+          "title": "主助手 叫你",
+          "tray": ""
+        }
+      },
+      {
+        "at": 1794500060000,
+        "from": {
+          "agent": "",
+          "id": "w1",
+          "kind": "session",
+          "name": "Helper w1"
+        },
+        "id": "m1",
+        "kind": "mention",
+        "target": {
+          "channel": "c2",
+          "kind": "chat"
+        },
+        "text": "message 1 @user",
+        "who": "Helper w1",
+        "words": {
+          "body": "message 1 @user",
+          "label": "找你",
+          "title": "Helper w1 叫你",
+          "tray": ""
+        }
+      },
+      {
+        "at": 1794500000000,
+        "from": {
+          "kind": "orchestrator"
+        },
+        "id": "k1:ask",
+        "kind": "cron-ask",
+        "target": {
+          "channel": "c1",
+          "kind": "chat"
+        },
+        "text": "Daily digest",
+        "who": "主助手",
+        "words": {
+          "body": "「Daily digest」：同意了才开始",
+          "label": "定时任务等你同意",
+          "title": "主助手想定一个定时任务",
+          "tray": "定时任务「Daily digest」等你同意"
+        }
+      }
+    ],
+    "seq": 16,
+    "state": {
+      "call": "live",
+      "callReason": "",
+      "chat": {
+        "channels": [
+          {
+            "at": 1794500000000,
+            "category": "work",
+            "default": true,
+            "description": "",
+            "id": "c1",
+            "name": "general",
+            "notify": "all",
+            "replies": 0,
+            "subjectKind": null,
+            "title": "c1",
+            "type": "channel"
+          }
+        ],
+        "userMentions": [
+          {
+            "address": "#dev",
+            "channel": "c2",
+            "message": {
+              "actor": {
+                "id": "w1",
+                "kind": "agent",
+                "name": "Helper w1",
+                "role": "worker"
+              },
+              "at": 1794500060000,
+              "attachments": [],
+              "channel": "c2",
+              "embeds": [],
+              "from": "w1",
+              "id": "m1",
+              "kind": "chat",
+              "mentions": [
+                "user"
+              ],
+              "name": "Helper w1",
+              "number": 1,
+              "outcome": null,
+              "reactions": [],
+              "revision": 1,
+              "spoken": false,
+              "text": "message 1 @user"
+            }
+          },
+          {
+            "address": "#general",
+            "channel": "c1",
+            "message": {
+              "actor": {
+                "id": "orchestrator",
+                "kind": "agent",
+                "role": "orchestrator"
+              },
+              "at": 1794500120000,
+              "attachments": [],
+              "channel": "c1",
+              "embeds": [],
+              "from": "orchestrator",
+              "id": "m2",
+              "kind": "chat",
+              "mentions": [
+                "user"
+              ],
+              "name": "管家",
+              "number": 2,
+              "outcome": null,
+              "reactions": [],
+              "revision": 1,
+              "spoken": false,
+              "text": "message 2 @user"
+            }
+          }
+        ]
+      },
+      "connectors": [
+        {
+          "error": "",
+          "id": "weixin",
+          "pairCode": "",
+          "pending": 0,
+          "qr": "",
+          "state": "connected"
+        }
+      ],
+      "crons": [
+        {
+          "by": "agent",
+          "channel": "c1",
+          "created": 1794500000000,
+          "enabled": false,
+          "id": "k1",
+          "name": "Daily digest",
+          "nextText": "等你同意",
+          "pending": true,
+          "text": "summarize",
+          "tz": "Asia/Shanghai",
+          "when": {
+            "kind": "daily",
+            "time": "09:00"
+          },
+          "whenText": "每天 09:00"
+        }
+      ],
+      "issues": [],
+      "machines": [
+        {
+          "here": true,
+          "id": "here",
+          "joinedAt": 1794500000000,
+          "name": "Mac",
+          "online": false
+        }
+      ],
+      "media": [],
+      "sessions": []
     },
-    {
-     "id": "s_hire",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "s_tell",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "s_review",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "s_voice",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "s_split",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "s_call",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "harvests",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "first_try",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "big_graph",
-     "tier": 0,
-     "count": 0,
-     "next": 3
-    },
-    {
-     "id": "farm_level",
-     "tier": 0,
-     "count": 0,
-     "next": 5
-    },
-    {
-     "id": "steady",
-     "tier": 0,
-     "count": 0,
-     "next": 5
-    },
-    {
-     "id": "untangle",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "comeback",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "thrifty",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "every_machine",
-     "tier": 0,
-     "count": 0,
-     "next": 2
-    },
-    {
-     "id": "handoff",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "parallel_graph",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "night_owl",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "weekend",
-     "tier": 0,
-     "count": 0,
-     "next": 1
-    },
-    {
-     "id": "full_house",
-     "tier": 0,
-     "count": 0,
-     "next": 1
+    "view": {
+      "achievements": [
+        {
+          "count": 0,
+          "id": "s_open",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "s_hire",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "s_tell",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "s_review",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "s_voice",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "s_split",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "s_call",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "harvests",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "first_try",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "big_graph",
+          "next": 3,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "farm_level",
+          "next": 5,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "steady",
+          "next": 5,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "untangle",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "comeback",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "thrifty",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "every_machine",
+          "next": 2,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "handoff",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "parallel_graph",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "night_owl",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "weekend",
+          "next": 1,
+          "tier": 0
+        },
+        {
+          "count": 0,
+          "id": "full_house",
+          "next": 1,
+          "tier": 0
+        }
+      ],
+      "level": {
+        "level": 1,
+        "need": 10,
+        "xp": 0
+      },
+      "plays": {},
+      "plots": {}
     }
-   ]
-  },
-  "effects": []
- }
+  }
 }

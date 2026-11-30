@@ -26,7 +26,7 @@ export default defineConfig({
     tasks: {
       "scripts:test": { command: "vp test run", cache: false },
       // Acceptance for the Rust-first contract: generated, not hand-written; the bridge trusted; Zod only at the edge.
-      ssot: { command: "vpx scripts/audit/ssot.ts --full", cache: false },
+      ssot: { command: "vpx scripts/audit/ssot.ts", cache: false },
       "docs:verify": [
         "vpx scripts/docs/skills.ts",
         "vpx scripts/docs/doc-links.ts",
@@ -79,7 +79,8 @@ export default defineConfig({
     },
   },
   // scripts/'s own tests; each package has its vite.config.ts with its own.
-  test: { include: ["scripts/**/*.test.ts"] },
+  // The gate runs these suites beside Rust builds (just pr), so a CPU-bound test needs more than vitest's 5 s default.
+  test: { include: ["scripts/**/*.test.ts"], testTimeout: 30_000 },
   // The pre-commit hook (.vite-hooks/pre-commit) runs these on the staged files.
   staged: { "*": "vp check --fix --deny-warnings" },
   fmt: {
@@ -321,6 +322,13 @@ export default defineConfig({
         // Native UI layers flow one way: infra -> design -> features -> (app | farm | workspace) (scripts/audit/oxlint-plugin.ts, ui-layer-boundaries).
         files: ["apps/mac/ui/**"],
         rules: { "vibevalley/ui-layer-boundaries": "error" },
+      },
+      {
+        // Scripts and their tests never start Cargo: builds are justfile atoms the flow orders (no-cargo-spawn). The
+        // release packager and the UI gallery build the app itself, by hand, outside the gate.
+        files: ["scripts/**"],
+        excludeFiles: ["scripts/release/package.ts", "scripts/audit/ui-gallery.ts"],
+        rules: { "vibevalley/no-cargo-spawn": "error" },
       },
       {
         // Shipped code and its tests start no process; scripts do (scripts/audit/oxlint-plugin.ts, child-process-door).

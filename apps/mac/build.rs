@@ -1,7 +1,7 @@
 //! Bundles the hosted views (`ui/`) with the `nsh` CLI into `$OUT_DIR/ui`
 //! (`App.tsx`) and `$OUT_DIR/ui-shell` (`ShellApp.tsx`), which release builds
 //! embed as stripped QuickJS bytecode. The CLI is found through `NSH_BIN`, the
-//! repo's `.tools/bin/nsh` (`vp run nsh:install`), or `PATH`.
+//! repo's `.tools/bin/nsh` (`just nsh-install`), or `PATH`.
 //! Without it debug builds still succeed, with a bundle that reports the
 //! missing UI at run time.
 

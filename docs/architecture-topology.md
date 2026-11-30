@@ -183,7 +183,7 @@ flowchart TD
 
 #### 3.2.2 静态防退化门禁
 
-静态边界检查由 `cargo xtask audit`（[xtask/src/boundaries.rs](xtask/src/boundaries.rs) 与 [xtask/src/ratchets.rs](xtask/src/ratchets.rs)）守护：
+静态边界检查由 `just audit-boundaries` 与 `just audit-ratchets`（[xtask/src/boundaries.rs](xtask/src/boundaries.rs) 与 [xtask/src/ratchets.rs](xtask/src/ratchets.rs)）守护：
 
 1. 守住四环拓扑 Ring 0 `crates/kit` 三条零天花板边界：`kit-zero-product-import`、`kit-zero-orm-entity`、`kit-no-global-state`。
 2. 扫描 `crates/server/src/gateway/`：禁止导入任何业务域模块，只允许依赖 `router.rs` 与 `GatewayPorts`。
@@ -345,7 +345,7 @@ stateDiagram-v2
 1. **第一刀 — 服务端扁平单数架构与笔记目录化统一协同直接切换（已落地）**
    - 落地 `main.rs` → `create_app(config) -> App`、薄 `router.rs`、统一 `log/`、严格一表一文件 `db/entity/<table_name>.rs`（36 表）、独立顶层 `service/`（`Service` 挂于 `Context::service`，`{db,service}/` 外零 `sea_orm::` 与 `db::entity` 导入）、`storage/` 与 `gateway/` 隔离（[地基](docs/subsystems/foundation.md)、[架构](docs/architecture.md)）。
    - 收敛为 `<storage>/note/<note_id>/{manifest.json,structure/,asset/}` 目录化存储 + 6 表统一多人/多 Agent 实时协同与双向链接图谱 + 3+1 `NoteType` 原语渐进披露技能（[Note](docs/subsystems/note.md)）。
-   - 启用 `cargo xtask audit`（[xtask/src/boundaries.rs](xtask/src/boundaries.rs) 与 [xtask/src/ratchets.rs](xtask/src/ratchets.rs)）守住扁平无环 DAG、`gateway/` 隔离与 `{db,service}/` 数据访问边界。
+   - 启用 `just audit-boundaries` 与 `just audit-ratchets`（[xtask/src/boundaries.rs](xtask/src/boundaries.rs) 与 [xtask/src/ratchets.rs](xtask/src/ratchets.rs)）守住扁平无环 DAG、`gateway/` 隔离与 `{db,service}/` 数据访问边界。
 2. **第二刀 — 统一 `Machine` + `Runtime` 执行层与无头部署**
    - 完善 `LocalMachine` 与 `RemoteMachine`（`vibevalley machine up`、本地 `127.0.0.1/mcp` 代理隧道、断线 `after_seq` 续读与 `input_id` 幂等）。
    - 非本地 `Machine` 默认走 PR-First 工作流，经 `issue/pull/` 完成 Diff 审查与合并；桌面端支持切换内嵌与远端总控端。
@@ -357,4 +357,4 @@ stateDiagram-v2
 1. 运行单机合体模式（拓扑 A）：断开公网与 Tailscale 后，启动 `apps/mac` 验证核心状态、本机派单、即时 Diff 与本地合并均正常完成，且宿主零业务域穿透。
 2. 运行独立总控端（拓扑 C）：在 0 本地仓库、0 本地编码 CLI 的 Linux 环境启动 headless `vibevalley-server` 并挂载鉴权；验证 `Desktop GUI`、`apps/mobile` 与远端 `CLI Client` 均能经同一套端口登录、收看 6 路切片与发送指令，且越权订阅与无令牌附件访问返回 `401` / `403`。
 3. 验证统一执行协议：用另一台装有 Coding Agent 的机器执行 `vibevalley machine up` 接入总控端，向其分派任务并在执行中途切断网络 10 s 后恢复；确认任务未中断、事件按 `seq` 完整续传、MCP 工具经双向 WS 隧道成功回调频道，最终由 Agent 提交 PR 并在总控端审查合入。
-4. 运行 `cargo xtask audit` 与全仓验证：确认 `crates/server` 存在 0 组循环依赖、0 条 `gateway/` 业务域导入、0 处 `{db,service}/` 外的 `sea_orm::` 或 `db::entity` 导入。
+4. 运行 `just check --only audit` 与全仓验证（`just pr`）：确认 `crates/server` 存在 0 组循环依赖、0 条 `gateway/` 业务域导入、0 处 `{db,service}/` 外的 `sea_orm::` 或 `db::entity` 导入。

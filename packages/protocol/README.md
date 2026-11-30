@@ -3,7 +3,7 @@
 The contracts between the server and the views (the shapes on the wire, their Schemas, the endpoints, the subscriptions,
 and how both apps resolve media sources), and between the page and the program around it (the host). The shapes and the
 endpoint table are Rust's: `crates/protocol/src/contract/` is the source, and `src/<concept>/shapes.gen.ts`
-and `src/endpoints.gen.ts` are written from it (`cargo xtask protocol --write`; `cargo test` fails when they are stale). The zod
+and `src/endpoints.gen.ts` are written from it (`just gen-protocol`; `cargo test` fails when they are stale). The zod
 Types, Schemas, the endpoint table and the client's methods are generated here from `crates/protocol`; the rules, the call runtime and the remote transport are hand-written. No files, no network.
 
 | Entry | What |

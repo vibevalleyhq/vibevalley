@@ -94,6 +94,22 @@ tester.run("child-process-door", rule("child-process-door"), {
   ],
 });
 
+tester.run("no-cargo-spawn", rule("no-cargo-spawn"), {
+  valid: [
+    'spawnSync("just", ["build-server-fake"]);',
+    "spawnSync(sensor.cmd, sensor.args);",
+    'execFileSync("git", ["status"]);',
+    "execSync(`git log ${ref}`);",
+  ],
+  invalid: [
+    { code: 'spawnSync("cargo", ["build", "-p", "vibevalley-server"]);', errors: [{ messageId: "cargo" }] },
+    { code: 'cp.execFileSync("cargo", ["test"]);', errors: [{ messageId: "cargo" }] },
+    { code: 'execSync("cargo build -q");', errors: [{ messageId: "cargo" }] },
+    { code: "execSync(`cargo build -p ${pkg}`);", errors: [{ messageId: "cargo" }] },
+    { code: 'runChecked("cargo", ["build"], { cwd: root });', errors: [{ messageId: "cargo" }] },
+  ],
+});
+
 tester.run("one-absent", rule("one-absent"), {
   valid: [
     { code: "let a: string | undefined;", filename: "/repo/packages/protocol/src/a.ts" },

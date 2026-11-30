@@ -9,7 +9,7 @@
 | 病 | 机理 | 处境 | 在哪 |
 |---|---|---|---|
 | 局部缝合 | 提炼要改没加载的文件，模型只在局部补，同一段控制流抄好几份 | 已有、以后做 | 工具只有一套（`crates/server/src/agent/tool/mod.rs`，宽松解析写一处），媒体各种类共用一个任务机（`note/media/job.rs`）；收拢见提案「扩展点高阶骨架」 |
-| 只加不删 | 不确定旧导出还有没有人用，只加新的 | 已有、已做 | 「内部不留兼容」（`AGENTS.md`）；`vp run deadcode`（`knip.ts`、`scripts/audit/deadcode.ts`），CI 零容忍 |
+| 只加不删 | 不确定旧导出还有没有人用，只加新的 | 已有、已做 | 「内部不留兼容」（`AGENTS.md`）；`just deadcode`（`knip.ts`、`scripts/audit/deadcode.ts`），CI 零容忍 |
 | 绕开约束 | 类型或测试挡路时 `as any`、空 `catch`、改断言 | 已有、已做 | `no-explicit-any`、`no-unsafe-*`；`regression: ` 测试删改要点名（`scripts/release/regression.ts`）；帮工的验收先红、合入时冻结（[工单](docs/subsystems/issue.md#模型和不变量)） |
 | 温室假设 | 默认内存无限、网络秒回，N+1、每个字重写一次盘 | 已有、已做、以后做 | 贵的东西归拥有它的模块；流按任意切片测见提案 |
 | 架构漂移和乱引依赖 | 每个 agent 失忆，按偏好引包、反向依赖 | 已有 | 版本只在 catalog（`scripts/audit/catalog.test.ts`）；方向由 Cargo 的 crate 依赖、`vibevalley/page-layers`、`import/no-cycle`、各包的 `no-restricted-imports` 守住 |
@@ -19,11 +19,11 @@
 
 | 铁律 | 处境 | 在哪 |
 |---|---|---|
-| 1. 机器能拦的错不花 token | 已有 | `AGENTS.md` 四层手段的第 1、2 层；`vp check`、`cargo xtask check`（clippy `-D warnings`）、结构测试 |
+| 1. 机器能拦的错不花 token | 已有 | `AGENTS.md` 四层手段的第 1、2 层；`vp check`、`just rust-clippy`（`-D warnings`）、结构测试 |
 | 2. 报错就是提示词 | 已做、改写 | 检查的话写错在哪、`Fix:`、`See`（`scripts/audit/oxlint-plugin.ts` 的 `says`，测试查 `See` 的文件在不在）；写文件不写行号 |
 | 3. 公共控制流焊进高阶函数，AI 只填空 | 已有、以后做 | 帮工经 oar 驱动；核心状态只由 `Core::apply`（`crates/core/src/core.rs`）改；git 子进程只经 `crates/git`；骨架见提案 |
-| 4. 契约和验收测试只读 | 改写 | 不锁目录，让改动被看见：`regression: ` 测试点名、生成的文件由 `docs:verify`、`cargo xtask protocol` 查 |
-| 5. 功能和抽象拆成两张单，3:1 | 改写 | 重构自成提交，和同一批功能放一个 PR（[vv-pr](.agents/skills/vv-pr/SKILL.md) 第 1 节）；清哪里由 `vp run deadcode` 和 [vv-simplify](.agents/skills/vv-simplify/SKILL.md) 定，不按比例 |
+| 4. 契约和验收测试只读 | 改写 | 不锁目录，让改动被看见：`regression: ` 测试点名、生成的文件由 `just gen-check` 查 |
+| 5. 功能和抽象拆成两张单，3:1 | 改写 | 重构自成提交，和同一批功能放一个 PR（[vv-pr](.agents/skills/vv-pr/SKILL.md) 第 1 节）；清哪里由 `just deadcode` 和 [vv-simplify](.agents/skills/vv-simplify/SKILL.md) 定，不按比例 |
 | 6. 跨 5 个以上文件写 codemod | 改写 | 做法写在 [SKILL.md](.agents/skills/vv-governance/SKILL.md#5-一次改很多文件)；漏改由 `vp check` 和 `scripts/docs/stale-names.ts` 兜底 |
 | 7. 测确定的 I/O 次数，不测毫秒 | 已做 | Rust 上没有数 I/O 次数的断言；分层耗时预算只报不挡 |
 | 8. 判别联合加穷尽检查，禁 `default` | 已有、改写 | `switch-exhaustiveness-check`；`default` 允许，要说明其余的有意不管；成员表用 `Record<X, …>` |
@@ -38,7 +38,7 @@
 | 1.2 自举的双核隔离 | 已有 | [发布渠道](docs/subsystems/app.md#发布渠道)把干活的农场和正在改的代码分开；`scripts/release/verify-server.ts` 起隔离的服务端 |
 | 1.3 联合类型和名义类型 | 已有、以后做 | id 带品牌（`packages/protocol`）；单位写进名字（`…Ms`，[命名](docs/style/naming.md)） |
 | 1.4 处方式报错 | 已做、改写 | 单文件规则在 oxlint 插件，不加 ast-grep；Rust 侧靠类型与 clippy；常驻集合清点见提案；`@deprecated` 不做，旧的直接删 |
-| 1.5 死代码断头台 | 已做 | `vp run deadcode` |
+| 1.5 死代码断头台 | 已做 | `just deadcode` |
 | 2.1 垂直特性切片 | 已有 | 服务端 `crates/server/src/<概念>`；页面 `features/<概念>` 经 `index.ts`；`scripts/audit/file-names.test.ts` 拦 `utils` 这类名字；契约在 `packages/protocol`，不另设 contracts/ |
 | 2.2 高阶骨架 | 已有、以后做 | oar 起编码 agent（`crates/runtime/src/oar`）；媒体的任务机；骨架见提案 |
 | 2.3 单一状态机和事件总线 | 已有 | 会话事件读成事实，`Core::apply` 用 `crates/core/src/core.rs` 的 `reduce` 折；游戏只读事件（[农场的皮](docs/subsystems/farm.md)）；下层经订阅往上报，投递与会话持久化由各深模块自管 |

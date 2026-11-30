@@ -48,8 +48,9 @@ const config: KnipConfig = {
       ignoreDependencies: ["tsrs"],
     },
   },
-  // Programs on the machine, not packages: Xcode's swift, Rust's cargo, make, ffmpeg, and macOS tools (hdiutil, sips, footprint).
-  ignoreBinaries: ["swift", "cargo", "make", "hdiutil", "sips", "ffmpeg", "footprint"],
+  // Programs on the machine, not packages: Xcode's swift, Rust's cargo, just (the justfile's runner), make, ffmpeg, and macOS
+  // tools (hdiutil, sips, footprint).
+  ignoreBinaries: ["swift", "cargo", "just", "make", "hdiutil", "sips", "ffmpeg", "footprint"],
   // Rust owns the complete wire contract; unused TS projections are not dead Rust API types.
   // Handwritten re-exports and schemas remain checked.
   ignoreIssues: { "packages/protocol/src/**/*.gen.ts": ["exports", "types"] },

@@ -4,8 +4,12 @@ import { expect, test } from "nsh/test";
 import { endpoints } from "@vibevalley/protocol/api";
 import { SliceBundle as SliceBundleSchema } from "@vibevalley/protocol/schema";
 
+import { realNow } from "./fixedClock";
 import { scenarios } from "./scenarios";
 import { responses, state } from "./workbench";
+
+// The fixture modules above have read the pinned clock; everything after them runs on the real one.
+Date.now = realNow;
 
 test("workbench fixture as JSON", () => {
   expect(state.board.issues.length).toBe(7);

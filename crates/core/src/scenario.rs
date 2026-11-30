@@ -2012,23 +2012,15 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/mac/ui/fixtures");
         for (name, expected) in Density::ALL.into_iter().flat_map(fixture_files) {
             let target = root.join(name);
-            let raw = std::fs::read_to_string(&target).unwrap_or_else(|e| {
-                panic!(
-                    "missing scenario fixture {} ({e}); run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures",
-                    target.display()
-                )
-            });
-            let actual: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
-                panic!(
-                    "invalid scenario fixture {} ({e}); run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures",
-                    target.display()
-                )
-            });
+            let raw =
+                std::fs::read_to_string(&target).unwrap_or_else(|e| panic!("missing scenario fixture {} ({e}); run `just gen-scenarios`", target.display()));
+            let actual: serde_json::Value =
+                serde_json::from_str(&raw).unwrap_or_else(|e| panic!("invalid scenario fixture {} ({e}); run `just gen-scenarios`", target.display()));
             let expected: serde_json::Value = serde_json::from_str(&expected).expect("reparse scenario fixture");
             assert_eq!(
                 actual,
                 expected,
-                "scenario fixture {} is out of date; run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures",
+                "scenario fixture {} is out of date; run `just gen-scenarios`",
                 target.display()
             );
         }
