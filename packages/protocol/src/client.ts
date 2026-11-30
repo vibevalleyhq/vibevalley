@@ -11,7 +11,7 @@ import {
   type ApiErrorKind,
   apiSuccessEnvelope,
   ApiVoidEnvelope,
-  bizCodeMeta,
+  BIZ_CODE_META,
   type BizErrorCode,
   endpoints,
   pathOf,
@@ -93,7 +93,7 @@ export class VibeValleyApi extends VibeValleyApiMethods {
     if (isObject(raw) && raw.bizCode === 0) return raw.data;
     const env = decodeApiError(raw);
     if (env) {
-      const meta = bizCodeMeta[env.bizCode];
+      const meta = BIZ_CODE_META[env.bizCode];
       throw new VibeValleyApiError(meta.status, meta.kind, env.message, env.error, undefined, env.bizCode);
     }
     if (isObject(raw) && typeof raw.bizCode === "number" && raw.bizCode !== 0) {
@@ -109,7 +109,7 @@ export class VibeValleyApi extends VibeValleyApiMethods {
     if (checked && !checked.success) {
       const env = decodeApiError(raw);
       if (env) {
-        const meta = bizCodeMeta[env.bizCode];
+        const meta = BIZ_CODE_META[env.bizCode];
         throw new VibeValleyApiError(meta.status, meta.kind, env.message, env.error, text, env.bizCode);
       }
       if (text === undefined && isObject(raw) && typeof raw.bizCode === "number" && raw.bizCode !== 0) {
@@ -165,7 +165,7 @@ export class VibeValleyApi extends VibeValleyApiMethods {
         }
         const env = decodeApiError(parsed);
         if (env) {
-          const meta = bizCodeMeta[env.bizCode];
+          const meta = BIZ_CODE_META[env.bizCode];
           throw new VibeValleyApiError(res.status, meta.kind, env.message, env.error, text, env.bizCode);
         }
         const j = isObject(parsed) ? parsed : {};

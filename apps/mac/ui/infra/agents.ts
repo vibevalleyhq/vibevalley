@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import { type Agent, type AgentProblem, defaultOrchestrator, type RuntimeInfo } from "@vibevalley/protocol";
+import { type Agent, type AgentProblem, DEFAULT_ORCHESTRATOR, type RuntimeInfo } from "@vibevalley/protocol";
 
 import { api } from "./api";
 import { createSettled } from "./base/dom";
@@ -68,7 +68,7 @@ export function useOrchestrators() {
   return createMemo((): Agent[] =>
     ready(all, [])
       .filter((a) => a.role === "orchestrator")
-      .toSorted((a, b) => (a.id === defaultOrchestrator ? -1 : b.id === defaultOrchestrator ? 1 : 0)),
+      .toSorted((a, b) => (a.id === DEFAULT_ORCHESTRATOR ? -1 : b.id === DEFAULT_ORCHESTRATOR ? 1 : 0)),
   );
 }
 

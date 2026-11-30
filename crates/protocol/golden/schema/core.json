@@ -1195,7 +1195,7 @@
      ],
      "inProcess": false,
      "refused": {
-      "k6091": "s6092"
+      "systemPrompt": "s6092"
      },
      "steer": true
     },
@@ -1256,7 +1256,7 @@
      ],
      "inProcess": false,
      "refused": {
-      "k6133": "s6134"
+      "systemPrompt": "s6134"
      },
      "steer": true
     },

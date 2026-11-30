@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type Note, type NoteId } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type Note, type NoteId } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
@@ -19,7 +19,7 @@ function makeNotes(count: number): readonly Note[] {
       noteType: "doc",
       sortOrder: i,
       ...(isChild ? { parentId: `pt-${parentIdx}` as NoteId } : {}),
-      by: localUserParticipant,
+      by: LOCAL_USER_PARTICIPANT,
       byName: "You",
       version: 0,
       seq: 1,

@@ -1,15 +1,7 @@
 import { computed, signal, Text, View, type InputRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import {
-  type RuntimeCapability,
-  RuntimeCapabilityValues,
-  type RuntimeInfo,
-  type RuntimeSettings,
-  sessionEffort,
-  sessionEnv,
-  type UsageWindow,
-} from "@vibevalley/protocol";
+import { type RuntimeCapability, RuntimeCapabilityValues, type RuntimeInfo, type RuntimeSettings, type UsageWindow } from "@vibevalley/protocol";
 import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
@@ -277,8 +269,8 @@ export function SettingsCard(props: { info: RuntimeInfo; onSaved: (got: RuntimeI
     const wanted = draft().defaultModel || models().find((m) => m.isDefault)?.id;
     return models().find((m) => m.id === wanted);
   });
-  const refusedEffort = computed(() => props.info.support.refused[sessionEffort]);
-  const refusedEnv = computed(() => props.info.support.refused[sessionEnv]);
+  const refusedEffort = computed(() => props.info.support.refused.effort);
+  const refusedEnv = computed(() => props.info.support.refused.env);
   const effortHint = computed(() => refusedEffort() ?? ((model()?.effortLevels.length ?? 0) > 0 ? undefined : t("web.runtime.noEffort")));
   const modelOptions = computed(() => models().map((m) => ({ value: m.id, label: m.name })));
   const effortOptions = computed(() => [

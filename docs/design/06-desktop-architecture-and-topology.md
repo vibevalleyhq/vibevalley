@@ -86,7 +86,7 @@ VibeValley 作为 macOS 全原生桌面应用，将 GPUI 窗口外壳、`nsh` �
 ## 6.6 异常容灾、断连降级与结构化错因
 
 - **异步启服与零白屏等待（`LateServer` & `OpeningView`）**：`Shell` 启动时通过 `apps/mac/src/hosted/late.rs` 在后台线程并行拉起 `vibevalley-server`（探针检查、数据库与配置初始化）。服务未完全就绪前，工作台请求与帧订阅在 `LateServer` 的 `OnceLock` 上安全挂起而不报错退出，前台由 `OpeningView` 实时展示启动阶段与进度；若服务端启动彻底失败，`load_error` 与 `OpeningView` 立刻转为明确失败说明。
-- **五源结构化故障（`apps/mac/ui/infra/api.ts` `UiFault`）**：所有桥接响应、语音调用错误、客户端异常与网络连接断落统一归一为 `UiFault`（携带 `tag`、`bizCode`、`reason`、`next` 修复指引与服务端定义 `bizCodeMeta[bizCode].retryable` 标志），阻止静默吞错或将原始 JSON 栈抛给用户。
+- **五源结构化故障（`apps/mac/ui/infra/api.ts` `UiFault`）**：所有桥接响应、语音调用错误、客户端异常与网络连接断落统一归一为 `UiFault`（携带 `tag`、`bizCode`、`reason`、`next` 修复指引与服务端定义 `BIZ_CODE_META[bizCode].retryable` 标志），阻止静默吞错或将原始 JSON 栈抛给用户。
 - **断线排队、重放去重与局部补读**：
   - `infra/frame.ts` 监控连接 `Link` 三态（`connecting` / `open` / `lost`）；发送消息与建单流使用 `createRequestKey()` / `newSendKey()` 绑定唯一随机 16 字节十六进制发送键，保证断线重传不产生重复消息或工单。
   - 子线程运行期间发生前端断开时，重连后依靠工作日志最近 `240` 步及服务端摘要字段按 `seq`/`revision` 缝合恢复进度；环境额度即将耗尽时在农场精灵瓶、工作台徽标及托盘同步告警。

@@ -4,7 +4,4 @@ export * from "./shapes.gen";
 export * from "./agent/shapes";
 export * from "./common/shapes";
 export * from "./core/shapes";
-export * from "./memory/shapes";
-export * from "./runtime/shapes";
-export * from "./voice/shapes";
 export type { Envelope } from "./endpoint";

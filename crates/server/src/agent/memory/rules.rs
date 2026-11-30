@@ -15,7 +15,7 @@ pub use gse::{cut_all, cut_search, go_lower};
 
 const DAY_MS: f64 = 86_400_000.0;
 /// An agent's memories past this go, the longest unused first.
-pub const MEMORY_KEEP: usize = 300;
+pub use vibevalley_protocol::MEMORY_KEEP;
 pub const RECALL_COUNT: usize = 8;
 const RECALL_ISSUES: usize = 3;
 pub const RECALL_CHARS: usize = 1600;

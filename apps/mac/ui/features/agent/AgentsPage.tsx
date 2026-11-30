@@ -1,7 +1,7 @@
 import { Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, defaultOrchestrator, type RuntimeInfo, TemplateCategoryValues } from "@vibevalley/protocol";
+import { type Agent, DEFAULT_ORCHESTRATOR, type RuntimeInfo, TemplateCategoryValues } from "@vibevalley/protocol";
 
 import { Button, ButtonLink } from "../../design/Button";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../design/domain/Face";
@@ -419,7 +419,7 @@ function RowShell(props: {
 }
 
 function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean }) {
-  const isDefault = () => props.agent.id === defaultOrchestrator;
+  const isDefault = () => props.agent.id === DEFAULT_ORCHESTRATOR;
   const summary = () => props.agent.model || t("web.agent.list.orchestratorSummary");
   return (
     <RowShell

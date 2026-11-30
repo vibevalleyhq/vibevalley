@@ -8,6 +8,7 @@ export * from "./connector/shapes.gen";
 export * from "./core/shapes.gen";
 export * from "./cron/shapes.gen";
 export * from "./debug/shapes.gen";
+export * from "./envelope/shapes.gen";
 export * from "./game/shapes.gen";
 export * from "./host/shapes.gen";
 export * from "./inbox/shapes.gen";

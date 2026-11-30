@@ -1,9 +1,9 @@
 import { t } from "@vibevalley/i18n";
-import { localUserParticipant, type Agent } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type Agent } from "@vibevalley/protocol";
 
 export function isOwnSuggestionAuthor(author: string): boolean {
   const raw = author.trim();
-  return raw === "" || raw === "user" || raw === "self" || raw === localUserParticipant;
+  return raw === "" || raw === "user" || raw === "self" || raw === LOCAL_USER_PARTICIPANT;
 }
 
 export function suggestionAuthorName(author: string, agents: readonly Agent[]): string {

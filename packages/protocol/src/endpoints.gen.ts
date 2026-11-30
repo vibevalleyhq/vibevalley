@@ -4,357 +4,338 @@ import { z } from "zod";
 
 import type { Endpoint } from "./endpoint";
 import * as S from "./schema.gen";
-import type * as agentShapes from "./agent/shapes.gen";
-import type * as attachmentShapes from "./attachment/shapes.gen";
-import type * as channelShapes from "./channel/shapes.gen";
-import type * as commonShapes from "./common/shapes.gen";
-import type * as connectorShapes from "./connector/shapes.gen";
-import type * as coreShapes from "./core/shapes.gen";
-import type * as cronShapes from "./cron/shapes.gen";
-import type * as debugShapes from "./debug/shapes.gen";
-import type * as gameShapes from "./game/shapes.gen";
-import type * as issueShapes from "./issue/shapes.gen";
-import type * as machineShapes from "./machine/shapes.gen";
-import type * as mediaShapes from "./media/shapes.gen";
-import type * as memoryShapes from "./memory/shapes.gen";
-import type * as noteShapes from "./note/shapes.gen";
-import type * as providerShapes from "./provider/shapes.gen";
-import type * as remoteShapes from "./remote/shapes.gen";
-import type * as repoShapes from "./repo/shapes.gen";
-import type * as runtimeShapes from "./runtime/shapes.gen";
-import type * as sessionShapes from "./session/shapes.gen";
-import type * as settingShapes from "./setting/shapes.gen";
+import type * as T from "./shapes.gen";
 
 /** One answer per op: what the server does with each. */
 export interface Handlers {
-  readonly "agent.list": () => Promise<agentShapes.Agent[]>;
+  readonly "agent.list": () => Promise<T.Agent[]>;
   /** The issues of each profile as it would be dispatched now; a draft not saved yet too. */
-  readonly "agent.validate": (a: agentShapes.AgentValidateRequest) => Promise<agentShapes.AgentValidation[]>;
+  readonly "agent.validate": (a: T.AgentValidateRequest) => Promise<T.AgentValidation[]>;
   /** Create allocates an identity; callers with an existing identity use save. */
-  readonly "agent.create": (a: agentShapes.Agent) => Promise<agentShapes.Agent>;
-  readonly "agent.update": (a: agentShapes.Agent) => Promise<agentShapes.Agent>;
+  readonly "agent.create": (a: T.Agent) => Promise<T.Agent>;
+  readonly "agent.update": (a: T.Agent) => Promise<T.Agent>;
   /** Idempotently register or update an external coding agent teammate with a W-XX code. */
-  readonly "agent.register": (a: agentShapes.AgentRegisterInput) => Promise<agentShapes.Agent>;
-  readonly "agent.delete": (a: agentShapes.AgentDeleteInput) => Promise<void>;
+  readonly "agent.register": (a: T.AgentRegisterInput) => Promise<T.Agent>;
+  readonly "agent.delete": (a: T.AgentDeleteInput) => Promise<void>;
   /** What delete would do, refused as it would be; nothing changes. */
-  readonly "agent.previewDelete": (a: agentShapes.AgentDeleteInput) => Promise<commonShapes.Preview>;
+  readonly "agent.previewDelete": (a: T.AgentDeleteInput) => Promise<T.Preview>;
   /** The templates a profile can be installed from: the built-in ones, then those added on this machine. */
-  readonly "agent.template.list": () => Promise<agentShapes.AgentTemplate[]>;
+  readonly "agent.template.list": () => Promise<T.AgentTemplate[]>;
   /** A new profile from a template; installing one again makes another. */
-  readonly "agent.template.install": (a: agentShapes.AgentTemplateInstallInput) => Promise<agentShapes.Agent>;
+  readonly "agent.template.install": (a: T.AgentTemplateInstallInput) => Promise<T.Agent>;
   /** A profile made again from its template's version now. */
-  readonly "agent.template.update": (a: agentShapes.AgentTemplateUpdateInput) => Promise<agentShapes.Agent>;
+  readonly "agent.template.update": (a: T.AgentTemplateUpdateInput) => Promise<T.Agent>;
   /** A template folder on this machine copied in beside the built-in ones; nothing is installed. */
-  readonly "agent.template.add": (a: agentShapes.AgentTemplateAddInput) => Promise<agentShapes.AgentTemplate>;
+  readonly "agent.template.add": (a: T.AgentTemplateAddInput) => Promise<T.AgentTemplate>;
   /** An added template gone; the profiles installed from it stay. */
-  readonly "agent.template.delete": (a: agentShapes.AgentDeleteInput) => Promise<void>;
-  readonly "skill.list": () => Promise<agentShapes.Skill[]>;
+  readonly "agent.template.delete": (a: T.AgentDeleteInput) => Promise<void>;
+  readonly "skill.list": () => Promise<T.Skill[]>;
   /** Create allocates an identity; callers with an existing identity use save. */
-  readonly "skill.create": (a: agentShapes.Skill) => Promise<agentShapes.Skill>;
-  readonly "skill.update": (a: agentShapes.Skill) => Promise<agentShapes.Skill>;
-  readonly "skill.delete": (a: agentShapes.SkillDeleteInput) => Promise<void>;
-  readonly "runtime.list": () => Promise<runtimeShapes.RuntimeInfo[]>;
-  readonly "runtime.refresh": (a: runtimeShapes.RuntimeRefreshInput) => Promise<runtimeShapes.RuntimeInfo>;
-  readonly "runtime.setting.update": (a: runtimeShapes.RuntimeSettingUpdateInput) => Promise<runtimeShapes.RuntimeInfo>;
-  readonly "runtime.mcp.list": (a: runtimeShapes.McpListInput) => Promise<runtimeShapes.McpListResult>;
-  readonly "runtime.mcp.install": (a: runtimeShapes.McpInstallInput) => Promise<runtimeShapes.McpHostInfo>;
-  readonly "runtime.mcp.uninstall": (a: runtimeShapes.McpUninstallInput) => Promise<runtimeShapes.McpHostInfo>;
-  readonly "runtime.mcpServer.list": (a: runtimeShapes.McpServerListInput) => Promise<runtimeShapes.McpServerListResult>;
-  readonly "runtime.mcpServer.save": (a: runtimeShapes.McpServerSaveInput) => Promise<runtimeShapes.McpServerListResult>;
-  readonly "runtime.mcpServer.toggle": (a: runtimeShapes.McpServerToggleInput) => Promise<runtimeShapes.McpServerListResult>;
-  readonly "runtime.mcpServer.remove": (a: runtimeShapes.McpServerRemoveInput) => Promise<runtimeShapes.McpServerListResult>;
+  readonly "skill.create": (a: T.Skill) => Promise<T.Skill>;
+  readonly "skill.update": (a: T.Skill) => Promise<T.Skill>;
+  readonly "skill.delete": (a: T.SkillDeleteInput) => Promise<void>;
+  readonly "runtime.list": () => Promise<T.RuntimeInfo[]>;
+  readonly "runtime.refresh": (a: T.RuntimeRefreshInput) => Promise<T.RuntimeInfo>;
+  readonly "runtime.setting.update": (a: T.RuntimeSettingUpdateInput) => Promise<T.RuntimeInfo>;
+  readonly "runtime.mcp.list": (a: T.McpListInput) => Promise<T.McpListResult>;
+  readonly "runtime.mcp.install": (a: T.McpInstallInput) => Promise<T.McpHostInfo>;
+  readonly "runtime.mcp.uninstall": (a: T.McpUninstallInput) => Promise<T.McpHostInfo>;
+  readonly "runtime.mcpServer.list": (a: T.McpServerListInput) => Promise<T.McpServerListResult>;
+  readonly "runtime.mcpServer.save": (a: T.McpServerSaveInput) => Promise<T.McpServerListResult>;
+  readonly "runtime.mcpServer.toggle": (a: T.McpServerToggleInput) => Promise<T.McpServerListResult>;
+  readonly "runtime.mcpServer.remove": (a: T.McpServerRemoveInput) => Promise<T.McpServerListResult>;
   /** An agent's memories from the database and its configured sources. */
-  readonly "memory.list": (a: memoryShapes.MemoryListInput) => Promise<memoryShapes.MemoryList>;
+  readonly "memory.list": (a: T.MemoryListInput) => Promise<T.MemoryList>;
   /** What the agent would recall for this repo and input. */
-  readonly "memory.recall": (a: memoryShapes.MemoryRecallInput) => Promise<memoryShapes.RecallPreview>;
-  readonly "memory.create": (a: memoryShapes.MemoryCreateInput) => Promise<memoryShapes.Memory>;
+  readonly "memory.recall": (a: T.MemoryRecallInput) => Promise<T.RecallPreview>;
+  readonly "memory.create": (a: T.MemoryCreateInput) => Promise<T.Memory>;
   /** Memories whose words match, from every source the agent has; none named is every profile's. */
-  readonly "memory.search": (a: memoryShapes.MemorySearchInput) => Promise<memoryShapes.MemorySearch>;
-  readonly "memory.delete": (a: memoryShapes.MemoryDeleteInput) => Promise<void>;
+  readonly "memory.search": (a: T.MemorySearchInput) => Promise<T.MemorySearch>;
+  readonly "memory.delete": (a: T.MemoryDeleteInput) => Promise<void>;
   /** What delete would do, refused as it would be; nothing changes. */
-  readonly "memory.previewDelete": (a: memoryShapes.MemoryDeleteInput) => Promise<commonShapes.Preview>;
-  readonly "repo.pr.submit": (a: repoShapes.SubmitBranch) => Promise<repoShapes.BranchPublication>;
-  readonly "github.get": () => Promise<repoShapes.GitHubStatus>;
-  readonly "github.refresh": () => Promise<repoShapes.GitHubStatus>;
-  readonly "repo.list": () => Promise<repoShapes.RepoSummary[]>;
+  readonly "memory.previewDelete": (a: T.MemoryDeleteInput) => Promise<T.Preview>;
+  readonly "repo.pr.submit": (a: T.SubmitBranch) => Promise<T.BranchPublication>;
+  readonly "github.get": () => Promise<T.GitHubStatus>;
+  readonly "github.refresh": () => Promise<T.GitHubStatus>;
+  readonly "repo.list": () => Promise<T.RepoSummary[]>;
   /** The first thing Create would refuse in this repo, without making it. */
-  readonly "repo.validate": (a: repoShapes.NewRepo) => Promise<commonShapes.Validation>;
-  readonly "repo.create": (a: repoShapes.NewRepo) => Promise<repoShapes.RepoSummary>;
-  readonly "repo.mount": (a: repoShapes.MountRepo) => Promise<repoShapes.RepoSummary>;
-  readonly "repo.unmount": (a: repoShapes.RepoUnmountInput) => Promise<void>;
-  readonly "repo.language.list": (a: repoShapes.RepoLanguageListInput) => Promise<repoShapes.RepoLanguages>;
-  readonly "repo.template.list": (a: repoShapes.RepoTemplateListInput) => Promise<repoShapes.RepoTemplates>;
-  readonly "repo.activity.get": (a: repoShapes.RepoActivityGetInput) => Promise<repoShapes.RepoActivity>;
+  readonly "repo.validate": (a: T.NewRepo) => Promise<T.Validation>;
+  readonly "repo.create": (a: T.NewRepo) => Promise<T.RepoSummary>;
+  readonly "repo.mount": (a: T.MountRepo) => Promise<T.RepoSummary>;
+  readonly "repo.unmount": (a: T.RepoUnmountInput) => Promise<void>;
+  readonly "repo.language.list": (a: T.RepoLanguageListInput) => Promise<T.RepoLanguages>;
+  readonly "repo.template.list": (a: T.RepoTemplateListInput) => Promise<T.RepoTemplates>;
+  readonly "repo.activity.get": (a: T.RepoActivityGetInput) => Promise<T.RepoActivity>;
   /** Stops a session's turn; it stays, and a comment starts the next. */
-  readonly "session.stop": (a: sessionShapes.SessionStopInput) => Promise<void>;
-  readonly "session.list": (a: sessionShapes.SessionListInput) => Promise<sessionShapes.Session[]>;
-  readonly "session.get": (a: sessionShapes.SessionGetInput) => Promise<sessionShapes.Session>;
+  readonly "session.stop": (a: T.SessionStopInput) => Promise<void>;
+  readonly "session.list": (a: T.SessionListInput) => Promise<T.Session[]>;
+  readonly "session.get": (a: T.SessionGetInput) => Promise<T.Session>;
   /** Its log, oldest first. `run` narrows to one run; cursor fields page history. */
-  readonly "session.event.list": (a: sessionShapes.SessionEventListInput) => Promise<sessionShapes.SessionEventPage>;
-  readonly "session.openWorkspace": (a: sessionShapes.SessionOpenWorkspaceInput) => Promise<sessionShapes.SessionWorkspace>;
+  readonly "session.event.list": (a: T.SessionEventListInput) => Promise<T.SessionEventPage>;
+  readonly "session.openWorkspace": (a: T.SessionOpenWorkspaceInput) => Promise<T.SessionWorkspace>;
   /** Closes a direct workspace chat session, aborting any running turn without touching the project directory. */
-  readonly "session.closeWorkspace": (a: sessionShapes.SessionCloseWorkspaceInput) => Promise<void>;
+  readonly "session.closeWorkspace": (a: T.SessionCloseWorkspaceInput) => Promise<void>;
   /** Starts a turn when idle; steers the current turn when working. */
-  readonly "session.send": (a: sessionShapes.SessionSendInput) => Promise<sessionShapes.Session>;
-  readonly "session.respondPermission": (a: sessionShapes.SessionRespondPermissionInput) => Promise<void>;
-  readonly "session.respondInteraction": (a: sessionShapes.SessionRespondInteractionInput) => Promise<void>;
-  readonly "session.setConfig": (a: sessionShapes.SessionSetConfigInput) => Promise<sessionShapes.SessionWorkspace>;
-  readonly "session.childTranscript": (a: sessionShapes.SessionChildTranscriptInput) => Promise<sessionShapes.SessionChildTranscript>;
+  readonly "session.send": (a: T.SessionSendInput) => Promise<T.Session>;
+  readonly "session.respondPermission": (a: T.SessionRespondPermissionInput) => Promise<void>;
+  readonly "session.respondInteraction": (a: T.SessionRespondInteractionInput) => Promise<void>;
+  readonly "session.setConfig": (a: T.SessionSetConfigInput) => Promise<T.SessionWorkspace>;
+  readonly "session.childTranscript": (a: T.SessionChildTranscriptInput) => Promise<T.SessionChildTranscript>;
   /** Manually triggers context compaction for a durable or runtime session. */
-  readonly "session.compact": (a: sessionShapes.SessionCompactInput) => Promise<sessionShapes.SessionCompactResult>;
+  readonly "session.compact": (a: T.SessionCompactInput) => Promise<T.SessionCompactResult>;
   /** Executes a durable CodeMode JavaScript script in the session's tool context. */
-  readonly "session.runCode": (a: sessionShapes.SessionRunCodeInput) => Promise<sessionShapes.SessionRunCodeResult>;
+  readonly "session.runCode": (a: T.SessionRunCodeInput) => Promise<T.SessionRunCodeResult>;
   /** Saves the turn begun at a step of a session's log as an eval case with expected behavior. */
-  readonly "session.eval.create": (a: sessionShapes.SessionEvalRequest) => Promise<sessionShapes.SessionEval>;
+  readonly "session.eval.create": (a: T.SessionEvalRequest) => Promise<T.SessionEval>;
   /** Lists pending durable tool approvals for a session. */
-  readonly "session.approval.list": (a: sessionShapes.SessionApprovalListInput) => Promise<sessionShapes.SessionApproval[]>;
+  readonly "session.approval.list": (a: T.SessionApprovalListInput) => Promise<T.SessionApproval[]>;
   /** Approves or rejects a pending durable tool approval for a session. */
-  readonly "session.approval.resolve": (a: sessionShapes.SessionApprovalResolveInput) => Promise<void>;
-  readonly "issue.conversation.get": (a: issueShapes.IssueConversationGetInput) => Promise<string | null>;
+  readonly "session.approval.resolve": (a: T.SessionApprovalResolveInput) => Promise<void>;
+  readonly "issue.conversation.get": (a: T.IssueConversationGetInput) => Promise<string | null>;
   /** To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it. */
-  readonly "issue.comment.create": (a: issueShapes.IssueCommentCreateInput) => Promise<commonShapes.Applied>;
-  readonly "issue.diff.get": (a: issueShapes.IssueDiffGetInput) => Promise<repoShapes.Changes>;
+  readonly "issue.comment.create": (a: T.IssueCommentCreateInput) => Promise<T.Applied>;
+  readonly "issue.diff.get": (a: T.IssueDiffGetInput) => Promise<T.Changes>;
   /** One joined read of issues and their real sessions, including explicit missing records. */
-  readonly "issue.history.list": () => Promise<issueShapes.IssueHistory[]>;
+  readonly "issue.history.list": () => Promise<T.IssueHistory[]>;
   /** The open issues by default, the newest first; the filter narrows them. */
-  readonly "issue.list": (a: issueShapes.IssueFilter) => Promise<issueShapes.Issue[]>;
+  readonly "issue.list": (a: T.IssueFilter) => Promise<T.Issue[]>;
   /** A verdict on what was handed back; a pass only makes it ready, completing it is issue.status.update to done. */
-  readonly "issue.review": (a: issueShapes.IssueReviewInput) => Promise<issueShapes.Issue>;
+  readonly "issue.review": (a: T.IssueReviewInput) => Promise<T.Issue>;
   /** The issue becomes a parent issue and the split's issues its children, started at once. */
-  readonly "issue.split": (a: issueShapes.IssueSplitInput) => Promise<string>;
-  readonly "issue.get": (a: issueShapes.IssueGetInput) => Promise<issueShapes.Issue>;
-  readonly "issue.run.list": (a: issueShapes.IssueRunListInput) => Promise<sessionShapes.Run[]>;
+  readonly "issue.split": (a: T.IssueSplitInput) => Promise<string>;
+  readonly "issue.get": (a: T.IssueGetInput) => Promise<T.Issue>;
+  readonly "issue.run.list": (a: T.IssueRunListInput) => Promise<T.Run[]>;
   /** The issue's milestones, newest first, and what all its runs cost. */
-  readonly "issue.timeline.get": (a: issueShapes.IssueTimelineGetInput) => Promise<issueShapes.IssueTimeline>;
-  readonly "issue.create": (a: issueShapes.IssueRequest) => Promise<issueShapes.AppliedIssue>;
-  readonly "issue.update": (a: issueShapes.IssueUpdateInput) => Promise<issueShapes.AppliedIssue>;
-  readonly "issue.delete": (a: issueShapes.IssueDeleteInput) => Promise<void>;
+  readonly "issue.timeline.get": (a: T.IssueTimelineGetInput) => Promise<T.IssueTimeline>;
+  readonly "issue.create": (a: T.IssueRequest) => Promise<T.AppliedIssue>;
+  readonly "issue.update": (a: T.IssueUpdateInput) => Promise<T.AppliedIssue>;
+  readonly "issue.delete": (a: T.IssueDeleteInput) => Promise<void>;
   /** What issue.delete would do, refused as it would be; nothing changes. */
-  readonly "issue.previewDelete": (a: issueShapes.IssueDeleteInput) => Promise<commonShapes.Preview>;
+  readonly "issue.previewDelete": (a: T.IssueDeleteInput) => Promise<T.Preview>;
   /** Moving an issue is what it does, by where it stands: todo sends it out (or waits for room), or back from review is another round (the words are the findings. */
-  readonly "issue.status.update": (a: issueShapes.IssueStatusUpdateInput) => Promise<issueShapes.AppliedIssue>;
+  readonly "issue.status.update": (a: T.IssueStatusUpdateInput) => Promise<T.AppliedIssue>;
   /** What issue.status.update would do with the same body, refused as it would be; nothing changes. */
-  readonly "issue.status.previewUpdate": (a: issueShapes.IssueStatusUpdateInput) => Promise<commonShapes.Preview>;
+  readonly "issue.status.previewUpdate": (a: T.IssueStatusUpdateInput) => Promise<T.Preview>;
   /** A session reads the code and writes the backlog issue to the issue's format (title, description, criteria), then leaves. */
-  readonly "issue.refine": (a: issueShapes.IssueRefineInput) => Promise<issueShapes.Issue>;
+  readonly "issue.refine": (a: T.IssueRefineInput) => Promise<T.Issue>;
   /** Deterministic issue cycle-time and retro analytics for a time window. */
-  readonly "issue.retro.get": (a: coreShapes.IssueRetroGetInput) => Promise<coreShapes.IssueRetroReport>;
+  readonly "issue.retro.get": (a: T.IssueRetroGetInput) => Promise<T.IssueRetroReport>;
   /** Three-part morning digest combining overnight progress, repo health, and confirmable backlog triage. */
-  readonly "issue.digest.get": (a: issueShapes.IssueDigestGetInput) => Promise<issueShapes.MorningDigest>;
+  readonly "issue.digest.get": (a: T.IssueDigestGetInput) => Promise<T.MorningDigest>;
   /** Pending backlog triage suggestions awaiting explicit user confirmation. */
-  readonly "issue.triage.list": () => Promise<issueShapes.BacklogTriageSuggestion[]>;
+  readonly "issue.triage.list": () => Promise<T.BacklogTriageSuggestion[]>;
   /** Proposes a non-destructive triage suggestion for a backlog issue without overwriting its fields. */
-  readonly "issue.triage.suggest": (a: issueShapes.BacklogTriageSuggestInput) => Promise<issueShapes.BacklogTriageSuggestion>;
+  readonly "issue.triage.suggest": (a: T.BacklogTriageSuggestInput) => Promise<T.BacklogTriageSuggestion>;
   /** Applies a pending backlog triage suggestion after explicit user click/confirmation. */
-  readonly "issue.triage.confirm": (a: issueShapes.BacklogTriageConfirmInput) => Promise<issueShapes.AppliedIssue>;
+  readonly "issue.triage.confirm": (a: T.BacklogTriageConfirmInput) => Promise<T.AppliedIssue>;
   /** Dismisses a pending backlog triage suggestion without modifying the issue. */
-  readonly "issue.triage.dismiss": (a: issueShapes.BacklogTriageDismissInput) => Promise<void>;
-  readonly "cron.create": (a: cronShapes.CronRequest) => Promise<cronShapes.Cron>;
-  readonly "cron.list": () => Promise<cronShapes.Cron[]>;
+  readonly "issue.triage.dismiss": (a: T.BacklogTriageDismissInput) => Promise<void>;
+  readonly "cron.create": (a: T.CronRequest) => Promise<T.Cron>;
+  readonly "cron.list": () => Promise<T.Cron[]>;
   /** Only what the body gives changes. */
-  readonly "cron.update": (a: cronShapes.CronUpdateInput) => Promise<void>;
-  readonly "cron.delete": (a: cronShapes.CronDeleteInput) => Promise<void>;
+  readonly "cron.update": (a: T.CronUpdateInput) => Promise<void>;
+  readonly "cron.delete": (a: T.CronDeleteInput) => Promise<void>;
   /** What delete would do, refused as it would be; nothing changes. */
-  readonly "cron.previewDelete": (a: cronShapes.CronDeleteInput) => Promise<commonShapes.Preview>;
-  readonly "channel.message.send": (a: channelShapes.SayRequest) => Promise<void>;
-  readonly "channel.create": (a: channelShapes.ChannelRequest) => Promise<string>;
-  readonly "channel.update": (a: channelShapes.ChannelUpdateInput) => Promise<void>;
+  readonly "cron.previewDelete": (a: T.CronDeleteInput) => Promise<T.Preview>;
+  readonly "channel.message.send": (a: T.SayRequest) => Promise<void>;
+  readonly "channel.create": (a: T.ChannelRequest) => Promise<string>;
+  readonly "channel.update": (a: T.ChannelUpdateInput) => Promise<void>;
   /** What deleteTask would do, refused as it would be; nothing changes. */
-  readonly "channel.message.list": (a: channelShapes.ChannelMessageListInput) => Promise<channelShapes.ChatMessage[]>;
-  readonly "channel.markRead": (a: channelShapes.ChannelMarkReadInput) => Promise<void>;
+  readonly "channel.message.list": (a: T.ChannelMessageListInput) => Promise<T.ChatMessage[]>;
+  readonly "channel.markRead": (a: T.ChannelMarkReadInput) => Promise<void>;
   /** The user's own words, changed; nobody is told again. */
-  readonly "channel.message.update": (a: channelShapes.MessageEdit) => Promise<channelShapes.ChatMessage>;
+  readonly "channel.message.update": (a: T.MessageEdit) => Promise<T.ChatMessage>;
   /** Any message: its words go, its number stays, and what it still had to hand is dropped. */
-  readonly "channel.message.delete": (a: channelShapes.ChannelMessageDeleteInput) => Promise<void>;
+  readonly "channel.message.delete": (a: T.ChannelMessageDeleteInput) => Promise<void>;
   /** What channel.message.delete would do, refused as it would be; nothing changes. */
-  readonly "channel.message.previewDelete": (a: channelShapes.ChannelMessageDeleteInput) => Promise<commonShapes.Preview>;
-  readonly "channel.message.search": (a: channelShapes.MessageSearch) => Promise<channelShapes.MessageHit[]>;
+  readonly "channel.message.previewDelete": (a: T.ChannelMessageDeleteInput) => Promise<T.Preview>;
+  readonly "channel.message.search": (a: T.MessageSearch) => Promise<T.MessageHit[]>;
   /** The user's reaction on or off; as it already is, nothing changes. */
-  readonly "channel.reaction.set": (a: channelShapes.ReactionSet) => Promise<channelShapes.ChatMessage>;
+  readonly "channel.reaction.set": (a: T.ReactionSet) => Promise<T.ChatMessage>;
   /** The message pinned or not; as it already is, nothing changes. */
-  readonly "channel.pin.set": (a: channelShapes.ChannelPinSetInput) => Promise<channelShapes.ChatMessage>;
+  readonly "channel.pin.set": (a: T.ChannelPinSetInput) => Promise<T.ChatMessage>;
   /** A channel's pinned messages, newest pinned first. */
-  readonly "channel.pin.list": (a: channelShapes.ChannelPinListInput) => Promise<channelShapes.ChatMessage[]>;
+  readonly "channel.pin.list": (a: T.ChannelPinListInput) => Promise<T.ChatMessage[]>;
   /** The thread under a message, made if it has none: its id. requestKey: as IssueRequest's. */
-  readonly "channel.thread.create": (a: channelShapes.ChannelThreadCreateInput) => Promise<string>;
+  readonly "channel.thread.create": (a: T.ChannelThreadCreateInput) => Promise<string>;
   /** Out of the sidebar and the thread lists (on), or back. its messages and address stay. */
-  readonly "channel.archive.set": (a: channelShapes.OnSet) => Promise<void>;
+  readonly "channel.archive.set": (a: T.OnSet) => Promise<void>;
   /** A channel nothing points at any more, with its threads and messages. */
-  readonly "channel.delete": (a: channelShapes.ChannelPinListInput) => Promise<void>;
+  readonly "channel.delete": (a: T.ChannelPinListInput) => Promise<void>;
   /** What channel.delete would do, refused as it would be; nothing changes. */
-  readonly "channel.previewDelete": (a: channelShapes.ChannelPinListInput) => Promise<commonShapes.Preview>;
+  readonly "channel.previewDelete": (a: T.ChannelPinListInput) => Promise<T.Preview>;
   /** The user's direct channel with a helper profile (or another participant), made if there is none: its id. */
-  readonly "channel.direct.create": (a: channelShapes.ChannelDirectCreateInput) => Promise<string>;
-  readonly "channel.notify.set": (a: channelShapes.NotifyRequest) => Promise<void>;
+  readonly "channel.direct.create": (a: T.ChannelDirectCreateInput) => Promise<string>;
+  readonly "channel.notify.set": (a: T.NotifyRequest) => Promise<void>;
   /** The user's read moved back to just before this message. */
-  readonly "channel.markUnread": (a: channelShapes.ChannelMarkUnreadInput) => Promise<void>;
+  readonly "channel.markUnread": (a: T.ChannelMarkUnreadInput) => Promise<void>;
   /** Every channel and direct channel, the default first. */
-  readonly "channel.list": () => Promise<channelShapes.Channel[]>;
+  readonly "channel.list": () => Promise<T.Channel[]>;
   /** The places the caller has not read all of, the newest first. */
-  readonly "channel.unread.list": () => Promise<channelShapes.ChannelUnread[]>;
-  readonly "connector.login": (a: connectorShapes.ConnectorLoginInput) => Promise<connectorShapes.ConnectorStatus>;
-  readonly "connector.verify": (a: connectorShapes.ConnectorVerifyInput) => Promise<connectorShapes.ConnectorStatus>;
-  readonly "connector.logout": (a: connectorShapes.ConnectorLogoutInput) => Promise<connectorShapes.ConnectorStatus>;
-  readonly "connector.channel.set": (a: connectorShapes.ConnectorChannelSetInput) => Promise<connectorShapes.ConnectorStatus>;
-  readonly "media.dialogue.create": (a: mediaShapes.MediaSpeakersRequest) => Promise<mediaShapes.MediaAudioJob>;
-  readonly "media.voiceDesign.create": (a: mediaShapes.MediaVoiceDesignRequest) => Promise<mediaShapes.MediaAudioJob>;
-  readonly "media.clone.create": (a: mediaShapes.MediaCloneRequest) => Promise<mediaShapes.MediaAudioJob>;
-  readonly "media.transcription.create": (a: mediaShapes.MediaTranscriptionRequest) => Promise<mediaShapes.MediaAudioJob>;
-  readonly "media.audio.resume": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaAudioJob>;
-  readonly "media.audio.previewCleanup": (a: mediaShapes.MediaJobRequest) => Promise<commonShapes.Preview>;
-  readonly "media.audio.cleanup": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaAudioJob>;
-  readonly "media.input.create": (a: mediaShapes.MediaInputRequest) => Promise<mediaShapes.MediaInput>;
+  readonly "channel.unread.list": () => Promise<T.ChannelUnread[]>;
+  readonly "connector.login": (a: T.ConnectorLoginInput) => Promise<T.ConnectorStatus>;
+  readonly "connector.verify": (a: T.ConnectorVerifyInput) => Promise<T.ConnectorStatus>;
+  readonly "connector.logout": (a: T.ConnectorLogoutInput) => Promise<T.ConnectorStatus>;
+  readonly "connector.channel.set": (a: T.ConnectorChannelSetInput) => Promise<T.ConnectorStatus>;
+  readonly "media.dialogue.create": (a: T.MediaSpeakersRequest) => Promise<T.MediaAudioJob>;
+  readonly "media.voiceDesign.create": (a: T.MediaVoiceDesignRequest) => Promise<T.MediaAudioJob>;
+  readonly "media.clone.create": (a: T.MediaCloneRequest) => Promise<T.MediaAudioJob>;
+  readonly "media.transcription.create": (a: T.MediaTranscriptionRequest) => Promise<T.MediaAudioJob>;
+  readonly "media.audio.resume": (a: T.MediaJobRequest) => Promise<T.MediaAudioJob>;
+  readonly "media.audio.previewCleanup": (a: T.MediaJobRequest) => Promise<T.Preview>;
+  readonly "media.audio.cleanup": (a: T.MediaJobRequest) => Promise<T.MediaAudioJob>;
+  readonly "media.input.create": (a: T.MediaInputRequest) => Promise<T.MediaInput>;
   /** A kept attachment (a library item) taken as an input, checked as an upload is. */
-  readonly "media.input.adopt": (a: mediaShapes.MediaInputAdoptInput) => Promise<mediaShapes.MediaInput>;
-  readonly "media.input.list": () => Promise<mediaShapes.MediaInput[]>;
-  readonly "media.input.delete": (a: mediaShapes.MediaJobRequest) => Promise<void>;
-  readonly "media.input.previewDelete": (a: mediaShapes.MediaJobRequest) => Promise<commonShapes.Preview>;
-  readonly "media.image.create": (a: mediaShapes.MediaImageRequest) => Promise<mediaShapes.MediaImageJob>;
-  readonly "media.understanding.create": (a: mediaShapes.MediaUnderstandingRequest) => Promise<mediaShapes.MediaUnderstandingJob>;
-  readonly "media.understanding.authorize": (a: mediaShapes.MediaUnderstandingAuthorizationRequest) => Promise<mediaShapes.MediaUnderstandingJob>;
-  readonly "media.understanding.start": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaUnderstandingJob>;
-  readonly "media.speech.create": (a: mediaShapes.MediaSpeechRequest) => Promise<mediaShapes.MediaSpeechJob>;
-  readonly "media.speech.resume": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaSpeechJob>;
-  readonly "media.understanding.cleanup": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaUnderstandingJob>;
-  readonly "media.job.get": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaJob>;
-  readonly "media.job.cancel": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaJob>;
-  readonly "media.job.previewRelease": (a: mediaShapes.MediaJobRequest) => Promise<commonShapes.Preview>;
-  readonly "media.job.release": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaJob>;
-  readonly "media.job.download": (a: mediaShapes.MediaJobRequest) => Promise<mediaShapes.MediaJob>;
-  readonly "media.job.list": () => Promise<mediaShapes.MediaJob[]>;
+  readonly "media.input.adopt": (a: T.MediaInputAdoptInput) => Promise<T.MediaInput>;
+  readonly "media.input.list": () => Promise<T.MediaInput[]>;
+  readonly "media.input.delete": (a: T.MediaJobRequest) => Promise<void>;
+  readonly "media.input.previewDelete": (a: T.MediaJobRequest) => Promise<T.Preview>;
+  readonly "media.image.create": (a: T.MediaImageRequest) => Promise<T.MediaImageJob>;
+  readonly "media.understanding.create": (a: T.MediaUnderstandingRequest) => Promise<T.MediaUnderstandingJob>;
+  readonly "media.understanding.authorize": (a: T.MediaUnderstandingAuthorizationRequest) => Promise<T.MediaUnderstandingJob>;
+  readonly "media.understanding.start": (a: T.MediaJobRequest) => Promise<T.MediaUnderstandingJob>;
+  readonly "media.speech.create": (a: T.MediaSpeechRequest) => Promise<T.MediaSpeechJob>;
+  readonly "media.speech.resume": (a: T.MediaJobRequest) => Promise<T.MediaSpeechJob>;
+  readonly "media.understanding.cleanup": (a: T.MediaJobRequest) => Promise<T.MediaUnderstandingJob>;
+  readonly "media.job.get": (a: T.MediaJobRequest) => Promise<T.MediaJob>;
+  readonly "media.job.cancel": (a: T.MediaJobRequest) => Promise<T.MediaJob>;
+  readonly "media.job.previewRelease": (a: T.MediaJobRequest) => Promise<T.Preview>;
+  readonly "media.job.release": (a: T.MediaJobRequest) => Promise<T.MediaJob>;
+  readonly "media.job.download": (a: T.MediaJobRequest) => Promise<T.MediaJob>;
+  readonly "media.job.list": () => Promise<T.MediaJob[]>;
   /** Newest first. */
-  readonly "library.item.list": (a: mediaShapes.LibraryListRequest) => Promise<mediaShapes.LibraryItems>;
-  readonly "library.item.add": (a: mediaShapes.LibraryAddRequest) => Promise<mediaShapes.LibraryItem>;
+  readonly "library.item.list": (a: T.LibraryListRequest) => Promise<T.LibraryItems>;
+  readonly "library.item.add": (a: T.LibraryAddRequest) => Promise<T.LibraryItem>;
   /** Only the item goes: a message that has the file still opens it. */
-  readonly "library.item.delete": (a: mediaShapes.LibraryItemDeleteInput) => Promise<void>;
-  readonly "library.item.previewDelete": (a: mediaShapes.LibraryItemDeleteInput) => Promise<commonShapes.Preview>;
+  readonly "library.item.delete": (a: T.LibraryItemDeleteInput) => Promise<void>;
+  readonly "library.item.previewDelete": (a: T.LibraryItemDeleteInput) => Promise<T.Preview>;
   /** Whether MOSS Live takes the key: a session is attached and closed again, nothing is said. */
-  readonly "voice.moss.verify": () => Promise<commonShapes.Validation>;
+  readonly "voice.moss.verify": () => Promise<T.Validation>;
   /** Notes filtered by channel, issue, noteType, or parentId, newest first. */
-  readonly "note.list": (a: noteShapes.NoteListRequest) => Promise<noteShapes.Note[]>;
-  readonly "note.get": (a: noteShapes.NoteGetInput) => Promise<noteShapes.Note>;
+  readonly "note.list": (a: T.NoteListRequest) => Promise<T.Note[]>;
+  readonly "note.get": (a: T.NoteGetInput) => Promise<T.Note>;
   /** Reads the note's primary entry file content (optionally at a historical immutable snapshot version). */
-  readonly "note.content.get": (a: noteShapes.NoteReadRequest) => Promise<noteShapes.NoteContent>;
+  readonly "note.content.get": (a: T.NoteReadRequest) => Promise<T.NoteContent>;
   /** Creates a new directory-backed note seeded with starter files for its `noteType`. */
-  readonly "note.create": (a: noteShapes.NoteRequest) => Promise<noteShapes.Note>;
+  readonly "note.create": (a: T.NoteRequest) => Promise<T.Note>;
   /** Cuts a new immutable directory snapshot version over the latest state. */
-  readonly "note.version.create": (a: noteShapes.NoteVersionRequest) => Promise<noteShapes.Note>;
+  readonly "note.version.create": (a: T.NoteVersionRequest) => Promise<T.Note>;
   /** Updates a note's title, parent, sort order, or linked issue. */
-  readonly "note.update": (a: noteShapes.NoteUpdateRequest) => Promise<noteShapes.Note>;
-  readonly "note.delete": (a: noteShapes.NoteDeleteInput) => Promise<void>;
-  readonly "note.previewDelete": (a: noteShapes.NoteDeleteInput) => Promise<commonShapes.Preview>;
+  readonly "note.update": (a: T.NoteUpdateRequest) => Promise<T.Note>;
+  readonly "note.delete": (a: T.NoteDeleteInput) => Promise<void>;
+  readonly "note.previewDelete": (a: T.NoteDeleteInput) => Promise<T.Preview>;
   /** Moves a note within the page tree hierarchy (enforcing cycle protection). */
-  readonly "note.tree.move": (a: noteShapes.NoteTreeMoveRequest) => Promise<noteShapes.Note>;
+  readonly "note.tree.move": (a: T.NoteTreeMoveRequest) => Promise<T.Note>;
   /** Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for an entity. */
-  readonly "note.link.list": (a: noteShapes.EntityLinkListRequest) => Promise<noteShapes.EntityLinkListResult>;
+  readonly "note.link.list": (a: T.EntityLinkListRequest) => Promise<T.EntityLinkListResult>;
   /** Lists outgoing and incoming canonical `entity_link` edges for any entity. */
-  readonly "entity.link.list": (a: noteShapes.EntityLinkListRequest) => Promise<noteShapes.EntityLinkListResult>;
+  readonly "entity.link.list": (a: T.EntityLinkListRequest) => Promise<T.EntityLinkListResult>;
   /** Explicitly creates or updates a canonical cross-system link edge. */
-  readonly "entity.link.upsert": (a: noteShapes.EntityLinkUpsertRequest) => Promise<noteShapes.EntityLink>;
+  readonly "entity.link.upsert": (a: T.EntityLinkUpsertRequest) => Promise<T.EntityLink>;
   /** Deletes a cross-system link edge (normalizing symmetric kinds automatically). */
-  readonly "entity.link.delete": (a: noteShapes.EntityLinkDeleteRequest) => Promise<void>;
+  readonly "entity.link.delete": (a: T.EntityLinkDeleteRequest) => Promise<void>;
   /** Projects a `doc` note's blocks, slide count, word count, and extracted links. */
-  readonly "note.doc.view": (a: noteShapes.NoteDocViewRequest) => Promise<noteShapes.DocView>;
+  readonly "note.doc.view": (a: T.NoteDocViewRequest) => Promise<T.DocView>;
   /** Appends a DocBlock to a `doc` note cleanly via Loro CRDT. */
-  readonly "note.doc.appendBlock": (a: noteShapes.NoteDocAppendBlockRequest) => Promise<noteShapes.DocView>;
+  readonly "note.doc.appendBlock": (a: T.NoteDocAppendBlockRequest) => Promise<T.DocView>;
   /** Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT. */
-  readonly "note.doc.applyOps": (a: noteShapes.NoteDocApplyOpsRequest) => Promise<noteShapes.DocView>;
+  readonly "note.doc.applyOps": (a: T.NoteDocApplyOpsRequest) => Promise<T.DocView>;
   /** Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. */
-  readonly "note.base.view": (a: noteShapes.BaseViewRequest) => Promise<noteShapes.BaseViewSnapshot>;
+  readonly "note.base.view": (a: T.BaseViewRequest) => Promise<T.BaseViewSnapshot>;
   /** Inserts or updates a row in a `base` note sheet. */
-  readonly "note.base.upsertRow": (a: noteShapes.BaseUpsertRowRequest) => Promise<noteShapes.BaseViewSnapshot>;
+  readonly "note.base.upsertRow": (a: T.BaseUpsertRowRequest) => Promise<T.BaseViewSnapshot>;
   /** Creates a Base note with template, decoration, sheets, and backing row pages. */
-  readonly "note.base.create": (a: noteShapes.BaseCreateRequest) => Promise<noteShapes.BaseCreateResult>;
+  readonly "note.base.create": (a: T.BaseCreateRequest) => Promise<T.BaseCreateResult>;
   /** Mutates Base sheet columns and schema constraints atomically. */
-  readonly "note.base.mutateColumn": (a: noteShapes.BaseColumnMutateRequest) => Promise<noteShapes.BaseViewSnapshot>;
+  readonly "note.base.mutateColumn": (a: T.BaseColumnMutateRequest) => Promise<T.BaseViewSnapshot>;
   /** Mutates Base sheet views, filters, sorts, gallery config, or decoration. */
-  readonly "note.base.mutateView": (a: noteShapes.BaseViewMutateRequest) => Promise<noteShapes.BaseViewSnapshot>;
+  readonly "note.base.mutateView": (a: T.BaseViewMutateRequest) => Promise<T.BaseViewSnapshot>;
   /** Mutates Base rows (upsert, delete, reorder) with schema validation and Row=Page lifecycle. */
-  readonly "note.base.mutateRow": (a: noteShapes.BaseRowMutateRequest) => Promise<noteShapes.BaseViewSnapshot>;
+  readonly "note.base.mutateRow": (a: T.BaseRowMutateRequest) => Promise<T.BaseViewSnapshot>;
   /** Runs an Agent Action column across selected or pending rows of a `base` note sheet. */
-  readonly "note.base.runAgentColumn": (a: noteShapes.BaseRunAgentColumnRequest) => Promise<noteShapes.BaseRunAgentColumnResult>;
+  readonly "note.base.runAgentColumn": (a: T.BaseRunAgentColumnRequest) => Promise<T.BaseRunAgentColumnResult>;
   /** Upserts a non-destructive `MediaAnnotation` on a `doc` media/compare block or `media` note and optionally syncs its linked `base` row. */
-  readonly "note.annotation.upsert": (a: noteShapes.NoteAnnotationUpsertRequest) => Promise<noteShapes.NoteAnnotationMutationResult>;
+  readonly "note.annotation.upsert": (a: T.NoteAnnotationUpsertRequest) => Promise<T.NoteAnnotationMutationResult>;
   /** Deletes a non-destructive `MediaAnnotation` from a `doc` media/compare block or `media` note. */
-  readonly "note.annotation.delete": (a: noteShapes.NoteAnnotationDeleteRequest) => Promise<noteShapes.NoteAnnotationMutationResult>;
+  readonly "note.annotation.delete": (a: T.NoteAnnotationDeleteRequest) => Promise<T.NoteAnnotationMutationResult>;
   /** Bidirectionally syncs `MediaAnnotation` pins in a `doc` note with an embedded `base` review checklist (creating one when absent). */
-  readonly "note.base.syncReview": (a: noteShapes.NoteReviewSyncRequest) => Promise<noteShapes.NoteReviewSyncResult>;
+  readonly "note.base.syncReview": (a: T.NoteReviewSyncRequest) => Promise<T.NoteReviewSyncResult>;
   /** All 4 consolidated note primitives (`doc`, `base`, `canvas`, `media`). */
-  readonly "note.type.list": () => Promise<noteShapes.NoteTypeInfo[]>;
+  readonly "note.type.list": () => Promise<T.NoteTypeInfo[]>;
   /** A note primitive's SKILL.md guide or one of its named reference chapters. */
-  readonly "note.type.read": (a: noteShapes.NoteTypeReadRequest) => Promise<noteShapes.NoteTypeGuide>;
+  readonly "note.type.read": (a: T.NoteTypeReadRequest) => Promise<T.NoteTypeGuide>;
   /** Lists files (`manifest.json`, `structure/*`, `asset/*`) inside a note directory. */
-  readonly "note.file.list": (a: noteShapes.NoteFileListRequest) => Promise<noteShapes.NoteFileListResult>;
+  readonly "note.file.list": (a: T.NoteFileListRequest) => Promise<T.NoteFileListResult>;
   /** Reads one file by relative path inside a note directory (or historical version snapshot). */
-  readonly "note.file.get": (a: noteShapes.NoteFileGetRequest) => Promise<noteShapes.NoteFileContent>;
+  readonly "note.file.get": (a: T.NoteFileGetRequest) => Promise<T.NoteFileContent>;
   /** Atomically writes one or more files into `structure/` or `asset/` with origin attribution and collab sync. */
-  readonly "note.file.write": (a: noteShapes.NoteFileWriteRequest) => Promise<noteShapes.NoteFileWriteResult>;
+  readonly "note.file.write": (a: T.NoteFileWriteRequest) => Promise<T.NoteFileWriteResult>;
   /** Deletes a relative path under `structure/` or `asset/` with origin attribution and collab sync. */
-  readonly "note.file.delete": (a: noteShapes.NoteFileDeleteRequest) => Promise<noteShapes.NoteFileDeleteResult>;
+  readonly "note.file.delete": (a: T.NoteFileDeleteRequest) => Promise<T.NoteFileDeleteResult>;
   /** The open and resolved suggestions on a note, oldest first. */
-  readonly "note.suggestion.list": (a: noteShapes.NoteSuggestionListInput) => Promise<noteShapes.Suggestion[]>;
+  readonly "note.suggestion.list": (a: T.NoteSuggestionListInput) => Promise<T.Suggestion[]>;
   /** A proposed edit to a file or structured target inside a note directory. */
-  readonly "note.suggestion.create": (a: noteShapes.NoteSuggestionCreateInput) => Promise<noteShapes.Suggestion>;
+  readonly "note.suggestion.create": (a: T.NoteSuggestionCreateInput) => Promise<T.Suggestion>;
   /** Accepts a pending suggestion and applies it to the note directory and collab state. */
-  readonly "note.suggestion.accept": (a: noteShapes.NoteSuggestionAcceptInput) => Promise<noteShapes.Suggestion>;
-  readonly "note.suggestion.reject": (a: noteShapes.NoteSuggestionAcceptInput) => Promise<noteShapes.Suggestion>;
+  readonly "note.suggestion.accept": (a: T.NoteSuggestionAcceptInput) => Promise<T.Suggestion>;
+  readonly "note.suggestion.reject": (a: T.NoteSuggestionAcceptInput) => Promise<T.Suggestion>;
   /** Ephemeral live presence update (cursor, selection, highlight, viewport); never persisted to SQLite. */
-  readonly "note.presence.update": (a: noteShapes.NotePresenceUpdateRequest) => Promise<void>;
+  readonly "note.presence.update": (a: T.NotePresenceUpdateRequest) => Promise<void>;
   /** Collaborative commit history timeline, newest first. */
-  readonly "note.history.list": (a: noteShapes.NoteHistoryListRequest) => Promise<noteShapes.NoteHistoryEntry[]>;
+  readonly "note.history.list": (a: T.NoteHistoryListRequest) => Promise<T.NoteHistoryEntry[]>;
   /** Read-only snapshot projection at the requested Loro frontiers. */
-  readonly "note.history.preview": (a: noteShapes.NoteHistoryPreviewRequest) => Promise<noteShapes.NoteHistoryPreviewResult>;
+  readonly "note.history.preview": (a: T.NoteHistoryPreviewRequest) => Promise<T.NoteHistoryPreviewResult>;
   /** Restore a note to the snapshot at the requested Loro frontiers as a new commit. */
-  readonly "note.history.restore": (a: noteShapes.NoteHistoryRestoreRequest) => Promise<noteShapes.Note>;
+  readonly "note.history.restore": (a: T.NoteHistoryRestoreRequest) => Promise<T.Note>;
   /** Fork a new note starting from the snapshot at the requested Loro frontiers. */
-  readonly "note.history.fork": (a: noteShapes.NoteHistoryForkRequest) => Promise<noteShapes.Note>;
+  readonly "note.history.fork": (a: T.NoteHistoryForkRequest) => Promise<T.Note>;
   /** Selectively undo commits matching one origin while preserving concurrent edits from other actors. */
-  readonly "note.history.undoOrigin": (a: noteShapes.NoteHistoryUndoOriginRequest) => Promise<noteShapes.Note>;
+  readonly "note.history.undoOrigin": (a: T.NoteHistoryUndoOriginRequest) => Promise<T.Note>;
   /** Compact old operation history into a shallow snapshot while keeping current state intact. */
-  readonly "note.history.compact": (a: noteShapes.NoteHistoryCompactRequest) => Promise<noteShapes.Note>;
+  readonly "note.history.compact": (a: T.NoteHistoryCompactRequest) => Promise<T.Note>;
   /** Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector. */
-  readonly "note.collab.export": (a: noteShapes.NoteCollabExportRequest) => Promise<noteShapes.NoteCollabExportResult>;
+  readonly "note.collab.export": (a: T.NoteCollabExportRequest) => Promise<T.NoteCollabExportResult>;
   /** Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates. */
-  readonly "note.collab.import": (a: noteShapes.NoteCollabImportRequest) => Promise<noteShapes.NoteCollabImportResult>;
+  readonly "note.collab.import": (a: T.NoteCollabImportRequest) => Promise<T.NoteCollabImportResult>;
   /** Saves or clears a note cover image (`asset/cover.<ext>` or derived capture). */
-  readonly "note.cover.set": (a: noteShapes.NoteCoverSetRequest) => Promise<noteShapes.NoteCover | null>;
+  readonly "note.cover.set": (a: T.NoteCoverSetRequest) => Promise<T.NoteCover | null>;
   /** Imports an image into `asset/` from local path, attachment, media job, or safe URL. */
-  readonly "note.asset.import": (a: noteShapes.NoteAssetImportRequest) => Promise<noteShapes.NoteAssetImportResult>;
+  readonly "note.asset.import": (a: T.NoteAssetImportRequest) => Promise<T.NoteAssetImportResult>;
   /** Exports a `doc` note to a publication-grade vector PDF via Typst. */
-  readonly "note.export.pdf": (a: noteShapes.NoteExportPdfRequest) => Promise<noteShapes.NoteExportPdfResult>;
+  readonly "note.export.pdf": (a: T.NoteExportPdfRequest) => Promise<T.NoteExportPdfResult>;
   /** Unfurls external URL metadata (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web). */
-  readonly "note.embed.unfurl": (a: noteShapes.NoteEmbedUnfurlRequest) => Promise<noteShapes.EmbedMeta>;
-  readonly "provider.get": () => Promise<providerShapes.ProviderStatus>;
-  readonly "provider.update": (a: providerShapes.ProviderUpdate) => Promise<providerShapes.ProviderStatus>;
-  readonly "provider.verify": (a: providerShapes.ProviderVerifyRequest) => Promise<providerShapes.ProviderStatus>;
-  readonly "provider.voice.list": (a: providerShapes.ProviderVoiceRequest) => Promise<providerShapes.ProviderVoiceListing>;
-  readonly "setting.get": () => Promise<settingShapes.SettingsStatus>;
+  readonly "note.embed.unfurl": (a: T.NoteEmbedUnfurlRequest) => Promise<T.EmbedMeta>;
+  readonly "provider.get": () => Promise<T.ProviderStatus>;
+  readonly "provider.update": (a: T.ProviderUpdate) => Promise<T.ProviderStatus>;
+  readonly "provider.verify": (a: T.ProviderVerifyRequest) => Promise<T.ProviderStatus>;
+  readonly "provider.voice.list": (a: T.ProviderVoiceRequest) => Promise<T.ProviderVoiceListing>;
+  readonly "setting.get": () => Promise<T.SettingsStatus>;
   /** The first thing Save would refuse in these settings, without saving them. */
-  readonly "setting.validate": (a: settingShapes.SettingsUpdate) => Promise<commonShapes.Validation>;
-  readonly "setting.update": (a: settingShapes.SettingsUpdate) => Promise<settingShapes.SettingsStatus>;
+  readonly "setting.validate": (a: T.SettingsUpdate) => Promise<T.Validation>;
+  readonly "setting.update": (a: T.SettingsUpdate) => Promise<T.SettingsStatus>;
   /** Kept once by its bytes: the same file again is the same attachment. */
-  readonly "attachment.create": (a: attachmentShapes.AttachmentUpload) => Promise<attachmentShapes.Attachment>;
+  readonly "attachment.create": (a: T.AttachmentUpload) => Promise<T.Attachment>;
   /** Local regular file imported directly into CAS without base64 framing (`Caller::User` only). */
-  readonly "attachment.importPath": (a: attachmentShapes.AttachmentImportPathInput) => Promise<attachmentShapes.Attachment>;
-  readonly "server.health.get": () => Promise<coreShapes.Health>;
-  readonly "debug.snapshot": () => Promise<debugShapes.DebugSnapshot>;
-  readonly "debug.timeline.list": (a: debugShapes.DebugTimelineQuery) => Promise<debugShapes.DebugTimelinePage>;
+  readonly "attachment.importPath": (a: T.AttachmentImportPathInput) => Promise<T.Attachment>;
+  readonly "server.health.get": () => Promise<T.Health>;
+  readonly "debug.snapshot": () => Promise<T.DebugSnapshot>;
+  readonly "debug.timeline.list": (a: T.DebugTimelineQuery) => Promise<T.DebugTimelinePage>;
   readonly "debug.timeline.clear": () => Promise<void>;
-  readonly "debug.trajectory.list": () => Promise<debugShapes.DebugTrajectorySummary[]>;
-  readonly "debug.trajectory.get": (a: debugShapes.DebugTrajectoryGetRequest) => Promise<debugShapes.DebugTrajectoryDetail>;
-  readonly "debug.trajectory.export": (a: debugShapes.DebugTrajectoryExportRequest) => Promise<debugShapes.DebugTrajectoryExportResult>;
-  readonly "debug.override.set": (a: debugShapes.DebugOverrideConfig) => Promise<debugShapes.DebugOverrideConfig>;
-  readonly "debug.bundle.export": () => Promise<debugShapes.DebugBundleResult>;
-  readonly "remote.status": () => Promise<remoteShapes.RemoteStatus>;
-  readonly "remote.enable": (a: remoteShapes.RemoteEnableRequest) => Promise<remoteShapes.RemoteStatus>;
-  readonly "remote.disable": () => Promise<remoteShapes.RemoteStatus>;
-  readonly "remote.pair.create": () => Promise<remoteShapes.RemotePairCode>;
-  readonly "remote.pair.exchange": (a: remoteShapes.RemotePairExchangeRequest) => Promise<remoteShapes.RemotePairExchangeResult>;
-  readonly "remote.device.revoke": (a: remoteShapes.RemoteDeviceRevokeRequest) => Promise<void>;
-  readonly "remote.whoami": () => Promise<remoteShapes.RemoteWhoami>;
-  readonly "machine.list": () => Promise<machineShapes.MachineInfo[]>;
-  readonly "game.shop.list": () => Promise<gameShapes.FarmShopView>;
-  readonly "game.shop.buy": (a: gameShapes.ShopPurchaseRequest) => Promise<gameShapes.FarmShopView>;
+  readonly "debug.trajectory.list": () => Promise<T.DebugTrajectorySummary[]>;
+  readonly "debug.trajectory.get": (a: T.DebugTrajectoryGetRequest) => Promise<T.DebugTrajectoryDetail>;
+  readonly "debug.trajectory.export": (a: T.DebugTrajectoryExportRequest) => Promise<T.DebugTrajectoryExportResult>;
+  readonly "debug.override.set": (a: T.DebugOverrideConfig) => Promise<T.DebugOverrideConfig>;
+  readonly "debug.bundle.export": () => Promise<T.DebugBundleResult>;
+  readonly "remote.status": () => Promise<T.RemoteStatus>;
+  readonly "remote.enable": (a: T.RemoteEnableRequest) => Promise<T.RemoteStatus>;
+  readonly "remote.disable": () => Promise<T.RemoteStatus>;
+  readonly "remote.pair.create": () => Promise<T.RemotePairCode>;
+  readonly "remote.pair.exchange": (a: T.RemotePairExchangeRequest) => Promise<T.RemotePairExchangeResult>;
+  readonly "remote.device.revoke": (a: T.RemoteDeviceRevokeRequest) => Promise<void>;
+  readonly "remote.whoami": () => Promise<T.RemoteWhoami>;
+  readonly "machine.list": () => Promise<T.MachineInfo[]>;
+  readonly "game.shop.list": () => Promise<T.FarmShopView>;
+  readonly "game.shop.buy": (a: T.ShopPurchaseRequest) => Promise<T.FarmShopView>;
 }
 
 export const endpoints: readonly Endpoint[] = [

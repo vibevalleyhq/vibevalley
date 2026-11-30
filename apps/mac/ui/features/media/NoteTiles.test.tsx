@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { type LibraryItem, localUserParticipant, type Note, type NotePreview, type NoteType, type SliceBundle } from "@vibevalley/protocol";
+import { type LibraryItem, LOCAL_USER_PARTICIPANT, type Note, type NotePreview, type NoteType, type SliceBundle } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
@@ -27,7 +27,7 @@ function makeNote(over: {
     title: over.title,
     noteType: over.noteType,
     sortOrder: 0,
-    by: over.by ?? localUserParticipant,
+    by: over.by ?? LOCAL_USER_PARTICIPANT,
     byName: over.byName ?? "You",
     version: over.version ?? 0,
     seq: over.seq ?? 1,
@@ -63,7 +63,7 @@ async function mountLibrary(
 
 test("noteMetaLine omits local default user name and shows agent collaborator name", () => {
   setLocale("en");
-  const mine = makeNote({ id: "n-mine", title: "Spec", noteType: "doc", by: localUserParticipant, byName: "LocalUser", version: 2 });
+  const mine = makeNote({ id: "n-mine", title: "Spec", noteType: "doc", by: LOCAL_USER_PARTICIPANT, byName: "LocalUser", version: 2 });
   const lineMine = noteMetaLine(mine, SCENARIO_NOW);
   expect(lineMine).toContain(t("web.note.types.doc"));
   expect(lineMine).toContain(t("web.library.inspector.versionBadge", { version: 2 }));

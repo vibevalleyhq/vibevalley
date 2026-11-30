@@ -14,7 +14,7 @@ const HAND_CODECS: &[&str] = &["ParticipantId"];
 
 const BRANDED_HELPER: &str = "\
 /** A string read as one kind of id. The only place a plain string becomes a branded one without a check of its own. */
-const branded = <B extends Branded<string>>(): z.ZodType<B, string> =>
+const branded = <B extends T.Branded<string>>(): z.ZodType<B, string> =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a brand is a promise about where the string came from, not a shape to check
   z.string().transform((s) => s as B);
 ";
@@ -33,8 +33,12 @@ enum Ty {
     LitBool(bool),
     Array(Box<Ty>),
     Tuple(Vec<Ty>),
-    /// `{ [key in K]: V }`.
-    Map(Box<Ty>, Box<Ty>),
+    /// `{ [key in K]: V }`, or with `?` when not every key need be there (a map keyed by an enum).
+    Map {
+        key: Box<Ty>,
+        value: Box<Ty>,
+        partial: bool,
+    },
     Object(Vec<Field>),
     Union(Vec<Ty>),
     /// `A & B`: ts-rs writes a struct's flattened fields this way, e.g. shared fields `&` a tagged union.
@@ -57,21 +61,20 @@ enum Kind {
     Type(Ty),
 }
 
-struct Entry<'a> {
-    module: &'a str,
+struct Entry {
     kind: Kind,
 }
 
 /// The one schema file, as (path from the repository root, contents); `Err` names the types it could not read.
 pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[&str]) -> Result<(String, String), String> {
-    let mut entries: BTreeMap<String, Entry<'_>> = BTreeMap::new();
+    let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut unreadable = Vec::new();
     for m in modules {
         for d in &m.decls {
             let Some(kind) = kind_of(d, brand_names, &mut unreadable) else { continue };
             order.push(d.name.clone());
-            entries.insert(d.name.clone(), Entry { module: m.name, kind });
+            entries.insert(d.name.clone(), Entry { kind });
         }
     }
     if !unreadable.is_empty() {
@@ -105,26 +108,18 @@ pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[
     }
 
     let (sorted, cyclic) = topo_order(&order, &deps);
-    let ns = |module: &str| format!("{module}Shapes");
-    let codec_of = |name: &str| format!("Codec<{}.{name}>", ns(entries[name].module));
+    let codec_of = |name: &str| format!("Codec<T.{name}>");
 
-    let mut used_modules: BTreeSet<&str> = BTreeSet::new();
-    // A module whose enum `…Values` the codecs read at run time; the others are imported for their types only.
-    let mut runtime_modules: BTreeSet<&str> = BTreeSet::new();
+    // The enums' `…Values` are read at run time, so `T` is a value import as soon as there is one.
+    let mut has_enum = false;
     let mut body = String::new();
     for name in &sorted {
-        let e = &entries[name.as_str()];
-        used_modules.insert(e.module);
-        match &e.kind {
+        match &entries[name.as_str()].kind {
             Kind::Hand => {}
-            Kind::Brand => body.push_str(&format!("export const {name} = branded<{}.{name}>();\n", ns(e.module))),
+            Kind::Brand => body.push_str(&format!("export const {name} = branded<T.{name}>();\n")),
             Kind::Enum => {
-                runtime_modules.insert(e.module);
-                body.push_str(&format!(
-                    "export const {name} = z.enum({ns}.{name}Values) satisfies {codec};\n",
-                    ns = ns(e.module),
-                    codec = codec_of(name)
-                ));
+                has_enum = true;
+                body.push_str(&format!("export const {name} = z.enum(T.{name}Values) satisfies {};\n", codec_of(name)));
             }
             Kind::Type(ty) => {
                 let expr = render(ty, &entries, &cyclic);
@@ -141,12 +136,13 @@ pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[
     }
 
     let mut out = String::from(header);
-    out.push_str("import { z } from \"zod\";\n\nimport type { Codec } from \"./codec\";\nimport type { Branded } from \"./common/shapes\";\n");
+    out.push_str("import { z } from \"zod\";\n\nimport type { Codec } from \"./codec\";\n");
     out.push_str(&format!("import {{ {} }} from \"./schemaHelpers\";\n", HAND_CODECS.join(", ")));
-    for module in &used_modules {
-        let only_types = if runtime_modules.contains(module) { "" } else { "type " };
-        out.push_str(&format!("import {only_types}* as {} from \"./{module}/shapes.gen\";\n", ns(module)));
-    }
+    out.push_str(if has_enum {
+        "import * as T from \"./shapes.gen\";\n"
+    } else {
+        "import type * as T from \"./shapes.gen\";\n"
+    });
     out.push('\n');
     out.push_str(BRANDED_HELPER);
     out.push('\n');
@@ -222,7 +218,11 @@ fn parse(src: &str) -> Option<Ty> {
         && balanced(inner)
     {
         let [key, value] = split_top(inner, ',')[..] else { return None };
-        return Some(Ty::Map(Box::new(parse(key)?), Box::new(parse(value)?)));
+        return Some(Ty::Map {
+            key: Box::new(parse(key)?),
+            value: Box::new(parse(value)?),
+            partial: false,
+        });
     }
     if let Some(inner) = src.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
         && balanced(inner)
@@ -240,8 +240,19 @@ fn parse(src: &str) -> Option<Ty> {
     {
         let inner = inner.trim();
         if let Some(rest) = inner.strip_prefix("[key in ") {
-            let (key, value) = rest.split_once("]:")?;
-            return Some(Ty::Map(Box::new(parse(key)?), Box::new(parse(value.trim().trim_end_matches(',').trim())?)));
+            let (key, partial, value) = match rest.split_once("]?:") {
+                Some((key, value)) => (key, true, value),
+                None => {
+                    let (key, value) = rest.split_once("]:")?;
+                    (key, false, value)
+                }
+            };
+            let value = parse(value.trim().trim_end_matches(',').trim())?;
+            return Some(Ty::Map {
+                key: Box::new(parse(key)?),
+                value: Box::new(value),
+                partial,
+            });
         }
         let mut fields = Vec::new();
         for part in split_top(inner, ',') {
@@ -292,9 +303,9 @@ fn collect_refs<'a>(ty: &'a Ty, out: &mut BTreeSet<&'a str>) {
             out.insert(name);
         }
         Ty::Array(t) => collect_refs(t, out),
-        Ty::Map(k, v) => {
-            collect_refs(k, out);
-            collect_refs(v, out);
+        Ty::Map { key, value, .. } => {
+            collect_refs(key, out);
+            collect_refs(value, out);
         }
         Ty::Tuple(ts) | Ty::Union(ts) | Ty::Intersection(ts) => ts.iter().for_each(|t| collect_refs(t, out)),
         Ty::Object(fields) => fields.iter().for_each(|f| collect_refs(&f.ty, out)),
@@ -345,7 +356,7 @@ fn topo_order<'a>(order: &'a [String], deps: &BTreeMap<&'a str, BTreeSet<&'a str
     (out, cyclic)
 }
 
-fn render(ty: &Ty, entries: &BTreeMap<String, Entry<'_>>, cyclic: &BTreeSet<&str>) -> String {
+fn render(ty: &Ty, entries: &BTreeMap<String, Entry>, cyclic: &BTreeSet<&str>) -> String {
     match ty {
         Ty::String => "z.string()".to_owned(),
         Ty::Number => "z.number()".to_owned(),
@@ -358,7 +369,12 @@ fn render(ty: &Ty, entries: &BTreeMap<String, Entry<'_>>, cyclic: &BTreeSet<&str
         Ty::LitBool(b) => format!("z.literal({b})"),
         Ty::Array(t) => format!("z.array({})", render(t, entries, cyclic)),
         Ty::Tuple(ts) => format!("z.tuple([{}])", ts.iter().map(|t| render(t, entries, cyclic)).collect::<Vec<_>>().join(", ")),
-        Ty::Map(k, v) => format!("z.record({}, {})", render(k, entries, cyclic), render(v, entries, cyclic)),
+        Ty::Map { key, value, partial } => format!(
+            "z.{}({}, {})",
+            if *partial { "partialRecord" } else { "record" },
+            render(key, entries, cyclic),
+            render(value, entries, cyclic)
+        ),
         Ty::Ref(name) => name.clone(),
         Ty::Object(fields) => render_object(fields, entries, cyclic),
         Ty::Intersection(parts) => parts
@@ -385,7 +401,7 @@ fn render(ty: &Ty, entries: &BTreeMap<String, Entry<'_>>, cyclic: &BTreeSet<&str
     }
 }
 
-fn render_object(fields: &[Field], entries: &BTreeMap<String, Entry<'_>>, cyclic: &BTreeSet<&str>) -> String {
+fn render_object(fields: &[Field], entries: &BTreeMap<String, Entry>, cyclic: &BTreeSet<&str>) -> String {
     if fields.is_empty() {
         return "z.object({})".to_owned();
     }
@@ -406,7 +422,7 @@ fn render_object(fields: &[Field], entries: &BTreeMap<String, Entry<'_>>, cyclic
 
 /// The key every member of an object union pins to a distinct string literal, when there is one. Members must be
 /// objects written out or named non-lazy object types, as `z.discriminatedUnion` reads their shape eagerly.
-fn discriminant(members: &[&Ty], entries: &BTreeMap<String, Entry<'_>>, cyclic: &BTreeSet<&str>) -> Option<String> {
+fn discriminant(members: &[&Ty], entries: &BTreeMap<String, Entry>, cyclic: &BTreeSet<&str>) -> Option<String> {
     let objects: Vec<&[Field]> = members
         .iter()
         .map(|m| match m {
@@ -557,14 +573,18 @@ mod tests {
                     "export type Block = { id: string, children?: Array<Block>, } & ({ \"type\": \"a\", text: string, } | { \"type\": \"b\", } );",
                     false,
                 ),
-                decl("Ready", "export type Ready = { readiness: Record<Locale, boolean>, };", false),
+                decl(
+                    "Ready",
+                    "export type Ready = { readiness: Record<Locale, boolean>, refused: { [key in Locale]?: string }, };",
+                    false,
+                ),
             ],
         };
         let out = emit(&[common, demo]);
         assert!(out.contains("import { ParticipantId } from \"./schemaHelpers\";"));
-        assert!(out.contains("import * as commonShapes from \"./common/shapes.gen\";"));
-        assert!(out.contains("export const IssueId = branded<commonShapes.IssueId>();"));
-        assert!(out.contains("export const Locale = z.enum(commonShapes.LocaleValues) satisfies Codec<commonShapes.Locale>;"));
+        assert!(out.contains("import * as T from \"./shapes.gen\";"));
+        assert!(out.contains("export const IssueId = branded<T.IssueId>();"));
+        assert!(out.contains("export const Locale = z.enum(T.LocaleValues) satisfies Codec<T.Locale>;"));
         assert!(out.find("export const Inner =").unwrap() < out.find("export const Outer =").unwrap());
         assert!(out.find("export const Cell =").unwrap() < out.find("export const Outer =").unwrap());
         assert!(out.contains("ranges: z.array(z.tuple([z.number(), z.number()])),"));
@@ -573,10 +593,11 @@ mod tests {
         assert!(out.contains("ok: z.literal(true),"));
         assert!(out.contains("locale: z.exactOptional(Locale),"));
         assert!(out.contains("z.discriminatedUnion(\"_tag\", [z.object({"));
-        assert!(out.contains("export const Tree: Codec<demoShapes.Tree> = z.lazy((): Codec<demoShapes.Tree> => z.object({"));
-        assert!(out.contains("export const Either = z.union([Inner, Tree]) satisfies Codec<demoShapes.Either>;"));
-        assert!(out.contains("export const Block: Codec<demoShapes.Block> = z.lazy((): Codec<demoShapes.Block> => z.intersection(z.object({"));
+        assert!(out.contains("export const Tree: Codec<T.Tree> = z.lazy((): Codec<T.Tree> => z.object({"));
+        assert!(out.contains("export const Either = z.union([Inner, Tree]) satisfies Codec<T.Either>;"));
+        assert!(out.contains("export const Block: Codec<T.Block> = z.lazy((): Codec<T.Block> => z.intersection(z.object({"));
         assert!(out.contains("readiness: z.record(Locale, z.boolean()),"));
+        assert!(out.contains("refused: z.partialRecord(Locale, z.string()),"));
     }
 
     #[test]

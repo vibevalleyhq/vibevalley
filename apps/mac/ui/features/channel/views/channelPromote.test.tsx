@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { type Channel, type ChatMessage, type Issue, localUserParticipant, type Note, type NoteType } from "@vibevalley/protocol";
+import { type Channel, type ChatMessage, type Issue, LOCAL_USER_PARTICIPANT, type Note, type NoteType } from "@vibevalley/protocol";
 import { issueId, messageId, noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -16,7 +16,7 @@ const sampleNote: Note = {
   title: "设计稿和录屏在这，参考 https://example.com/design",
   noteType: "doc",
   sortOrder: 0,
-  by: localUserParticipant,
+  by: LOCAL_USER_PARTICIPANT,
   byName: "You",
   version: 1,
   seq: 1,
@@ -64,8 +64,8 @@ test("promote helpers carry /chat/<channel>?m=<seq> back-links, body, attachment
     id: messageId("m-42"),
     number: 42,
     channel: "design",
-    from: localUserParticipant,
-    actor: { kind: "user", id: localUserParticipant, name: "You" },
+    from: LOCAL_USER_PARTICIPANT,
+    actor: { kind: "user", id: LOCAL_USER_PARTICIPANT, name: "You" },
     name: "You",
     kind: "chat",
     text: "Fix login redirect loop\nCheck session expiry handling.",

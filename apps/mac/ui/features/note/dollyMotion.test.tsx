@@ -3,7 +3,7 @@ import { describe, expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type DocBlock, type Note } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type DocBlock, type Note } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../fixtures/fakeHost";
@@ -58,7 +58,7 @@ describe("DollyMotionBlockView: native transport controls, guard banner, and tem
       title: "Dolly Motion Doc",
       noteType: "doc",
       sortOrder: 1,
-      by: localUserParticipant,
+      by: LOCAL_USER_PARTICIPANT,
       byName: "You",
       version: 1,
       seq: 1,
@@ -146,7 +146,7 @@ describe("PresenterPage: embed and motionScene slide rendering", () => {
       title: "Motion & Embed Deck",
       noteType: "doc",
       sortOrder: 1,
-      by: localUserParticipant,
+      by: LOCAL_USER_PARTICIPANT,
       byName: "You",
       version: 1,
       seq: 1,

@@ -75,3 +75,15 @@ export type CompareAnnotation = { n: number, side?: CompareAnnotationSide, rect:
 export type CompareSpec = { title?: string, before?: CompareImage, after?: CompareImage, image?: CompareImage, annotations?: Array<CompareAnnotation>, };
 
 export type CompareMarkdownSegment = { "kind": "markdown", text: string, } | { "kind": "compare", raw: string, spec: CompareSpec, };
+
+export const DEFAULT_ORCHESTRATOR = "orchestrator";
+
+export const ORCHESTRATOR_RUNTIME = "vibevalley";
+
+export const EVERYONE = "everyone";
+
+export const LOCAL_USER_PARTICIPANT = "user:self";
+
+export const MEMORY_KEEP = 300;
+
+export const QUOTA_LOW = 15.0;

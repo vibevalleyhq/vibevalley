@@ -232,7 +232,10 @@ fn resolve_install_runtime(fleet: &Arc<RuntimeFleet>, template: &AgentTemplate, 
         .find(|r| r.id == runtime)
         .map(|r| r.support.refused.clone())
         .unwrap_or_else(|| preset::support_of(&runtime).refused);
-    let persona_mode = if template.persona_mode != PersonaMode::Prompt && (refused.contains_key("appendSystemPrompt") || refused.contains_key("systemPrompt")) {
+    let persona_mode = if template.persona_mode != PersonaMode::Prompt
+        && (refused.contains_key(&vibevalley_protocol::SessionOption::AppendSystemPrompt)
+            || refused.contains_key(&vibevalley_protocol::SessionOption::SystemPrompt))
+    {
         PersonaMode::Prompt
     } else {
         template.persona_mode

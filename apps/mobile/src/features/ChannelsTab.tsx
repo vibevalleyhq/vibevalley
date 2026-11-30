@@ -2,7 +2,7 @@ import { computed, effect, List, signal, Text, untracked, View } from "nsh";
 import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import { type ChatMessage, localUserParticipant } from "@vibevalley/protocol";
+import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
 import { channelLabel } from "@vibevalley/protocol/rules";
 import { ChannelEvent as ChannelEventSchema, ChatMessage as ChatMessageSchema, messageId } from "@vibevalley/protocol/schema";
 
@@ -238,8 +238,8 @@ export function ChannelsTab(props: {
       id: messageId(`pending:${sendKey}`),
       number: maxNumber + 1,
       channel: channelId,
-      from: localUserParticipant,
-      actor: { kind: "user", id: localUserParticipant, name: senderName },
+      from: LOCAL_USER_PARTICIPANT,
+      actor: { kind: "user", id: LOCAL_USER_PARTICIPANT, name: senderName },
       name: senderName,
       kind: "chat",
       text,

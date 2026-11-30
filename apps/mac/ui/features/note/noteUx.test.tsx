@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type Note, type NoteId } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type Note, type NoteId } from "@vibevalley/protocol";
 
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
 import { responses as noteResponses } from "../../fixtures/notes";
@@ -81,7 +81,7 @@ test("PageTree lists hierarchy and triggers note.create for root notes", async (
     title: "Engineering Hub",
     noteType: "doc",
     sortOrder: 1,
-    by: localUserParticipant,
+    by: LOCAL_USER_PARTICIPANT,
     byName: "You",
     version: 0,
     seq: 1,
@@ -113,7 +113,7 @@ test("PresenterPage renders styled callout, quote, todo, toggle, and code blocks
     title: "Architecture Deck",
     noteType: "doc",
     sortOrder: 1,
-    by: localUserParticipant,
+    by: LOCAL_USER_PARTICIPANT,
     byName: "You",
     version: 1,
     seq: 1,
@@ -183,7 +183,7 @@ test("NotePage header tags suggestion mode only while your own edits wait as ope
   expect(peerOnly.app.count("id:note-suggest-mode")).toBe(0);
 
   const own = await mountNoteRoute(`/notes/${nid}`, (fake) => {
-    fake.respond("note.suggestion.list", () => [sug("sug-own", localUserParticipant), sug("sug-peer", "agent:frontend")]);
+    fake.respond("note.suggestion.list", () => [sug("sug-own", LOCAL_USER_PARTICIPANT), sug("sug-peer", "agent:frontend")]);
   });
   await own.fake.pumpUntil(own.app, () => own.app.count("id:note-suggest-mode") === 1);
   expect(own.app.count(`id:note-suggest-mode >> text:${t("web.note.page.suggestMode")}`)).toBe(1);
@@ -193,7 +193,7 @@ test("PageTree shows the expand toggle over the page icon, indents children one 
   setLocale("en");
   const base = {
     noteType: "doc" as const,
-    by: localUserParticipant,
+    by: LOCAL_USER_PARTICIPANT,
     byName: "You",
     version: 0,
     seq: 1,
@@ -223,7 +223,7 @@ test("PageTree mounts row menu and reparent submenus lazily only when a row menu
   setLocale("en");
   const base = {
     noteType: "doc" as const,
-    by: localUserParticipant,
+    by: LOCAL_USER_PARTICIPANT,
     byName: "You",
     version: 0,
     seq: 1,

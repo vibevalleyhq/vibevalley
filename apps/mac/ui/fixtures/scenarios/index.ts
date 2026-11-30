@@ -2,7 +2,7 @@ import {
   type ChatMessage,
   type IssueHistory,
   type IssueRetroReport,
-  localUserParticipant,
+  LOCAL_USER_PARTICIPANT,
   type MorningDigest,
   type RetroWindow,
   type SessionEvent,
@@ -161,10 +161,10 @@ function buildMessages(density: ScenarioDensity, now: number): ChatMessage[] {
       id: `m-dense-${n}` as ChatMessage["id"],
       number: n,
       channel: "general",
-      from: i % 2 === 0 ? localUserParticipant : "w1",
+      from: i % 2 === 0 ? LOCAL_USER_PARTICIPANT : "w1",
       actor:
         i % 2 === 0
-          ? ({ kind: "user", id: localUserParticipant, name: "你" } as const)
+          ? ({ kind: "user", id: LOCAL_USER_PARTICIPANT, name: "你" } as const)
           : ({ kind: "agent", id: "laozhou", role: "worker", name: "老周" } as const),
       name: i % 2 === 0 ? "你" : "老周",
       kind: i % 5 === 0 ? ("report" as const) : ("chat" as const),

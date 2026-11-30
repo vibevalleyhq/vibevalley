@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { VibeValleyApiError } from "../client";
 import type { LiveEvent as LiveEventShape, SliceKind, SliceMap } from "../core/shapes";
-import { ApiErrorEnvelope, apiSuccessEnvelope, BizCode, bizCodeMeta, type Envelope, EnvelopeSchema, pathOf } from "../endpoint";
+import { ApiErrorEnvelope, apiSuccessEnvelope, BizCode, BIZ_CODE_META, type Envelope, EnvelopeSchema, pathOf } from "../endpoint";
 import { LiveEvent, RemotePairExchangeResult, sliceDecoders } from "../schema";
 import type { RemotePairExchangeRequest, RemotePairExchangeResult as RemotePairExchangeResultShape } from "./shapes.gen";
 
@@ -75,7 +75,7 @@ function fallbackBizCode(status: number): number {
 function decodeApiErrorOrThrow(status: number, raw: unknown, text: string): VibeValleyApiError {
   const env = ApiErrorEnvelope.safeParse(raw);
   if (env.success) {
-    const meta = bizCodeMeta[env.data.bizCode];
+    const meta = BIZ_CODE_META[env.data.bizCode];
     return new VibeValleyApiError(status === 200 ? meta.status : status, meta.kind, env.data.message, env.data.error, text, env.data.bizCode);
   }
   const msg = MessageEnvelopeSchema.safeParse(raw);

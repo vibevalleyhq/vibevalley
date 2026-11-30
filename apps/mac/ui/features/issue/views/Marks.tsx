@@ -1,7 +1,7 @@
 import { Canvas, colorScheme, Path2D, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, defaultOrchestrator, ISSUE_STATUS_TONES, type IssueStatus, type Priority } from "@vibevalley/protocol";
+import { type Agent, DEFAULT_ORCHESTRATOR, ISSUE_STATUS_TONES, type IssueStatus, type Priority } from "@vibevalley/protocol";
 
 import { withDefaultWorkerAvatar, assignWorkerAvatars } from "../../../design/domain/avatar";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../../design/domain/Face";
@@ -284,7 +284,7 @@ export function CardFace(props: {
         </If>
       }
     >
-      <AgentFaceOf agent={defaultOrchestrator} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
+      <AgentFaceOf agent={DEFAULT_ORCHESTRATOR} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
     </If>
   );
 }

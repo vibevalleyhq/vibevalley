@@ -1,7 +1,7 @@
 import { cleanup, computed, signal, untracked, type Accessor, type Signal } from "nsh";
 
 import {
-  defaultOrchestrator,
+  DEFAULT_ORCHESTRATOR,
   type BoardSlice,
   type Channel,
   type CollabSlice,
@@ -311,10 +311,10 @@ export function useThreadOwner(thread: Accessor<Channel>): Accessor<SessionView 
 
 export type OrchestratorMood = "idle" | "listening" | "thinking" | "speaking";
 
-const orchestratorSession = (sessions: readonly SessionView[] | undefined, agent = defaultOrchestrator) =>
+const orchestratorSession = (sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR) =>
   sessions?.find((session) => isOrchestratorSession(session) && sessionProfile(session) === agent);
 
-export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = defaultOrchestrator): OrchestratorMood {
+export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR): OrchestratorMood {
   const phase = orchestratorSession(sessions, agent)?.phase;
   if (!phase || phase._tag === "closed") return "idle";
   if (phase._tag !== "working") return "listening";

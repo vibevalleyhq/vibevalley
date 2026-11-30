@@ -152,6 +152,47 @@ fn base_date_range_separators_decl() -> Decl {
     }
 }
 
+fn biz_code_decls() -> Vec<Decl> {
+    use crate::envelope::BizCode;
+    let mut object = String::from(
+        "/** Six-digit business error codes grouped by subsystem (100xxx..700xxx), with 0 reserved for success. */\nexport const BizCode = {\n  \"Ok\": 0,\n",
+    );
+    let mut meta = String::from(
+        "/** HTTP status, semantic kind and retryability of every business error code. */\nexport const BIZ_CODE_META: Readonly<Record<BizErrorCode, { readonly status: number; readonly kind: ApiErrorKind; readonly retryable: boolean }>> = {\n",
+    );
+    for code in BizCode::ALL {
+        object.push_str(&format!("  \"{}\": {},\n", code.name(), code.code()));
+        let m = code.meta();
+        let kind = serde_json::to_string(&m.kind).expect("serialize kind");
+        meta.push_str(&format!(
+            "  {}: {{ status: {}, kind: {kind}, retryable: {} }},\n",
+            code.code(),
+            m.status,
+            m.retryable
+        ));
+    }
+    object.push_str("} as const;");
+    meta.push_str("};");
+    let union = BizCode::ALL.iter().map(|c| c.code().to_string()).collect::<Vec<_>>().join(" | ");
+    vec![
+        Decl {
+            name: "BizCode".to_owned(),
+            text: object,
+            is_unit_enum: false,
+        },
+        Decl {
+            name: "BizErrorCode".to_owned(),
+            text: format!("/** A business error code (any but 0). */\nexport type BizErrorCode = {union};"),
+            is_unit_enum: false,
+        },
+        Decl {
+            name: "BIZ_CODE_META".to_owned(),
+            text: meta,
+            is_unit_enum: false,
+        },
+    ]
+}
+
 fn note_type_specs_decl() -> Decl {
     let mut text = String::from("export const NOTE_TYPE_SPECS: Readonly<Record<NoteType, NoteTypeSpec>> = {\n");
     for spec in crate::contract::all_type_specs() {
@@ -259,6 +300,14 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             let mut decls = brand_decls(&cfg);
             decls.append(&mut m.decls);
             m.decls = decls;
+            for (name, value) in crate::ext::ts_constants() {
+                let value = serde_json::to_string(&value).expect("serialize constant");
+                m.decls.push(Decl {
+                    name: name.to_owned(),
+                    text: format!("export const {name} = {value};"),
+                    is_unit_enum: false,
+                });
+            }
         }
         if m.name == "issue" {
             let specs_pos = m.decls.iter().position(|d| d.name == "IssueStatusSpec").map_or(m.decls.len(), |i| i + 1);
@@ -266,6 +315,9 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             m.decls.insert(specs_pos + 1, issue_status_order_decl());
             m.decls.insert(specs_pos + 2, issue_status_tones_decl());
             m.decls.insert(specs_pos + 3, issue_status_specs_decl());
+        }
+        if m.name == "envelope" {
+            m.decls.extend(biz_code_decls());
         }
         if m.name == "note" {
             let specs_pos = m.decls.iter().position(|d| d.name == "NoteTypeSpec").map_or(m.decls.len(), |i| i + 1);

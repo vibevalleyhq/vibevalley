@@ -1,13 +1,13 @@
 import { t } from "@vibevalley/i18n";
-import { type Agent, everyone, defaultOrchestrator, localUserParticipant, type Session, type SessionView } from "@vibevalley/protocol";
+import { type Agent, EVERYONE, DEFAULT_ORCHESTRATOR, LOCAL_USER_PARTICIPANT, type Session, type SessionView } from "@vibevalley/protocol";
 import { isFreeUserSession, mentionLead } from "@vibevalley/protocol/rules";
 
 import { spelled } from "../../../infra/base/search";
 import { phaseText } from "../views/presence";
 const mentionOf: Record<string, string> = {
-  [defaultOrchestrator]: t("web.channel.names.mention.orchestrator"),
-  [localUserParticipant]: t("web.channel.names.mention.user"),
-  [everyone]: t("web.channel.names.mention.everyone"),
+  [DEFAULT_ORCHESTRATOR]: t("web.channel.names.mention.orchestrator"),
+  [LOCAL_USER_PARTICIPANT]: t("web.channel.names.mention.user"),
+  [EVERYONE]: t("web.channel.names.mention.everyone"),
 };
 
 export interface Nameable {
@@ -30,7 +30,7 @@ export const nameables = (sessions: SessionView[], orchestrators: readonly Agent
   return [
     ...active.filter((h) => h.role === "worker").map((h) => ({ token: `@${h.id}`, name: h.name, note: phaseText(h, now), session: h })),
     {
-      token: mentionOf[defaultOrchestrator] ?? "@orchestrator",
+      token: mentionOf[DEFAULT_ORCHESTRATOR] ?? "@orchestrator",
       name: orchestrators.find((a) => a.id === here)?.name || t("web.base.orchestrator"),
       note: t("web.channel.names.orchestratorNote"),
       orchestrator: here,
@@ -39,7 +39,7 @@ export const nameables = (sessions: SessionView[], orchestrators: readonly Agent
       .filter((a) => a.id !== here)
       .map((a) => ({ token: `@${a.id}`, name: a.name, note: a.duty || t("web.channel.names.orchestratorNote"), orchestrator: a.id })),
     ...(active.length > 1
-      ? [{ token: mentionOf[everyone] ?? "@everyone", name: t("web.channel.names.everyone"), note: t("web.channel.names.everyoneNote") }]
+      ? [{ token: mentionOf[EVERYONE] ?? "@everyone", name: t("web.channel.names.everyone"), note: t("web.channel.names.everyoneNote") }]
       : []),
   ];
 };

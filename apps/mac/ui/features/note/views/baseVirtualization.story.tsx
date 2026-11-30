@@ -3,7 +3,7 @@ import { mount, View } from "nsh";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { type BaseRow, type BaseViewSnapshot, localUserParticipant, type Note } from "@vibevalley/protocol";
+import { type BaseRow, type BaseViewSnapshot, LOCAL_USER_PARTICIPANT, type Note } from "@vibevalley/protocol";
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { createSlices, SlicesContext } from "../../../infra/frame";
@@ -18,7 +18,7 @@ const BASE_NOTE: Note = {
   title: "Virtualized Base",
   noteType: "base",
   sortOrder: 0,
-  by: localUserParticipant,
+  by: LOCAL_USER_PARTICIPANT,
   byName: "You",
   version: 1,
   seq: 1,

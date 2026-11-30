@@ -8,7 +8,7 @@ import {
   type ChatMessage,
   type Embed,
   isHumanParticipant,
-  localUserParticipant,
+  LOCAL_USER_PARTICIPANT,
   NOTE_TYPES,
   type NoteType,
 } from "@vibevalley/protocol";
@@ -320,7 +320,7 @@ export function Reactions(props: { m: ChatMessage; names: (id: string) => string
     <View class="mt-1 mb-1 flex-row flex-wrap gap-1">
       <Each of={props.m.reactions} key={(r) => r.emoji}>
         {(r) => {
-          const mine = () => r().by.includes(localUserParticipant);
+          const mine = () => r().by.includes(LOCAL_USER_PARTICIPANT);
           return (
             <View
               role="button"

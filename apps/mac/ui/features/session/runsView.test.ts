@@ -2,7 +2,7 @@ import "../../infra/polyfill";
 import { expect, test } from "nsh/test";
 
 import {
-  defaultOrchestrator,
+  DEFAULT_ORCHESTRATOR,
   type Agent,
   type Issue,
   type IssueId,
@@ -145,7 +145,7 @@ test("runsHref and parseRunsSearch round-trip and normalize invalid scopes", () 
 });
 
 test("buildRunEntries deduplicates orchestrator sessions, sorts active runs first, and groups orchestrators cleanly", () => {
-  const mainOrch = makeAgent(defaultOrchestrator, "orchestrator", "老村长", "派活与协调");
+  const mainOrch = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "老村长", "派活与协调");
   const sideOrch = makeAgent("ops-orch", "orchestrator", "值班助手", "盯巡查");
 
   const liveOrchSession = makeLive(
@@ -153,7 +153,7 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
       id: "orch-1",
       controller: "daemon",
       role: "orchestrator",
-      profile: defaultOrchestrator,
+      profile: DEFAULT_ORCHESTRATOR,
       name: "老村长",
       hiredAt: 2_000,
       phase: { _tag: "working", since: 9_000, doing: { action: "thinking", label: "" } },
@@ -187,7 +187,7 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
   const entries = buildRunEntries({
     orchestrators: [sideOrch, mainOrch],
     sessions: [
-      makeSession({ id: "orch-1", controller: "daemon", role: "orchestrator", profile: defaultOrchestrator, name: "老村长", hiredAt: 2_000 }),
+      makeSession({ id: "orch-1", controller: "daemon", role: "orchestrator", profile: DEFAULT_ORCHESTRATOR, name: "老村长", hiredAt: 2_000 }),
       closedWorker,
       restingWorker,
       activeWorker,
@@ -197,7 +197,7 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
   });
 
   expect(entries.map((e) => `${e.kind}:${e.id}`)).toEqual([
-    `orchestrator:${defaultOrchestrator}`,
+    `orchestrator:${DEFAULT_ORCHESTRATOR}`,
     "worker:w-active",
     "orchestrator:ops-orch",
     "worker:w-rest",
@@ -213,7 +213,7 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
 });
 
 test("runStatusOf maps every RunEntry phase and outcome deterministically", () => {
-  const orch = makeAgent(defaultOrchestrator, "orchestrator", "老村长");
+  const orch = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "老村长");
   expect(runStatusOf({ kind: "orchestrator", id: orch.id, agent: orch, active: false })).toBe("listening");
   expect(
     runStatusOf({
@@ -258,13 +258,13 @@ test("runStatusOf maps every RunEntry phase and outcome deterministically", () =
 });
 
 test("filterRunEntries and resolveSelectedRun handle scope, agentId, issueId, query, and orchestrator live session id", () => {
-  const orch = makeAgent(defaultOrchestrator, "orchestrator", "老村长", "派活与协调");
+  const orch = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "老村长", "派活与协调");
   const liveOrch = makeLive(
     makeSession({
       id: "orch-live",
       controller: "daemon",
       role: "orchestrator",
-      profile: defaultOrchestrator,
+      profile: DEFAULT_ORCHESTRATOR,
       name: "老村长",
       phase: { _tag: "resting" },
     }),
@@ -294,17 +294,17 @@ test("filterRunEntries and resolveSelectedRun handle scope, agentId, issueId, qu
   });
 
   expect(filterRunEntries(entries, { scope: "active" }).map((e) => e.id)).toEqual(["w1"]);
-  expect(filterRunEntries(entries, { scope: "orchestrator" }).map((e) => e.id)).toEqual([defaultOrchestrator]);
+  expect(filterRunEntries(entries, { scope: "orchestrator" }).map((e) => e.id)).toEqual([DEFAULT_ORCHESTRATOR]);
   expect(filterRunEntries(entries, { scope: "worker" }).map((e) => e.id)).toEqual(["w1", "w2"]);
   expect(filterRunEntries(entries, { scope: "all", agentId: "xiaolin" }).map((e) => e.id)).toEqual(["w2"]);
-  expect(filterRunEntries(entries, { scope: "all", agentId: defaultOrchestrator }).map((e) => e.id)).toEqual([defaultOrchestrator]);
+  expect(filterRunEntries(entries, { scope: "all", agentId: DEFAULT_ORCHESTRATOR }).map((e) => e.id)).toEqual([DEFAULT_ORCHESTRATOR]);
   expect(filterRunEntries(entries, { scope: "all", issueId: "i18" }).map((e) => e.id)).toEqual(["w1"]);
   expect(filterRunEntries(entries, { scope: "all", query: "#33" }).map((e) => e.id)).toEqual(["w2"]);
-  expect(filterRunEntries(entries, { scope: "all", query: "协调" }).map((e) => e.id)).toEqual([defaultOrchestrator]);
+  expect(filterRunEntries(entries, { scope: "all", query: "协调" }).map((e) => e.id)).toEqual([DEFAULT_ORCHESTRATOR]);
   expect(filterRunEntries(entries, { scope: "all", query: "no-such-run" })).toEqual([]);
 
   expect(resolveSelectedRun(entries, "w2")?.id).toBe("w2");
-  expect(resolveSelectedRun(entries, "orch-live")?.id).toBe(defaultOrchestrator);
+  expect(resolveSelectedRun(entries, "orch-live")?.id).toBe(DEFAULT_ORCHESTRATOR);
   expect(resolveSelectedRun(entries, "missing")?.id).toBe("w1");
   expect(resolveSelectedRun([], "w1")).toBeUndefined();
 });
@@ -415,10 +415,10 @@ test("runTelemetryOf folds session telemetry and step events and isRecoverableRu
 });
 
 test("supportsManualCompaction and supportsCodeMode gate run actions by runtime and phase", () => {
-  const orchAgent = makeAgent(defaultOrchestrator, "orchestrator", "Orch");
+  const orchAgent = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "Orch");
   const orchIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "orchestrator",
-    id: defaultOrchestrator,
+    id: DEFAULT_ORCHESTRATOR,
     agent: orchAgent,
     live: undefined,
     active: false,
@@ -428,7 +428,7 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
 
   const orchBusy: ReturnType<typeof buildRunEntries>[number] = {
     kind: "orchestrator",
-    id: defaultOrchestrator,
+    id: DEFAULT_ORCHESTRATOR,
     agent: orchAgent,
     live: undefined,
     active: true,

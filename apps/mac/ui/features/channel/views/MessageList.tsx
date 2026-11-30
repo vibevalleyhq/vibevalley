@@ -1,7 +1,15 @@
 import { computed, List, signal, Text, untracked, View, type JSX, type ListRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type ChatMessage, type Channel, type MessageHit, defaultOrchestrator, isHumanParticipant, type Outcome, participantRawId } from "@vibevalley/protocol";
+import {
+  type ChatMessage,
+  type Channel,
+  type MessageHit,
+  DEFAULT_ORCHESTRATOR,
+  isHumanParticipant,
+  type Outcome,
+  participantRawId,
+} from "@vibevalley/protocol";
 import { actorRoleOf, channelOf, plainText, sessionIssueId } from "@vibevalley/protocol/rules";
 
 import { OrchestratorFace, UserFace } from "../../../design/domain/Face";
@@ -530,7 +538,7 @@ function MessageRow(props: {
     const raw = participantRawId(who);
     return (
       orchestrators().find((a) => a.id === who || a.id === raw)?.name ??
-      (who === defaultOrchestrator || raw === defaultOrchestrator ? t("web.channel.orchestrator") : undefined) ??
+      (who === DEFAULT_ORCHESTRATOR || raw === DEFAULT_ORCHESTRATOR ? t("web.channel.orchestrator") : undefined) ??
       sessionsById().get(who)?.name ??
       sessionsById().get(raw)?.name ??
       who

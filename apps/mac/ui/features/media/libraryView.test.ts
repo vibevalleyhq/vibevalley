@@ -6,7 +6,7 @@ import {
   type Issue,
   type IssueId,
   type LibraryItem,
-  localUserParticipant,
+  LOCAL_USER_PARTICIPANT,
   type MediaJob,
   type Note,
   NoteTypeValues,
@@ -52,7 +52,7 @@ import {
 const makeNote = (over: Omit<Partial<Note>, "id"> & { readonly id: string; readonly title: string }): Note => ({
   noteType: "doc",
   sortOrder: 0,
-  by: localUserParticipant,
+  by: LOCAL_USER_PARTICIPANT,
   byName: "Me",
   version: 0,
   seq: 0,
@@ -126,7 +126,7 @@ test("noteMatchesType matches all 3+1 canonical note types", () => {
 
 test("noteType, fileKind, sort, and pinned filtering work across notes and media", () => {
   const notes = [
-    makeNote({ id: "note-user", title: "My Board", noteType: "canvas", by: localUserParticipant, updated: 150 }),
+    makeNote({ id: "note-user", title: "My Board", noteType: "canvas", by: LOCAL_USER_PARTICIPANT, updated: 150 }),
     makeNote({ id: "note-agent", title: "Agent Base", noteType: "base", by: "a1", byName: "Agent", updated: 250 }),
   ];
   const media = [

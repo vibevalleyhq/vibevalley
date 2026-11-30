@@ -1,7 +1,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, defaultOrchestrator, orchestratorRuntime, type OrchestratorLook } from "@vibevalley/protocol";
+import { type Agent, DEFAULT_ORCHESTRATOR, ORCHESTRATOR_RUNTIME, type OrchestratorLook } from "@vibevalley/protocol";
 import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
@@ -25,7 +25,7 @@ import { FromTemplate } from "./FromTemplate";
 
 /** features/orchestrator/OrchestratorPage.tsx's, which comes with phase 2. */
 export const orchestratorHref = (agent: string, tab = "memory") =>
-  agent === defaultOrchestrator ? `/orchestrator/${tab}` : `/orchestrator/${encodeURIComponent(agent)}/${tab}`;
+  agent === DEFAULT_ORCHESTRATOR ? `/orchestrator/${tab}` : `/orchestrator/${encodeURIComponent(agent)}/${tab}`;
 
 export function newOrchestrator(): Agent {
   return {
@@ -36,7 +36,7 @@ export function newOrchestrator(): Agent {
     mode: "managed",
     duty: "",
     enabled: true,
-    runtime: orchestratorRuntime,
+    runtime: ORCHESTRATOR_RUNTIME,
     model: "",
     effort: "",
     persona: "",
@@ -128,7 +128,7 @@ export function OrchestratorProfile(props: { saved?: Agent | undefined; start: A
                     onClick={() => router.navigate(runsHref({ session: saved().id }))}
                   />
                   <IconButton icon="thread" label={t("web.agent.talk")} testid="talk" disabled={act.busy()} onClick={talk} />
-                  <If when={saved().id !== defaultOrchestrator}>
+                  <If when={saved().id !== DEFAULT_ORCHESTRATOR}>
                     <MoreMenu
                       label={t("web.note.page.more")}
                       testid="agent-more"
@@ -148,7 +148,7 @@ export function OrchestratorProfile(props: { saved?: Agent | undefined; start: A
             </Button>
           </View>
         </View>
-        <If when={props.saved && props.saved.id !== defaultOrchestrator ? props.saved : undefined}>
+        <If when={props.saved && props.saved.id !== DEFAULT_ORCHESTRATOR ? props.saved : undefined}>
           {(saved) => (
             <ConfirmDialog
               open={asking()}

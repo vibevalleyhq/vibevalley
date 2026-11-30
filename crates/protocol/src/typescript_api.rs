@@ -4,7 +4,7 @@
 //! - `packages/protocol/src/client.gen.ts`: `VibeValleyApiMethods`, one method per op grouped by module and noun
 //!   (`api.issue.status.update`), which the hand-written runtime in `client.ts` extends with how a call is made.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::wire::Caller;
 
@@ -28,25 +28,15 @@ fn wire(name: &str) -> Wire<'_> {
     }
 }
 
-struct Names<'a> {
-    home: &'a BTreeMap<&'a str, &'a str>,
-    used: BTreeSet<&'a str>,
-}
-
-impl<'a> Names<'a> {
-    fn ts(&mut self, w: &Wire<'a>) -> String {
-        match w {
-            Wire::Text => "string".to_owned(),
-            Wire::List(inner) => format!("{}[]", self.ts(inner)),
-            Wire::Maybe(inner) => format!("{} | null", self.ts(inner)),
-            Wire::Named(name) => {
-                let module = self
-                    .home
-                    .get(name)
-                    .unwrap_or_else(|| panic!("an endpoint names {name}, which no contract module declares"));
-                self.used.insert(module);
-                format!("{module}Shapes.{name}")
-            }
+/// The TypeScript type of an input or result; `home` only checks that a named type is declared somewhere.
+fn ts(home: &BTreeMap<&str, &str>, w: &Wire<'_>) -> String {
+    match w {
+        Wire::Text => "string".to_owned(),
+        Wire::List(inner) => format!("{}[]", ts(home, inner)),
+        Wire::Maybe(inner) => format!("{} | null", ts(home, inner)),
+        Wire::Named(name) => {
+            assert!(home.contains_key(name), "an endpoint names {name}, which no contract module declares");
+            format!("T.{name}")
         }
     }
 }
@@ -79,26 +69,22 @@ fn strings(items: &[&str]) -> String {
     )
 }
 
-fn shape_imports(used: &BTreeSet<&str>) -> String {
-    used.iter()
-        .map(|m| format!("import type * as {m}Shapes from \"./{m}/shapes.gen\";\n"))
-        .collect()
-}
+const SHAPES_IMPORT: &str = "import type * as T from \"./shapes.gen\";
+";
 
 /// A module's methods: its own ops (`issue.create`), then its nouns' (`issue.status.update`).
 type MethodGroup<'a> = (Vec<String>, BTreeMap<&'a str, Vec<String>>);
 
 /// `endpoints.gen.ts` and `client.gen.ts`, as (path from the repository root, contents).
 pub(crate) fn emit_api_files(home: &BTreeMap<&str, &str>, header: &str) -> Vec<(String, String)> {
-    let mut names = Names { home, used: BTreeSet::new() };
     let mut handlers = String::from("/** One answer per op: what the server does with each. */\nexport interface Handlers {\n");
     let mut table = String::from("export const endpoints: readonly Endpoint[] = [\n");
     let mut methods: BTreeMap<&str, MethodGroup<'_>> = BTreeMap::new();
     for e in crate::contract::ENDPOINTS {
         let input = e.input.map(wire);
         let result = e.result.map(wire);
-        let arg = input.as_ref().map(|w| names.ts(w));
-        let answer = result.as_ref().map_or_else(|| "void".to_owned(), |w| names.ts(w));
+        let arg = input.as_ref().map(|w| ts(home, w));
+        let answer = result.as_ref().map_or_else(|| "void".to_owned(), |w| ts(home, w));
         handlers.push_str(&doc_comment(e.doc, "  "));
         handlers.push_str(&format!(
             "  readonly \"{}\": ({}) => Promise<{answer}>;\n",
@@ -153,7 +139,7 @@ pub(crate) fn emit_api_files(home: &BTreeMap<&str, &str>, header: &str) -> Vec<(
 
     let mut endpoints = String::from(header);
     endpoints.push_str("import { z } from \"zod\";\n\nimport type { Endpoint } from \"./endpoint\";\nimport * as S from \"./schema.gen\";\n");
-    endpoints.push_str(&shape_imports(&names.used));
+    endpoints.push_str(SHAPES_IMPORT);
     endpoints.push('\n');
     endpoints.push_str(&handlers);
     endpoints.push('\n');
@@ -162,7 +148,7 @@ pub(crate) fn emit_api_files(home: &BTreeMap<&str, &str>, header: &str) -> Vec<(
     endpoints.push_str(&subs);
 
     let mut client = String::from(header);
-    client.push_str(&shape_imports(&names.used));
+    client.push_str(SHAPES_IMPORT);
     client.push_str(
         "\n/** Every op as a method, grouped by module and noun: `api.issue.status.update({ id, status })`. How a call is made is\n * the subclass's (`VibeValleyApi` in client.ts). */\nexport abstract class VibeValleyApiMethods {\n  protected abstract call<R>(op: string, path: string, input: unknown, options?: { signal?: AbortSignal }): Promise<R>;\n",
     );

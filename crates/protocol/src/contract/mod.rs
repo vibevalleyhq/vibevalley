@@ -66,6 +66,7 @@ pub(crate) fn ts_modules(cfg: &ts_rs::Config) -> Vec<crate::typescript::Module> 
         core::ts_module(cfg),
         cron::ts_module(cfg),
         debug::ts_module(cfg),
+        crate::envelope::ts_module(cfg),
         game::ts_module(cfg),
         host::ts_module(cfg),
         inbox::ts_module(cfg),

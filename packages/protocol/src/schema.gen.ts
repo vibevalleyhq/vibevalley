@@ -3,66 +3,43 @@
 import { z } from "zod";
 
 import type { Codec } from "./codec";
-import type { Branded } from "./common/shapes";
 import { ParticipantId } from "./schemaHelpers";
-import * as agentShapes from "./agent/shapes.gen";
-import type * as attachmentShapes from "./attachment/shapes.gen";
-import * as channelShapes from "./channel/shapes.gen";
-import * as commonShapes from "./common/shapes.gen";
-import * as connectorShapes from "./connector/shapes.gen";
-import * as coreShapes from "./core/shapes.gen";
-import type * as cronShapes from "./cron/shapes.gen";
-import * as debugShapes from "./debug/shapes.gen";
-import * as gameShapes from "./game/shapes.gen";
-import * as hostShapes from "./host/shapes.gen";
-import * as inboxShapes from "./inbox/shapes.gen";
-import * as issueShapes from "./issue/shapes.gen";
-import * as machineShapes from "./machine/shapes.gen";
-import * as mediaShapes from "./media/shapes.gen";
-import * as memoryShapes from "./memory/shapes.gen";
-import * as noteShapes from "./note/shapes.gen";
-import * as providerShapes from "./provider/shapes.gen";
-import * as remoteShapes from "./remote/shapes.gen";
-import * as repoShapes from "./repo/shapes.gen";
-import * as runtimeShapes from "./runtime/shapes.gen";
-import * as sessionShapes from "./session/shapes.gen";
-import * as settingShapes from "./setting/shapes.gen";
-import * as voiceShapes from "./voice/shapes.gen";
+import * as T from "./shapes.gen";
 
 /** A string read as one kind of id. The only place a plain string becomes a branded one without a check of its own. */
-const branded = <B extends Branded<string>>(): z.ZodType<B, string> =>
+const branded = <B extends T.Branded<string>>(): z.ZodType<B, string> =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a brand is a promise about where the string came from, not a shape to check
   z.string().transform((s) => s as B);
 
 export { ParticipantId };
 
-export const AgentProblemLevel = z.enum(agentShapes.AgentProblemLevelValues) satisfies Codec<agentShapes.AgentProblemLevel>;
+export const AgentProblemLevel = z.enum(T.AgentProblemLevelValues) satisfies Codec<T.AgentProblemLevel>;
 export const AgentProblem = z.object({
   field: z.string(),
   level: AgentProblemLevel,
   text: z.string(),
-}) satisfies Codec<agentShapes.AgentProblem>;
-export const PersonaMode = z.enum(agentShapes.PersonaModeValues) satisfies Codec<agentShapes.PersonaMode>;
-export const Toolset = z.enum(agentShapes.ToolsetValues) satisfies Codec<agentShapes.Toolset>;
+}) satisfies Codec<T.AgentProblem>;
+export const PersonaMode = z.enum(T.PersonaModeValues) satisfies Codec<T.PersonaMode>;
+export const Toolset = z.enum(T.ToolsetValues) satisfies Codec<T.Toolset>;
 export const MCPServerStdio = z.object({
   type: z.literal("stdio"),
   name: z.string(),
   command: z.string(),
   args: z.array(z.string()),
   env: z.record(z.string(), z.string()),
-}) satisfies Codec<agentShapes.MCPServerStdio>;
+}) satisfies Codec<T.MCPServerStdio>;
 export const MCPServerHTTP = z.object({
   type: z.literal("http"),
   name: z.string(),
   url: z.string(),
   headers: z.record(z.string(), z.string()),
-}) satisfies Codec<agentShapes.MCPServerHTTP>;
-export const MCPServer = z.discriminatedUnion("type", [MCPServerStdio, MCPServerHTTP]) satisfies Codec<agentShapes.MCPServer>;
-export const Species = z.enum(agentShapes.SpeciesValues) satisfies Codec<agentShapes.Species>;
-export const Outfit = z.enum(agentShapes.OutfitValues) satisfies Codec<agentShapes.Outfit>;
-export const Build = z.enum(agentShapes.BuildValues) satisfies Codec<agentShapes.Build>;
-export const Head = z.enum(agentShapes.HeadValues) satisfies Codec<agentShapes.Head>;
-export const OrchestratorLook = z.enum(agentShapes.OrchestratorLookValues) satisfies Codec<agentShapes.OrchestratorLook>;
+}) satisfies Codec<T.MCPServerHTTP>;
+export const MCPServer = z.discriminatedUnion("type", [MCPServerStdio, MCPServerHTTP]) satisfies Codec<T.MCPServer>;
+export const Species = z.enum(T.SpeciesValues) satisfies Codec<T.Species>;
+export const Outfit = z.enum(T.OutfitValues) satisfies Codec<T.Outfit>;
+export const Build = z.enum(T.BuildValues) satisfies Codec<T.Build>;
+export const Head = z.enum(T.HeadValues) satisfies Codec<T.Head>;
+export const OrchestratorLook = z.enum(T.OrchestratorLookValues) satisfies Codec<T.OrchestratorLook>;
 export const Look = z.object({
   species: Species.nullable(),
   outfit: Outfit.nullable(),
@@ -74,13 +51,13 @@ export const Look = z.object({
   hat: z.string(),
   eye: z.string(),
   avatar: z.exactOptional(z.string()),
-}) satisfies Codec<agentShapes.Look>;
+}) satisfies Codec<T.Look>;
 export const AgentFrom = z.object({
   template: z.string(),
   version: z.number(),
-}) satisfies Codec<agentShapes.AgentFrom>;
-export const AgentExecutionMode = z.enum(agentShapes.AgentExecutionModeValues) satisfies Codec<agentShapes.AgentExecutionMode>;
-export const AgentRole = z.enum(commonShapes.AgentRoleValues) satisfies Codec<commonShapes.AgentRole>;
+}) satisfies Codec<T.AgentFrom>;
+export const AgentExecutionMode = z.enum(T.AgentExecutionModeValues) satisfies Codec<T.AgentExecutionMode>;
+export const AgentRole = z.enum(T.AgentRoleValues) satisfies Codec<T.AgentRole>;
 export const Agent = z.object({
   id: z.string(),
   code: z.string(),
@@ -105,9 +82,9 @@ export const Agent = z.object({
   look: Look,
   voice: z.exactOptional(z.string()),
   from: z.exactOptional(AgentFrom),
-}) satisfies Codec<agentShapes.Agent>;
-export const AgentTemplateSource = z.enum(agentShapes.AgentTemplateSourceValues) satisfies Codec<agentShapes.AgentTemplateSource>;
-export const TemplateCategory = z.enum(agentShapes.TemplateCategoryValues) satisfies Codec<agentShapes.TemplateCategory>;
+}) satisfies Codec<T.Agent>;
+export const AgentTemplateSource = z.enum(T.AgentTemplateSourceValues) satisfies Codec<T.AgentTemplateSource>;
+export const TemplateCategory = z.enum(T.TemplateCategoryValues) satisfies Codec<T.TemplateCategory>;
 export const AgentTemplate = z.object({
   id: z.string(),
   version: z.number(),
@@ -126,24 +103,24 @@ export const AgentTemplate = z.object({
   style: z.exactOptional(z.string()),
   skills: z.array(z.string()),
   installed: z.array(z.string()),
-}) satisfies Codec<agentShapes.AgentTemplate>;
+}) satisfies Codec<T.AgentTemplate>;
 export const AgentValidateRequest = z.object({
   agents: z.array(Agent),
-}) satisfies Codec<agentShapes.AgentValidateRequest>;
+}) satisfies Codec<T.AgentValidateRequest>;
 export const AgentValidation = z.object({
   id: z.string(),
   problems: z.array(AgentProblem),
-}) satisfies Codec<agentShapes.AgentValidation>;
+}) satisfies Codec<T.AgentValidation>;
 export const Skill = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string(),
   body: z.string(),
   builtIn: z.exactOptional(z.boolean()),
-}) satisfies Codec<agentShapes.Skill>;
+}) satisfies Codec<T.Skill>;
 export const AgentDeleteInput = z.object({
   id: z.string(),
-}) satisfies Codec<agentShapes.AgentDeleteInput>;
+}) satisfies Codec<T.AgentDeleteInput>;
 export const AgentRegisterInput = z.object({
   id: z.exactOptional(z.string()),
   name: z.string(),
@@ -152,53 +129,53 @@ export const AgentRegisterInput = z.object({
   avatar: z.exactOptional(z.string()),
   code: z.exactOptional(z.string()),
   tags: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<agentShapes.AgentRegisterInput>;
+}) satisfies Codec<T.AgentRegisterInput>;
 export const AgentTemplateInstallInput = z.object({
   id: z.string(),
   runtime: z.exactOptional(z.string()),
-}) satisfies Codec<agentShapes.AgentTemplateInstallInput>;
+}) satisfies Codec<T.AgentTemplateInstallInput>;
 export const AgentTemplateUpdateInput = z.object({
   agent: z.string(),
-}) satisfies Codec<agentShapes.AgentTemplateUpdateInput>;
+}) satisfies Codec<T.AgentTemplateUpdateInput>;
 export const AgentTemplateAddInput = z.object({
   path: z.string(),
-}) satisfies Codec<agentShapes.AgentTemplateAddInput>;
+}) satisfies Codec<T.AgentTemplateAddInput>;
 export const SkillDeleteInput = z.object({
   id: z.string(),
-}) satisfies Codec<agentShapes.SkillDeleteInput>;
+}) satisfies Codec<T.SkillDeleteInput>;
 export const Attachment = z.object({
   id: z.string(),
   name: z.string(),
   type: z.string(),
   size: z.number(),
-}) satisfies Codec<attachmentShapes.Attachment>;
+}) satisfies Codec<T.Attachment>;
 export const AttachmentUpload = z.object({
   name: z.string(),
   type: z.string(),
   data: z.string(),
-}) satisfies Codec<attachmentShapes.AttachmentUpload>;
+}) satisfies Codec<T.AttachmentUpload>;
 export const AttachmentImportPathInput = z.object({
   path: z.string(),
   name: z.exactOptional(z.string()),
   mime: z.exactOptional(z.string()),
-}) satisfies Codec<attachmentShapes.AttachmentImportPathInput>;
-export const MessageKind = z.enum(channelShapes.MessageKindValues) satisfies Codec<channelShapes.MessageKind>;
+}) satisfies Codec<T.AttachmentImportPathInput>;
+export const MessageKind = z.enum(T.MessageKindValues) satisfies Codec<T.MessageKind>;
 export const ChannelSummary = z.object({
   unreadTotal: z.number(),
   unreadUnder: z.record(z.string(), z.number()),
-}) satisfies Codec<channelShapes.ChannelSummary>;
-export const Notify = z.enum(channelShapes.NotifyValues) satisfies Codec<channelShapes.Notify>;
+}) satisfies Codec<T.ChannelSummary>;
+export const Notify = z.enum(T.NotifyValues) satisfies Codec<T.Notify>;
 export const Embed = z.object({
   url: z.string(),
   title: z.string(),
   description: z.string(),
   site: z.string(),
   image: z.string(),
-}) satisfies Codec<channelShapes.Embed>;
+}) satisfies Codec<T.Embed>;
 export const Reaction = z.object({
   emoji: z.string(),
   by: z.array(z.string()),
-}) satisfies Codec<channelShapes.Reaction>;
+}) satisfies Codec<T.Reaction>;
 export const Actor = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("user"),
   id: z.string(),
@@ -213,17 +190,17 @@ export const Actor = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("system"),
   id: z.string(),
   name: z.exactOptional(z.string()),
-})]) satisfies Codec<commonShapes.Actor>;
-export const MessageId = branded<commonShapes.MessageId>();
-export const NoteId = branded<commonShapes.NoteId>();
-export const NoteType = z.enum(noteShapes.NoteTypeValues) satisfies Codec<noteShapes.NoteType>;
+})]) satisfies Codec<T.Actor>;
+export const MessageId = branded<T.MessageId>();
+export const NoteId = branded<T.NoteId>();
+export const NoteType = z.enum(T.NoteTypeValues) satisfies Codec<T.NoteType>;
 export const NoteCard = z.object({
   id: NoteId,
   title: z.string(),
   noteType: NoteType,
   version: z.number(),
   note: z.string(),
-}) satisfies Codec<noteShapes.NoteCard>;
+}) satisfies Codec<T.NoteCard>;
 export const NoteViewContext = z.object({
   noteId: NoteId,
   noteType: NoteType,
@@ -239,13 +216,13 @@ export const NoteViewContext = z.object({
   activeTab: z.exactOptional(z.string()),
   selectedIds: z.exactOptional(z.array(z.string())),
   summary: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteViewContext>;
-export const Outcome = z.enum(commonShapes.OutcomeValues) satisfies Codec<commonShapes.Outcome>;
-export const SessionId = branded<commonShapes.SessionId>();
+}) satisfies Codec<T.NoteViewContext>;
+export const Outcome = z.enum(T.OutcomeValues) satisfies Codec<T.Outcome>;
+export const SessionId = branded<T.SessionId>();
 export const Spent = z.object({
   tokens: z.number(),
   cny: z.exactOptional(z.number()),
-}) satisfies Codec<commonShapes.Spent>;
+}) satisfies Codec<T.Spent>;
 export const ChatMessage = z.object({
   id: MessageId,
   number: z.number(),
@@ -274,15 +251,15 @@ export const ChatMessage = z.object({
   embeds: z.array(Embed),
   note: z.exactOptional(NoteCard),
   viewContext: z.exactOptional(NoteViewContext),
-}) satisfies Codec<channelShapes.ChatMessage>;
-export const ChannelType = z.enum(channelShapes.ChannelTypeValues) satisfies Codec<channelShapes.ChannelType>;
-export const SubjectKind = z.enum(channelShapes.SubjectKindValues) satisfies Codec<channelShapes.SubjectKind>;
+}) satisfies Codec<T.ChatMessage>;
+export const ChannelType = z.enum(T.ChannelTypeValues) satisfies Codec<T.ChannelType>;
+export const SubjectKind = z.enum(T.SubjectKindValues) satisfies Codec<T.SubjectKind>;
 export const ChannelLast = z.object({
   from: z.string(),
   name: z.string(),
   text: z.string(),
   at: z.number(),
-}) satisfies Codec<channelShapes.ChannelLast>;
+}) satisfies Codec<T.ChannelLast>;
 export const Channel = z.object({
   id: z.string(),
   type: ChannelType,
@@ -309,26 +286,26 @@ export const Channel = z.object({
   title: z.string(),
   last: z.exactOptional(ChannelLast),
   at: z.number(),
-}) satisfies Codec<channelShapes.Channel>;
+}) satisfies Codec<T.Channel>;
 export const UserMention = z.object({
   message: ChatMessage,
   channel: z.string(),
   address: z.string(),
-}) satisfies Codec<channelShapes.UserMention>;
+}) satisfies Codec<T.UserMention>;
 export const Chat = z.object({
   channels: z.array(Channel),
   userMentions: z.array(UserMention),
-}) satisfies Codec<channelShapes.Chat>;
+}) satisfies Codec<T.Chat>;
 export const ChannelEvent = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("Message"),
   message: ChatMessage,
 }), z.object({
   _tag: z.literal("Reset"),
-})]) satisfies Codec<channelShapes.ChannelEvent>;
+})]) satisfies Codec<T.ChannelEvent>;
 export const ChannelCommand = z.object({
   name: z.string(),
   args: z.string(),
-}) satisfies Codec<channelShapes.ChannelCommand>;
+}) satisfies Codec<T.ChannelCommand>;
 export const SayRequest = z.object({
   id: z.string(),
   text: z.string(),
@@ -343,7 +320,7 @@ export const SayRequest = z.object({
   sendKey: z.exactOptional(z.string()),
   to: z.exactOptional(z.string()),
   command: z.exactOptional(ChannelCommand),
-}) satisfies Codec<channelShapes.SayRequest>;
+}) satisfies Codec<T.SayRequest>;
 export const ChannelUpdate = z.object({
   description: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
@@ -351,72 +328,72 @@ export const ChannelUpdate = z.object({
   category: z.exactOptional(z.string()),
   before: z.exactOptional(z.string()),
   members: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<channelShapes.ChannelUpdate>;
+}) satisfies Codec<T.ChannelUpdate>;
 export const ChannelRequest = z.object({
   name: z.string(),
   description: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
-}) satisfies Codec<channelShapes.ChannelRequest>;
+}) satisfies Codec<T.ChannelRequest>;
 export const ChatReadRequest = z.object({
   number: z.number(),
-}) satisfies Codec<channelShapes.ChatReadRequest>;
+}) satisfies Codec<T.ChatReadRequest>;
 export const MessageEdit = z.object({
   id: MessageId,
   text: z.string(),
   from: z.exactOptional(ParticipantId),
   attachments: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<channelShapes.MessageEdit>;
+}) satisfies Codec<T.MessageEdit>;
 export const NotifyRequest = z.object({
   id: z.string(),
   notify: Notify,
-}) satisfies Codec<channelShapes.NotifyRequest>;
+}) satisfies Codec<T.NotifyRequest>;
 export const ReactionSet = z.object({
   id: MessageId,
   emoji: z.string(),
   on: z.boolean(),
   from: z.exactOptional(ParticipantId),
-}) satisfies Codec<channelShapes.ReactionSet>;
+}) satisfies Codec<T.ReactionSet>;
 export const OnSet = z.object({
   id: z.string(),
   on: z.boolean(),
-}) satisfies Codec<channelShapes.OnSet>;
+}) satisfies Codec<T.OnSet>;
 export const MessageSearch = z.object({
   text: z.string(),
   channel: z.exactOptional(z.string()),
-}) satisfies Codec<channelShapes.MessageSearch>;
+}) satisfies Codec<T.MessageSearch>;
 export const ChannelUnread = z.object({
   channel: z.string(),
   unread: z.number(),
   mentionsYou: z.boolean(),
   latest: z.exactOptional(z.string()),
-}) satisfies Codec<channelShapes.ChannelUnread>;
+}) satisfies Codec<T.ChannelUnread>;
 export const MessageHit = z.object({
   message: ChatMessage,
   channel: z.string(),
   address: z.string(),
-}) satisfies Codec<channelShapes.MessageHit>;
+}) satisfies Codec<T.MessageHit>;
 export const FactMessageChanged = z.object({
   type: z.literal("messageChanged"),
   at: z.number(),
   message: ChatMessage,
   thread: z.exactOptional(z.string()),
   answers: z.exactOptional(SessionId),
-}) satisfies Codec<channelShapes.FactMessageChanged>;
+}) satisfies Codec<T.FactMessageChanged>;
 export const FactChannelChanged = z.object({
   type: z.literal("channelChanged"),
   at: z.number(),
   channel: Channel,
-}) satisfies Codec<channelShapes.FactChannelChanged>;
+}) satisfies Codec<T.FactChannelChanged>;
 export const FactChannelRemoved = z.object({
   type: z.literal("channelRemoved"),
   at: z.number(),
   id: z.string(),
-}) satisfies Codec<channelShapes.FactChannelRemoved>;
+}) satisfies Codec<T.FactChannelRemoved>;
 export const FactUserMentionsChanged = z.object({
   type: z.literal("userMentionsChanged"),
   at: z.number(),
   mentions: z.array(UserMention),
-}) satisfies Codec<channelShapes.FactUserMentionsChanged>;
+}) satisfies Codec<T.FactUserMentionsChanged>;
 export const ChannelUpdateInput = z.object({
   id: z.string(),
   description: z.exactOptional(z.string()),
@@ -425,86 +402,86 @@ export const ChannelUpdateInput = z.object({
   category: z.exactOptional(z.string()),
   before: z.exactOptional(z.string()),
   members: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<channelShapes.ChannelUpdateInput>;
+}) satisfies Codec<T.ChannelUpdateInput>;
 export const ChannelDefaultSetInput = z.object({
   id: z.string(),
-}) satisfies Codec<channelShapes.ChannelDefaultSetInput>;
+}) satisfies Codec<T.ChannelDefaultSetInput>;
 export const ChannelMessageListInput = z.object({
   id: z.string(),
   before: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
-}) satisfies Codec<channelShapes.ChannelMessageListInput>;
+}) satisfies Codec<T.ChannelMessageListInput>;
 export const ChannelMarkReadInput = z.object({
   id: z.string(),
   number: z.number(),
   from: z.exactOptional(ParticipantId),
-}) satisfies Codec<channelShapes.ChannelMarkReadInput>;
+}) satisfies Codec<T.ChannelMarkReadInput>;
 export const ChannelMessageDeleteInput = z.object({
   id: MessageId,
-}) satisfies Codec<channelShapes.ChannelMessageDeleteInput>;
+}) satisfies Codec<T.ChannelMessageDeleteInput>;
 export const ChannelPinSetInput = z.object({
   id: MessageId,
   on: z.boolean(),
-}) satisfies Codec<channelShapes.ChannelPinSetInput>;
+}) satisfies Codec<T.ChannelPinSetInput>;
 export const ChannelPinListInput = z.object({
   id: z.string(),
-}) satisfies Codec<channelShapes.ChannelPinListInput>;
+}) satisfies Codec<T.ChannelPinListInput>;
 export const ChannelThreadCreateInput = z.object({
   id: MessageId,
   requestKey: z.exactOptional(z.string()),
-}) satisfies Codec<channelShapes.ChannelThreadCreateInput>;
+}) satisfies Codec<T.ChannelThreadCreateInput>;
 export const ChannelDirectCreateInput = z.object({
   agent: z.string(),
   from: z.exactOptional(ParticipantId),
-}) satisfies Codec<channelShapes.ChannelDirectCreateInput>;
+}) satisfies Codec<T.ChannelDirectCreateInput>;
 export const ChannelMarkUnreadInput = z.object({
   id: z.string(),
   number: z.number(),
   from: z.exactOptional(ParticipantId),
-}) satisfies Codec<channelShapes.ChannelMarkUnreadInput>;
-export const IssueId = branded<commonShapes.IssueId>();
-export const SuggestionId = branded<commonShapes.SuggestionId>();
+}) satisfies Codec<T.ChannelMarkUnreadInput>;
+export const IssueId = branded<T.IssueId>();
+export const SuggestionId = branded<T.SuggestionId>();
 export const Validation = z.object({
   problem: z.string(),
-}) satisfies Codec<commonShapes.Validation>;
-export const ActorKind = z.enum(commonShapes.ActorKindValues) satisfies Codec<commonShapes.ActorKind>;
+}) satisfies Codec<T.Validation>;
+export const ActorKind = z.enum(T.ActorKindValues) satisfies Codec<T.ActorKind>;
 export const Retry = z.object({
   attempt: z.number(),
   of: z.exactOptional(z.number()),
-}) satisfies Codec<commonShapes.Retry>;
+}) satisfies Codec<T.Retry>;
 export const Preview = z.object({
   does: z.array(z.string()),
-}) satisfies Codec<commonShapes.Preview>;
+}) satisfies Codec<T.Preview>;
 export const Applied = z.object({
   seq: z.number(),
-}) satisfies Codec<commonShapes.Applied>;
-export const KeySource = z.enum(commonShapes.KeySourceValues) satisfies Codec<commonShapes.KeySource>;
+}) satisfies Codec<T.Applied>;
+export const KeySource = z.enum(T.KeySourceValues) satisfies Codec<T.KeySource>;
 export const KeyStatus = z.object({
   source: KeySource.nullable(),
   hint: z.exactOptional(z.string()),
-}) satisfies Codec<commonShapes.KeyStatus>;
-export const Locale = z.enum(commonShapes.LocaleValues) satisfies Codec<commonShapes.Locale>;
-export const CompareAnnotationSide = z.enum(commonShapes.CompareAnnotationSideValues) satisfies Codec<commonShapes.CompareAnnotationSide>;
-export const CompareAnnotationTone = z.enum(commonShapes.CompareAnnotationToneValues) satisfies Codec<commonShapes.CompareAnnotationTone>;
+}) satisfies Codec<T.KeyStatus>;
+export const Locale = z.enum(T.LocaleValues) satisfies Codec<T.Locale>;
+export const CompareAnnotationSide = z.enum(T.CompareAnnotationSideValues) satisfies Codec<T.CompareAnnotationSide>;
+export const CompareAnnotationTone = z.enum(T.CompareAnnotationToneValues) satisfies Codec<T.CompareAnnotationTone>;
 export const CompareImage = z.object({
   attachment: z.exactOptional(z.string()),
   url: z.exactOptional(z.string()),
   label: z.exactOptional(z.string()),
-}) satisfies Codec<commonShapes.CompareImage>;
+}) satisfies Codec<T.CompareImage>;
 export const CompareAnnotation = z.object({
   n: z.number(),
   side: z.exactOptional(CompareAnnotationSide),
   rect: z.tuple([z.number(), z.number(), z.number(), z.number()]),
   tone: z.exactOptional(CompareAnnotationTone),
   note: z.string(),
-}) satisfies Codec<commonShapes.CompareAnnotation>;
+}) satisfies Codec<T.CompareAnnotation>;
 export const CompareSpec = z.object({
   title: z.exactOptional(z.string()),
   before: z.exactOptional(CompareImage),
   after: z.exactOptional(CompareImage),
   image: z.exactOptional(CompareImage),
   annotations: z.exactOptional(z.array(CompareAnnotation)),
-}) satisfies Codec<commonShapes.CompareSpec>;
+}) satisfies Codec<T.CompareSpec>;
 export const CompareMarkdownSegment = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("markdown"),
   text: z.string(),
@@ -512,9 +489,9 @@ export const CompareMarkdownSegment = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("compare"),
   raw: z.string(),
   spec: CompareSpec,
-})]) satisfies Codec<commonShapes.CompareMarkdownSegment>;
-export const ConnectorID = z.enum(connectorShapes.ConnectorIDValues) satisfies Codec<connectorShapes.ConnectorID>;
-export const ConnectorState = z.enum(connectorShapes.ConnectorStateValues) satisfies Codec<connectorShapes.ConnectorState>;
+})]) satisfies Codec<T.CompareMarkdownSegment>;
+export const ConnectorID = z.enum(T.ConnectorIDValues) satisfies Codec<T.ConnectorID>;
+export const ConnectorState = z.enum(T.ConnectorStateValues) satisfies Codec<T.ConnectorState>;
 export const ConnectorStatus = z.object({
   id: ConnectorID,
   state: ConnectorState,
@@ -527,71 +504,71 @@ export const ConnectorStatus = z.object({
   pausedUntil: z.exactOptional(z.number()),
   pending: z.number(),
   error: z.string(),
-}) satisfies Codec<connectorShapes.ConnectorStatus>;
+}) satisfies Codec<T.ConnectorStatus>;
 export const ConnectorLogin = z.object({
   force: z.exactOptional(z.boolean()),
   appId: z.exactOptional(z.string()),
   secret: z.exactOptional(z.string()),
-}) satisfies Codec<connectorShapes.ConnectorLogin>;
+}) satisfies Codec<T.ConnectorLogin>;
 export const VerifyRequest = z.object({
   code: z.string(),
-}) satisfies Codec<connectorShapes.VerifyRequest>;
+}) satisfies Codec<T.VerifyRequest>;
 export const ConnectorsChannelRequest = z.object({
   channel: z.string(),
-}) satisfies Codec<connectorShapes.ConnectorsChannelRequest>;
+}) satisfies Codec<T.ConnectorsChannelRequest>;
 export const FactConnectorChanged = z.object({
   type: z.literal("connectorChanged"),
   at: z.number(),
   status: ConnectorStatus,
-}) satisfies Codec<connectorShapes.FactConnectorChanged>;
+}) satisfies Codec<T.FactConnectorChanged>;
 export const ConnectorLoginInput = z.object({
   id: z.string(),
   force: z.exactOptional(z.boolean()),
   appId: z.exactOptional(z.string()),
   secret: z.exactOptional(z.string()),
-}) satisfies Codec<connectorShapes.ConnectorLoginInput>;
+}) satisfies Codec<T.ConnectorLoginInput>;
 export const ConnectorVerifyInput = z.object({
   id: z.string(),
   code: z.string(),
-}) satisfies Codec<connectorShapes.ConnectorVerifyInput>;
+}) satisfies Codec<T.ConnectorVerifyInput>;
 export const ConnectorLogoutInput = z.object({
   id: z.string(),
-}) satisfies Codec<connectorShapes.ConnectorLogoutInput>;
+}) satisfies Codec<T.ConnectorLogoutInput>;
 export const ConnectorChannelSetInput = z.object({
   id: z.string(),
   channel: z.string(),
-}) satisfies Codec<connectorShapes.ConnectorChannelSetInput>;
-export const CallState = z.enum(voiceShapes.CallStateValues) satisfies Codec<voiceShapes.CallState>;
+}) satisfies Codec<T.ConnectorChannelSetInput>;
+export const CallState = z.enum(T.CallStateValues) satisfies Codec<T.CallState>;
 export const Repo = z.object({
   path: z.string(),
   commits: z.number(),
-}) satisfies Codec<repoShapes.Repo>;
+}) satisfies Codec<T.Repo>;
 export const CommitCount = z.object({
   total: z.number(),
   repos: z.array(Repo),
-}) satisfies Codec<gameShapes.CommitCount>;
+}) satisfies Codec<T.CommitCount>;
 export const CronWhenDaily = z.object({
   kind: z.literal("daily"),
   time: z.string(),
-}) satisfies Codec<cronShapes.CronWhenDaily>;
+}) satisfies Codec<T.CronWhenDaily>;
 export const CronWhenEvery = z.object({
   kind: z.literal("every"),
   minutes: z.number(),
-}) satisfies Codec<cronShapes.CronWhenEvery>;
+}) satisfies Codec<T.CronWhenEvery>;
 export const CronWhenExpr = z.object({
   kind: z.literal("cron"),
   expr: z.string(),
-}) satisfies Codec<cronShapes.CronWhenExpr>;
+}) satisfies Codec<T.CronWhenExpr>;
 export const CronWhenOnce = z.object({
   kind: z.literal("once"),
   at: z.number(),
-}) satisfies Codec<cronShapes.CronWhenOnce>;
+}) satisfies Codec<T.CronWhenOnce>;
 export const CronWhenWeekly = z.object({
   kind: z.literal("weekly"),
   days: z.array(z.number()),
   time: z.string(),
-}) satisfies Codec<cronShapes.CronWhenWeekly>;
-export const CronWhen = z.discriminatedUnion("kind", [CronWhenOnce, CronWhenEvery, CronWhenDaily, CronWhenWeekly, CronWhenExpr]) satisfies Codec<cronShapes.CronWhen>;
+}) satisfies Codec<T.CronWhenWeekly>;
+export const CronWhen = z.discriminatedUnion("kind", [CronWhenOnce, CronWhenEvery, CronWhenDaily, CronWhenWeekly, CronWhenExpr]) satisfies Codec<T.CronWhen>;
 export const Cron = z.object({
   id: z.string(),
   name: z.string(),
@@ -606,45 +583,45 @@ export const Cron = z.object({
   lastRun: z.exactOptional(z.number()),
   by: ActorKind,
   pending: z.boolean(),
-}) satisfies Codec<cronShapes.Cron>;
+}) satisfies Codec<T.Cron>;
 export const InboxFromOrchestrator = z.object({
   kind: z.literal("orchestrator"),
-}) satisfies Codec<inboxShapes.InboxFromOrchestrator>;
+}) satisfies Codec<T.InboxFromOrchestrator>;
 export const InboxFromRuntime = z.object({
   kind: z.literal("runtime"),
-}) satisfies Codec<inboxShapes.InboxFromRuntime>;
+}) satisfies Codec<T.InboxFromRuntime>;
 export const InboxFromSession = z.object({
   kind: z.literal("session"),
   id: SessionId,
   name: z.string(),
   agent: z.string(),
-}) satisfies Codec<inboxShapes.InboxFromSession>;
-export const InboxFrom = z.discriminatedUnion("kind", [InboxFromSession, InboxFromOrchestrator, InboxFromRuntime]) satisfies Codec<inboxShapes.InboxFrom>;
-export const InboxKind = z.enum(inboxShapes.InboxKindValues) satisfies Codec<inboxShapes.InboxKind>;
+}) satisfies Codec<T.InboxFromSession>;
+export const InboxFrom = z.discriminatedUnion("kind", [InboxFromSession, InboxFromOrchestrator, InboxFromRuntime]) satisfies Codec<T.InboxFrom>;
+export const InboxKind = z.enum(T.InboxKindValues) satisfies Codec<T.InboxKind>;
 export const InboxTargetChat = z.object({
   kind: z.literal("chat"),
   channel: z.string(),
-}) satisfies Codec<inboxShapes.InboxTargetChat>;
+}) satisfies Codec<T.InboxTargetChat>;
 export const InboxTargetIssue = z.object({
   kind: z.literal("issue"),
   id: IssueId,
-}) satisfies Codec<inboxShapes.InboxTargetIssue>;
+}) satisfies Codec<T.InboxTargetIssue>;
 export const InboxTargetRuntime = z.object({
   kind: z.literal("runtime"),
   taskId: z.string(),
   sessionId: z.exactOptional(SessionId),
-}) satisfies Codec<inboxShapes.InboxTargetRuntime>;
+}) satisfies Codec<T.InboxTargetRuntime>;
 export const InboxTargetSession = z.object({
   kind: z.literal("session"),
   id: SessionId,
-}) satisfies Codec<inboxShapes.InboxTargetSession>;
-export const InboxTarget = z.discriminatedUnion("kind", [InboxTargetSession, InboxTargetIssue, InboxTargetChat, InboxTargetRuntime]) satisfies Codec<inboxShapes.InboxTarget>;
+}) satisfies Codec<T.InboxTargetSession>;
+export const InboxTarget = z.discriminatedUnion("kind", [InboxTargetSession, InboxTargetIssue, InboxTargetChat, InboxTargetRuntime]) satisfies Codec<T.InboxTarget>;
 export const InboxWords = z.object({
   label: z.string(),
   title: z.string(),
   body: z.string(),
   tray: z.string(),
-}) satisfies Codec<inboxShapes.InboxWords>;
+}) satisfies Codec<T.InboxWords>;
 export const InboxItem = z.object({
   id: z.string(),
   kind: InboxKind,
@@ -654,14 +631,14 @@ export const InboxItem = z.object({
   at: z.number(),
   target: InboxTarget,
   words: InboxWords,
-}) satisfies Codec<inboxShapes.InboxItem>;
+}) satisfies Codec<T.InboxItem>;
 export const ActorRef = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("user"),
   id: z.string(),
 }), z.object({
   kind: z.literal("agent"),
   id: z.string(),
-})]) satisfies Codec<issueShapes.ActorRef>;
+})]) satisfies Codec<T.ActorRef>;
 export const Execution = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("worker"),
   session: SessionId,
@@ -670,7 +647,7 @@ export const Execution = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("orchestrator"),
   session: z.string(),
   startedAt: z.number(),
-})]) satisfies Codec<issueShapes.Execution>;
+})]) satisfies Codec<T.Execution>;
 export const Assignment = z.object({
   id: z.string(),
   issue: IssueId,
@@ -678,27 +655,27 @@ export const Assignment = z.object({
   assignedAt: z.number(),
   endedAt: z.exactOptional(z.number()),
   executions: z.array(Execution),
-}) satisfies Codec<issueShapes.Assignment>;
+}) satisfies Codec<T.Assignment>;
 export const Conflict = z.object({
   base: z.string(),
   files: z.array(z.string()),
-}) satisfies Codec<repoShapes.Conflict>;
-export const CheckResult = z.enum(issueShapes.CheckResultValues) satisfies Codec<issueShapes.CheckResult>;
+}) satisfies Codec<T.Conflict>;
+export const CheckResult = z.enum(T.CheckResultValues) satisfies Codec<T.CheckResult>;
 export const CriterionCheck = z.object({
   criterion: z.number(),
   result: CheckResult,
   proof: z.string(),
-}) satisfies Codec<issueShapes.CriterionCheck>;
-export const Deliverable = z.enum(issueShapes.DeliverableValues) satisfies Codec<issueShapes.Deliverable>;
+}) satisfies Codec<T.CriterionCheck>;
+export const Deliverable = z.enum(T.DeliverableValues) satisfies Codec<T.Deliverable>;
 export const ReviewRevision = z.object({
   baseCommit: z.string(),
   tree: z.string(),
-}) satisfies Codec<repoShapes.ReviewRevision>;
+}) satisfies Codec<T.ReviewRevision>;
 export const CodeReview = z.object({
   at: z.number(),
   revision: ReviewRevision,
-}) satisfies Codec<issueShapes.CodeReview>;
-export const ProjectCheckStatus = z.enum(issueShapes.ProjectCheckStatusValues) satisfies Codec<issueShapes.ProjectCheckStatus>;
+}) satisfies Codec<T.CodeReview>;
+export const ProjectCheckStatus = z.enum(T.ProjectCheckStatusValues) satisfies Codec<T.ProjectCheckStatus>;
 export const ProjectCheckReceipt = z.object({
   targetBranch: z.string(),
   targetCommit: z.string(),
@@ -708,12 +685,12 @@ export const ProjectCheckReceipt = z.object({
   status: ProjectCheckStatus,
   command: z.exactOptional(z.string()),
   output: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.ProjectCheckReceipt>;
+}) satisfies Codec<T.ProjectCheckReceipt>;
 export const DeliveryEvidence = z.object({
   reviews: z.array(CodeReview),
   check: z.exactOptional(ProjectCheckReceipt),
   mergedCommit: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.DeliveryEvidence>;
+}) satisfies Codec<T.DeliveryEvidence>;
 export const DeliveryReceipt = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("pull_request"),
   url: z.string(),
@@ -733,64 +710,64 @@ export const DeliveryReceipt = z.discriminatedUnion("kind", [z.object({
 }), z.object({
   kind: z.literal("answer"),
   summary: z.string(),
-})]) satisfies Codec<issueShapes.DeliveryReceipt>;
+})]) satisfies Codec<T.DeliveryReceipt>;
 export const Finding = z.object({
   id: z.string(),
   text: z.string(),
   at: z.number(),
   resolved: z.boolean(),
-}) satisfies Codec<issueShapes.Finding>;
+}) satisfies Codec<T.Finding>;
 export const IssueAnswer = z.object({
   conclusion: z.string(),
   evidence: z.array(z.string()),
   unsure: z.array(z.string()),
   next: z.array(z.string()),
-}) satisfies Codec<sessionShapes.IssueAnswer>;
-export const IssueCanceled = z.enum(issueShapes.IssueCanceledValues) satisfies Codec<issueShapes.IssueCanceled>;
+}) satisfies Codec<T.IssueAnswer>;
+export const IssueCanceled = z.enum(T.IssueCanceledValues) satisfies Codec<T.IssueCanceled>;
 export const IssueConstraints = z.object({
   check: z.exactOptional(z.string()),
   scope: z.array(z.string()),
   acceptance: z.boolean(),
-}) satisfies Codec<issueShapes.IssueConstraints>;
+}) satisfies Codec<T.IssueConstraints>;
 export const IssueLastRun = z.object({
   startedAt: z.number(),
   endedAt: z.exactOptional(z.number()),
   outcome: z.exactOptional(Outcome),
-}) satisfies Codec<issueShapes.IssueLastRun>;
-export const HumanPauseSource = z.enum(issueShapes.HumanPauseSourceValues) satisfies Codec<issueShapes.HumanPauseSource>;
-export const ResumeCondition = z.enum(issueShapes.ResumeConditionValues) satisfies Codec<issueShapes.ResumeCondition>;
+}) satisfies Codec<T.IssueLastRun>;
+export const HumanPauseSource = z.enum(T.HumanPauseSourceValues) satisfies Codec<T.HumanPauseSource>;
+export const ResumeCondition = z.enum(T.ResumeConditionValues) satisfies Codec<T.ResumeCondition>;
 export const HumanPause = z.object({
   source: HumanPauseSource,
   clearCondition: ResumeCondition,
   pausedAt: z.number(),
   sessionId: z.exactOptional(z.string()),
   note: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.HumanPause>;
-export const MandateStrength = z.enum(issueShapes.MandateStrengthValues) satisfies Codec<issueShapes.MandateStrength>;
+}) satisfies Codec<T.HumanPause>;
+export const MandateStrength = z.enum(T.MandateStrengthValues) satisfies Codec<T.MandateStrength>;
 export const IssueMandate = z.object({
   originTriggerId: z.exactOptional(z.string()),
   strength: MandateStrength,
   maxBotReviewRounds: z.number(),
   autoSubmitPr: z.boolean(),
   pause: z.exactOptional(HumanPause),
-}) satisfies Codec<issueShapes.IssueMandate>;
-export const IssueMove = z.enum(issueShapes.IssueMoveValues) satisfies Codec<issueShapes.IssueMove>;
-export const IssueStatus = z.enum(issueShapes.IssueStatusValues) satisfies Codec<issueShapes.IssueStatus>;
+}) satisfies Codec<T.IssueMandate>;
+export const IssueMove = z.enum(T.IssueMoveValues) satisfies Codec<T.IssueMove>;
+export const IssueStatus = z.enum(T.IssueStatusValues) satisfies Codec<T.IssueStatus>;
 export const IssueMoveOption = z.object({
   to: IssueStatus,
   does: IssueMove,
-}) satisfies Codec<issueShapes.IssueMoveOption>;
+}) satisfies Codec<T.IssueMoveOption>;
 export const IssueRefining = z.object({
   session: SessionId,
   name: z.string(),
-}) satisfies Codec<issueShapes.IssueRefining>;
-export const IssueRelationKind = z.enum(issueShapes.IssueRelationKindValues) satisfies Codec<issueShapes.IssueRelationKind>;
+}) satisfies Codec<T.IssueRefining>;
+export const IssueRelationKind = z.enum(T.IssueRelationKindValues) satisfies Codec<T.IssueRelationKind>;
 export const IssueRelation = z.object({
   kind: IssueRelationKind,
   issue: IssueId,
-}) satisfies Codec<issueShapes.IssueRelation>;
-export const IssueAct = z.enum(issueShapes.IssueActValues) satisfies Codec<issueShapes.IssueAct>;
-export const ActWords = z.enum(issueShapes.ActWordsValues) satisfies Codec<issueShapes.ActWords>;
+}) satisfies Codec<T.IssueRelation>;
+export const IssueAct = z.enum(T.IssueActValues) satisfies Codec<T.IssueAct>;
+export const ActWords = z.enum(T.ActWordsValues) satisfies Codec<T.ActWords>;
 export const IssueAction = z.discriminatedUnion("does", [z.object({
   does: z.literal("move"),
   act: IssueAct,
@@ -802,28 +779,28 @@ export const IssueAction = z.discriminatedUnion("does", [z.object({
 }), z.object({
   does: z.literal("stop"),
   act: IssueAct,
-})]) satisfies Codec<issueShapes.IssueAction>;
-export const IssueStageKind = z.enum(issueShapes.IssueStageKindValues) satisfies Codec<issueShapes.IssueStageKind>;
-export const StuckReason = z.enum(issueShapes.StuckReasonValues) satisfies Codec<issueShapes.StuckReason>;
+})]) satisfies Codec<T.IssueAction>;
+export const IssueStageKind = z.enum(T.IssueStageKindValues) satisfies Codec<T.IssueStageKind>;
+export const StuckReason = z.enum(T.StuckReasonValues) satisfies Codec<T.StuckReason>;
 export const IssueStage = z.object({
   state: IssueStageKind,
   since: z.exactOptional(z.number()),
   stuck: z.exactOptional(StuckReason),
   lead: z.exactOptional(IssueAct),
   acts: z.array(IssueAction),
-}) satisfies Codec<issueShapes.IssueStage>;
-export const Landing = z.enum(issueShapes.LandingValues) satisfies Codec<issueShapes.Landing>;
-export const Priority = z.enum(issueShapes.PriorityValues) satisfies Codec<issueShapes.Priority>;
-export const PullRequestState = z.enum(issueShapes.PullRequestStateValues) satisfies Codec<issueShapes.PullRequestState>;
+}) satisfies Codec<T.IssueStage>;
+export const Landing = z.enum(T.LandingValues) satisfies Codec<T.Landing>;
+export const Priority = z.enum(T.PriorityValues) satisfies Codec<T.Priority>;
+export const PullRequestState = z.enum(T.PullRequestStateValues) satisfies Codec<T.PullRequestState>;
 export const PullRequest = z.object({
   url: z.string(),
   number: z.number(),
   state: PullRequestState,
-}) satisfies Codec<issueShapes.PullRequest>;
+}) satisfies Codec<T.PullRequest>;
 export const Question = z.object({
   question: z.string(),
   options: z.array(z.string()),
-}) satisfies Codec<issueShapes.Question>;
+}) satisfies Codec<T.Question>;
 export const Issue = z.object({
   constraints: z.exactOptional(IssueConstraints),
   id: IssueId,
@@ -868,9 +845,9 @@ export const Issue = z.object({
   relations: z.exactOptional(z.array(IssueRelation)),
   projects: z.exactOptional(z.array(z.string())),
   bodyNoteId: NoteId,
-}) satisfies Codec<issueShapes.Issue>;
-export const MachinePlatform = z.enum(machineShapes.MachinePlatformValues) satisfies Codec<machineShapes.MachinePlatform>;
-export const MachineStatus = z.enum(machineShapes.MachineStatusValues) satisfies Codec<machineShapes.MachineStatus>;
+}) satisfies Codec<T.Issue>;
+export const MachinePlatform = z.enum(T.MachinePlatformValues) satisfies Codec<T.MachinePlatform>;
+export const MachineStatus = z.enum(T.MachineStatusValues) satisfies Codec<T.MachineStatus>;
 export const Machine = z.object({
   id: z.string(),
   name: z.string(),
@@ -881,27 +858,27 @@ export const Machine = z.object({
   status: z.exactOptional(MachineStatus),
   ephemeral: z.exactOptional(z.boolean()),
   runtimes: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<sessionShapes.Machine>;
-export const MediaAudioFormat = z.enum(mediaShapes.MediaAudioFormatValues) satisfies Codec<mediaShapes.MediaAudioFormat>;
-export const MediaAudioMetadataSource = z.enum(mediaShapes.MediaAudioMetadataSourceValues) satisfies Codec<mediaShapes.MediaAudioMetadataSource>;
+}) satisfies Codec<T.Machine>;
+export const MediaAudioFormat = z.enum(T.MediaAudioFormatValues) satisfies Codec<T.MediaAudioFormat>;
+export const MediaAudioMetadataSource = z.enum(T.MediaAudioMetadataSourceValues) satisfies Codec<T.MediaAudioMetadataSource>;
 export const MediaAudioMetadata = z.object({
   source: MediaAudioMetadataSource,
   sampleRate: z.exactOptional(z.number()),
   duration: z.exactOptional(z.number()),
   channels: z.exactOptional(z.number()),
   bitDepth: z.exactOptional(z.number()),
-}) satisfies Codec<mediaShapes.MediaAudioMetadata>;
+}) satisfies Codec<T.MediaAudioMetadata>;
 export const MediaAudioSegment = z.object({
   speaker: z.string(),
   text: z.string(),
   start: z.number(),
   end: z.number(),
-}) satisfies Codec<mediaShapes.MediaAudioSegment>;
+}) satisfies Codec<T.MediaAudioSegment>;
 export const MediaAudioVoice = z.object({
   id: z.string(),
   name: z.string(),
   createdAtSeconds: z.number(),
-}) satisfies Codec<mediaShapes.MediaAudioVoice>;
+}) satisfies Codec<T.MediaAudioVoice>;
 export const MediaAudioResult = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("clone"),
   voice: MediaAudioVoice,
@@ -909,14 +886,14 @@ export const MediaAudioResult = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("transcription"),
   text: z.string(),
   segments: z.array(MediaAudioSegment),
-})]) satisfies Codec<mediaShapes.MediaAudioResult>;
+})]) satisfies Codec<T.MediaAudioResult>;
 export const MediaAudioUsage = z.object({
   inputCharacters: z.exactOptional(z.number()),
   promptTokens: z.exactOptional(z.number()),
   completionTokens: z.exactOptional(z.number()),
   totalTokens: z.exactOptional(z.number()),
   inputAudioSeconds: z.exactOptional(z.number()),
-}) satisfies Codec<mediaShapes.MediaAudioUsage>;
+}) satisfies Codec<T.MediaAudioUsage>;
 export const MediaCloneRequest = z.object({
   id: z.string(),
   connection: z.string(),
@@ -924,8 +901,8 @@ export const MediaCloneRequest = z.object({
   input: z.string(),
   name: z.exactOptional(z.string()),
   consent: z.literal(true),
-}) satisfies Codec<mediaShapes.MediaCloneRequest>;
-export const MediaInputKind = z.enum(mediaShapes.MediaInputKindValues) satisfies Codec<mediaShapes.MediaInputKind>;
+}) satisfies Codec<T.MediaCloneRequest>;
+export const MediaInputKind = z.enum(T.MediaInputKindValues) satisfies Codec<T.MediaInputKind>;
 export const MediaInputReference = z.object({
   id: z.string(),
   kind: MediaInputKind,
@@ -933,23 +910,23 @@ export const MediaInputReference = z.object({
   mime: z.string(),
   size: z.number(),
   hash: z.string(),
-}) satisfies Codec<mediaShapes.MediaInputReference>;
-export const MediaPhase = z.enum(mediaShapes.MediaPhaseValues) satisfies Codec<mediaShapes.MediaPhase>;
+}) satisfies Codec<T.MediaInputReference>;
+export const MediaPhase = z.enum(T.MediaPhaseValues) satisfies Codec<T.MediaPhase>;
 export const MediaSource = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("user"),
 }), z.object({
   kind: z.literal("orchestrator"),
   agent: z.string(),
   channel: z.string(),
-})]) satisfies Codec<mediaShapes.MediaSource>;
+})]) satisfies Codec<T.MediaSource>;
 export const MediaSpeakersRequestSegments = z.object({
   speaker: z.string(),
   text: z.string(),
-}) satisfies Codec<mediaShapes.MediaSpeakersRequestSegments>;
+}) satisfies Codec<T.MediaSpeakersRequestSegments>;
 export const MediaSpeakersRequestSpeakers = z.object({
   id: z.string(),
   voice: z.string(),
-}) satisfies Codec<mediaShapes.MediaSpeakersRequestSpeakers>;
+}) satisfies Codec<T.MediaSpeakersRequestSpeakers>;
 export const MediaSpeakersRequest = z.object({
   id: z.string(),
   connection: z.string(),
@@ -957,7 +934,7 @@ export const MediaSpeakersRequest = z.object({
   speakers: z.array(MediaSpeakersRequestSpeakers),
   segments: z.array(MediaSpeakersRequestSegments),
   format: MediaAudioFormat,
-}) satisfies Codec<mediaShapes.MediaSpeakersRequest>;
+}) satisfies Codec<T.MediaSpeakersRequest>;
 export const MediaTranscriptionRequest = z.object({
   id: z.string(),
   connection: z.string(),
@@ -967,7 +944,7 @@ export const MediaTranscriptionRequest = z.object({
   diarize: z.exactOptional(z.boolean()),
   keyterms: z.exactOptional(z.array(z.string())),
   streaming: z.exactOptional(z.boolean()),
-}) satisfies Codec<mediaShapes.MediaTranscriptionRequest>;
+}) satisfies Codec<T.MediaTranscriptionRequest>;
 export const MediaVoiceDesignRequest = z.object({
   id: z.string(),
   connection: z.string(),
@@ -975,7 +952,7 @@ export const MediaVoiceDesignRequest = z.object({
   text: z.string(),
   instruction: z.string(),
   format: MediaAudioFormat,
-}) satisfies Codec<mediaShapes.MediaVoiceDesignRequest>;
+}) satisfies Codec<T.MediaVoiceDesignRequest>;
 export const MediaAudioJob = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("speakers"),
   id: z.string(),
@@ -1088,13 +1065,13 @@ export const MediaAudioJob = z.discriminatedUnion("kind", [z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
   request: MediaTranscriptionRequest,
-})]) satisfies Codec<mediaShapes.MediaAudioJob>;
-export const MediaImageJobKind = z.enum(mediaShapes.MediaImageJobKindValues) satisfies Codec<mediaShapes.MediaImageJobKind>;
+})]) satisfies Codec<T.MediaAudioJob>;
+export const MediaImageJobKind = z.enum(T.MediaImageJobKindValues) satisfies Codec<T.MediaImageJobKind>;
 export const MediaImageUsage = z.object({
   images: z.number(),
   width: z.number(),
   height: z.number(),
-}) satisfies Codec<mediaShapes.MediaImageUsage>;
+}) satisfies Codec<T.MediaImageUsage>;
 export const MediaImageJob = z.object({
   kind: MediaImageJobKind,
   id: z.string(),
@@ -1112,8 +1089,8 @@ export const MediaImageJob = z.object({
   canRetryDownload: z.boolean(),
   createdAt: z.number(),
   updatedAt: z.number(),
-}) satisfies Codec<mediaShapes.MediaImageJob>;
-export const MediaSpeechJobKind = z.enum(mediaShapes.MediaSpeechJobKindValues) satisfies Codec<mediaShapes.MediaSpeechJobKind>;
+}) satisfies Codec<T.MediaImageJob>;
+export const MediaSpeechJobKind = z.enum(T.MediaSpeechJobKindValues) satisfies Codec<T.MediaSpeechJobKind>;
 export const MediaSpeechJob = z.object({
   kind: MediaSpeechJobKind,
   id: z.string(),
@@ -1138,28 +1115,28 @@ export const MediaSpeechJob = z.object({
   canRetryDownload: z.boolean(),
   createdAt: z.number(),
   updatedAt: z.number(),
-}) satisfies Codec<mediaShapes.MediaSpeechJob>;
-export const MediaCleanup = z.enum(mediaShapes.MediaCleanupValues) satisfies Codec<mediaShapes.MediaCleanup>;
+}) satisfies Codec<T.MediaSpeechJob>;
+export const MediaCleanup = z.enum(T.MediaCleanupValues) satisfies Codec<T.MediaCleanup>;
 export const MediaUnderstandingAuthorization = z.object({
   channel: z.string(),
   expiresAt: z.number(),
-}) satisfies Codec<mediaShapes.MediaUnderstandingAuthorization>;
-export const MediaUnderstandingJobKind = z.enum(mediaShapes.MediaUnderstandingJobKindValues) satisfies Codec<mediaShapes.MediaUnderstandingJobKind>;
-export const MediaUnderstandingPhase = z.enum(mediaShapes.MediaUnderstandingPhaseValues) satisfies Codec<mediaShapes.MediaUnderstandingPhase>;
-export const MediaUnderstandingResultIncompleteReason = z.enum(mediaShapes.MediaUnderstandingResultIncompleteReasonValues) satisfies Codec<mediaShapes.MediaUnderstandingResultIncompleteReason>;
+}) satisfies Codec<T.MediaUnderstandingAuthorization>;
+export const MediaUnderstandingJobKind = z.enum(T.MediaUnderstandingJobKindValues) satisfies Codec<T.MediaUnderstandingJobKind>;
+export const MediaUnderstandingPhase = z.enum(T.MediaUnderstandingPhaseValues) satisfies Codec<T.MediaUnderstandingPhase>;
+export const MediaUnderstandingResultIncompleteReason = z.enum(T.MediaUnderstandingResultIncompleteReasonValues) satisfies Codec<T.MediaUnderstandingResultIncompleteReason>;
 export const MediaUnderstandingResultUsage = z.object({
   inputTokens: z.number(),
   outputTokens: z.number(),
   totalTokens: z.number(),
-}) satisfies Codec<mediaShapes.MediaUnderstandingResultUsage>;
-export const MediaUnderstandingStatus = z.enum(mediaShapes.MediaUnderstandingStatusValues) satisfies Codec<mediaShapes.MediaUnderstandingStatus>;
+}) satisfies Codec<T.MediaUnderstandingResultUsage>;
+export const MediaUnderstandingStatus = z.enum(T.MediaUnderstandingStatusValues) satisfies Codec<T.MediaUnderstandingStatus>;
 export const MediaUnderstandingResult = z.object({
   model: z.string(),
   text: z.string(),
   status: MediaUnderstandingStatus,
   incompleteReason: MediaUnderstandingResultIncompleteReason.nullable(),
   usage: MediaUnderstandingResultUsage,
-}) satisfies Codec<mediaShapes.MediaUnderstandingResult>;
+}) satisfies Codec<T.MediaUnderstandingResult>;
 export const MediaUnderstandingJob = z.object({
   kind: MediaUnderstandingJobKind,
   id: z.string(),
@@ -1181,14 +1158,14 @@ export const MediaUnderstandingJob = z.object({
   canRetryDownload: z.literal(false),
   createdAt: z.number(),
   updatedAt: z.number(),
-}) satisfies Codec<mediaShapes.MediaUnderstandingJob>;
-export const MediaJob = z.union([MediaImageJob, MediaUnderstandingJob, MediaSpeechJob, MediaAudioJob]) satisfies Codec<mediaShapes.MediaJob>;
+}) satisfies Codec<T.MediaUnderstandingJob>;
+export const MediaJob = z.union([MediaImageJob, MediaUnderstandingJob, MediaSpeechJob, MediaAudioJob]) satisfies Codec<T.MediaJob>;
 export const AgentTally = z.object({
   hired: z.number(),
   harvested: z.number(),
   failed: z.number(),
-}) satisfies Codec<gameShapes.AgentTally>;
-export const DailyTaskKind = z.enum(gameShapes.DailyTaskKindValues) satisfies Codec<gameShapes.DailyTaskKind>;
+}) satisfies Codec<T.AgentTally>;
+export const DailyTaskKind = z.enum(T.DailyTaskKindValues) satisfies Codec<T.DailyTaskKind>;
 export const DailyTask = z.object({
   id: z.string(),
   kind: DailyTaskKind,
@@ -1200,21 +1177,21 @@ export const DailyTask = z.object({
   completed: z.boolean(),
   settled: z.boolean(),
   settledAt: z.exactOptional(z.number()),
-}) satisfies Codec<gameShapes.DailyTask>;
+}) satisfies Codec<T.DailyTask>;
 export const DailyTaskBoard = z.object({
   day: z.string(),
   tasks: z.array(DailyTask),
   settledCoinsToday: z.number(),
-}) satisfies Codec<gameShapes.DailyTaskBoard>;
+}) satisfies Codec<T.DailyTaskBoard>;
 export const ProgressTitle = z.object({
   id: z.string(),
   tier: z.number(),
-}) satisfies Codec<gameShapes.ProgressTitle>;
+}) satisfies Codec<T.ProgressTitle>;
 export const Unlock = z.object({
   id: z.string(),
   tier: z.number(),
   at: z.number(),
-}) satisfies Codec<gameShapes.Unlock>;
+}) satisfies Codec<T.Unlock>;
 export const Progress = z.object({
   coins: z.number(),
   streak: z.number(),
@@ -1226,22 +1203,22 @@ export const Progress = z.object({
   multiplier: z.exactOptional(z.number()),
   purchased: z.exactOptional(z.array(z.string())),
   daily: z.exactOptional(DailyTaskBoard),
-}) satisfies Codec<gameShapes.Progress>;
+}) satisfies Codec<T.Progress>;
 export const ContextRef = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("channel"),
   id: z.string(),
 }), z.object({
   kind: z.literal("note"),
   id: NoteId,
-})]) satisfies Codec<sessionShapes.ContextRef>;
-export const SessionPermissionMode = z.enum(sessionShapes.SessionPermissionModeValues) satisfies Codec<sessionShapes.SessionPermissionMode>;
+})]) satisfies Codec<T.ContextRef>;
+export const SessionPermissionMode = z.enum(T.SessionPermissionModeValues) satisfies Codec<T.SessionPermissionMode>;
 export const ExecutionPolicy = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("directCwd"),
   repo: z.exactOptional(z.string()),
   permissionMode: SessionPermissionMode,
 }), z.object({
   kind: z.literal("sandboxDir"),
-})]) satisfies Codec<sessionShapes.ExecutionPolicy>;
+})]) satisfies Codec<T.ExecutionPolicy>;
 export const LastRun = z.object({
   needsReconciliation: z.exactOptional(z.boolean()),
   outcome: Outcome,
@@ -1249,43 +1226,43 @@ export const LastRun = z.object({
   at: z.number(),
   spent: z.exactOptional(Spent),
   answer: z.exactOptional(IssueAnswer),
-}) satisfies Codec<sessionShapes.LastRun>;
-export const SessionClose = z.enum(sessionShapes.SessionCloseValues) satisfies Codec<sessionShapes.SessionClose>;
+}) satisfies Codec<T.LastRun>;
+export const SessionClose = z.enum(T.SessionCloseValues) satisfies Codec<T.SessionClose>;
 export const PhaseClosed = z.object({
   _tag: z.literal("closed"),
   at: z.number(),
   closed: SessionClose,
-}) satisfies Codec<sessionShapes.PhaseClosed>;
+}) satisfies Codec<T.PhaseClosed>;
 export const PhaseDone = z.object({
   _tag: z.literal("done"),
-}) satisfies Codec<sessionShapes.PhaseDone>;
+}) satisfies Codec<T.PhaseDone>;
 export const PhaseFailed = z.object({
   _tag: z.literal("failed"),
-}) satisfies Codec<sessionShapes.PhaseFailed>;
+}) satisfies Codec<T.PhaseFailed>;
 export const PhaseResting = z.object({
   _tag: z.literal("resting"),
-}) satisfies Codec<sessionShapes.PhaseResting>;
-export const SessionAction = z.enum(sessionShapes.SessionActionValues) satisfies Codec<sessionShapes.SessionAction>;
+}) satisfies Codec<T.PhaseResting>;
+export const SessionAction = z.enum(T.SessionActionValues) satisfies Codec<T.SessionAction>;
 export const Doing = z.object({
   action: SessionAction,
   label: z.string(),
-}) satisfies Codec<sessionShapes.Doing>;
+}) satisfies Codec<T.Doing>;
 export const PhaseWorking = z.object({
   _tag: z.literal("working"),
   since: z.number(),
   quietSince: z.exactOptional(z.number()),
   retry: z.exactOptional(Retry),
   doing: Doing,
-}) satisfies Codec<sessionShapes.PhaseWorking>;
-export const Phase = z.discriminatedUnion("_tag", [PhaseWorking, PhaseDone, PhaseFailed, PhaseResting, PhaseClosed]) satisfies Codec<sessionShapes.Phase>;
-export const SessionController = z.enum(sessionShapes.SessionControllerValues) satisfies Codec<sessionShapes.SessionController>;
-export const SubagentStatus = z.enum(sessionShapes.SubagentStatusValues) satisfies Codec<sessionShapes.SubagentStatus>;
-export const SubagentStepStatus = z.enum(sessionShapes.SubagentStepStatusValues) satisfies Codec<sessionShapes.SubagentStepStatus>;
+}) satisfies Codec<T.PhaseWorking>;
+export const Phase = z.discriminatedUnion("_tag", [PhaseWorking, PhaseDone, PhaseFailed, PhaseResting, PhaseClosed]) satisfies Codec<T.Phase>;
+export const SessionController = z.enum(T.SessionControllerValues) satisfies Codec<T.SessionController>;
+export const SubagentStatus = z.enum(T.SubagentStatusValues) satisfies Codec<T.SubagentStatus>;
+export const SubagentStepStatus = z.enum(T.SubagentStepStatusValues) satisfies Codec<T.SubagentStepStatus>;
 export const SubagentStep = z.object({
   step: z.string(),
   status: SubagentStepStatus,
-}) satisfies Codec<sessionShapes.SubagentStep>;
-export const ToolAction = z.enum(sessionShapes.ToolActionValues) satisfies Codec<sessionShapes.ToolAction>;
+}) satisfies Codec<T.SubagentStep>;
+export const ToolAction = z.enum(T.ToolActionValues) satisfies Codec<T.ToolAction>;
 export const SubagentThread = z.object({
   threadId: z.string(),
   agentName: z.exactOptional(z.string()),
@@ -1297,19 +1274,19 @@ export const SubagentThread = z.object({
   lastActivity: z.exactOptional(z.string()),
   lastAction: z.exactOptional(ToolAction),
   updatedAt: z.number(),
-}) satisfies Codec<sessionShapes.SubagentThread>;
+}) satisfies Codec<T.SubagentThread>;
 export const SubagentWait = z.object({
   threadId: z.string(),
   callId: z.string(),
   targets: z.array(z.string()),
-}) satisfies Codec<sessionShapes.SubagentWait>;
+}) satisfies Codec<T.SubagentWait>;
 export const SessionSubagents = z.object({
   run: z.string(),
   rootThreadId: z.string(),
   disconnectedAt: z.exactOptional(z.number()),
   threads: z.array(SubagentThread),
   waits: z.array(SubagentWait),
-}) satisfies Codec<sessionShapes.SessionSubagents>;
+}) satisfies Codec<T.SessionSubagents>;
 export const SessionTelemetry = z.object({
   inputTokens: z.number(),
   cacheReadTokens: z.number(),
@@ -1320,13 +1297,13 @@ export const SessionTelemetry = z.object({
   contextWindow: z.exactOptional(z.number()),
   llmRetries: z.number(),
   runErrors: z.number(),
-}) satisfies Codec<sessionShapes.SessionTelemetry>;
-export const ToolConnectionStatus = z.enum(sessionShapes.ToolConnectionStatusValues) satisfies Codec<sessionShapes.ToolConnectionStatus>;
+}) satisfies Codec<T.SessionTelemetry>;
+export const ToolConnectionStatus = z.enum(T.ToolConnectionStatusValues) satisfies Codec<T.ToolConnectionStatus>;
 export const ToolConnection = z.object({
   server: z.string(),
   status: ToolConnectionStatus,
   reason: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.ToolConnection>;
+}) satisfies Codec<T.ToolConnection>;
 export const Session = z.object({
   id: SessionId,
   controller: SessionController,
@@ -1347,12 +1324,12 @@ export const Session = z.object({
   telemetry: z.exactOptional(SessionTelemetry),
   machine: z.exactOptional(z.string()),
   phase: Phase,
-}) satisfies Codec<sessionShapes.Session>;
+}) satisfies Codec<T.Session>;
 export const PlayAction = z.object({
   at: z.number(),
   action: SessionAction,
   label: z.string(),
-}) satisfies Codec<gameShapes.PlayAction>;
+}) satisfies Codec<T.PlayAction>;
 export const SessionPlay = z.object({
   station: z.number(),
   toolsThisRun: z.number(),
@@ -1361,7 +1338,7 @@ export const SessionPlay = z.object({
   commands: z.array(z.string()),
   runStartedAt: z.exactOptional(z.number()),
   history: z.array(PlayAction),
-}) satisfies Codec<gameShapes.SessionPlay>;
+}) satisfies Codec<T.SessionPlay>;
 export const SpaceState = z.object({
   call: CallState,
   callReason: z.string(),
@@ -1376,17 +1353,17 @@ export const SpaceState = z.object({
   crons: z.array(Cron),
   plays: z.exactOptional(z.record(z.string(), SessionPlay)),
   runtimeInboxItems: z.exactOptional(z.array(InboxItem)),
-}) satisfies Codec<coreShapes.SpaceState>;
-export const SliceKind = z.enum(coreShapes.SliceKindValues) satisfies Codec<coreShapes.SliceKind>;
-export const NoticeLevel = z.enum(coreShapes.NoticeLevelValues) satisfies Codec<coreShapes.NoticeLevel>;
+}) satisfies Codec<T.SpaceState>;
+export const SliceKind = z.enum(T.SliceKindValues) satisfies Codec<T.SliceKind>;
+export const NoticeLevel = z.enum(T.NoticeLevelValues) satisfies Codec<T.NoticeLevel>;
 export const BoardCardPreview = z.object({
   attachmentId: z.exactOptional(z.string()),
   url: z.exactOptional(z.string()),
   isCompare: z.boolean(),
-}) satisfies Codec<issueShapes.BoardCardPreview>;
-export const IssueCardKind = z.enum(issueShapes.IssueCardKindValues) satisfies Codec<issueShapes.IssueCardKind>;
-export const IssueLane = z.enum(issueShapes.IssueLaneValues) satisfies Codec<issueShapes.IssueLane>;
-export const IssuePromptKind = z.enum(issueShapes.IssuePromptKindValues) satisfies Codec<issueShapes.IssuePromptKind>;
+}) satisfies Codec<T.BoardCardPreview>;
+export const IssueCardKind = z.enum(T.IssueCardKindValues) satisfies Codec<T.IssueCardKind>;
+export const IssueLane = z.enum(T.IssueLaneValues) satisfies Codec<T.IssueLane>;
+export const IssuePromptKind = z.enum(T.IssuePromptKindValues) satisfies Codec<T.IssuePromptKind>;
 export const IssueScheduleSpan = z.object({
   startMs: z.number(),
   endMs: z.number(),
@@ -1395,7 +1372,7 @@ export const IssueScheduleSpan = z.object({
   hasExplicitDue: z.boolean(),
   rolledUp: z.boolean(),
   overdue: z.boolean(),
-}) satisfies Codec<issueShapes.IssueScheduleSpan>;
+}) satisfies Codec<T.IssueScheduleSpan>;
 export const BoardIssueSummary = z.object({
   lane: IssueLane,
   cardKind: IssueCardKind,
@@ -1404,7 +1381,7 @@ export const BoardIssueSummary = z.object({
   prompt: z.exactOptional(IssuePromptKind),
   preview: z.exactOptional(BoardCardPreview),
   schedule: z.exactOptional(IssueScheduleSpan),
-}) satisfies Codec<issueShapes.BoardIssueSummary>;
+}) satisfies Codec<T.BoardIssueSummary>;
 export const BoardLaneCounts = z.object({
   backlog: z.number(),
   todo: z.number(),
@@ -1412,28 +1389,28 @@ export const BoardLaneCounts = z.object({
   inReview: z.number(),
   done: z.number(),
   canceled: z.number(),
-}) satisfies Codec<issueShapes.BoardLaneCounts>;
+}) satisfies Codec<T.BoardLaneCounts>;
 export const BoardScheduleEntry = z.object({
   issueId: IssueId,
   span: IssueScheduleSpan,
   depth: z.number(),
   isParent: z.boolean(),
   childCount: z.number(),
-}) satisfies Codec<issueShapes.BoardScheduleEntry>;
+}) satisfies Codec<T.BoardScheduleEntry>;
 export const BoardSchedule = z.object({
   todayDayMs: z.number(),
   scheduled: z.array(BoardScheduleEntry),
   unscheduledIds: z.array(IssueId),
-}) satisfies Codec<issueShapes.BoardSchedule>;
+}) satisfies Codec<T.BoardSchedule>;
 export const BoardSummary = z.object({
   laneCounts: BoardLaneCounts,
   runningSlots: z.number(),
   maxRunning: z.number(),
   byIssue: z.record(z.string(), BoardIssueSummary),
   schedule: z.exactOptional(BoardSchedule),
-}) satisfies Codec<issueShapes.BoardSummary>;
-export const RepoHealthReason = z.enum(repoShapes.RepoHealthReasonValues) satisfies Codec<repoShapes.RepoHealthReason>;
-export const RepoHealthStatus = z.enum(repoShapes.RepoHealthStatusValues) satisfies Codec<repoShapes.RepoHealthStatus>;
+}) satisfies Codec<T.BoardSummary>;
+export const RepoHealthReason = z.enum(T.RepoHealthReasonValues) satisfies Codec<T.RepoHealthReason>;
+export const RepoHealthStatus = z.enum(T.RepoHealthStatusValues) satisfies Codec<T.RepoHealthStatus>;
 export const RepoHealth = z.object({
   repo: z.string(),
   status: RepoHealthStatus,
@@ -1448,27 +1425,27 @@ export const RepoHealth = z.object({
   overdueIssues: z.number(),
   lastCommitAt: z.exactOptional(z.number()),
   evaluatedAt: z.number(),
-}) satisfies Codec<repoShapes.RepoHealth>;
+}) satisfies Codec<T.RepoHealth>;
 export const BoardSlice = z.object({
   seq: z.number(),
   issues: z.array(Issue),
   boardSummary: z.exactOptional(BoardSummary),
   commits: z.exactOptional(CommitCount),
   repoHealth: z.exactOptional(z.array(RepoHealth)),
-}) satisfies Codec<coreShapes.BoardSlice>;
+}) satisfies Codec<T.BoardSlice>;
 export const DoingView = z.object({
   action: SessionAction,
   label: z.string(),
   actionText: z.string(),
-}) satisfies Codec<sessionShapes.DoingView>;
+}) satisfies Codec<T.DoingView>;
 export const PhaseWorkingView = z.object({
   _tag: z.literal("working"),
   since: z.number(),
   quietSince: z.exactOptional(z.number()),
   retry: z.exactOptional(Retry),
   doing: DoingView,
-}) satisfies Codec<sessionShapes.PhaseWorkingView>;
-export const PhaseView = z.discriminatedUnion("_tag", [PhaseWorkingView, PhaseDone, PhaseFailed, PhaseResting, PhaseClosed]) satisfies Codec<sessionShapes.PhaseView>;
+}) satisfies Codec<T.PhaseWorkingView>;
+export const PhaseView = z.discriminatedUnion("_tag", [PhaseWorkingView, PhaseDone, PhaseFailed, PhaseResting, PhaseClosed]) satisfies Codec<T.PhaseView>;
 export const SessionView = z.object({
   id: SessionId,
   controller: SessionController,
@@ -1490,24 +1467,24 @@ export const SessionView = z.object({
   machine: z.exactOptional(z.string()),
   phase: PhaseView,
   phaseText: z.string(),
-}) satisfies Codec<sessionShapes.SessionView>;
+}) satisfies Codec<T.SessionView>;
 export const SessionsSlice = z.object({
   seq: z.number(),
   sessions: z.array(SessionView),
   machines: z.array(Machine),
-}) satisfies Codec<coreShapes.SessionsSlice>;
+}) satisfies Codec<T.SessionsSlice>;
 export const CollabSlice = z.object({
   seq: z.number(),
   chat: z.exactOptional(Chat),
   channelSummary: z.exactOptional(ChannelSummary),
   connectors: z.array(ConnectorStatus),
-}) satisfies Codec<coreShapes.CollabSlice>;
+}) satisfies Codec<T.CollabSlice>;
 export const InboxSlice = z.object({
   seq: z.number(),
   items: z.array(InboxItem),
   call: CallState,
   callReason: z.string(),
-}) satisfies Codec<coreShapes.InboxSlice>;
+}) satisfies Codec<T.InboxSlice>;
 export const CronView = z.object({
   id: z.string(),
   name: z.string(),
@@ -1524,38 +1501,38 @@ export const CronView = z.object({
   pending: z.boolean(),
   whenText: z.string(),
   nextText: z.string(),
-}) satisfies Codec<cronShapes.CronView>;
+}) satisfies Codec<T.CronView>;
 export const MediaSummary = z.object({
   activeCount: z.number(),
   activeIds: z.array(z.string()),
-}) satisfies Codec<mediaShapes.MediaSummary>;
+}) satisfies Codec<T.MediaSummary>;
 export const OpsSlice = z.object({
   seq: z.number(),
   crons: z.array(CronView),
   media: z.exactOptional(z.array(MediaJob)),
   mediaSummary: z.exactOptional(MediaSummary),
-}) satisfies Codec<coreShapes.OpsSlice>;
+}) satisfies Codec<T.OpsSlice>;
 export const FarmLevel = z.object({
   level: z.number(),
   xp: z.number(),
   need: z.number(),
-}) satisfies Codec<gameShapes.FarmLevel>;
-export const BadgeTone = z.enum(gameShapes.BadgeToneValues) satisfies Codec<gameShapes.BadgeTone>;
+}) satisfies Codec<T.FarmLevel>;
+export const BadgeTone = z.enum(T.BadgeToneValues) satisfies Codec<T.BadgeTone>;
 export const Badge = z.object({
   text: z.string(),
   tone: BadgeTone,
-}) satisfies Codec<gameShapes.Badge>;
-export const Crop = z.enum(gameShapes.CropValues) satisfies Codec<gameShapes.Crop>;
+}) satisfies Codec<T.Badge>;
+export const Crop = z.enum(T.CropValues) satisfies Codec<T.Crop>;
 export const PlotView = z.object({
   crop: Crop,
   badge: z.exactOptional(Badge),
-}) satisfies Codec<gameShapes.PlotView>;
+}) satisfies Codec<T.PlotView>;
 export const PlayActionView = z.object({
   at: z.number(),
   action: SessionAction,
   label: z.string(),
   actionText: z.string(),
-}) satisfies Codec<gameShapes.PlayActionView>;
+}) satisfies Codec<T.PlayActionView>;
 export const SessionPlayView = z.object({
   station: z.number(),
   toolsThisRun: z.number(),
@@ -1564,7 +1541,7 @@ export const SessionPlayView = z.object({
   commands: z.array(z.string()),
   runStartedAt: z.exactOptional(z.number()),
   history: z.array(PlayActionView),
-}) satisfies Codec<gameShapes.SessionPlayView>;
+}) satisfies Codec<T.SessionPlayView>;
 export const YardDecoration = z.object({
   id: z.string(),
   asset: z.string(),
@@ -1573,13 +1550,13 @@ export const YardDecoration = z.object({
   z: z.number(),
   yawDeg: z.number(),
   scale: z.number(),
-}) satisfies Codec<gameShapes.YardDecoration>;
+}) satisfies Codec<T.YardDecoration>;
 export const FarmView = z.object({
   level: FarmLevel,
   plots: z.record(z.string(), PlotView),
   plays: z.record(z.string(), SessionPlayView),
   decorations: z.exactOptional(z.array(YardDecoration)),
-}) satisfies Codec<gameShapes.FarmView>;
+}) satisfies Codec<T.FarmView>;
 export const GameEffectAchievement = z.object({
   kind: z.literal("achievement"),
   achievement: z.string(),
@@ -1589,28 +1566,28 @@ export const GameEffectAchievement = z.object({
   detail: z.string(),
   coins: z.number(),
   oneOff: z.boolean(),
-}) satisfies Codec<gameShapes.GameEffectAchievement>;
+}) satisfies Codec<T.GameEffectAchievement>;
 export const GameEffectLevelUp = z.object({
   kind: z.literal("levelUp"),
   level: z.number(),
-}) satisfies Codec<gameShapes.GameEffectLevelUp>;
+}) satisfies Codec<T.GameEffectLevelUp>;
 export const GameEffectPenalty = z.object({
   kind: z.literal("penalty"),
   sessionId: SessionId,
-}) satisfies Codec<gameShapes.GameEffectPenalty>;
+}) satisfies Codec<T.GameEffectPenalty>;
 export const GameEffectReward = z.object({
   kind: z.literal("reward"),
   sessionId: z.exactOptional(SessionId),
   coins: z.number(),
   streak: z.number(),
-}) satisfies Codec<gameShapes.GameEffectReward>;
-export const GameEffect = z.discriminatedUnion("kind", [GameEffectReward, GameEffectPenalty, GameEffectLevelUp, GameEffectAchievement]) satisfies Codec<gameShapes.GameEffect>;
+}) satisfies Codec<T.GameEffectReward>;
+export const GameEffect = z.discriminatedUnion("kind", [GameEffectReward, GameEffectPenalty, GameEffectLevelUp, GameEffectAchievement]) satisfies Codec<T.GameEffect>;
 export const FarmFrame = z.object({
   seq: z.number(),
   view: FarmView,
   progress: z.exactOptional(Progress),
   effects: z.array(GameEffect),
-}) satisfies Codec<gameShapes.FarmFrame>;
+}) satisfies Codec<T.FarmFrame>;
 export const SliceBundle = z.object({
   seq: z.number(),
   board: BoardSlice,
@@ -1619,61 +1596,61 @@ export const SliceBundle = z.object({
   inbox: InboxSlice,
   ops: OpsSlice,
   farm: FarmFrame,
-}) satisfies Codec<coreShapes.SliceBundle>;
+}) satisfies Codec<T.SliceBundle>;
 export const Health = z.object({
   ok: z.boolean(),
   version: z.string(),
-}) satisfies Codec<coreShapes.Health>;
+}) satisfies Codec<T.Health>;
 export const FactCallChanged = z.object({
   type: z.literal("callChanged"),
   at: z.number(),
   state: CallState,
   reason: z.string(),
-}) satisfies Codec<voiceShapes.FactCallChanged>;
+}) satisfies Codec<T.FactCallChanged>;
 export const FactCronChanged = z.object({
   type: z.literal("cronChanged"),
   at: z.number(),
   cron: Cron,
-}) satisfies Codec<cronShapes.FactCronChanged>;
+}) satisfies Codec<T.FactCronChanged>;
 export const FactCronRemoved = z.object({
   type: z.literal("cronRemoved"),
   at: z.number(),
   id: z.string(),
-}) satisfies Codec<cronShapes.FactCronRemoved>;
+}) satisfies Codec<T.FactCronRemoved>;
 export const FactIssueChanged = z.object({
   type: z.literal("issueChanged"),
   at: z.number(),
   issue: Issue,
-}) satisfies Codec<issueShapes.FactIssueChanged>;
+}) satisfies Codec<T.FactIssueChanged>;
 export const FactIssueRemoved = z.object({
   type: z.literal("issueRemoved"),
   at: z.number(),
   id: IssueId,
-}) satisfies Codec<issueShapes.FactIssueRemoved>;
+}) satisfies Codec<T.FactIssueRemoved>;
 export const FactMachineChanged = z.object({
   type: z.literal("machineChanged"),
   at: z.number(),
   machine: Machine,
-}) satisfies Codec<sessionShapes.FactMachineChanged>;
+}) satisfies Codec<T.FactMachineChanged>;
 export const FactMachineRemoved = z.object({
   type: z.literal("machineRemoved"),
   at: z.number(),
   id: z.string(),
-}) satisfies Codec<sessionShapes.FactMachineRemoved>;
+}) satisfies Codec<T.FactMachineRemoved>;
 export const FactMediaChanged = z.object({
   type: z.literal("mediaChanged"),
   at: z.number(),
   jobs: z.array(MediaJob),
-}) satisfies Codec<mediaShapes.FactMediaChanged>;
+}) satisfies Codec<T.FactMediaChanged>;
 export const FactProgressChangedStation = z.object({
   id: SessionId,
   station: z.number(),
-}) satisfies Codec<gameShapes.FactProgressChangedStation>;
+}) satisfies Codec<T.FactProgressChangedStation>;
 export const ProgressNews = z.object({
   coins: z.exactOptional(z.number()),
   session: z.exactOptional(SessionId),
   unlocked: z.array(Unlock),
-}) satisfies Codec<gameShapes.ProgressNews>;
+}) satisfies Codec<T.ProgressNews>;
 export const FactProgressChanged = z.object({
   type: z.literal("progressChanged"),
   at: z.number(),
@@ -1681,24 +1658,24 @@ export const FactProgressChanged = z.object({
   news: z.exactOptional(ProgressNews),
   commits: z.exactOptional(CommitCount),
   station: z.exactOptional(FactProgressChangedStation),
-}) satisfies Codec<gameShapes.FactProgressChanged>;
+}) satisfies Codec<T.FactProgressChanged>;
 export const FactRuntimeInboxChanged = z.object({
   type: z.literal("runtimeInboxChanged"),
   at: z.number(),
   items: z.array(InboxItem),
-}) satisfies Codec<inboxShapes.FactRuntimeInboxChanged>;
+}) satisfies Codec<T.FactRuntimeInboxChanged>;
 export const FactSessionChanged = z.object({
   type: z.literal("sessionChanged"),
   at: z.number(),
   session: Session,
-}) satisfies Codec<sessionShapes.FactSessionChanged>;
+}) satisfies Codec<T.FactSessionChanged>;
 export const FactSessionLeft = z.object({
   type: z.literal("sessionLeft"),
   at: z.number(),
   id: SessionId,
   closed: z.exactOptional(SessionClose),
   merged: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.FactSessionLeft>;
+}) satisfies Codec<T.FactSessionLeft>;
 export const FactSessionPhaseChanged = z.object({
   type: z.literal("sessionPhaseChanged"),
   at: z.number(),
@@ -1707,8 +1684,8 @@ export const FactSessionPhaseChanged = z.object({
   channel: z.exactOptional(z.string()),
   spent: z.exactOptional(Spent),
   brief: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.FactSessionPhaseChanged>;
-export const PhaseRestingOnly = PhaseResting satisfies Codec<sessionShapes.PhaseRestingOnly>;
+}) satisfies Codec<T.FactSessionPhaseChanged>;
+export const PhaseRestingOnly = PhaseResting satisfies Codec<T.PhaseRestingOnly>;
 export const FactSessionReported = z.object({
   type: z.literal("sessionReported"),
   at: z.number(),
@@ -1722,25 +1699,25 @@ export const FactSessionReported = z.object({
   questions: z.array(Question),
   checks: z.array(CriterionCheck),
   answer: z.exactOptional(IssueAnswer),
-}) satisfies Codec<issueShapes.FactSessionReported>;
+}) satisfies Codec<T.FactSessionReported>;
 export const FactSessionSubagentsChanged = z.object({
   type: z.literal("sessionSubagentsChanged"),
   at: z.number(),
   id: SessionId,
   subagents: z.exactOptional(SessionSubagents),
-}) satisfies Codec<sessionShapes.FactSessionSubagentsChanged>;
+}) satisfies Codec<T.FactSessionSubagentsChanged>;
 export const FactSessionToolChanged = z.object({
   type: z.literal("sessionToolChanged"),
   at: z.number(),
   id: SessionId,
   connection: ToolConnection,
-}) satisfies Codec<sessionShapes.FactSessionToolChanged>;
+}) satisfies Codec<T.FactSessionToolChanged>;
 export const FactSessionToolsReset = z.object({
   type: z.literal("sessionToolsReset"),
   at: z.number(),
   id: SessionId,
-}) satisfies Codec<sessionShapes.FactSessionToolsReset>;
-export const Fact = z.discriminatedUnion("type", [FactCallChanged, FactSessionToolChanged, FactSessionToolsReset, FactSessionSubagentsChanged, FactSessionPhaseChanged, FactMessageChanged, FactChannelChanged, FactUserMentionsChanged, FactSessionChanged, FactSessionReported, FactSessionLeft, FactProgressChanged, FactIssueChanged, FactIssueRemoved, FactChannelRemoved, FactCronChanged, FactCronRemoved, FactConnectorChanged, FactMachineChanged, FactMachineRemoved, FactMediaChanged, FactRuntimeInboxChanged]) satisfies Codec<coreShapes.Fact>;
+}) satisfies Codec<T.FactSessionToolsReset>;
+export const Fact = z.discriminatedUnion("type", [FactCallChanged, FactSessionToolChanged, FactSessionToolsReset, FactSessionSubagentsChanged, FactSessionPhaseChanged, FactMessageChanged, FactChannelChanged, FactUserMentionsChanged, FactSessionChanged, FactSessionReported, FactSessionLeft, FactProgressChanged, FactIssueChanged, FactIssueRemoved, FactChannelRemoved, FactCronChanged, FactCronRemoved, FactConnectorChanged, FactMachineChanged, FactMachineRemoved, FactMediaChanged, FactRuntimeInboxChanged]) satisfies Codec<T.Fact>;
 export const EventTokens = z.object({
   input: z.number(),
   cacheRead: z.number(),
@@ -1749,31 +1726,31 @@ export const EventTokens = z.object({
   reasoning: z.exactOptional(z.number()),
   contextUsed: z.exactOptional(z.number()),
   contextWindow: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.EventTokens>;
-export const SessionEventType = z.enum(sessionShapes.SessionEventTypeValues) satisfies Codec<sessionShapes.SessionEventType>;
+}) satisfies Codec<T.EventTokens>;
+export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
 export const SessionInteractionOption = z.object({
   id: z.string(),
   label: z.string(),
   description: z.exactOptional(z.string()),
   warning: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionInteractionOption>;
+}) satisfies Codec<T.SessionInteractionOption>;
 export const SessionInteractionRequest = z.object({
   requestId: z.string(),
   question: z.string(),
   options: z.array(SessionInteractionOption),
   allowCustom: z.boolean(),
-}) satisfies Codec<sessionShapes.SessionInteractionRequest>;
+}) satisfies Codec<T.SessionInteractionRequest>;
 export const SessionInteractionResolution = z.object({
   requestId: z.string(),
   accepted: z.boolean(),
   choice: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionInteractionResolution>;
+}) satisfies Codec<T.SessionInteractionResolution>;
 export const SessionPermissionRequest = z.object({
   requestId: z.string(),
   tool: z.string(),
   summary: z.string(),
   input: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionPermissionRequest>;
+}) satisfies Codec<T.SessionPermissionRequest>;
 export const SessionEvent = z.object({
   seq: z.number(),
   revision: z.number(),
@@ -1795,89 +1772,89 @@ export const SessionEvent = z.object({
   permission: z.exactOptional(SessionPermissionRequest),
   interaction: z.exactOptional(SessionInteractionRequest),
   interactionResolution: z.exactOptional(SessionInteractionResolution),
-}) satisfies Codec<sessionShapes.SessionEvent>;
+}) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
   at: z.number(),
   id: SessionId,
   activity: SessionEvent,
-}) satisfies Codec<coreShapes.LiveEventSession>;
+}) satisfies Codec<T.LiveEventSession>;
 export const LiveEventNotice = z.object({
   type: z.literal("notice"),
   at: z.number(),
   level: NoticeLevel,
   text: z.string(),
-}) satisfies Codec<coreShapes.LiveEventNotice>;
+}) satisfies Codec<T.LiveEventNotice>;
 export const Balance = z.object({
   currency: z.string(),
   amount: z.number(),
-}) satisfies Codec<runtimeShapes.Balance>;
+}) satisfies Codec<T.Balance>;
 export const AccountUsageBalance = z.object({
   status: z.literal("balance"),
   provider: z.string(),
   available: z.boolean(),
   balances: z.array(Balance),
-}) satisfies Codec<runtimeShapes.AccountUsageBalance>;
+}) satisfies Codec<T.AccountUsageBalance>;
 export const AccountUsageLoginRequired = z.object({
   status: z.literal("login_required"),
-}) satisfies Codec<runtimeShapes.AccountUsageLoginRequired>;
+}) satisfies Codec<T.AccountUsageLoginRequired>;
 export const UsageWindow = z.object({
   label: z.string(),
   usedPercent: z.number(),
   resetsAt: z.number().nullable(),
-}) satisfies Codec<runtimeShapes.UsageWindow>;
+}) satisfies Codec<T.UsageWindow>;
 export const AccountUsageOk = z.object({
   status: z.literal("ok"),
   subscription: z.string().nullable(),
   windows: z.array(UsageWindow),
-}) satisfies Codec<runtimeShapes.AccountUsageOk>;
+}) satisfies Codec<T.AccountUsageOk>;
 export const AccountUsageUnavailable = z.object({
   status: z.literal("unavailable"),
   reason: z.string(),
-}) satisfies Codec<runtimeShapes.AccountUsageUnavailable>;
-export const AccountUsage = z.discriminatedUnion("status", [AccountUsageOk, AccountUsageBalance, AccountUsageLoginRequired, AccountUsageUnavailable]) satisfies Codec<runtimeShapes.AccountUsage>;
-export const Via = z.enum(runtimeShapes.ViaValues) satisfies Codec<runtimeShapes.Via>;
+}) satisfies Codec<T.AccountUsageUnavailable>;
+export const AccountUsage = z.discriminatedUnion("status", [AccountUsageOk, AccountUsageBalance, AccountUsageLoginRequired, AccountUsageUnavailable]) satisfies Codec<T.AccountUsage>;
+export const Via = z.enum(T.ViaValues) satisfies Codec<T.Via>;
 export const InstallationAvailable = z.object({
   status: z.literal("available"),
   via: Via,
   command: z.string(),
   version: z.string().nullable(),
-}) satisfies Codec<runtimeShapes.InstallationAvailable>;
+}) satisfies Codec<T.InstallationAvailable>;
 export const InstallationChecking = z.object({
   status: z.literal("checking"),
-}) satisfies Codec<runtimeShapes.InstallationChecking>;
+}) satisfies Codec<T.InstallationChecking>;
 export const InstallationNotFound = z.object({
   status: z.literal("not_found"),
-}) satisfies Codec<runtimeShapes.InstallationNotFound>;
+}) satisfies Codec<T.InstallationNotFound>;
 export const InstallationUnsupported = z.object({
   status: z.literal("unsupported"),
   reason: z.string(),
   signInCommand: z.exactOptional(z.string()),
-}) satisfies Codec<runtimeShapes.InstallationUnsupported>;
-export const Installation = z.discriminatedUnion("status", [InstallationAvailable, InstallationNotFound, InstallationChecking, InstallationUnsupported]) satisfies Codec<runtimeShapes.Installation>;
+}) satisfies Codec<T.InstallationUnsupported>;
+export const Installation = z.discriminatedUnion("status", [InstallationAvailable, InstallationNotFound, InstallationChecking, InstallationUnsupported]) satisfies Codec<T.Installation>;
 export const InventoryEntry = z.object({
   name: z.string(),
   description: z.string(),
   source: z.string(),
   enabled: z.boolean(),
-}) satisfies Codec<runtimeShapes.InventoryEntry>;
+}) satisfies Codec<T.InventoryEntry>;
 export const ModelEntry = z.object({
   id: z.string(),
   name: z.string(),
   effortLevels: z.array(z.string()),
   defaultEffort: z.exactOptional(z.string()),
   isDefault: z.boolean(),
-}) satisfies Codec<runtimeShapes.ModelEntry>;
+}) satisfies Codec<T.ModelEntry>;
 export const RuntimePreset = z.object({
   id: z.string(),
   label: z.string(),
   blurb: z.string(),
   look: Look,
-}) satisfies Codec<runtimeShapes.RuntimePreset>;
+}) satisfies Codec<T.RuntimePreset>;
 export const RuntimeQuota = z.object({
   left: z.exactOptional(z.number()),
   text: z.string(),
-}) satisfies Codec<runtimeShapes.RuntimeQuota>;
+}) satisfies Codec<T.RuntimeQuota>;
 export const RuntimeSettings = z.object({
   enabled: z.boolean(),
   binPath: z.string(),
@@ -1886,15 +1863,16 @@ export const RuntimeSettings = z.object({
   env: z.record(z.string(), z.string()),
   dailyBudget: z.exactOptional(z.number()),
   maxWorking: z.exactOptional(z.number()),
-}) satisfies Codec<runtimeShapes.RuntimeSettings>;
-export const RuntimeCapability = z.enum(runtimeShapes.RuntimeCapabilityValues) satisfies Codec<runtimeShapes.RuntimeCapability>;
+}) satisfies Codec<T.RuntimeSettings>;
+export const RuntimeCapability = z.enum(T.RuntimeCapabilityValues) satisfies Codec<T.RuntimeCapability>;
+export const SessionOption = z.enum(T.SessionOptionValues) satisfies Codec<T.SessionOption>;
 export const RuntimeSupport = z.object({
   steer: z.boolean(),
-  refused: z.record(z.string(), z.string()),
+  refused: z.partialRecord(SessionOption, z.string()),
   capabilities: z.array(RuntimeCapability),
   inProcess: z.boolean(),
   inSessionConfig: z.exactOptional(z.boolean()),
-}) satisfies Codec<runtimeShapes.RuntimeSupport>;
+}) satisfies Codec<T.RuntimeSupport>;
 export const RuntimeInfo = z.object({
   id: z.string(),
   machineId: z.exactOptional(z.string()),
@@ -1911,29 +1889,29 @@ export const RuntimeInfo = z.object({
   quota: z.exactOptional(RuntimeQuota),
   stop: z.string(),
   checkedAt: z.number(),
-}) satisfies Codec<runtimeShapes.RuntimeInfo>;
+}) satisfies Codec<T.RuntimeInfo>;
 export const LiveEventRuntime = z.object({
   type: z.literal("runtime"),
   at: z.number(),
   info: RuntimeInfo,
-}) satisfies Codec<coreShapes.LiveEventRuntime>;
-export const LiveEvent = z.discriminatedUnion("type", [LiveEventSession, LiveEventNotice, LiveEventRuntime]) satisfies Codec<coreShapes.LiveEvent>;
+}) satisfies Codec<T.LiveEventRuntime>;
+export const LiveEvent = z.discriminatedUnion("type", [LiveEventSession, LiveEventNotice, LiveEventRuntime]) satisfies Codec<T.LiveEvent>;
 export const ChannelFollowPayload = z.object({
   id: z.string(),
   after: z.number(),
-}) satisfies Codec<coreShapes.ChannelFollowPayload>;
+}) satisfies Codec<T.ChannelFollowPayload>;
 export const ChannelReportsPayload = z.object({
   after: z.exactOptional(z.string()),
-}) satisfies Codec<coreShapes.ChannelReportsPayload>;
-export const RetroWindow = z.enum(coreShapes.RetroWindowValues) satisfies Codec<coreShapes.RetroWindow>;
+}) satisfies Codec<T.ChannelReportsPayload>;
+export const RetroWindow = z.enum(T.RetroWindowValues) satisfies Codec<T.RetroWindow>;
 export const IssueRetroGetInput = z.object({
   window: z.exactOptional(RetroWindow),
-}) satisfies Codec<coreShapes.IssueRetroGetInput>;
+}) satisfies Codec<T.IssueRetroGetInput>;
 export const RetroDurationStats = z.object({
   sampleCount: z.number(),
   medianMs: z.exactOptional(z.number()),
   p90Ms: z.exactOptional(z.number()),
-}) satisfies Codec<coreShapes.RetroDurationStats>;
+}) satisfies Codec<T.RetroDurationStats>;
 export const RetroOverdueItem = z.object({
   id: IssueId,
   number: z.number(),
@@ -1944,7 +1922,7 @@ export const RetroOverdueItem = z.object({
   dueAt: z.number(),
   closedAt: z.exactOptional(z.number()),
   overdueMs: z.number(),
-}) satisfies Codec<coreShapes.RetroOverdueItem>;
+}) satisfies Codec<T.RetroOverdueItem>;
 export const RetroReworkItem = z.object({
   id: IssueId,
   number: z.number(),
@@ -1954,7 +1932,7 @@ export const RetroReworkItem = z.object({
   agent: z.exactOptional(z.string()),
   findingsCount: z.number(),
   unresolvedCount: z.number(),
-}) satisfies Codec<coreShapes.RetroReworkItem>;
+}) satisfies Codec<T.RetroReworkItem>;
 export const RetroBreakdownBucket = z.object({
   key: z.string(),
   totalCount: z.number(),
@@ -1963,7 +1941,7 @@ export const RetroBreakdownBucket = z.object({
   overdueCount: z.number(),
   reworkCount: z.number(),
   medianCycleMs: z.exactOptional(z.number()),
-}) satisfies Codec<coreShapes.RetroBreakdownBucket>;
+}) satisfies Codec<T.RetroBreakdownBucket>;
 export const IssueRetroReport = z.object({
   window: RetroWindow,
   generatedAt: z.number(),
@@ -1991,7 +1969,7 @@ export const IssueRetroReport = z.object({
   byRepo: z.array(RetroBreakdownBucket),
   byTag: z.array(RetroBreakdownBucket),
   byAgent: z.array(RetroBreakdownBucket),
-}) satisfies Codec<coreShapes.IssueRetroReport>;
+}) satisfies Codec<T.IssueRetroReport>;
 export const CronRequest = z.object({
   name: z.string(),
   text: z.string(),
@@ -2000,18 +1978,18 @@ export const CronRequest = z.object({
   repo: z.exactOptional(z.string()),
   when: CronWhen,
   tz: z.exactOptional(z.string()),
-}) satisfies Codec<cronShapes.CronRequest>;
+}) satisfies Codec<T.CronRequest>;
 export const CronUpdate = z.object({
   enabled: z.exactOptional(z.boolean()),
-}) satisfies Codec<cronShapes.CronUpdate>;
+}) satisfies Codec<T.CronUpdate>;
 export const CronUpdateInput = z.object({
   id: z.string(),
   enabled: z.exactOptional(z.boolean()),
-}) satisfies Codec<cronShapes.CronUpdateInput>;
+}) satisfies Codec<T.CronUpdateInput>;
 export const CronDeleteInput = z.object({
   id: z.string(),
-}) satisfies Codec<cronShapes.CronDeleteInput>;
-export const DebugTimelineLane = z.enum(debugShapes.DebugTimelineLaneValues) satisfies Codec<debugShapes.DebugTimelineLane>;
+}) satisfies Codec<T.CronDeleteInput>;
+export const DebugTimelineLane = z.enum(T.DebugTimelineLaneValues) satisfies Codec<T.DebugTimelineLane>;
 export const DebugTimelineEvent = z.object({
   id: z.number(),
   time: z.number(),
@@ -2022,19 +2000,19 @@ export const DebugTimelineEvent = z.object({
   summary: z.string(),
   detail: z.exactOptional(z.unknown()),
   slow: z.exactOptional(z.boolean()),
-}) satisfies Codec<debugShapes.DebugTimelineEvent>;
+}) satisfies Codec<T.DebugTimelineEvent>;
 export const DebugTimelineQuery = z.object({
   lane: z.exactOptional(DebugTimelineLane),
   afterId: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
   search: z.exactOptional(z.string()),
-}) satisfies Codec<debugShapes.DebugTimelineQuery>;
+}) satisfies Codec<T.DebugTimelineQuery>;
 export const DebugTimelinePage = z.object({
   events: z.array(DebugTimelineEvent),
   latestId: z.number(),
   dropped: z.number(),
-}) satisfies Codec<debugShapes.DebugTimelinePage>;
-export const DebugTrajectoryKind = z.enum(debugShapes.DebugTrajectoryKindValues) satisfies Codec<debugShapes.DebugTrajectoryKind>;
+}) satisfies Codec<T.DebugTimelinePage>;
+export const DebugTrajectoryKind = z.enum(T.DebugTrajectoryKindValues) satisfies Codec<T.DebugTrajectoryKind>;
 export const DebugTrajectorySummary = z.object({
   id: z.string(),
   kind: DebugTrajectoryKind,
@@ -2046,7 +2024,7 @@ export const DebugTrajectorySummary = z.object({
   hasVoyageRecord: z.boolean(),
   hasSilentError: z.boolean(),
   tokens: z.exactOptional(EventTokens),
-}) satisfies Codec<debugShapes.DebugTrajectorySummary>;
+}) satisfies Codec<T.DebugTrajectorySummary>;
 export const DebugTrajectoryRawEntry = z.object({
   seq: z.number(),
   time: z.number(),
@@ -2058,7 +2036,7 @@ export const DebugTrajectoryRawEntry = z.object({
   payload: z.exactOptional(z.string()),
   originalBytes: z.number(),
   truncated: z.boolean(),
-}) satisfies Codec<debugShapes.DebugTrajectoryRawEntry>;
+}) satisfies Codec<T.DebugTrajectoryRawEntry>;
 export const DebugTrajectoryTurn = z.object({
   index: z.number(),
   prompt: z.exactOptional(z.string()),
@@ -2070,7 +2048,7 @@ export const DebugTrajectoryTurn = z.object({
   tokens: z.exactOptional(EventTokens),
   silentErrors: z.array(z.string()),
   traceIds: z.array(z.number()),
-}) satisfies Codec<debugShapes.DebugTrajectoryTurn>;
+}) satisfies Codec<T.DebugTrajectoryTurn>;
 export const DebugTrajectorySubagentNode = z.object({
   id: z.string(),
   parentId: z.exactOptional(z.string()),
@@ -2084,7 +2062,7 @@ export const DebugTrajectorySubagentNode = z.object({
   startedAt: z.exactOptional(z.number()),
   endedAt: z.exactOptional(z.number()),
   traceIds: z.array(z.number()),
-}) satisfies Codec<debugShapes.DebugTrajectorySubagentNode>;
+}) satisfies Codec<T.DebugTrajectorySubagentNode>;
 export const DebugTrajectoryDetail = z.object({
   summary: DebugTrajectorySummary,
   systemPrompt: z.exactOptional(z.string()),
@@ -2092,16 +2070,16 @@ export const DebugTrajectoryDetail = z.object({
   subagentPaths: z.array(z.string()),
   subagentNodes: z.array(DebugTrajectorySubagentNode),
   voyageRecordCount: z.number(),
-}) satisfies Codec<debugShapes.DebugTrajectoryDetail>;
+}) satisfies Codec<T.DebugTrajectoryDetail>;
 export const DebugTrajectoryGetRequest = z.object({
   id: z.string(),
   kind: z.exactOptional(DebugTrajectoryKind),
-}) satisfies Codec<debugShapes.DebugTrajectoryGetRequest>;
+}) satisfies Codec<T.DebugTrajectoryGetRequest>;
 export const DebugTrajectoryExportRequest = z.object({
   id: z.string(),
   kind: z.exactOptional(DebugTrajectoryKind),
   outDir: z.exactOptional(z.string()),
-}) satisfies Codec<debugShapes.DebugTrajectoryExportRequest>;
+}) satisfies Codec<T.DebugTrajectoryExportRequest>;
 export const DebugTrajectoryExportResult = z.object({
   dir: z.string(),
   replaySpecPath: z.string(),
@@ -2112,14 +2090,14 @@ export const DebugTrajectoryExportResult = z.object({
   conversationsExported: z.number(),
   inspectCmd: z.string(),
   replayCmd: z.string(),
-}) satisfies Codec<debugShapes.DebugTrajectoryExportResult>;
+}) satisfies Codec<T.DebugTrajectoryExportResult>;
 export const DebugRuntimeSummary = z.object({
   id: z.string(),
   name: z.string(),
   installed: z.boolean(),
   ready: z.boolean(),
   version: z.exactOptional(z.string()),
-}) satisfies Codec<debugShapes.DebugRuntimeSummary>;
+}) satisfies Codec<T.DebugRuntimeSummary>;
 export const DebugOverview = z.object({
   channel: z.string(),
   version: z.string(),
@@ -2135,14 +2113,14 @@ export const DebugOverview = z.object({
   latestSeq: z.number(),
   lastFrameMs: z.exactOptional(z.number()),
   runtimes: z.array(DebugRuntimeSummary),
-}) satisfies Codec<debugShapes.DebugOverview>;
+}) satisfies Codec<T.DebugOverview>;
 export const DebugGraphClient = z.object({
   id: z.string(),
   kind: z.string(),
   label: z.string(),
   watches: z.array(z.string()),
   subscriptions: z.array(z.string()),
-}) satisfies Codec<debugShapes.DebugGraphClient>;
+}) satisfies Codec<T.DebugGraphClient>;
 export const DebugGraphSession = z.object({
   sessionId: z.string(),
   issueId: z.exactOptional(z.number()),
@@ -2151,20 +2129,20 @@ export const DebugGraphSession = z.object({
   status: z.string(),
   cwd: z.exactOptional(z.string()),
   kind: DebugTrajectoryKind,
-}) satisfies Codec<debugShapes.DebugGraphSession>;
+}) satisfies Codec<T.DebugGraphSession>;
 export const DebugGraph = z.object({
   clients: z.array(DebugGraphClient),
   sessions: z.array(DebugGraphSession),
-}) satisfies Codec<debugShapes.DebugGraph>;
+}) satisfies Codec<T.DebugGraph>;
 export const DebugCacheStat = z.object({
   name: z.string(),
   entries: z.number(),
   detail: z.exactOptional(z.string()),
-}) satisfies Codec<debugShapes.DebugCacheStat>;
+}) satisfies Codec<T.DebugCacheStat>;
 export const DebugCollabClock = z.object({
   peerId: z.string(),
   counter: z.number(),
-}) satisfies Codec<debugShapes.DebugCollabClock>;
+}) satisfies Codec<T.DebugCollabClock>;
 export const DebugCollabPresence = z.object({
   id: z.string(),
   name: z.string(),
@@ -2177,7 +2155,7 @@ export const DebugCollabPresence = z.object({
   endOffset: z.exactOptional(z.number()),
   sessionId: z.exactOptional(z.string()),
   updatedAt: z.number(),
-}) satisfies Codec<debugShapes.DebugCollabPresence>;
+}) satisfies Codec<T.DebugCollabPresence>;
 export const DebugCollabNoteState = z.object({
   noteId: z.string(),
   title: z.string(),
@@ -2192,7 +2170,7 @@ export const DebugCollabNoteState = z.object({
   presenceCount: z.number(),
   presence: z.array(DebugCollabPresence),
   updatedAt: z.number(),
-}) satisfies Codec<debugShapes.DebugCollabNoteState>;
+}) satisfies Codec<T.DebugCollabNoteState>;
 export const DebugStateCounts = z.object({
   issues: z.number(),
   sessions: z.number(),
@@ -2202,7 +2180,7 @@ export const DebugStateCounts = z.object({
   notes: z.number(),
   inbox: z.number(),
   mediaJobs: z.number(),
-}) satisfies Codec<debugShapes.DebugStateCounts>;
+}) satisfies Codec<T.DebugStateCounts>;
 export const DebugStateCache = z.object({
   seq: z.number(),
   sliceSeqs: z.record(z.string(), z.number()),
@@ -2210,19 +2188,19 @@ export const DebugStateCache = z.object({
   counts: DebugStateCounts,
   caches: z.array(DebugCacheStat),
   collab: z.array(DebugCollabNoteState),
-}) satisfies Codec<debugShapes.DebugStateCache>;
+}) satisfies Codec<T.DebugStateCache>;
 export const DebugOverrideConfig = z.object({
   rpcDelayMs: z.number(),
   sliceDelayMs: z.number(),
   targetFilter: z.exactOptional(z.string()),
   disconnectTopic: z.exactOptional(z.string()),
-}) satisfies Codec<debugShapes.DebugOverrideConfig>;
+}) satisfies Codec<T.DebugOverrideConfig>;
 export const DebugBundleResult = z.object({
   path: z.string(),
   sizeBytes: z.number(),
   files: z.array(z.string()),
   redactedCount: z.number(),
-}) satisfies Codec<debugShapes.DebugBundleResult>;
+}) satisfies Codec<T.DebugBundleResult>;
 export const DebugSnapshot = z.object({
   overview: DebugOverview,
   routes: z.unknown(),
@@ -2230,14 +2208,26 @@ export const DebugSnapshot = z.object({
   graph: DebugGraph,
   stateCache: DebugStateCache,
   recentTimeline: z.array(DebugTimelineEvent),
-}) satisfies Codec<debugShapes.DebugSnapshot>;
-export const AchievementCategory = z.enum(gameShapes.AchievementCategoryValues) satisfies Codec<gameShapes.AchievementCategory>;
+}) satisfies Codec<T.DebugSnapshot>;
+export const Caller = z.enum(T.CallerValues) satisfies Codec<T.Caller>;
+export const ApiErrorKind = z.enum(T.ApiErrorKindValues) satisfies Codec<T.ApiErrorKind>;
+export const VoiceFix = z.enum(T.VoiceFixValues) satisfies Codec<T.VoiceFix>;
+export const Next = z.object({
+  say: z.string(),
+  run: z.exactOptional(z.array(z.string())),
+}) satisfies Codec<T.Next>;
+export const ApiErrorDetail = z.object({
+  next: z.exactOptional(z.array(Next)),
+  settings: z.exactOptional(VoiceFix),
+}) satisfies Codec<T.ApiErrorDetail>;
+export const BizErrorCode = z.union([z.literal(100001), z.literal(100002), z.literal(100003), z.literal(100004), z.literal(100005), z.literal(100006), z.literal(100007), z.literal(100008), z.literal(100009), z.literal(100010), z.literal(100011), z.literal(200001), z.literal(200002), z.literal(200003), z.literal(200004), z.literal(200005), z.literal(200006), z.literal(300001), z.literal(300002), z.literal(300003), z.literal(300004), z.literal(400001), z.literal(400002), z.literal(400003), z.literal(400004), z.literal(400005), z.literal(400006), z.literal(400007), z.literal(400008), z.literal(500001), z.literal(500002), z.literal(500003), z.literal(500004), z.literal(500005), z.literal(500006), z.literal(600001), z.literal(600002), z.literal(600005), z.literal(600006), z.literal(600007), z.literal(600008), z.literal(600009), z.literal(700001), z.literal(700002), z.literal(700004), z.literal(700005), z.literal(700006), z.literal(700007)]) satisfies Codec<T.BizErrorCode>;
+export const AchievementCategory = z.enum(T.AchievementCategoryValues) satisfies Codec<T.AchievementCategory>;
 export const AchievementTier = z.object({
   need: z.number(),
   title: z.string(),
   coins: z.number(),
   reached: z.string(),
-}) satisfies Codec<gameShapes.AchievementTier>;
+}) satisfies Codec<T.AchievementTier>;
 export const Achievement = z.object({
   id: z.string(),
   category: AchievementCategory,
@@ -2246,36 +2236,36 @@ export const Achievement = z.object({
   unit: z.exactOptional(z.string()),
   wearable: z.boolean(),
   tiers: z.array(AchievementTier),
-}) satisfies Codec<gameShapes.Achievement>;
+}) satisfies Codec<T.Achievement>;
 export const AchievementStanding = z.object({
   id: z.string(),
   tier: z.number(),
   count: z.number(),
   next: z.exactOptional(z.number()),
-}) satisfies Codec<gameShapes.AchievementStanding>;
+}) satisfies Codec<T.AchievementStanding>;
 export const AchievementList = z.object({
   items: z.array(Achievement),
   standings: z.array(AchievementStanding),
-}) satisfies Codec<gameShapes.AchievementList>;
-export const ShopItemKind = z.enum(gameShapes.ShopItemKindValues) satisfies Codec<gameShapes.ShopItemKind>;
+}) satisfies Codec<T.AchievementList>;
+export const ShopItemKind = z.enum(T.ShopItemKindValues) satisfies Codec<T.ShopItemKind>;
 export const YardDecorationPlacement = z.object({
   asset: z.string(),
   x: z.number(),
   z: z.number(),
   yawDeg: z.number(),
   scale: z.number(),
-}) satisfies Codec<gameShapes.YardDecorationPlacement>;
+}) satisfies Codec<T.YardDecorationPlacement>;
 export const TemplateBlank = z.object({
   start: z.number(),
   end: z.number(),
-}) satisfies Codec<repoShapes.TemplateBlank>;
+}) satisfies Codec<T.TemplateBlank>;
 export const IssueTemplate = z.object({
   id: z.string(),
   title: z.string(),
   done: z.string(),
   text: z.string(),
   blank: z.exactOptional(TemplateBlank),
-}) satisfies Codec<repoShapes.IssueTemplate>;
+}) satisfies Codec<T.IssueTemplate>;
 export const ShopItem = z.object({
   id: z.string(),
   kind: ShopItemKind,
@@ -2285,15 +2275,15 @@ export const ShopItem = z.object({
   owned: z.boolean(),
   decoration: z.exactOptional(YardDecorationPlacement),
   template: z.exactOptional(IssueTemplate),
-}) satisfies Codec<gameShapes.ShopItem>;
+}) satisfies Codec<T.ShopItem>;
 export const FarmShopView = z.object({
   coins: z.number(),
   items: z.array(ShopItem),
   daily: DailyTaskBoard,
-}) satisfies Codec<gameShapes.FarmShopView>;
+}) satisfies Codec<T.FarmShopView>;
 export const ShopPurchaseRequest = z.object({
   id: z.string(),
-}) satisfies Codec<gameShapes.ShopPurchaseRequest>;
+}) satisfies Codec<T.ShopPurchaseRequest>;
 export const LedgerEntryHarvested = z.object({
   kind: z.literal("harvested"),
   at: z.number(),
@@ -2304,75 +2294,75 @@ export const LedgerEntryHarvested = z.object({
   commits: z.number(),
   cny: z.exactOptional(z.number()),
   runs: z.number(),
-}) satisfies Codec<gameShapes.LedgerEntryHarvested>;
+}) satisfies Codec<T.LedgerEntryHarvested>;
 export const LedgerEntryFailed = z.object({
   kind: z.literal("failed"),
   at: z.number(),
   session: SessionId,
   agent: z.exactOptional(z.string()),
-}) satisfies Codec<gameShapes.LedgerEntryFailed>;
+}) satisfies Codec<T.LedgerEntryFailed>;
 export const LedgerEntryConflicted = z.object({
   kind: z.literal("conflicted"),
   at: z.number(),
   session: SessionId,
-}) satisfies Codec<gameShapes.LedgerEntryConflicted>;
+}) satisfies Codec<T.LedgerEntryConflicted>;
 export const LedgerEntryTold = z.object({
   kind: z.literal("told"),
   at: z.number(),
   session: SessionId,
-}) satisfies Codec<gameShapes.LedgerEntryTold>;
+}) satisfies Codec<T.LedgerEntryTold>;
 export const LedgerEntryReviewed = z.object({
   kind: z.literal("reviewed"),
   at: z.number(),
   session: SessionId,
-}) satisfies Codec<gameShapes.LedgerEntryReviewed>;
+}) satisfies Codec<T.LedgerEntryReviewed>;
 export const LedgerEntryFamily = z.object({
   kind: z.literal("family"),
   at: z.number(),
   issue: IssueId,
   merged: z.number(),
   parallel: z.boolean(),
-}) satisfies Codec<gameShapes.LedgerEntryFamily>;
+}) satisfies Codec<T.LedgerEntryFamily>;
 export const LedgerEntryHandoff = z.object({
   kind: z.literal("handoff"),
   at: z.number(),
   session: SessionId,
   to: z.string(),
-}) satisfies Codec<gameShapes.LedgerEntryHandoff>;
+}) satisfies Codec<T.LedgerEntryHandoff>;
 export const LedgerEntryCalled = z.object({
   kind: z.literal("called"),
   at: z.number(),
   session: SessionId,
-}) satisfies Codec<gameShapes.LedgerEntryCalled>;
+}) satisfies Codec<T.LedgerEntryCalled>;
 export const LedgerEntryHired = z.object({
   kind: z.literal("hired"),
   at: z.number(),
   session: SessionId,
   agent: z.exactOptional(z.string()),
-}) satisfies Codec<gameShapes.LedgerEntryHired>;
-export const LedgerEntryMomentKind = z.enum(gameShapes.LedgerEntryMomentKindValues) satisfies Codec<gameShapes.LedgerEntryMomentKind>;
+}) satisfies Codec<T.LedgerEntryHired>;
+export const LedgerEntryMomentKind = z.enum(T.LedgerEntryMomentKindValues) satisfies Codec<T.LedgerEntryMomentKind>;
 export const LedgerEntryMoment = z.object({
   kind: z.union([z.literal("opened"), z.literal("split"), z.literal("voice"), z.literal("busy6")]),
   at: z.number(),
-}) satisfies Codec<gameShapes.LedgerEntryMoment>;
+}) satisfies Codec<T.LedgerEntryMoment>;
 export const LedgerEntryLevel = z.object({
   kind: z.literal("level"),
   at: z.number(),
   level: z.number(),
-}) satisfies Codec<gameShapes.LedgerEntryLevel>;
+}) satisfies Codec<T.LedgerEntryLevel>;
 export const LedgerEntryTitled = z.object({
   kind: z.literal("titled"),
   at: z.number(),
   achievement: z.exactOptional(z.string()),
   tier: z.exactOptional(z.number()),
-}) satisfies Codec<gameShapes.LedgerEntryTitled>;
+}) satisfies Codec<T.LedgerEntryTitled>;
 export const LedgerEntryPurchased = z.object({
   kind: z.literal("purchased"),
   at: z.number(),
   itemId: z.string(),
   itemKind: ShopItemKind,
   price: z.number(),
-}) satisfies Codec<gameShapes.LedgerEntryPurchased>;
+}) satisfies Codec<T.LedgerEntryPurchased>;
 export const LedgerEntryDailySettled = z.object({
   kind: z.literal("dailySettled"),
   at: z.number(),
@@ -2380,36 +2370,36 @@ export const LedgerEntryDailySettled = z.object({
   taskId: z.string(),
   taskKind: DailyTaskKind,
   coins: z.number(),
-}) satisfies Codec<gameShapes.LedgerEntryDailySettled>;
+}) satisfies Codec<T.LedgerEntryDailySettled>;
 export const LedgerEntryCheckPassed = z.object({
   kind: z.literal("checkPassed"),
   at: z.number(),
   key: z.string(),
-}) satisfies Codec<gameShapes.LedgerEntryCheckPassed>;
+}) satisfies Codec<T.LedgerEntryCheckPassed>;
 export const LedgerEntryReviewCompleted = z.object({
   kind: z.literal("reviewCompleted"),
   at: z.number(),
   key: z.string(),
   passed: z.boolean(),
-}) satisfies Codec<gameShapes.LedgerEntryReviewCompleted>;
+}) satisfies Codec<T.LedgerEntryReviewCompleted>;
 export const LedgerEntryDelivered = z.object({
   kind: z.literal("delivered"),
   at: z.number(),
   issue: IssueId,
   clean: z.boolean(),
-}) satisfies Codec<gameShapes.LedgerEntryDelivered>;
-export const LedgerEntry = z.union([LedgerEntryHarvested, LedgerEntryFailed, LedgerEntryConflicted, LedgerEntryTold, LedgerEntryReviewed, LedgerEntryFamily, LedgerEntryHandoff, LedgerEntryCalled, LedgerEntryHired, LedgerEntryMoment, LedgerEntryLevel, LedgerEntryTitled, LedgerEntryPurchased, LedgerEntryDailySettled, LedgerEntryCheckPassed, LedgerEntryReviewCompleted, LedgerEntryDelivered]) satisfies Codec<gameShapes.LedgerEntry>;
+}) satisfies Codec<T.LedgerEntryDelivered>;
+export const LedgerEntry = z.union([LedgerEntryHarvested, LedgerEntryFailed, LedgerEntryConflicted, LedgerEntryTold, LedgerEntryReviewed, LedgerEntryFamily, LedgerEntryHandoff, LedgerEntryCalled, LedgerEntryHired, LedgerEntryMoment, LedgerEntryLevel, LedgerEntryTitled, LedgerEntryPurchased, LedgerEntryDailySettled, LedgerEntryCheckPassed, LedgerEntryReviewCompleted, LedgerEntryDelivered]) satisfies Codec<T.LedgerEntry>;
 export const ChooseTitleRequest = z.object({
   achievement: z.exactOptional(z.string()),
   tier: z.exactOptional(z.number()),
-}) satisfies Codec<gameShapes.ChooseTitleRequest>;
-export const HostPanel = z.enum(hostShapes.HostPanelValues) satisfies Codec<hostShapes.HostPanel>;
-export const HostRailRunningState = z.enum(hostShapes.HostRailRunningStateValues) satisfies Codec<hostShapes.HostRailRunningState>;
+}) satisfies Codec<T.ChooseTitleRequest>;
+export const HostPanel = z.enum(T.HostPanelValues) satisfies Codec<T.HostPanel>;
+export const HostRailRunningState = z.enum(T.HostRailRunningStateValues) satisfies Codec<T.HostRailRunningState>;
 export const HostRailWorktree = z.object({
   path: z.string(),
   branch: z.exactOptional(z.string()),
   main: z.boolean(),
-}) satisfies Codec<hostShapes.HostRailWorktree>;
+}) satisfies Codec<T.HostRailWorktree>;
 export const HostRailTab = z.object({
   id: z.number(),
   title: z.string(),
@@ -2420,7 +2410,7 @@ export const HostRailTab = z.object({
   runningAgent: z.exactOptional(z.string()),
   runningLabel: z.exactOptional(z.string()),
   attention: z.exactOptional(z.boolean()),
-}) satisfies Codec<hostShapes.HostRailTab>;
+}) satisfies Codec<T.HostRailTab>;
 export const HostRailProject = z.object({
   id: z.number(),
   name: z.string(),
@@ -2434,13 +2424,13 @@ export const HostRailProject = z.object({
   mainRoot: z.exactOptional(z.string()),
   worktrees: z.exactOptional(z.array(HostRailWorktree)),
   tabs: z.exactOptional(z.array(HostRailTab)),
-}) satisfies Codec<hostShapes.HostRailProject>;
+}) satisfies Codec<T.HostRailProject>;
 export const HostRailFrame = z.object({
   projects: z.array(HostRailProject),
   panel: HostPanel,
   inspectorOpen: z.exactOptional(z.boolean()),
-}) satisfies Codec<hostShapes.HostRailFrame>;
-export const HostTreeItem: Codec<hostShapes.HostTreeItem> = z.lazy((): Codec<hostShapes.HostTreeItem> => z.object({
+}) satisfies Codec<T.HostRailFrame>;
+export const HostTreeItem: Codec<T.HostTreeItem> = z.lazy((): Codec<T.HostTreeItem> => z.object({
   id: z.string(),
   label: z.string(),
   tone: z.string(),
@@ -2456,17 +2446,17 @@ export const HostFileTreeFrame = z.object({
   expanded: z.exactOptional(z.array(z.string())),
   selected: z.exactOptional(z.string()),
   loading: z.exactOptional(z.boolean()),
-}) satisfies Codec<hostShapes.HostFileTreeFrame>;
+}) satisfies Codec<T.HostFileTreeFrame>;
 export const HostGitFileRow = z.object({
   path: z.string(),
   code: z.string(),
   tone: z.string(),
-}) satisfies Codec<hostShapes.HostGitFileRow>;
+}) satisfies Codec<T.HostGitFileRow>;
 export const HostGitBranch = z.object({
   name: z.string(),
   head: z.boolean(),
   upstream: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostGitBranch>;
+}) satisfies Codec<T.HostGitBranch>;
 export const HostGitWorktree = z.object({
   path: z.string(),
   branch: z.exactOptional(z.string()),
@@ -2478,14 +2468,14 @@ export const HostGitWorktree = z.object({
   ahead: z.number(),
   behind: z.number(),
   summary: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostGitWorktree>;
+}) satisfies Codec<T.HostGitWorktree>;
 export const HostGitCommit = z.object({
   id: z.string(),
   short: z.string(),
   summary: z.string(),
   author: z.string(),
   time: z.number(),
-}) satisfies Codec<hostShapes.HostGitCommit>;
+}) satisfies Codec<T.HostGitCommit>;
 export const HostGitPanelFrame = z.object({
   repo: z.boolean(),
   branch: z.exactOptional(z.string()),
@@ -2501,35 +2491,35 @@ export const HostGitPanelFrame = z.object({
   log: z.exactOptional(z.array(HostGitCommit)),
   error: z.exactOptional(z.string()),
   busy: z.boolean(),
-}) satisfies Codec<hostShapes.HostGitPanelFrame>;
-export const HostPaletteMode = z.enum(hostShapes.HostPaletteModeValues) satisfies Codec<hostShapes.HostPaletteMode>;
+}) satisfies Codec<T.HostGitPanelFrame>;
+export const HostPaletteMode = z.enum(T.HostPaletteModeValues) satisfies Codec<T.HostPaletteMode>;
 export const HostPaletteCommand = z.object({
   id: z.string(),
   label: z.string(),
   detail: z.exactOptional(z.string()),
   group: z.string(),
   shortcut: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostPaletteCommand>;
+}) satisfies Codec<T.HostPaletteCommand>;
 export const HostPaletteFileMatch = z.object({
   id: z.string(),
   label: z.string(),
   detail: z.string(),
   indices: z.array(z.number()),
-}) satisfies Codec<hostShapes.HostPaletteFileMatch>;
+}) satisfies Codec<T.HostPaletteFileMatch>;
 export const HostPaletteSearchHit = z.object({
   id: z.string(),
   label: z.string(),
   detail: z.string(),
   ranges: z.array(z.tuple([z.number(), z.number()])),
-}) satisfies Codec<hostShapes.HostPaletteSearchHit>;
-export const HostPaletteItem = z.union([HostPaletteCommand, HostPaletteFileMatch, HostPaletteSearchHit]) satisfies Codec<hostShapes.HostPaletteItem>;
+}) satisfies Codec<T.HostPaletteSearchHit>;
+export const HostPaletteItem = z.union([HostPaletteCommand, HostPaletteFileMatch, HostPaletteSearchHit]) satisfies Codec<T.HostPaletteItem>;
 export const HostPaletteFrame = z.object({
   mode: HostPaletteMode,
   query: z.string(),
   items: z.array(HostPaletteItem),
   loading: z.boolean(),
   note: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostPaletteFrame>;
+}) satisfies Codec<T.HostPaletteFrame>;
 export const HostAction = z.discriminatedUnion("type", [z.object({
   type: z.literal("dismiss_farm_form"),
 }), z.object({
@@ -2707,12 +2697,12 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   type: z.literal("devtools_jump_source"),
   path: z.string(),
   line: z.exactOptional(z.number()),
-})]) satisfies Codec<hostShapes.HostAction>;
-export const HostThemeChoice = z.enum(hostShapes.HostThemeChoiceValues) satisfies Codec<hostShapes.HostThemeChoice>;
-export const HostMotionChoice = z.enum(hostShapes.HostMotionChoiceValues) satisfies Codec<hostShapes.HostMotionChoice>;
-export const HostOpeningPhase = z.enum(hostShapes.HostOpeningPhaseValues) satisfies Codec<hostShapes.HostOpeningPhase>;
-export const DesktopConnectionMode = z.enum(hostShapes.DesktopConnectionModeValues) satisfies Codec<hostShapes.DesktopConnectionMode>;
-export const DesktopConnectionSource = z.enum(hostShapes.DesktopConnectionSourceValues) satisfies Codec<hostShapes.DesktopConnectionSource>;
+})]) satisfies Codec<T.HostAction>;
+export const HostThemeChoice = z.enum(T.HostThemeChoiceValues) satisfies Codec<T.HostThemeChoice>;
+export const HostMotionChoice = z.enum(T.HostMotionChoiceValues) satisfies Codec<T.HostMotionChoice>;
+export const HostOpeningPhase = z.enum(T.HostOpeningPhaseValues) satisfies Codec<T.HostOpeningPhase>;
+export const DesktopConnectionMode = z.enum(T.DesktopConnectionModeValues) satisfies Codec<T.DesktopConnectionMode>;
+export const DesktopConnectionSource = z.enum(T.DesktopConnectionSourceValues) satisfies Codec<T.DesktopConnectionSource>;
 export const DesktopConnectionSnapshot = z.object({
   activeMode: DesktopConnectionMode,
   activeUrl: z.exactOptional(z.string()),
@@ -2723,90 +2713,90 @@ export const DesktopConnectionSnapshot = z.object({
   tokenHint: z.exactOptional(z.string()),
   source: DesktopConnectionSource,
   restartRequired: z.boolean(),
-}) satisfies Codec<hostShapes.DesktopConnectionSnapshot>;
+}) satisfies Codec<T.DesktopConnectionSnapshot>;
 export const ConnectionSaveRequest = z.object({
   url: z.string(),
   token: z.exactOptional(z.string()),
   pairCode: z.exactOptional(z.string()),
   deviceName: z.exactOptional(z.string()),
   label: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.ConnectionSaveRequest>;
-export const HostSoundName = z.enum(hostShapes.HostSoundNameValues) satisfies Codec<hostShapes.HostSoundName>;
+}) satisfies Codec<T.ConnectionSaveRequest>;
+export const HostSoundName = z.enum(T.HostSoundNameValues) satisfies Codec<T.HostSoundName>;
 export const HostFontPayload = z.object({
   monoFont: z.exactOptional(z.string()),
   terminalFontSize: z.exactOptional(z.number()),
   uiFontSize: z.exactOptional(z.number()),
-}) satisfies Codec<hostShapes.HostFontPayload>;
-export const HostIslandTriggerMode = z.enum(hostShapes.HostIslandTriggerModeValues) satisfies Codec<hostShapes.HostIslandTriggerMode>;
-export const HostIslandCompactStyle = z.enum(hostShapes.HostIslandCompactStyleValues) satisfies Codec<hostShapes.HostIslandCompactStyle>;
-export const HostIslandAgentVisibility = z.enum(hostShapes.HostIslandAgentVisibilityValues) satisfies Codec<hostShapes.HostIslandAgentVisibility>;
+}) satisfies Codec<T.HostFontPayload>;
+export const HostIslandTriggerMode = z.enum(T.HostIslandTriggerModeValues) satisfies Codec<T.HostIslandTriggerMode>;
+export const HostIslandCompactStyle = z.enum(T.HostIslandCompactStyleValues) satisfies Codec<T.HostIslandCompactStyle>;
+export const HostIslandAgentVisibility = z.enum(T.HostIslandAgentVisibilityValues) satisfies Codec<T.HostIslandAgentVisibility>;
 export const HostIslandAgentPolicy = z.object({
   visibility: z.exactOptional(HostIslandAgentVisibility),
   ringTone: z.exactOptional(z.string()),
   showRuntimeBadge: z.exactOptional(z.boolean()),
-}) satisfies Codec<hostShapes.HostIslandAgentPolicy>;
+}) satisfies Codec<T.HostIslandAgentPolicy>;
 export const HostIslandPayload = z.object({
   enabled: z.exactOptional(z.boolean()),
   triggerMode: z.exactOptional(HostIslandTriggerMode),
   compactStyle: z.exactOptional(HostIslandCompactStyle),
   redactDetails: z.exactOptional(z.boolean()),
   agentPolicies: z.exactOptional(z.record(z.string(), HostIslandAgentPolicy)),
-}) satisfies Codec<hostShapes.HostIslandPayload>;
+}) satisfies Codec<T.HostIslandPayload>;
 export const HostNotifyPayload = z.object({
   title: z.string(),
   body: z.string(),
-}) satisfies Codec<hostShapes.HostNotifyPayload>;
+}) satisfies Codec<T.HostNotifyPayload>;
 export const HostTrayPayload = z.object({
   title: z.string(),
   lines: z.array(z.string()),
-}) satisfies Codec<hostShapes.HostTrayPayload>;
+}) satisfies Codec<T.HostTrayPayload>;
 export const HostOpeningPayload = z.object({
   phase: HostOpeningPhase,
   progress: z.number(),
-}) satisfies Codec<hostShapes.HostOpeningPayload>;
+}) satisfies Codec<T.HostOpeningPayload>;
 export const HostOpenTerminalPayload = z.object({
   cwd: z.string(),
   title: z.exactOptional(z.string()),
   command: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostOpenTerminalPayload>;
+}) satisfies Codec<T.HostOpenTerminalPayload>;
 export const HostOpenUrlPayload = z.object({
   url: z.string(),
-}) satisfies Codec<hostShapes.HostOpenUrlPayload>;
+}) satisfies Codec<T.HostOpenUrlPayload>;
 export const HostOpenFilePayload = z.object({
   path: z.string(),
   worktree: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostOpenFilePayload>;
+}) satisfies Codec<T.HostOpenFilePayload>;
 export const HostSaveFilePayload = z.object({
   path: z.string(),
   name: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostSaveFilePayload>;
+}) satisfies Codec<T.HostSaveFilePayload>;
 export const HostIdPayload = z.object({
   id: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostIdPayload>;
+}) satisfies Codec<T.HostIdPayload>;
 export const HostVoiceMutePayload = z.object({
   id: z.exactOptional(z.string()),
   muted: z.boolean(),
-}) satisfies Codec<hostShapes.HostVoiceMutePayload>;
+}) satisfies Codec<T.HostVoiceMutePayload>;
 export const HostPlayAudioPayload = z.object({
   path: z.string(),
   position: z.exactOptional(z.number()),
-}) satisfies Codec<hostShapes.HostPlayAudioPayload>;
+}) satisfies Codec<T.HostPlayAudioPayload>;
 export const HostPlaySoundPayload = z.object({
   name: HostSoundName,
-}) satisfies Codec<hostShapes.HostPlaySoundPayload>;
+}) satisfies Codec<T.HostPlaySoundPayload>;
 export const HostReadFilePayload = z.object({
   path: z.string(),
-}) satisfies Codec<hostShapes.HostReadFilePayload>;
+}) satisfies Codec<T.HostReadFilePayload>;
 export const HostSha256Payload = z.object({
   text: z.string(),
-}) satisfies Codec<hostShapes.HostSha256Payload>;
+}) satisfies Codec<T.HostSha256Payload>;
 export const HostRandomBytesPayload = z.object({
   length: z.number(),
-}) satisfies Codec<hostShapes.HostRandomBytesPayload>;
+}) satisfies Codec<T.HostRandomBytesPayload>;
 export const HostQrPayload = z.object({
   text: z.string(),
   border: z.exactOptional(z.number()),
-}) satisfies Codec<hostShapes.HostQrPayload>;
+}) satisfies Codec<T.HostQrPayload>;
 export const NoteAppletInfo = z.object({
   noteId: z.string(),
   noteType: z.string(),
@@ -2815,31 +2805,31 @@ export const NoteAppletInfo = z.object({
   bundlePath: z.string(),
   alwaysOnTop: z.boolean(),
   installed: z.boolean(),
-}) satisfies Codec<hostShapes.NoteAppletInfo>;
+}) satisfies Codec<T.NoteAppletInfo>;
 export const HostAppletInstallPayload = z.object({
   noteId: z.string(),
   noteType: z.string(),
   appName: z.string(),
   alwaysOnTop: z.boolean(),
-}) satisfies Codec<hostShapes.HostAppletInstallPayload>;
+}) satisfies Codec<T.HostAppletInstallPayload>;
 export const HostAppletIdPayload = z.object({
   noteId: z.string(),
-}) satisfies Codec<hostShapes.HostAppletIdPayload>;
+}) satisfies Codec<T.HostAppletIdPayload>;
 export const AppletRemoveResult = z.object({
   removed: z.boolean(),
   bundlePath: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.AppletRemoveResult>;
+}) satisfies Codec<T.AppletRemoveResult>;
 export const AppletOpenResult = z.object({
   opened: z.boolean(),
   bundlePath: z.string(),
-}) satisfies Codec<hostShapes.AppletOpenResult>;
+}) satisfies Codec<T.AppletOpenResult>;
 export const HostCaptureWebViewPayload = z.object({
   width: z.exactOptional(z.number()),
   height: z.exactOptional(z.number()),
-}) satisfies Codec<hostShapes.HostCaptureWebViewPayload>;
+}) satisfies Codec<T.HostCaptureWebViewPayload>;
 export const HostVdpDiscoverPayload = z.object({
   extraHomes: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<hostShapes.HostVdpDiscoverPayload>;
+}) satisfies Codec<T.HostVdpDiscoverPayload>;
 export const HostVdpCallPayload = z.object({
   wsUrl: z.exactOptional(z.string()),
   port: z.exactOptional(z.number()),
@@ -2848,36 +2838,36 @@ export const HostVdpCallPayload = z.object({
   params: z.exactOptional(z.unknown()),
   sessionId: z.exactOptional(z.string()),
   timeoutMs: z.exactOptional(z.number()),
-}) satisfies Codec<hostShapes.HostVdpCallPayload>;
+}) satisfies Codec<T.HostVdpCallPayload>;
 export const HostCapturedImage = z.object({
   mime: z.string(),
   data: z.string(),
   width: z.number(),
   height: z.number(),
-}) satisfies Codec<hostShapes.HostCapturedImage>;
+}) satisfies Codec<T.HostCapturedImage>;
 export const HostCommandLineState = z.object({
   command: z.string(),
   link: z.string(),
   installed: z.boolean(),
   onPath: z.boolean(),
   taken: z.boolean(),
-}) satisfies Codec<hostShapes.HostCommandLineState>;
+}) satisfies Codec<T.HostCommandLineState>;
 export const QrMatrix = z.object({
   size: z.number(),
   rows: z.array(z.string()),
-}) satisfies Codec<hostShapes.QrMatrix>;
+}) satisfies Codec<T.QrMatrix>;
 export const HostLocalFile = z.object({
   path: z.string(),
   name: z.string(),
   type: z.string(),
   size: z.number(),
-}) satisfies Codec<hostShapes.HostLocalFile>;
+}) satisfies Codec<T.HostLocalFile>;
 export const HostLocalFolder = z.object({
   path: z.string(),
   name: z.string(),
   git: z.boolean(),
-}) satisfies Codec<hostShapes.HostLocalFolder>;
-export const HostLiveVoicePhase = z.enum(hostShapes.HostLiveVoicePhaseValues) satisfies Codec<hostShapes.HostLiveVoicePhase>;
+}) satisfies Codec<T.HostLocalFolder>;
+export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
 export const HostLiveVoiceState = z.object({
   phase: HostLiveVoicePhase,
   muted: z.boolean(),
@@ -2885,8 +2875,8 @@ export const HostLiveVoiceState = z.object({
   problem: z.string().nullable(),
   heard: z.string(),
   said: z.string(),
-}) satisfies Codec<hostShapes.HostLiveVoiceState>;
-export const HostAsrPhase = z.enum(hostShapes.HostAsrPhaseValues) satisfies Codec<hostShapes.HostAsrPhase>;
+}) satisfies Codec<T.HostLiveVoiceState>;
+export const HostAsrPhase = z.enum(T.HostAsrPhaseValues) satisfies Codec<T.HostAsrPhase>;
 export const HostAsrState = z.object({
   phase: HostAsrPhase,
   micLevel: z.number(),
@@ -2894,16 +2884,16 @@ export const HostAsrState = z.object({
   partial: z.string(),
   rawText: z.exactOptional(z.string()),
   problem: z.string().nullable(),
-}) satisfies Codec<hostShapes.HostAsrState>;
-export const HostSpeechAudioPhase = z.enum(hostShapes.HostSpeechAudioPhaseValues) satisfies Codec<hostShapes.HostSpeechAudioPhase>;
+}) satisfies Codec<T.HostAsrState>;
+export const HostSpeechAudioPhase = z.enum(T.HostSpeechAudioPhaseValues) satisfies Codec<T.HostSpeechAudioPhase>;
 export const HostSpeechAudioState = z.object({
   phase: HostSpeechAudioPhase,
   problem: z.string().nullable(),
-}) satisfies Codec<hostShapes.HostSpeechAudioState>;
+}) satisfies Codec<T.HostSpeechAudioState>;
 export const HostPhoneCallLog = z.object({
   call: InboxItem,
   answered: z.boolean(),
-}) satisfies Codec<hostShapes.HostPhoneCallLog>;
+}) satisfies Codec<T.HostPhoneCallLog>;
 export const HostViewParams = z.object({
   view: z.exactOptional(z.string()),
   locale: z.exactOptional(Locale),
@@ -2913,7 +2903,7 @@ export const HostViewParams = z.object({
   assetsDir: z.exactOptional(z.string()),
   globalShell: z.exactOptional(z.boolean()),
   connectionMode: z.exactOptional(DesktopConnectionMode),
-}) satisfies Codec<hostShapes.HostViewParams>;
+}) satisfies Codec<T.HostViewParams>;
 export const HostChatPaneParams = z.object({
   tabId: z.number(),
   cwd: z.string(),
@@ -2921,7 +2911,7 @@ export const HostChatPaneParams = z.object({
   sessionId: z.string(),
   runtime: z.string(),
   title: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostChatPaneParams>;
+}) satisfies Codec<T.HostChatPaneParams>;
 export const HostFarmFormParams = z.object({
   repo: z.string(),
   station: z.exactOptional(z.number()),
@@ -2932,21 +2922,21 @@ export const HostFarmFormParams = z.object({
   helperName: z.exactOptional(z.string()),
   helperRole: z.exactOptional(z.string()),
   agentId: z.exactOptional(z.string()),
-}) satisfies Codec<hostShapes.HostFarmFormParams>;
+}) satisfies Codec<T.HostFarmFormParams>;
 export const HostFarmCalls = z.object({
   open: z.boolean(),
   narrow: z.boolean(),
   ringing: InboxItem.nullable(),
   missed: z.array(InboxItem),
   log: z.array(HostPhoneCallLog),
-}) satisfies Codec<hostShapes.HostFarmCalls>;
+}) satisfies Codec<T.HostFarmCalls>;
 export const HostFarmPhoneParams = z.object({
   unfolded: z.boolean(),
   calls: HostFarmCalls,
-}) satisfies Codec<hostShapes.HostFarmPhoneParams>;
+}) satisfies Codec<T.HostFarmPhoneParams>;
 export const HostDevToolsParams = z.object({
   detached: z.boolean(),
-}) satisfies Codec<hostShapes.HostDevToolsParams>;
+}) satisfies Codec<T.HostDevToolsParams>;
 export const HostOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("host.info"),
 }), z.object({
@@ -3076,15 +3066,15 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.vdpCall"),
   payload: HostVdpCallPayload,
-})]) satisfies Codec<hostShapes.HostOp>;
-export const IssueStatusTone = z.enum(issueShapes.IssueStatusToneValues) satisfies Codec<issueShapes.IssueStatusTone>;
+})]) satisfies Codec<T.HostOp>;
+export const IssueStatusTone = z.enum(T.IssueStatusToneValues) satisfies Codec<T.IssueStatusTone>;
 export const IssueStatusSpec = z.object({
   status: IssueStatus,
   closed: z.boolean(),
   order: z.number(),
   tone: IssueStatusTone,
-}) satisfies Codec<issueShapes.IssueStatusSpec>;
-export const MilestoneKind = z.enum(issueShapes.MilestoneKindValues) satisfies Codec<issueShapes.MilestoneKind>;
+}) satisfies Codec<T.IssueStatusSpec>;
+export const MilestoneKind = z.enum(T.MilestoneKindValues) satisfies Codec<T.MilestoneKind>;
 export const Milestone = z.object({
   at: z.number(),
   kind: MilestoneKind,
@@ -3092,16 +3082,16 @@ export const Milestone = z.object({
   text: z.string(),
   said: z.exactOptional(z.string()),
   run: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.Milestone>;
+}) satisfies Codec<T.Milestone>;
 export const IssueTimeline = z.object({
   milestones: z.array(Milestone),
   spent: z.exactOptional(Spent),
-}) satisfies Codec<issueShapes.IssueTimeline>;
-export const IssueReportMemoryScope = z.enum(issueShapes.IssueReportMemoryScopeValues) satisfies Codec<issueShapes.IssueReportMemoryScope>;
+}) satisfies Codec<T.IssueTimeline>;
+export const IssueReportMemoryScope = z.enum(T.IssueReportMemoryScopeValues) satisfies Codec<T.IssueReportMemoryScope>;
 export const IssueReportMemory = z.object({
   text: z.string(),
   scope: IssueReportMemoryScope,
-}) satisfies Codec<issueShapes.IssueReportMemory>;
+}) satisfies Codec<T.IssueReportMemory>;
 export const IssueReport = z.object({
   summary: z.string(),
   questions: z.array(Question),
@@ -3110,7 +3100,7 @@ export const IssueReport = z.object({
   prSubmit: z.boolean(),
   answer: z.exactOptional(IssueAnswer),
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
-}) satisfies Codec<issueShapes.IssueReport>;
+}) satisfies Codec<T.IssueReport>;
 export const AppliedIssue = z.object({
   constraints: z.exactOptional(IssueConstraints),
   id: IssueId,
@@ -3156,7 +3146,7 @@ export const AppliedIssue = z.object({
   projects: z.exactOptional(z.array(z.string())),
   bodyNoteId: NoteId,
   seq: z.number(),
-}) satisfies Codec<issueShapes.AppliedIssue>;
+}) satisfies Codec<T.AppliedIssue>;
 export const IssueUpdate = z.object({
   title: z.exactOptional(z.string()),
   description: z.exactOptional(z.string()),
@@ -3176,16 +3166,16 @@ export const IssueUpdate = z.object({
   owner: z.exactOptional(ActorRef),
   relations: z.exactOptional(z.array(IssueRelation)),
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
-}) satisfies Codec<issueShapes.IssueUpdate>;
+}) satisfies Codec<T.IssueUpdate>;
 export const IssueHistory = z.object({
   issue: Issue,
   sessions: z.array(Session),
   missingSessions: z.array(SessionId),
-}) satisfies Codec<issueShapes.IssueHistory>;
+}) satisfies Codec<T.IssueHistory>;
 export const IssueRefineRequest = z.object({
   text: z.exactOptional(z.string()),
   edit: z.exactOptional(IssueUpdate),
-}) satisfies Codec<issueShapes.IssueRefineRequest>;
+}) satisfies Codec<T.IssueRefineRequest>;
 export const IssueRequest = z.object({
   constraints: z.exactOptional(IssueConstraints),
   title: z.string(),
@@ -3207,17 +3197,17 @@ export const IssueRequest = z.object({
   relations: z.exactOptional(z.array(IssueRelation)),
   bodyNoteId: z.exactOptional(NoteId),
   requestKey: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueRequest>;
+}) satisfies Codec<T.IssueRequest>;
 export const CommentRequest = z.object({
   text: z.string(),
   sendKey: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.CommentRequest>;
+}) satisfies Codec<T.CommentRequest>;
 export const IssueReviewRequest = z.object({
   revision: z.exactOptional(ReviewRevision),
   pass: z.boolean(),
   findings: z.exactOptional(z.array(z.string())),
   text: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueReviewRequest>;
+}) satisfies Codec<T.IssueReviewRequest>;
 export const IssueFilter = z.object({
   status: z.exactOptional(IssueStatus),
   text: z.exactOptional(z.string()),
@@ -3225,7 +3215,7 @@ export const IssueFilter = z.object({
   limit: z.exactOptional(z.number()),
   closed: z.exactOptional(z.boolean()),
   wantsUser: z.exactOptional(z.boolean()),
-}) satisfies Codec<issueShapes.IssueFilter>;
+}) satisfies Codec<T.IssueFilter>;
 export const IssueChildDraft = z.object({
   id: z.string(),
   title: z.exactOptional(z.string()),
@@ -3235,11 +3225,11 @@ export const IssueChildDraft = z.object({
   check: z.exactOptional(z.string()),
   scope: z.exactOptional(z.array(z.string())),
   acceptance: z.exactOptional(z.boolean()),
-}) satisfies Codec<issueShapes.IssueChildDraft>;
+}) satisfies Codec<T.IssueChildDraft>;
 export const IssueSplitRequest = z.object({
   title: z.exactOptional(z.string()),
   tasks: z.array(IssueChildDraft),
-}) satisfies Codec<issueShapes.IssueSplitRequest>;
+}) satisfies Codec<T.IssueSplitRequest>;
 export const IssueStatusRequest = z.object({
   revision: z.exactOptional(ReviewRevision),
   status: IssueStatus,
@@ -3248,7 +3238,7 @@ export const IssueStatusRequest = z.object({
   edit: z.exactOptional(IssueUpdate),
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
   requestKey: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueStatusRequest>;
+}) satisfies Codec<T.IssueStatusRequest>;
 export const IssueWatch = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("history"),
   session: SessionId,
@@ -3271,40 +3261,40 @@ export const IssueWatch = z.discriminatedUnion("kind", [z.object({
 }), z.object({
   kind: z.literal("missing"),
   issue: IssueId,
-})]) satisfies Codec<issueShapes.IssueWatch>;
+})]) satisfies Codec<T.IssueWatch>;
 export const IssueConversationGetInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.IssueConversationGetInput>;
+}) satisfies Codec<T.IssueConversationGetInput>;
 export const IssueCommentCreateInput = z.object({
   id: z.string(),
   text: z.string(),
   sendKey: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueCommentCreateInput>;
+}) satisfies Codec<T.IssueCommentCreateInput>;
 export const IssueDiffGetInput = z.object({
   id: z.string(),
   sinceTree: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueDiffGetInput>;
+}) satisfies Codec<T.IssueDiffGetInput>;
 export const IssueReviewInput = z.object({
   revision: z.exactOptional(ReviewRevision),
   id: z.string(),
   pass: z.boolean(),
   findings: z.exactOptional(z.array(z.string())),
   text: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueReviewInput>;
+}) satisfies Codec<T.IssueReviewInput>;
 export const IssueSplitInput = z.object({
   id: z.string(),
   title: z.exactOptional(z.string()),
   tasks: z.array(IssueChildDraft),
-}) satisfies Codec<issueShapes.IssueSplitInput>;
+}) satisfies Codec<T.IssueSplitInput>;
 export const IssueGetInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.IssueGetInput>;
+}) satisfies Codec<T.IssueGetInput>;
 export const IssueRunListInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.IssueRunListInput>;
+}) satisfies Codec<T.IssueRunListInput>;
 export const IssueTimelineGetInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.IssueTimelineGetInput>;
+}) satisfies Codec<T.IssueTimelineGetInput>;
 export const IssueUpdateInput = z.object({
   id: z.string(),
   title: z.exactOptional(z.string()),
@@ -3325,10 +3315,10 @@ export const IssueUpdateInput = z.object({
   owner: z.exactOptional(ActorRef),
   relations: z.exactOptional(z.array(IssueRelation)),
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
-}) satisfies Codec<issueShapes.IssueUpdateInput>;
+}) satisfies Codec<T.IssueUpdateInput>;
 export const IssueDeleteInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.IssueDeleteInput>;
+}) satisfies Codec<T.IssueDeleteInput>;
 export const IssueStatusUpdateInput = z.object({
   revision: z.exactOptional(ReviewRevision),
   id: z.string(),
@@ -3338,12 +3328,12 @@ export const IssueStatusUpdateInput = z.object({
   edit: z.exactOptional(IssueUpdate),
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
   requestKey: z.exactOptional(z.string()),
-}) satisfies Codec<issueShapes.IssueStatusUpdateInput>;
+}) satisfies Codec<T.IssueStatusUpdateInput>;
 export const IssueRefineInput = z.object({
   id: z.string(),
   text: z.exactOptional(z.string()),
   edit: z.exactOptional(IssueUpdate),
-}) satisfies Codec<issueShapes.IssueRefineInput>;
+}) satisfies Codec<T.IssueRefineInput>;
 export const TriagePatch = z.object({
   priority: z.exactOptional(Priority),
   repo: z.exactOptional(z.string()),
@@ -3352,7 +3342,7 @@ export const TriagePatch = z.object({
   status: z.exactOptional(IssueStatus),
   relations: z.exactOptional(z.array(IssueRelation)),
   dueAt: z.exactOptional(z.number()),
-}) satisfies Codec<issueShapes.TriagePatch>;
+}) satisfies Codec<T.TriagePatch>;
 export const BacklogTriageSuggestion = z.object({
   id: z.string(),
   issueId: IssueId,
@@ -3363,14 +3353,14 @@ export const BacklogTriageSuggestion = z.object({
   source: ActorKind,
   patch: TriagePatch,
   createdAt: z.number(),
-}) satisfies Codec<issueShapes.BacklogTriageSuggestion>;
+}) satisfies Codec<T.BacklogTriageSuggestion>;
 export const DigestIssueRef = z.object({
   id: IssueId,
   number: z.number(),
   title: z.string(),
   detail: z.string(),
   stuck: z.exactOptional(StuckReason),
-}) satisfies Codec<issueShapes.DigestIssueRef>;
+}) satisfies Codec<T.DigestIssueRef>;
 export const DigestProgressSummary = z.object({
   asking: z.array(DigestIssueRef),
   reviewing: z.array(DigestIssueRef),
@@ -3382,7 +3372,7 @@ export const DigestProgressSummary = z.object({
   runsFailed: z.number(),
   runsInterrupted: z.number(),
   tokensSpent: z.number(),
-}) satisfies Codec<issueShapes.DigestProgressSummary>;
+}) satisfies Codec<T.DigestProgressSummary>;
 export const MorningDigest = z.object({
   generatedAt: z.number(),
   windowStart: z.number(),
@@ -3390,33 +3380,33 @@ export const MorningDigest = z.object({
   progress: DigestProgressSummary,
   repoHealth: z.array(RepoHealth),
   triage: z.array(BacklogTriageSuggestion),
-}) satisfies Codec<issueShapes.MorningDigest>;
+}) satisfies Codec<T.MorningDigest>;
 export const IssueDigestGetInput = z.object({
   windowHours: z.exactOptional(z.number()),
-}) satisfies Codec<issueShapes.IssueDigestGetInput>;
+}) satisfies Codec<T.IssueDigestGetInput>;
 export const BacklogTriageSuggestInput = z.object({
   issueId: z.string(),
   reason: z.string(),
   summary: z.exactOptional(z.string()),
   patch: TriagePatch,
-}) satisfies Codec<issueShapes.BacklogTriageSuggestInput>;
+}) satisfies Codec<T.BacklogTriageSuggestInput>;
 export const BacklogTriageConfirmInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.BacklogTriageConfirmInput>;
+}) satisfies Codec<T.BacklogTriageConfirmInput>;
 export const BacklogTriageDismissInput = z.object({
   id: z.string(),
-}) satisfies Codec<issueShapes.BacklogTriageDismissInput>;
+}) satisfies Codec<T.BacklogTriageDismissInput>;
 export const RuntimeRef = z.object({
   machineId: z.string(),
   runtimeId: z.string(),
-}) satisfies Codec<machineShapes.RuntimeRef>;
+}) satisfies Codec<T.RuntimeRef>;
 export const MachineRuntimeSummary = z.object({
   id: z.string(),
   label: z.string(),
   models: z.array(ModelEntry),
   capabilities: z.array(RuntimeCapability),
   available: z.boolean(),
-}) satisfies Codec<machineShapes.MachineRuntimeSummary>;
+}) satisfies Codec<T.MachineRuntimeSummary>;
 export const MachineInfo = z.object({
   id: z.string(),
   name: z.string(),
@@ -3427,8 +3417,8 @@ export const MachineInfo = z.object({
   joinedAt: z.number(),
   lastSeenAt: z.exactOptional(z.number()),
   runtimes: z.array(MachineRuntimeSummary),
-}) satisfies Codec<machineShapes.MachineInfo>;
-export const MachineInputKind = z.enum(machineShapes.MachineInputKindValues) satisfies Codec<machineShapes.MachineInputKind>;
+}) satisfies Codec<T.MachineInfo>;
+export const MachineInputKind = z.enum(T.MachineInputKindValues) satisfies Codec<T.MachineInputKind>;
 export const MachineHello = z.object({
   type: z.literal("machine.hello"),
   machineId: z.string(),
@@ -3436,26 +3426,26 @@ export const MachineHello = z.object({
   platform: MachinePlatform,
   ephemeral: z.boolean(),
   runtimes: z.array(MachineRuntimeSummary),
-}) satisfies Codec<machineShapes.MachineHello>;
+}) satisfies Codec<T.MachineHello>;
 export const MachineHelloAck = z.object({
   type: z.literal("machine.helloAck"),
   machineId: z.string(),
   serverVersion: z.string(),
   heartbeatMs: z.number(),
-}) satisfies Codec<machineShapes.MachineHelloAck>;
+}) satisfies Codec<T.MachineHelloAck>;
 export const MachineInventory = z.object({
   type: z.literal("machine.inventory"),
   machineId: z.string(),
   runtimes: z.array(MachineRuntimeSummary),
-}) satisfies Codec<machineShapes.MachineInventory>;
+}) satisfies Codec<T.MachineInventory>;
 export const MachinePing = z.object({
   type: z.literal("machine.ping"),
   ts: z.number(),
-}) satisfies Codec<machineShapes.MachinePing>;
+}) satisfies Codec<T.MachinePing>;
 export const MachinePong = z.object({
   type: z.literal("machine.pong"),
   ts: z.number(),
-}) satisfies Codec<machineShapes.MachinePong>;
+}) satisfies Codec<T.MachinePong>;
 export const MachineSessionOpen = z.object({
   type: z.literal("session.open"),
   requestId: z.string(),
@@ -3468,7 +3458,7 @@ export const MachineSessionOpen = z.object({
   effort: z.exactOptional(z.string()),
   mcpSessionToken: z.exactOptional(z.string()),
   env: z.record(z.string(), z.string()),
-}) satisfies Codec<machineShapes.MachineSessionOpen>;
+}) satisfies Codec<T.MachineSessionOpen>;
 export const MachineSessionOpened = z.object({
   type: z.literal("session.opened"),
   requestId: z.string(),
@@ -3476,7 +3466,7 @@ export const MachineSessionOpened = z.object({
   ok: z.boolean(),
   workdir: z.exactOptional(z.string()),
   error: z.exactOptional(z.string()),
-}) satisfies Codec<machineShapes.MachineSessionOpened>;
+}) satisfies Codec<T.MachineSessionOpened>;
 export const MachineSessionInput = z.object({
   type: z.literal("session.input"),
   requestId: z.string(),
@@ -3486,7 +3476,7 @@ export const MachineSessionInput = z.object({
   text: z.exactOptional(z.string()),
   model: z.exactOptional(z.string()),
   effort: z.exactOptional(z.string()),
-}) satisfies Codec<machineShapes.MachineSessionInput>;
+}) satisfies Codec<T.MachineSessionInput>;
 export const MachineSessionAck = z.object({
   type: z.literal("session.ack"),
   requestId: z.string(),
@@ -3494,7 +3484,7 @@ export const MachineSessionAck = z.object({
   inputId: z.string(),
   ok: z.boolean(),
   error: z.exactOptional(z.string()),
-}) satisfies Codec<machineShapes.MachineSessionAck>;
+}) satisfies Codec<T.MachineSessionAck>;
 export const MachineSessionRespond = z.object({
   type: z.literal("session.respond"),
   requestId: z.string(),
@@ -3502,13 +3492,13 @@ export const MachineSessionRespond = z.object({
   targetId: z.string(),
   allow: z.boolean(),
   answer: z.exactOptional(z.string()),
-}) satisfies Codec<machineShapes.MachineSessionRespond>;
+}) satisfies Codec<T.MachineSessionRespond>;
 export const MachineSessionAttach = z.object({
   type: z.literal("session.attach"),
   requestId: z.string(),
   sessionId: z.string(),
   afterSeq: z.number(),
-}) satisfies Codec<machineShapes.MachineSessionAttach>;
+}) satisfies Codec<T.MachineSessionAttach>;
 export const MachineSessionEvent = z.object({
   type: z.literal("session.event"),
   sessionId: z.string(),
@@ -3516,13 +3506,13 @@ export const MachineSessionEvent = z.object({
   at: z.number(),
   eventJson: z.string(),
   terminal: z.boolean(),
-}) satisfies Codec<machineShapes.MachineSessionEvent>;
+}) satisfies Codec<T.MachineSessionEvent>;
 export const MachineSessionRecord = z.object({
   type: z.literal("session.record"),
   sessionId: z.string(),
   seq: z.number(),
   recordJson: z.string(),
-}) satisfies Codec<machineShapes.MachineSessionRecord>;
+}) satisfies Codec<T.MachineSessionRecord>;
 export const MachineMcpRequest = z.object({
   type: z.literal("mcp.request"),
   requestId: z.string(),
@@ -3531,19 +3521,19 @@ export const MachineMcpRequest = z.object({
   method: z.string(),
   path: z.string(),
   body: z.string(),
-}) satisfies Codec<machineShapes.MachineMcpRequest>;
+}) satisfies Codec<T.MachineMcpRequest>;
 export const MachineMcpResponse = z.object({
   type: z.literal("mcp.response"),
   requestId: z.string(),
   status: z.number(),
   contentType: z.string(),
   body: z.string(),
-}) satisfies Codec<machineShapes.MachineMcpResponse>;
+}) satisfies Codec<T.MachineMcpResponse>;
 export const MachineAttachmentFetch = z.object({
   type: z.literal("attachment.fetch"),
   requestId: z.string(),
   attachmentId: z.string(),
-}) satisfies Codec<machineShapes.MachineAttachmentFetch>;
+}) satisfies Codec<T.MachineAttachmentFetch>;
 export const MachineAttachmentData = z.object({
   type: z.literal("attachment.data"),
   requestId: z.string(),
@@ -3551,19 +3541,19 @@ export const MachineAttachmentData = z.object({
   mime: z.exactOptional(z.string()),
   bytesB64: z.exactOptional(z.string()),
   error: z.exactOptional(z.string()),
-}) satisfies Codec<machineShapes.MachineAttachmentData>;
+}) satisfies Codec<T.MachineAttachmentData>;
 export const MachineWireError = z.object({
   type: z.literal("error"),
   requestId: z.exactOptional(z.string()),
   code: z.string(),
   message: z.string(),
-}) satisfies Codec<machineShapes.MachineWireError>;
-export const MachineWireFrame = z.discriminatedUnion("type", [MachineHello, MachineHelloAck, MachineInventory, MachinePing, MachinePong, MachineSessionOpen, MachineSessionOpened, MachineSessionInput, MachineSessionAck, MachineSessionRespond, MachineSessionAttach, MachineSessionEvent, MachineSessionRecord, MachineMcpRequest, MachineMcpResponse, MachineAttachmentFetch, MachineAttachmentData, MachineWireError]) satisfies Codec<machineShapes.MachineWireFrame>;
+}) satisfies Codec<T.MachineWireError>;
+export const MachineWireFrame = z.discriminatedUnion("type", [MachineHello, MachineHelloAck, MachineInventory, MachinePing, MachinePong, MachineSessionOpen, MachineSessionOpened, MachineSessionInput, MachineSessionAck, MachineSessionRespond, MachineSessionAttach, MachineSessionEvent, MachineSessionRecord, MachineMcpRequest, MachineMcpResponse, MachineAttachmentFetch, MachineAttachmentData, MachineWireError]) satisfies Codec<T.MachineWireFrame>;
 export const MediaAudioAccountRequest = z.object({
   id: z.string(),
   connection: z.string(),
   revision: z.number(),
-}) satisfies Codec<mediaShapes.MediaAudioAccountRequest>;
+}) satisfies Codec<T.MediaAudioAccountRequest>;
 export const MediaAudioRequest = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("speakers"),
   id: z.string(),
@@ -3598,14 +3588,14 @@ export const MediaAudioRequest = z.discriminatedUnion("kind", [z.object({
   diarize: z.exactOptional(z.boolean()),
   keyterms: z.exactOptional(z.array(z.string())),
   streaming: z.exactOptional(z.boolean()),
-})]) satisfies Codec<mediaShapes.MediaAudioRequest>;
+})]) satisfies Codec<T.MediaAudioRequest>;
 export const MediaInputRequest = z.object({
   kind: MediaInputKind,
   name: z.string(),
   mime: z.string(),
   size: z.number(),
-}) satisfies Codec<mediaShapes.MediaInputRequest>;
-export const MediaInputPhase = z.enum(mediaShapes.MediaInputPhaseValues) satisfies Codec<mediaShapes.MediaInputPhase>;
+}) satisfies Codec<T.MediaInputRequest>;
+export const MediaInputPhase = z.enum(T.MediaInputPhaseValues) satisfies Codec<T.MediaInputPhase>;
 export const MediaInput = z.object({
   id: z.string(),
   kind: MediaInputKind,
@@ -3617,8 +3607,8 @@ export const MediaInput = z.object({
   createdAt: z.number(),
   expiresAt: z.number(),
   canDelete: z.boolean(),
-}) satisfies Codec<mediaShapes.MediaInput>;
-export const MediaImageFormat = z.enum(mediaShapes.MediaImageFormatValues) satisfies Codec<mediaShapes.MediaImageFormat>;
+}) satisfies Codec<T.MediaInput>;
+export const MediaImageFormat = z.enum(T.MediaImageFormatValues) satisfies Codec<T.MediaImageFormat>;
 export const MediaImageRequest = z.object({
   id: z.string(),
   prompt: z.string(),
@@ -3631,7 +3621,7 @@ export const MediaImageRequest = z.object({
   negativePrompt: z.exactOptional(z.string()),
   enhance: z.boolean(),
   watermark: z.boolean(),
-}) satisfies Codec<mediaShapes.MediaImageRequest>;
+}) satisfies Codec<T.MediaImageRequest>;
 export const MediaUnderstandingRequest = z.object({
   id: z.string(),
   prompt: z.string(),
@@ -3640,7 +3630,7 @@ export const MediaUnderstandingRequest = z.object({
   revision: z.number(),
   allowUpload: z.literal(true),
   maxOutputTokens: z.number(),
-}) satisfies Codec<mediaShapes.MediaUnderstandingRequest>;
+}) satisfies Codec<T.MediaUnderstandingRequest>;
 export const MediaUnderstandingAuthorizationRequest = z.object({
   id: z.string(),
   prompt: z.string(),
@@ -3650,7 +3640,7 @@ export const MediaUnderstandingAuthorizationRequest = z.object({
   allowUpload: z.literal(true),
   maxOutputTokens: z.number(),
   channel: z.string(),
-}) satisfies Codec<mediaShapes.MediaUnderstandingAuthorizationRequest>;
+}) satisfies Codec<T.MediaUnderstandingAuthorizationRequest>;
 export const MediaSpeechEvent = z.discriminatedUnion("type", [z.object({
   type: z.literal("format"),
   sampleRate: z.number(),
@@ -3664,7 +3654,7 @@ export const MediaSpeechEvent = z.discriminatedUnion("type", [z.object({
   type: z.literal("done"),
 }), z.object({
   type: z.literal("failed"),
-})]) satisfies Codec<mediaShapes.MediaSpeechEvent>;
+})]) satisfies Codec<T.MediaSpeechEvent>;
 export const MediaSpeechRequest = z.object({
   id: z.string(),
   text: z.string(),
@@ -3674,16 +3664,16 @@ export const MediaSpeechRequest = z.object({
   streaming: z.exactOptional(z.boolean()),
   connection: z.string(),
   revision: z.number(),
-}) satisfies Codec<mediaShapes.MediaSpeechRequest>;
+}) satisfies Codec<T.MediaSpeechRequest>;
 export const MediaJobRequest = z.object({
   id: z.string(),
-}) satisfies Codec<mediaShapes.MediaJobRequest>;
-export const JobKind = z.enum(mediaShapes.JobKindValues) satisfies Codec<mediaShapes.JobKind>;
+}) satisfies Codec<T.MediaJobRequest>;
+export const JobKind = z.enum(T.JobKindValues) satisfies Codec<T.JobKind>;
 export const LibraryOriginFetchedFrom = z.union([z.object({
   url: z.string(),
 }), z.object({
   path: z.string(),
-})]) satisfies Codec<mediaShapes.LibraryOriginFetchedFrom>;
+})]) satisfies Codec<T.LibraryOriginFetchedFrom>;
 export const LibraryOrigin = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("generated"),
   job: z.string(),
@@ -3697,51 +3687,51 @@ export const LibraryOrigin = z.discriminatedUnion("kind", [z.object({
   agent: z.string(),
   session: z.exactOptional(SessionId),
   from: LibraryOriginFetchedFrom,
-})]) satisfies Codec<mediaShapes.LibraryOrigin>;
+})]) satisfies Codec<T.LibraryOrigin>;
 export const LibraryItem = z.object({
   attachment: Attachment,
   origin: LibraryOrigin,
   addedAt: z.number(),
   lastAt: z.number(),
-}) satisfies Codec<mediaShapes.LibraryItem>;
-export const LibraryOriginKind = z.enum(mediaShapes.LibraryOriginKindValues) satisfies Codec<mediaShapes.LibraryOriginKind>;
-export const LibraryFileKind = z.enum(mediaShapes.LibraryFileKindValues) satisfies Codec<mediaShapes.LibraryFileKind>;
-export const LibrarySort = z.enum(mediaShapes.LibrarySortValues) satisfies Codec<mediaShapes.LibrarySort>;
+}) satisfies Codec<T.LibraryItem>;
+export const LibraryOriginKind = z.enum(T.LibraryOriginKindValues) satisfies Codec<T.LibraryOriginKind>;
+export const LibraryFileKind = z.enum(T.LibraryFileKindValues) satisfies Codec<T.LibraryFileKind>;
+export const LibrarySort = z.enum(T.LibrarySortValues) satisfies Codec<T.LibrarySort>;
 export const LibraryListRequest = z.object({
   origin: z.exactOptional(LibraryOriginKind),
   type: z.exactOptional(LibraryFileKind),
   text: z.exactOptional(z.string()),
   sort: z.exactOptional(LibrarySort),
-}) satisfies Codec<mediaShapes.LibraryListRequest>;
+}) satisfies Codec<T.LibraryListRequest>;
 export const LibraryAddRequest = z.object({
   attachment: z.exactOptional(z.string()),
   url: z.exactOptional(z.string()),
   path: z.exactOptional(z.string()),
   name: z.exactOptional(z.string()),
-}) satisfies Codec<mediaShapes.LibraryAddRequest>;
+}) satisfies Codec<T.LibraryAddRequest>;
 export const MediaInputAdoptInput = z.object({
   attachment: z.string(),
-}) satisfies Codec<mediaShapes.MediaInputAdoptInput>;
+}) satisfies Codec<T.MediaInputAdoptInput>;
 export const LibraryItemDeleteInput = z.object({
   id: z.string(),
-}) satisfies Codec<mediaShapes.LibraryItemDeleteInput>;
-export const Id = z.string() satisfies Codec<mediaShapes.Id>;
-export const VoiceId = z.string() satisfies Codec<mediaShapes.VoiceId>;
-export const SpeakerId = z.string() satisfies Codec<mediaShapes.SpeakerId>;
-export const InputName = z.string() satisfies Codec<mediaShapes.InputName>;
-export const Tokens = z.number() satisfies Codec<mediaShapes.Tokens>;
+}) satisfies Codec<T.LibraryItemDeleteInput>;
+export const Id = z.string() satisfies Codec<T.Id>;
+export const VoiceId = z.string() satisfies Codec<T.VoiceId>;
+export const SpeakerId = z.string() satisfies Codec<T.SpeakerId>;
+export const InputName = z.string() satisfies Codec<T.InputName>;
+export const Tokens = z.number() satisfies Codec<T.Tokens>;
 export const LibraryItems = z.array(z.object({
   attachment: Attachment,
   origin: LibraryOrigin,
   addedAt: z.number(),
   lastAt: z.number(),
-})) satisfies Codec<mediaShapes.LibraryItems>;
+})) satisfies Codec<T.LibraryItems>;
 export const RecallPreview = z.object({
   lines: z.array(z.string()),
   chars: z.number(),
   limit: z.number(),
-}) satisfies Codec<memoryShapes.RecallPreview>;
-export const MemoryKind = z.enum(memoryShapes.MemoryKindValues) satisfies Codec<memoryShapes.MemoryKind>;
+}) satisfies Codec<T.RecallPreview>;
+export const MemoryKind = z.enum(T.MemoryKindValues) satisfies Codec<T.MemoryKind>;
 export const Memory = z.object({
   id: z.string(),
   agent: z.string(),
@@ -3759,7 +3749,7 @@ export const Memory = z.object({
   title: z.exactOptional(z.string()),
   importance: z.exactOptional(z.number()),
   replacedBy: z.exactOptional(z.string()),
-}) satisfies Codec<memoryShapes.Memory>;
+}) satisfies Codec<T.Memory>;
 export const MemoryRequest = z.object({
   text: z.string(),
   repo: z.exactOptional(z.string()),
@@ -3768,7 +3758,7 @@ export const MemoryRequest = z.object({
   scope: z.exactOptional(z.string()),
   title: z.exactOptional(z.string()),
   importance: z.exactOptional(z.number()),
-}) satisfies Codec<memoryShapes.MemoryRequest>;
+}) satisfies Codec<T.MemoryRequest>;
 export const MemoryScope = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("global"),
 }), z.object({
@@ -3778,7 +3768,7 @@ export const MemoryScope = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("farm"),
 }), z.object({
   kind: z.literal("unknown"),
-})]) satisfies Codec<memoryShapes.MemoryScope>;
+})]) satisfies Codec<T.MemoryScope>;
 export const MemoryFound = z.object({
   id: z.string(),
   agent: z.string(),
@@ -3797,11 +3787,11 @@ export const MemoryFound = z.object({
   title: z.exactOptional(z.string()),
   importance: z.exactOptional(z.number()),
   replacedBy: z.exactOptional(z.string()),
-}) satisfies Codec<memoryShapes.MemoryFound>;
+}) satisfies Codec<T.MemoryFound>;
 export const MemorySearch = z.object({
   found: z.array(MemoryFound),
   coverage: z.array(z.string()),
-}) satisfies Codec<memoryShapes.MemorySearch>;
+}) satisfies Codec<T.MemorySearch>;
 export const MemorySourceInfo = z.object({
   name: z.string(),
   label: z.string(),
@@ -3810,19 +3800,19 @@ export const MemorySourceInfo = z.object({
   canList: z.boolean(),
   canForget: z.boolean(),
   transcripts: z.boolean(),
-}) satisfies Codec<settingShapes.MemorySourceInfo>;
+}) satisfies Codec<T.MemorySourceInfo>;
 export const MemoryList = z.object({
   memories: z.array(Memory),
   sources: z.array(MemorySourceInfo),
-}) satisfies Codec<memoryShapes.MemoryList>;
+}) satisfies Codec<T.MemoryList>;
 export const MemoryListInput = z.object({
   agent: z.string(),
-}) satisfies Codec<memoryShapes.MemoryListInput>;
+}) satisfies Codec<T.MemoryListInput>;
 export const MemoryRecallInput = z.object({
   agent: z.string(),
   repo: z.exactOptional(z.string()),
   text: z.exactOptional(z.string()),
-}) satisfies Codec<memoryShapes.MemoryRecallInput>;
+}) satisfies Codec<T.MemoryRecallInput>;
 export const MemoryCreateInput = z.object({
   agent: z.string(),
   text: z.string(),
@@ -3832,16 +3822,16 @@ export const MemoryCreateInput = z.object({
   scope: z.exactOptional(z.string()),
   title: z.exactOptional(z.string()),
   importance: z.exactOptional(z.number()),
-}) satisfies Codec<memoryShapes.MemoryCreateInput>;
+}) satisfies Codec<T.MemoryCreateInput>;
 export const MemorySearchInput = z.object({
   agent: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
   text: z.exactOptional(z.string()),
-}) satisfies Codec<memoryShapes.MemorySearchInput>;
+}) satisfies Codec<T.MemorySearchInput>;
 export const MemoryDeleteInput = z.object({
   agent: z.string(),
   memory: z.string(),
-}) satisfies Codec<memoryShapes.MemoryDeleteInput>;
+}) satisfies Codec<T.MemoryDeleteInput>;
 export const NoteTypeSpec = z.object({
   noteType: NoteType,
   slug: z.string(),
@@ -3849,8 +3839,8 @@ export const NoteTypeSpec = z.object({
   entryMime: z.string(),
   defaultDirs: z.array(z.string()),
   exportSuffix: z.string(),
-}) satisfies Codec<noteShapes.NoteTypeSpec>;
-export const NoteFileEncoding = z.enum(noteShapes.NoteFileEncodingValues) satisfies Codec<noteShapes.NoteFileEncoding>;
+}) satisfies Codec<T.NoteTypeSpec>;
+export const NoteFileEncoding = z.enum(T.NoteFileEncodingValues) satisfies Codec<T.NoteFileEncoding>;
 export const NoteVersion = z.object({
   version: z.number(),
   size: z.number(),
@@ -3858,7 +3848,7 @@ export const NoteVersion = z.object({
   by: z.string(),
   byName: z.string(),
   at: z.number(),
-}) satisfies Codec<noteShapes.NoteVersion>;
+}) satisfies Codec<T.NoteVersion>;
 export const NoteCover = z.object({
   path: z.string(),
   url: z.string(),
@@ -3871,7 +3861,7 @@ export const NoteCover = z.object({
   source: z.exactOptional(z.string()),
   prompt: z.exactOptional(z.string()),
   updatedAt: z.number(),
-}) satisfies Codec<noteShapes.NoteCover>;
+}) satisfies Codec<T.NoteCover>;
 export const NoteCoverSetRequest = z.object({
   id: NoteId,
   seq: z.exactOptional(z.number()),
@@ -3884,7 +3874,7 @@ export const NoteCoverSetRequest = z.object({
   source: z.exactOptional(z.string()),
   prompt: z.exactOptional(z.string()),
   clear: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.NoteCoverSetRequest>;
+}) satisfies Codec<T.NoteCoverSetRequest>;
 export const NoteAssetImportRequest = z.object({
   id: NoteId,
   sourcePath: z.exactOptional(z.string()),
@@ -3900,7 +3890,7 @@ export const NoteAssetImportRequest = z.object({
   prompt: z.exactOptional(z.string()),
   caption: z.exactOptional(z.string()),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteAssetImportRequest>;
+}) satisfies Codec<T.NoteAssetImportRequest>;
 export const NotePreviewMinimapShape = z.object({
   x: z.number(),
   y: z.number(),
@@ -3908,13 +3898,13 @@ export const NotePreviewMinimapShape = z.object({
   h: z.number(),
   kind: z.string(),
   label: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NotePreviewMinimapShape>;
+}) satisfies Codec<T.NotePreviewMinimapShape>;
 export const NotePreviewOutlineItem = z.object({
   depth: z.number(),
   text: z.string(),
   kind: z.string(),
   checked: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.NotePreviewOutlineItem>;
+}) satisfies Codec<T.NotePreviewOutlineItem>;
 export const NotePreview = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("doc"),
   heading: z.exactOptional(z.string()),
@@ -3941,7 +3931,7 @@ export const NotePreview = z.discriminatedUnion("_tag", [z.object({
   durationSec: z.exactOptional(z.number()),
   frameAsset: z.exactOptional(z.string()),
   framePath: z.exactOptional(z.string()),
-})]) satisfies Codec<noteShapes.NotePreview>;
+})]) satisfies Codec<T.NotePreview>;
 export const Note = z.object({
   id: NoteId,
   title: z.string(),
@@ -3958,28 +3948,28 @@ export const Note = z.object({
   updated: z.number(),
   preview: z.exactOptional(NotePreview),
   cover: z.exactOptional(NoteCover),
-}) satisfies Codec<noteShapes.Note>;
+}) satisfies Codec<T.Note>;
 export const NoteFileMeta = z.object({
   path: z.string(),
   mime: z.string(),
   size: z.number(),
   hash: z.string(),
   updatedAt: z.number(),
-}) satisfies Codec<noteShapes.NoteFileMeta>;
+}) satisfies Codec<T.NoteFileMeta>;
 export const NoteAssetImportResult = z.object({
   note: Note,
   assetPath: z.string(),
   file: NoteFileMeta,
   cover: z.exactOptional(NoteCover),
   appendedBlockId: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteAssetImportResult>;
-export const NotePdfPreset = z.enum(noteShapes.NotePdfPresetValues) satisfies Codec<noteShapes.NotePdfPreset>;
+}) satisfies Codec<T.NoteAssetImportResult>;
+export const NotePdfPreset = z.enum(T.NotePdfPresetValues) satisfies Codec<T.NotePdfPreset>;
 export const NoteExportPdfRequest = z.object({
   id: NoteId,
   version: z.exactOptional(z.number()),
   preset: z.exactOptional(NotePdfPreset),
   includeSpeakerNotes: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.NoteExportPdfRequest>;
+}) satisfies Codec<T.NoteExportPdfRequest>;
 export const NoteExportPdfResult = z.object({
   path: z.string(),
   url: z.string(),
@@ -3987,30 +3977,30 @@ export const NoteExportPdfResult = z.object({
   bytes: z.number(),
   pageCount: z.number(),
   bookmarkCount: z.number(),
-}) satisfies Codec<noteShapes.NoteExportPdfResult>;
+}) satisfies Codec<T.NoteExportPdfResult>;
 export const NotePreviewSwatch = z.object({
   name: z.string(),
   light: z.string(),
   dark: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NotePreviewSwatch>;
+}) satisfies Codec<T.NotePreviewSwatch>;
 export const NotePreviewKpi = z.object({
   label: z.string(),
   value: z.string(),
-}) satisfies Codec<noteShapes.NotePreviewKpi>;
+}) satisfies Codec<T.NotePreviewKpi>;
 export const NoteFileListRequest = z.object({
   id: NoteId,
   prefix: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteFileListRequest>;
+}) satisfies Codec<T.NoteFileListRequest>;
 export const NoteFileListResult = z.object({
   noteId: NoteId,
   seq: z.number(),
   files: z.array(NoteFileMeta),
-}) satisfies Codec<noteShapes.NoteFileListResult>;
+}) satisfies Codec<T.NoteFileListResult>;
 export const NoteFileGetRequest = z.object({
   id: NoteId,
   path: z.string(),
   version: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.NoteFileGetRequest>;
+}) satisfies Codec<T.NoteFileGetRequest>;
 export const NoteFileContent = z.object({
   noteId: NoteId,
   path: z.string(),
@@ -4020,29 +4010,29 @@ export const NoteFileContent = z.object({
   size: z.number(),
   hash: z.string(),
   updatedAt: z.number(),
-}) satisfies Codec<noteShapes.NoteFileContent>;
+}) satisfies Codec<T.NoteFileContent>;
 export const NoteFileWriteItem = z.object({
   path: z.string(),
   content: z.string(),
   encoding: z.exactOptional(NoteFileEncoding),
   mime: z.exactOptional(z.string()),
   expectedHash: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteFileWriteItem>;
+}) satisfies Codec<T.NoteFileWriteItem>;
 export const NoteFileWriteRequest = z.object({
   id: NoteId,
   files: z.array(NoteFileWriteItem),
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
   announce: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.NoteFileWriteRequest>;
+}) satisfies Codec<T.NoteFileWriteRequest>;
 export const SuggestionChange = z.object({
   content: z.exactOptional(z.string()),
   patch: z.exactOptional(z.string()),
   target: z.exactOptional(z.string()),
   delete: z.exactOptional(z.boolean()),
   summary: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.SuggestionChange>;
-export const SuggestionStatus = z.enum(noteShapes.SuggestionStatusValues) satisfies Codec<noteShapes.SuggestionStatus>;
+}) satisfies Codec<T.SuggestionChange>;
+export const SuggestionStatus = z.enum(T.SuggestionStatusValues) satisfies Codec<T.SuggestionStatus>;
 export const Suggestion = z.object({
   id: SuggestionId,
   noteId: NoteId,
@@ -4059,44 +4049,44 @@ export const Suggestion = z.object({
   cursorEnd: z.exactOptional(z.string()),
   startOffset: z.exactOptional(z.number()),
   endOffset: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.Suggestion>;
+}) satisfies Codec<T.Suggestion>;
 export const NoteFileWriteResult = z.object({
   noteId: NoteId,
   seq: z.number(),
   files: z.array(NoteFileMeta),
   frontiers: z.exactOptional(z.string()),
   suggestions: z.exactOptional(z.array(Suggestion)),
-}) satisfies Codec<noteShapes.NoteFileWriteResult>;
+}) satisfies Codec<T.NoteFileWriteResult>;
 export const NoteFileDeleteRequest = z.object({
   id: NoteId,
   path: z.string(),
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteFileDeleteRequest>;
+}) satisfies Codec<T.NoteFileDeleteRequest>;
 export const NoteFileDeleteResult = z.object({
   noteId: NoteId,
   seq: z.number(),
   path: z.string(),
   frontiers: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteFileDeleteResult>;
+}) satisfies Codec<T.NoteFileDeleteResult>;
 export const NoteTypeInfo = z.object({
   type: NoteType,
   title: z.string(),
   summary: z.string(),
   entry: z.string(),
   references: z.array(z.string()),
-}) satisfies Codec<noteShapes.NoteTypeInfo>;
+}) satisfies Codec<T.NoteTypeInfo>;
 export const NoteTypeReadRequest = z.object({
   type: NoteType,
   reference: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteTypeReadRequest>;
+}) satisfies Codec<T.NoteTypeReadRequest>;
 export const NoteTypeGuide = z.object({
   type: NoteType,
   title: z.string(),
   reference: z.string().nullable(),
   content: z.string(),
   references: z.array(z.string()),
-}) satisfies Codec<noteShapes.NoteTypeGuide>;
+}) satisfies Codec<T.NoteTypeGuide>;
 export const NoteRequest = z.object({
   title: z.string(),
   noteType: NoteType,
@@ -4109,12 +4099,12 @@ export const NoteRequest = z.object({
   note: z.exactOptional(z.string()),
   channel: z.exactOptional(z.string()),
   issue: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteRequest>;
+}) satisfies Codec<T.NoteRequest>;
 export const NoteVersionRequest = z.object({
   id: NoteId,
   content: z.exactOptional(z.string()),
   note: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteVersionRequest>;
+}) satisfies Codec<T.NoteVersionRequest>;
 export const NoteUpdateRequest = z.object({
   id: NoteId,
   title: z.exactOptional(z.string()),
@@ -4122,31 +4112,31 @@ export const NoteUpdateRequest = z.object({
   sortOrder: z.exactOptional(z.number()),
   inTree: z.exactOptional(z.boolean()),
   issue: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteUpdateRequest>;
+}) satisfies Codec<T.NoteUpdateRequest>;
 export const NoteListRequest = z.object({
   channel: z.exactOptional(z.string()),
   issue: z.exactOptional(z.string()),
   noteType: z.exactOptional(NoteType),
   parentId: z.exactOptional(NoteId),
-}) satisfies Codec<noteShapes.NoteListRequest>;
+}) satisfies Codec<T.NoteListRequest>;
 export const NoteReadRequest = z.object({
   id: NoteId,
   version: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.NoteReadRequest>;
+}) satisfies Codec<T.NoteReadRequest>;
 export const NoteContent = z.object({
   version: z.number(),
   content: z.string(),
-}) satisfies Codec<noteShapes.NoteContent>;
+}) satisfies Codec<T.NoteContent>;
 export const NoteGetInput = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NoteGetInput>;
+}) satisfies Codec<T.NoteGetInput>;
 export const NoteDeleteInput = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NoteDeleteInput>;
+}) satisfies Codec<T.NoteDeleteInput>;
 export const NoteFollowPayload = z.object({
   id: NoteId,
   after: z.number(),
-}) satisfies Codec<noteShapes.NoteFollowPayload>;
+}) satisfies Codec<T.NoteFollowPayload>;
 export const NoteEvent = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("Files"),
   seq: z.number(),
@@ -4156,7 +4146,7 @@ export const NoteEvent = z.discriminatedUnion("_tag", [z.object({
   frontiers: z.exactOptional(z.string()),
 }), z.object({
   _tag: z.literal("Reset"),
-})]) satisfies Codec<noteShapes.NoteEvent>;
+})]) satisfies Codec<T.NoteEvent>;
 export const SuggestionCreate = z.object({
   path: z.string(),
   baseRev: z.number(),
@@ -4166,15 +4156,15 @@ export const SuggestionCreate = z.object({
   cursorEnd: z.exactOptional(z.string()),
   startOffset: z.exactOptional(z.number()),
   endOffset: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.SuggestionCreate>;
-export const SuggestionEventKind = z.enum(noteShapes.SuggestionEventKindValues) satisfies Codec<noteShapes.SuggestionEventKind>;
+}) satisfies Codec<T.SuggestionCreate>;
+export const SuggestionEventKind = z.enum(T.SuggestionEventKindValues) satisfies Codec<T.SuggestionEventKind>;
 export const SuggestionEvent = z.object({
   _tag: SuggestionEventKind,
   suggestions: z.array(Suggestion),
-}) satisfies Codec<noteShapes.SuggestionEvent>;
+}) satisfies Codec<T.SuggestionEvent>;
 export const NoteSuggestionListInput = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NoteSuggestionListInput>;
+}) satisfies Codec<T.NoteSuggestionListInput>;
 export const NoteSuggestionCreateInput = z.object({
   id: NoteId,
   path: z.string(),
@@ -4185,22 +4175,22 @@ export const NoteSuggestionCreateInput = z.object({
   cursorEnd: z.exactOptional(z.string()),
   startOffset: z.exactOptional(z.number()),
   endOffset: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.NoteSuggestionCreateInput>;
+}) satisfies Codec<T.NoteSuggestionCreateInput>;
 export const NoteSuggestionAcceptInput = z.object({
   id: NoteId,
   suggestion: SuggestionId,
-}) satisfies Codec<noteShapes.NoteSuggestionAcceptInput>;
+}) satisfies Codec<T.NoteSuggestionAcceptInput>;
 export const NoteSuggestionFollowPayload = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NoteSuggestionFollowPayload>;
-export const NotePresenceKind = z.enum(noteShapes.NotePresenceKindValues) satisfies Codec<noteShapes.NotePresenceKind>;
+}) satisfies Codec<T.NoteSuggestionFollowPayload>;
+export const NotePresenceKind = z.enum(T.NotePresenceKindValues) satisfies Codec<T.NotePresenceKind>;
 export const ViewportRect = z.object({
   x: z.number(),
   y: z.number(),
   w: z.number(),
   h: z.number(),
   zoom: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.ViewportRect>;
+}) satisfies Codec<T.ViewportRect>;
 export const NotePresence = z.object({
   id: z.string(),
   name: z.string(),
@@ -4220,15 +4210,15 @@ export const NotePresence = z.object({
   viewport: z.exactOptional(ViewportRect),
   sessionId: z.exactOptional(SessionId),
   updatedAt: z.number(),
-}) satisfies Codec<noteShapes.NotePresence>;
+}) satisfies Codec<T.NotePresence>;
 export const NotePresenceUpdateRequest = z.object({
   id: NoteId,
   presence: z.exactOptional(NotePresence),
   peerId: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NotePresenceUpdateRequest>;
+}) satisfies Codec<T.NotePresenceUpdateRequest>;
 export const NotePresenceFollowRequest = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NotePresenceFollowRequest>;
+}) satisfies Codec<T.NotePresenceFollowRequest>;
 export const NotePresenceEvent = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("Snapshot"),
   peers: z.array(NotePresence),
@@ -4238,7 +4228,7 @@ export const NotePresenceEvent = z.discriminatedUnion("_tag", [z.object({
 }), z.object({
   _tag: z.literal("Remove"),
   peerId: z.string(),
-})]) satisfies Codec<noteShapes.NotePresenceEvent>;
+})]) satisfies Codec<T.NotePresenceEvent>;
 export const NoteHistoryEntry = z.object({
   frontiers: z.string(),
   author: z.string(),
@@ -4248,44 +4238,44 @@ export const NoteHistoryEntry = z.object({
   origin: z.string(),
   summary: z.exactOptional(z.string()),
   at: z.number(),
-}) satisfies Codec<noteShapes.NoteHistoryEntry>;
+}) satisfies Codec<T.NoteHistoryEntry>;
 export const NoteHistoryListRequest = z.object({
   id: NoteId,
   limit: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.NoteHistoryListRequest>;
+}) satisfies Codec<T.NoteHistoryListRequest>;
 export const NoteHistoryPreviewRequest = z.object({
   id: NoteId,
   frontiers: z.string(),
-}) satisfies Codec<noteShapes.NoteHistoryPreviewRequest>;
+}) satisfies Codec<T.NoteHistoryPreviewRequest>;
 export const NoteHistoryPreviewResult = z.object({
   noteId: NoteId,
   noteType: NoteType,
   frontiers: z.string(),
   entry: z.exactOptional(NoteHistoryEntry),
   files: z.array(NoteFileContent),
-}) satisfies Codec<noteShapes.NoteHistoryPreviewResult>;
+}) satisfies Codec<T.NoteHistoryPreviewResult>;
 export const NoteHistoryRestoreRequest = z.object({
   id: NoteId,
   frontiers: z.string(),
   note: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteHistoryRestoreRequest>;
+}) satisfies Codec<T.NoteHistoryRestoreRequest>;
 export const NoteHistoryForkRequest = z.object({
   id: NoteId,
   frontiers: z.string(),
   title: z.exactOptional(z.string()),
   channel: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteHistoryForkRequest>;
+}) satisfies Codec<T.NoteHistoryForkRequest>;
 export const NoteHistoryUndoOriginRequest = z.object({
   id: NoteId,
   origin: z.string(),
-}) satisfies Codec<noteShapes.NoteHistoryUndoOriginRequest>;
+}) satisfies Codec<T.NoteHistoryUndoOriginRequest>;
 export const NoteHistoryCompactRequest = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NoteHistoryCompactRequest>;
+}) satisfies Codec<T.NoteHistoryCompactRequest>;
 export const NoteCollabExportRequest = z.object({
   id: NoteId,
   versionVector: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteCollabExportRequest>;
+}) satisfies Codec<T.NoteCollabExportRequest>;
 export const NoteCollabExportResult = z.object({
   noteId: NoteId,
   seq: z.number(),
@@ -4293,14 +4283,14 @@ export const NoteCollabExportResult = z.object({
   frontiers: z.string(),
   snapshot: z.boolean(),
   update: z.string(),
-}) satisfies Codec<noteShapes.NoteCollabExportResult>;
+}) satisfies Codec<T.NoteCollabExportResult>;
 export const NoteCollabImportRequest = z.object({
   id: NoteId,
   update: z.string(),
   clientVersionVector: z.exactOptional(z.string()),
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteCollabImportRequest>;
+}) satisfies Codec<T.NoteCollabImportRequest>;
 export const NoteCollabImportResult = z.object({
   noteId: NoteId,
   seq: z.number(),
@@ -4310,10 +4300,10 @@ export const NoteCollabImportResult = z.object({
   deleted: z.array(z.string()),
   serverUpdate: z.exactOptional(z.string()),
   serverSnapshot: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.NoteCollabImportResult>;
-export const EntityKind = z.enum(noteShapes.EntityKindValues) satisfies Codec<noteShapes.EntityKind>;
-export const RelationKind = z.enum(noteShapes.RelationKindValues) satisfies Codec<noteShapes.RelationKind>;
-export const LinkOrigin = z.enum(noteShapes.LinkOriginValues) satisfies Codec<noteShapes.LinkOrigin>;
+}) satisfies Codec<T.NoteCollabImportResult>;
+export const EntityKind = z.enum(T.EntityKindValues) satisfies Codec<T.EntityKind>;
+export const RelationKind = z.enum(T.RelationKindValues) satisfies Codec<T.RelationKind>;
+export const LinkOrigin = z.enum(T.LinkOriginValues) satisfies Codec<T.LinkOrigin>;
 export const EntityRef = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("channel"),
   id: z.string(),
@@ -4335,18 +4325,18 @@ export const EntityRef = z.discriminatedUnion("kind", [z.object({
 }), z.object({
   kind: z.literal("pull"),
   id: z.string(),
-})]) satisfies Codec<noteShapes.EntityRef>;
+})]) satisfies Codec<T.EntityRef>;
 export const NoteLinkRef = z.object({
   kind: EntityKind,
   id: z.string(),
   relation: RelationKind,
   title: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteLinkRef>;
+}) satisfies Codec<T.NoteLinkRef>;
 export const NoteTreeMoveRequest = z.object({
   id: NoteId,
   parentId: z.exactOptional(NoteId),
   sortOrder: z.number(),
-}) satisfies Codec<noteShapes.NoteTreeMoveRequest>;
+}) satisfies Codec<T.NoteTreeMoveRequest>;
 export const EntityLink = z.object({
   id: z.string(),
   sourceKind: EntityKind,
@@ -4360,43 +4350,43 @@ export const EntityLink = z.object({
   title: z.exactOptional(z.string()),
   noteType: z.exactOptional(NoteType),
   createdAt: z.number(),
-}) satisfies Codec<noteShapes.EntityLink>;
+}) satisfies Codec<T.EntityLink>;
 export const EntityLinkListRequest = z.object({
   entityKind: EntityKind,
   entityId: z.string(),
   kind: z.exactOptional(RelationKind),
   origin: z.exactOptional(LinkOrigin),
-}) satisfies Codec<noteShapes.EntityLinkListRequest>;
+}) satisfies Codec<T.EntityLinkListRequest>;
 export const EntityLinkListResult = z.object({
   outgoing: z.array(EntityLink),
   backlinks: z.array(EntityLink),
-}) satisfies Codec<noteShapes.EntityLinkListResult>;
+}) satisfies Codec<T.EntityLinkListResult>;
 export const EntityLinkUpsertRequest = z.object({
   source: EntityRef,
   kind: RelationKind,
   target: EntityRef,
   origin: z.exactOptional(LinkOrigin),
   reason: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.EntityLinkUpsertRequest>;
+}) satisfies Codec<T.EntityLinkUpsertRequest>;
 export const EntityLinkDeleteRequest = z.object({
   source: EntityRef,
   kind: RelationKind,
   target: EntityRef,
-}) satisfies Codec<noteShapes.EntityLinkDeleteRequest>;
-export const MediaAnnotationKind = z.enum(noteShapes.MediaAnnotationKindValues) satisfies Codec<noteShapes.MediaAnnotationKind>;
-export const MediaAnnotationSeverity = z.enum(noteShapes.MediaAnnotationSeverityValues) satisfies Codec<noteShapes.MediaAnnotationSeverity>;
-export const MediaAnnotationStatus = z.enum(noteShapes.MediaAnnotationStatusValues) satisfies Codec<noteShapes.MediaAnnotationStatus>;
-export const MediaAnnotationSide = z.enum(noteShapes.MediaAnnotationSideValues) satisfies Codec<noteShapes.MediaAnnotationSide>;
+}) satisfies Codec<T.EntityLinkDeleteRequest>;
+export const MediaAnnotationKind = z.enum(T.MediaAnnotationKindValues) satisfies Codec<T.MediaAnnotationKind>;
+export const MediaAnnotationSeverity = z.enum(T.MediaAnnotationSeverityValues) satisfies Codec<T.MediaAnnotationSeverity>;
+export const MediaAnnotationStatus = z.enum(T.MediaAnnotationStatusValues) satisfies Codec<T.MediaAnnotationStatus>;
+export const MediaAnnotationSide = z.enum(T.MediaAnnotationSideValues) satisfies Codec<T.MediaAnnotationSide>;
 export const MediaAnnotationRect = z.object({
   x: z.number(),
   y: z.number(),
   w: z.number(),
   h: z.number(),
-}) satisfies Codec<noteShapes.MediaAnnotationRect>;
+}) satisfies Codec<T.MediaAnnotationRect>;
 export const MediaAnnotationPoint = z.object({
   x: z.number(),
   y: z.number(),
-}) satisfies Codec<noteShapes.MediaAnnotationPoint>;
+}) satisfies Codec<T.MediaAnnotationPoint>;
 export const MediaAnnotation = z.object({
   id: z.string(),
   number: z.number(),
@@ -4413,7 +4403,7 @@ export const MediaAnnotation = z.object({
   author: z.exactOptional(z.string()),
   createdAt: z.exactOptional(z.number()),
   updatedAt: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.MediaAnnotation>;
+}) satisfies Codec<T.MediaAnnotation>;
 export const MediaAnnotationSummary = z.object({
   total: z.number(),
   open: z.number(),
@@ -4424,14 +4414,14 @@ export const MediaAnnotationSummary = z.object({
   ux: z.number(),
   linkedRows: z.number(),
   linkedIssues: z.number(),
-}) satisfies Codec<noteShapes.MediaAnnotationSummary>;
+}) satisfies Codec<T.MediaAnnotationSummary>;
 export const BaseAnnotationRef = z.object({
   noteId: NoteId,
   blockId: z.string(),
   annotationId: z.string(),
   number: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.BaseAnnotationRef>;
-export const ReviewSyncDirection = z.enum(noteShapes.ReviewSyncDirectionValues) satisfies Codec<noteShapes.ReviewSyncDirection>;
+}) satisfies Codec<T.BaseAnnotationRef>;
+export const ReviewSyncDirection = z.enum(T.ReviewSyncDirectionValues) satisfies Codec<T.ReviewSyncDirection>;
 export const NoteAnnotationUpsertRequest = z.object({
   id: NoteId,
   blockId: z.exactOptional(z.string()),
@@ -4439,7 +4429,7 @@ export const NoteAnnotationUpsertRequest = z.object({
   baseNoteId: z.exactOptional(NoteId),
   baseSheetId: z.exactOptional(z.string()),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteAnnotationUpsertRequest>;
+}) satisfies Codec<T.NoteAnnotationUpsertRequest>;
 export const NoteAnnotationDeleteRequest = z.object({
   id: NoteId,
   blockId: z.exactOptional(z.string()),
@@ -4447,7 +4437,7 @@ export const NoteAnnotationDeleteRequest = z.object({
   baseNoteId: z.exactOptional(NoteId),
   baseSheetId: z.exactOptional(z.string()),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteAnnotationDeleteRequest>;
+}) satisfies Codec<T.NoteAnnotationDeleteRequest>;
 export const NoteAnnotationMutationResult = z.object({
   noteId: NoteId,
   blockId: z.exactOptional(z.string()),
@@ -4455,7 +4445,7 @@ export const NoteAnnotationMutationResult = z.object({
   summary: MediaAnnotationSummary,
   syncedBaseNoteId: z.exactOptional(NoteId),
   syncedBaseRowId: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteAnnotationMutationResult>;
+}) satisfies Codec<T.NoteAnnotationMutationResult>;
 export const NoteReviewSyncRequest = z.object({
   id: NoteId,
   baseNoteId: z.exactOptional(NoteId),
@@ -4463,13 +4453,13 @@ export const NoteReviewSyncRequest = z.object({
   spawnIssueRepo: z.exactOptional(z.string()),
   direction: z.exactOptional(ReviewSyncDirection),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteReviewSyncRequest>;
+}) satisfies Codec<T.NoteReviewSyncRequest>;
 export const BaseAgentColumnConfig = z.object({
   agentId: z.exactOptional(z.string()),
   promptTemplate: z.string(),
   targetColumnId: z.exactOptional(z.string()),
   spawnIssueRepo: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseAgentColumnConfig>;
+}) satisfies Codec<T.BaseAgentColumnConfig>;
 export const BaseCellValue = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("text"),
   value: z.string(),
@@ -4506,7 +4496,7 @@ export const BaseCellValue = z.discriminatedUnion("_tag", [z.object({
   sessionId: z.exactOptional(SessionId),
   spawnedIssueId: z.exactOptional(IssueId),
   updatedAt: z.number(),
-})]) satisfies Codec<noteShapes.BaseCellValue>;
+})]) satisfies Codec<T.BaseCellValue>;
 export const BaseColumnConstraints = z.object({
   required: z.exactOptional(z.boolean()),
   unique: z.exactOptional(z.boolean()),
@@ -4526,13 +4516,13 @@ export const BaseColumnConstraints = z.object({
   allowedRepo: z.exactOptional(z.string()),
   allowedNoteTypes: z.exactOptional(z.array(NoteType)),
   ratingMax: z.exactOptional(z.number()),
-}) satisfies Codec<noteShapes.BaseColumnConstraints>;
-export const BaseColumnKind = z.enum(noteShapes.BaseColumnKindValues) satisfies Codec<noteShapes.BaseColumnKind>;
+}) satisfies Codec<T.BaseColumnConstraints>;
+export const BaseColumnKind = z.enum(T.BaseColumnKindValues) satisfies Codec<T.BaseColumnKind>;
 export const BaseSelectOption = z.object({
   value: z.string(),
   label: z.exactOptional(z.string()),
   color: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseSelectOption>;
+}) satisfies Codec<T.BaseSelectOption>;
 export const BaseColumn = z.object({
   id: z.string(),
   name: z.string(),
@@ -4546,14 +4536,14 @@ export const BaseColumn = z.object({
   defaultValue: z.exactOptional(BaseCellValue),
   constraints: z.exactOptional(BaseColumnConstraints),
   frozen: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.BaseColumn>;
+}) satisfies Codec<T.BaseColumn>;
 export const BaseDecoration = z.object({
   coverAsset: z.exactOptional(z.string()),
   coverFocalY: z.exactOptional(z.number()),
   icon: z.exactOptional(z.string()),
   accent: z.exactOptional(z.string()),
   subtitle: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseDecoration>;
+}) satisfies Codec<T.BaseDecoration>;
 export const BaseGroupSnapshot = z.object({
   key: z.string(),
   label: z.string(),
@@ -4561,7 +4551,7 @@ export const BaseGroupSnapshot = z.object({
   count: z.number(),
   cell: z.exactOptional(BaseCellValue),
   uncategorized: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.BaseGroupSnapshot>;
+}) satisfies Codec<T.BaseGroupSnapshot>;
 export const BaseRow = z.object({
   id: z.string(),
   cells: z.record(z.string(), BaseCellValue),
@@ -4569,57 +4559,57 @@ export const BaseRow = z.object({
   annotationRef: z.exactOptional(BaseAnnotationRef),
   createdAt: z.number(),
   updatedAt: z.number(),
-}) satisfies Codec<noteShapes.BaseRow>;
+}) satisfies Codec<T.BaseRow>;
 export const BaseSheetMeta = z.object({
   id: z.string(),
   name: z.string(),
   rowCount: z.number(),
-}) satisfies Codec<noteShapes.BaseSheetMeta>;
-export const BaseSummaryOp = z.enum(noteShapes.BaseSummaryOpValues) satisfies Codec<noteShapes.BaseSummaryOp>;
+}) satisfies Codec<T.BaseSheetMeta>;
+export const BaseSummaryOp = z.enum(T.BaseSummaryOpValues) satisfies Codec<T.BaseSummaryOp>;
 export const BaseSummaryResult = z.object({
   columnId: z.string(),
   op: BaseSummaryOp,
   value: z.string(),
-}) satisfies Codec<noteShapes.BaseSummaryResult>;
+}) satisfies Codec<T.BaseSummaryResult>;
 export const BaseTimelineBar = z.object({
   rowId: z.string(),
   startMs: z.number(),
   endMs: z.number(),
   leftPct: z.number(),
   widthPct: z.number(),
-}) satisfies Codec<noteShapes.BaseTimelineBar>;
+}) satisfies Codec<T.BaseTimelineBar>;
 export const BaseTimelineTick = z.object({
   key: z.string(),
   label: z.string(),
   leftPct: z.number(),
-}) satisfies Codec<noteShapes.BaseTimelineTick>;
+}) satisfies Codec<T.BaseTimelineTick>;
 export const BaseTimelineSpan = z.object({
   dateColumnId: z.exactOptional(z.string()),
   minMs: z.number(),
   maxMs: z.number(),
   ticks: z.array(BaseTimelineTick),
   bars: z.array(BaseTimelineBar),
-}) satisfies Codec<noteShapes.BaseTimelineSpan>;
+}) satisfies Codec<T.BaseTimelineSpan>;
 export const BaseTimeline = z.object({
   week: BaseTimelineSpan,
   month: BaseTimelineSpan,
-}) satisfies Codec<noteShapes.BaseTimeline>;
-export const BaseFilterConjunction = z.enum(noteShapes.BaseFilterConjunctionValues) satisfies Codec<noteShapes.BaseFilterConjunction>;
-export const BaseFilterOp = z.enum(noteShapes.BaseFilterOpValues) satisfies Codec<noteShapes.BaseFilterOp>;
+}) satisfies Codec<T.BaseTimeline>;
+export const BaseFilterConjunction = z.enum(T.BaseFilterConjunctionValues) satisfies Codec<T.BaseFilterConjunction>;
+export const BaseFilterOp = z.enum(T.BaseFilterOpValues) satisfies Codec<T.BaseFilterOp>;
 export const BaseFilterRule = z.object({
   columnId: z.string(),
   op: BaseFilterOp,
   value: z.exactOptional(z.string()),
   values: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<noteShapes.BaseFilterRule>;
-export const BaseFilterGroup: Codec<noteShapes.BaseFilterGroup> = z.lazy((): Codec<noteShapes.BaseFilterGroup> => z.object({
+}) satisfies Codec<T.BaseFilterRule>;
+export const BaseFilterGroup: Codec<T.BaseFilterGroup> = z.lazy((): Codec<T.BaseFilterGroup> => z.object({
   conjunction: BaseFilterConjunction,
   rules: z.array(BaseFilterRule),
   groups: z.exactOptional(z.array(BaseFilterGroup)),
 }));
-export const BaseGalleryAspectRatio = z.enum(noteShapes.BaseGalleryAspectRatioValues) satisfies Codec<noteShapes.BaseGalleryAspectRatio>;
-export const BaseGalleryCardSize = z.enum(noteShapes.BaseGalleryCardSizeValues) satisfies Codec<noteShapes.BaseGalleryCardSize>;
-export const BaseGalleryFit = z.enum(noteShapes.BaseGalleryFitValues) satisfies Codec<noteShapes.BaseGalleryFit>;
+export const BaseGalleryAspectRatio = z.enum(T.BaseGalleryAspectRatioValues) satisfies Codec<T.BaseGalleryAspectRatio>;
+export const BaseGalleryCardSize = z.enum(T.BaseGalleryCardSizeValues) satisfies Codec<T.BaseGalleryCardSize>;
+export const BaseGalleryFit = z.enum(T.BaseGalleryFitValues) satisfies Codec<T.BaseGalleryFit>;
 export const BaseGalleryConfig = z.object({
   coverColumnId: z.exactOptional(z.string()),
   aspectRatio: z.exactOptional(BaseGalleryAspectRatio),
@@ -4627,16 +4617,16 @@ export const BaseGalleryConfig = z.object({
   cardSize: z.exactOptional(BaseGalleryCardSize),
   visibleColumns: z.exactOptional(z.array(z.string())),
   showSubtitle: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.BaseGalleryConfig>;
+}) satisfies Codec<T.BaseGalleryConfig>;
 export const BaseSortRule = z.object({
   columnId: z.string(),
   desc: z.boolean(),
-}) satisfies Codec<noteShapes.BaseSortRule>;
+}) satisfies Codec<T.BaseSortRule>;
 export const BaseSummaryConfig = z.object({
   columnId: z.string(),
   op: BaseSummaryOp,
-}) satisfies Codec<noteShapes.BaseSummaryConfig>;
-export const BaseViewKind = z.enum(noteShapes.BaseViewKindValues) satisfies Codec<noteShapes.BaseViewKind>;
+}) satisfies Codec<T.BaseSummaryConfig>;
+export const BaseViewKind = z.enum(T.BaseViewKindValues) satisfies Codec<T.BaseViewKind>;
 export const BaseViewConfig = z.object({
   id: z.string(),
   name: z.string(),
@@ -4651,7 +4641,7 @@ export const BaseViewConfig = z.object({
   summaries: z.exactOptional(z.array(BaseSummaryConfig)),
   gallery: z.exactOptional(BaseGalleryConfig),
   decoration: z.exactOptional(BaseDecoration),
-}) satisfies Codec<noteShapes.BaseViewConfig>;
+}) satisfies Codec<T.BaseViewConfig>;
 export const BaseViewSnapshot = z.object({
   noteId: NoteId,
   sheets: z.array(BaseSheetMeta),
@@ -4669,7 +4659,7 @@ export const BaseViewSnapshot = z.object({
   summaries: z.array(BaseSummaryResult),
   totalRows: z.number(),
   timeline: z.exactOptional(BaseTimeline),
-}) satisfies Codec<noteShapes.BaseViewSnapshot>;
+}) satisfies Codec<T.BaseViewSnapshot>;
 export const NoteReviewSyncResult = z.object({
   docNoteId: NoteId,
   baseNoteId: NoteId,
@@ -4680,19 +4670,19 @@ export const NoteReviewSyncResult = z.object({
   updatedRows: z.number(),
   summary: MediaAnnotationSummary,
   baseSnapshot: BaseViewSnapshot,
-}) satisfies Codec<noteShapes.NoteReviewSyncResult>;
+}) satisfies Codec<T.NoteReviewSyncResult>;
 export const DocKpiItem = z.object({
   label: z.string(),
   value: z.string(),
   delta: z.exactOptional(z.string()),
   tone: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.DocKpiItem>;
+}) satisfies Codec<T.DocKpiItem>;
 export const DocChartSeries = z.object({
   name: z.string(),
   data: z.array(z.number()),
-}) satisfies Codec<noteShapes.DocChartSeries>;
-export const EmbedDisplayMode = z.enum(noteShapes.EmbedDisplayModeValues) satisfies Codec<noteShapes.EmbedDisplayMode>;
-export const EmbedKind = z.enum(noteShapes.EmbedKindValues) satisfies Codec<noteShapes.EmbedKind>;
+}) satisfies Codec<T.DocChartSeries>;
+export const EmbedDisplayMode = z.enum(T.EmbedDisplayModeValues) satisfies Codec<T.EmbedDisplayMode>;
+export const EmbedKind = z.enum(T.EmbedKindValues) satisfies Codec<T.EmbedKind>;
 export const EmbedMeta = z.object({
   provider: EmbedKind,
   canonicalUrl: z.string(),
@@ -4711,13 +4701,13 @@ export const EmbedMeta = z.object({
   pageNum: z.exactOptional(z.number()),
   bvid: z.exactOptional(z.string()),
   statsLabel: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.EmbedMeta>;
+}) satisfies Codec<T.EmbedMeta>;
 export const SvgArtifactStep = z.object({
   step: z.number(),
   title: z.string(),
   summary: z.exactOptional(z.string()),
   focusNodes: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<noteShapes.SvgArtifactStep>;
+}) satisfies Codec<T.SvgArtifactStep>;
 export const SvgNodeAnnotation = z.object({
   nodeId: z.string(),
   title: z.string(),
@@ -4725,8 +4715,8 @@ export const SvgNodeAnnotation = z.object({
   badge: z.exactOptional(z.string()),
   link: z.exactOptional(z.string()),
   statePatchJson: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.SvgNodeAnnotation>;
-export const DocBlock: Codec<noteShapes.DocBlock> = z.lazy((): Codec<noteShapes.DocBlock> => z.intersection(z.object({
+}) satisfies Codec<T.SvgNodeAnnotation>;
+export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.intersection(z.object({
   id: z.string(),
   collapsed: z.exactOptional(z.boolean()),
   children: z.exactOptional(z.array(DocBlock)),
@@ -4871,13 +4861,13 @@ export const DocBlock: Codec<noteShapes.DocBlock> = z.lazy((): Codec<noteShapes.
   stateKey: z.exactOptional(z.string()),
   height: z.exactOptional(z.number()),
 })])));
-export const DocColumn: Codec<noteShapes.DocColumn> = z.lazy((): Codec<noteShapes.DocColumn> => z.object({
+export const DocColumn: Codec<T.DocColumn> = z.lazy((): Codec<T.DocColumn> => z.object({
   blocks: z.array(DocBlock),
   widthRatio: z.exactOptional(z.number()),
 }));
 export const NoteEmbedUnfurlRequest = z.object({
   url: z.string(),
-}) satisfies Codec<noteShapes.NoteEmbedUnfurlRequest>;
+}) satisfies Codec<T.NoteEmbedUnfurlRequest>;
 export const BlockKind = z.discriminatedUnion("type", [z.object({
   type: z.literal("prose"),
   text: z.string(),
@@ -5018,7 +5008,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   propsJson: z.exactOptional(z.string()),
   stateKey: z.exactOptional(z.string()),
   height: z.exactOptional(z.number()),
-})]) satisfies Codec<noteShapes.BlockKind>;
+})]) satisfies Codec<T.BlockKind>;
 export const DocView = z.object({
   noteId: NoteId,
   title: z.string(),
@@ -5027,7 +5017,7 @@ export const DocView = z.object({
   wordCount: z.number(),
   extractedLinks: z.array(NoteLinkRef),
   annotationSummary: z.exactOptional(MediaAnnotationSummary),
-}) satisfies Codec<noteShapes.DocView>;
+}) satisfies Codec<T.DocView>;
 export const DocMutationOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("insertBlock"),
   block: DocBlock,
@@ -5052,22 +5042,22 @@ export const DocMutationOp = z.discriminatedUnion("op", [z.object({
   offset: z.number(),
   deleteCount: z.number(),
   insert: z.string(),
-})]) satisfies Codec<noteShapes.DocMutationOp>;
+})]) satisfies Codec<T.DocMutationOp>;
 export const NoteDocViewRequest = z.object({
   id: NoteId,
-}) satisfies Codec<noteShapes.NoteDocViewRequest>;
+}) satisfies Codec<T.NoteDocViewRequest>;
 export const NoteDocAppendBlockRequest = z.object({
   id: NoteId,
   block: DocBlock,
   afterBlockId: z.exactOptional(z.string()),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteDocAppendBlockRequest>;
+}) satisfies Codec<T.NoteDocAppendBlockRequest>;
 export const NoteDocApplyOpsRequest = z.object({
   id: NoteId,
   ops: z.array(DocMutationOp),
   origin: z.exactOptional(z.string()),
   summary: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.NoteDocApplyOpsRequest>;
+}) satisfies Codec<T.NoteDocApplyOpsRequest>;
 export const BaseSheet = z.object({
   id: z.string(),
   name: z.string(),
@@ -5075,13 +5065,13 @@ export const BaseSheet = z.object({
   rows: z.array(BaseRow),
   views: z.array(BaseViewConfig),
   decoration: z.exactOptional(BaseDecoration),
-}) satisfies Codec<noteShapes.BaseSheet>;
+}) satisfies Codec<T.BaseSheet>;
 export const BaseViewRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
   viewId: z.exactOptional(z.string()),
   query: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseViewRequest>;
+}) satisfies Codec<T.BaseViewRequest>;
 export const BaseUpsertRowRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
@@ -5089,9 +5079,9 @@ export const BaseUpsertRowRequest = z.object({
   cells: z.record(z.string(), BaseCellValue),
   clearCells: z.exactOptional(z.array(z.string())),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseUpsertRowRequest>;
-export const BaseTemplateKind = z.enum(noteShapes.BaseTemplateKindValues) satisfies Codec<noteShapes.BaseTemplateKind>;
-export const BaseMutateOp = z.enum(noteShapes.BaseMutateOpValues) satisfies Codec<noteShapes.BaseMutateOp>;
+}) satisfies Codec<T.BaseUpsertRowRequest>;
+export const BaseTemplateKind = z.enum(T.BaseTemplateKindValues) satisfies Codec<T.BaseTemplateKind>;
+export const BaseMutateOp = z.enum(T.BaseMutateOpValues) satisfies Codec<T.BaseMutateOp>;
 export const BaseCreateRequest = z.object({
   title: z.string(),
   template: z.exactOptional(BaseTemplateKind),
@@ -5102,11 +5092,11 @@ export const BaseCreateRequest = z.object({
   channel: z.exactOptional(z.string()),
   issue: z.exactOptional(z.string()),
   announce: z.exactOptional(z.boolean()),
-}) satisfies Codec<noteShapes.BaseCreateRequest>;
+}) satisfies Codec<T.BaseCreateRequest>;
 export const BaseCreateResult = z.object({
   note: Note,
   snapshot: BaseViewSnapshot,
-}) satisfies Codec<noteShapes.BaseCreateResult>;
+}) satisfies Codec<T.BaseCreateResult>;
 export const BaseColumnMutateRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
@@ -5115,7 +5105,7 @@ export const BaseColumnMutateRequest = z.object({
   columnId: z.exactOptional(z.string()),
   columnIds: z.exactOptional(z.array(z.string())),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseColumnMutateRequest>;
+}) satisfies Codec<T.BaseColumnMutateRequest>;
 export const BaseViewMutateRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
@@ -5124,14 +5114,14 @@ export const BaseViewMutateRequest = z.object({
   viewId: z.exactOptional(z.string()),
   sheetDecoration: z.exactOptional(BaseDecoration),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseViewMutateRequest>;
+}) satisfies Codec<T.BaseViewMutateRequest>;
 export const BaseRowMutateItem = z.object({
   rowId: z.exactOptional(z.string()),
   cells: z.record(z.string(), BaseCellValue),
   docBlocks: z.exactOptional(z.array(DocBlock)),
   coverAssetPath: z.exactOptional(z.string()),
   coverColumnId: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseRowMutateItem>;
+}) satisfies Codec<T.BaseRowMutateItem>;
 export const BaseRowMutateRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
@@ -5139,14 +5129,14 @@ export const BaseRowMutateRequest = z.object({
   rows: z.exactOptional(z.array(BaseRowMutateItem)),
   rowIds: z.exactOptional(z.array(z.string())),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseRowMutateRequest>;
+}) satisfies Codec<T.BaseRowMutateRequest>;
 export const BaseRunAgentColumnRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
   columnId: z.string(),
   rowIds: z.exactOptional(z.array(z.string())),
   origin: z.exactOptional(z.string()),
-}) satisfies Codec<noteShapes.BaseRunAgentColumnRequest>;
+}) satisfies Codec<T.BaseRunAgentColumnRequest>;
 export const BaseRunAgentColumnResult = z.object({
   noteId: NoteId,
   sheetId: z.string(),
@@ -5154,8 +5144,8 @@ export const BaseRunAgentColumnResult = z.object({
   executed: z.number(),
   updatedRowIds: z.array(z.string()),
   spawnedIssueIds: z.array(z.string()),
-}) satisfies Codec<noteShapes.BaseRunAgentColumnResult>;
-export const ModelCapability = z.enum(providerShapes.ModelCapabilityValues) satisfies Codec<providerShapes.ModelCapability>;
+}) satisfies Codec<T.BaseRunAgentColumnResult>;
+export const ModelCapability = z.enum(T.ModelCapabilityValues) satisfies Codec<T.ModelCapability>;
 export const ProviderModel = z.object({
   id: z.string(),
   owner: z.string(),
@@ -5163,25 +5153,25 @@ export const ProviderModel = z.object({
   contextWindow: z.exactOptional(z.number()),
   inputPriceUsd: z.exactOptional(z.number()),
   outputPriceUsd: z.exactOptional(z.number()),
-}) satisfies Codec<providerShapes.ProviderModel>;
-export const ProviderConnectionAdapter = z.enum(providerShapes.ProviderConnectionAdapterValues) satisfies Codec<providerShapes.ProviderConnectionAdapter>;
-export const WebSearchEngine = z.enum(providerShapes.WebSearchEngineValues) satisfies Codec<providerShapes.WebSearchEngine>;
+}) satisfies Codec<T.ProviderModel>;
+export const ProviderConnectionAdapter = z.enum(T.ProviderConnectionAdapterValues) satisfies Codec<T.ProviderConnectionAdapter>;
+export const WebSearchEngine = z.enum(T.WebSearchEngineValues) satisfies Codec<T.WebSearchEngine>;
 export const WebSearchConfig = z.object({
   engine: WebSearchEngine,
   key: KeyStatus,
   baseUrl: z.exactOptional(z.string()),
-}) satisfies Codec<providerShapes.WebSearchConfig>;
+}) satisfies Codec<T.WebSearchConfig>;
 export const WebSearchUpdate = z.object({
   engine: WebSearchEngine,
   key: z.exactOptional(z.string().nullable()),
   baseUrl: z.exactOptional(z.string().nullable()),
-}) satisfies Codec<providerShapes.WebSearchUpdate>;
-export const ProviderVerificationStatus = z.enum(providerShapes.ProviderVerificationStatusValues) satisfies Codec<providerShapes.ProviderVerificationStatus>;
+}) satisfies Codec<T.WebSearchUpdate>;
+export const ProviderVerificationStatus = z.enum(T.ProviderVerificationStatusValues) satisfies Codec<T.ProviderVerificationStatus>;
 export const ProviderVerification = z.object({
   status: ProviderVerificationStatus,
   checkedAt: z.exactOptional(z.number()),
   error: z.exactOptional(z.string()),
-}) satisfies Codec<providerShapes.ProviderVerification>;
+}) satisfies Codec<T.ProviderVerification>;
 export const ProviderConnection = z.object({
   id: z.string(),
   name: z.string(),
@@ -5191,17 +5181,17 @@ export const ProviderConnection = z.object({
   baseUrl: z.exactOptional(z.string()),
   models: z.array(ProviderModel),
   verification: z.exactOptional(ProviderVerification),
-}) satisfies Codec<providerShapes.ProviderConnection>;
+}) satisfies Codec<T.ProviderConnection>;
 export const ProviderBinding = z.object({
   connection: z.string(),
   model: z.string(),
-}) satisfies Codec<providerShapes.ProviderBinding>;
-export const ProviderScene = z.enum(providerShapes.ProviderSceneValues) satisfies Codec<providerShapes.ProviderScene>;
+}) satisfies Codec<T.ProviderBinding>;
+export const ProviderScene = z.enum(T.ProviderSceneValues) satisfies Codec<T.ProviderScene>;
 export const ProviderScenePolicy = z.object({
   scene: ProviderScene,
   fallbacks: z.array(ProviderBinding),
   webSearch: z.exactOptional(z.boolean()),
-}) satisfies Codec<providerShapes.ProviderScenePolicy>;
+}) satisfies Codec<T.ProviderScenePolicy>;
 export const ProviderStatus = z.object({
   revision: z.number(),
   connections: z.array(ProviderConnection),
@@ -5217,7 +5207,7 @@ export const ProviderStatus = z.object({
   speech: ProviderBinding.nullable(),
   scenePolicies: z.array(ProviderScenePolicy),
   webSearch: z.exactOptional(WebSearchConfig),
-}) satisfies Codec<providerShapes.ProviderStatus>;
+}) satisfies Codec<T.ProviderStatus>;
 export const ProviderConnectionUpdate = z.object({
   id: z.string(),
   name: z.string(),
@@ -5225,7 +5215,7 @@ export const ProviderConnectionUpdate = z.object({
   enabled: z.boolean(),
   key: z.exactOptional(z.string().nullable()),
   baseUrl: z.exactOptional(z.string().nullable()),
-}) satisfies Codec<providerShapes.ProviderConnectionUpdate>;
+}) satisfies Codec<T.ProviderConnectionUpdate>;
 export const ProviderUpdate = z.object({
   revision: z.number(),
   connections: z.array(ProviderConnectionUpdate),
@@ -5241,11 +5231,11 @@ export const ProviderUpdate = z.object({
   vision: ProviderBinding.nullable(),
   scenePolicies: z.array(ProviderScenePolicy),
   webSearch: z.exactOptional(WebSearchUpdate),
-}) satisfies Codec<providerShapes.ProviderUpdate>;
+}) satisfies Codec<T.ProviderUpdate>;
 export const ProviderVerifyRequest = z.object({
   connection: z.string(),
   revision: z.number(),
-}) satisfies Codec<providerShapes.ProviderVerifyRequest>;
+}) satisfies Codec<T.ProviderVerifyRequest>;
 export const ProviderVoiceRequest = z.object({
   connection: z.string(),
   revision: z.number(),
@@ -5253,20 +5243,20 @@ export const ProviderVoiceRequest = z.object({
   offset: z.exactOptional(z.number()),
   after: z.exactOptional(z.string()),
   status: z.exactOptional(z.string()),
-}) satisfies Codec<providerShapes.ProviderVoiceRequest>;
+}) satisfies Codec<T.ProviderVoiceRequest>;
 export const ProviderVoiceListingVoices = z.object({
   id: z.string(),
   name: z.string(),
   createdAtSeconds: z.number(),
-}) satisfies Codec<providerShapes.ProviderVoiceListingVoices>;
+}) satisfies Codec<T.ProviderVoiceListingVoices>;
 export const ProviderVoiceListing = z.object({
   connection: z.string(),
   revision: z.number(),
   voices: z.array(ProviderVoiceListingVoices),
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),
-}) satisfies Codec<providerShapes.ProviderVoiceListing>;
-export const RemotePlatform = z.enum(remoteShapes.RemotePlatformValues) satisfies Codec<remoteShapes.RemotePlatform>;
+}) satisfies Codec<T.ProviderVoiceListing>;
+export const RemotePlatform = z.enum(T.RemotePlatformValues) satisfies Codec<T.RemotePlatform>;
 export const RemoteDeviceSummary = z.object({
   id: z.string(),
   name: z.string(),
@@ -5275,7 +5265,7 @@ export const RemoteDeviceSummary = z.object({
   createdAt: z.number(),
   lastSeenAt: z.exactOptional(z.number()),
   revokedAt: z.exactOptional(z.number()),
-}) satisfies Codec<remoteShapes.RemoteDeviceSummary>;
+}) satisfies Codec<T.RemoteDeviceSummary>;
 export const RemoteStatus = z.object({
   enabled: z.boolean(),
   listening: z.boolean(),
@@ -5287,41 +5277,41 @@ export const RemoteStatus = z.object({
   tailscaleOnline: z.boolean(),
   url: z.exactOptional(z.string()),
   devices: z.array(RemoteDeviceSummary),
-}) satisfies Codec<remoteShapes.RemoteStatus>;
+}) satisfies Codec<T.RemoteStatus>;
 export const RemoteEnableRequest = z.object({
   bindAddr: z.exactOptional(z.string()),
   port: z.exactOptional(z.number()),
-}) satisfies Codec<remoteShapes.RemoteEnableRequest>;
+}) satisfies Codec<T.RemoteEnableRequest>;
 export const RemotePairCode = z.object({
   code: z.string(),
   pairUrl: z.string(),
   url: z.string(),
   expiresAt: z.number(),
   scope: z.exactOptional(z.string()),
-}) satisfies Codec<remoteShapes.RemotePairCode>;
+}) satisfies Codec<T.RemotePairCode>;
 export const RemotePairExchangeRequest = z.object({
   code: z.string(),
   deviceName: z.string(),
   platform: RemotePlatform,
   scope: z.exactOptional(z.string()),
-}) satisfies Codec<remoteShapes.RemotePairExchangeRequest>;
+}) satisfies Codec<T.RemotePairExchangeRequest>;
 export const RemotePairExchangeResult = z.object({
   device: RemoteDeviceSummary,
   token: z.string(),
   serverName: z.string(),
   version: z.string(),
-}) satisfies Codec<remoteShapes.RemotePairExchangeResult>;
+}) satisfies Codec<T.RemotePairExchangeResult>;
 export const RemoteDeviceRevokeRequest = z.object({
   id: z.string(),
-}) satisfies Codec<remoteShapes.RemoteDeviceRevokeRequest>;
+}) satisfies Codec<T.RemoteDeviceRevokeRequest>;
 export const RemoteWhoami = z.object({
   device: z.exactOptional(RemoteDeviceSummary),
   caller: z.string(),
   serverName: z.string(),
   version: z.string(),
   channel: z.string(),
-}) satisfies Codec<remoteShapes.RemoteWhoami>;
-export const GitHubAuthMode = z.enum(repoShapes.GitHubAuthModeValues) satisfies Codec<repoShapes.GitHubAuthMode>;
+}) satisfies Codec<T.RemoteWhoami>;
+export const GitHubAuthMode = z.enum(T.GitHubAuthModeValues) satisfies Codec<T.GitHubAuthMode>;
 export const GitHubStatus = z.object({
   installed: z.boolean(),
   version: z.exactOptional(z.string()),
@@ -5330,15 +5320,15 @@ export const GitHubStatus = z.object({
   authMode: GitHubAuthMode,
   reason: z.string(),
   checkedAt: z.number(),
-}) satisfies Codec<repoShapes.GitHubStatus>;
+}) satisfies Codec<T.GitHubStatus>;
 export const DayCount = z.object({
   day: z.string(),
   commits: z.number(),
-}) satisfies Codec<repoShapes.DayCount>;
+}) satisfies Codec<T.DayCount>;
 export const Author = z.object({
   name: z.string(),
   commits: z.number(),
-}) satisfies Codec<repoShapes.Author>;
+}) satisfies Codec<T.Author>;
 export const RepoActivity = z.object({
   repo: z.string(),
   at: z.number(),
@@ -5347,42 +5337,42 @@ export const RepoActivity = z.object({
   total: z.number(),
   first: z.exactOptional(z.number()),
   last: z.exactOptional(z.number()),
-}) satisfies Codec<repoShapes.RepoActivity>;
+}) satisfies Codec<T.RepoActivity>;
 export const LanguageCount = z.object({
   name: z.string(),
   files: z.number(),
   code: z.number(),
   comments: z.number(),
   blanks: z.number(),
-}) satisfies Codec<repoShapes.LanguageCount>;
+}) satisfies Codec<T.LanguageCount>;
 export const RepoLanguages = z.object({
   repo: z.string(),
   at: z.number(),
   languages: z.array(LanguageCount),
-}) satisfies Codec<repoShapes.RepoLanguages>;
+}) satisfies Codec<T.RepoLanguages>;
 export const RepoStack = z.object({
   name: z.string(),
   label: z.string(),
   test: z.exactOptional(z.string()),
   lint: z.exactOptional(z.string()),
   build: z.exactOptional(z.string()),
-}) satisfies Codec<repoShapes.RepoStack>;
+}) satisfies Codec<T.RepoStack>;
 export const TemplateKind = z.object({
   id: z.string(),
   name: z.string(),
   icon: z.string(),
   templates: z.array(IssueTemplate),
-}) satisfies Codec<repoShapes.TemplateKind>;
+}) satisfies Codec<T.TemplateKind>;
 export const RepoTemplates = z.object({
   repo: z.string(),
   stack: RepoStack,
   recent: z.array(z.string()),
   kinds: z.array(TemplateKind),
-}) satisfies Codec<repoShapes.RepoTemplates>;
+}) satisfies Codec<T.RepoTemplates>;
 export const PullRequestCapability = z.object({
   available: z.boolean(),
   reason: z.string(),
-}) satisfies Codec<repoShapes.PullRequestCapability>;
+}) satisfies Codec<T.PullRequestCapability>;
 export const RepoSummary = z.object({
   name: z.string(),
   path: z.string(),
@@ -5392,28 +5382,28 @@ export const RepoSummary = z.object({
   maxSessions: z.number(),
   pullRequest: PullRequestCapability,
   health: z.exactOptional(RepoHealth),
-}) satisfies Codec<repoShapes.RepoSummary>;
+}) satisfies Codec<T.RepoSummary>;
 export const NewRepo = z.object({
   name: z.string(),
   github: z.exactOptional(z.string()),
-}) satisfies Codec<repoShapes.NewRepo>;
+}) satisfies Codec<T.NewRepo>;
 export const MountRepo = z.object({
   path: z.string(),
   name: z.exactOptional(z.string()),
   initGit: z.exactOptional(z.boolean()),
-}) satisfies Codec<repoShapes.MountRepo>;
+}) satisfies Codec<T.MountRepo>;
 export const RepoUnmountInput = z.object({
   id: z.string(),
-}) satisfies Codec<repoShapes.RepoUnmountInput>;
+}) satisfies Codec<T.RepoUnmountInput>;
 export const Commit = z.object({
   hash: z.string(),
   subject: z.string(),
   at: z.number(),
-}) satisfies Codec<repoShapes.Commit>;
+}) satisfies Codec<T.Commit>;
 export const UncommittedItem = z.object({
   path: z.string(),
   status: z.string(),
-}) satisfies Codec<repoShapes.UncommittedItem>;
+}) satisfies Codec<T.UncommittedItem>;
 export const SubmitBranch = z.object({
   cwd: z.string(),
   branch: z.string(),
@@ -5422,10 +5412,10 @@ export const SubmitBranch = z.object({
   title: z.string(),
   body: z.string(),
   dryRun: z.exactOptional(z.boolean()),
-}) satisfies Codec<repoShapes.SubmitBranch>;
-export const PublishPlatform = z.enum(repoShapes.PublishPlatformValues) satisfies Codec<repoShapes.PublishPlatform>;
-export const BranchCheck = z.enum(repoShapes.BranchCheckValues) satisfies Codec<repoShapes.BranchCheck>;
-export const BranchPublicationState = z.enum(repoShapes.BranchPublicationStateValues) satisfies Codec<repoShapes.BranchPublicationState>;
+}) satisfies Codec<T.SubmitBranch>;
+export const PublishPlatform = z.enum(T.PublishPlatformValues) satisfies Codec<T.PublishPlatform>;
+export const BranchCheck = z.enum(T.BranchCheckValues) satisfies Codec<T.BranchCheck>;
+export const BranchPublicationState = z.enum(T.BranchPublicationStateValues) satisfies Codec<T.BranchPublicationState>;
 export const BranchPublication = z.object({
   platform: PublishPlatform,
   repository: z.string(),
@@ -5438,14 +5428,14 @@ export const BranchPublication = z.object({
   number: z.exactOptional(z.number()),
   reused: z.exactOptional(z.boolean()),
   state: z.exactOptional(BranchPublicationState),
-}) satisfies Codec<repoShapes.BranchPublication>;
+}) satisfies Codec<T.BranchPublication>;
 export const ChangedFile = z.object({
   path: z.string(),
   status: z.string(),
   added: z.number(),
   removed: z.number(),
   patch: z.exactOptional(z.string()),
-}) satisfies Codec<repoShapes.ChangedFile>;
+}) satisfies Codec<T.ChangedFile>;
 export const Changes = z.object({
   revision: z.exactOptional(ReviewRevision),
   sinceReview: z.exactOptional(z.array(ChangedFile)),
@@ -5457,19 +5447,19 @@ export const Changes = z.object({
   uncommitted: z.array(UncommittedItem),
   conflicts: z.array(z.string()),
   behind: z.number(),
-}) satisfies Codec<repoShapes.Changes>;
+}) satisfies Codec<T.Changes>;
 export const RepoLanguageListInput = z.object({
   id: z.string(),
-}) satisfies Codec<repoShapes.RepoLanguageListInput>;
+}) satisfies Codec<T.RepoLanguageListInput>;
 export const RepoTemplateListInput = z.object({
   id: z.string(),
-}) satisfies Codec<repoShapes.RepoTemplateListInput>;
+}) satisfies Codec<T.RepoTemplateListInput>;
 export const RepoActivityGetInput = z.object({
   id: z.string(),
-}) satisfies Codec<repoShapes.RepoActivityGetInput>;
+}) satisfies Codec<T.RepoActivityGetInput>;
 export const RuntimeRefreshInput = z.object({
   id: z.string(),
-}) satisfies Codec<runtimeShapes.RuntimeRefreshInput>;
+}) satisfies Codec<T.RuntimeRefreshInput>;
 export const RuntimeSettingUpdateInput = z.object({
   id: z.string(),
   enabled: z.boolean(),
@@ -5479,10 +5469,10 @@ export const RuntimeSettingUpdateInput = z.object({
   env: z.record(z.string(), z.string()),
   dailyBudget: z.exactOptional(z.number()),
   maxWorking: z.exactOptional(z.number()),
-}) satisfies Codec<runtimeShapes.RuntimeSettingUpdateInput>;
-export const McpHostId = z.enum(runtimeShapes.McpHostIdValues) satisfies Codec<runtimeShapes.McpHostId>;
-export const McpTransportKind = z.enum(runtimeShapes.McpTransportKindValues) satisfies Codec<runtimeShapes.McpTransportKind>;
-export const McpServerTransportKind = z.enum(runtimeShapes.McpServerTransportKindValues) satisfies Codec<runtimeShapes.McpServerTransportKind>;
+}) satisfies Codec<T.RuntimeSettingUpdateInput>;
+export const McpHostId = z.enum(T.McpHostIdValues) satisfies Codec<T.McpHostId>;
+export const McpTransportKind = z.enum(T.McpTransportKindValues) satisfies Codec<T.McpTransportKind>;
+export const McpServerTransportKind = z.enum(T.McpServerTransportKindValues) satisfies Codec<T.McpServerTransportKind>;
 export const McpInstallStatus = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("notInstalled"),
 }), z.object({
@@ -5495,7 +5485,7 @@ export const McpInstallStatus = z.discriminatedUnion("kind", [z.object({
 }), z.object({
   kind: z.literal("unsupported"),
   reason: z.string(),
-})]) satisfies Codec<runtimeShapes.McpInstallStatus>;
+})]) satisfies Codec<T.McpInstallStatus>;
 export const McpHostInfo = z.object({
   id: McpHostId,
   label: z.string(),
@@ -5505,27 +5495,27 @@ export const McpHostInfo = z.object({
   status: McpInstallStatus,
   supportsHttp: z.boolean(),
   httpSnippet: z.exactOptional(z.string()),
-}) satisfies Codec<runtimeShapes.McpHostInfo>;
+}) satisfies Codec<T.McpHostInfo>;
 export const McpListInput = z.object({
   repoPath: z.exactOptional(z.string()),
-}) satisfies Codec<runtimeShapes.McpListInput>;
+}) satisfies Codec<T.McpListInput>;
 export const McpListResult = z.object({
   serverName: z.string(),
   httpUrl: z.exactOptional(z.string()),
   repoPath: z.exactOptional(z.string()),
   legacyGlobalHosts: z.exactOptional(z.array(McpHostId)),
   hosts: z.array(McpHostInfo),
-}) satisfies Codec<runtimeShapes.McpListResult>;
+}) satisfies Codec<T.McpListResult>;
 export const McpInstallInput = z.object({
   host: McpHostId,
   repoPath: z.exactOptional(z.string()),
   gitExclude: z.exactOptional(z.boolean()),
-}) satisfies Codec<runtimeShapes.McpInstallInput>;
+}) satisfies Codec<T.McpInstallInput>;
 export const McpUninstallInput = z.object({
   host: McpHostId,
   repoPath: z.exactOptional(z.string()),
   cleanupLegacyGlobal: z.exactOptional(z.boolean()),
-}) satisfies Codec<runtimeShapes.McpUninstallInput>;
+}) satisfies Codec<T.McpUninstallInput>;
 export const McpServerEntry = z.object({
   host: McpHostId,
   name: z.string(),
@@ -5537,15 +5527,15 @@ export const McpServerEntry = z.object({
   headers: z.record(z.string(), z.string()),
   enabled: z.boolean(),
   configPath: z.string(),
-}) satisfies Codec<runtimeShapes.McpServerEntry>;
+}) satisfies Codec<T.McpServerEntry>;
 export const McpServerListInput = z.object({
   host: McpHostId,
-}) satisfies Codec<runtimeShapes.McpServerListInput>;
+}) satisfies Codec<T.McpServerListInput>;
 export const McpServerListResult = z.object({
   host: McpHostId,
   configPath: z.exactOptional(z.string()),
   servers: z.array(McpServerEntry),
-}) satisfies Codec<runtimeShapes.McpServerListResult>;
+}) satisfies Codec<T.McpServerListResult>;
 export const McpServerSaveInput = z.object({
   host: McpHostId,
   previousName: z.exactOptional(z.string()),
@@ -5557,25 +5547,25 @@ export const McpServerSaveInput = z.object({
   url: z.exactOptional(z.string()),
   headers: z.record(z.string(), z.string()),
   enabled: z.boolean(),
-}) satisfies Codec<runtimeShapes.McpServerSaveInput>;
+}) satisfies Codec<T.McpServerSaveInput>;
 export const McpServerToggleInput = z.object({
   host: McpHostId,
   name: z.string(),
   enabled: z.boolean(),
-}) satisfies Codec<runtimeShapes.McpServerToggleInput>;
+}) satisfies Codec<T.McpServerToggleInput>;
 export const McpServerRemoveInput = z.object({
   host: McpHostId,
   name: z.string(),
-}) satisfies Codec<runtimeShapes.McpServerRemoveInput>;
-export const SessionPermissionDecision = z.enum(sessionShapes.SessionPermissionDecisionValues) satisfies Codec<sessionShapes.SessionPermissionDecision>;
-export const RunTriggerKind = z.enum(sessionShapes.RunTriggerKindValues) satisfies Codec<sessionShapes.RunTriggerKind>;
+}) satisfies Codec<T.McpServerRemoveInput>;
+export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
+export const RunTriggerKind = z.enum(T.RunTriggerKindValues) satisfies Codec<T.RunTriggerKind>;
 export const RunTrigger = z.object({
   kind: RunTriggerKind,
   message: z.exactOptional(z.string()),
   channel: z.exactOptional(z.string()),
   cron: z.exactOptional(z.string()),
   missed: z.exactOptional(z.boolean()),
-}) satisfies Codec<sessionShapes.RunTrigger>;
+}) satisfies Codec<T.RunTrigger>;
 export const Run = z.object({
   needsReconciliation: z.exactOptional(z.boolean()),
   id: z.string(),
@@ -5588,40 +5578,40 @@ export const Run = z.object({
   outcome: z.exactOptional(Outcome),
   summary: z.string(),
   spent: z.exactOptional(Spent),
-}) satisfies Codec<sessionShapes.Run>;
+}) satisfies Codec<T.Run>;
 export const SessionStopInput = z.object({
   id: z.string(),
-}) satisfies Codec<sessionShapes.SessionStopInput>;
+}) satisfies Codec<T.SessionStopInput>;
 export const SessionListInput = z.object({
   profile: z.exactOptional(z.string()),
   controller: z.exactOptional(SessionController),
-}) satisfies Codec<sessionShapes.SessionListInput>;
+}) satisfies Codec<T.SessionListInput>;
 export const SessionGetInput = z.object({
   id: z.string(),
-}) satisfies Codec<sessionShapes.SessionGetInput>;
+}) satisfies Codec<T.SessionGetInput>;
 export const SessionEventListInput = z.object({
   id: z.string(),
   run: z.exactOptional(z.string()),
   beforeSeq: z.exactOptional(z.number()),
   afterSeq: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.SessionEventListInput>;
+}) satisfies Codec<T.SessionEventListInput>;
 export const TrajectoryRunView = z.object({
   run: z.exactOptional(z.string()),
   asked: z.exactOptional(SessionEvent),
   steps: z.array(SessionEvent),
-}) satisfies Codec<sessionShapes.TrajectoryRunView>;
-export const TrajectoryWaterfallLane = z.enum(sessionShapes.TrajectoryWaterfallLaneValues) satisfies Codec<sessionShapes.TrajectoryWaterfallLane>;
+}) satisfies Codec<T.TrajectoryRunView>;
+export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
 export const TrajectoryLaneSpan = z.object({
   lane: TrajectoryWaterfallLane,
   start: z.number(),
   end: z.number(),
   seq: z.number(),
-}) satisfies Codec<sessionShapes.TrajectoryLaneSpan>;
+}) satisfies Codec<T.TrajectoryLaneSpan>;
 export const TrajectoryWaterfall = z.object({
   runs: z.array(z.tuple([z.number(), z.number()])),
   spans: z.array(TrajectoryLaneSpan),
-}) satisfies Codec<sessionShapes.TrajectoryWaterfall>;
+}) satisfies Codec<T.TrajectoryWaterfall>;
 export const TrajectorySummary = z.object({
   runs: z.number(),
   steps: z.number(),
@@ -5630,17 +5620,17 @@ export const TrajectorySummary = z.object({
   input: z.number(),
   cacheRead: z.number(),
   output: z.number(),
-}) satisfies Codec<sessionShapes.TrajectorySummary>;
+}) satisfies Codec<T.TrajectorySummary>;
 export const TrajectoryStepDuration = z.object({
   seq: z.number(),
   durationMs: z.number(),
-}) satisfies Codec<sessionShapes.TrajectoryStepDuration>;
+}) satisfies Codec<T.TrajectoryStepDuration>;
 export const TrajectoryStepMeta = z.object({
   seq: z.number(),
   durationMs: z.number(),
   readableInput: z.exactOptional(z.string()),
   collapsedSummary: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.TrajectoryStepMeta>;
+}) satisfies Codec<T.TrajectoryStepMeta>;
 export const SessionTrajectoryProjection = z.object({
   shown: z.array(SessionEvent),
   runs: z.array(TrajectoryRunView),
@@ -5649,27 +5639,27 @@ export const SessionTrajectoryProjection = z.object({
   stepDurations: z.array(TrajectoryStepDuration),
   stepMeta: z.array(TrajectoryStepMeta),
   telemetry: SessionTelemetry,
-}) satisfies Codec<sessionShapes.SessionTrajectoryProjection>;
+}) satisfies Codec<T.SessionTrajectoryProjection>;
 export const ActivityStep = z.object({
   step: SessionEvent,
   durationMs: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.ActivityStep>;
+}) satisfies Codec<T.ActivityStep>;
 export const ActivityEditedFile = z.object({
   path: z.string(),
   line: z.exactOptional(z.number()),
   canDiff: z.boolean(),
-}) satisfies Codec<sessionShapes.ActivityEditedFile>;
+}) satisfies Codec<T.ActivityEditedFile>;
 export const ActivityCommandPreview = z.object({
   seq: z.number(),
   command: z.string(),
   running: z.boolean(),
   failed: z.boolean(),
-}) satisfies Codec<sessionShapes.ActivityCommandPreview>;
-export const TodoStepStatus = z.enum(sessionShapes.TodoStepStatusValues) satisfies Codec<sessionShapes.TodoStepStatus>;
+}) satisfies Codec<T.ActivityCommandPreview>;
+export const TodoStepStatus = z.enum(T.TodoStepStatusValues) satisfies Codec<T.TodoStepStatus>;
 export const TodoStep = z.object({
   title: z.string(),
   status: TodoStepStatus,
-}) satisfies Codec<sessionShapes.TodoStep>;
+}) satisfies Codec<T.TodoStep>;
 export const TodoChecklist = z.object({
   seq: z.number(),
   steps: z.array(TodoStep),
@@ -5678,7 +5668,7 @@ export const TodoChecklist = z.object({
   failedCount: z.number(),
   totalCount: z.number(),
   activeStep: z.exactOptional(TodoStep),
-}) satisfies Codec<sessionShapes.TodoChecklist>;
+}) satisfies Codec<T.TodoChecklist>;
 export const ActivitySummary = z.object({
   totalSteps: z.number(),
   thinkingCount: z.number(),
@@ -5694,7 +5684,7 @@ export const ActivitySummary = z.object({
   durationMs: z.number(),
   editedFiles: z.array(ActivityEditedFile),
   latestCommand: z.exactOptional(ActivityCommandPreview),
-}) satisfies Codec<sessionShapes.ActivitySummary>;
+}) satisfies Codec<T.ActivitySummary>;
 export const ChatFeedItem = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("step"),
   key: z.string(),
@@ -5707,23 +5697,23 @@ export const ChatFeedItem = z.discriminatedUnion("kind", [z.object({
   steps: z.array(ActivityStep),
   summary: ActivitySummary,
   trailing: z.boolean(),
-})]) satisfies Codec<sessionShapes.ChatFeedItem>;
+})]) satisfies Codec<T.ChatFeedItem>;
 export const ToolTarget = z.object({
   path: z.string(),
   line: z.exactOptional(z.number()),
   canDiff: z.boolean(),
-}) satisfies Codec<sessionShapes.ToolTarget>;
+}) satisfies Codec<T.ToolTarget>;
 export const ToolDetails = z.object({
   headline: z.string(),
   formattedInput: z.string(),
   outputLines: z.number(),
-}) satisfies Codec<sessionShapes.ToolDetails>;
+}) satisfies Codec<T.ToolDetails>;
 export const ChatToolStepProjection = z.object({
   seq: z.number(),
   target: z.exactOptional(ToolTarget),
   details: ToolDetails,
   todo: z.exactOptional(TodoChecklist),
-}) satisfies Codec<sessionShapes.ChatToolStepProjection>;
+}) satisfies Codec<T.ChatToolStepProjection>;
 export const ChatTelemetry = z.object({
   cachedRead: z.number(),
   uncachedInput: z.number(),
@@ -5737,35 +5727,35 @@ export const ChatTelemetry = z.object({
   turns: z.number(),
   toolCount: z.number(),
   hasData: z.boolean(),
-}) satisfies Codec<sessionShapes.ChatTelemetry>;
-export const BoardTextTokenKind = z.enum(sessionShapes.BoardTextTokenKindValues) satisfies Codec<sessionShapes.BoardTextTokenKind>;
+}) satisfies Codec<T.ChatTelemetry>;
+export const BoardTextTokenKind = z.enum(T.BoardTextTokenKindValues) satisfies Codec<T.BoardTextTokenKind>;
 export const BoardTextToken = z.object({
   kind: BoardTextTokenKind,
   value: z.string(),
-}) satisfies Codec<sessionShapes.BoardTextToken>;
+}) satisfies Codec<T.BoardTextToken>;
 export const ChatSessionProjection = z.object({
   visibleSteps: z.array(SessionEvent),
   feedItems: z.array(ChatFeedItem),
   latestTodos: z.exactOptional(TodoChecklist),
   telemetry: ChatTelemetry,
   toolEntries: z.array(ChatToolStepProjection),
-}) satisfies Codec<sessionShapes.ChatSessionProjection>;
+}) satisfies Codec<T.ChatSessionProjection>;
 export const SessionEventPage = z.object({
   events: z.array(SessionEvent),
   hasMore: z.boolean(),
   oldestSeq: z.exactOptional(z.number()),
   newestSeq: z.exactOptional(z.number()),
   trajectory: z.exactOptional(SessionTrajectoryProjection),
-}) satisfies Codec<sessionShapes.SessionEventPage>;
+}) satisfies Codec<T.SessionEventPage>;
 export const SessionBindingInput = z.object({
   id: z.string(),
   binding: ContextRef,
-}) satisfies Codec<sessionShapes.SessionBindingInput>;
+}) satisfies Codec<T.SessionBindingInput>;
 export const SessionContextFile = z.object({
   path: z.string(),
   startLine: z.exactOptional(z.number()),
   endLine: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.SessionContextFile>;
+}) satisfies Codec<T.SessionContextFile>;
 export const SessionOpenWorkspaceInput = z.object({
   sessionId: z.exactOptional(z.string()),
   runtime: z.string(),
@@ -5775,10 +5765,10 @@ export const SessionOpenWorkspaceInput = z.object({
   effort: z.exactOptional(z.string()),
   permissionMode: z.exactOptional(SessionPermissionMode),
   title: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionOpenWorkspaceInput>;
+}) satisfies Codec<T.SessionOpenWorkspaceInput>;
 export const SessionCloseWorkspaceInput = z.object({
   id: z.string(),
-}) satisfies Codec<sessionShapes.SessionCloseWorkspaceInput>;
+}) satisfies Codec<T.SessionCloseWorkspaceInput>;
 export const SessionWorkspace = z.object({
   id: SessionId,
   session: Session,
@@ -5786,34 +5776,34 @@ export const SessionWorkspace = z.object({
   model: z.exactOptional(z.string()),
   effort: z.exactOptional(z.string()),
   permissionMode: SessionPermissionMode,
-}) satisfies Codec<sessionShapes.SessionWorkspace>;
+}) satisfies Codec<T.SessionWorkspace>;
 export const SessionSendInput = z.object({
   id: z.string(),
   text: z.string(),
   attachments: z.exactOptional(z.array(z.string())),
   contextFiles: z.exactOptional(z.array(SessionContextFile)),
-}) satisfies Codec<sessionShapes.SessionSendInput>;
+}) satisfies Codec<T.SessionSendInput>;
 export const SessionRespondPermissionInput = z.object({
   id: z.string(),
   requestId: z.string(),
   decision: SessionPermissionDecision,
   message: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionRespondPermissionInput>;
+}) satisfies Codec<T.SessionRespondPermissionInput>;
 export const SessionRespondInteractionInput = z.object({
   id: z.string(),
   requestId: z.string(),
   optionId: z.exactOptional(z.string()),
   text: z.exactOptional(z.string()),
   cancelled: z.exactOptional(z.boolean()),
-}) satisfies Codec<sessionShapes.SessionRespondInteractionInput>;
+}) satisfies Codec<T.SessionRespondInteractionInput>;
 export const SessionSetConfigInput = z.object({
   id: z.string(),
   model: z.exactOptional(z.string()),
   effort: z.exactOptional(z.string()),
   permissionMode: z.exactOptional(SessionPermissionMode),
-}) satisfies Codec<sessionShapes.SessionSetConfigInput>;
-export const SessionSwarmRole = z.enum(sessionShapes.SessionSwarmRoleValues) satisfies Codec<sessionShapes.SessionSwarmRole>;
-export const SessionSwarmMemberState = z.enum(sessionShapes.SessionSwarmMemberStateValues) satisfies Codec<sessionShapes.SessionSwarmMemberState>;
+}) satisfies Codec<T.SessionSetConfigInput>;
+export const SessionSwarmRole = z.enum(T.SessionSwarmRoleValues) satisfies Codec<T.SessionSwarmRole>;
+export const SessionSwarmMemberState = z.enum(T.SessionSwarmMemberStateValues) satisfies Codec<T.SessionSwarmMemberState>;
 export const SessionSwarmMember = z.object({
   name: z.string(),
   conversationId: z.string(),
@@ -5824,26 +5814,26 @@ export const SessionSwarmMember = z.object({
   model: z.exactOptional(z.string()),
   workspaceMode: z.exactOptional(z.string()),
   task: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionSwarmMember>;
+}) satisfies Codec<T.SessionSwarmMember>;
 export const SessionSwarmThread = z.object({
   id: z.string(),
   title: z.string(),
   goal: z.exactOptional(z.string()),
   members: z.array(z.string()),
-}) satisfies Codec<sessionShapes.SessionSwarmThread>;
+}) satisfies Codec<T.SessionSwarmThread>;
 export const SessionSwarmOverview = z.object({
   goalTitle: z.exactOptional(z.string()),
   goalLine: z.exactOptional(z.string()),
   threads: z.array(SessionSwarmThread),
   tasks: z.record(z.string(), z.string()),
-}) satisfies Codec<sessionShapes.SessionSwarmOverview>;
+}) satisfies Codec<T.SessionSwarmOverview>;
 export const SessionSwarmMessage = z.object({
   seq: z.number(),
   agent: z.string(),
   text: z.string(),
   time: z.string(),
   kind: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionSwarmMessage>;
+}) satisfies Codec<T.SessionSwarmMessage>;
 export const SessionSwarmState = z.object({
   swarmId: z.string(),
   title: z.exactOptional(z.string()),
@@ -5853,11 +5843,11 @@ export const SessionSwarmState = z.object({
   overview: z.exactOptional(SessionSwarmOverview),
   messages: z.array(SessionSwarmMessage),
   totalMessages: z.number(),
-}) satisfies Codec<sessionShapes.SessionSwarmState>;
+}) satisfies Codec<T.SessionSwarmState>;
 export const SessionChildToolCall = z.object({
   name: z.string(),
   args: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionChildToolCall>;
+}) satisfies Codec<T.SessionChildToolCall>;
 export const SessionChildStep = z.object({
   stepIndex: z.number(),
   source: z.string(),
@@ -5872,32 +5862,32 @@ export const SessionChildStep = z.object({
   inputTokens: z.exactOptional(z.number()),
   cacheReadTokens: z.exactOptional(z.number()),
   outputTokens: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.SessionChildStep>;
+}) satisfies Codec<T.SessionChildStep>;
 export const SessionChildTranscriptInput = z.object({
   id: z.string(),
   conversationId: z.string(),
   limit: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.SessionChildTranscriptInput>;
+}) satisfies Codec<T.SessionChildTranscriptInput>;
 export const SessionChildTranscript = z.object({
   conversationId: z.string(),
   steps: z.array(SessionChildStep),
-}) satisfies Codec<sessionShapes.SessionChildTranscript>;
+}) satisfies Codec<T.SessionChildTranscript>;
 export const SessionCompactInput = z.object({
   id: z.string(),
-}) satisfies Codec<sessionShapes.SessionCompactInput>;
+}) satisfies Codec<T.SessionCompactInput>;
 export const SessionCompactResult = z.object({
   id: z.string(),
   compacted: z.boolean(),
   summary: z.exactOptional(z.string()),
   reason: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionCompactResult>;
+}) satisfies Codec<T.SessionCompactResult>;
 export const SessionRunCodeInput = z.object({
   id: z.string(),
   script: z.string(),
   seed: z.exactOptional(z.number()),
   timeoutMs: z.exactOptional(z.number()),
   maxSteps: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.SessionRunCodeInput>;
+}) satisfies Codec<T.SessionRunCodeInput>;
 export const SessionRunCodeResult = z.object({
   id: z.string(),
   taskId: z.string(),
@@ -5906,19 +5896,19 @@ export const SessionRunCodeResult = z.object({
   replayedCalls: z.number(),
   replayedSleeps: z.number(),
   virtualNowMs: z.number(),
-}) satisfies Codec<sessionShapes.SessionRunCodeResult>;
+}) satisfies Codec<T.SessionRunCodeResult>;
 export const SessionEvalRequest = z.object({
   id: z.exactOptional(z.string()),
   on: z.number(),
   want: z.string(),
-}) satisfies Codec<sessionShapes.SessionEvalRequest>;
+}) satisfies Codec<T.SessionEvalRequest>;
 export const SessionEval = z.object({
   id: z.string(),
   file: z.string(),
-}) satisfies Codec<sessionShapes.SessionEval>;
+}) satisfies Codec<T.SessionEval>;
 export const SessionApprovalListInput = z.object({
   id: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionApprovalListInput>;
+}) satisfies Codec<T.SessionApprovalListInput>;
 export const SessionApproval = z.object({
   id: z.string(),
   taskId: z.string(),
@@ -5927,18 +5917,18 @@ export const SessionApproval = z.object({
   argumentsJson: z.string(),
   reason: z.string(),
   requestedAtMs: z.number(),
-}) satisfies Codec<sessionShapes.SessionApproval>;
+}) satisfies Codec<T.SessionApproval>;
 export const SessionApprovalResolveInput = z.object({
   id: z.string(),
   taskId: z.string(),
   toolCallId: z.string(),
   approved: z.boolean(),
   reason: z.exactOptional(z.string()),
-}) satisfies Codec<sessionShapes.SessionApprovalResolveInput>;
+}) satisfies Codec<T.SessionApprovalResolveInput>;
 export const SessionWatchPayload = z.object({
   id: z.string(),
   afterSeq: z.exactOptional(z.number()),
-}) satisfies Codec<sessionShapes.SessionWatchPayload>;
+}) satisfies Codec<T.SessionWatchPayload>;
 export const SessionWatchEvent = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("state"),
   session: Session,
@@ -5963,8 +5953,8 @@ export const SessionWatchEvent = z.discriminatedUnion("kind", [z.object({
 }), z.object({
   kind: z.literal("missing"),
   session: SessionId,
-})]) satisfies Codec<sessionShapes.SessionWatchEvent>;
-export const MemorySourceKind = z.enum(settingShapes.MemorySourceKindValues) satisfies Codec<settingShapes.MemorySourceKind>;
+})]) satisfies Codec<T.SessionWatchEvent>;
+export const MemorySourceKind = z.enum(T.MemorySourceKindValues) satisfies Codec<T.MemorySourceKind>;
 export const MemorySource = z.object({
   kind: MemorySourceKind,
   url: z.string(),
@@ -5974,28 +5964,28 @@ export const MemorySource = z.object({
   everything: z.boolean(),
   user: z.exactOptional(z.string()),
   key: KeyStatus,
-}) satisfies Codec<settingShapes.MemorySource>;
+}) satisfies Codec<T.MemorySource>;
 export const SpacePaths = z.object({
   repos: z.string(),
-}) satisfies Codec<settingShapes.SpacePaths>;
-export const Missing = z.enum(settingShapes.MissingValues) satisfies Codec<settingShapes.Missing>;
+}) satisfies Codec<T.SpacePaths>;
+export const Missing = z.enum(T.MissingValues) satisfies Codec<T.Missing>;
 export const Readiness = z.union([z.object({
   ready: z.literal(true),
 }), z.object({
   ready: z.literal(false),
   missing: Missing,
-})]) satisfies Codec<settingShapes.Readiness>;
-export const Feature = z.enum(settingShapes.FeatureValues) satisfies Codec<settingShapes.Feature>;
+})]) satisfies Codec<T.Readiness>;
+export const Feature = z.enum(T.FeatureValues) satisfies Codec<T.Feature>;
 export const UserProfile = z.object({
   displayName: z.exactOptional(z.string()),
   avatarAttachmentId: z.exactOptional(z.string()),
   avatarPreset: z.exactOptional(z.string()),
   tagline: z.exactOptional(z.string()),
-}) satisfies Codec<settingShapes.UserProfile>;
+}) satisfies Codec<T.UserProfile>;
 export const VoiceSettings = z.object({
   persona: z.string(),
   greeting: z.string(),
-}) satisfies Codec<voiceShapes.VoiceSettings>;
+}) satisfies Codec<T.VoiceSettings>;
 export const SettingsStatus = z.object({
   file: z.string(),
   home: z.string(),
@@ -6010,7 +6000,7 @@ export const SettingsStatus = z.object({
   memorySources: z.array(MemorySource),
   profile: z.exactOptional(UserProfile),
   storageBackend: z.exactOptional(z.string()),
-}) satisfies Codec<settingShapes.SettingsStatus>;
+}) satisfies Codec<T.SettingsStatus>;
 export const MemorySourceUpdate = z.object({
   kind: MemorySourceKind,
   url: z.string(),
@@ -6020,11 +6010,11 @@ export const MemorySourceUpdate = z.object({
   everything: z.exactOptional(z.boolean()),
   user: z.exactOptional(z.string()),
   key: z.exactOptional(z.string()),
-}) satisfies Codec<settingShapes.MemorySourceUpdate>;
+}) satisfies Codec<T.MemorySourceUpdate>;
 export const SettingsUpdateVoice = z.object({
   persona: z.exactOptional(z.string()),
   greeting: z.exactOptional(z.string()),
-}) satisfies Codec<voiceShapes.SettingsUpdateVoice>;
+}) satisfies Codec<T.SettingsUpdateVoice>;
 export const SettingsUpdate = z.object({
   locale: z.exactOptional(Locale),
   deepseekApiKey: z.exactOptional(z.string()),
@@ -6032,11 +6022,11 @@ export const SettingsUpdate = z.object({
   voice: z.exactOptional(SettingsUpdateVoice),
   memorySources: z.exactOptional(z.array(MemorySourceUpdate)),
   profile: z.exactOptional(UserProfile),
-}) satisfies Codec<settingShapes.SettingsUpdate>;
+}) satisfies Codec<T.SettingsUpdate>;
 export const VoiceCall = z.object({
   agentId: z.string(),
-}) satisfies Codec<voiceShapes.VoiceCall>;
+}) satisfies Codec<T.VoiceCall>;
 export const VoiceGrant = z.object({
   channel: z.string(),
   uid: z.string(),
-}) satisfies Codec<voiceShapes.VoiceGrant>;
+}) satisfies Codec<T.VoiceGrant>;

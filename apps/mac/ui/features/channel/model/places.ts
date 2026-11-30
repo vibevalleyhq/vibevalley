@@ -1,7 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import {
   agentParticipant,
-  defaultOrchestrator,
+  DEFAULT_ORCHESTRATOR,
   participantRawId,
   type Channel,
   type ChannelSummary,
@@ -200,7 +200,7 @@ export function orchestratorTyping(
     const phase = session.phase;
     if (isOrchestratorSession(session) && sessionChannelId(session) === channel.id && phase._tag === "working")
       return {
-        agent: sessionProfile(session) ?? defaultOrchestrator,
+        agent: sessionProfile(session) ?? DEFAULT_ORCHESTRATOR,
         mood: phase.doing.action === "speaking_text" ? "speaking" : "thinking",
         since: phase.since,
       };

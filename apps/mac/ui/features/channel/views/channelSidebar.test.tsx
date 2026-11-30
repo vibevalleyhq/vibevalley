@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { agentParticipant, type Channel, type Chat, localUserParticipant, type MessageId, type SettingsStatus, type SliceBundle } from "@vibevalley/protocol";
+import { agentParticipant, type Channel, type Chat, LOCAL_USER_PARTICIPANT, type MessageId, type SettingsStatus, type SliceBundle } from "@vibevalley/protocol";
 
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../../../fixtures/scenarios";
@@ -99,7 +99,7 @@ test("Sidebar renders a unified chat list without session section, filters chann
         orchestrator: "orchestrator",
         members: ["orchestrator"],
         unread: 3,
-        last: { from: localUserParticipant, name: "你", text: "看看今日进展", at: SCENARIO_NOW - 3 * min },
+        last: { from: LOCAL_USER_PARTICIPANT, name: "你", text: "看看今日进展", at: SCENARIO_NOW - 3 * min },
       }),
       makeDirect("d-orchestrator", "全能主助手", "orchestrator", {
         at: SCENARIO_NOW - 2 * min,
@@ -277,9 +277,9 @@ test("feedOf does not fold a follow-up message directly under a reacted message"
     id: "m1" as MessageId,
     channel: "general",
     number: 1,
-    from: localUserParticipant,
+    from: LOCAL_USER_PARTICIPANT,
     name: "你",
-    actor: { kind: "user" as const, id: localUserParticipant, name: "你" },
+    actor: { kind: "user" as const, id: LOCAL_USER_PARTICIPANT, name: "你" },
     kind: "chat" as const,
     text: "第一段",
     at: SCENARIO_NOW - 2 * min,

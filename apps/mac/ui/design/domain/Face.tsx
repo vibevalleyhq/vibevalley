@@ -1,7 +1,7 @@
 import { computed, Image, pixelRatio, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, type AgentExecutionMode, defaultOrchestrator, type Look, type OrchestratorLook, type UserProfile } from "@vibevalley/protocol";
+import { type Agent, type AgentExecutionMode, DEFAULT_ORCHESTRATOR, type Look, type OrchestratorLook, type UserProfile } from "@vibevalley/protocol";
 
 import { orchestratorPortraitUrl, ownerPortraitUrl, ROLE_AVATARS, roleAvatarUrl, speciesPortraitUrl, useAssetsDir } from "../art";
 import { useDesignAttachmentUrl, useDesignHost } from "../host";
@@ -9,7 +9,7 @@ import { tone } from "../tone";
 import { castOf, hexColor, orchestratorLooks } from "./cast";
 import { initialOf, RuntimeBadge } from "./RuntimeBadge";
 
-const orchestratorLookOf = (agents: readonly Agent[], id = defaultOrchestrator): OrchestratorLook =>
+const orchestratorLookOf = (agents: readonly Agent[], id = DEFAULT_ORCHESTRATOR): OrchestratorLook =>
   agents.find((a) => a.id === id)?.look.orchestrator ?? "farmer";
 
 /** A teammate's permanent `O-XX` / `W-XX` code; always neutral, since water blue means "in progress". */
@@ -112,7 +112,8 @@ export function OrchestratorFace(props: { size?: number; agent?: string | undefi
   const src = computed(() => {
     const dir = assetsDir();
     if (!dir) return undefined;
-    const candidate = props.avatar ?? (props.look === undefined ? agents().find((a) => a.id === (props.agent ?? defaultOrchestrator))?.look.avatar : undefined);
+    const candidate =
+      props.avatar ?? (props.look === undefined ? agents().find((a) => a.id === (props.agent ?? DEFAULT_ORCHESTRATOR))?.look.avatar : undefined);
     const roleUrl = roleAvatarUrl(dir, candidate);
     if (roleUrl) return roleUrl;
     const look = props.look ?? orchestratorLookOf(agents(), props.agent);
@@ -122,7 +123,7 @@ export function OrchestratorFace(props: { size?: number; agent?: string | undefi
     return orchestratorPortraitUrl(dir, look);
   });
   const letter = computed(() => {
-    const agent = props.look === undefined ? agents().find((a) => a.id === (props.agent ?? defaultOrchestrator)) : undefined;
+    const agent = props.look === undefined ? agents().find((a) => a.id === (props.agent ?? DEFAULT_ORCHESTRATOR)) : undefined;
     return initialOf(agent?.name ?? orchestratorLooks.find((l) => l.id === (props.look ?? "farmer"))?.name ?? "?");
   });
   return (

@@ -105,8 +105,9 @@ macro_rules! literal_bool {
 literal_bool!(LitTrue, true);
 literal_bool!(LitFalse, false);
 
-/// Who may call an endpoint (`Caller` in `endpoint.ts`).
+/// Who may call an endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Caller {
     User,
