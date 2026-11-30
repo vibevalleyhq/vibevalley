@@ -1,5 +1,4 @@
-import type { BoardSchedule, Issue } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type BoardSchedule, type Issue } from "@vibevalley/protocol";
 
 import { type BoardCard, closedShown, type Lane, lanes } from "./cards";
 import { type BoardLook, groupCards, groupRows, laneOrder, orderRows, rowKeys } from "./display";

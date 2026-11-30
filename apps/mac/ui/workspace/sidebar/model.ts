@@ -1,6 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { HostRailProject, HostRailRunningState, HostRailTab, RepoSummary, SliceMap } from "@vibevalley/protocol";
-import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionRepo, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type HostRailProject, type HostRailRunningState, type HostRailTab, type RepoSummary, type SliceMap } from "@vibevalley/protocol";
 
 import type { GitWorktree } from "../GitPanel";
 import type { RepoDetailTarget } from "../RepoDetailPanel";
@@ -214,8 +213,8 @@ export function buildRepoTree(args: {
   return roots.map((root) => {
     const mainProj = byPath.get(root.path);
     const mainSession = sessions.find((s) => {
-      if (isFreeUserSession(s) || isOrchestratorSession(s) || s.phase._tag === "closed") return false;
-      if (sessionRepo(s) !== root.name) return false;
+      if (s.freeUser === true || s.orchestrator === true || s.phase._tag === "closed") return false;
+      if (s.repo !== root.name) return false;
       const cwd = normPath(s.cwd);
       return !cwd || cwd === root.path;
     });
@@ -236,12 +235,12 @@ export function buildRepoTree(args: {
     const seenGroupPaths = new Set<string>([root.path]);
 
     for (const s of sessions) {
-      if (s.phase._tag === "closed" || sessionRepo(s) !== root.name) continue;
+      if (s.phase._tag === "closed" || s.repo !== root.name) continue;
       const wp = normPath(s.cwd);
       if (!wp || seenGroupPaths.has(wp)) continue;
       seenGroupPaths.add(wp);
       const wtProj = byPath.get(wp);
-      const iid = sessionIssueId(s.id, issues);
+      const iid = s.issue;
       const issue = iid ? issueMap.get(iid) : undefined;
       const branch = wtProj?.branch;
       const label = issue ? `#${issue.number} ${issue.title}` : branch || s.brief || s.name;
@@ -324,9 +323,7 @@ export function buildRepoDetailTarget(args: {
   if (!repo) return null;
   const vv = vvRepoByPath.get(repo.path);
   const openIssues = issues.filter((i) => i.repo === repo.name && !isClosedIssueStatus(i.status)).length;
-  const activeSessions = sessions.filter(
-    (s) => !isFreeUserSession(s) && !isOrchestratorSession(s) && s.phase._tag === "working" && sessionRepo(s) === repo.name,
-  ).length;
+  const activeSessions = sessions.filter((s) => s.freeUser !== true && s.orchestrator !== true && s.phase._tag === "working" && s.repo === repo.name).length;
   const totalTabs = repo.groups.reduce((sum, g) => sum + g.tabs.length, 0);
   return {
     projectId: repo.projectId,

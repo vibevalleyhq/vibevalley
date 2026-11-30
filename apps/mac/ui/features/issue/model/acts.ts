@@ -2,9 +2,9 @@ import { computed } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Issue, type IssueAct, type IssueStatus } from "@vibevalley/protocol";
-import { latestSessionIdOf, omitUndefined } from "@vibevalley/protocol/rules";
 
 import type { Act } from "../../../infra/act";
+import { omitUndefined } from "../../../infra/base/omit";
 import { actionOf, perform } from "../../../infra/issueActions";
 import { createSignal } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
@@ -94,7 +94,7 @@ export function createIssueActs(issue: () => Issue, ways: ActWays) {
     if (action?.does !== "move") return;
     const words = text().trim();
     void sendMove(moves, omitUndefined({ id: current.id, status: action.status, text: words || undefined })).done.then((done) => {
-      const helper = done?.replied ? latestSessionIdOf(done.replied.reply) : undefined;
+      const helper = done?.replied ? done.replied.reply.sessions?.at(-1) : undefined;
       if (!helper) return;
       setText("");
       ways.told(t("web.issue.acts.reopened"), t("web.issue.acts.goesOn", { helper }));

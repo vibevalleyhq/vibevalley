@@ -1,10 +1,12 @@
-//! Writes (or verifies with `--check`) multi-density scenario `state.json` files from `vibevalley_core::scenario`.
+//! Writes (or verifies with `--check`) the multi-density scenario fixtures from `vibevalley_core::scenario`:
+//! each density's `scenarios/<slug>/state.json` (the slice bundle) and `trajectory/<slug>.json` (its run's
+//! `session.event.list` page).
 //!
-//! Run: `cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures/scenarios`
+//! Run: `cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures`
 
 use std::path::PathBuf;
 
-use vibevalley_core::scenario::{Density, preset};
+use vibevalley_core::scenario::{Density, fixture_files};
 
 fn main() {
     let mut check = false;
@@ -21,37 +23,29 @@ fn main() {
         }
     }
 
-    let out_root = out_root.unwrap_or_else(|| PathBuf::from("apps/mac/ui/fixtures/scenarios"));
+    let out_root = out_root.unwrap_or_else(|| PathBuf::from("apps/mac/ui/fixtures"));
     let mut stale: Vec<String> = Vec::new();
 
     for density in Density::ALL {
-        let dir = out_root.join(density.slug());
-        let target = dir.join("state.json");
-        let frame = preset(density);
+        for (name, expected) in fixture_files(density) {
+            let target = out_root.join(name);
 
-        if check {
-            let expected = serde_json::to_value(&frame).expect("serialize preset value");
-            match std::fs::read_to_string(&target) {
-                Ok(existing) => match serde_json::from_str::<serde_json::Value>(&existing) {
-                    Ok(actual) if actual == expected => {}
-                    Ok(_) => stale.push(format!("{} (out of date)", target.display())),
-                    Err(err) => stale.push(format!("{} (invalid JSON: {err})", target.display())),
-                },
-                Err(err) => stale.push(format!("{} ({err})", target.display())),
+            if check {
+                match std::fs::read_to_string(&target) {
+                    Ok(existing) => match serde_json::from_str::<serde_json::Value>(&existing) {
+                        Ok(actual) if serde_json::from_str::<serde_json::Value>(&expected).is_ok_and(|want| want == actual) => {}
+                        Ok(_) => stale.push(format!("{} (out of date)", target.display())),
+                        Err(err) => stale.push(format!("{} (invalid JSON: {err})", target.display())),
+                    },
+                    Err(err) => stale.push(format!("{} ({err})", target.display())),
+                }
+                continue;
             }
-            continue;
-        }
 
-        let json = serde_json::to_string_pretty(&frame).expect("serialize scenario frame");
-        std::fs::create_dir_all(&dir).expect("create scenario directory");
-        std::fs::write(&target, format!("{json}\n")).expect("write scenario state.json");
-        eprintln!(
-            "wrote {} (seq={}, issues={}, sessions={})",
-            target.display(),
-            frame.seq,
-            frame.board.issues.len(),
-            frame.sessions.sessions.len()
-        );
+            std::fs::create_dir_all(target.parent().expect("fixture path has a directory")).expect("create fixture directory");
+            std::fs::write(&target, format!("{expected}\n")).expect("write scenario fixture");
+            eprintln!("wrote {}", target.display());
+        }
     }
 
     if check && !stale.is_empty() {

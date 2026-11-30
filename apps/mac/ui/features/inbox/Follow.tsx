@@ -1,10 +1,10 @@
 import { effect, lifecycle, untracked } from "nsh";
 
 import { currentLocale } from "@vibevalley/i18n";
-import { freshOf } from "@vibevalley/protocol/rules";
 
 import { useCollabSlice, useInboxSlice, useSessionsSlice } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
+import { freshOf } from "./fresh";
 import { traySummary } from "./tray";
 
 export function Follow() {

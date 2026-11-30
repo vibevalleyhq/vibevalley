@@ -506,6 +506,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
         } => {
             let limit = limit.max(1);
             let filter = IssueFilter {
+                tag: None,
                 limit: Some(limit + 1),
                 status: status.map(Into::into),
                 repo,

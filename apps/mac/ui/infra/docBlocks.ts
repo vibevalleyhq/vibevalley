@@ -1,4 +1,4 @@
-import type { DocBlock, DocColumn } from "../shapes";
+import type { DocBlock, DocColumn } from "@vibevalley/protocol";
 
 function visitBlocksUntil(blocks: readonly DocBlock[], visitor: (block: DocBlock) => boolean): boolean {
   for (const block of blocks) {

@@ -49,10 +49,16 @@ pub enum RuntimeCapability {
     McpServers,
     #[serde(rename = "tools")]
     Tools,
+    /// Takes a manual context compaction (`session.compact`) on an idle session.
+    #[serde(rename = "compact")]
+    Compact,
+    /// Runs durable CodeMode scripts (`session.runCode`): the in-process agent kernel only.
+    #[serde(rename = "codeMode")]
+    CodeMode,
 }
 
 impl RuntimeCapability {
-    pub const ALL: [RuntimeCapability; 7] = [
+    pub const ALL: [RuntimeCapability; 9] = [
         RuntimeCapability::ListModels,
         RuntimeCapability::AccountUsage,
         RuntimeCapability::CheckUpdate,
@@ -60,6 +66,8 @@ impl RuntimeCapability {
         RuntimeCapability::Skills,
         RuntimeCapability::McpServers,
         RuntimeCapability::Tools,
+        RuntimeCapability::Compact,
+        RuntimeCapability::CodeMode,
     ];
 
     /// The string on the wire.
@@ -72,6 +80,8 @@ impl RuntimeCapability {
             RuntimeCapability::Skills => "skills",
             RuntimeCapability::McpServers => "mcpServers",
             RuntimeCapability::Tools => "tools",
+            RuntimeCapability::Compact => "compact",
+            RuntimeCapability::CodeMode => "codeMode",
         }
     }
 }

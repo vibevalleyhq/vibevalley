@@ -54,6 +54,11 @@ fn clean_opt(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
+/// The number a new annotation takes: one past the highest in use.
+pub fn next_annotation_number(existing: &[MediaAnnotation]) -> u32 {
+    existing.iter().map(|a| a.number).max().unwrap_or(0).saturating_add(1)
+}
+
 /// Validates, normalizes coordinates, and assigns stable `id` / `number` / timestamps.
 pub fn normalize_annotation(input: &MediaAnnotation, existing: &[MediaAnnotation], generated_id: &str, now: i64) -> Result<MediaAnnotation, String> {
     let title = input.title.trim();
@@ -69,7 +74,7 @@ pub fn normalize_annotation(input: &MediaAnnotation, existing: &[MediaAnnotation
     } else if let Some(prev) = prior {
         prev.number
     } else {
-        existing.iter().map(|a| a.number).max().unwrap_or(0).saturating_add(1)
+        next_annotation_number(existing)
     };
 
     let rect = normalize_rect(input.rect);

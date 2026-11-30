@@ -3,7 +3,6 @@ import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, type ChatMessage, isHumanParticipant, type MessageHit } from "@vibevalley/protocol";
-import { channelOf, defaultOf, isFreeUserSession, sessionChannelId, sessionProfile } from "@vibevalley/protocol/rules";
 
 import { Dialog } from "../../../design/Dialog";
 import { OrchestratorFace, UserFace } from "../../../design/domain/Face";
@@ -16,6 +15,7 @@ import { createAct } from "../../../infra/act";
 import { useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { Keyed, useNow } from "../../../infra/base/dom";
+import { channelOf, defaultOf } from "../../../infra/channelMeta";
 import { orchestratorMood, useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { Link as A, useRouter } from "../../../infra/router";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
@@ -125,7 +125,7 @@ export function Members(props: { channel: Channel }) {
   const helpers = () => {
     if (props.channel.type === "direct") return [];
     const fallback = defaultOf(collab()?.chat)?.id;
-    return (sessions()?.sessions ?? []).filter((h) => h.role === "worker" && !isFreeUserSession(h) && (sessionChannelId(h) ?? fallback) === props.channel.id);
+    return (sessions()?.sessions ?? []).filter((h) => h.role === "worker" && h.freeUser !== true && (h.channel ?? fallback) === props.channel.id);
   };
   const totalCount = () => 1 + inside().length + helpers().length;
   return (
@@ -164,7 +164,7 @@ export function Members(props: { channel: Channel }) {
             {(h) => (
               <View testID={`member-${h().id}`} class="flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
                 <View class="relative shrink-0">
-                  <HelperFace agent={sessionProfile(h()) ?? ""} runtime={h().runtime} size={28} />
+                  <HelperFace agent={h().profile ?? ""} runtime={h().runtime} size={28} />
                   <View class="absolute -right-0.5 -bottom-0.5">
                     <Dot tone={phaseDot(h().phase)} size={6} />
                   </View>
@@ -182,7 +182,7 @@ export function Members(props: { channel: Channel }) {
                   compact
                   label={t("web.channel.direct.open", { name: h().name })}
                   onPress={() => {
-                    const agent = sessionProfile(h());
+                    const agent = h().profile;
                     if (agent) void act.run(async () => router.navigate(`/chat/${await api.channel.direct.create({ agent })}`));
                   }}
                 />
@@ -204,7 +204,7 @@ export function ThreadPane(props: { thread: Channel; point: number | undefined; 
   const notifies = useIntents(notifySet);
   const now = useNow();
   const sessions = () => sessionsSlice()?.sessions ?? [];
-  const session = () => threadOwnerOf(props.thread, sessions(), board()?.issues);
+  const session = () => threadOwnerOf(props.thread, sessions());
   const status = () => {
     const s = session();
     return s
@@ -218,7 +218,7 @@ export function ThreadPane(props: { thread: Channel; point: number | undefined; 
       <View class="h-11 shrink-0 flex-row items-center gap-2 border-b border-line px-3.5">
         <View class="h-6 w-6 shrink-0 items-center justify-center rounded-md bg-side">
           <If when={session()} else={<Icon name="thread" size={14} tone="muted" />}>
-            {(s) => <HelperFace agent={sessionProfile(s()) ?? ""} runtime={s().runtime} size={24} />}
+            {(s) => <HelperFace agent={s().profile ?? ""} runtime={s().runtime} size={24} />}
           </If>
         </View>
         <View class="min-w-0 flex-1 flex-row items-center gap-2 overflow-hidden">

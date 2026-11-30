@@ -3,7 +3,6 @@ import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
-import { isFreeUserSession, sessionProfile } from "@vibevalley/protocol/rules";
 
 import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
@@ -320,7 +319,7 @@ function ChannelRow(props: {
     if (props.channel.type !== "direct" || isOrc()) return undefined;
     const id = peerId();
     if (!id) return undefined;
-    const matching = (sessionsSlice()?.sessions ?? []).filter((h) => !isFreeUserSession(h) && h.role === "worker" && sessionProfile(h) === id);
+    const matching = (sessionsSlice()?.sessions ?? []).filter((h) => h.freeUser !== true && h.role === "worker" && h.profile === id);
     return matching.find((h) => h.phase._tag === "working") ?? matching.find((h) => h.phase._tag === "failed");
   });
   const dotTone = computed((): DotTone | undefined => {

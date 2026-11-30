@@ -2,8 +2,15 @@ import { computed, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { type ActorRef, type Issue, type IssueRelation, type IssueRelationKind, IssueRelationKindValues, type Priority } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import {
+  isClosedIssueStatus,
+  type ActorRef,
+  type Issue,
+  type IssueRelation,
+  type IssueRelationKind,
+  IssueRelationKindValues,
+  type Priority,
+} from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { Combobox } from "../../../design/Combobox";

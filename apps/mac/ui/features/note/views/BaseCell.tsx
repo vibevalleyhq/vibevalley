@@ -20,9 +20,8 @@ import { createEffect } from "../../../infra/solid";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import {
   baseCellAsBool,
-  baseCellAsMediaItems,
   baseCellAsNumber,
-  baseCellAsStrings,
+  baseCellItems,
   baseCellAsText,
   findSelectOption,
   formatBaseNumber,
@@ -198,7 +197,7 @@ export function BaseCellControl(props: BaseCellContext) {
   const textVal = computed(() => baseCellAsText(props.cell));
   const numVal = computed(() => (props.cell?._tag === "number" ? formatBaseNumber(props.cell.value) : textVal()));
   const boolVal = computed(() => baseCellAsBool(props.cell));
-  const stringsVal = computed(() => baseCellAsStrings(props.cell));
+  const cellItems = computed(() => baseCellItems(props.cell));
   const parsedDate = computed(() => parseDateRangeCell(textVal()));
   const compactDateLabel = computed(() => formatCompactDateCell(textVal()));
 
@@ -211,8 +210,6 @@ export function BaseCellControl(props: BaseCellContext) {
     const rawNum = Math.round(baseCellAsNumber(cell));
     return { current: rawNum, total: 100, percent: Math.max(0, Math.min(100, rawNum)) };
   });
-
-  const mediaItems = computed(() => baseCellAsMediaItems(props.cell));
 
   const issueOptions = computed(() => {
     const q = query().trim().toLowerCase();
@@ -531,16 +528,16 @@ export function BaseCellControl(props: BaseCellContext) {
           triggerClass="h-7 w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-sm px-1.5 hover:bg-hover"
           popupClass="min-w-56 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
           trigger={
-            <If when={stringsVal().length > 0} else={<Text class="truncate text-xs text-faint">—</Text>}>
-              <Each of={stringsVal().slice(0, 2)} key={(val) => val}>
+            <If when={cellItems().length > 0} else={<Text class="truncate text-xs text-faint">—</Text>}>
+              <Each of={cellItems().slice(0, 2)} key={(val) => val}>
                 {(val) => {
                   const opt = () => findSelectOption(props.col, val());
                   return <SelectPill label={opt()?.label ?? val()} color={opt()?.color} />;
                 }}
               </Each>
-              <If when={stringsVal().length > 2}>
+              <If when={cellItems().length > 2}>
                 <View class="h-5 shrink-0 items-center justify-center rounded-sm bg-hover px-1">
-                  <Text class="text-2xs text-muted tabular-nums">{`+${stringsVal().length - 2}`}</Text>
+                  <Text class="text-2xs text-muted tabular-nums">{`+${cellItems().length - 2}`}</Text>
                 </View>
               </If>
             </If>
@@ -551,12 +548,12 @@ export function BaseCellControl(props: BaseCellContext) {
             <Scroll class="max-h-52" contentClass="gap-0.5">
               <Each of={selectOptions()} key={(opt) => opt.value}>
                 {(opt) => {
-                  const selected = () => stringsVal().includes(opt().value);
+                  const selected = () => cellItems().includes(opt().value);
                   return (
                     <View
                       role="button"
                       onPress={() => {
-                        const cur = untracked(stringsVal);
+                        const cur = untracked(cellItems);
                         const next = cur.includes(opt().value) ? cur.filter((x) => x !== opt().value) : [...cur, opt().value];
                         props.onCommitCell(props.col.id, { _tag: "strings", items: next });
                       }}
@@ -574,7 +571,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 <View
                   role="button"
                   onPress={() => {
-                    const cur = untracked(stringsVal);
+                    const cur = untracked(cellItems);
                     const nextVal = query().trim();
                     if (!cur.includes(nextVal)) {
                       props.onCommitCell(props.col.id, { _tag: "strings", items: [...cur, nextVal] });
@@ -588,7 +585,7 @@ export function BaseCellControl(props: BaseCellContext) {
                 </View>
               </If>
             </Scroll>
-            <If when={stringsVal().length > 0}>
+            <If when={cellItems().length > 0}>
               <View
                 role="button"
                 testID={`base-cell-multi-clear-${props.rowId}-${props.col.id}`}
@@ -828,7 +825,7 @@ export function BaseCellControl(props: BaseCellContext) {
       <If when={props.col.kind === "media"}>
         <View class="h-8 w-full min-w-0 flex-row items-center justify-between gap-1 px-1">
           <If
-            when={mediaItems()[0]}
+            when={cellItems()[0]}
             else={
               <Popover
                 open={popoverOpen()}
@@ -882,7 +879,7 @@ export function BaseCellControl(props: BaseCellContext) {
               <View testID={`base-cell-media-${props.rowId}-${props.col.id}`} class="flex-1 flex-row items-center justify-between gap-1">
                 <BaseCellMediaThumb
                   rawSrc={firstSrc()}
-                  extraCount={Math.max(0, mediaItems().length - 1)}
+                  extraCount={Math.max(0, cellItems().length - 1)}
                   baseNoteId={props.baseNoteId}
                   rowId={props.rowId}
                   colId={props.col.id}

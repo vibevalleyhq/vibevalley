@@ -12,7 +12,6 @@ import {
   type SettingsStatus,
   type SettingsUpdate,
 } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
 
 import { KeyRow, SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { TextInput } from "../../design/Field";
@@ -26,6 +25,7 @@ import { Hint, Tip } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
+import { omitUndefined } from "../../infra/base/omit";
 import { useForm, type Submission } from "../../infra/form";
 import { currentHost } from "../../infra/host";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient, useSettings } from "../../infra/query";

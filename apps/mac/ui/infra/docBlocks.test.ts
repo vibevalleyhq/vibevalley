@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vite-plus/test";
+import "./polyfill";
+import { describe, expect, test } from "nsh/test";
 
-import type { DocBlock } from "../shapes";
-import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "./doc";
+import type { DocBlock } from "@vibevalley/protocol";
+
+import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "./docBlocks";
 
 const nestedDoc: readonly DocBlock[] = [
   { id: "b1", type: "heading", level: 1, text: "Top" },
@@ -30,8 +32,8 @@ const nestedDoc: readonly DocBlock[] = [
   },
 ];
 
-describe("protocol doc traversal rules", () => {
-  it("visits and collects blocks across nested columns and toggle children", () => {
+describe("doc block traversal", () => {
+  test("visits and collects blocks across nested columns and toggle children", () => {
     const order: string[] = [];
     visitBlocks(nestedDoc, (b) => {
       order.push(b.id);
@@ -42,7 +44,7 @@ describe("protocol doc traversal rules", () => {
     expect(findBlockById(nestedDoc, "missing")).toBeUndefined();
   });
 
-  it("maps nested blocks immutably across columns and children", () => {
+  test("maps nested blocks immutably across columns and children", () => {
     const updated = mapBlocks(nestedDoc, (block) => (block.id === "tg_child" && block.type === "todo" ? { ...block, checked: true } : block));
     const foundUpdated = findBlockById(updated, "tg_child");
     const foundOriginal = findBlockById(nestedDoc, "tg_child");

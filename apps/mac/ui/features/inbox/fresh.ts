@@ -1,4 +1,4 @@
-import type { InboxItem } from "../shapes";
+import type { InboxItem } from "@vibevalley/protocol";
 
 /** The items of now that are news to known: undefined known is the first look, which knows them all and has no news. An id is news once. */
 export function freshOf(known: ReadonlySet<string> | undefined, items: readonly InboxItem[]): { fresh: InboxItem[]; known: Set<string> } {

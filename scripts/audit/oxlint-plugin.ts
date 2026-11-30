@@ -1689,8 +1689,8 @@ const noHardcodedClosedStatuses = defineRule({
     messages: {
       closed: says(
         'naming both "done" and "canceled" (in a list or a chain of comparisons) restates which issue statuses are closed, a rule Rust owns, and drifts the day a status is added',
-        "call isClosedIssueStatus from @vibevalley/protocol/rules, or use ISSUE_STATUS_ORDER / ISSUE_STATUS_SPECS from @vibevalley/protocol (generated from the Rust contract), instead of writing the statuses out",
-        "packages/protocol/src/rules/issues.ts",
+        "call isClosedIssueStatus, or use ISSUE_STATUS_ORDER / ISSUE_STATUS_SPECS, from @vibevalley/protocol (generated from the Rust contract) instead of writing the statuses out",
+        "packages/protocol/src/issue/status.test.ts",
       ),
     },
   },

@@ -793,7 +793,14 @@ impl Trajectory {
         let oldest_seq = events.first().map(|e| e.seq);
         let newest_seq = events.last().map(|e| e.seq);
         let end_ms = events.last().map_or(0, |e| e.time);
-        let trajectory = vibevalley_core::trajectory::project_trajectory(&events, end_ms);
+        let mut trajectory = vibevalley_core::trajectory::project_trajectory(&events, end_ms);
+        // A page holds only part of the log; the session's own telemetry is the fold of all of it, the same
+        // one the sessions slice carries, so a run's detail and its list row never disagree.
+        if run_id.is_empty()
+            && let Ok(Some(whole)) = self.ctx.service.session.telemetry_for_session(&input.id).await
+        {
+            trajectory.telemetry = whole;
+        }
         Some(SessionEventPage {
             events,
             has_more,

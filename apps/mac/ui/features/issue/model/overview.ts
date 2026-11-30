@@ -1,6 +1,5 @@
 import { t } from "@vibevalley/i18n";
 import type { DoingView, Issue, IssuePromptKind, IssueStageKind, Session, SessionEvent, SessionView } from "@vibevalley/protocol";
-import { sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 import { sessionId } from "@vibevalley/protocol/schema";
 
 import { roughSpanText, tookText } from "../../../infra/base/format";
@@ -110,7 +109,7 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
   const current = session ? doingOf(session) : nothing;
   const rows = criteriaRows(issue);
   // Each helper once, the first time it worked the issue.
-  const crew = sessions.filter((s, i) => !sessions.slice(0, i).some((x) => (sessionProfile(x) ?? x.id) === (sessionProfile(s) ?? s.id)));
+  const crew = sessions.filter((s, i) => !sessions.slice(0, i).some((x) => (x.profile ?? x.id) === (s.profile ?? s.id)));
   const hand = head.cwd !== undefined ? session : undefined;
   const title = issueTitle(issue, issues);
 
@@ -140,7 +139,7 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
     open: stage.state !== "done" && stage.state !== "canceled",
     title,
     description: issue.description || (title === head.brief ? "" : head.brief),
-    repo: issue.repo ?? sessionRepo(head),
+    repo: issue.repo ?? (head.policy.kind === "directCwd" ? head.policy.repo : undefined),
     parentText: parent?.title ?? issue.parent ?? "",
     ask: userQuestion(issue, head),
     /** The lead act and the rest the user may do, as the server says. */

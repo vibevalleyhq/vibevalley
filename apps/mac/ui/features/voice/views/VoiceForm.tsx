@@ -2,7 +2,6 @@ import { computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ProviderBinding, ProviderStatus, SettingsStatus, SettingsUpdate, VoiceSettings } from "@vibevalley/protocol";
-import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { SettingRow, SettingsGroup } from "../../../design/domain/settings";
@@ -16,6 +15,7 @@ import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { createSettled, Keyed } from "../../../infra/base/dom";
+import { same } from "../../../infra/base/same";
 import { defineQuery, providerQuery, providerVoicesQuery, ready, useQuery, useSettings } from "../../../infra/query";
 import { Link as A } from "../../../infra/router";
 import { useSaveSettings } from "../../../infra/settings";

@@ -1,6 +1,6 @@
 import { DAY_MS, type BoardSchedule, type Issue, type IssueScheduleSpan } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
 
+import { omitUndefined } from "../../../infra/base/omit";
 import type { BoardCard } from "./cards";
 import { formatIsoDate } from "./meta";
 

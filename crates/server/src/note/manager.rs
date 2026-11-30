@@ -482,7 +482,11 @@ impl Manager {
         let sort_order = req.sort_order.unwrap_or(0);
 
         let mut initial_files = req.files.clone().unwrap_or_default();
-        if let Some(content) = &req.content {
+        let seeded = req
+            .markdown
+            .as_deref()
+            .map(|md| vibevalley_core::note::starter::markdown_entry_content(ty, &title, md));
+        if let Some(content) = req.content.as_ref().or(seeded.as_ref()) {
             let entry = type_spec(ty).entry_path;
             if !initial_files.iter().any(|f| f.path == entry) {
                 initial_files.push(NoteFileWriteItem {

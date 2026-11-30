@@ -12,7 +12,6 @@ import {
   NOTE_TYPES,
   type NoteType,
 } from "@vibevalley/protocol";
-import { channelOf } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { ConfirmDialog } from "../../../design/ConfirmButton";
@@ -32,6 +31,7 @@ import { createAct } from "../../../infra/act";
 import { api, background, newSendKey, reasonOf } from "../../../infra/api";
 import { fileUrl, openAttachment, playAudio, useAttachmentFile } from "../../../infra/attachmentFile";
 import { useMessage } from "../../../infra/channelFollow";
+import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
 import { useQueryClient } from "../../../infra/query";
 import { formatGenUiAction, type VvGenUiActionEvent } from "../../../infra/rich";
@@ -44,7 +44,7 @@ import { noteHref, noteTypeLabel } from "../../note";
 import { drafts } from "../model/composing";
 import { pinSet, reactionSet, sameMessage, sameReaction, setMark, markUnread, unreadMark } from "../model/marks";
 import { workbenchClock, type LinkedMessage, channelLabel, linkedMessages, messagePath } from "../model/places";
-import { buildPromotedIssueDraft, buildPromotedNoteContent, buildPromotedNoteDraft } from "../model/promote";
+import { buildPromotedIssueDraft, buildPromotedNoteDraft } from "../model/promote";
 import { quickReactions, reactionOn, EmojiPopover } from "./EmojiPicker";
 
 const nameOf = (m: ChatMessage) => (isHumanParticipant(m.from) ? t("web.channel.messages.user") : m.name);
@@ -393,14 +393,13 @@ function SaveAsNoteDialog(props: { m: ChatMessage; channel: Channel | undefined;
     const cleanTitle = title().trim();
     if (!cleanTitle || act.busy()) return;
     const pickedType = noteType();
-    const rawContent = content();
-    const body = buildPromotedNoteContent({ title: cleanTitle, noteType: pickedType, content: rawContent });
+    const markdown = content();
     const channelId = props.m.channel;
     void act.run(async () => {
       const made = await api.note.create({
         title: cleanTitle,
         noteType: pickedType,
-        content: body,
+        markdown,
         channel: channelId,
         note: initial.note,
       });

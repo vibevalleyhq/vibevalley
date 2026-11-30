@@ -6,6 +6,7 @@ import {
   type Agent,
   type Issue,
   type IssueId,
+  type RuntimeCapability,
   type Session,
   type SessionId,
   type SessionTelemetry,
@@ -22,6 +23,7 @@ import {
   runsHref,
   runStatusOf,
   runTelemetryOf,
+  type RuntimeSupportOf,
   supportsCodeMode,
   supportsManualCompaction,
 } from "./runsView";
@@ -86,7 +88,8 @@ function makeSession(overrides: Omit<Partial<Session>, "id"> & { id: string; nam
 function makeLive(session: Session, phaseText = ""): SessionView {
   const phase: SessionView["phase"] =
     session.phase._tag === "working" ? { ...session.phase, doing: { ...session.phase.doing, actionText: "正在改代码" } } : session.phase;
-  return { ...session, phase, phaseText };
+  const orchestrator = session.controller === "daemon" && session.role === "orchestrator";
+  return { ...session, phase, phaseText, ...(orchestrator ? { orchestrator } : {}) };
 }
 
 function makeIssue(id: string, number: number, title: string, workerSessionId?: string): Issue {
@@ -118,6 +121,7 @@ function makeIssue(id: string, number: number, title: string, workerSessionId?: 
             },
           ]
         : [],
+    ...(workerSessionId !== undefined ? { assignedAgent: "laozhou", sessions: [sid(workerSessionId)] } : {}),
     blockedBy: [],
     createdAt: 1_000,
     stage: { state: "working", acts: [] },
@@ -309,7 +313,7 @@ test("filterRunEntries and resolveSelectedRun handle scope, agentId, issueId, qu
   expect(resolveSelectedRun([], "w1")).toBeUndefined();
 });
 
-test("runTelemetryOf folds session telemetry and step events and isRecoverableRun gates worker recovery", () => {
+test("runTelemetryOf reads the one settled telemetry and isRecoverableRun gates worker recovery", () => {
   const withTel = makeSession({
     id: "w-tel",
     name: "老周",
@@ -369,6 +373,11 @@ test("runTelemetryOf folds session telemetry and step events and isRecoverableRu
   expect(rollupSteps.llmRetries).toBe(1);
   expect(rollupSteps.runErrors).toBe(1);
   expect(rollupSteps.contextPct).toBe(45);
+  // One telemetry, never a blend: a session that carries its own ignores the page's.
+  const both = runTelemetryOf(entryWithTel, projectedTelemetry);
+  expect(both.contextUsed).toBe(64_000);
+  expect(both.llmRetries).toBe(2);
+  expect(both.inputTokens).toBe(6_000);
   expect(isRecoverableRun(entryFromSteps)).toBe(true);
 
   expect(
@@ -414,7 +423,12 @@ test("runTelemetryOf folds session telemetry and step events and isRecoverableRu
   ).toBe(false);
 });
 
-test("supportsManualCompaction and supportsCodeMode gate run actions by runtime and phase", () => {
+test("supportsManualCompaction and supportsCodeMode gate run actions by runtime capabilities and phase", () => {
+  const supporting = (id: string, capabilities: RuntimeCapability[]): RuntimeSupportOf => ({
+    id,
+    support: { steer: true, refused: {}, capabilities, inProcess: id === "vibevalley" },
+  });
+  const runtimes = [supporting("vibevalley", ["compact", "codeMode"]), supporting("claude", ["listModels", "compact"]), supporting("opencode", ["listModels"])];
   const orchAgent = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "Orch");
   const orchIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "orchestrator",
@@ -423,8 +437,8 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     live: undefined,
     active: false,
   };
-  expect(supportsManualCompaction(orchIdle)).toBe(true);
-  expect(supportsCodeMode(orchIdle)).toBe(true);
+  expect(supportsManualCompaction(orchIdle, runtimes)).toBe(true);
+  expect(supportsCodeMode(orchIdle, runtimes)).toBe(true);
 
   const orchBusy: ReturnType<typeof buildRunEntries>[number] = {
     kind: "orchestrator",
@@ -433,8 +447,8 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     live: undefined,
     active: true,
   };
-  expect(supportsManualCompaction(orchBusy)).toBe(false);
-  expect(supportsCodeMode(orchBusy)).toBe(true);
+  expect(supportsManualCompaction(orchBusy, runtimes)).toBe(false);
+  expect(supportsCodeMode(orchBusy, runtimes)).toBe(true);
 
   const vvIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "worker",
@@ -443,8 +457,8 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     live: undefined,
     active: false,
   };
-  expect(supportsManualCompaction(vvIdle)).toBe(true);
-  expect(supportsCodeMode(vvIdle)).toBe(true);
+  expect(supportsManualCompaction(vvIdle, runtimes)).toBe(true);
+  expect(supportsCodeMode(vvIdle, runtimes)).toBe(true);
 
   const claudeIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "worker",
@@ -453,8 +467,8 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     live: undefined,
     active: false,
   };
-  expect(supportsManualCompaction(claudeIdle)).toBe(true);
-  expect(supportsCodeMode(claudeIdle)).toBe(false);
+  expect(supportsManualCompaction(claudeIdle, runtimes)).toBe(true);
+  expect(supportsCodeMode(claudeIdle, runtimes)).toBe(false);
 
   const opencodeIdle: ReturnType<typeof buildRunEntries>[number] = {
     kind: "worker",
@@ -463,8 +477,8 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     live: undefined,
     active: false,
   };
-  expect(supportsManualCompaction(opencodeIdle)).toBe(false);
-  expect(supportsCodeMode(opencodeIdle)).toBe(false);
+  expect(supportsManualCompaction(opencodeIdle, runtimes)).toBe(false);
+  expect(supportsCodeMode(opencodeIdle, runtimes)).toBe(false);
 
   const vvClosed: ReturnType<typeof buildRunEntries>[number] = {
     kind: "worker",
@@ -473,6 +487,6 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
     live: undefined,
     active: false,
   };
-  expect(supportsManualCompaction(vvClosed)).toBe(false);
-  expect(supportsCodeMode(vvClosed)).toBe(false);
+  expect(supportsManualCompaction(vvClosed, runtimes)).toBe(false);
+  expect(supportsCodeMode(vvClosed, runtimes)).toBe(false);
 });

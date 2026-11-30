@@ -819,6 +819,7 @@
             ]
           }
         ],
+        "assignedAgent": "orchestrator",
         "priority": "medium",
         "createdAt": 1795192643624,
         "blockedBy": [],
@@ -893,6 +894,8 @@
             ]
           }
         ],
+        "assignedAgent": "ajie",
+        "sessions": ["w-edge-unk"],
         "priority": "low",
         "createdAt": 1795191923624,
         "queuedAt": 1795192163624,
@@ -973,6 +976,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w-edge-quiet"],
         "priority": "medium",
         "createdAt": 1795191743624,
         "queuedAt": 1795192043624,
@@ -1056,6 +1061,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w-edge-ask"],
         "priority": "high",
         "createdAt": 1795191443624,
         "queuedAt": 1795191743624,
@@ -1139,6 +1146,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w-edge-int"],
         "priority": "high",
         "createdAt": 1795191143624,
         "queuedAt": 1795191443624,
@@ -1230,6 +1239,8 @@
             ]
           }
         ],
+        "assignedAgent": "ajie",
+        "sessions": ["w-edge-fail"],
         "priority": "high",
         "createdAt": 1795190843624,
         "queuedAt": 1795191143624,
@@ -1315,6 +1326,8 @@
             ]
           }
         ],
+        "assignedAgent": "ajie",
+        "sessions": ["w-edge-conf"],
         "priority": "urgent",
         "createdAt": 1795190543624,
         "queuedAt": 1795190843624,
@@ -1400,6 +1413,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w-edge-hand"],
         "priority": "low",
         "createdAt": 1795189643624,
         "queuedAt": 1795190243624,
@@ -1496,6 +1511,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w-edge-rev"],
         "priority": "medium",
         "createdAt": 1795187243624,
         "queuedAt": 1795189043624,
@@ -1581,6 +1598,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w-edge-pr"],
         "priority": "urgent",
         "createdAt": 1795180043624,
         "queuedAt": 1795183643624,
@@ -1689,6 +1708,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w-edge-fam4"],
         "priority": "high",
         "createdAt": 1795176623624,
         "queuedAt": 1795193243624,
@@ -1965,7 +1986,10 @@
             "actionText": "搜索"
           }
         },
-        "phaseText": "在搜索：issue_list"
+        "phaseText": "在搜索：issue_list",
+        "issue": "i-edge-orch",
+        "channel": "general",
+        "orchestrator": true
       },
       {
         "id": "w-edge-ask",
@@ -1995,7 +2019,9 @@
         "phase": {
           "_tag": "resting"
         },
-        "phaseText": "歇着（上一轮已完成）"
+        "phaseText": "歇着（上一轮已完成）",
+        "issue": "i-edge-ask",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-pr",
@@ -2030,7 +2056,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "issue": "i-edge-pr-open",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-rev",
@@ -2060,7 +2088,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "issue": "i-edge-reviewed",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-hand",
@@ -2096,7 +2126,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "issue": "i-edge-handed",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-conf",
@@ -2126,7 +2158,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看，合进 main 会冲突（crates/vibevalley-core/src/core.rs、packages/protocol/src/core/schema.ts）"
+        "phaseText": "这一轮做完了，等你看，合进 main 会冲突（crates/vibevalley-core/src/core.rs、packages/protocol/src/core/schema.ts）",
+        "issue": "i-edge-conflict",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-fail",
@@ -2153,10 +2187,19 @@
             "cny": 0.09
           }
         },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
+        },
         "phase": {
           "_tag": "failed"
         },
-        "phaseText": "这一轮没做成"
+        "phaseText": "这一轮没做成",
+        "issue": "i-edge-failed",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-int",
@@ -2188,7 +2231,9 @@
         "phase": {
           "_tag": "resting"
         },
-        "phaseText": "歇着（上一轮已中断）"
+        "phaseText": "歇着（上一轮已中断）",
+        "issue": "i-edge-interrupted",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-quiet",
@@ -2216,7 +2261,9 @@
             "actionText": "跑命令"
           }
         },
-        "phaseText": "在跑命令：cargo test --workspace（已经 {span}没动静了）"
+        "phaseText": "在跑命令：cargo test --workspace（已经 {span}没动静了）",
+        "issue": "i-edge-quiet",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-unk",
@@ -2239,10 +2286,19 @@
           "summary": "未知卡住原因兜底测试。",
           "at": 1795193543624
         },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
+        },
         "phase": {
           "_tag": "failed"
         },
-        "phaseText": "这一轮没做成"
+        "phaseText": "这一轮没做成",
+        "issue": "i-edge-stuck-unknown",
+        "repo": "vibevalley"
       },
       {
         "id": "w-edge-fam4",
@@ -2269,7 +2325,9 @@
             "actionText": "改文件"
           }
         },
-        "phaseText": "在改文件：status.rs"
+        "phaseText": "在改文件：status.rs",
+        "issue": "i-edge-fam-4",
+        "repo": "vibevalley"
       }
     ],
     "machines": [

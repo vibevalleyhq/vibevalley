@@ -3,6 +3,7 @@ import { Menu, MenuItem, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
+  isClosedIssueStatus,
   type ActorRef,
   type Attachment,
   type Deliverable,
@@ -14,7 +15,6 @@ import {
   type Priority,
   PriorityValues,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
@@ -29,6 +29,7 @@ import { createAct } from "../../../infra/act";
 import { useManagedWorkAgents, useWorkAgentReadiness } from "../../../infra/agents";
 import { api, reasonOf } from "../../../infra/api";
 import { ago, shortMomentText } from "../../../infra/base/format";
+import { omitUndefined } from "../../../infra/base/omit";
 import { useTimeout } from "../../../infra/base/timer";
 import { newIssueTitle } from "../../../infra/issueActions";
 import { ready, useQueryClient, useRepos } from "../../../infra/query";
@@ -38,7 +39,7 @@ import { rememberPick } from "../../../infra/state/prefs";
 import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
 import { useIssues } from "../model/history";
 import { isRefined } from "../model/issue";
-import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
+import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
 import { issueMove, issueMoveOf, movedIssue, sendMove } from "../model/moves";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
@@ -83,7 +84,7 @@ const draftOf = (i: Issue): Draft => ({
   description: i.description,
   criteria: i.criteria.join("\n"),
   repo: i.repo ?? "",
-  agent: assignedAgentOf(i) ?? "",
+  agent: i.assignedAgent ?? "",
   owner: i.owner,
   priority: i.priority,
   deliver: i.deliver,
@@ -98,7 +99,7 @@ const draftOf = (i: Issue): Draft => ({
 
 /** Moved to todo: it is either worked already, or waits there for room. */
 export const dispatchedNotice = (open: (id: string | undefined) => void) => (got: Issue) => {
-  if (got.status === "todo") toast(t("web.issue.todo.queued"));
+  if (got.stage.state === "queued") toast(t("web.issue.todo.queued"));
   else open(got.id);
 };
 
@@ -469,16 +470,16 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
 
   const side = (
     <>
-      <If when={closed()}>
-        <View testID="todo-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover py-1 pr-1 pl-3">
-          <Icon name="lock" size={12} tone="muted" />
-          <Text class="min-w-0 flex-1 truncate text-xs text-muted">
-            {liveStatus() === "canceled" ? t("web.issue.todo.closedCanceled") : t("web.issue.todo.closedDone")}
-          </Text>
-          <If when={reopenTargets().length > 0}>
-            <ReopenControl targets={reopenTargets()} busy={busy()} onReopen={(status) => markStatusUndoable(status)} />
-          </If>
-        </View>
+      <If when={closedStatusOf(liveStatus())}>
+        {(closedStatus) => (
+          <View testID="todo-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover py-1 pr-1 pl-3">
+            <Icon name="lock" size={12} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-xs text-muted">{readOnlyNote(closedStatus())}</Text>
+            <If when={reopenTargets().length > 0}>
+              <ReopenControl targets={reopenTargets()} busy={busy()} onReopen={(status) => markStatusUndoable(status)} />
+            </If>
+          </View>
+        )}
       </If>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.todo.status")} icon={<StatusMark status={liveStatus()} size={13} />} inset>

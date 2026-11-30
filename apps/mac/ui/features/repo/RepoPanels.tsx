@@ -2,7 +2,6 @@ import { colorScheme, Scroll, signal, Text, View, type JSX } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
 import type { RepoActivity, RepoLanguages, RepoSummary } from "@vibevalley/protocol";
-import { githubRepository } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
 import { Checkbox } from "../../design/Checkbox";
@@ -17,6 +16,7 @@ import { useWorkAgents } from "../../infra/agents";
 import { api, reasonOf } from "../../infra/api";
 import { type QueryResult, ready, useQueryClient } from "../../infra/query";
 import { languageShares, number, percent } from "../../infra/repos";
+import { githubRepositoryName } from "../../infra/rich";
 import { createMemo, untrack } from "../../infra/solid";
 import { calendarOf, type CalendarDay, dayText, streaksOf } from "./calendar";
 
@@ -426,7 +426,7 @@ export function NewRepoForm(props: { initialMode?: "local" | "new" | "github" | 
               value={github()}
               onInput={(typed) => {
                 github.set(typed);
-                if (!named()) name.set(githubRepository(typed)?.name ?? "");
+                if (!named()) name.set(githubRepositoryName(typed) ?? "");
                 error.set(undefined);
               }}
               onSubmit={() => void submit()}

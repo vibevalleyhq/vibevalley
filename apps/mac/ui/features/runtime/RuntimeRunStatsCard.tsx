@@ -35,10 +35,10 @@ function summarizeRuntimeSessions(sessions: readonly SessionView[]): RuntimeSess
     recentRunsCount += Math.max(s.runs, s.lastRun !== undefined ? 1 : 0);
     const failed = s.phase._tag === "failed" || s.lastRun?.outcome === "failed";
     if (failed) failedCount += 1;
-    totalErrors += Math.max(s.telemetry?.runErrors ?? 0, failed ? 1 : 0);
+    // The server settles telemetry against the phase (`settled_session_telemetry`): a failure or live retry is counted.
+    totalErrors += s.telemetry?.runErrors ?? 0;
 
-    const activeRetry = s.phase._tag === "working" && s.phase.retry !== undefined;
-    const retries = Math.max(s.telemetry?.llmRetries ?? 0, activeRetry ? 1 : 0);
+    const retries = s.telemetry?.llmRetries ?? 0;
     if (retries > 0) retriedCount += 1;
     totalRetries += retries;
 

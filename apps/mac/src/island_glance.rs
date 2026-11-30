@@ -739,6 +739,11 @@ mod tests {
             tool_connections: None,
             telemetry: None,
             machine: None,
+            issue: None,
+            channel: None,
+            repo: None,
+            orchestrator: false,
+            free_user: false,
             phase: PhaseView::Working(PhaseWorkingView {
                 since: 10_000,
                 quiet_since: None,

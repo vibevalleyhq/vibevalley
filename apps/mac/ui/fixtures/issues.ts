@@ -1,8 +1,7 @@
 import type { Milestone, Run } from "@vibevalley/protocol";
 
 import { min, now, sampleChanges, sampleSession, working } from "../features/issue/model/issue.samples";
-import { finishedRun, liveRun } from "../features/session/session.samples";
-import { scenarioTrajectory } from "./trajectory";
+import typicalTrajectory from "./trajectory/typical.json";
 
 const milestones: Milestone[] = [
   { at: now - 40 * min, kind: "opened", text: "写下这张工单" },
@@ -41,10 +40,6 @@ const runs: Run[] = [
   },
 ];
 
-const sessionEvents = [...finishedRun, ...liveRun];
-const oldestSeq = sessionEvents[0]?.seq;
-const newestSeq = sessionEvents.at(-1)?.seq;
-
 /** `{ op: data }` as vibevalley_bridge::fake reads responses.json. */
 export const responses: Record<string, unknown> = {
   // The sample's first hunk header counts 7 and 11 lines for 2 and 7: corrected, so the review draws it with DiffView.
@@ -55,13 +50,9 @@ export const responses: Record<string, unknown> = {
   "issue.timeline.get": { milestones, spent: { tokens: 182_400, cny: 0.42 } },
   "issue.run.list": runs,
   "issue.conversation.get": null,
-  "session.event.list": {
-    events: sessionEvents,
-    hasMore: false,
-    ...(oldestSeq !== undefined ? { oldestSeq } : {}),
-    ...(newestSeq !== undefined ? { newestSeq } : {}),
-    trajectory: scenarioTrajectory(sessionEvents),
-  },
+  // The same login-expiry session's log as the typical scenario's: a finished run and one still working, with the
+  // trajectory the server projects for it.
+  "session.event.list": typicalTrajectory,
 };
 
 const lastRun = (outcome: "completed" | "failed" | "interrupted", summary: string) => ({ outcome, summary, at: now - 6 * min });

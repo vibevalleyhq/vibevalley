@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, IssueRef } from "@vibevalley/protocol";
+import type { BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueRef, MediaAnnotation, MediaAnnotationRect } from "@vibevalley/protocol";
 
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
@@ -402,8 +402,32 @@ export interface VvCoreModule {
   collapsedStepSummary: (stepType: string, body: string) => string;
   /** Reads an issue reference (`i12`, `12`, `#12`) the way the server does; `None` when it is blank. */
   parseIssueRef: (raw: string) => IssueRef | null;
+  /** Markdown read as plain words on one line (`vibevalley_core::rules::plain_text`). */
+  plainText: (markdown: string) => string;
+  /** The repository name of a GitHub home URL the user typed; none for anything else (`vibevalley_core::repo::github_repository`). */
+  githubRepositoryName: (input: string) => string | null;
   /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
+  /** Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`. */
+  blocksToMarkdown: (blocks: DocBlock[]) => string;
+  /** The issues a doc `issueList` block with these fields shows. */
+  issueListIssues: (issues: Issue[], repo?: string | null, status?: string | null, tag?: string | null, limit?: number | null) => Issue[];
+  /** A base cell as display text; no cell is `""`. */
+  baseCellText: (cell?: BaseCellValue | null) => string;
+  /** A base cell as a number; a cell that holds none is 0. */
+  baseCellNumber: (cell?: BaseCellValue | null) => number;
+  /** The values a multi-select or media cell holds. */
+  baseCellItems: (cell?: BaseCellValue | null) => string[];
+  /** The days a date cell's text names. */
+  baseDateBounds: (text: string) => BaseDateBounds;
+  /** The stars a rating column with these constraints accepts. */
+  baseRatingRange: (constraints?: BaseColumnConstraints | null) => BaseRatingRange;
+  /** A row's name: its cell in the title column, else its id. */
+  baseRowTitle: (row: BaseRow, titleColumnId?: string | null) => string;
+  /** An annotation rect clamped into the image as the server stores it. */
+  normalizeAnnotationRect: (rect: MediaAnnotationRect) => MediaAnnotationRect;
+  /** The number a new annotation among `annotations` takes. */
+  nextAnnotationNumber: (annotations: MediaAnnotation[]) => number;
 }
 
 /** Native SVG & PNG export helpers for charts and Mermaid diagrams, registered on `"vibevalley/rich"`. */

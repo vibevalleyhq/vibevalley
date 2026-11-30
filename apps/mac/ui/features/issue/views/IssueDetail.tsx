@@ -3,7 +3,6 @@ import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
 import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
-import { closedText, plainText, sessionProfile, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { OpenTerminal } from "../../../design/domain/OpenTerminal";
@@ -24,6 +23,7 @@ import { shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
+import { plainText } from "../../../infra/rich";
 import { Link as A, useRouter } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
@@ -33,7 +33,8 @@ import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
 import { changesLine } from "../model/changes";
 import { useIssues, useIssueTimeline } from "../model/history";
-import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
+import { closedText } from "../model/issue";
+import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
 import { issueMove, movedIssue } from "../model/moves";
 import { issueState } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
@@ -104,7 +105,7 @@ export function IssueDetail(props: {
   const ownerLabel = useOwnerLabel();
   const doAct = acts.send;
   const sayAct = acts.say;
-  const agent = useAgent(() => sessionProfile(head()));
+  const agent = useAgent(() => head().profile);
   const changesQuery = useIssueChanges(
     () => props.issue.id,
     () => s().showsChanges,
@@ -575,13 +576,13 @@ export function IssueDetail(props: {
   });
   const side = (
     <>
-      <If when={isClosedIssueStatus(live().status)}>
-        <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
-          <Icon name="lock" size={12} tone="muted" />
-          <Text class="min-w-0 flex-1 truncate text-xs text-muted">
-            {live().status === "canceled" ? t("web.issue.todo.closedCanceled") : t("web.issue.todo.closedDone")}
-          </Text>
-        </View>
+      <If when={closedStatusOf(live().status)}>
+        {(closedStatus) => (
+          <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
+            <Icon name="lock" size={12} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-xs text-muted">{readOnlyNote(closedStatus())}</Text>
+          </View>
+        )}
       </If>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.detail.status")} icon={<StatusMark status={live().status} size={13} />} inset>
@@ -661,7 +662,7 @@ export function IssueDetail(props: {
       <Property
         label={t("web.issue.detail.helper")}
         icon={
-          <If when={sessionProfile(head())} else={<Icon name="agents" size={13} tone="muted" />}>
+          <If when={head().profile} else={<Icon name="agents" size={13} tone="muted" />}>
             {(profile) => <AgentFaceOf agent={profile()} runtime={head().runtime} size={16} />}
           </If>
         }

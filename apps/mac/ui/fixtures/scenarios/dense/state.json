@@ -2006,6 +2006,7 @@
             "executions": []
           }
         ],
+        "assignedAgent": "laozhou",
         "priority": "high",
         "createdAt": 1795183643624,
         "queuedAt": 1795192943624,
@@ -2078,6 +2079,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w1"],
         "priority": "urgent",
         "createdAt": 1795176443624,
         "queuedAt": 1795193243624,
@@ -2158,6 +2161,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w2"],
         "priority": "medium",
         "createdAt": 1795172843624,
         "queuedAt": 1795192043624,
@@ -2241,6 +2246,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w3"],
         "priority": "high",
         "createdAt": 1795169243624,
         "queuedAt": 1795187243624,
@@ -2342,6 +2349,8 @@
             ]
           }
         ],
+        "assignedAgent": "ajie",
+        "sessions": ["w4"],
         "priority": "low",
         "createdAt": 1795165643624,
         "queuedAt": 1795189043624,
@@ -2423,6 +2432,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795163843624,
         "queuedAt": 1795194383624,
@@ -2503,6 +2514,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795163543624,
         "queuedAt": 1795194323624,
@@ -2593,6 +2606,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795162643624,
         "queuedAt": 1795194383624,
@@ -2673,6 +2688,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795162343624,
         "queuedAt": 1795194323624,
@@ -2763,6 +2780,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795161443624,
         "queuedAt": 1795194383624,
@@ -2843,6 +2862,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795161143624,
         "queuedAt": 1795194323624,
@@ -2933,6 +2954,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795160243624,
         "queuedAt": 1795194383624,
@@ -3013,6 +3036,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795159943624,
         "queuedAt": 1795194323624,
@@ -3103,6 +3128,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795159043624,
         "queuedAt": 1795194383624,
@@ -3183,6 +3210,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795158743624,
         "queuedAt": 1795194323624,
@@ -3273,6 +3302,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795157843624,
         "queuedAt": 1795194383624,
@@ -3353,6 +3384,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795157543624,
         "queuedAt": 1795194323624,
@@ -3443,6 +3476,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795156643624,
         "queuedAt": 1795194383624,
@@ -3523,6 +3558,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795156343624,
         "queuedAt": 1795194323624,
@@ -3613,6 +3650,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795155443624,
         "queuedAt": 1795194383624,
@@ -3693,6 +3732,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795155143624,
         "queuedAt": 1795194323624,
@@ -3783,6 +3824,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795154243624,
         "queuedAt": 1795194383624,
@@ -3863,6 +3906,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795153943624,
         "queuedAt": 1795194323624,
@@ -3953,6 +3998,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795153043624,
         "queuedAt": 1795194383624,
@@ -4033,6 +4080,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795152743624,
         "queuedAt": 1795194323624,
@@ -4123,6 +4172,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795151843624,
         "queuedAt": 1795194383624,
@@ -4203,6 +4254,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795151543624,
         "queuedAt": 1795194323624,
@@ -4293,6 +4346,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795150643624,
         "queuedAt": 1795194383624,
@@ -4373,6 +4428,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795150343624,
         "queuedAt": 1795194323624,
@@ -4463,6 +4520,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w8"],
         "priority": "medium",
         "createdAt": 1795149443624,
         "queuedAt": 1795194383624,
@@ -4543,6 +4602,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w10"],
         "priority": "low",
         "createdAt": 1795149143624,
         "queuedAt": 1795194323624,
@@ -5170,7 +5231,9 @@
             "actionText": "改文件"
           }
         },
-        "phaseText": "在改文件：session.ts"
+        "phaseText": "在改文件：session.ts",
+        "issue": "i18",
+        "repo": "vibevalley"
       },
       {
         "id": "w2",
@@ -5200,7 +5263,9 @@
         "phase": {
           "_tag": "resting"
         },
-        "phaseText": "歇着（上一轮已完成）"
+        "phaseText": "歇着（上一轮已完成）",
+        "issue": "i33",
+        "repo": "vibevalley"
       },
       {
         "id": "w3",
@@ -5230,7 +5295,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "issue": "i31",
+        "repo": "vibevalley"
       },
       {
         "id": "w4",
@@ -5257,10 +5324,19 @@
             "cny": 0.06
           }
         },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
+        },
         "phase": {
           "_tag": "failed"
         },
-        "phaseText": "这一轮没做成"
+        "phaseText": "这一轮没做成",
+        "issue": "i34",
+        "repo": "vibevalley"
       },
       {
         "id": "w5",
@@ -5287,7 +5363,8 @@
             "actionText": "读文件"
           }
         },
-        "phaseText": "在读文件：App.tsx"
+        "phaseText": "在读文件：App.tsx",
+        "repo": "vibevalley"
       },
       {
         "id": "w6",
@@ -5314,7 +5391,8 @@
             "actionText": "跑命令"
           }
         },
-        "phaseText": "在跑命令：cargo test module_6"
+        "phaseText": "在跑命令：cargo test module_6",
+        "repo": "vibevalley"
       },
       {
         "id": "w7",
@@ -5341,7 +5419,8 @@
             "actionText": "跑命令"
           }
         },
-        "phaseText": "在跑命令：cargo test module_7"
+        "phaseText": "在跑命令：cargo test module_7",
+        "repo": "vibevalley"
       },
       {
         "id": "w8",
@@ -5368,7 +5447,9 @@
             "actionText": "跑命令"
           }
         },
-        "phaseText": "在跑命令：cargo test module_8"
+        "phaseText": "在跑命令：cargo test module_8",
+        "issue": "i-d102",
+        "repo": "vibevalley"
       },
       {
         "id": "w9",
@@ -5395,7 +5476,8 @@
             "actionText": "跑命令"
           }
         },
-        "phaseText": "在跑命令：cargo test module_9"
+        "phaseText": "在跑命令：cargo test module_9",
+        "repo": "vibevalley"
       },
       {
         "id": "w10",
@@ -5425,7 +5507,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "issue": "i-d103",
+        "repo": "vibevalley"
       },
       {
         "id": "w11",
@@ -5455,7 +5539,8 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "repo": "vibevalley"
       },
       {
         "id": "w12",
@@ -5485,7 +5570,8 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "repo": "vibevalley"
       }
     ],
     "machines": [
@@ -6102,10 +6188,10 @@
         "need": 30
       },
       "plots": {
-        "i-d150": {
+        "i-d102": {
           "crop": "sprout"
         },
-        "i-d151": {
+        "i-d103": {
           "crop": "flowering",
           "badge": {
             "text": "等你验收",

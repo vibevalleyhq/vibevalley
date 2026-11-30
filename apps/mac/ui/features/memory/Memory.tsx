@@ -2,7 +2,6 @@ import { computed, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Memory, type MemorySourceInfo, MEMORY_KEEP } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
 import { Select, TextArea, TextInput } from "../../design/Field";
@@ -12,6 +11,7 @@ import { createAct } from "../../infra/act";
 import { api, createRequestKey } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
+import { omitUndefined } from "../../infra/base/omit";
 import { useSessionsMap } from "../../infra/frame";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
 

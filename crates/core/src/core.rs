@@ -451,7 +451,7 @@ pub fn sessions_slice(state: &SpaceState, seq: i64) -> SessionsSlice {
         sessions: state
             .sessions
             .iter()
-            .map(|h| session_view(h, session_issues.get(h.id.as_str()).and_then(|i| i.conflict.as_ref())))
+            .map(|h| session_view(h, session_issues.get(h.id.as_str()).copied()))
             .collect(),
         machines: state.machines.clone(),
     }
@@ -519,8 +519,9 @@ fn doing_view(d: &Doing) -> DoingView {
     }
 }
 
-/// A session as the frame shows it (`withWords`).
-pub(crate) fn session_view(h: &Session, conflict: Option<&Conflict>) -> SessionView {
+/// A session as the frame shows it (`withWords`), with the issue it executes.
+pub(crate) fn session_view(h: &Session, issue: Option<&Issue>) -> SessionView {
+    let conflict = issue.and_then(|i| i.conflict.as_ref());
     let phase = match &h.phase {
         Phase::Working(p) => PhaseView::Working(PhaseWorkingView {
             since: p.since,
@@ -551,9 +552,14 @@ pub(crate) fn session_view(h: &Session, conflict: Option<&Conflict>) -> SessionV
         spent: h.spent.clone(),
         subagents: h.subagents.clone(),
         tool_connections: h.tool_connections.clone(),
-        telemetry: h.telemetry.clone(),
+        telemetry: crate::projection::settled_session_telemetry(h),
         machine: h.machine.clone(),
         phase_text: phase_words(h, conflict),
+        issue: issue.map(|i| i.id.clone()),
+        channel: h.channel_id().map(str::to_owned),
+        repo: h.repo_name().map(str::to_owned),
+        orchestrator: h.is_orchestrator(),
+        free_user: h.is_free_user(),
     }
 }
 

@@ -81,6 +81,9 @@ export const ISSUE_STATUS_SPECS: Readonly<Record<IssueStatus, IssueStatusSpec>> 
   "canceled": { status: "canceled", closed: true, order: 5, tone: "faint" },
 };
 
+/** Whether `status` closes an issue (`IssueStatus::is_closed`). */
+export const isClosedIssueStatus = (status: IssueStatus): boolean => ISSUE_STATUS_SPECS[status].closed;
+
 /**
  * A named set of issue statuses that issue lists filter by, the same on desktop, phone, CLI and agents; both clients
  * offer every scope, in this order. `Active` is what an unfiltered `issue.list` returns: every status that is not closed.
@@ -268,7 +271,15 @@ export type Issue = { constraints?: IssueConstraints, id: IssueId, number: numbe
 /**
  * Target execution host id when pinned to a specific machine; omitted lets the control plane route.
  */
-machineId?: string, assignments: Array<Assignment>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining,
+machineId?: string, assignments: Array<Assignment>,
+/**
+ * The open assignment's agent: `assignments` read for clients.
+ */
+assignedAgent?: string,
+/**
+ * The worker sessions that executed it, oldest first: `assignments` read for clients.
+ */
+sessions?: Array<SessionId>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining,
 /**
  * Tracks runs executed without a worker session (e.g. in-process orchestrator); active while `endedAt` is absent.
  */
@@ -281,7 +292,15 @@ export type AppliedIssue = { constraints?: IssueConstraints, id: IssueId, number
 /**
  * Target execution host id when pinned to a specific machine; omitted lets the control plane route.
  */
-machineId?: string, assignments: Array<Assignment>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining, lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, seq: number, };
+machineId?: string, assignments: Array<Assignment>,
+/**
+ * The open assignment's agent: `assignments` read for clients.
+ */
+assignedAgent?: string,
+/**
+ * The worker sessions that executed it, oldest first: `assignments` read for clients.
+ */
+sessions?: Array<SessionId>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining, lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, seq: number, };
 
 export type IssueUpdate = { title?: string, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority, criteria?: Array<string>, deliver?: Deliverable,
 /**
@@ -343,7 +362,11 @@ export type IssueFilter = {
 /**
  * Includes closed issues when set to `done` or `canceled`.
  */
-status?: IssueStatus, text?: string, repo?: string, limit?: number, closed?: boolean,
+status?: IssueStatus, text?: string, repo?: string,
+/**
+ * Keeps issues carrying this tag.
+ */
+tag?: string, limit?: number, closed?: boolean,
 /**
  * Filters to issues waiting on the user, ordered longest-waiting first.
  */
@@ -465,3 +488,15 @@ export type BacklogTriageSuggestInput = { issueId: string, reason: string, summa
 export type BacklogTriageConfirmInput = { id: string, };
 
 export type BacklogTriageDismissInput = { id: string, };
+
+/** Whether a stage questions the user for something: the page leads with it, the board flags it (`IssueStageKind::wants_user`). */
+export const ISSUE_STAGE_WANTS_USER: Readonly<Record<IssueStageKind, boolean>> = {
+  "draft": false,
+  "queued": false,
+  "working": false,
+  "asking": true,
+  "reviewing": true,
+  "stuck": true,
+  "done": false,
+  "canceled": false,
+};

@@ -1,5 +1,14 @@
-import { type Agent, DEFAULT_ORCHESTRATOR, type Issue, type Session, type SessionTelemetry, type SessionView, type Spent } from "@vibevalley/protocol";
-import { isOrchestratorSession, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import {
+  type Agent,
+  DEFAULT_ORCHESTRATOR,
+  type Issue,
+  type RuntimeCapability,
+  type RuntimeInfo,
+  type Session,
+  type SessionTelemetry,
+  type SessionView,
+  type Spent,
+} from "@vibevalley/protocol";
 
 export type RunsScope = "all" | "active" | "orchestrator" | "worker";
 
@@ -19,6 +28,8 @@ export type RunEntry =
       readonly session: Session;
       readonly live?: SessionView | undefined;
       readonly issue?: Issue | undefined;
+      /** The repository it works in, as the session's policy names it. */
+      readonly repo?: string | undefined;
       readonly active: boolean;
     };
 
@@ -191,9 +202,9 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
   const liveOrchByAgent = new Map<string, SessionView>();
   for (const s of input.liveSessions) {
     liveById.set(s.id, s);
-    if (isOrchestratorSession(s)) liveOrchByAgent.set(sessionProfile(s) ?? "", s);
+    if (s.orchestrator === true) liveOrchByAgent.set(s.profile ?? "", s);
   }
-  const issueById = new Map<string, Issue>(input.issues.map((i) => [i.id, i]));
+  const issueBySession = new Map<string, Issue>(input.issues.flatMap((i) => (i.sessions ?? []).map((id) => [id, i] as const)));
 
   const entries: RunEntry[] = [];
 
@@ -210,18 +221,18 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
 
   const workerMap = new Map<string, Session>();
   for (const s of input.sessions) {
-    if (isOrchestratorSession(s)) continue;
+    if (s.controller === "daemon" && s.role === "orchestrator") continue;
     workerMap.set(s.id, s);
   }
   for (const s of input.liveSessions) {
-    if (isOrchestratorSession(s)) continue;
+    if (s.orchestrator === true) continue;
     if (!workerMap.has(s.id)) workerMap.set(s.id, s);
   }
 
   for (const session of workerMap.values()) {
     const live = liveById.get(session.id);
-    const issueId = sessionIssueId(session.id, input.issues);
-    const issue = issueId !== undefined ? issueById.get(issueId) : undefined;
+    const issue = issueBySession.get(session.id);
+    const repo = session.policy.kind === "directCwd" ? session.policy.repo : undefined;
     const phase = live?.phase ?? session.phase;
     entries.push({
       kind: "worker",
@@ -229,6 +240,7 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
       session,
       ...(live !== undefined ? { live } : {}),
       ...(issue !== undefined ? { issue } : {}),
+      ...(repo !== undefined ? { repo } : {}),
       active: phase._tag === "working",
     });
   }
@@ -254,7 +266,7 @@ function matchesAgent(entry: RunEntry, agentId: string): boolean {
     case "orchestrator":
       return entry.agent.id === agentId;
     case "worker":
-      return (sessionProfile(entry.session) ?? "") === agentId;
+      return (entry.session.profile ?? "") === agentId;
   }
 }
 
@@ -275,15 +287,7 @@ function matchesQuery(entry: RunEntry, needle: string): boolean {
     }
     case "worker": {
       const issueParts = entry.issue ? [`#${entry.issue.number}`, entry.issue.title, entry.issue.repo ?? ""] : [];
-      const hay = [
-        entry.id,
-        entry.session.name,
-        sessionProfile(entry.session) ?? "",
-        entry.session.runtime,
-        entry.session.brief,
-        sessionRepo(entry.session) ?? "",
-        ...issueParts,
-      ]
+      const hay = [entry.id, entry.session.name, entry.session.profile ?? "", entry.session.runtime, entry.session.brief, entry.repo ?? "", ...issueParts]
         .join(" ")
         .toLowerCase();
       return hay.includes(needle);
@@ -324,20 +328,22 @@ export interface RunTelemetryRollup {
   readonly runErrors: number;
 }
 
-/** Projects aggregated token usage, Spent cost, context saturation, and retry/error counts from Rust session/trajectory telemetry. */
-export function runTelemetryOf(entry: RunEntry, projectedTelemetry?: SessionTelemetry): RunTelemetryRollup {
+/**
+ * Token usage, Spent cost, context saturation and retry/error counts from the one telemetry the server settles for a
+ * session (`vibevalley_core::settled_session_telemetry`): the session's own, or the run page's whole-log fold
+ * (`SessionEventPage.trajectory.telemetry`) when no session view carries one, as for an idle orchestrator.
+ */
+export function runTelemetryOf(entry: RunEntry, pageTelemetry?: SessionTelemetry): RunTelemetryRollup {
   const session = entry.kind === "worker" ? (entry.live ?? entry.session) : entry.live;
-  const baseTel = session?.telemetry;
+  const tel = session?.telemetry ?? pageTelemetry;
   const spent =
     entry.kind === "worker"
       ? (entry.live?.spent ?? entry.session.spent ?? entry.live?.lastRun?.spent ?? entry.session.lastRun?.spent)
       : (entry.live?.spent ?? entry.live?.lastRun?.spent);
-  const phase = session?.phase;
-  const lastOutcome = session?.lastRun?.outcome;
 
-  const inputTokens = Math.max(baseTel?.inputTokens ?? 0, projectedTelemetry?.inputTokens ?? 0);
-  const cacheReadTokens = Math.max(baseTel?.cacheReadTokens ?? 0, projectedTelemetry?.cacheReadTokens ?? 0);
-  const outputTokens = Math.max(baseTel?.outputTokens ?? 0, projectedTelemetry?.outputTokens ?? 0);
+  const inputTokens = tel?.inputTokens ?? 0;
+  const cacheReadTokens = tel?.cacheReadTokens ?? 0;
+  const outputTokens = tel?.outputTokens ?? 0;
   const telemetryTokens = inputTokens + cacheReadTokens + outputTokens;
   const totalTokens = Math.max(spent?.tokens ?? 0, telemetryTokens);
 
@@ -348,17 +354,12 @@ export function runTelemetryOf(entry: RunEntry, projectedTelemetry?: SessionTele
         ? { tokens: totalTokens }
         : undefined;
 
-  const stepCtxUsed = projectedTelemetry?.contextUsed ?? 0;
-  const stepCtxWindow = projectedTelemetry?.contextWindow ?? 0;
-  const contextUsed = stepCtxUsed > 0 ? stepCtxUsed : (baseTel?.contextUsed ?? 0);
-  const contextWindow = stepCtxWindow > 0 ? stepCtxWindow : (baseTel?.contextWindow ?? 0);
+  const contextUsed = tel?.contextUsed ?? 0;
+  const contextWindow = tel?.contextWindow ?? 0;
   const hasContext = contextUsed > 0 && contextWindow > 0;
   const contextPct = hasContext ? Math.min(100, Math.round((contextUsed / contextWindow) * 100)) : 0;
-
-  const liveRetry = phase?._tag === "working" && phase.retry !== undefined ? Math.max(1, phase.retry.attempt) : 0;
-  const llmRetries = Math.max(baseTel?.llmRetries ?? 0, projectedTelemetry?.llmRetries ?? 0, liveRetry);
-  const failedFlag = phase?._tag === "failed" || lastOutcome === "failed" ? 1 : 0;
-  const runErrors = Math.max(baseTel?.runErrors ?? 0, projectedTelemetry?.runErrors ?? 0, failedFlag);
+  const llmRetries = tel?.llmRetries ?? 0;
+  const runErrors = tel?.runErrors ?? 0;
 
   return {
     inputTokens,
@@ -382,18 +383,26 @@ export function isRecoverableRun(entry: RunEntry): boolean {
   return status === "failed" || status === "interrupted" || status === "resting";
 }
 
+/** A `runtime.list` entry, as far as the run actions read it. */
+export type RuntimeSupportOf = Pick<RuntimeInfo, "id" | "support">;
+
+/** What the runtime a worker entry runs on can do, as `runtime.list` reports it; none for one it does not list. */
+const runtimeCapabilitiesOf = (entry: Extract<RunEntry, { kind: "worker" }>, runtimes: readonly RuntimeSupportOf[]): readonly RuntimeCapability[] => {
+  const runtime = (entry.live ?? entry.session).runtime;
+  return runtimes.find((r) => r.id === runtime)?.support.capabilities ?? [];
+};
+
 /** Whether manual context compaction (`session.compact`) is supported in the current state. */
-export function supportsManualCompaction(entry: RunEntry): boolean {
+export function supportsManualCompaction(entry: RunEntry, runtimes: readonly RuntimeSupportOf[]): boolean {
   if (entry.kind === "orchestrator") return !entry.active;
   const status = runStatusOf(entry);
   if (status === "closed" || status === "working") return false;
-  const runtime = (entry.live ?? entry.session).runtime;
-  return runtime === "vibevalley" || runtime === "claude" || runtime === "codex" || runtime === "qoder";
+  return runtimeCapabilitiesOf(entry, runtimes).includes("compact");
 }
 
 /** Whether durable CodeMode script execution (`session.runCode`) is supported for this entry. */
-export function supportsCodeMode(entry: RunEntry): boolean {
+export function supportsCodeMode(entry: RunEntry, runtimes: readonly RuntimeSupportOf[]): boolean {
   if (entry.kind === "orchestrator") return true;
   if (runStatusOf(entry) === "closed") return false;
-  return (entry.live ?? entry.session).runtime === "vibevalley";
+  return runtimeCapabilitiesOf(entry, runtimes).includes("codeMode");
 }

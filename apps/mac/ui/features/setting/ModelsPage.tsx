@@ -11,7 +11,6 @@ import {
   WebSearchEngineValues,
   type WebSearchUpdate,
 } from "@vibevalley/protocol";
-import { same } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../design/Button";
 import { KeyRow, SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
@@ -25,6 +24,7 @@ import { TextLink } from "../../design/TextLink";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
+import { same } from "../../infra/base/same";
 import { providerQuery, ready, settingsQuery, useQuery, useQueryClient } from "../../infra/query";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {

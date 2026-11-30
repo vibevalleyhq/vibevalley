@@ -32,7 +32,7 @@
 - **数据访问硬边界**：`crates/server/src/db/entity/` 严格一表一文件（`<table_name>.rs`，共 36 表），全部 SeaORM 查询集中在独立顶层 `crates/server/src/service/`；`crates/server/src/{db,service}/` 之外禁止出现任何 `sea_orm::` 或 `db::entity` 导入。
 - **瞬态只进 `LiveState`**：运行中会话的实时步骤流、心跳与像素农场突发特效只写 `LiveState`（`context/` 的 `live.rs`），不入库，避免高频瞬态触发数据库写入。
 - **单航班脏合并与 6 路切片**：`StateFeed`（`context/` 的 `feed.rs`）经无堆分配原子唤醒门 `SliceWakeGate`（含 `--features loom` 并发模型检验）合并连续脏信号；仅对 `SliceMask` 命中的切片查询当域视图并调用 `crates/core/src/projection.rs` 纯投影函数，产出预编码共享 `Arc<str>` JSON 快照写入 `tokio::sync::watch`（农场特效只发往 `SliceKind::Farm`）。未变脏的切片不查库、不序列化、不唤醒下游消费者。
-- **界面文案只在投影时填充；跨视图摘要保持纯结构化枚举**：6 个纯投影函数（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）按需在对应切片上填入 `phaseText`、`actionText`、`whenText`、任务 `stage` 与可执行动作；持久层不含界面文案。`BoardSummary`（`laneCounts`、`runningSlots`、`maxRunning`、`byIssue: BoardIssueSummary`、`schedule`，看板切片必带）、`MediaSummary`（`activeCount`、`activeIds`）与 `ChannelSummary`（`unreadTotal`、`unreadUnder`）仅输出结构化枚举、计数与实体 id，绝不拼本地化自然语言句子。`SliceBundle` 仅用于离线夹具与 `export_scenarios` 导出，不对外提供聚合 HTTP 端点。
+- **界面文案只在投影时填充；跨视图摘要保持纯结构化枚举**：6 个纯投影函数（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）按需在对应切片上填入 `phaseText`、`actionText`、`whenText`、任务 `stage` 与可执行动作；持久层不含界面文案。`BoardSummary`（`laneCounts`、`runningSlots`、`maxRunning`、`byIssue: BoardIssueSummary`、`schedule`，看板切片必带）、`MediaSummary`（`activeCount`、`activeIds`）与 `ChannelSummary`（`unreadTotal`、`unreadUnder`）仅输出结构化枚举、计数与实体 id，绝不拼本地化自然语言句子。`SliceBundle` 仅用于离线夹具与 `export_scenarios` 导出，不对外提供聚合 HTTP 端点；`export_scenarios` 同时写出每个密度的 `apps/mac/ui/fixtures/trajectory/<密度>.json`（`scenario::session_event_page`：会话日志与服务端的轨迹投影），页面测试不再手搭轨迹。
 - **薄入口门 `Router`、`trace_id`、`tracing::Span` 与零开销 `DebugKit`**：`Router`（`router.rs`）统一透传 `CallerContext`（`caller`、`principal: CallerPrincipal`、`client: Option<ClientIdentity>`、`trace_id: u64`）；当 `trace_id == 0` 时无条件分配单调非零值，并在异步与阻塞路径经 `log/` 的 `spawn_traced` / `spawn_blocking_traced` 传播请求 `tracing::Span`。`Router` 对 `ENDPOINTS` 与 `NATIVE_ENDPOINTS` 做编译期穷尽 `match` 分发并直委各域处理器，零运行时 handler `HashMap` 与 `attach_*` 晚绑定槽位。`crates/server/src/debug/` 提供 `DebugKit` 及 9 个仅限 `Caller::User` 的 `debug.*` 端点，仅在 `VIBEVALLEY_DEBUG=1` 时启用环形缓冲、`FaultGate` 与 `OarObserver`（未启用一律返回 `BizCode::Refused`）；`Router` 与 `FaultGate` 始终跳过 `debug.*` 前缀调用，全部输出与纯 Rust ZIP 诊断包（`debug-bundle.zip`）均经统一脱敏器。面向原生桌面应用远程实时调试时，`vibevalley debug`（`crates/cli/src/domains/debug.rs`）经由 VDP 回环协议（`--remote-debugging-port` / `VIBEVALLEY_DEBUG_PORT`、`debug.json` 与随机令牌，见[客户端](docs/subsystems/app.md#本地轻应用与-vdp-远程调试)）直连运行中的 `vibevalley-mac` 实例。
 
 ### 收件箱
@@ -52,7 +52,7 @@
 | `budget_reached` | 持久执行引擎（`pi.inbox`）触发预算上限告警（`InboxFrom::Runtime` / `InboxTarget::Runtime { task_id, session_id }`） |
 
 - **纯函数现算并合流运行时告警**：`StateFeed` 投影 `inbox` 切片时将当域任务、频道提及、待批定时任务与持久执行引擎告警（`pi.inbox`）交由 `crates/core/src/inbox.rs` 算出 `InboxSlice.items`，每条有稳定的 id、带 `who` 和预填文案 `words`（`label`、`title`、`body`、`tray`）。子任务成功完成后自动合入父分支，不单独产生 `review`。
-- **首次打开已有的不响铃（`freshOf`）**：页面首次打开经 `packages/protocol/src/rules/inbox.ts` 的 `freshOf` 记下存量 id，之后新出现的 id 才响铃和通知，同一个只响一次。
+- **首次打开已有的不响铃（`freshOf`）**：页面首次打开经 `apps/mac/ui/features/inbox/fresh.ts` 的 `freshOf` 记下存量 id，之后新出现的 id 才响铃和通知，同一个只响一次。
 
 ### 切片、SSE 流和其余路由
 

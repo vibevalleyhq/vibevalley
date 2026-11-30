@@ -2,7 +2,6 @@ import { Clipboard, Scroll, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionEvent } from "@vibevalley/protocol";
-import { oneLine } from "@vibevalley/protocol/rules";
 
 import { ButtonLink } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
@@ -12,6 +11,7 @@ import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
+import { oneLine } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { createEffect, createMemo } from "../../../infra/solid";

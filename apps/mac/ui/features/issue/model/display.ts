@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import type { ActorRef, Issue, Priority } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type ActorRef, type Issue, type Priority } from "@vibevalley/protocol";
 
+import { omitUndefined } from "../../../infra/base/omit";
 import { compareText, or } from "../../../infra/base/search";
 import { defineStored, orFallback } from "../../../infra/state/stored";
 import { type BoardCard, type Lane, lanes } from "./cards";
@@ -207,7 +207,7 @@ export function groupCards(cards: readonly BoardCard[], groupBy: GroupBy, allIss
         : groupBy === "owner"
           ? encodeActorRef(c.issue.owner)
           : groupBy === "agent"
-            ? (assignedAgentOf(c.issue) ?? "")
+            ? (c.issue.assignedAgent ?? "")
             : groupBy === "priority"
               ? c.issue.priority
               : (c.issue.parent ?? "");
@@ -326,7 +326,7 @@ export function rowKeys(c: BoardCard): RowKeys {
         createdAt: c.issue.createdAt,
         updatedAt: issueUpdated(c.issue),
         repo: c.issue.repo,
-        agent: assignedAgentOf(c.issue),
+        agent: c.issue.assignedAgent,
       });
     case "issue":
       return omitUndefined({
@@ -335,7 +335,7 @@ export function rowKeys(c: BoardCard): RowKeys {
         createdAt: c.issue.createdAt,
         updatedAt: Math.max(issueUpdated(c.issue), ...c.sessions.flatMap((s) => [s.hiredAt, s.lastRun?.at ?? 0, endedAt(s) ?? 0])),
         repo: c.issue.repo,
-        agent: assignedAgentOf(c.issue),
+        agent: c.issue.assignedAgent,
       });
   }
 }

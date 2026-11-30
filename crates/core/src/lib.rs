@@ -23,6 +23,7 @@ pub mod pr;
 pub mod projection;
 pub mod prompts;
 pub mod refine;
+pub mod repo;
 pub mod retro;
 pub mod rules;
 #[cfg(any(test, feature = "scenarios"))]
@@ -44,7 +45,7 @@ pub use crate::projection::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, CollabInput, FarmInput, InboxInput, LiveSessionOverlay, LiveSnapshot, OpsInput, SessionInput,
     SharedProjectionContext, apply_session_telemetry, derive_issues, derive_single_issue, fold_session_telemetry, merge_session_telemetry_usage,
     overlay_sessions, prepare_shared_context, project_board, project_board_shared, project_collab, project_farm, project_farm_shared, project_inbox,
-    project_inbox_shared, project_ops, project_sessions, project_sessions_shared,
+    project_inbox_shared, project_ops, project_sessions, project_sessions_shared, settled_session_telemetry,
 };
 pub use crate::prompts::work_constraints;
 pub use crate::retro::issue_retro;

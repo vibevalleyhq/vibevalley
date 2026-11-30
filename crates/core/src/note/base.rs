@@ -10,9 +10,10 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use url::Url;
 use vibevalley_protocol::{
-    BaseCellValue, BaseColumn, BaseColumnKind, BaseFilterConjunction, BaseFilterGroup, BaseFilterOp, BaseFilterRule, BaseGroupSnapshot, BaseRow, BaseSheet,
-    BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseTimeline, BaseTimelineBar, BaseTimelineSpan, BaseTimelineTick,
-    BaseUpsertRowRequest, BaseViewConfig, BaseViewKind, BaseViewRequest, BaseViewSnapshot, EntityKind, JsNumber, NoteLinkRef, RelationKind,
+    BaseCellValue, BaseColumn, BaseColumnKind, BaseDateBounds, BaseFilterConjunction, BaseFilterGroup, BaseFilterOp, BaseFilterRule, BaseGroupSnapshot,
+    BaseRatingRange, BaseRow, BaseSheet, BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseTimeline, BaseTimelineBar,
+    BaseTimelineSpan, BaseTimelineTick, BaseUpsertRowRequest, BaseViewConfig, BaseViewKind, BaseViewRequest, BaseViewSnapshot, EntityKind, JsNumber,
+    NoteLinkRef, RelationKind,
 };
 
 use crate::note::links::{dedup_links, extract_markdown_links};
@@ -104,12 +105,19 @@ pub fn ensure_primary_column(sheet: &mut BaseSheet) {
     }
 }
 
+fn cell_title(row: &BaseRow, column_id: &str) -> Option<String> {
+    let text = cell_as_text(row.cells.get(column_id)?).trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
 /// Extracts the non-empty primary column title of `row`, if present.
 pub fn row_primary_title(sheet: &BaseSheet, row: &BaseRow) -> Option<String> {
-    let col = primary_column(sheet)?;
-    let cell = row.cells.get(&col.id)?;
-    let text = cell_as_text(cell).trim().to_owned();
-    (!text.is_empty()).then_some(text)
+    cell_title(row, &primary_column(sheet)?.id)
+}
+
+/// A row's name in a view: its cell in the title column (`BaseViewSnapshot.primary_column_id`), else its id.
+pub fn row_title(row: &BaseRow, title_column_id: Option<&str>) -> String {
+    title_column_id.and_then(|id| cell_title(row, id)).unwrap_or_else(|| row.id.clone())
 }
 
 fn cell_tag_name(cell: &BaseCellValue) -> &'static str {
@@ -212,14 +220,17 @@ fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<Str
 }
 
 /// A rating column's range of stars: `ratingMax`, else `max`, else 5; from `min`, else 0.
-pub fn rating_range(constraints: Option<&vibevalley_protocol::BaseColumnConstraints>) -> (f64, f64) {
+pub fn rating_range(constraints: Option<&vibevalley_protocol::BaseColumnConstraints>) -> BaseRatingRange {
     let max = constraints
         .and_then(|c| c.rating_max)
         .map(f64::from)
         .or_else(|| constraints.and_then(|c| c.max).map(|m| m.0))
         .unwrap_or(5.0);
     let min = constraints.and_then(|c| c.min).map(|m| m.0).unwrap_or(0.0);
-    (min, max)
+    BaseRatingRange {
+        min: JsNumber(min),
+        max: JsNumber(max),
+    }
 }
 
 /// Validates a complete or merged row `cells` map against `sheet.columns` constraints and uniqueness across `existing_rows`.
@@ -401,7 +412,10 @@ pub fn validate_row_cells(
             BaseColumnKind::Rating => {
                 if let BaseCellValue::Number { value } = val {
                     let n = value.0;
-                    let (min_stars, max_stars) = rating_range(constraints);
+                    let BaseRatingRange {
+                        min: JsNumber(min_stars),
+                        max: JsNumber(max_stars),
+                    } = rating_range(constraints);
                     if !n.is_finite() || n < min_stars || n > max_stars {
                         errors.push(BaseValidationError {
                             column_id: col.id.clone(),
@@ -601,7 +615,8 @@ fn format_js_number(n: f64) -> String {
     }
 }
 
-fn cell_as_number(cell: &BaseCellValue) -> Option<f64> {
+/// A cell as a number: a progress cell as its percent, a text cell parsed, a bool as 1 or 0; other cells are none.
+pub fn cell_as_number(cell: &BaseCellValue) -> Option<f64> {
     match cell {
         BaseCellValue::Number { value } => Some(value.0),
         BaseCellValue::Progress { current, total } => match total {
@@ -616,6 +631,53 @@ fn cell_as_number(cell: &BaseCellValue) -> Option<f64> {
         | BaseCellValue::NoteRef { .. }
         | BaseCellValue::AgentRef { .. }
         | BaseCellValue::AgentRun { .. } => None,
+    }
+}
+
+/// The values a multi-value cell holds: a strings cell's non-empty items, or a text cell split at commas, except that a
+/// `data:` URI stays one value whatever commas its payload holds.
+pub fn cell_items(cell: &BaseCellValue) -> Vec<String> {
+    match cell {
+        BaseCellValue::Strings { items } => items.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).map(str::to_owned).collect(),
+        BaseCellValue::Text { value } => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                Vec::new()
+            } else if trimmed.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) {
+                vec![trimmed.to_owned()]
+            } else {
+                trimmed.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+            }
+        }
+        BaseCellValue::Number { .. }
+        | BaseCellValue::Bool { .. }
+        | BaseCellValue::Progress { .. }
+        | BaseCellValue::DateRange { .. }
+        | BaseCellValue::IssueRef { .. }
+        | BaseCellValue::NoteRef { .. }
+        | BaseCellValue::AgentRef { .. }
+        | BaseCellValue::AgentRun { .. } => Vec::new(),
+    }
+}
+
+/// The days a date cell's text names, as [`split_date_range`] and [`date_prefix`] read them on save.
+pub fn date_bounds(text: &str) -> BaseDateBounds {
+    let trimmed = text.trim();
+    let day = |raw: &str| date_prefix(raw).map(str::to_owned);
+    if trimmed.is_empty() {
+        return BaseDateBounds::default();
+    }
+    match split_date_range(trimmed) {
+        Some((start, end)) => BaseDateBounds {
+            is_range: true,
+            start: day(start),
+            end: day(end),
+        },
+        None => BaseDateBounds {
+            is_range: false,
+            start: day(trimmed),
+            end: None,
+        },
     }
 }
 
@@ -1130,7 +1192,10 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
 
     // Rating columns go out with their range resolved, so the page draws the stars the server accepts.
     for col in columns.iter_mut().filter(|c| c.kind == BaseColumnKind::Rating) {
-        let (min, max) = rating_range(col.constraints.as_ref());
+        let BaseRatingRange {
+            min: JsNumber(min),
+            max: JsNumber(max),
+        } = rating_range(col.constraints.as_ref());
         let constraints = col.constraints.get_or_insert_with(Default::default);
         constraints.rating_max = Some(max.round().clamp(0.0, f64::from(u8::MAX)) as u8);
         constraints.min = Some(JsNumber(min));
@@ -2008,6 +2073,53 @@ pub fn number_cell(v: f64) -> BaseCellValue {
 mod tests {
     use super::*;
     use vibevalley_protocol::BaseColumnConstraints;
+
+    #[test]
+    fn regression_cell_items_keep_data_image_uris_whole_without_splitting_at_payload_commas() {
+        let data_uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";
+        assert_eq!(cell_items(&text_cell(data_uri)), [data_uri]);
+        assert_eq!(cell_items(&text_cell("asset/a.png, asset/b.png")), ["asset/a.png", "asset/b.png"]);
+        assert_eq!(
+            cell_items(&BaseCellValue::Strings {
+                items: vec![data_uri.to_owned(), String::new()]
+            }),
+            [data_uri]
+        );
+    }
+
+    #[test]
+    fn cell_coercions_read_items_date_bounds_and_row_titles() {
+        let data_uri = "data:image/png;base64,AAA,BBB";
+        assert_eq!(cell_items(&text_cell(data_uri)), [data_uri]);
+        assert_eq!(cell_items(&text_cell(" a.png, ,b.png ")), ["a.png", "b.png"]);
+        assert_eq!(
+            cell_items(&BaseCellValue::Strings {
+                items: vec![" x ".to_owned(), String::new()]
+            }),
+            ["x"]
+        );
+
+        let range = date_bounds("2026-11-23 -> 2026-11-26");
+        assert!(range.is_range);
+        assert_eq!((range.start.as_deref(), range.end.as_deref()), (Some("2026-11-23"), Some("2026-11-26")));
+        assert_eq!(date_bounds("2026-11-23 .. bad").end, None);
+        assert!(!date_bounds("2026-11-23 → 2026-11-26").is_range);
+        assert_eq!(date_bounds("  "), BaseDateBounds::default());
+
+        let mut cells = BTreeMap::new();
+        cells.insert("c_title".to_owned(), text_cell("  Alpha "));
+        let row = BaseRow {
+            id: "r1".to_owned(),
+            cells,
+            note_id: String::new(),
+            annotation_ref: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert_eq!(row_title(&row, Some("c_title")), "Alpha");
+        assert_eq!(row_title(&row, Some("c_missing")), "r1");
+        assert_eq!(row_title(&row, None), "r1");
+    }
 
     fn sample_base_doc() -> BaseDocument {
         let mut r1 = BTreeMap::new();

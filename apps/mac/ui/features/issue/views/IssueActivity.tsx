@@ -2,8 +2,7 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatMessage, Issue, IssueTimeline, Milestone, Note, Run } from "@vibevalley/protocol";
-import { channelOf, plainText, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type ChatMessage, type Issue, type IssueTimeline, type Milestone, type Note, type Run } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { UserAvatar } from "../../../design/domain/Face";
@@ -18,8 +17,10 @@ import { createAct } from "../../../infra/act";
 import { api, newSendKey } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
+import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../../infra/query";
+import { plainText } from "../../../infra/rich";
 import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
 import { NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";

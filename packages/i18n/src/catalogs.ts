@@ -1654,8 +1654,7 @@ export const catalogs = {
         removeChildren: "{n} 个子工单会解除父子关系",
         removeAttachments: "{n} 个附件一并删除",
         removeBody: "正文笔记一并删除",
-        closedDone: "已完成的工单只读",
-        closedCanceled: "已取消的工单只读",
+        readOnly: { done: "已完成的工单只读", canceled: "已取消的工单只读" },
         reopen: "重新打开",
         reopenTo: "重新打开到「{status}」",
         reopenWhere: "重新打开到哪一列",
@@ -3562,6 +3561,8 @@ export const catalogs = {
         skills: "技能清单",
         mcpServers: "MCP 清单",
         tools: "工具清单",
+        compact: "手动压缩上下文",
+        codeMode: "CodeMode 脚本",
       },
       available: "已就绪",
       disabled: "已停用",
@@ -6245,8 +6246,7 @@ export const catalogs = {
         removeChildren: "{n} sub-issues lose their parent",
         removeAttachments: "{n} attachments are deleted with it",
         removeBody: "Its body note is deleted with it",
-        closedDone: "Done issues are read-only",
-        closedCanceled: "Canceled issues are read-only",
+        readOnly: { done: "Done issues are read-only", canceled: "Canceled issues are read-only" },
         reopen: "Reopen",
         reopenTo: "Reopen in {status}",
         reopenWhere: "Where to reopen",
@@ -8208,6 +8208,8 @@ export const catalogs = {
         skills: "Skill list",
         mcpServers: "MCP list",
         tools: "Tool list",
+        compact: "Manual compaction",
+        codeMode: "CodeMode scripts",
       },
       available: "Ready",
       disabled: "disabled",
@@ -11047,8 +11049,6 @@ export interface Messages {
   "web.issue.todo.againHint": undefined;
   "web.issue.todo.answerHint": undefined;
   "web.issue.todo.answerTo": { readonly question: string | number };
-  "web.issue.todo.closedCanceled": undefined;
-  "web.issue.todo.closedDone": undefined;
   "web.issue.todo.create": undefined;
   "web.issue.todo.criteria": undefined;
   "web.issue.todo.criteriaHint": undefined;
@@ -11083,6 +11083,8 @@ export interface Messages {
   "web.issue.todo.questions": { readonly n: number };
   "web.issue.todo.questionsLine": undefined;
   "web.issue.todo.queued": undefined;
+  "web.issue.todo.readOnly.canceled": undefined;
+  "web.issue.todo.readOnly.done": undefined;
   "web.issue.todo.redraft": undefined;
   "web.issue.todo.refining": { readonly who: string | number };
   "web.issue.todo.refiningLine": undefined;
@@ -12882,6 +12884,8 @@ export interface Messages {
   "web.runtime.can": undefined;
   "web.runtime.capability.accountUsage": undefined;
   "web.runtime.capability.checkUpdate": undefined;
+  "web.runtime.capability.codeMode": undefined;
+  "web.runtime.capability.compact": undefined;
   "web.runtime.capability.listModels": undefined;
   "web.runtime.capability.mcpServers": undefined;
   "web.runtime.capability.skills": undefined;

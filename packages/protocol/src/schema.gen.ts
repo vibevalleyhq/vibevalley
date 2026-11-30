@@ -822,6 +822,8 @@ export const Issue = z.object({
   repo: z.exactOptional(z.string()),
   machineId: z.exactOptional(z.string()),
   assignments: z.array(Assignment),
+  assignedAgent: z.exactOptional(z.string()),
+  sessions: z.exactOptional(z.array(SessionId)),
   priority: Priority,
   rank: z.exactOptional(z.number()),
   createdAt: z.number(),
@@ -1475,6 +1477,11 @@ export const SessionView = z.object({
   machine: z.exactOptional(z.string()),
   phase: PhaseView,
   phaseText: z.string(),
+  issue: z.exactOptional(IssueId),
+  channel: z.exactOptional(z.string()),
+  repo: z.exactOptional(z.string()),
+  orchestrator: z.exactOptional(z.boolean()),
+  freeUser: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.SessionView>;
 export const SessionsSlice = z.object({
   seq: z.number(),
@@ -3247,6 +3254,8 @@ export const AppliedIssue = z.object({
   repo: z.exactOptional(z.string()),
   machineId: z.exactOptional(z.string()),
   assignments: z.array(Assignment),
+  assignedAgent: z.exactOptional(z.string()),
+  sessions: z.exactOptional(z.array(SessionId)),
   priority: Priority,
   rank: z.exactOptional(z.number()),
   createdAt: z.number(),
@@ -3348,6 +3357,7 @@ export const IssueFilter = z.object({
   status: z.exactOptional(IssueStatus),
   text: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
+  tag: z.exactOptional(z.string()),
   limit: z.exactOptional(z.number()),
   closed: z.exactOptional(z.boolean()),
   wantsUser: z.exactOptional(z.boolean()),
@@ -4237,6 +4247,7 @@ export const NoteRequest = z.object({
   sortOrder: z.exactOptional(z.number()),
   inTree: z.exactOptional(z.boolean()),
   content: z.exactOptional(z.string()),
+  markdown: z.exactOptional(z.string()),
   files: z.exactOptional(z.array(NoteFileWriteItem)),
   announce: z.exactOptional(z.boolean()),
   note: z.exactOptional(z.string()),
@@ -5209,6 +5220,15 @@ export const BaseSheet = z.object({
   views: z.array(BaseViewConfig),
   decoration: z.exactOptional(BaseDecoration),
 }) satisfies Codec<T.BaseSheet>;
+export const BaseDateBounds = z.object({
+  isRange: z.boolean(),
+  start: z.exactOptional(z.string()),
+  end: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseDateBounds>;
+export const BaseRatingRange = z.object({
+  min: z.number(),
+  max: z.number(),
+}) satisfies Codec<T.BaseRatingRange>;
 export const BaseViewRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),

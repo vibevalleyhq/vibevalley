@@ -45,7 +45,7 @@
   - `spawn_agent` 恢复沿用原有 `subagent:*` 对话与 `owner_task_id` 不二次派生，花费计入父对话 `tree_spend()`，取消先子后父级联。
   - `oar_run` 在 `open` 写入 `OarSessionDoc` 后崩溃恢复进 `run`；写入 `memo["turnStarted"]` 后崩溃不重发 prompt，返回 `{ interrupted: true, gitStatus, ... }`。
   - `pi.codemode` 崩溃后重放 JS，已 `memo` 的前序调用跳过不重跑，仅续跑未完成调用。
-  - `compaction` 由 `LlmSummarizer` 压缩并写 `pi.file_ops`，过期 `base_head` 并发压缩静默丢弃；空闲助手与 `vibevalley` / `claude` / `codex` / `qoder` 会话均可通过 `session.compact` 手动触发压缩。
+  - `compaction` 由 `LlmSummarizer` 压缩并写 `pi.file_ops`，过期 `base_head` 并发压缩静默丢弃；空闲助手与 `vibevalley` / `claude` / `codex` / `qoder` 会话均可通过 `session.compact` 手动触发压缩；哪些农机能压缩由 `RuntimeSpec::manual_compaction` 一处定义，`runtime.list` 以 `RuntimeCapability::Compact`（`vibevalley` 另有 `CodeMode`）告诉工作台，`RunsPage` 只读这两项能力。
   - 助手与 `vibevalley` 农机默认挂载 `CodeModeExtension`，既支持模型按需调 `run_code` 工具，也支持用户从工作台 `RunsPage` 或 `vibevalley session run-code` 直接提交确定性 JS 脚本。
   - `yield_check` 已写入 `pi.verdict` 后崩溃直接复用判定不二次调 grader；`StandIn` 在重启后即使动态扩展暂未重连也保留系统提示分段与工具签名，并在调用时返回可理解的错误说明。
 - **OAR 双向对称**：外部应用与 CLI 经 `vibevalley-oar::Registry` 驱动内置 `vibevalley` 或外部农机（人 → OAR）；开启 `OarExtension` 后，内置 Agent 也可经 `oar_list` / `oar_run` / `oar_steer` / `oar_stop` 派生并级联控制外部 OAR 农机，外部 `Usage.cost_usd` 写入父任务树预算（Agent → OAR），并受 `allowed_runtimes`、`allowed_workdirs`、`max_concurrent`、`max_depth` 与同目录并发写入互斥约束。

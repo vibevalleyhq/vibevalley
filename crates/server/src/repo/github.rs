@@ -28,23 +28,6 @@ pub(crate) type TokenSource = Arc<dyn Fn() -> Option<Secret> + Send + Sync>;
 
 const REPO_CAPABILITY_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero capacity");
 
-/// Parses a GitHub repository URL into `(name, clone_url)`.
-pub fn github_repository(input: &str) -> Option<(String, String)> {
-    let rest = input.trim().strip_prefix("https://github.com/")?;
-    let rest = rest.strip_suffix('/').unwrap_or(rest);
-    let (owner, name) = rest.split_once('/')?;
-    let owner_ok = !owner.is_empty() && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    let name_ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
-    if !owner_ok || !name_ok {
-        return None;
-    }
-    let name = name.strip_suffix(".git").unwrap_or(name);
-    if name.is_empty() || name == "." || name == ".." {
-        return None;
-    }
-    Some((name.into(), format!("https://github.com/{owner}/{name}.git")))
-}
-
 /// Extracts `owner/name` from a GitHub remote URL, else `""`.
 pub fn github_origin(origin: &str) -> String {
     let o = origin.trim();
@@ -629,13 +612,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn github_url_parsers() {
-        assert_eq!(
-            github_repository("https://github.com/botiverse/oar/"),
-            Some(("oar".into(), "https://github.com/botiverse/oar.git".into()))
-        );
-        assert!(github_repository("git@github.com:a/b").is_none());
-        assert!(github_repository("https://github.com/a/..").is_none());
+    fn github_origin_reads_remotes() {
         assert_eq!(github_origin("git@github.com:botiverse/oar.git"), "botiverse/oar");
         assert_eq!(github_origin("https://gitlab.com/a/b"), "");
     }

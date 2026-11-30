@@ -368,6 +368,7 @@
             "executions": []
           }
         ],
+        "assignedAgent": "laozhou",
         "priority": "high",
         "createdAt": 1795183643624,
         "queuedAt": 1795192943624,
@@ -440,6 +441,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w1"],
         "priority": "urgent",
         "createdAt": 1795176443624,
         "queuedAt": 1795193243624,
@@ -520,6 +523,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w2"],
         "priority": "medium",
         "createdAt": 1795172843624,
         "queuedAt": 1795192043624,
@@ -603,6 +608,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w3"],
         "priority": "high",
         "createdAt": 1795169243624,
         "queuedAt": 1795187243624,
@@ -704,6 +711,8 @@
             ]
           }
         ],
+        "assignedAgent": "ajie",
+        "sessions": ["w4"],
         "priority": "low",
         "createdAt": 1795165643624,
         "queuedAt": 1795189043624,
@@ -932,7 +941,9 @@
             "actionText": "改文件"
           }
         },
-        "phaseText": "在改文件：session.ts"
+        "phaseText": "在改文件：session.ts",
+        "issue": "i18",
+        "repo": "vibevalley"
       },
       {
         "id": "w2",
@@ -962,7 +973,9 @@
         "phase": {
           "_tag": "resting"
         },
-        "phaseText": "歇着（上一轮已完成）"
+        "phaseText": "歇着（上一轮已完成）",
+        "issue": "i33",
+        "repo": "vibevalley"
       },
       {
         "id": "w3",
@@ -992,7 +1005,9 @@
         "phase": {
           "_tag": "done"
         },
-        "phaseText": "这一轮做完了，等你看"
+        "phaseText": "这一轮做完了，等你看",
+        "issue": "i31",
+        "repo": "vibevalley"
       },
       {
         "id": "w4",
@@ -1019,10 +1034,19 @@
             "cny": 0.06
           }
         },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
+        },
         "phase": {
           "_tag": "failed"
         },
-        "phaseText": "这一轮没做成"
+        "phaseText": "这一轮没做成",
+        "issue": "i34",
+        "repo": "vibevalley"
       },
       {
         "id": "w5",
@@ -1049,7 +1073,8 @@
             "actionText": "读文件"
           }
         },
-        "phaseText": "在读文件：App.tsx"
+        "phaseText": "在读文件：App.tsx",
+        "repo": "vibevalley"
       }
     ],
     "machines": [

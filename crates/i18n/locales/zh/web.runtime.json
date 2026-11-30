@@ -6,7 +6,9 @@
     "upgrade": "升级",
     "skills": "技能清单",
     "mcpServers": "MCP 清单",
-    "tools": "工具清单"
+    "tools": "工具清单",
+    "compact": "手动压缩上下文",
+    "codeMode": "CodeMode 脚本"
   },
   "available": "已就绪",
   "disabled": "已停用",

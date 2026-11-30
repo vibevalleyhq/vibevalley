@@ -1,8 +1,8 @@
 import type { ChannelEvent, ChatMessage } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
 import { mergeChannelMessages } from "@vibevalley/protocol/store";
 
 import { api, reasonOf } from "./api";
+import { omitUndefined } from "./base/omit";
 import { followChannel } from "./gateway";
 import { type Accessor, createEffect, createSignal } from "./solid";
 

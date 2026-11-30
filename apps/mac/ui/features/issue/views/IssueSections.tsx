@@ -1,8 +1,16 @@
 import { Clipboard, computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Attachment, DeliveryReceipt, Issue, IssueAction, IssueAnswer, Note as ProtocolNote, Question as QuestionItem } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import {
+  isClosedIssueStatus,
+  type Attachment,
+  type DeliveryReceipt,
+  type Issue,
+  type IssueAction,
+  type IssueAnswer,
+  type Note as ProtocolNote,
+  type Question as QuestionItem,
+} from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";

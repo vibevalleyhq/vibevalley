@@ -10,7 +10,6 @@ import {
   type Outcome,
   participantRawId,
 } from "@vibevalley/protocol";
-import { actorRoleOf, channelOf, plainText, sessionIssueId } from "@vibevalley/protocol/rules";
 
 import { OrchestratorFace, UserFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
@@ -27,7 +26,9 @@ import { useNow } from "../../../infra/base/dom";
 import { tookText, spentText } from "../../../infra/base/format";
 import { createSelector } from "../../../infra/base/selector";
 import { followed, useMessage } from "../../../infra/channelFollow";
-import { useBoardSlice, useCollabSlice, useIssue, useSession, useSessionsMap, useSessionsSlice, useThreadOwner } from "../../../infra/frame";
+import { channelOf } from "../../../infra/channelMeta";
+import { useCollabSlice, useIssue, useSession, useSessionsMap, useSessionsSlice, useThreadOwner } from "../../../infra/frame";
+import { plainText } from "../../../infra/rich";
 import { useRouter, Link as A } from "../../../infra/router";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { createEffect } from "../../../infra/solid";
@@ -472,11 +473,10 @@ function Dispatch(props: { m: ChatMessage }) {
     () => open.set(false),
     { defer: true },
   );
-  const board = useBoardSlice();
   const sent = useSession(() => props.m.session);
   const issue = useIssue(() => {
     const s = sent();
-    return s ? sessionIssueId(s.id, board()?.issues ?? []) : undefined;
+    return s?.issue;
   });
   return (
     <View testID="dispatch" class="flex-row items-start gap-1.5">
@@ -550,10 +550,10 @@ function MessageRow(props: {
       .join(" · "),
   );
   const agentOf = useAgent(() => props.m.agent);
-  const workerSession = useSession(() => (actorRoleOf(props.m.actor) === "worker" ? props.m.from : undefined));
+  const workerSession = useSession(() => (props.m.actor.kind === "agent" && props.m.actor.role === "worker" ? props.m.from : undefined));
   const session = workerSession;
   const who = computed(() => {
-    if (actorRoleOf(props.m.actor) !== "worker") return "";
+    if (!(props.m.actor.kind === "agent" && props.m.actor.role === "worker")) return "";
     const agent = agentOf();
     const s = session();
     return [`@${props.m.from}`, s ? (runtimeLabel[s.runtime] ?? s.runtime) : "", agent?.duty ? dutyShort(agent.duty) : ""].filter(Boolean).join(" ");
@@ -627,10 +627,10 @@ function MessageRow(props: {
           </View>
         )}
       </If>
-      <If when={actorRoleOf(props.m.actor) === "orchestrator" && props.m.kind !== "dispatch"}>
+      <If when={props.m.actor.kind === "agent" && props.m.actor.role === "orchestrator" && props.m.kind !== "dispatch"}>
         <RunSteps session={props.m.from} run={props.m.run} orchestrator />
       </If>
-      <If when={actorRoleOf(props.m.actor) === "worker" && props.m.kind === "report"}>
+      <If when={props.m.actor.kind === "agent" && props.m.actor.role === "worker" && props.m.kind === "report"}>
         <RunSteps session={props.m.from} run={props.m.run} />
       </If>
       <If when={props.thread}>{(thread) => <ThreadPreview thread={thread()} />}</If>

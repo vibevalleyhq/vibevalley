@@ -370,6 +370,7 @@ impl Manager {
                 .create_async(
                     maker,
                     &NoteRequest {
+                        markdown: None,
                         title: checklist_title,
                         note_type: NoteType::Base,
                         parent_id: Some(doc_row.id.clone()),

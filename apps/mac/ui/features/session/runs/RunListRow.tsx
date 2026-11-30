@@ -2,7 +2,6 @@ import { Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
-import { sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
@@ -46,7 +45,7 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
   const at = () => runActivityAt(props.entry);
   const when = () => (at() > 0 ? ago(at(), props.now) : "");
   const issueNum = () => (props.entry.kind === "worker" && props.entry.issue ? `#${props.entry.issue.number}` : undefined);
-  const repo = () => (props.entry.kind === "worker" ? sessionRepo(props.entry.session) : undefined);
+  const repo = () => (props.entry.kind === "worker" ? props.entry.repo : undefined);
   const rollup = createMemo(() => runTelemetryOf(props.entry));
   const hasTelemetry = () => rollup().spent !== undefined || rollup().hasContext || rollup().llmRetries > 0 || rollup().runErrors > 0;
   return (
@@ -68,7 +67,7 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
           when={props.entry.kind === "orchestrator"}
           else={
             <If when={props.entry.kind === "worker" ? props.entry : undefined}>
-              {(w) => <AgentFace agentId={sessionProfile(w().session) ?? ""} name={w().session.name} look={props.look} size={28} />}
+              {(w) => <AgentFace agentId={w().session.profile ?? ""} name={w().session.name} look={props.look} size={28} />}
             </If>
           }
         >

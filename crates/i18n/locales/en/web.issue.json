@@ -361,8 +361,10 @@
     "removeChildren": "{n} sub-issues lose their parent",
     "removeAttachments": "{n} attachments are deleted with it",
     "removeBody": "Its body note is deleted with it",
-    "closedDone": "Done issues are read-only",
-    "closedCanceled": "Canceled issues are read-only",
+    "readOnly": {
+      "done": "Done issues are read-only",
+      "canceled": "Canceled issues are read-only"
+    },
     "reopen": "Reopen",
     "reopenTo": "Reopen in {status}",
     "reopenWhere": "Where to reopen",

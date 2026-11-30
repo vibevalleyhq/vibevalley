@@ -2,7 +2,6 @@ import { computed, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, type Notify } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
@@ -19,6 +18,7 @@ import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
+import { omitUndefined } from "../../../infra/base/omit";
 import { useCollabSlice } from "../../../infra/frame";
 import { ready, useRepos } from "../../../infra/query";
 import { channelName } from "../model/places";

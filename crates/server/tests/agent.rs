@@ -798,6 +798,7 @@ fn teammate_codes_external_registration_and_non_dispatch() {
         Caller::User,
         "note.create",
         serde_json::to_value(NoteRequest {
+            markdown: None,
             title: "Collab note".into(),
             note_type: NoteType::Doc,
             parent_id: None,
