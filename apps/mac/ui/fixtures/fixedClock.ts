@@ -6,6 +6,6 @@
 export const realNow = Date.now;
 
 /** The moment the committed workbench fixtures are written at. */
-export const FIXTURE_NOW = Date.UTC(2026, 10, 1, 9, 0);
+const FIXTURE_NOW = Date.UTC(2026, 10, 1, 9, 0);
 
 Date.now = () => FIXTURE_NOW;

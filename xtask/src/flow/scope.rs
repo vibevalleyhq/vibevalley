@@ -2,7 +2,7 @@
 //! step (scoping), and did anything the step reads change since it last passed (resume). A step that reads little
 //! and runs in seconds reads `Everything`, so it can never be wrongly skipped.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::process::Command;
@@ -154,8 +154,9 @@ pub fn nextest_filter(root: &Path, changed: &[String]) -> Result<String, String>
     Ok(result.packages.iter().map(|p| format!("package({p})")).collect::<Vec<_>>().join(" | "))
 }
 
-/// A fingerprint of what a step reads as it is on disk now: the index's blob ids, and the content of every file
-/// that differs from the index or is untracked. Equal fingerprints mean the step would see the same files.
+/// A fingerprint of what a step reads as it is on disk now: each file's path and git blob id, with the ids of files
+/// that differ from the index or are untracked taken from the working tree (`git hash-object`). A file hashes the
+/// same before and after it is committed, so committing alone does not make a step run again.
 pub fn fingerprint(root: &Path, inputs: &Inputs) -> Result<u64, String> {
     let specs: Vec<&str> = match inputs {
         Inputs::Everything => Vec::new(),
@@ -177,13 +178,35 @@ pub fn fingerprint(root: &Path, inputs: &Inputs) -> Result<u64, String> {
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    git(&["ls-files", "--stage"])?.hash(&mut hasher);
-    let dirty = git(&["diff", "--name-only"])? + &git(&["ls-files", "--others", "--exclude-standard"])?;
-    for file in dirty.lines() {
-        file.hash(&mut hasher);
-        std::fs::read(root.join(file)).unwrap_or_default().hash(&mut hasher);
+    // `-z` keeps paths raw, so `git hash-object` reads the same names back.
+    let mut blobs: BTreeMap<String, String> = BTreeMap::new();
+    for entry in git(&["ls-files", "--stage", "-z"])?.split('\0').filter(|e| !e.is_empty()) {
+        let (meta, path) = entry.split_once('\t').ok_or_else(|| format!("flow: unexpected git ls-files line {entry:?}"))?;
+        let blob = meta.split(' ').nth(1).unwrap_or_default();
+        blobs.insert(path.to_owned(), blob.to_owned());
     }
+    let dirty = git(&["diff", "--name-only", "-z"])? + &git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let dirty: Vec<&str> = dirty.split('\0').filter(|p| !p.is_empty()).collect();
+    let (present, deleted): (Vec<&str>, Vec<&str>) = dirty.iter().partition(|p| root.join(p).is_file());
+    for path in deleted {
+        blobs.remove(path);
+    }
+    if !present.is_empty() {
+        let out = Command::new("git")
+            .args(["hash-object", "--"])
+            .args(&present)
+            .current_dir(root)
+            .output()
+            .map_err(|e| format!("flow: git hash-object: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("flow: git hash-object failed: {}", String::from_utf8_lossy(&out.stderr)));
+        }
+        for (path, blob) in present.iter().zip(String::from_utf8_lossy(&out.stdout).lines()) {
+            blobs.insert((*path).to_owned(), blob.to_owned());
+        }
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    blobs.hash(&mut hasher);
     Ok(hasher.finish())
 }
 
@@ -216,6 +239,39 @@ mod tests {
         let change = files(&["apps/mac/ui/fixtures/workbench/state.json"]);
         assert!(reason(StepId::RustNextest, &change).is_some());
         assert!(reason(StepId::MacTests, &change).is_some());
+    }
+
+    #[test]
+    fn committing_unchanged_files_keeps_the_fingerprint_and_an_edit_changes_it() {
+        let dir = std::env::temp_dir().join(format!("flow-fingerprint-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "one").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-q", "--no-verify", "-m", "a"]);
+        std::fs::write(dir.join("a.txt"), "two").unwrap();
+        std::fs::write(dir.join("b.txt"), "new").unwrap();
+        let dirty = fingerprint(&dir, &Inputs::Everything).unwrap();
+
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "--no-verify", "-m", "b"]);
+        assert_eq!(fingerprint(&dir, &Inputs::Everything).unwrap(), dirty);
+
+        std::fs::write(dir.join("b.txt"), "edited").unwrap();
+        assert_ne!(fingerprint(&dir, &Inputs::Everything).unwrap(), dirty);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
