@@ -107,6 +107,40 @@ function sectionOf(body: string): string | undefined {
   return lines.slice(at + 1, end < 0 ? undefined : end).join("\n");
 }
 
+/**
+ * How a regression test holds its fix: each kind of check it makes, counted (in TS the matcher, `toBe`, `not.toThrow`;
+ * in Rust the macro, `assert_eq!`), and whether it runs at all. Renaming what goes into a check keeps it; dropping a
+ * check, or loosening its matcher (`toBe` to `toBeDefined`), does not.
+ */
+export interface Strength {
+  readonly checks: ReadonlyMap<string, number>;
+  readonly skipped: boolean;
+}
+
+const tsCheck = /\.((?:not\.)?(?:to[A-Z]\w*|rejects|resolves))\b|\b(assert(?:\.\w+)?)\s*\(/gu;
+const rustCheck = /\b((?:debug_)?assert(?:_eq|_ne|_matches)?)!\s*[([]/gu;
+
+/** The strength of one test's text (`regressionTestsIn` gives it). */
+export function strengthOf(call: string): Strength {
+  const rust = /^\s*#\[/u.test(call);
+  const checks = new Map<string, number>();
+  for (const m of call.matchAll(rust ? rustCheck : tsCheck)) {
+    const kind = m[1] ?? m[2] ?? "";
+    checks.set(kind, (checks.get(kind) ?? 0) + 1);
+  }
+  return {
+    checks,
+    skipped: rust ? /#\[ignore\b/u.test(call) : /^\s*(?:it|test)(?:\.\w+)*\.(?:skip|todo)\b/u.test(call),
+  };
+}
+
+/** What a test lost between two versions: the checks it makes fewer of, or that it stopped running. */
+function lostOf(was: Strength, is: Strength): string | undefined {
+  if (is.skipped && !was.skipped) return "no longer runs";
+  const fewer = [...was.checks].filter(([kind, n]) => (is.checks.get(kind) ?? 0) < n).map(([kind, n]) => `${kind} ${n}→${is.checks.get(kind) ?? 0}`);
+  return fewer.length > 0 ? `checks less (${fewer.join(", ")})` : undefined;
+}
+
 /** What is wrong with a pull request's regression tests (empty when nothing). */
 export function regressionProblems(a: {
   readonly before: ReadonlyMap<string, string>;
@@ -114,15 +148,22 @@ export function regressionProblems(a: {
   readonly branch: string;
   readonly body: string;
 }): string[] {
-  const changed = [...a.before].filter(([name, call]) => a.after.get(name) !== call).map(([name]) => name);
+  // Only what can let a fixed bug back counts: a test gone, one that no longer runs, or one asserting less. Edits that
+  // keep every assertion (a renamed import, a new field, a fixture's new shape) pass without a word in the body.
+  const weakened = [...a.before].flatMap(([name, call]) => {
+    const now = a.after.get(name);
+    if (now === undefined) return [`"${name}" is gone`];
+    const lost = lostOf(strengthOf(call), strengthOf(now));
+    return lost === undefined ? [] : [`"${name}" ${lost}`];
+  });
   const added = [...a.after.keys()].filter((name) => !a.before.has(name));
   const said = sectionOf(a.body);
   const problems: string[] = [];
-  const unsaid = changed.filter((name) => said === undefined || !said.includes(name));
+  const unsaid = weakened.filter((what) => said === undefined || !said.includes(what.slice(1, what.indexOf('"', 1))));
   if (unsaid.length > 0)
     problems.push(
-      `this pull request removes or changes ${unsaid.map((n) => `"${n}"`).join(", ")}: a regression test holds a fix in place, and weakening it lets the bug back. ` +
-        `Fix: put the test back as it was and change the code instead; if the behaviour it holds changed on purpose, add a "${section}" section to the body naming each test and why. ` +
+      `this pull request weakens regression tests: ${unsaid.join("; ")}. A regression test holds a fix in place, and weakening it lets the bug back. ` +
+        `Fix: put the assertions back and change the code instead; if the behaviour it holds changed on purpose (or the test moved under a new name), add a "${section}" section to the body naming each test and why. ` +
         "See docs/development.md",
     );
   if (a.branch.startsWith("fix/") && added.length === 0 && said === undefined)
@@ -132,6 +173,18 @@ export function regressionProblems(a: {
         "See docs/development.md",
     );
   return problems;
+}
+
+/** The pull request's body as it is now: a body edited after the run started counts on a re-run. */
+function currentBody(fallback: string): string {
+  const pr = process.env["PR_NUMBER"];
+  const repo = process.env["GITHUB_REPOSITORY"];
+  if (pr === undefined || pr === "" || repo === undefined) return fallback;
+  try {
+    return execFileSync("gh", ["api", `repos/${repo}/pulls/${pr}`, "--jq", '.body // ""'], { encoding: "utf8" });
+  } catch {
+    return fallback;
+  }
 }
 
 /** The regression tests in the test files a diff touched, read at one revision. */
@@ -157,7 +210,12 @@ if (import.meta.main) {
   const paths = execFileSync("git", ["diff", "--name-only", values.base, "HEAD"], { encoding: "utf8" })
     .split("\n")
     .filter((p) => testFile.test(p));
-  const problems = regressionProblems({ before: testsAt(values.base, paths), after: testsAt("HEAD", paths), branch: values.branch, body: values.body });
+  const problems = regressionProblems({
+    before: testsAt(values.base, paths),
+    after: testsAt("HEAD", paths),
+    branch: values.branch,
+    body: currentBody(values.body),
+  });
   for (const p of problems) console.error("regression: " + p);
   if (problems.length > 0) process.exit(1);
 }

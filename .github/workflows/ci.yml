@@ -15,9 +15,11 @@ concurrency:
 
 # Every action is pinned by commit, its version in a comment (Dependabot keeps both current: .github/dependabot.yml); each
 # job has a timeout, so a hang ends in minutes rather than GitHub's six hours.
-# The token reads the repository and nothing else: no job pushes, comments or releases.
+# The token reads the repository and its pull requests and nothing else: no job pushes, comments or releases.
 permissions:
   contents: read
+  # The regression check reads the pull request's current body.
+  pull-requests: read
 
 env:
   # Hooks are for people's clones; CI runs the same checks itself.
@@ -66,12 +68,15 @@ jobs:
         if: github.event_name == 'pull_request'
         run: vpx scripts/release/contract-diff.ts --base HEAD^1 >> "$GITHUB_STEP_SUMMARY"
       - name: regression tests
-        # A pull request that removes or changes a test named "regression: …" names it in its body, and a fix adds one
-        # (scripts/release/regression.ts). HEAD^1 is the base the merge commit was made on.
+        # A pull request that deletes, skips or weakens a test named "regression: …" names it in its body, and a fix adds
+        # one (scripts/release/regression.ts). HEAD^1 is the base the merge commit was made on. The script reads the body
+        # as it is now (PR_NUMBER), so editing it and re-running this job is enough.
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           BODY: ${{ github.event.pull_request.body }}
           BRANCH: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: vpx scripts/release/regression.ts --base HEAD^1 --branch "$BRANCH" --body "$BODY"
       # A warning fails too: none are let in to pile up.
       - run: vp check --deny-warnings
