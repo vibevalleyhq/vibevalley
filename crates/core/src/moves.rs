@@ -6,30 +6,8 @@ use serde::{Deserialize, Serialize};
 use vibevalley_i18n::t;
 use vibevalley_protocol::*;
 
-/// What a move does. For sent issues, `InProgress` and `InReview` belong to the
-/// session; unsent issues can also be tracked across them with `Track`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Move {
-    /// backlog → todo: sent now, or waits in todo for room.
-    Start,
-    /// todo → backlog.
-    Unqueue,
-    /// → todo: another round, with the user's words or the server's own.
-    Round,
-    /// done, canceled → todo: taken up again, with the user's words.
-    Reopen,
-    /// canceled before it was ever sent → backlog.
-    Revive,
-    /// Unsent issue tracked across backlog, todo, in_progress, and in_review.
-    Track,
-    /// → done: accepted and delivered as the issue says.
-    Complete,
-    /// in_progress, in_review → canceled: its session goes home.
-    Cancel,
-    /// backlog, todo, in_progress, in_review → canceled: never sent.
-    Drop,
-}
+/// What a move does; the contract's [`IssueMove`], so the UI reads the server's answer instead of guessing.
+pub use vibevalley_protocol::IssueMove as Move;
 
 /// Why a move is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,13 +78,52 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
     })
 }
 
-pub fn status_moves(issue: &Issue) -> Vec<IssueStatus> {
-    IssueStatus::ALL.into_iter().filter(|to| status_move(issue, *to).is_ok()).collect()
+/// Every status the issue may move to, with what each move does.
+pub fn status_moves(issue: &Issue) -> Vec<IssueMoveOption> {
+    IssueStatus::ALL
+        .into_iter()
+        .filter_map(|to| status_move(issue, to).ok().map(|does| IssueMoveOption { to, does }))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+
+    /// `status_move` for every (sent, from, to), as the desktop test fixtures read it
+    /// (`apps/mac/ui/fixtures/issueMoves.ts`). `VV_WRITE_GOLDEN=1` rewrites the file.
+    #[test]
+    fn issue_moves_golden_fixture_matches_status_move() {
+        const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/mac/ui/fixtures/issueMoves.golden.json");
+        let mut table: BTreeMap<&str, BTreeMap<&str, BTreeMap<&str, Option<Move>>>> = BTreeMap::new();
+        for (sent, key) in [(false, "unsent"), (true, "sent")] {
+            for from in IssueStatus::ALL {
+                let mut issue = Issue::new("i1", 1, "golden", 100);
+                issue.status = from;
+                if sent {
+                    issue.last_run = Some(IssueLastRun {
+                        started_at: 100,
+                        ended_at: Some(200),
+                        outcome: None,
+                    });
+                }
+                let row = IssueStatus::ALL
+                    .into_iter()
+                    .filter(|to| *to != from)
+                    .map(|to| (to.as_str(), status_move(&issue, to).ok()))
+                    .collect();
+                table.entry(key).or_default().insert(from.as_str(), row);
+            }
+        }
+        let rendered = format!("{}\n", serde_json::to_string_pretty(&table).expect("render golden"));
+        if std::env::var_os("VV_WRITE_GOLDEN").is_some() {
+            std::fs::write(PATH, &rendered).expect("write issueMoves.golden.json");
+        }
+        let committed = std::fs::read_to_string(PATH).expect("read issueMoves.golden.json");
+        assert_eq!(committed, rendered, "issueMoves.golden.json is stale: rerun with VV_WRITE_GOLDEN=1");
+    }
 
     #[test]
     fn backlog_and_todo_allow_direct_done_and_canceled() {

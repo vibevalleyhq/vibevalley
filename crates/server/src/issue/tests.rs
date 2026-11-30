@@ -452,8 +452,18 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_criteria_persist
         .await
         .unwrap();
     assert_eq!(created.status, IssueStatus::Backlog);
-    assert!(created.moves.contains(&IssueStatus::InProgress));
-    assert!(created.moves.contains(&IssueStatus::InReview));
+    assert!(
+        created
+            .moves
+            .iter()
+            .any(|m| m.to == IssueStatus::InProgress && m.does == vibevalley_protocol::IssueMove::Track)
+    );
+    assert!(
+        created
+            .moves
+            .iter()
+            .any(|m| m.to == IssueStatus::InReview && m.does == vibevalley_protocol::IssueMove::Track)
+    );
 
     // Move backlog -> in_progress (persisted across DB reopen).
     let in_prog = board

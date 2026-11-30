@@ -134,7 +134,7 @@ test("IssuesTab and ChannelsTab render fenced widget blocks as native WidgetCard
                 createdAt: NOW,
                 blockedBy: [],
                 status: "todo",
-                moves: ["in_progress"],
+                moves: [{ to: "in_progress", does: "track" }],
                 deliver: "change",
                 findings: [],
                 questions: [],

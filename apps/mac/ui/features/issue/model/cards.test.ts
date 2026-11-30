@@ -3,8 +3,9 @@ import { expect, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Issue, IssueId, IssueStageKind, Session, SessionId } from "@vibevalley/protocol";
+import type { Issue, IssueId, IssueStageKind, IssueStatus, Session, SessionId } from "@vibevalley/protocol";
 
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { type BoardCard, cardLook, cardMove, cardUrgencyTone, historyKey } from "./cards";
 import { localizeIssueError } from "./issueError";
 import { issueState } from "./overview";
@@ -146,10 +147,10 @@ test("cardMove allows dragging across all 6 status lanes while keeping backlog->
     kind: "todo",
     id: "i-todo",
     lane: "backlog",
-    issue: { ...makeIssue("i-todo", "draft"), status: "backlog", moves: ["todo", "in_progress", "in_review", "done", "canceled"] },
+    issue: { ...makeIssue("i-todo", "draft"), status: "backlog", moves: movesFrom("backlog", ["todo", "in_progress", "in_review", "done", "canceled"]) },
   };
-  expect(cardMove(backlogCard, "done")).toBe("close");
-  expect(cardMove(backlogCard, "canceled")).toBe("close");
+  expect(cardMove(backlogCard, "done")).toBe("complete");
+  expect(cardMove(backlogCard, "canceled")).toBe("drop");
   expect(cardMove(backlogCard, "todo")).toBe("start");
   expect(cardMove(backlogCard, "in_progress")).toBe("track");
   expect(cardMove(backlogCard, "in_review")).toBe("track");
@@ -158,9 +159,29 @@ test("cardMove allows dragging across all 6 status lanes while keeping backlog->
     kind: "todo",
     id: "i-closed",
     lane: "done",
-    issue: { ...makeIssue("i-closed", "done"), status: "done", moves: ["backlog", "todo", "in_progress", "in_review", "canceled"] },
+    issue: { ...makeIssue("i-closed", "done"), status: "done", moves: movesFrom("done", ["backlog", "todo", "in_progress", "in_review", "canceled"]) },
   };
   expect(cardMove(doneCard, "backlog")).toBe("revive");
   expect(cardMove(doneCard, "in_progress")).toBe("track");
   expect(cardMove(doneCard, "in_review")).toBe("track");
+});
+
+test("regression: a dropped card does what the server's Issue.moves says, not a client guess", () => {
+  // The board once guessed the move itself: a sent in_progress issue dragged to todo became "track" or "reopen"
+  // instead of the server's round, and todo -> backlog became "track" instead of unqueue.
+  const sentCard = (status: IssueStatus, to: readonly IssueStatus[]): BoardCard => ({
+    kind: "issue",
+    id: `i-${status}`,
+    lane: status,
+    issue: { ...makeIssue(`i-${status}`, "working"), status, moves: movesFrom(status, to, true) },
+    sessions: [],
+    tag: "working",
+  });
+  expect(cardMove(sentCard("in_progress", ["todo", "done", "canceled"]), "todo")).toBe("round");
+  expect(cardMove(sentCard("in_progress", ["todo", "done", "canceled"]), "canceled")).toBe("cancel");
+  expect(cardMove(sentCard("done", ["todo", "backlog"]), "todo")).toBe("reopen");
+  expect(cardMove(sentCard("todo", ["backlog"]), "backlog")).toBe("unqueue");
+  // A status the server does not list is not a drop target, and neither is the card's own lane.
+  expect(cardMove(sentCard("in_progress", ["todo"]), "done")).toBeUndefined();
+  expect(cardMove(sentCard("in_progress", ["todo"]), "in_progress")).toBeUndefined();
 });

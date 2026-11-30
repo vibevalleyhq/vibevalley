@@ -1,0 +1,90 @@
+{
+  "sent": {
+    "backlog": {
+      "canceled": "cancel",
+      "done": "complete",
+      "in_progress": "track",
+      "in_review": "track",
+      "todo": "start"
+    },
+    "canceled": {
+      "backlog": "track",
+      "done": "complete",
+      "in_progress": "track",
+      "in_review": "track",
+      "todo": "reopen"
+    },
+    "done": {
+      "backlog": "track",
+      "canceled": "cancel",
+      "in_progress": "track",
+      "in_review": "track",
+      "todo": "reopen"
+    },
+    "in_progress": {
+      "backlog": "track",
+      "canceled": "cancel",
+      "done": "complete",
+      "in_review": "track",
+      "todo": "round"
+    },
+    "in_review": {
+      "backlog": "track",
+      "canceled": "cancel",
+      "done": "complete",
+      "in_progress": "track",
+      "todo": "round"
+    },
+    "todo": {
+      "backlog": "unqueue",
+      "canceled": "cancel",
+      "done": "complete",
+      "in_progress": "track",
+      "in_review": "track"
+    }
+  },
+  "unsent": {
+    "backlog": {
+      "canceled": "drop",
+      "done": "complete",
+      "in_progress": "track",
+      "in_review": "track",
+      "todo": "start"
+    },
+    "canceled": {
+      "backlog": "revive",
+      "done": "complete",
+      "in_progress": "track",
+      "in_review": "track",
+      "todo": "track"
+    },
+    "done": {
+      "backlog": "revive",
+      "canceled": "drop",
+      "in_progress": "track",
+      "in_review": "track",
+      "todo": "track"
+    },
+    "in_progress": {
+      "backlog": "track",
+      "canceled": "drop",
+      "done": "complete",
+      "in_review": "track",
+      "todo": "track"
+    },
+    "in_review": {
+      "backlog": "track",
+      "canceled": "drop",
+      "done": "complete",
+      "in_progress": "track",
+      "todo": "track"
+    },
+    "todo": {
+      "backlog": "unqueue",
+      "canceled": "drop",
+      "done": "complete",
+      "in_progress": "track",
+      "in_review": "track"
+    }
+  }
+}

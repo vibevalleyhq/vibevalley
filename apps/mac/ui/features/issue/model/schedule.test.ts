@@ -4,6 +4,7 @@ import { expect, test } from "nsh/test";
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { Registry } from "../../../infra/state/atom";
 import { buildCards } from "./cards";
 import { boardLook, defaultFields, defaultLook, formatCompactDateLabel, isLookCustomized, resetBoardLook, toggleBoardField } from "./display";
@@ -16,7 +17,7 @@ function issueStub(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["in_progress", "done", "canceled"],
+    moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
     criteria: [],

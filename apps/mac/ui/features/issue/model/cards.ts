@@ -6,6 +6,7 @@ import type {
   Issue,
   IssueHistory,
   IssueLane,
+  IssueMove,
   IssueStageKind,
   IssueStatus,
   Priority,
@@ -59,20 +60,6 @@ export function cardStatusLabel(card: BoardCard): string {
 
 function laneOf(s: IssueStatus): Lane {
   return s;
-}
-
-export type Move = "start" | "track" | "close" | "reopen" | "revive";
-
-/** A drop between any two distinct lanes, when the server allows the target status (`Issue.moves`). */
-function moveOf(from: Lane, to: Lane, moves: IssueStatus[], canTrack: boolean): Move | undefined {
-  if (from === to || !moves.includes(to)) return undefined;
-  if (to === "todo") {
-    if (from === "backlog") return "start";
-    return canTrack ? "track" : "reopen";
-  }
-  if (isClosedIssueStatus(to)) return "close";
-  if (to === "backlog" && isClosedIssueStatus(from)) return "revive";
-  return "track";
 }
 
 export const closedShown = 15;
@@ -418,9 +405,8 @@ function laneNeutralUrgency(card: BoardCard): "wheat" | "berry" | undefined {
   }
 }
 
-export function cardMove(c: BoardCard, to: Lane): Move | undefined {
-  if (c.kind === "todo" || c.kind === "issue" || c.kind === "family") {
-    return moveOf(c.lane, to, c.issue.moves, c.kind === "todo");
-  }
-  return undefined;
+/** What dropping the card on `to` does, as the server says (`Issue.moves`); undefined where it may not go. */
+export function cardMove(c: BoardCard, to: Lane): IssueMove | undefined {
+  if (c.kind === "orchestrator" || c.lane === to) return undefined;
+  return c.issue.moves.find((m) => m.to === to)?.does;
 }

@@ -83,13 +83,13 @@ pub fn next_steps(item: &Issue) -> Vec<Next> {
             _ => None,
         })
         .collect();
-    for to in vibevalley_core::status_moves(item).into_iter().filter(|to| !pressed.contains(to)) {
+    for vibevalley_protocol::IssueMoveOption { to, does } in vibevalley_core::status_moves(item).into_iter().filter(|m| !pressed.contains(&m.to)) {
         let say = t(
             "server.issue.move.moveTo",
             &[("status", t(&format!("shared.status.{}", to.as_str()), &[]).into())],
         );
         let run = vec!["issue".to_string(), "status".into(), n.clone(), to.as_str().into()];
-        out.push(if vibevalley_core::status_move(item, to) == Ok(Move::Round) {
+        out.push(if does == Move::Round {
             let command = run.iter().map(String::as_str).chain(["--comment", "…"]).collect::<Vec<_>>().join(" ");
             Next {
                 say: t("server.issue.move.roundWithText", &[("say", say.into()), ("command", command.into())]),

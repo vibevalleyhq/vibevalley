@@ -20,7 +20,28 @@
         "canceled": "dismissed",
         "blockedBy": [],
         "status": "canceled",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "done"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -59,7 +80,28 @@
         "delivered": "merged",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "reviewedAt": 1795176443624,
         "findings": [],
@@ -96,7 +138,28 @@
         "createdAt": 1795158443624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -135,7 +198,28 @@
         "parent": "i40",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -173,7 +257,28 @@
         "parent": "i40",
         "blockedBy": ["i41"],
         "status": "todo",
-        "moves": ["backlog", "in_progress", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "unqueue"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -208,7 +313,24 @@
         "createdAt": 1795180043624,
         "blockedBy": [],
         "status": "backlog",
-        "moves": ["in_progress", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -250,7 +372,28 @@
         "queuedAt": 1795192943624,
         "blockedBy": [],
         "status": "todo",
-        "moves": ["backlog", "in_progress", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "unqueue"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -301,7 +444,28 @@
         "queuedAt": 1795193243624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -360,7 +524,28 @@
         "queuedAt": 1795192043624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [
@@ -421,7 +606,28 @@
         "queuedAt": 1795187243624,
         "blockedBy": [],
         "status": "in_review",
-        "moves": ["backlog", "todo", "in_progress", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -500,7 +706,24 @@
         "queuedAt": 1795189043624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],

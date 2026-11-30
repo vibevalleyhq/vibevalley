@@ -119,7 +119,10 @@ const sampleBoardSlice = {
       createdAt: NOW - 120_000,
       blockedBy: [],
       status: "in_review",
-      moves: ["todo", "done"],
+      moves: [
+        { to: "todo", does: "round" },
+        { to: "done", does: "complete" },
+      ],
       deliver: "change",
       findings: [],
       questions: [],

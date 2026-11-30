@@ -34,7 +34,28 @@
         "queuedAt": 1795194263624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],

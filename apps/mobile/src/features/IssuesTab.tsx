@@ -376,16 +376,16 @@ export function IssuesTab(props: {
               />
               <If when={issue().moves.length > 0}>
                 <View class="flex-row flex-wrap gap-2 pt-1">
-                  <Each of={issue().moves} key={(status) => status}>
-                    {(status) => (
+                  <Each of={issue().moves} key={(move) => move.to}>
+                    {(move) => (
                       <PillButton
-                        testID={`issue-move-${status()}`}
+                        testID={`issue-move-${move().to}`}
                         size="sm"
                         tone="plain"
-                        label={status()}
+                        label={move().to}
                         disabled={busy()}
                         onPress={() => {
-                          void updateStatus(issue().id, status());
+                          void updateStatus(issue().id, move().to);
                         }}
                       />
                     )}

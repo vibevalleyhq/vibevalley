@@ -12,6 +12,7 @@ export const IssueCanceled = z.enum(T.IssueCanceledValues) satisfies Codec<T.Iss
 export const Priority = z.enum(T.PriorityValues) satisfies Codec<T.Priority>;
 export const IssueStatus = z.enum(T.IssueStatusValues) satisfies Codec<T.IssueStatus>;
 export const IssueStatusTone = z.enum(T.IssueStatusToneValues) satisfies Codec<T.IssueStatusTone>;
+export const IssueMove = z.enum(T.IssueMoveValues) satisfies Codec<T.IssueMove>;
 export const IssueLane = z.enum(T.IssueLaneValues) satisfies Codec<T.IssueLane>;
 export const IssueCardKind = z.enum(T.IssueCardKindValues) satisfies Codec<T.IssueCardKind>;
 export const IssuePromptKind = z.enum(T.IssuePromptKindValues) satisfies Codec<T.IssuePromptKind>;
@@ -40,6 +41,11 @@ export const IssueStatusSpec = z.object({
   order: z.number(),
   tone: IssueStatusTone,
 }) satisfies Codec<T.IssueStatusSpec>;
+
+export const IssueMoveOption = z.object({
+  to: IssueStatus,
+  does: IssueMove,
+}) satisfies Codec<T.IssueMoveOption>;
 
 export const BoardLaneCounts = z.object({
   backlog: z.number(),

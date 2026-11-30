@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { BaseViewSnapshot, DocBlock, DocView, Issue, Note } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { QueryProvider } from "../../../infra/query";
 import { createQueryClient } from "../../../infra/query/cache";
 import { BlockDocView } from "../BlockDocView";
@@ -59,7 +60,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
     repo: "vibevalley",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "in_progress",
-    moves: ["in_review", "done"],
+    moves: movesFrom("in_progress", ["in_review", "done"], true),
     priority: "high",
     deliver: "change",
     criteria: [],
@@ -81,7 +82,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
     repo: "vibevalley",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["in_progress"],
+    moves: movesFrom("todo", ["in_progress"]),
     priority: "high",
     deliver: "change",
     criteria: [],

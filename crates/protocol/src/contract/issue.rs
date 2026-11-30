@@ -206,6 +206,42 @@ impl IssueStatus {
     }
 }
 
+/// What moving an issue to another status does. The server decides it (`vibevalley_core::status_move`); the UI only
+/// asks for words where the move needs them and sends the status. For sent issues, `in_progress` and `in_review`
+/// belong to the session; unsent issues can also be tracked across them with `Track`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum IssueMove {
+    /// backlog → todo: sent now, or waits in todo for room.
+    Start,
+    /// todo → backlog.
+    Unqueue,
+    /// in_progress, in_review → todo: another round, with the user's words or the server's own.
+    Round,
+    /// done, canceled → todo: taken up again, with the user's words.
+    Reopen,
+    /// done, canceled → backlog, before it was ever sent.
+    Revive,
+    /// Moved across backlog, todo, in_progress and in_review without sending anything.
+    Track,
+    /// → done: accepted and delivered as the issue says.
+    Complete,
+    /// in_progress, in_review → canceled: its session goes home.
+    Cancel,
+    /// → canceled before it was ever sent.
+    Drop,
+}
+
+/// A status the issue may move to, and what that move does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueMoveOption {
+    pub to: IssueStatus,
+    pub does: IssueMove,
+}
+
 /// Semantic surface tone token for an [`IssueStatus`], shared across desktop and mobile UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -980,7 +1016,7 @@ pub struct Issue {
     pub blocked_by: Vec<IssueId>,
     pub cron: Option<String>,
     pub status: IssueStatus,
-    pub moves: Vec<IssueStatus>,
+    pub moves: Vec<IssueMoveOption>,
     pub pull_request: Option<PullRequest>,
     pub deliver: Deliverable,
     pub reviewed_at: Option<i64>,
@@ -1051,7 +1087,7 @@ pub struct AppliedIssue {
     pub blocked_by: Vec<IssueId>,
     pub cron: Option<String>,
     pub status: IssueStatus,
-    pub moves: Vec<IssueStatus>,
+    pub moves: Vec<IssueMoveOption>,
     pub pull_request: Option<PullRequest>,
     pub deliver: Deliverable,
     pub reviewed_at: Option<i64>,
@@ -1930,6 +1966,8 @@ crate::typescript::module! {
     IssueStatus,
     IssueStatusTone,
     IssueStatusSpec,
+    IssueMove,
+    IssueMoveOption,
     IssueLane,
     IssueCardKind,
     IssuePromptKind,

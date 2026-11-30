@@ -39,7 +39,7 @@
 | `crates/server/src/issue/edit.rs`、`family.rs`、`refine.rs` | 改字段、删单、验收（`edit`、`remove`、`review`）；纯 DAG 父子拆单（`split`）；起草（`refine`）和读回草稿 |
 | `crates/server/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
 | `crates/server/src/runtime/session/engine.rs`、`runs.rs` | 帮工与每一轮（支持 `cwd: Option<PathBuf>` 无目录启动）：见 [帮工](docs/subsystems/session.md) |
-| `crates/core/src/status.rs`、`moves.rs` | 状态派生、展示阶段与可执行动作；合法挪动（`status_move`） |
+| `crates/core/src/status.rs`、`moves.rs` | 状态派生、展示阶段与可执行动作；合法挪动（`status_move`），投影成 `Issue.moves`：每个可去的状态和这次挪动算哪种 `IssueMove`，看板拖放只读它、不自己判断 |
 | `crates/core/src/deps.rs`、`refine.rs`、`brief.rs`、`pr.rs` | 父子依赖与 DAG；起草的提示与读回；对帮工说的话；PR 的纯规则 |
 | `crates/server/src/issue/mod.rs`、`chat.rs` | `issue.*` 端点（含 `issue.comment.create`）与 `IssueChat`：经异步 `EventBus`（`issue-watch`）开串/续串（`open_threads`、`handed_on`）、单轮贴汇报与 `issue.report` 重放，并按工单串行异步消费 `Chat::dispatches()` 调用 `Board::tell_message` |
 | `crates/server/src/cron/`、`crates/core/src/cron/mod.rs` | 定时任务：增删改与到期（`server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null`，经 `Board::use_cron_of_issue` 投影）；时间规格与 `next_run` |

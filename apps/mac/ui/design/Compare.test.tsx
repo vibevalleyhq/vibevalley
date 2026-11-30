@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { Attachment, Channel, ChatMessage, Issue, IssueId, MessageId, SliceBundle } from "@vibevalley/protocol";
 
 import { fakeHost } from "../fixtures/fakeHost";
+import { movesFrom } from "../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../fixtures/scenarios";
 import { coreBridge, setCoreBridgeForTest } from "../infra/rich";
 import { CompareSpecSchema, formatCompareBlock, parseCompareSpec, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
@@ -312,7 +313,7 @@ test("IssueAttachments omits redundant Compare upload action while preserving fi
       description: "Check visual diff workflow.",
       mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
       status: "in_review",
-      moves: ["todo", "done", "canceled"],
+      moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
       priority: "medium",
       deliver: "change",
       criteria: ["Compare block is posted cleanly"],

@@ -265,41 +265,41 @@ export function IssuesPage(props: { rest: string }) {
   const drop = async (c: BoardCard, to: Lane, before?: string) => {
     if (c.kind === "todo" && c.lane === to) return place(c, before === "" ? undefined : before);
     const move = cardMove(c, to);
+    if (move === undefined || c.kind === "orchestrator") return;
     const rankEdit = c.kind === "todo" && before !== undefined ? { before } : undefined;
-    if (move === "start" && (c.kind === "todo" || c.kind === "family")) {
-      if (!assignedAgentOf(c.issue) || !c.issue.repo) {
-        toast(t("web.issue.page.pickFirst"));
+    const send = (status: Lane) => sendMove(moves, { id: c.id, status, lane: to, ...(rankEdit ? { before: rankEdit.before, edit: rankEdit } : {}) }).done;
+    switch (move) {
+      case "start": {
+        if (c.kind === "issue") return;
+        if (!assignedAgentOf(c.issue) || !c.issue.repo) {
+          toast(t("web.issue.page.pickFirst"));
+          return;
+        }
+        const done = await send("todo");
+        if (done?.replied) notice(done.replied.reply);
         return;
       }
-      const done = await sendMove(moves, {
-        id: c.id,
-        status: "todo",
-        lane: to,
-        ...(rankEdit ? { before: rankEdit.before, edit: rankEdit } : {}),
-      }).done;
-      if (done?.replied) notice(done.replied.reply);
-    } else if (move === "track") {
-      await sendMove(moves, {
-        id: c.id,
-        status: to,
-        lane: to,
-        ...(rankEdit ? { before: rankEdit.before, edit: rankEdit } : {}),
-      }).done;
-    } else if (move === "close" && c.kind === "todo") {
-      await sendMove(moves, { id: c.id, status: to, lane: to }).done;
-    } else if (move === "revive") {
-      await sendMove(moves, {
-        id: c.id,
-        status: "backlog",
-        lane: to,
-        ...(rankEdit ? { before: rankEdit.before, edit: rankEdit } : {}),
-      }).done;
-    } else if (move === "close" && c.kind === "issue" && c.session) {
-      dispatchOverlay({ kind: "openClose", issue: c.issue, session: c.session, review: false, lane: to });
-    } else if (move === "close" && c.kind === "family") {
-      dispatchOverlay({ kind: "openClose", issue: c.issue, session: undefined, review: false, lane: to });
-    } else if (move === "reopen" && (c.kind === "issue" || c.kind === "family")) {
-      dispatchOverlay({ kind: "openReopen", issue: c.issue, lane: to });
+      case "unqueue":
+      case "track":
+        await send(to);
+        return;
+      case "revive":
+        await send("backlog");
+        return;
+      case "complete":
+      case "cancel":
+      case "drop":
+        if (c.kind === "todo") await sendMove(moves, { id: c.id, status: to, lane: to }).done;
+        else if (c.kind === "family") dispatchOverlay({ kind: "openClose", issue: c.issue, session: undefined, review: false, lane: to });
+        else if (c.kind === "issue" && c.session !== undefined)
+          dispatchOverlay({ kind: "openClose", issue: c.issue, session: c.session, review: false, lane: to });
+        return;
+      case "round":
+      case "reopen":
+        // Both take the user's words; an unsent todo card has none to give and goes straight back.
+        if (c.kind === "todo") await send(to);
+        else dispatchOverlay({ kind: "openReopen", issue: c.issue, lane: to });
+        return;
     }
   };
 

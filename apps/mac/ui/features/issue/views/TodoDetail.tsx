@@ -204,7 +204,9 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const backlog = () => liveStatus() === "backlog";
   const closed = () => isClosedIssueStatus(liveStatus());
   const statusOptions = computed(() =>
-    IssueLaneSchema.options.filter((s) => s === liveStatus() || props.item.moves.includes(s)).map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
+    IssueLaneSchema.options
+      .filter((s) => s === liveStatus() || props.item.moves.some((m) => m.to === s))
+      .map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
   );
   const drafting = () => props.item.refining;
   const refined = () => isRefined(props.item);
@@ -276,7 +278,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     markStatusUndoable(next);
   };
   // Reopening goes on with the work (to do) first; the backlog is there for a rethink.
-  const reopenTargets = computed(() => (["todo", "backlog"] as const).filter((s) => props.item.moves.includes(s)));
+  const reopenTargets = computed(() => (["todo", "backlog"] as const).filter((s) => props.item.moves.some((m) => m.to === s)));
   const toggleCriterion = async (index: number) => {
     if (closed() || busy()) return;
     const current = criteria();

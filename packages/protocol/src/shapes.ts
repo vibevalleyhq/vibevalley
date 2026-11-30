@@ -359,6 +359,8 @@ export {
   type IssueStage,
   type IssueStageKind,
   ISSUE_CLOSED_STATUSES,
+  type IssueMove,
+  type IssueMoveOption,
   ISSUE_STATUS_ORDER,
   ISSUE_STATUS_SPECS,
   ISSUE_STATUS_TONES,

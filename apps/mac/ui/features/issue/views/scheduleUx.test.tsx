@@ -7,6 +7,7 @@ import "@vibevalley/i18n/catalogs";
 import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { addUtcDays, computeTimelineDrag, DAY_MS, timelineScaleSpec, utcDayStart } from "../model/schedule";
 import { computeViewportWindow, createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
@@ -17,7 +18,7 @@ function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
     description: "Scheduled issue fixture",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["in_progress", "done", "canceled"],
+    moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
     criteria: [],

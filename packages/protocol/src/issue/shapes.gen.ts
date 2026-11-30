@@ -81,6 +81,24 @@ export const ISSUE_STATUS_SPECS: Readonly<Record<IssueStatus, IssueStatusSpec>> 
   "canceled": { status: "canceled", closed: true, order: 5, tone: "faint" },
 };
 
+/**
+ * What moving an issue to another status does. The server decides it (`vibevalley_core::status_move`); the UI only
+ * asks for words where the move needs them and sends the status. For sent issues, `in_progress` and `in_review`
+ * belong to the session; unsent issues can also be tracked across them with `Track`.
+ */
+export const IssueMoveValues = ["start", "unqueue", "round", "reopen", "revive", "track", "complete", "cancel", "drop"] as const;
+/**
+ * What moving an issue to another status does. The server decides it (`vibevalley_core::status_move`); the UI only
+ * asks for words where the move needs them and sends the status. For sent issues, `in_progress` and `in_review`
+ * belong to the session; unsent issues can also be tracked across them with `Track`.
+ */
+export type IssueMove = (typeof IssueMoveValues)[number];
+
+/**
+ * A status the issue may move to, and what that move does.
+ */
+export type IssueMoveOption = { to: IssueStatus, does: IssueMove, };
+
 export const IssueLaneValues = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] as const;
 export type IssueLane = (typeof IssueLaneValues)[number];
 
@@ -213,7 +231,7 @@ export type Issue = { constraints?: IssueConstraints, id: IssueId, number: numbe
 /**
  * Target execution host id when pinned to a specific machine; omitted lets the control plane route.
  */
-machineId?: string, assignments: Array<Assignment>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueStatus>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining,
+machineId?: string, assignments: Array<Assignment>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining,
 /**
  * Tracks runs executed without a worker session (e.g. in-process orchestrator); active while `endedAt` is absent.
  */
@@ -226,7 +244,7 @@ export type AppliedIssue = { constraints?: IssueConstraints, id: IssueId, number
 /**
  * Target execution host id when pinned to a specific machine; omitted lets the control plane route.
  */
-machineId?: string, assignments: Array<Assignment>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueStatus>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining, lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, seq: number, };
+machineId?: string, assignments: Array<Assignment>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining, lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, seq: number, };
 
 export type IssueUpdate = { title?: string, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority, criteria?: Array<string>, deliver?: Deliverable,
 /**

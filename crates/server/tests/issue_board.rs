@@ -163,7 +163,7 @@ fn a_failed_round_is_cured_not_completed() {
     block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap();
     let stuck = wait_stage(&w.board, "1", StageKind::Stuck);
     assert_eq!((stuck.status, stuck.stage.stuck), (IssueStatus::InProgress, Some(StuckReason::Failed)));
-    assert!(!stuck.moves.contains(&IssueStatus::Done));
+    assert!(!stuck.moves.iter().any(|m| m.to == IssueStatus::Done));
     assert!(matches!(
         block_on(w.board.move_to_async("1", IssueStatus::Done, None)),
         Err(BoardError::Refused(_))
@@ -252,7 +252,7 @@ fn an_interrupted_round_resumes_or_completes() {
     let session = board_session(&w.board, stuck.latest_session_id().unwrap()).unwrap();
     assert!(!session.last_run.unwrap().needs_reconciliation);
 
-    assert!(stuck.moves.contains(&IssueStatus::Done), "what is there can be completed");
+    assert!(stuck.moves.iter().any(|m| m.to == IssueStatus::Done), "what is there can be completed");
     assert_eq!(board_bundle(&w.board).inbox.items[0].kind, vibevalley_protocol::InboxKind::Interrupted);
     assert_eq!(block_on(w.board.move_to_async("1", IssueStatus::Todo, None)).unwrap(), Move::Round);
     wait_stage(&w.board, "1", StageKind::Reviewing);

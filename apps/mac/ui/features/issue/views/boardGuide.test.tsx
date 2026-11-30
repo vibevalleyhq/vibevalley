@@ -7,6 +7,7 @@ import type { Issue, IssueId, RuntimeInfo, SliceBundle } from "@vibevalley/proto
 
 import { TOOLTIP_DELAY_MS } from "../../../design/Tip";
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../../../fixtures/scenarios";
 
 const sampleRuntimeReady: RuntimeInfo = {
@@ -55,7 +56,7 @@ function makeTodoIssue(id: string, title: string, assignedAgent?: string): Issue
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["todo", "canceled"],
+    moves: movesFrom("todo", ["todo", "canceled"]),
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
@@ -415,10 +416,20 @@ test("Kanban drag-and-drop persists exact cross-lane and same-lane insertion slo
     ...makeTodoIssue("i-b1", "Backlog 待拖入卡片", "laozhou"),
     number: 201,
     status: "backlog",
-    moves: ["backlog", "todo", "done", "canceled"],
+    moves: movesFrom("backlog", ["backlog", "todo", "done", "canceled"]),
   };
-  const t1: Issue = { ...makeTodoIssue("i-t1", "Todo 第一张", "laozhou"), number: 202, status: "todo", moves: ["backlog", "todo", "done", "canceled"] };
-  const t2: Issue = { ...makeTodoIssue("i-t2", "Todo 第二张", "laozhou"), number: 203, status: "todo", moves: ["backlog", "todo", "done", "canceled"] };
+  const t1: Issue = {
+    ...makeTodoIssue("i-t1", "Todo 第一张", "laozhou"),
+    number: 202,
+    status: "todo",
+    moves: movesFrom("todo", ["backlog", "todo", "done", "canceled"]),
+  };
+  const t2: Issue = {
+    ...makeTodoIssue("i-t2", "Todo 第二张", "laozhou"),
+    number: 203,
+    status: "todo",
+    moves: movesFrom("todo", ["backlog", "todo", "done", "canceled"]),
+  };
   const state: SliceBundle = {
     ...scenarios.empty.state,
     board: { seq: 10, issues: [b1, t1, t2] },
