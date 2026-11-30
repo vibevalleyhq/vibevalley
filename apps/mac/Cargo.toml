@@ -85,11 +85,11 @@ unicode-width = "0.2.3"
 uuid = { workspace = true }
 zip = { workspace = true }
 
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+axum = { workspace = true }
 backon = { workspace = true }
 parking_lot = { workspace = true }
 rustls = { workspace = true }
-tokio = { workspace = true, features = ["process", "io-util"] }
+tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

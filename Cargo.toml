@@ -36,6 +36,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 alacritty_terminal = { version = "0.26.0", default-features = false }
 arc-swap = "1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 backon = "1"
 base64 = "0.23.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
@@ -68,13 +69,14 @@ sea-orm-migration = { version = "2.0.4", default-features = false, features = ["
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-sqlite", "with-json", "with-uuid", "thread-safe"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
-serde_json = "1.0.154"
+serde_json = { version = "1.0.154", features = ["raw_value"] }
 sha2 = "0.11.1"
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "derive"] }
 subtle = "2.6.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["fs", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+# Base crates carry one feature set for every member: a member adding its own forks every dependent crate into another build.
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 tokio-util = { version = "0.7.20", features = ["rt", "io", "io-util", "codec"] }
