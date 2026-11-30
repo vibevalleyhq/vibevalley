@@ -438,8 +438,9 @@ mod tests {
             .collect();
         assert!(ev_cols.contains("event_type"), "session_event table must include event_type column");
 
+        use sea_orm_migration::MigratorTrait as _;
         let migrations = list_applied_migrations(db.read_conn(), DatabaseBackend::Sqlite, &existing).await.unwrap();
-        assert_eq!(migrations.len(), 17);
+        assert_eq!(migrations.len(), crate::db::migration::Migrator::migrations().len());
         assert!(!existing.contains("channel_event"));
         assert!(!existing.contains("remote_config"));
         assert!(!existing.contains("pull_event"));
