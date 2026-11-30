@@ -6,7 +6,14 @@ import { cleanup, Clipboard, computed, effect, Image, signal, Text, untracked, V
 import { TextView, type TextViewImage } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { jsonString } from "@vibevalley/protocol/schema";
+import {
+  CompareAnnotationSideValues,
+  CompareAnnotationToneValues,
+  type CompareAnnotation,
+  type CompareAnnotationSide,
+  type CompareAnnotationTone,
+  type CompareImage,
+} from "@vibevalley/protocol";
 
 import { Canvas } from "./code/Canvas";
 import { Chart } from "./code/Chart";
@@ -14,7 +21,7 @@ import { CodeBlock } from "./code/CodeBlock";
 import { Diagram } from "./code/Diagram";
 import { formatGenUiAction, GenUi } from "./code/GenUi";
 import { Compare } from "./Compare";
-import { CompareSpecSchema, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
+import { parseCompareSpec, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
 import { fileKind, kindIcon } from "./domain/AttachmentTile";
 import {
   fileUrl,
@@ -29,6 +36,7 @@ import {
   type DesignTaskPressEvent,
 } from "./host";
 import { Icon } from "./Icon";
+import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject, type DesignJsonRecord } from "./json";
 import { Lightbox, type Picture } from "./Lightbox";
 import { RichPreviewModal, type RichPreviewPayload } from "./RichPreviewModal";
 
@@ -552,11 +560,72 @@ function MarkdownAttachmentImage(props: {
   );
 }
 
-const CompareSpecFallbackJsonSchema = jsonString(CompareSpecSchema);
+function isCompareAnnotationSide(value: string): value is CompareAnnotationSide {
+  return (CompareAnnotationSideValues as readonly string[]).includes(value);
+}
+
+function isCompareAnnotationTone(value: string): value is CompareAnnotationTone {
+  return (CompareAnnotationToneValues as readonly string[]).includes(value);
+}
+
+function parseCompareImageFallback(raw: DesignJsonRecord[string]): CompareImage | undefined {
+  const obj = asDesignJsonObject(raw);
+  if (!obj) return undefined;
+  const attachment = designJsonStr(obj, "attachment")?.trim();
+  const url = designJsonStr(obj, "url")?.trim();
+  if (!attachment && !url) return undefined;
+  const label = designJsonStr(obj, "label");
+  return {
+    ...(attachment ? { attachment } : {}),
+    ...(url ? { url } : {}),
+    ...(label !== undefined ? { label } : {}),
+  };
+}
+
+function parseCompareAnnotationFallback(raw: DesignJsonRecord[string]): CompareAnnotation | undefined {
+  const obj = asDesignJsonObject(raw);
+  if (!obj) return undefined;
+  const n = obj.n;
+  const note = designJsonStr(obj, "note");
+  const rectRaw = designJsonArr(obj, "rect");
+  if (typeof n !== "number" || !Number.isFinite(n) || note === undefined || !rectRaw || rectRaw.length !== 4) return undefined;
+  const [r0, r1, r2, r3] = rectRaw;
+  if (typeof r0 !== "number" || typeof r1 !== "number" || typeof r2 !== "number" || typeof r3 !== "number") return undefined;
+  const sideRaw = designJsonStr(obj, "side");
+  const toneRaw = designJsonStr(obj, "tone");
+  return {
+    n,
+    rect: [r0, r1, r2, r3],
+    note,
+    ...(sideRaw !== undefined && isCompareAnnotationSide(sideRaw) ? { side: sideRaw } : {}),
+    ...(toneRaw !== undefined && isCompareAnnotationTone(toneRaw) ? { tone: toneRaw } : {}),
+  };
+}
 
 function parseCompareJsonForFallback(raw: string): CompareSpec | undefined {
-  const checked = CompareSpecFallbackJsonSchema.safeParse(raw);
-  return checked.success ? checked.data : undefined;
+  const fromRust = parseCompareSpec(raw);
+  if (fromRust) return fromRust;
+  const parsed = parseDesignJsonObject(raw);
+  if (!parsed) return undefined;
+  const before = parseCompareImageFallback(parsed.before);
+  const after = parseCompareImageFallback(parsed.after);
+  const image = parseCompareImageFallback(parsed.image);
+  if (!before && !after && !image) return undefined;
+  const title = designJsonStr(parsed, "title");
+  const rawAnnotations = designJsonArr(parsed, "annotations");
+  const annotations = rawAnnotations
+    ? rawAnnotations.flatMap((entry) => {
+        const ann = parseCompareAnnotationFallback(entry);
+        return ann ? [ann] : [];
+      })
+    : undefined;
+  return {
+    ...(title !== undefined ? { title } : {}),
+    ...(before !== undefined ? { before } : {}),
+    ...(after !== undefined ? { after } : {}),
+    ...(image !== undefined ? { image } : {}),
+    ...(annotations !== undefined ? { annotations } : {}),
+  };
 }
 
 // The `VvCore.setIssueDirectory` revision every native Markdown draws its `#12` chips from: the app sets it when it hands

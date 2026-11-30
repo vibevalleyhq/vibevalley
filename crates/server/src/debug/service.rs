@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use vibevalley_protocol::{
     ApiError, BizCode, DebugBundleResult, DebugCacheStat, DebugCollabNoteState, DebugGraph, DebugGraphClient, DebugGraphSession, DebugOverrideConfig,
-    DebugOverview, DebugRuntimeSummary, DebugSnapshot, DebugStateCache, DebugStateCounts, DebugTimelinePage, DebugTimelineQuery, DebugTrajectoryDetail,
-    DebugTrajectoryExportRequest, DebugTrajectoryExportResult, DebugTrajectoryGetRequest, DebugTrajectoryKind, DebugTrajectorySummary, Issue, Session,
+    DebugOverview, DebugRouteState, DebugRuntimeSummary, DebugSnapshot, DebugStateCache, DebugStateCounts, DebugTimelinePage, DebugTimelineQuery,
+    DebugTrajectoryDetail, DebugTrajectoryExportRequest, DebugTrajectoryExportResult, DebugTrajectoryGetRequest, DebugTrajectoryKind, DebugTrajectorySummary,
+    Issue, Session,
 };
 
 use super::bundle::{self, BundlePayloads};
@@ -24,7 +25,7 @@ const SNAPSHOT_RECENT_TIMELINE_LIMIT: usize = 16;
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct HostDebugPayload {
-    routes: Option<Value>,
+    routes: Option<DebugRouteState>,
     clients: Vec<DebugGraphClient>,
     bundle_mode: Option<String>,
     loopback_url: Option<String>,
@@ -174,14 +175,15 @@ impl DebugKit {
         serde_json::from_str(&clean_json).unwrap_or_default()
     }
 
-    fn default_routes() -> Value {
-        json!({
-            "current": "",
-            "nativeWorkspace": false,
-            "panel": Value::Null,
-            "inspectorOpen": false,
-            "projects": [],
-        })
+    fn default_routes() -> DebugRouteState {
+        DebugRouteState {
+            current: Some(String::new()),
+            native_workspace: Some(false),
+            panel: None,
+            inspector_open: Some(false),
+            projects: Some(Vec::new()),
+            ..DebugRouteState::default()
+        }
     }
 
     fn slice_seqs_btree(&self) -> BTreeMap<String, i64> {

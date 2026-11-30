@@ -1,6 +1,5 @@
-import { computed, effect, nativeModule, signal, Text, untracked, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Editor, Input, Popover } from "nsh/base";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { BaseColumn, BaseRow, DocBlock } from "@vibevalley/protocol";
@@ -13,6 +12,7 @@ import { useDesignHost } from "../../../design/host";
 import { IconButton } from "../../../design/IconButton";
 import { RichPreviewModal, type RichPreviewPayload } from "../../../design/RichPreviewModal";
 import { ready, useQuery } from "../../../infra/query";
+import { richNative } from "../../../infra/rich";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { useNotes } from "../NoteCard";
 import { noteBaseQuery } from "../store";
@@ -25,29 +25,6 @@ type DiagramBlockData = Extract<DocBlock, { type: "diagram" }>;
 
 const CHART_KINDS = ["bar", "line", "area"] as const;
 const KPI_TONE_OPTIONS = ["good", "warn", "bad", "neutral"] as const;
-
-const DiagramPreviewCheckSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
-});
-
-interface RichPreviewNative {
-  readonly renderDiagramPreview?: ((source: string, dark: boolean) => string) | undefined;
-}
-
-let cachedRichPreviewNative: RichPreviewNative | undefined;
-let richPreviewNativeLoaded = false;
-
-function getRichPreviewNative(): RichPreviewNative | undefined {
-  if (richPreviewNativeLoaded) return cachedRichPreviewNative;
-  richPreviewNativeLoaded = true;
-  try {
-    cachedRichPreviewNative = nativeModule<RichPreviewNative>("vibevalley/rich");
-  } catch {
-    cachedRichPreviewNative = undefined;
-  }
-  return cachedRichPreviewNative;
-}
 
 /** Parses pasted CSV or TSV text into chart category labels and numeric series. */
 export function parseChartCsvTsv(raw: string):
@@ -532,23 +509,18 @@ export function DiagramBlockView(props: { readonly block: DiagramBlockData; read
 
   effect(() => {
     const src = props.block.source;
-    const mod = getRichPreviewNative();
+    const mod = richNative();
     if (!mod?.renderDiagramPreview) {
       lastValidSource.set(src);
       previewError.set(undefined);
       return;
     }
-    try {
-      const parsed = DiagramPreviewCheckSchema.safeParse(JSON.parse(mod.renderDiagramPreview(src, false)));
-      if (parsed.success && parsed.data.ok) {
-        lastValidSource.set(src);
-        previewError.set(undefined);
-      } else if (parsed.success) {
-        previewError.set(parsed.data.error ?? t("web.note.doc.diagramPreviewError"));
-      }
-    } catch {
+    const result = mod.renderDiagramPreview(src, false);
+    if (result.ok) {
       lastValidSource.set(src);
       previewError.set(undefined);
+    } else {
+      previewError.set(result.error ?? t("web.note.doc.diagramPreviewError"));
     }
   });
 

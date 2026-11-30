@@ -238,14 +238,17 @@ export const RULES: readonly Rule[] = [
     id: "contract-codec-in-app",
     holds: "pages do not import generated Zod codecs: everything they read is already typed (ratchet, untrusted inputs only)",
     fix: "drop the decode and use the typed value; for an input from outside the process (a dropped file, storage), keep it and say why",
-    budget: 17,
+    // 4: 1 external-process WebSocket boundary (`devtools/remoteVdpModel.ts` decoding `host.vdpCall`) + 3 in `features/issue/model/*`.
+    budget: 4,
     scan: () => codecImportsIn(appCode()),
   },
   {
     id: "hand-zod-object",
     holds: "pages write no Zod object shapes of their own (ratchet)",
     fix: "a server shape is generated; a local persisted state can stay, everything else is a type",
-    budget: 54,
+    // 14: 8 untrusted client boundaries (Workbench route params x2, router/search.ts, prefs.ts, Palette.tsx recent,
+    // skill-form.ts, SettingsForm.tsx, mobile/storage.ts) + 6 excluded (`channel/model/composing.ts` x2, `issue/model/display.ts` x2, `TypstBlockView.tsx` x2).
+    budget: 14,
     scan: () => grep(appCode(), /\bz\.object\(/u),
   },
   // Where logic lives (#256): domain rules, projections and query/mutation wiring belong to Rust and to generated code.
@@ -346,7 +349,7 @@ export const RULES: readonly Rule[] = [
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 230,
+    budget: 208,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
 ];

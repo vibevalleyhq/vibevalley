@@ -56,4 +56,12 @@ export type DebugOverrideConfig = { rpcDelayMs: number, sliceDelayMs: number, ta
 
 export type DebugBundleResult = { path: string, sizeBytes: number, files: Array<string>, redactedCount: number, };
 
-export type DebugSnapshot = { overview: DebugOverview, routes: unknown, overrides: DebugOverrideConfig, graph: DebugGraph, stateCache: DebugStateCache, recentTimeline: Array<DebugTimelineEvent>, };
+export type DebugRouteTab = { id?: number, title?: string, kind?: string, active?: boolean, running?: boolean, runningState?: string, };
+
+export type DebugRouteProject = { id?: number, name?: string, path?: string, root?: string, active?: boolean, branch?: string, tabs?: Array<DebugRouteTab>, };
+
+export type DebugRouteDiorama = { kind: string, framesSeen: number, };
+
+export type DebugRouteState = { current?: string, loaded?: boolean, nativeWorkspace?: boolean, panel?: string, sidebarVisible?: boolean, inspectorOpen?: boolean, activeProjectId?: number, projects?: Array<DebugRouteProject>, activeDiorama?: DebugRouteDiorama, };
+
+export type DebugSnapshot = { overview: DebugOverview, routes: DebugRouteState, overrides: DebugOverrideConfig, graph: DebugGraph, stateCache: DebugStateCache, recentTimeline: Array<DebugTimelineEvent>, };

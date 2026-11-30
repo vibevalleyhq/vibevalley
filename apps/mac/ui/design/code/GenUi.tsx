@@ -2,11 +2,9 @@
 // via vibevalley-genui + native nsh elements), with a lightweight interactive fallback
 // for stock `nsh test` where the native rich UI set is unavailable.
 import { signal, Text, untracked, View } from "nsh";
-import { z } from "zod";
-
-import { jsonString } from "@vibevalley/protocol/schema";
 
 import { useDesignHost, type DesignGenUiActionEvent } from "../host";
+import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject, type DesignJsonRecord } from "../json";
 
 /** Formats a GenUI action event into a concise human-readable line for toasts or channel feedback. */
 export function formatGenUiAction(event: DesignGenUiActionEvent): string {
@@ -40,40 +38,70 @@ type FallbackControl =
       readonly tabs: readonly { readonly id: string; readonly label: string }[];
     };
 
-const FallbackSelectOptionSchema = z.object({ value: z.string(), label: z.string() });
-const FallbackTabSchema = z.object({ id: z.string(), label: z.string() });
-const FallbackNodeSchema = z.discriminatedUnion("kind", [
-  z.object({ id: z.string(), kind: z.literal("switch"), bind: z.string(), label: z.string() }),
-  z.object({ id: z.string(), kind: z.literal("select"), bind: z.string(), label: z.string(), options: z.array(FallbackSelectOptionSchema) }),
-  z.object({ id: z.string(), kind: z.literal("tabs"), bind: z.string(), tabs: z.array(FallbackTabSchema) }),
-]);
+function parseFallbackControl(raw: DesignJsonRecord[string]): FallbackControl | undefined {
+  const node = asDesignJsonObject(raw);
+  const id = node ? designJsonStr(node, "id") : undefined;
+  const bind = node ? designJsonStr(node, "bind") : undefined;
+  const kind = node ? designJsonStr(node, "kind") : undefined;
+  if (!node || id === undefined || bind === undefined || kind === undefined) return undefined;
+  if (kind === "switch") {
+    const label = designJsonStr(node, "label");
+    return label !== undefined ? { id, kind: "switch", bind, label } : undefined;
+  }
+  if (kind === "select") {
+    const label = designJsonStr(node, "label");
+    const rawOptions = designJsonArr(node, "options");
+    if (label === undefined || !rawOptions) return undefined;
+    const options: { value: string; label: string }[] = [];
+    for (const item of rawOptions) {
+      const opt = asDesignJsonObject(item);
+      const value = opt ? designJsonStr(opt, "value") : undefined;
+      const optLabel = opt ? designJsonStr(opt, "label") : undefined;
+      if (value === undefined || optLabel === undefined) return undefined;
+      options.push({ value, label: optLabel });
+    }
+    return { id, kind: "select", bind, label, options };
+  }
+  if (kind === "tabs") {
+    const rawTabs = designJsonArr(node, "tabs");
+    if (!rawTabs) return undefined;
+    const tabs: { id: string; label: string }[] = [];
+    for (const item of rawTabs) {
+      const tab = asDesignJsonObject(item);
+      const tabId = tab ? designJsonStr(tab, "id") : undefined;
+      const tabLabel = tab ? designJsonStr(tab, "label") : undefined;
+      if (tabId === undefined || tabLabel === undefined) return undefined;
+      tabs.push({ id: tabId, label: tabLabel });
+    }
+    return { id, kind: "tabs", bind, tabs };
+  }
+  return undefined;
+}
 
-const FallbackPatchSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("title"), title: z.string() }),
-  z.object({ op: z.literal("state_init"), state: z.record(z.string(), z.unknown()) }),
-  z.object({ op: z.literal("set_node"), node: z.unknown() }),
-]);
-const FallbackPatchJsonSchema = jsonString(FallbackPatchSchema);
-
-function parseFallbackSpec(spec: string): { title?: string; state: Record<string, unknown>; controls: FallbackControl[] } {
+function parseFallbackSpec(spec: string): { title?: string; state: DesignJsonRecord; controls: FallbackControl[] } {
   let title: string | undefined;
-  const state: Record<string, unknown> = {};
+  const state: DesignJsonRecord = {};
   const controls: FallbackControl[] = [];
   for (const rawLine of spec.split(/\r?\n/u)) {
     const line = rawLine.trim();
     if (!line.startsWith("{")) continue;
-    const patch = FallbackPatchJsonSchema.safeParse(line);
-    if (!patch.success) continue;
-    switch (patch.data.op) {
-      case "title":
-        title = patch.data.title;
+    const patch = parseDesignJsonObject(line);
+    const op = patch ? designJsonStr(patch, "op") : undefined;
+    if (!patch || op === undefined) continue;
+    switch (op) {
+      case "title": {
+        const t = designJsonStr(patch, "title");
+        if (t !== undefined) title = t;
         break;
-      case "state_init":
-        Object.assign(state, patch.data.state);
+      }
+      case "state_init": {
+        const init = asDesignJsonObject(patch.state);
+        if (init) Object.assign(state, init);
         break;
+      }
       case "set_node": {
-        const node = FallbackNodeSchema.safeParse(patch.data.node);
-        if (node.success) controls.push(node.data);
+        const ctrl = parseFallbackControl(patch.node);
+        if (ctrl) controls.push(ctrl);
         break;
       }
     }

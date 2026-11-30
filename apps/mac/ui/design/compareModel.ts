@@ -1,11 +1,6 @@
 import type { CompareAnnotation, CompareAnnotationSide, CompareAnnotationTone, CompareImage, CompareMarkdownSegment, CompareSpec } from "@vibevalley/protocol";
-import { CompareSpec as CompareSpecWire } from "@vibevalley/protocol/schema";
 
 import { getDesignCoreBridge } from "./host";
-
-export const CompareSpecSchema = CompareSpecWire.refine((v) => v.before !== undefined || v.after !== undefined || v.image !== undefined, {
-  message: "Compare spec requires before, after, or image",
-});
 
 export type { CompareAnnotation, CompareAnnotationSide, CompareAnnotationTone, CompareImage, CompareMarkdownSegment, CompareSpec };
 

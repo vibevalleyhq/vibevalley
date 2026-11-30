@@ -1,10 +1,8 @@
 import { computed, ErrorBoundary, Image, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, SvgNodeAnnotation } from "@vibevalley/protocol";
-import { jsonString } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
 import { GenUi } from "../../../design/code/GenUi";
@@ -12,16 +10,13 @@ import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignJsonObject, type DesignSvgNodeSelectEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 
 type SvgArtifactBlockData = Extract<DocBlock, { type: "svgArtifact" }>;
 
-const StateRecordSchema = jsonString(z.record(z.string(), z.json()));
-
 function parseStateRecord(raw: string | undefined): DesignJsonObject {
-  if (!raw || raw.trim() === "") return {};
-  const parsed = StateRecordSchema.safeParse(raw);
-  return parsed.success ? parsed.data : {};
+  return parseJsonValueObject(raw);
 }
 
 function parseGenUiFallbackPatch(payload: string): DesignJsonObject {

@@ -479,7 +479,7 @@
     "runtimes": []
    },
    "routes": {
-    "route": "/issues",
+    "current": "/issues",
     "nativeWorkspace": false
    },
    "overrides": {

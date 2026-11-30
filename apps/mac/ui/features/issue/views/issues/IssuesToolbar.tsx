@@ -2,8 +2,7 @@ import { Text, View, windowSize } from "nsh";
 import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { IssueScopeValues } from "@vibevalley/protocol";
-import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
+import { IssueScopeValues, IssueStatusValues } from "@vibevalley/protocol";
 
 import { Button } from "../../../../design/Button";
 import { SearchField, Select } from "../../../../design/Field";
@@ -47,7 +46,7 @@ export function IssuesToolbar(props: {
   const agentOptions = createMemo(() => agents().map((a) => ({ value: a, label: nameOf()(a) })));
   const tagOptions = createMemo(() => [...new Set([...tags(), ...(props.filter.tag ? [props.filter.tag] : [])])].map((tag) => ({ value: tag, label: tag })));
   const statusOptions = createMemo(() => {
-    const base: { value: string; label: string }[] = IssueStatusSchema.options.map((s) => ({ value: s, label: t(`shared.status.${s}`) }));
+    const base: { value: string; label: string }[] = IssueStatusValues.map((s) => ({ value: s, label: t(`shared.status.${s}`) }));
     if (props.filter.status === "todo,in_progress") {
       return [{ value: "todo,in_progress", label: t("web.issue.page.todoAndInProgress") }, ...base];
     }

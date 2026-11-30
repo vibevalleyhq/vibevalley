@@ -1,4 +1,15 @@
-import { z } from "zod";
+import type { VdpPageMetrics, VdpScreenshotResult, VdpTarget, VdpUiNode } from "@vibevalley/protocol";
+// External-process boundary: remote VDP replies come over WebSocket from another process (`host.vdpCall`),
+// so decode them with the codecs generated from `crates/protocol/src/vdp.rs`.
+import {
+  VdpLogEntriesResult as LogEntriesResultSchema,
+  VdpLogEventParams as LogEventParamsSchema,
+  VdpPageMetrics as PageMetricsSchema,
+  VdpScreenshotResult as ScreenshotResultSchema,
+  VdpShellStateSummary as ShellStateInfoSchema,
+  VdpTargetListResult as TargetListResultSchema,
+  VdpUiQueryResult as UiQueryResultSchema,
+} from "@vibevalley/protocol/schema";
 
 import type { TagTone } from "../../design/Tag";
 import { api, reasonOf } from "../../infra/api";
@@ -13,76 +24,12 @@ export interface AttachedRemoteVdp {
   readonly home?: string | undefined;
 }
 
-const VdpTargetSchema = z.object({
-  id: z.string(),
-  kind: z.string(),
-  title: z.string(),
-  url: z.exactOptional(z.string()),
-  attached: z.exactOptional(z.boolean()),
-});
+export type RemoteTarget = VdpTarget;
+export type RemoteMetrics = VdpPageMetrics;
+export type RemoteScreenshot = VdpScreenshotResult;
+export type RemoteUiNode = VdpUiNode;
 
-export type RemoteTarget = z.infer<typeof VdpTargetSchema>;
-
-export const TargetListResultSchema = z.object({
-  targets: z.array(VdpTargetSchema),
-});
-
-export const PageMetricsSchema = z.object({
-  width: z.number(),
-  height: z.number(),
-  scaleFactor: z.exactOptional(z.number()),
-  themeDark: z.exactOptional(z.boolean()),
-  lastFrameMs: z.exactOptional(z.number()),
-});
-
-export type RemoteMetrics = z.infer<typeof PageMetricsSchema>;
-
-export const ScreenshotResultSchema = z.object({
-  mime: z.string(),
-  data: z.string(),
-  width: z.number(),
-  height: z.number(),
-});
-
-export type RemoteScreenshot = z.infer<typeof ScreenshotResultSchema>;
-
-const UiBoundsSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
-});
-
-const UiNodeSchema = z.object({
-  testId: z.exactOptional(z.string()),
-  role: z.exactOptional(z.string()),
-  text: z.exactOptional(z.string()),
-  route: z.exactOptional(z.string()),
-  bounds: z.exactOptional(UiBoundsSchema),
-  pressable: z.exactOptional(z.boolean()),
-});
-
-export type RemoteUiNode = z.infer<typeof UiNodeSchema>;
-
-export const UiQueryResultSchema = z.object({
-  view: z.exactOptional(z.string()),
-  route: z.exactOptional(z.string()),
-  count: z.exactOptional(z.number()),
-  nodes: z.array(UiNodeSchema),
-});
-
-const BufferedEventSchema = z.object({
-  id: z.number(),
-  event: z.object({
-    method: z.string(),
-    params: z.unknown(),
-  }),
-});
-
-export const LogEntriesResultSchema = z.object({
-  entries: z.array(BufferedEventSchema),
-  latestId: z.exactOptional(z.number()),
-});
+export { LogEntriesResultSchema, LogEventParamsSchema, PageMetricsSchema, ScreenshotResultSchema, TargetListResultSchema, UiQueryResultSchema };
 
 export interface RemoteLogRow {
   readonly key: string;
@@ -113,20 +60,6 @@ export function logTone(level: string): TagTone {
   if (lower === "info") return "info";
   return "neutral";
 }
-
-const ShellStateInfoSchema = z.object({
-  route: z.exactOptional(z.string()),
-  theme_dark: z.exactOptional(z.boolean()),
-});
-
-export const LogEventParamsSchema = z.object({
-  level: z.exactOptional(z.string()),
-  source: z.exactOptional(z.string()),
-  view: z.exactOptional(z.string()),
-  message: z.exactOptional(z.string()),
-  frameMs: z.exactOptional(z.number()),
-  timestamp: z.exactOptional(z.number()),
-});
 
 export function extractShellRoute(state: unknown): string {
   const parsed = ShellStateInfoSchema.safeParse(state);

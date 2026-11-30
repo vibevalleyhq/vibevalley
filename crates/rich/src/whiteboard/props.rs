@@ -53,11 +53,30 @@ pub struct VvWhiteboardProps {
     pub locale: Prop<SharedString>,
 }
 
+/// One typed whiteboard directory write operation emitted in [`VvWhiteboardBatchEvent`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvWhiteboardWrite {
+    /// Directory write operation (`"set"`, `"patch"`, `"delete"`, or `"copy"`).
+    pub op: SharedString,
+    /// Relative note file path (e.g. `"structure/board.json"`).
+    pub path: SharedString,
+    /// Optional file kind (`"text"`, `"json"`, or `"asset"`).
+    pub kind: Option<SharedString>,
+    /// Optional serialized file contents.
+    pub value: Option<SharedString>,
+    /// Optional source path for `"copy"` operations.
+    pub from: Option<SharedString>,
+    /// Optional MIME type for asset writes.
+    pub mime: Option<SharedString>,
+    /// Optional optimistic concurrency revision.
+    pub if_rev: Option<u32>,
+}
+
 /// Payload emitted when local whiteboard edits need persistence via `artifact.file.write` or `artifact.collab.import`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct VvWhiteboardBatchEvent {
-    /// Serialized JSON array of whiteboard write operations for directory persistence.
-    pub writes_json: SharedString,
+    /// Typed list of whiteboard write operations for directory persistence.
+    pub writes: Vec<VvWhiteboardWrite>,
     /// Base64-encoded incremental Loro CRDT update exported from the in-process replica.
     pub collab_update_b64: SharedString,
     /// Base64-encoded Loro `VersionVector` after the local replica commit.
@@ -67,8 +86,8 @@ pub struct VvWhiteboardBatchEvent {
 /// Payload emitted when the whiteboard selection changes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct VvWhiteboardSelectionEvent {
-    /// Serialized JSON array of selected element ID strings.
-    pub ids_json: SharedString,
+    /// Selected element ID strings.
+    pub ids: Vec<SharedString>,
     /// Number of currently selected elements.
     pub count: u32,
 }
@@ -76,8 +95,8 @@ pub struct VvWhiteboardSelectionEvent {
 /// Payload emitted when the user asks the orchestrator about the current selection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct VvWhiteboardChatEvent {
-    /// Serialized JSON array of selected element IDs passed as view context.
-    pub selected_ids_json: SharedString,
+    /// Selected element IDs passed as view context.
+    pub selected_ids: Vec<SharedString>,
 }
 
 /// Payload emitted when the user exports the whiteboard (`svg`, `png`, `json`, or `json-canvas`).

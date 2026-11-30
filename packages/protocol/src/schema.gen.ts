@@ -2227,9 +2227,41 @@ export const DebugBundleResult = z.object({
   files: z.array(z.string()),
   redactedCount: z.number(),
 }) satisfies Codec<T.DebugBundleResult>;
+export const DebugRouteTab = z.object({
+  id: z.exactOptional(z.number()),
+  title: z.exactOptional(z.string()),
+  kind: z.exactOptional(z.string()),
+  active: z.exactOptional(z.boolean()),
+  running: z.exactOptional(z.boolean()),
+  runningState: z.exactOptional(z.string()),
+}) satisfies Codec<T.DebugRouteTab>;
+export const DebugRouteProject = z.object({
+  id: z.exactOptional(z.number()),
+  name: z.exactOptional(z.string()),
+  path: z.exactOptional(z.string()),
+  root: z.exactOptional(z.string()),
+  active: z.exactOptional(z.boolean()),
+  branch: z.exactOptional(z.string()),
+  tabs: z.exactOptional(z.array(DebugRouteTab)),
+}) satisfies Codec<T.DebugRouteProject>;
+export const DebugRouteDiorama = z.object({
+  kind: z.string(),
+  framesSeen: z.number(),
+}) satisfies Codec<T.DebugRouteDiorama>;
+export const DebugRouteState = z.object({
+  current: z.exactOptional(z.string()),
+  loaded: z.exactOptional(z.boolean()),
+  nativeWorkspace: z.exactOptional(z.boolean()),
+  panel: z.exactOptional(z.string()),
+  sidebarVisible: z.exactOptional(z.boolean()),
+  inspectorOpen: z.exactOptional(z.boolean()),
+  activeProjectId: z.exactOptional(z.number()),
+  projects: z.exactOptional(z.array(DebugRouteProject)),
+  activeDiorama: z.exactOptional(DebugRouteDiorama),
+}) satisfies Codec<T.DebugRouteState>;
 export const DebugSnapshot = z.object({
   overview: DebugOverview,
-  routes: z.unknown(),
+  routes: DebugRouteState,
   overrides: DebugOverrideConfig,
   graph: DebugGraph,
   stateCache: DebugStateCache,
@@ -6384,6 +6416,69 @@ export const VdpEndpointInfo = z.object({
   token: z.string(),
   startedAt: z.number(),
 }) satisfies Codec<T.VdpEndpointInfo>;
+export const VdpTargetKind = z.enum(T.VdpTargetKindValues) satisfies Codec<T.VdpTargetKind>;
+export const VdpTarget = z.object({
+  id: z.string(),
+  kind: VdpTargetKind,
+  title: z.string(),
+  url: z.exactOptional(z.string()),
+  attached: z.boolean(),
+}) satisfies Codec<T.VdpTarget>;
+export const VdpTargetListResult = z.object({
+  targets: z.array(VdpTarget),
+}) satisfies Codec<T.VdpTargetListResult>;
+export const VdpScreenshotResult = z.object({
+  mime: z.string(),
+  data: z.string(),
+  width: z.number(),
+  height: z.number(),
+}) satisfies Codec<T.VdpScreenshotResult>;
+export const VdpPageMetrics = z.object({
+  width: z.number(),
+  height: z.number(),
+  scaleFactor: z.number(),
+  themeDark: z.boolean(),
+  lastFrameMs: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpPageMetrics>;
+export const VdpEvent = z.object({
+  method: z.string(),
+  params: z.exactOptional(z.unknown()),
+  sessionId: z.exactOptional(z.string()),
+}) satisfies Codec<T.VdpEvent>;
+export const VdpBufferedEvent = z.object({
+  id: z.number(),
+  event: VdpEvent,
+}) satisfies Codec<T.VdpBufferedEvent>;
+export const VdpLogEntriesResult = z.object({
+  entries: z.array(VdpBufferedEvent),
+  latestId: z.number(),
+}) satisfies Codec<T.VdpLogEntriesResult>;
+export const VdpShellStateSummary = z.object({
+  route: z.exactOptional(z.string()),
+  theme_dark: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.VdpShellStateSummary>;
+export const VdpLogEventParams = z.object({
+  level: z.exactOptional(z.string()),
+  source: z.exactOptional(z.string()),
+  view: z.exactOptional(z.string()),
+  message: z.exactOptional(z.string()),
+  frameMs: z.exactOptional(z.number()),
+  timestamp: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpLogEventParams>;
+export const VdpUiNode: Codec<T.VdpUiNode> = z.lazy((): Codec<T.VdpUiNode> => z.object({
+  testId: z.exactOptional(z.string()),
+  role: z.exactOptional(z.string()),
+  text: z.exactOptional(z.string()),
+  route: z.exactOptional(z.string()),
+  source: z.exactOptional(z.string()),
+  bounds: z.exactOptional(VdpUiBounds),
+  pressable: z.exactOptional(z.boolean()),
+  children: z.exactOptional(z.array(VdpUiNode)),
+}));
+export const VdpUiQueryResult = z.object({
+  view: z.string(),
+  nodes: z.array(VdpUiNode),
+}) satisfies Codec<T.VdpUiQueryResult>;
 export const VdpUiGetTreeParams = z.object({
   view: z.exactOptional(z.string()),
   maxDepth: z.exactOptional(z.number()),

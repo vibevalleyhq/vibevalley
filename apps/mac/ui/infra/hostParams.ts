@@ -1,30 +1,25 @@
 import { host } from "nsh";
-import { z } from "zod";
 
-import type {
-  DesktopConnectionMode,
-  HostChatPaneParams,
-  HostDevToolsParams,
-  HostFarmCalls,
-  HostFarmFormParams,
-  HostFarmPhoneParams,
-  HostViewParams,
-  Locale,
-  HostMotionChoice as MotionChoiceType,
-} from "@vibevalley/protocol";
 import {
-  DesktopConnectionMode as DesktopConnectionModeSchema,
-  HostChatPaneParams as HostChatPaneParamsSchema,
-  HostDevToolsParams as HostDevToolsParamsSchema,
-  HostFarmCalls as HostFarmCallsSchema,
-  HostFarmFormParams as HostFarmFormParamsSchema,
-  HostFarmPhoneParams as HostFarmPhoneParamsSchema,
-  HostMotionChoice as HostMotionChoiceSchema,
-  HostPhoneCallLog as HostPhoneCallLogSchema,
-  HostViewParams as HostViewParamsSchema,
-  InboxItem,
-  Locale as LocaleSchema,
-} from "@vibevalley/protocol/schema";
+  type DesktopConnectionMode,
+  DesktopConnectionModeValues,
+  type HostChatPaneParams,
+  type HostDevToolsParams,
+  type HostFarmCalls,
+  type HostFarmFormParams,
+  type HostFarmPhoneParams,
+  type HostMotionChoice,
+  HostMotionChoiceValues,
+  type HostPhoneCallLog,
+  type HostViewParams,
+  type InboxItem,
+  InboxKindValues,
+  type Locale,
+  LocaleValues,
+} from "@vibevalley/protocol";
+
+import { asJsonObject, jsonArr, jsonBool, jsonNum, jsonStr, type JsonObject } from "./base/json";
+import { isOneOf } from "./base/oneOf";
 
 export type HostLocale = Locale;
 export type HostConnectionMode = DesktopConnectionMode;
@@ -44,141 +39,176 @@ export type FarmCalls = HostFarmCalls;
 export type FarmPhoneParams = HostFarmPhoneParams;
 export type DevToolsParams = HostDevToolsParams;
 
-const optString = z.string().optional().catch(undefined);
-const localeSchema = LocaleSchema.catch("zh");
-const motionSchema = HostMotionChoiceSchema.optional().catch(undefined);
-const connectionModeSchema = DesktopConnectionModeSchema.optional().catch(undefined);
+function parseLocale(obj: JsonObject): HostLocale {
+  const v = jsonStr(obj, "locale");
+  return v !== undefined && isOneOf(LocaleValues, v) ? v : "zh";
+}
 
-const hostParamsSchema = HostViewParamsSchema.extend({
-  view: optString,
-  locale: localeSchema,
-  motion: motionSchema,
-  route: optString,
-  role: optString,
-  assetsDir: optString,
-  globalShell: z.boolean().catch(false),
-  connectionMode: connectionModeSchema,
-});
+function parseMotion(obj: JsonObject): HostMotionChoice | undefined {
+  const v = jsonStr(obj, "motion");
+  return v !== undefined && isOneOf(HostMotionChoiceValues, v) ? v : undefined;
+}
 
-const chatPaneParamsSchema = HostChatPaneParamsSchema.extend({
-  tabId: z.number().catch(0),
-  cwd: z.string().catch(""),
-  repo: optString,
-  sessionId: z.string().catch(""),
-  runtime: z.string().min(1).catch("antigravity"),
-  title: z
-    .string()
-    .transform((s) => s.trim())
-    .refine((s) => s.length > 0)
-    .optional()
-    .catch(undefined),
-});
+function parseConnectionMode(obj: JsonObject): HostConnectionMode | undefined {
+  const v = jsonStr(obj, "connectionMode");
+  return v !== undefined && isOneOf(DesktopConnectionModeValues, v) ? v : undefined;
+}
 
-const farmFormParamsSchema = HostFarmFormParamsSchema.extend({
-  repo: z.string().catch(""),
-  station: z.union([z.number(), z.string()]).transform(Number).catch(Number.NaN),
-  session: optString,
-  issue: optString,
-  kind: z.string().catch(""),
-  helperId: optString,
-  helperName: optString,
-  helperRole: optString,
-  agentId: optString,
-});
+function isInboxItem(value: JsonObject[string]): value is InboxItem {
+  const obj = asJsonObject(value);
+  if (!obj) return false;
+  const kind = jsonStr(obj, "kind");
+  return (
+    jsonStr(obj, "id") !== undefined &&
+    kind !== undefined &&
+    isOneOf(InboxKindValues, kind) &&
+    jsonStr(obj, "who") !== undefined &&
+    jsonStr(obj, "text") !== undefined &&
+    jsonNum(obj, "at") !== undefined &&
+    asJsonObject(obj.from) !== undefined &&
+    asJsonObject(obj.target) !== undefined &&
+    asJsonObject(obj.words) !== undefined
+  );
+}
+
+function parseInboxItem(value: JsonObject[string]): InboxItem | null {
+  return isInboxItem(value) ? value : null;
+}
+
+function parseCallLogEntry(value: JsonObject[string]): HostPhoneCallLog | null {
+  const obj = asJsonObject(value);
+  if (!obj) return null;
+  const answered = jsonBool(obj, "answered");
+  if (answered === undefined) return null;
+  const call = parseInboxItem(obj.call);
+  return call ? { call, answered } : null;
+}
 
 const emptyCalls: FarmCalls = { open: false, narrow: false, ringing: null, missed: [], log: [] };
 
-const resilientInboxItem = z
-  .unknown()
-  .transform((value) => {
-    const parsed = InboxItem.safeParse(value);
-    return parsed.success ? parsed.data : null;
-  })
-  .catch(null);
+function parseFarmCalls(raw: JsonObject[string]): FarmCalls {
+  const obj = asJsonObject(raw);
+  if (!obj) return emptyCalls;
+  const rawMissed = jsonArr(obj, "missed");
+  const missed = rawMissed
+    ? rawMissed.flatMap((item) => {
+        const parsed = parseInboxItem(item);
+        return parsed ? [parsed] : [];
+      })
+    : [];
+  const rawLog = jsonArr(obj, "log");
+  const log = rawLog
+    ? rawLog.flatMap((item) => {
+        const parsed = parseCallLogEntry(item);
+        return parsed ? [parsed] : [];
+      })
+    : [];
+  return {
+    open: jsonBool(obj, "open") ?? false,
+    narrow: jsonBool(obj, "narrow") ?? false,
+    ringing: parseInboxItem(obj.ringing),
+    missed,
+    log,
+  };
+}
 
-const resilientInboxArray = z
-  .array(z.unknown())
-  .catch([])
-  .transform((items) =>
-    items.flatMap((item) => {
-      const parsed = InboxItem.safeParse(item);
-      return parsed.success ? [parsed.data] : [];
-    }),
-  );
+export const farmCallsSchema = {
+  parse: parseFarmCalls,
+};
 
-const resilientCallLogArray = z
-  .array(z.unknown())
-  .catch([])
-  .transform((items) =>
-    items.flatMap((item) => {
-      const parsed = HostPhoneCallLogSchema.safeParse(item);
-      return parsed.success ? [parsed.data] : [];
-    }),
-  );
-
-export const farmCallsSchema = HostFarmCallsSchema.extend({
-  open: z.boolean().catch(false),
-  narrow: z.boolean().catch(false),
-  ringing: resilientInboxItem,
-  missed: resilientInboxArray,
-  log: resilientCallLogArray,
-});
-
-const farmPhoneParamsSchema = HostFarmPhoneParamsSchema.extend({
-  unfolded: z.boolean().catch(false),
-  calls: farmCallsSchema.catch(emptyCalls),
-});
-
-const devToolsParamsSchema = HostDevToolsParamsSchema.extend({
-  detached: z.boolean().catch(false),
-});
-
-function rawParams(): Record<string, unknown> {
-  return typeof host.params === "object" && host.params !== null ? host.params : {};
+function rawParams(): JsonObject {
+  return asJsonObject(host.params) ?? {};
 }
 
 export function readHostParams(): HostParams {
-  return hostParamsSchema.parse(rawParams());
+  const p = rawParams();
+  const view = jsonStr(p, "view");
+  const motion = parseMotion(p);
+  const route = jsonStr(p, "route");
+  const role = jsonStr(p, "role");
+  const assetsDir = jsonStr(p, "assetsDir");
+  const connectionMode = parseConnectionMode(p);
+  return {
+    ...(view !== undefined ? { view } : {}),
+    locale: parseLocale(p),
+    ...(motion !== undefined ? { motion } : {}),
+    ...(route !== undefined ? { route } : {}),
+    ...(role !== undefined ? { role } : {}),
+    ...(assetsDir !== undefined ? { assetsDir } : {}),
+    globalShell: jsonBool(p, "globalShell") ?? false,
+    ...(connectionMode !== undefined ? { connectionMode } : {}),
+  };
 }
 
 export function readHostLocale(): HostLocale {
-  return localeSchema.parse(rawParams().locale);
+  return parseLocale(rawParams());
 }
 
-export function readHostMotion(): MotionChoiceType | undefined {
-  return motionSchema.parse(rawParams().motion);
+export function readHostMotion(): HostMotionChoice | undefined {
+  return parseMotion(rawParams());
 }
 
 export function readConnectionMode(): HostConnectionMode | undefined {
-  return connectionModeSchema.parse(rawParams().connectionMode);
+  return parseConnectionMode(rawParams());
 }
 
 export function readHostViewName(): string {
-  return z.string().catch("stories").parse(rawParams().view);
+  return jsonStr(rawParams(), "view") ?? "stories";
 }
 
 export function hasHostView(): boolean {
-  return (
-    host.available() &&
-    z
-      .unknown()
-      .refine((v) => v !== undefined)
-      .safeParse(rawParams().view).success
-  );
+  return host.available() && rawParams().view !== undefined;
 }
 
 export function readChatPaneParams(): ChatPaneParams {
-  return chatPaneParamsSchema.parse(rawParams());
+  const p = rawParams();
+  const runtimeRaw = jsonStr(p, "runtime");
+  const titleTrimmed = jsonStr(p, "title")?.trim();
+  const repo = jsonStr(p, "repo");
+  return {
+    tabId: jsonNum(p, "tabId") ?? 0,
+    cwd: jsonStr(p, "cwd") ?? "",
+    ...(repo !== undefined ? { repo } : {}),
+    sessionId: jsonStr(p, "sessionId") ?? "",
+    runtime: runtimeRaw && runtimeRaw.length > 0 ? runtimeRaw : "antigravity",
+    ...(titleTrimmed && titleTrimmed.length > 0 ? { title: titleTrimmed } : {}),
+  };
 }
 
 export function readFarmFormParams(): FarmFormParams {
-  return farmFormParamsSchema.parse(rawParams());
+  const p = rawParams();
+  const stationRaw = p.station;
+  const station = typeof stationRaw === "number" ? stationRaw : typeof stationRaw === "string" ? Number(stationRaw) : Number.NaN;
+  const session = jsonStr(p, "session");
+  const issue = jsonStr(p, "issue");
+  const helperId = jsonStr(p, "helperId");
+  const helperName = jsonStr(p, "helperName");
+  const helperRole = jsonStr(p, "helperRole");
+  const agentId = jsonStr(p, "agentId");
+  return {
+    repo: jsonStr(p, "repo") ?? "",
+    station,
+    ...(session !== undefined ? { session } : {}),
+    ...(issue !== undefined ? { issue } : {}),
+    kind: jsonStr(p, "kind") ?? "",
+    ...(helperId !== undefined ? { helperId } : {}),
+    ...(helperName !== undefined ? { helperName } : {}),
+    ...(helperRole !== undefined ? { helperRole } : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
+  };
 }
 
 export function readFarmPhoneParams(): FarmPhoneParams {
-  return farmPhoneParamsSchema.parse(rawParams());
+  const p = rawParams();
+  return {
+    unfolded: jsonBool(p, "unfolded") ?? false,
+    calls: parseFarmCalls(p.calls),
+  };
 }
 
 export function readDevToolsParams(): DevToolsParams {
-  return devToolsParamsSchema.parse(rawParams());
+  const p = rawParams();
+  return {
+    detached: jsonBool(p, "detached") ?? false,
+  };
 }

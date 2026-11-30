@@ -428,14 +428,91 @@ pub struct DebugBundleResult {
 }
 
 #[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct DebugRouteTab {
+    #[serde(default)]
+    pub id: Option<u64>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub active: Option<bool>,
+    #[serde(default)]
+    pub running: Option<bool>,
+    #[serde(default)]
+    pub running_state: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct DebugRouteProject {
+    #[serde(default)]
+    pub id: Option<i64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub root: Option<String>,
+    #[serde(default)]
+    pub active: Option<bool>,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub tabs: Option<Vec<DebugRouteTab>>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct DebugRouteDiorama {
+    pub kind: String,
+    pub frames_seen: u64,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct DebugRouteState {
+    #[serde(default)]
+    pub current: Option<String>,
+    #[serde(default)]
+    pub loaded: Option<bool>,
+    #[serde(default)]
+    pub native_workspace: Option<bool>,
+    #[serde(default)]
+    pub panel: Option<String>,
+    #[serde(default)]
+    pub sidebar_visible: Option<bool>,
+    #[serde(default)]
+    pub inspector_open: Option<bool>,
+    #[serde(default)]
+    pub active_project_id: Option<i64>,
+    #[serde(default)]
+    pub projects: Option<Vec<DebugRouteProject>>,
+    #[serde(default)]
+    pub active_diorama: Option<DebugRouteDiorama>,
+}
+
+#[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct DebugSnapshot {
     pub overview: DebugOverview,
-    #[cfg_attr(feature = "ts-gen", ts(type = "unknown"))]
-    pub routes: serde_json::Value,
+    pub routes: DebugRouteState,
     pub overrides: DebugOverrideConfig,
     pub graph: DebugGraph,
     pub state_cache: DebugStateCache,
@@ -471,6 +548,10 @@ crate::typescript::module! {
     DebugStateCache,
     DebugOverrideConfig,
     DebugBundleResult,
+    DebugRouteTab,
+    DebugRouteProject,
+    DebugRouteDiorama,
+    DebugRouteState,
     DebugSnapshot];
     aliases: [];
 }

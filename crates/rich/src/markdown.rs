@@ -22,6 +22,7 @@ use crate::theme::AdaptiveUi;
 use crate::widget::{VvWidgetActionEvent, VvWidgetStateEvent, vv_widget};
 
 /// Typed events emitted by [`VvMarkdown`].
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum VvMarkdownEvent {
     /// Fired when a standard Markdown link is pressed.

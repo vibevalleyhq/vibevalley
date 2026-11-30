@@ -1,8 +1,6 @@
 import { Clipboard, computed, signal, Text, View } from "nsh";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import { jsonString } from "@vibevalley/protocol/schema";
 
 import { Icon } from "./Icon";
 import { MarkdownText, PillButton, StatusTag, useTimeout } from "./ui";
@@ -18,12 +16,19 @@ export type MarkdownWidgetSegment =
     };
 
 const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/u;
-const WidgetJsonCodec = jsonString(
-  z.object({
-    title: z.string().optional(),
-    source: z.string(),
-  }),
-);
+
+function parseWidgetJson(raw: string): { readonly title?: string | undefined; readonly source: string } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    const source = "source" in parsed && typeof parsed.source === "string" ? parsed.source : undefined;
+    if (source === undefined) return undefined;
+    const title = "title" in parsed && typeof parsed.title === "string" ? parsed.title : undefined;
+    return { title, source };
+  } catch {
+    return undefined;
+  }
+}
 
 function isClosingFence(line: string, markerChar: string, minLen: number): boolean {
   const trimmed = line.replace(/^[ \t]{0,3}/u, "").replace(/[ \t]+$/u, "");
@@ -50,11 +55,11 @@ function parseWidgetSegment(raw: string): Extract<MarkdownWidgetSegment, { reado
   let title = t("web.note.doc.slash.widget.label");
   let source = raw;
   if (trimmed.startsWith("{")) {
-    const parsed = WidgetJsonCodec.safeParse(trimmed);
-    if (parsed.success) {
-      source = parsed.data.source;
-      if (parsed.data.title?.trim()) {
-        title = parsed.data.title.trim();
+    const parsed = parseWidgetJson(trimmed);
+    if (parsed) {
+      source = parsed.source;
+      if (parsed.title?.trim()) {
+        title = parsed.title.trim();
       }
     }
   } else {

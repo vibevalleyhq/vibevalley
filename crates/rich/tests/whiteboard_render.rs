@@ -429,14 +429,33 @@ fn WhiteboardTestRoot() -> impl IntoElement {
         .title("产品发布时间线")
         .locale("zh")
         .on_batch(|ev: &VvWhiteboardBatchEvent| {
-            WB_EVENTS.with(|r| r.borrow_mut().batches.push(ev.writes_json.to_string()));
+            let writes_json = serde_json::to_string(
+                &ev.writes
+                    .iter()
+                    .map(|w| {
+                        serde_json::json!({
+                            "op": w.op.as_str(),
+                            "path": w.path.as_str(),
+                            "kind": w.kind.as_deref(),
+                            "value": w.value.as_deref(),
+                            "from": w.from.as_deref(),
+                            "mime": w.mime.as_deref(),
+                            "ifRev": w.if_rev,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_else(|_| "[]".to_owned());
+            WB_EVENTS.with(|r| r.borrow_mut().batches.push(writes_json));
             WB_COLLAB_UPDATES.with(|c| c.borrow_mut().push((ev.collab_update_b64.to_string(), ev.version_vector_b64.to_string())));
         })
         .on_export(|ev: &VvWhiteboardExportEvent| {
             WB_EVENTS.with(|r| r.borrow_mut().exports.push(ev.clone()));
         })
         .on_open_chat(|ev: &VvWhiteboardChatEvent| {
-            WB_EVENTS.with(|r| r.borrow_mut().chats.push(ev.selected_ids_json.to_string()));
+            let ids: Vec<&str> = ev.selected_ids.iter().map(|s| s.as_str()).collect();
+            let ids_json = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".to_owned());
+            WB_EVENTS.with(|r| r.borrow_mut().chats.push(ids_json));
         })
         .on_cursor_move(|ev: &VvWhiteboardCursorEvent| {
             WB_EVENTS.with(|r| r.borrow_mut().cursors.push(ev.clone()));

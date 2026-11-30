@@ -577,28 +577,43 @@ impl WbState {
         }
         if let Some(ids) = sel_changed {
             let count = ids.len() as u32;
-            let id_strs: Vec<&str> = ids.iter().map(|i| i.as_str()).collect();
-            let ids_json = serde_json::to_string(&id_strs).unwrap_or_else(|_| "[]".to_owned());
-            self.cx.emit(VvWhiteboardEvent::SelectionChange(VvWhiteboardSelectionEvent {
-                ids_json: SharedString::from(ids_json),
-                count,
-            }));
+            let ids = ids.iter().map(|i| SharedString::from(i.as_str().to_owned())).collect();
+            self.cx.emit(VvWhiteboardEvent::SelectionChange(VvWhiteboardSelectionEvent { ids, count }));
         }
         if let Some(writes) = flush_writes {
-            let writes_json = serde_json::to_string(&writes).unwrap_or_else(|_| "[]".to_owned());
             let (collab_update_b64, version_vector_b64) = self.replica.borrow_mut().apply_local_writes(&writes);
+            let typed_writes = writes
+                .iter()
+                .map(|w| crate::whiteboard::props::VvWhiteboardWrite {
+                    op: SharedString::from(match w.op {
+                        crate::engine::whiteboard::WhiteboardEntryOp::Set => "set",
+                        crate::engine::whiteboard::WhiteboardEntryOp::Patch => "patch",
+                        crate::engine::whiteboard::WhiteboardEntryOp::Delete => "delete",
+                        crate::engine::whiteboard::WhiteboardEntryOp::Copy => "copy",
+                    }),
+                    path: SharedString::from(w.path.clone()),
+                    kind: w.kind.map(|k| {
+                        SharedString::from(match k {
+                            crate::engine::whiteboard::WhiteboardEntryKind::Text => "text",
+                            crate::engine::whiteboard::WhiteboardEntryKind::Json => "json",
+                            crate::engine::whiteboard::WhiteboardEntryKind::Asset => "asset",
+                        })
+                    }),
+                    value: w.value.clone().map(SharedString::from),
+                    from: w.from.clone().map(SharedString::from),
+                    mime: w.mime.clone().map(SharedString::from),
+                    if_rev: w.if_rev.and_then(|v| u32::try_from(v).ok()),
+                })
+                .collect();
             self.cx.emit(VvWhiteboardEvent::Batch(VvWhiteboardBatchEvent {
-                writes_json: SharedString::from(writes_json),
+                writes: typed_writes,
                 collab_update_b64: SharedString::from(collab_update_b64),
                 version_vector_b64: SharedString::from(version_vector_b64),
             }));
         }
         if let Some(ids) = open_chat_ids {
-            let id_strs: Vec<&str> = ids.iter().map(|i| i.as_str()).collect();
-            let selected_ids_json = serde_json::to_string(&id_strs).unwrap_or_else(|_| "[]".to_owned());
-            self.cx.emit(VvWhiteboardEvent::OpenChat(VvWhiteboardChatEvent {
-                selected_ids_json: SharedString::from(selected_ids_json),
-            }));
+            let selected_ids = ids.iter().map(|i| SharedString::from(i.as_str().to_owned())).collect();
+            self.cx.emit(VvWhiteboardEvent::OpenChat(VvWhiteboardChatEvent { selected_ids }));
         }
         if let Some(fmt) = export_req {
             let doc_snap = self.controller.borrow().doc.clone();

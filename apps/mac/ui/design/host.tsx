@@ -68,9 +68,23 @@ export interface DesignWidgetStateEvent {
   patchJson: string;
 }
 
+export interface DesignWidgetActionPayload {
+  text?: string | null;
+  path?: string | null;
+  href?: string | null;
+  content?: string | null;
+  patch?: string | null;
+  summary?: string | null;
+  kind?: string | null;
+  message?: string | null;
+  line?: number | null;
+  column?: number | null;
+  source?: string | null;
+}
+
 export interface DesignWidgetActionEvent {
   action: string;
-  payloadJson: string;
+  payload: DesignWidgetActionPayload;
   stateJson: string;
 }
 
@@ -92,7 +106,29 @@ export interface DesignTaskPressEvent {
   checked: boolean;
 }
 
+export interface DesignRichExportResult {
+  ok: boolean;
+  svg?: string | null;
+  pngDataUrl?: string | null;
+  width?: number | null;
+  height?: number | null;
+  error?: string | null;
+}
+
+export interface DesignChartTableSeries {
+  name: string;
+  data: number[];
+}
+
+export interface DesignChartTableData {
+  labels: string[];
+  series: DesignChartTableSeries[];
+}
+
 export interface DesignRichNative {
+  readonly exportChart?: (spec: string, dark: boolean, includePng: boolean) => DesignRichExportResult;
+  readonly exportDiagram?: (source: string, dark: boolean, includePng: boolean) => DesignRichExportResult;
+  readonly chartTableData?: (spec: string) => DesignChartTableData | null;
   readonly VvCanvas: (props: ComponentHostProps & { data: string; showGrid?: boolean; padding?: number }) => JSX.Element;
   readonly VvChart: (props: ComponentHostProps & { spec: string; title?: string | null }) => JSX.Element;
   readonly VvCodeBlock: (

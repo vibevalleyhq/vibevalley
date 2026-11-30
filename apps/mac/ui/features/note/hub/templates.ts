@@ -1,7 +1,5 @@
-import { z } from "zod";
-
 import { type Messages, t } from "@vibevalley/i18n";
-import { NOTE_TYPE_SPECS, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
+import { NOTE_TYPE_SPECS, type NoteType } from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
 import { spelled } from "../../../infra/base/search";
@@ -61,41 +59,14 @@ export type ContentTemplate =
     })
   | (TemplateBase & { readonly kind: "ai"; readonly makeTab: AiMediaMakeTab; readonly icon: IconName });
 
-const TemplateItemKeySchema = z.custom<TemplateItemKey>((v) => typeof v === "string");
-
-const BaseSchema = z.object({
-  id: z.string(),
-  key: TemplateItemKeySchema,
-  category: z.enum(["doc", "base", "canvas", "media", "ai"]),
-  recommended: z.boolean(),
-  engineering: z.exactOptional(z.boolean()),
-  standaloneApp: z.exactOptional(z.boolean()),
-  tags: z.exactOptional(z.array(z.string())),
-});
-
-const PreviewKindSchema = z.enum(["design-system", "dashboard", "slides", "design", "motion", "prototype", "diagram", "sheet", "storyboard", "document"]);
-const NoteTypeSchema = z.enum(NOTE_TYPES);
-const IconNameSchema = z.custom<IconName>((v) => typeof v === "string");
-const NoteVariantSchema = z.custom<NoteTemplateVariant>((v) => typeof v === "string");
-const WhiteboardVariantSchema = z.custom<WhiteboardTemplateVariant>((v) => typeof v === "string");
-const DeliverableSeedSchema = z.custom<DeliverableTemplateSeed>((v) => typeof v === "string");
-
-const ContentTemplateSchema: z.ZodType<ContentTemplate> = z.discriminatedUnion("kind", [
-  BaseSchema.extend({ kind: z.literal("note"), noteType: z.literal("doc"), variant: NoteVariantSchema, icon: IconNameSchema }),
-  BaseSchema.extend({ kind: z.literal("whiteboard"), noteType: z.literal("canvas"), variant: WhiteboardVariantSchema }),
-  BaseSchema.extend({
-    kind: z.literal("deliverable"),
-    noteType: NoteTypeSchema,
-    previewShape: PreviewKindSchema,
-    seed: DeliverableSeedSchema,
-    icon: z.exactOptional(IconNameSchema),
-  }),
-  BaseSchema.extend({ kind: z.literal("ai"), makeTab: z.enum(["image", "speech", "audio"]), icon: IconNameSchema }),
-]);
-
 export const TEMPLATE_CATEGORIES: readonly ContentTemplateCategory[] = ["recommended", "apps", "engineering", "doc", "base", "canvas", "media", "ai"];
 
-export const CONTENT_TEMPLATES: readonly ContentTemplate[] = z.array(ContentTemplateSchema).parse(rawCatalog);
+function isContentTemplate(entry: object): entry is ContentTemplate {
+  return "kind" in entry && (entry.kind === "note" || entry.kind === "whiteboard" || entry.kind === "deliverable" || entry.kind === "ai");
+}
+
+// Static bundled catalog JSON (`./seeds/catalog.json`): narrowed once without runtime Zod overhead on QuickJS startup.
+export const CONTENT_TEMPLATES: readonly ContentTemplate[] = rawCatalog.flatMap((entry) => (isContentTemplate(entry) ? [entry] : []));
 
 export function templateNoteType(tpl: ContentTemplate): NoteType | undefined {
   switch (tpl.kind) {

@@ -23,5 +23,5 @@ mod text_layer;
 pub use component::{VvWhiteboard, VvWhiteboardElement, vv_whiteboard};
 pub use props::{
     VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardEvent, VvWhiteboardExportEvent, VvWhiteboardPresence,
-    VvWhiteboardPresenceViewport, VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent,
+    VvWhiteboardPresenceViewport, VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, VvWhiteboardWrite,
 };

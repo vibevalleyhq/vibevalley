@@ -31,7 +31,7 @@ pub struct DebugCacheEntry {
 }
 
 struct ShellDebugInner {
-    routes: Value,
+    routes: vibevalley_protocol::DebugRouteState,
     caches: Vec<DebugCacheEntry>,
     bundle_mode: Option<&'static str>,
     loopback_url: Option<String>,
@@ -69,13 +69,14 @@ impl ShellDebugHandle {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(parking_lot::RwLock::new(ShellDebugInner {
-                routes: json!({
-                    "current": "/issues",
-                    "nativeWorkspace": false,
-                    "panel": "files",
-                    "inspectorOpen": false,
-                    "projects": [],
-                }),
+                routes: vibevalley_protocol::DebugRouteState {
+                    current: Some("/issues".into()),
+                    native_workspace: Some(false),
+                    panel: Some("files".into()),
+                    inspector_open: Some(false),
+                    projects: Some(Vec::new()),
+                    ..Default::default()
+                },
                 caches: Vec::new(),
                 bundle_mode: None,
                 loopback_url: None,
@@ -88,7 +89,7 @@ impl ShellDebugHandle {
         }
     }
 
-    pub fn update_shell(&self, routes: Value, caches: Vec<DebugCacheEntry>) {
+    pub fn update_shell(&self, routes: vibevalley_protocol::DebugRouteState, caches: Vec<DebugCacheEntry>) {
         let mut guard = self.inner.write();
         guard.routes = routes;
         guard.caches = caches;

@@ -944,7 +944,7 @@ test("DevTools Remote VDP stays accessible when local debug.snapshot is disabled
         }
         if (req.method === "Target.list") return { targets: [{ id: "shell", kind: "shell", title: "Remote Shell", attached: true }] };
         if (req.method === "Shell.getState") return { route: "/farm", theme_dark: true };
-        if (req.method === "Page.getMetrics") return { width: 1024, height: 768, themeDark: true };
+        if (req.method === "Page.getMetrics") return { width: 1024, height: 768, scaleFactor: 2, themeDark: true };
         return { ok: true };
       },
     },

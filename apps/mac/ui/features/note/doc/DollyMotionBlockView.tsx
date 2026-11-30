@@ -1,6 +1,5 @@
 import { colorScheme, computed, ErrorBoundary, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import { Editor } from "nsh/base";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock } from "@vibevalley/protocol";
@@ -9,6 +8,7 @@ import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { Slider } from "../../../design/Slider";
+import { jsonBool, jsonNum, jsonStr, parseJsonObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { buildDollyWebViewHtml, DOLLY_TEMPLATES } from "../dolly/dollyWebRuntime";
 
@@ -17,12 +17,22 @@ type MotionSceneBlockData = Extract<DocBlock, { type: "motionScene" }>;
 const PLAYBACK_RATES = [1, 2, 0.5] as const;
 type PlaybackRate = (typeof PLAYBACK_RATES)[number];
 
-const DollyTimeMessageSchema = z.object({
-  type: z.literal("dolly:time"),
-  time: z.number(),
-  playing: z.boolean(),
-  duration: z.number().positive().optional(),
-});
+interface DollyTimeMessage {
+  readonly time: number;
+  readonly playing: boolean;
+  readonly duration?: number | undefined;
+}
+
+function parseDollyTimeMessage(raw: string): DollyTimeMessage | undefined {
+  const data = parseJsonObject(raw);
+  if (!data || jsonStr(data, "type") !== "dolly:time") return undefined;
+  const time = jsonNum(data, "time");
+  const playing = jsonBool(data, "playing");
+  if (time === undefined || playing === undefined) return undefined;
+  const rawDuration = jsonNum(data, "duration");
+  const duration = rawDuration !== undefined && rawDuration > 0 ? rawDuration : undefined;
+  return { time, playing, duration };
+}
 
 function clampTime(value: number, durationSecs: number): number {
   return Math.max(0, Math.min(durationSecs, Number.isFinite(value) ? value : 0));
@@ -132,14 +142,10 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
   };
 
   const handleWebViewMessage = (event: { data: string }) => {
-    try {
-      const parsed = DollyTimeMessageSchema.safeParse(JSON.parse(event.data));
-      if (!parsed.success) return;
-      currentTime.set(clampTime(parsed.data.time, parsed.data.duration ?? untracked(durationSecs)));
-      playing.set(parsed.data.playing);
-    } catch {
-      // Ignore unrelated WebView messages.
-    }
+    const parsed = parseDollyTimeMessage(event.data);
+    if (!parsed) return;
+    currentTime.set(clampTime(parsed.time, parsed.duration ?? untracked(durationSecs)));
+    playing.set(parsed.playing);
   };
 
   const titleLabel = computed(() => {

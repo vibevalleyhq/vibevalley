@@ -20,7 +20,7 @@ use crate::widget::sdk::{
     WidgetAlign, WidgetFault, WidgetFaultKind, WidgetNode, WidgetTabItem, WidgetTableColumn, WidgetTextAlign, WidgetTone, build_widget_context,
     serialize_ops_json, state_map_to_json,
 };
-use crate::widget::{VvWidgetActionEvent, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent};
+use crate::widget::{VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent};
 
 type EventDispatcher = Rc<dyn Fn(&str, Option<Value>)>;
 
@@ -94,7 +94,7 @@ pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElem
                                 }
                                 cx.emit(VvWidgetEvent::Action(VvWidgetActionEvent {
                                     action: SharedString::from(act.action),
-                                    payload_json: SharedString::from(act.payload.to_string()),
+                                    payload: VvWidgetActionPayload::from_json_value(&act.payload),
                                     state_json: snap.clone(),
                                 }));
                             }
@@ -132,16 +132,20 @@ fn render_fault_boundary(
         _ => fault.message.clone(),
     };
     let (reset_wid, fix_state_json) = (props.widget_id.get(), SharedString::from(state_map_to_json(state).to_string()));
-    let fix_payload = SharedString::from(
-        json!({ "kind": fault.kind, "message": fault.message, "line": fault.line, "column": fault.column, "source": props.source.get().as_str() }).to_string(),
-    );
+    let fix_payload = VvWidgetActionPayload::from_json_value(&json!({
+        "kind": fault.kind,
+        "message": fault.message,
+        "line": fault.line,
+        "column": fault.column,
+        "source": props.source.get().as_str(),
+    }));
     let header_title = format!("{} · {headline}", t("web.note.widget.faultTitle", &[]));
 
     let (reset_lbl, fix_lbl) = (t("web.note.widget.resetState", &[]), t("web.note.widget.askAgentFix", &[]));
-    let act = |a: &'static str, p: SharedString, s: SharedString| {
+    let act = |a: &'static str, p: VvWidgetActionPayload, s: SharedString| {
         VvWidgetEvent::Action(VvWidgetActionEvent {
             action: SharedString::from(a),
-            payload_json: p,
+            payload: p,
             state_json: s,
         })
     };
@@ -160,7 +164,7 @@ fn render_fault_boundary(
             state_json: empty.clone(),
             patch_json: SharedString::from("[]"),
         }));
-        cx.emit(act("resetState", empty.clone(), empty));
+        cx.emit(act("resetState", VvWidgetActionPayload::default(), empty));
     });
     let fix_btn = pill_btn(
         Some("widget-ask-agent-fix"),

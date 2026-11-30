@@ -3,21 +3,12 @@
 // the host explicitly enables VDP via `host.params.vdpEnabled === true`.
 import { cleanup, host, untracked, windowSize, type ViewRef } from "nsh";
 
-import { type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiRequest } from "@vibevalley/protocol";
+import { type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiNode, type VdpUiRequest } from "@vibevalley/protocol";
 
 import { readHostViewName } from "./hostParams";
 import { appHistory } from "./router";
 
-export interface VdpUiNode {
-  readonly testId: string;
-  readonly role: string;
-  readonly text?: string | undefined;
-  readonly route?: string | undefined;
-  readonly source?: string | undefined;
-  readonly bounds?: VdpUiBounds | undefined;
-  readonly pressable: boolean;
-  readonly children?: readonly VdpUiNode[] | undefined;
-}
+export type { VdpUiNode };
 
 export interface VdpLayoutNode {
   readonly id: string;
@@ -451,7 +442,7 @@ async function buildTree(view: string, maxDepth: number): Promise<VdpUiNode> {
   }
 
   const attachChildren = (node: VdpUiNode, depth: number): VdpUiNode => {
-    if (depth >= maxDepth) return node;
+    if (depth >= maxDepth || node.testId === undefined) return node;
     const kids = byParent.get(node.testId);
     if (!kids || kids.length === 0) return node;
     return {
@@ -589,7 +580,7 @@ async function buildLayoutTree(view: string, maxDepth: number): Promise<VdpLayou
 
 function matchesQuery(node: VdpUiNode, query: { testId?: string | undefined; text?: string | undefined; role?: string | undefined }): boolean {
   if (query.testId !== undefined && node.testId !== query.testId) return false;
-  if (query.role !== undefined && node.role.toLowerCase() !== query.role.toLowerCase()) return false;
+  if (query.role !== undefined && (node.role ?? "").toLowerCase() !== query.role.toLowerCase()) return false;
   if (query.text !== undefined) {
     const needle = query.text.toLowerCase();
     const hay = `${node.text ?? ""} ${node.route ?? ""}`.toLowerCase();

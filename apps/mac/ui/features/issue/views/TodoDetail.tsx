@@ -9,13 +9,13 @@ import {
   type Deliverable,
   DeliverableValues,
   type Issue,
+  IssueLaneValues,
   type IssueRelation,
   type IssueStatus,
   type IssueUpdate,
   type Priority,
   PriorityValues,
 } from "@vibevalley/protocol";
-import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
@@ -204,9 +204,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const backlog = () => liveStatus() === "backlog";
   const closed = () => isClosedIssueStatus(liveStatus());
   const statusOptions = computed(() =>
-    IssueLaneSchema.options
-      .filter((s) => s === liveStatus() || props.item.moves.some((m) => m.to === s))
-      .map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
+    IssueLaneValues.filter((s) => s === liveStatus() || props.item.moves.some((m) => m.to === s)).map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
   );
   const drafting = () => props.item.refining;
   const refined = () => isRefined(props.item);

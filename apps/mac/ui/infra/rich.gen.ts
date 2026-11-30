@@ -1,11 +1,24 @@
-// Generated from crates/rich/src (vpx scripts/gen/rich.ts). Do not edit.
+// Generated from crates/rich via Rust registry metadata (just gen-rich). Do not edit.
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
 import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
-/** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
-export type VvMarkdownSize = "base" | "sm" | "doc";
+/** Tabular labels and series extracted from a chart specification. */
+export interface VvChartTableData {
+  /** Category labels along the primary axis. */
+  labels: string[];
+  /** Numeric series columns. */
+  series: VvChartTableSeries[];
+}
+
+/** One tabular series extracted from a chart specification for CSV/table preview. */
+export interface VvChartTableSeries {
+  /** Series display name. */
+  name: string;
+  /** Numeric values aligned with `labels`. */
+  data: number[];
+}
 
 /** Payload emitted when a user copies a code block. */
 export interface VvCodeCopyEvent {
@@ -29,6 +42,20 @@ export interface VvDiagramNodePressEvent {
 export interface VvDiagramPressEvent {
   /** Raw Mermaid source text of the pressed diagram. */
   source: string;
+}
+
+/** Typed Mermaid preview result returned by `VvRichExport::render_diagram_preview`. */
+export interface VvDiagramPreviewResult {
+  /** Whether Mermaid rendering succeeded. */
+  ok: boolean;
+  /** Rendered SVG markup when `ok` is `true`. */
+  svg?: string | null;
+  /** Intrinsic SVG width in points. */
+  width?: number | null;
+  /** Intrinsic SVG height in points. */
+  height?: number | null;
+  /** Human-readable parse/layout error when `ok` is `false`. */
+  error?: string | null;
 }
 
 /** Payload emitted when an interactive control inside `VvGenUi` triggers an action or state update. */
@@ -55,10 +82,37 @@ export interface VvLinkPressEvent {
   modifiers: Modifiers;
 }
 
+/** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
+export type VvMarkdownSize = "base" | "sm" | "doc";
+
+/** Typed LaTeX check result returned by `VvRichExport::check_math`. */
+export interface VvMathCheckResult {
+  /** Whether the LaTeX expression typesets cleanly. */
+  ok: boolean;
+  /** Typesetting error detail when `ok` is `false`. */
+  error?: string | null;
+}
+
 /** Payload for `VvMarkdownEvent::MentionPress`. */
 export interface VvMentionPressEvent {
   /** Mentioned handle parsed from `@name`. */
   name: string;
+}
+
+/** Typed SVG & optional retina PNG export result returned by `VvRichExport`. */
+export interface VvRichExportResult {
+  /** Whether rendering succeeded. */
+  ok: boolean;
+  /** Rendered SVG markup when `ok` is `true`. */
+  svg?: string | null;
+  /** Optional 2x retina PNG data URL when `include_png` was requested. */
+  pngDataUrl?: string | null;
+  /** Intrinsic SVG width in points. */
+  width?: number | null;
+  /** Intrinsic SVG height in points. */
+  height?: number | null;
+  /** Human-readable error message when `ok` is `false`. */
+  error?: string | null;
 }
 
 /** Payload emitted when a user clicks an annotated node inside `VvSvgStage`. */
@@ -81,8 +135,8 @@ export interface VvTaskPressEvent {
 
 /** Payload emitted when local whiteboard edits need persistence via `artifact.file.write` or `artifact.collab.import`. */
 export interface VvWhiteboardBatchEvent {
-  /** Serialized JSON array of whiteboard write operations for directory persistence. */
-  writesJson: string;
+  /** Typed list of whiteboard write operations for directory persistence. */
+  writes: VvWhiteboardWrite[];
   /** Base64-encoded incremental Loro CRDT update exported from the in-process replica. */
   collabUpdateB64: string;
   /** Base64-encoded Loro `VersionVector` after the local replica commit. */
@@ -91,8 +145,8 @@ export interface VvWhiteboardBatchEvent {
 
 /** Payload emitted when the user asks the orchestrator about the current selection. */
 export interface VvWhiteboardChatEvent {
-  /** Serialized JSON array of selected element IDs passed as view context. */
-  selectedIdsJson: string;
+  /** Selected element IDs passed as view context. */
+  selectedIds: string[];
 }
 
 /** Payload emitted (throttled) when the local pointer moves in whiteboard world coordinates. */
@@ -153,8 +207,8 @@ export interface VvWhiteboardPresenceViewport {
 
 /** Payload emitted when the whiteboard selection changes. */
 export interface VvWhiteboardSelectionEvent {
-  /** Serialized JSON array of selected element ID strings. */
-  idsJson: string;
+  /** Selected element ID strings. */
+  ids: string[];
   /** Number of currently selected elements. */
   count: number;
 }
@@ -173,14 +227,58 @@ export interface VvWhiteboardViewportEvent {
   zoom: number;
 }
 
+/** One typed whiteboard directory write operation emitted in `VvWhiteboardBatchEvent`. */
+export interface VvWhiteboardWrite {
+  /** Directory write operation (`"set"`, `"patch"`, `"delete"`, or `"copy"`). */
+  op: string;
+  /** Relative note file path (e.g. `"structure/board.json"`). */
+  path: string;
+  /** Optional file kind (`"text"`, `"json"`, or `"asset"`). */
+  kind?: string | null;
+  /** Optional serialized file contents. */
+  value?: string | null;
+  /** Optional source path for `"copy"` operations. */
+  from?: string | null;
+  /** Optional MIME type for asset writes. */
+  mime?: string | null;
+  /** Optional optimistic concurrency revision. */
+  ifRev?: number | null;
+}
+
 /** Payload emitted when a `VvWidget` control or fault card invokes `vv.action.*`. */
 export interface VvWidgetActionEvent {
   /** Action identifier (`"copy"`, `"navigate"`, `"suggest"`, `"askAgentFix"`, `"resetState"`, or custom). */
   action: string;
-  /** Serialized JSON payload associated with the action. */
-  payloadJson: string;
+  /** Typed action payload decoded once on the Rust side. */
+  payload: VvWidgetActionPayload;
   /** Serialized full JSON object snapshot of `vv.state` when the action fired. */
   stateJson: string;
+}
+
+/** Typed action payload fields emitted by `VvWidgetActionEvent`. */
+export interface VvWidgetActionPayload {
+  /** Text to copy for `"copy"` actions. */
+  text?: string | null;
+  /** Target route or file path for `"navigate"` / `"suggest"` actions. */
+  path?: string | null;
+  /** Target URL or href for `"navigate"` actions. */
+  href?: string | null;
+  /** Proposed file content for `"suggest"` actions. */
+  content?: string | null;
+  /** Proposed patch text for `"suggest"` actions. */
+  patch?: string | null;
+  /** Human-readable summary for `"suggest"` actions. */
+  summary?: string | null;
+  /** Fault kind identifier for `"askAgentFix"` actions. */
+  kind?: string | null;
+  /** Fault error message for `"askAgentFix"` actions. */
+  message?: string | null;
+  /** Fault source line number for `"askAgentFix"` actions. */
+  line?: number | null;
+  /** Fault source column number for `"askAgentFix"` actions. */
+  column?: number | null;
+  /** Widget source code attached to `"askAgentFix"` actions. */
+  source?: string | null;
 }
 
 /** Payload emitted when an interactive control inside `VvWidget` mutates `vv.state`. */
@@ -193,7 +291,83 @@ export interface VvWidgetStateEvent {
   patchJson: string;
 }
 
-/** Props of `VvMarkdown`. */
+/** Native static JSON Canvas view rendered via `vibevalley-canvas` and `ImageSrc::svg_markup`. Reacts to `dark()`, caches rendered SVGs in an LRU cache, offloads large uncached payloads off the UI thread, and falls back to `VvCodeBlock` plus an error message when invalid. */
+export interface VvCanvasProps extends ComponentHostProps {
+  /** JSON Canvas 1.0 document string. */
+  data: string;
+  /** Show the subtle dot grid behind nodes (default true). */
+  showGrid?: boolean;
+  /** Outer canvas padding in points around content bounds (default 32). */
+  padding?: number;
+  /** When true, incomplete JSON while token-streaming shows a lightweight loading placeholder without polluting the cache or highlighting incomplete JSON on every token. */
+  streaming?: boolean;
+}
+
+/** Native chart view backed by `vibevalley-chart`. Renders via `ImageSrc::svg_markup` with intrinsic sizing so labels rasterize crisply, offloads large uncached specs off the UI thread, and falls back cleanly to a labeled JSON code block + error message on invalid specs. */
+export interface VvChartProps extends ComponentHostProps {
+  /** Chart specification text (JSON / JSONC chart spec consumed by `vibevalley-chart`). */
+  spec: string;
+  /** Optional caption or fallback title for accessibility. */
+  title?: string | null;
+  /** When true, incomplete JSON while token-streaming shows a lightweight loading placeholder instead of highlighting incomplete JSON on every token. */
+  streaming?: boolean;
+}
+
+/** Syntax-highlighted fenced code block rendered natively via `vibevalley-shiki` (`vibevalley-onig`). Tracks the surface's light/dark appearance reactively, folds long blocks past `foldLines` (default 16), copies to the clipboard with feedback, and offloads large blocks onto a worker thread while showing plain text immediately. */
+export interface VvCodeBlockProps extends ComponentHostProps {
+  /** Raw source code to display. */
+  code: string;
+  /** Optional language identifier (e.g. `"rust"`, `"tsx"`, `"json"`). */
+  language?: string | null;
+  /** Collapse blocks taller than this many lines (default 16; 0 disables folding). */
+  foldLines?: number;
+  /** Allow text selection across the code block (default true). */
+  selectable?: boolean;
+  /** Wrap long lines instead of scrolling horizontally (default false). */
+  wrap?: boolean;
+  /** Fired after writing the code block's source text to the system clipboard. */
+  onCopy?: (event: VvCodeCopyEvent) => void;
+}
+
+/** Native Mermaid diagram view rendered via `vibevalley-pele` and `ImageSrc::svg_markup`. Reacts to `dark()`, hits the LRU cache synchronously, offloads uncached layout/SVG rendering off the UI thread, and falls back to `VvCodeBlock` plus a localized error message when the Mermaid source cannot be rendered. */
+export interface VvDiagramProps extends ComponentHostProps {
+  /** Mermaid diagram source text (flowchart, sequence, pie, etc.). */
+  source: string;
+  /** Optional maximum width hint in points for responsive layout. */
+  maxWidth?: number | null;
+  /** When true, renders a compact height-capped preview card that emits `onPress` on click. */
+  interactive?: boolean;
+  /** Fired when an interactive diagram preview or its expand trigger is pressed. */
+  onPress?: (event: VvDiagramPressEvent) => void;
+  /** Fired when a node inside an interactive diagram is clicked. */
+  onNodePress?: (event: VvDiagramNodePressEvent) => void;
+}
+
+/** Native generative UI surface backed by `vibevalley-genui`. Renders all 19 `ResolvedNodeKind` variants natively using `nsh_core` / `nsh_base` elements with reactive signals and embedded `VvChart` / `VvDiagram` / `VvCanvas` / `VvCodeBlock`, falling back cleanly to a JSON code block + error readout when the spec cannot be decoded. */
+export interface VvGenUiProps extends ComponentHostProps {
+  /** Generative UI specification string (JSONL patch stream or standalone `GenUiSpec` JSON). */
+  spec: string;
+  /** When true, streams incremental JSONL prefixes without finalizing an incomplete trailing line. */
+  streaming?: boolean;
+  /** Optional external state object synced bidirectionally into the runtime store. */
+  state?: Readonly<Record<string, unknown>> | null;
+  /** Fired when a rendered GenUI control dispatches an action or mutates reactive state. */
+  onAction?: (event: VvGenUiActionEvent) => void;
+}
+
+/** Native vector icon view backed by the static reicon path registry in `vibevalley-rich`. Draws directly on `nsh_core::prelude::canvas` with lazily cached parsed SVG paths, scaling crisply to any `size` and repainting reactively on `name`, `size`, `color`, or light/dark appearance changes. */
+export interface VvIconProps extends ComponentHostProps {
+  /** Workbench icon name from `ICON_NAMES`. */
+  name: string;
+  /** Square icon edge length in points (default: `16.0`). */
+  size?: number;
+  /** CSS color string (hex, `rgb()`, `rgba()`, `hsl()`, or named color); empty falls back to theme ink. */
+  color?: string;
+  /** Optional accessible label; when non-empty, exposes the icon as an accessible image. */
+  label?: string | null;
+}
+
+/** VibeValley's native Markdown renderer wrapping `nsh_base::text_view()`. Supports GitHub Flavored Markdown, `ratex` math, GitHub alerts, incremental streaming, `#12` issue references, `@mentions`, pure-Rust Shiki code blocks, Mermaid diagrams, JSON Canvas, native SVG Charts, reactive GenUI surfaces, and QuickJS widgets with zero JS string-splicing. */
 export interface VvMarkdownProps extends ComponentHostProps {
   /** Markdown source text to render. */
   text: string;
@@ -235,89 +409,7 @@ export interface VvMarkdownProps extends ComponentHostProps {
   onWidgetAction?: (event: VvWidgetActionEvent) => void;
 }
 
-/** Props of `VvCodeBlock`. */
-export interface VvCodeBlockProps extends ComponentHostProps {
-  /** Raw source code to display. */
-  code: string;
-  /** Optional language identifier (e.g. `"rust"`, `"tsx"`, `"json"`). */
-  language?: string | null;
-  /** Collapse blocks taller than this many lines (default 16; 0 disables folding). */
-  foldLines?: number;
-  /** Allow text selection across the code block (default true). */
-  selectable?: boolean;
-  /** Wrap long lines instead of scrolling horizontally (default false). */
-  wrap?: boolean;
-  /** Fired after writing the code block's source text to the system clipboard. */
-  onCopy?: (event: VvCodeCopyEvent) => void;
-}
-
-/** Props of `VvDiagram`. */
-export interface VvDiagramProps extends ComponentHostProps {
-  /** Mermaid diagram source text (flowchart, sequence, pie, etc.). */
-  source: string;
-  /** Optional maximum width hint in points for responsive layout. */
-  maxWidth?: number | null;
-  /** When true, renders a compact height-capped preview card that emits `onPress` on click. */
-  interactive?: boolean;
-  /** Fired when an interactive diagram preview or its expand trigger is pressed. */
-  onPress?: (event: VvDiagramPressEvent) => void;
-  /** Fired when a node inside an interactive diagram is clicked. */
-  onNodePress?: (event: VvDiagramNodePressEvent) => void;
-}
-
-/** Props of `VvCanvas`. */
-export interface VvCanvasProps extends ComponentHostProps {
-  /** JSON Canvas 1.0 document string. */
-  data: string;
-  /** Show the subtle dot grid behind nodes (default true). */
-  showGrid?: boolean;
-  /** Outer canvas padding in points around content bounds (default 32). */
-  padding?: number;
-  /**
-   * When true, incomplete JSON while token-streaming shows a lightweight loading placeholder
-   * without polluting the cache or highlighting incomplete JSON on every token.
-   */
-  streaming?: boolean;
-}
-
-/** Props of `VvChart`. */
-export interface VvChartProps extends ComponentHostProps {
-  /** Chart specification text (JSON / JSONC chart spec consumed by `vibevalley-chart`). */
-  spec: string;
-  /** Optional caption or fallback title for accessibility. */
-  title?: string | null;
-  /**
-   * When true, incomplete JSON while token-streaming shows a lightweight loading placeholder
-   * instead of highlighting incomplete JSON on every token.
-   */
-  streaming?: boolean;
-}
-
-/** Props of `VvGenUi`. */
-export interface VvGenUiProps extends ComponentHostProps {
-  /** Generative UI specification string (JSONL patch stream or standalone `GenUiSpec` JSON). */
-  spec: string;
-  /** When true, streams incremental JSONL prefixes without finalizing an incomplete trailing line. */
-  streaming?: boolean;
-  /** Optional external state object synced bidirectionally into the runtime store. */
-  state?: Readonly<Record<string, unknown>> | null;
-  /** Fired when a rendered GenUI control dispatches an action or mutates reactive state. */
-  onAction?: (event: VvGenUiActionEvent) => void;
-}
-
-/** Props of `VvIcon`. */
-export interface VvIconProps extends ComponentHostProps {
-  /** Workbench icon name from `ICON_NAMES`. */
-  name: string;
-  /** Square icon edge length in points (default: `16.0`). */
-  size?: number;
-  /** CSS color string (hex, `rgb()`, `rgba()`, `hsl()`, or named color); empty falls back to theme ink. */
-  color?: string;
-  /** Optional accessible label; when non-empty, exposes the icon as an accessible image. */
-  label?: string | null;
-}
-
-/** Props of `VvSvgStage`. */
+/** Native interactive SVG architecture stage rendered via `ImageSrc::svg_markup` + hit-test overlay. */
 export interface VvSvgStageProps extends ComponentHostProps {
   /** Raw SVG markup containing `data-node`, `data-step`, `data-edge-*`, or `data-bind-*` annotations. */
   svgMarkup: string;
@@ -331,7 +423,7 @@ export interface VvSvgStageProps extends ComponentHostProps {
   onNodeSelect?: (event: VvSvgNodeSelectEvent) => void;
 }
 
-/** Props of `VvWhiteboard`. */
+/** Interactive native whiteboard canvas with single-pass rendering, dock tools, minimap, and inspector. */
 export interface VvWhiteboardProps extends ComponentHostProps {
   /** Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board. */
   boardJson: string;
@@ -361,7 +453,7 @@ export interface VvWhiteboardProps extends ComponentHostProps {
   onViewportChange?: (event: VvWhiteboardViewportEvent) => void;
 }
 
-/** Props of `VvWidget`. */
+/** Sandboxed QuickJS interactive widget component rendering `vv.ui` natively without `WKWebView`. Executes each evaluation in a fresh QuickJS `Runtime` + `Context` bounded to 16 MiB memory, 256 KiB stack, and a 25 ms interrupt watchdog (500 ms in `taskMode`), rendering a warm Papertrails fault boundary card on timeout, OOM, syntax, or runtime errors. */
 export interface VvWidgetProps extends ComponentHostProps {
   /** Stable widget identifier used for test IDs and host-side state correlation. */
   widgetId?: string;
@@ -389,31 +481,16 @@ export interface VvWidgetProps extends ComponentHostProps {
 
 /** Native components registered on `vibevalley/rich` by `crates/rich/src/lib.rs` `registry()`. */
 export interface VvRichComponents {
-  VvMarkdown: (props: VvMarkdownProps) => JSX.Element;
-  VvCodeBlock: (props: VvCodeBlockProps) => JSX.Element;
-  VvDiagram: (props: VvDiagramProps) => JSX.Element;
   VvCanvas: (props: VvCanvasProps) => JSX.Element;
   VvChart: (props: VvChartProps) => JSX.Element;
+  VvCodeBlock: (props: VvCodeBlockProps) => JSX.Element;
+  VvDiagram: (props: VvDiagramProps) => JSX.Element;
   VvGenUi: (props: VvGenUiProps) => JSX.Element;
   VvIcon: (props: VvIconProps) => JSX.Element;
+  VvMarkdown: (props: VvMarkdownProps) => JSX.Element;
   VvSvgStage: (props: VvSvgStageProps) => JSX.Element;
   VvWhiteboard: (props: VvWhiteboardProps) => JSX.Element;
   VvWidget: (props: VvWidgetProps) => JSX.Element;
-}
-
-/** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */
-export interface VvI18nModule {
-  /**
-   * Translates `key` in `locale` (`"zh"` or `"en"`, falling back to `"zh"` then `key`),
-   * optionally filling placeholders from an object of string, number, or boolean values.
-   */
-  translate: (locale: string, key: string, params?: Readonly<Record<string, unknown>> | null) => string;
-}
-
-/** Synchronous Hanyu Pinyin search matching exported on `"vibevalley/rich"`. */
-export interface VvPinyinModule {
-  /** Returns `true` when `query` continuously matches `text` by case-insensitive substring or Hanyu Pinyin. */
-  matchPinyin: (text: string, query: string) => boolean;
 }
 
 /** Synchronous core computation and projection helpers exported on `"vibevalley/rich"`. */
@@ -436,15 +513,9 @@ export interface VvCoreModule {
   plainText: (markdown: string) => string;
   /** The repository name of a GitHub home URL the user typed; none for anything else (`vibevalley_core::repo::github_repository`). */
   githubRepositoryName: (input: string) => string | null;
-  /**
-   * What a permission request for `tool` with JSON `input` asks to do: a command line, the patch, the path, or
-   * key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more.
-   */
+  /** What a permission request for `tool` with JSON `input` asks to do: a command line, the patch, the path, or key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more. */
   permissionPreview: (tool: string, input?: string | null) => ToolPreview | null;
-  /**
-   * Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a
-   * `VvMarkdown` takes as `issueRevision` so its chips redraw.
-   */
+  /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
   /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_core::note::links::wikilink_segments`). */
   wikilinkSegments: (text: string) => WikiSegment[];
@@ -470,10 +541,7 @@ export interface VvCoreModule {
   normalizeAnnotationRect: (rect: MediaAnnotationRect) => MediaAnnotationRect;
   /** The number a new annotation among `annotations` takes. */
   nextAnnotationNumber: (annotations: MediaAnnotation[]) => number;
-  /**
-   * Groups merged issue activity entries by calendar day and folds runs of 3+ quiet milestones
-   * (`vibevalley_core::brief::fold_activity`).
-   */
+  /** Groups merged issue activity entries by calendar day and folds runs of 3+ quiet milestones (`vibevalley_core::brief::fold_activity`). */
   foldActivity: (entries: ActivityFoldEntry[], commentsOnly: boolean, expanded: string[]) => ActivityFoldRow[];
   /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`). */
   isTextMime: (mime: string, path: string) => boolean;
@@ -483,21 +551,32 @@ export interface VvCoreModule {
   boundaryAtX: (line: string, x: number, xHeight: number) => number;
 }
 
+/** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */
+export interface VvI18nModule {
+  /** Translates `key` in `locale` (`"zh"` or `"en"`, falling back to `"zh"` then `key`), optionally filling placeholders from an object of string, number, or boolean values. */
+  translate: (locale: string, key: string, params?: Readonly<Record<string, unknown>> | null) => string;
+}
+
+/** Synchronous Hanyu Pinyin search matching exported on `"vibevalley/rich"`. */
+export interface VvPinyinModule {
+  /** Returns `true` when `query` continuously matches `text` by case-insensitive substring or Hanyu Pinyin. */
+  matchPinyin: (text: string, query: string) => boolean;
+}
+
 /** Native SVG & PNG export helpers for charts and Mermaid diagrams, registered on `"vibevalley/rich"`. */
 export interface VvRichExportModule {
   /** Renders a chart spec to SVG and optional retina PNG data URL (`include_png`). */
-  exportChart: (spec: string, dark: boolean, includePng: boolean) => string;
+  exportChart: (spec: string, dark: boolean, includePng: boolean) => VvRichExportResult;
   /** Renders a Mermaid diagram to SVG and optional retina PNG data URL (`include_png`). */
-  exportDiagram: (source: string, dark: boolean, includePng: boolean) => string;
+  exportDiagram: (source: string, dark: boolean, includePng: boolean) => VvRichExportResult;
   /** Renders a Mermaid preview SVG payload (used by interactive split editor & lightbox). */
-  renderDiagramPreview: (source: string, dark: boolean) => string;
+  renderDiagramPreview: (source: string, dark: boolean) => VvDiagramPreviewResult;
+  /** Extracts tabular labels and numeric series from a JSON/JSONC chart specification. */
+  chartTableData: (spec: string) => VvChartTableData | null;
   /** Compiles a standalone Typst snippet to SVG + retina PNG preview and structured diagnostics. */
   renderTypstSvg: (source: string, noteDir: string | null | undefined, dark: boolean, maxWidth?: number | null) => string;
-  /** Typesets a LaTeX formula and returns `{ ok }` or `{ ok: false, error }` so editors can show why it stays source. */
-  checkMath: (source: string, display: boolean) => string;
-  /**
-   * Instruments an interactive SVG stage with theme tokens, `state_json`, and `active_step`
-   * and returns `{ ok, svg, width, height, hitMap }` JSON.
-   */
+  /** Typesets a LaTeX formula and returns `{ ok, error? }` so editors can show why it stays source. */
+  checkMath: (source: string, display: boolean) => VvMathCheckResult;
+  /** Instruments an interactive SVG stage with theme tokens, `state_json`, and `active_step` and returns `{ ok, svg, width, height, hitMap }` JSON. */
   inspectSvgStage: (svgMarkup: string, stateJson: string | null | undefined, activeStep: number | null | undefined, dark: boolean) => string;
 }

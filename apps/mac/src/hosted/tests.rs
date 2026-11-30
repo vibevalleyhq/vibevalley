@@ -265,13 +265,19 @@ fn shell_debug_handle_bridges_snapshots_into_server_with_bounded_frames_and_clie
     client.watch("slice:sessions").unwrap();
 
     handle.update_shell(
-        json!({
-            "current": "/workspace",
-            "nativeWorkspace": true,
-            "panel": "git",
-            "inspectorOpen": true,
-            "projects": [{ "id": 1, "name": "vv", "tabs": [] }],
-        }),
+        vibevalley_protocol::DebugRouteState {
+            current: Some("/workspace".into()),
+            native_workspace: Some(true),
+            panel: Some("git".into()),
+            inspector_open: Some(true),
+            projects: Some(vec![vibevalley_protocol::DebugRouteProject {
+                id: Some(1),
+                name: Some("vv".into()),
+                tabs: Some(Vec::new()),
+                ..Default::default()
+            }]),
+            ..Default::default()
+        },
         vec![DebugCacheEntry {
             name: "panes".into(),
             entries: 3,

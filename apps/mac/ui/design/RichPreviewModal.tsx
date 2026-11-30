@@ -1,6 +1,5 @@
-import { Clipboard, colorScheme, computed, effect, nativeModule, PanResponder, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, colorScheme, computed, effect, PanResponder, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog as Base } from "nsh/base";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 
@@ -11,6 +10,7 @@ import { Diagram } from "./code/Diagram";
 import { dialogDimensions, useModalOverlay } from "./Dialog";
 import { useDesignHost } from "./host";
 import { IconButton } from "./IconButton";
+import { asDesignJsonObject, designJsonArr, parseDesignJsonObject } from "./json";
 import { fadeAnimation } from "./motion";
 import { Segmented } from "./Segmented";
 import { Bubble } from "./Tip";
@@ -42,34 +42,6 @@ const DEFAULT_ZOOM_MAX = 200;
 const ZOOM_STEP = 25;
 const ZOOM_DEFAULT = 100;
 
-const ExportResultSchema = z.object({
-  ok: z.boolean(),
-  svg: z.string().optional(),
-  pngDataUrl: z.string().nullable().optional(),
-  width: z.number().optional(),
-  height: z.number().optional(),
-  error: z.string().optional(),
-});
-
-interface RichExportNative {
-  readonly exportChart?: ((spec: string, dark: boolean, includePng: boolean) => string) | undefined;
-  readonly exportDiagram?: ((source: string, dark: boolean, includePng: boolean) => string) | undefined;
-}
-
-let cachedExportNative: RichExportNative | undefined;
-let exportNativeLoaded = false;
-
-function getRichExportNative(): RichExportNative | undefined {
-  if (exportNativeLoaded) return cachedExportNative;
-  exportNativeLoaded = true;
-  try {
-    cachedExportNative = nativeModule<RichExportNative>("vibevalley/rich");
-  } catch {
-    cachedExportNative = undefined;
-  }
-  return cachedExportNative;
-}
-
 function escapeCsvCell(value: string): string {
   if (/[",\n\r]/u.test(value)) {
     return `"${value.replaceAll('"', '""')}"`;
@@ -83,41 +55,40 @@ function formatChartCsv(labels: readonly string[], series: readonly ChartPreview
   return [header, ...rows].join("\n");
 }
 
-const ChartSpecTableSchema = z.object({
-  categories: z.array(z.union([z.string(), z.number()])).optional(),
-  series: z
-    .array(
-      z.object({
-        name: z.union([z.string(), z.number()]).optional(),
-        data: z.array(z.number().nullable()).optional(),
-      }),
-    )
-    .optional(),
-});
-
-function parseChartTableFallback(item: Extract<RichPreviewPayload, { kind: "chart" }>): {
+function parseChartTableFallback(
+  item: Extract<RichPreviewPayload, { kind: "chart" }>,
+  nativeTableFn?: (spec: string) => { readonly labels: readonly string[]; readonly series: readonly ChartPreviewSeries[] } | null,
+): {
   readonly labels: readonly string[];
   readonly series: readonly ChartPreviewSeries[];
 } {
   if (item.labels && item.series) {
     return { labels: item.labels, series: item.series };
   }
-  try {
-    const parsed = ChartSpecTableSchema.safeParse(JSON.parse(item.spec));
-    if (!parsed.success) return { labels: [], series: [] };
-    const labels = (parsed.data.categories ?? []).map((v) => String(v));
-    const series = (parsed.data.series ?? []).map((entry, idx) => ({
-      name: entry.name !== undefined ? String(entry.name) : `Series ${idx + 1}`,
-      data: (entry.data ?? []).map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0)),
-    }));
-    return { labels, series };
-  } catch {
-    return { labels: [], series: [] };
+  const nativeTable = nativeTableFn?.(item.spec);
+  if (nativeTable) {
+    return { labels: nativeTable.labels, series: nativeTable.series };
   }
+  const raw = parseDesignJsonObject(item.spec);
+  if (!raw) return { labels: [], series: [] };
+  const categories = designJsonArr(raw, "categories") ?? [];
+  const labels = categories.filter((v): v is string | number => typeof v === "string" || typeof v === "number").map(String);
+  const rawSeries = designJsonArr(raw, "series") ?? [];
+  const series: ChartPreviewSeries[] = rawSeries.flatMap((entry, idx) => {
+    const obj = asDesignJsonObject(entry);
+    if (!obj) return [];
+    const nameVal = obj.name;
+    const name = typeof nameVal === "string" || typeof nameVal === "number" ? String(nameVal) : `Series ${idx + 1}`;
+    const dataRaw = designJsonArr(obj, "data") ?? [];
+    const data = dataRaw.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0));
+    return [{ name, data }];
+  });
+  return { labels, series };
 }
 
 function ChartTableView(props: { readonly chart: Extract<RichPreviewPayload, { kind: "chart" }> }) {
-  const table = computed(() => parseChartTableFallback(props.chart));
+  const host = useDesignHost();
+  const table = computed(() => parseChartTableFallback(props.chart, host.rich()?.chartTableData));
   return (
     <View>
       <View class="flex-row border-b border-line bg-side px-3 py-2">
@@ -157,6 +128,7 @@ function RichPreviewProbe() {
 
 /** Modal viewer for rich previews (Mermaid diagram + pan/zoom + SVG/PNG export, or Chart + table + SVG/PNG/CSV export). */
 export function RichPreviewModal(props: RichPreviewModalProps) {
+  const designHost = useDesignHost();
   useModalOverlay(() => props.payload !== undefined);
   const mode = signal<RichPreviewMode>("diagram");
   const minZoom = () => Math.max(10, props.minZoom ?? DEFAULT_ZOOM_MIN);
@@ -228,28 +200,23 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
   };
 
   const exportAsset = (item: RichPreviewPayload, format: "svg" | "png") => {
-    const mod = getRichExportNative();
+    const mod = designHost.rich();
     const isDark = colorScheme() === "dark";
     const includePng = format === "png";
-    const raw = item.kind === "chart" ? mod?.exportChart?.(item.spec, isDark, includePng) : mod?.exportDiagram?.(item.source, isDark, includePng);
-    if (!raw) {
+    const result = item.kind === "chart" ? mod?.exportChart?.(item.spec, isDark, includePng) : mod?.exportDiagram?.(item.source, isDark, includePng);
+    if (!result) {
       if (item.kind === "chart") writeClipboardWithFeedback(item.spec);
       else writeClipboardWithFeedback(item.source);
       return;
     }
-    try {
-      const parsed = ExportResultSchema.safeParse(JSON.parse(raw));
-      if (!parsed.success || !parsed.data.ok) {
-        statusNotice.set(parsed.success ? parsed.data.error : undefined);
-        return;
-      }
-      if (format === "png" && parsed.data.pngDataUrl) {
-        writeClipboardWithFeedback(parsed.data.pngDataUrl, t("web.note.doc.chartExportPng"));
-      } else if (parsed.data.svg) {
-        writeClipboardWithFeedback(parsed.data.svg, format === "svg" ? t("web.note.doc.chartExportSvg") : t("web.base.rich.copied"));
-      }
-    } catch {
-      // Fallback safely if native export payload fails to decode.
+    if (!result.ok) {
+      statusNotice.set(result.error ?? undefined);
+      return;
+    }
+    if (format === "png" && result.pngDataUrl) {
+      writeClipboardWithFeedback(result.pngDataUrl, t("web.note.doc.chartExportPng"));
+    } else if (result.svg) {
+      writeClipboardWithFeedback(result.svg, format === "svg" ? t("web.note.doc.chartExportSvg") : t("web.base.rich.copied"));
     }
   };
 

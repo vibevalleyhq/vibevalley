@@ -80,6 +80,13 @@
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
+| `parseJsonValueObject` | `base/json.ts` | Parses `raw` as a JSON object with recursive `JsonValue` values (for `DesignJsonObject` state). |
+| `asJsonObject` | `base/json.ts` | Returns a shallow plain object copy when `value` is a non-null, non-array object. |
+| `parseJsonObject` | `base/json.ts` | Parses `raw` as a JSON object; returns `undefined` for blank, malformed, or non-object JSON. |
+| `jsonStr` | `base/json.ts` |  |
+| `jsonNum` | `base/json.ts` |  |
+| `jsonBool` | `base/json.ts` |  |
+| `jsonArr` | `base/json.ts` |  |
 | `omitUndefined` | `base/omit.ts` |  |
 | `isOneOf` | `base/oneOf.ts` |  |
 | `same` | `base/same.ts` |  |
