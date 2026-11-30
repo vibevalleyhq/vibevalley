@@ -1165,6 +1165,7 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         .iter()
         .map(|row| evaluate_row_formulas_compiled(&compiled, &lookup, row))
         .filter(|row| filters.iter().all(|rule| matches_filter(row, rule)) && filter_group.is_none_or(|fg| matches_filter_group(row, fg)))
+        .filter(|row| matches_query(row, &columns, req.query.as_deref()))
         .collect();
     let sorts = view.sorts.as_deref().unwrap_or(&[]);
     if !sorts.is_empty() {
@@ -1196,6 +1197,20 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         summaries,
         total_rows,
     })
+}
+
+/// Whether every word of `query` is in one of the row's shown cells, ignoring case; no query keeps every row.
+fn matches_query(row: &BaseRow, shown: &[BaseColumn], query: Option<&str>) -> bool {
+    let words: Vec<String> = query.unwrap_or_default().split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return true;
+    }
+    let texts: Vec<String> = shown
+        .iter()
+        .filter_map(|c| row.cells.get(&c.id))
+        .map(|cell| cell_as_text(cell).to_lowercase())
+        .collect();
+    words.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())))
 }
 
 /// The lanes a board without a `groupBy` is drawn in: its first select column, else its first agent column.
@@ -2120,6 +2135,36 @@ mod tests {
     }
 
     #[test]
+    fn regression_a_search_narrows_rows_groups_and_summaries_together() {
+        // The page once filtered rows itself after the server had grouped and summed them all, so a search left
+        // the lanes and the totals counting rows no longer shown.
+        let doc = sample_base_doc();
+        let mut files = BTreeMap::new();
+        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
+        let view = |query: Option<&str>| {
+            project_base_view(
+                "n_base",
+                &files,
+                &BaseViewRequest {
+                    id: "n_base".to_owned(),
+                    sheet_id: None,
+                    view_id: None,
+                    query: query.map(str::to_owned),
+                },
+            )
+            .unwrap()
+        };
+        let all = view(None);
+        let found = view(Some("  ALPHA "));
+        assert_eq!(found.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["r1"]);
+        assert_eq!(found.total_rows, 1);
+        assert_eq!(found.groups.iter().map(|g| g.count).sum::<u32>(), 1);
+        assert_ne!(found.summaries, all.summaries);
+        assert_eq!(found.summaries[0].value, "10");
+        assert!(view(Some("alpha nothing-like-this")).rows.is_empty(), "every word must match");
+    }
+
+    #[test]
     fn projects_filtered_sorted_grouped_and_summarized_snapshot() {
         let doc = sample_base_doc();
         let mut files = BTreeMap::new();
@@ -2128,6 +2173,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: None,
                 view_id: None,
@@ -2200,6 +2246,7 @@ mod tests {
             "n_bench",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_bench".to_owned(),
                 sheet_id: None,
                 view_id: None,
@@ -2308,6 +2355,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: None,
                 view_id: None,
@@ -2499,6 +2547,7 @@ mod tests {
             "n1",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n1".to_owned(),
                 sheet_id: None,
                 view_id: Some("v1".to_owned()),
@@ -2597,6 +2646,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: Some("s1".to_owned()),
                 view_id: Some("board".to_owned()),
@@ -2612,6 +2662,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: Some("s1".to_owned()),
                 view_id: Some("gallery".to_owned()),
@@ -2625,6 +2676,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: Some("s1".to_owned()),
                 view_id: Some(String::new()),

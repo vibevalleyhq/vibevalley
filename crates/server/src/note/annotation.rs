@@ -439,6 +439,7 @@ impl Manager {
 
         let base_snapshot = self
             .base_view_async(&BaseViewRequest {
+                query: None,
                 id: base_note_id.clone(),
                 sheet_id: Some(outcome.sheet_id.clone()),
                 view_id: None,

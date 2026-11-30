@@ -796,6 +796,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
         NoteAction::BaseView { note, sheet, view } => {
             let snap = client
                 .ask::<ops::NoteBaseView>(&BaseViewRequest {
+                    query: None,
                     id: note,
                     sheet_id: sheet,
                     view_id: view,

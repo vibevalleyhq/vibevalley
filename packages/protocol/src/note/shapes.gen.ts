@@ -591,7 +591,11 @@ label: string, rowIds: Array<string>, count: number, cell?: BaseCellValue, uncat
 
 export type BaseSummaryResult = { columnId: string, op: BaseSummaryOp, value: string, };
 
-export type BaseViewRequest = { id: NoteId, sheetId?: string, viewId?: string, };
+export type BaseViewRequest = { id: NoteId, sheetId?: string, viewId?: string,
+/**
+ * Keeps the rows whose shown cells contain every word of it, ignoring case; groups and summaries count only them.
+ */
+query?: string, };
 
 export type BaseViewSnapshot = { noteId: NoteId, sheets: Array<BaseSheetMeta>, activeSheetId: string, activeViewId: string, activeViewKind: BaseViewKind, activeView: BaseViewConfig, views: Array<BaseViewConfig>, decoration?: BaseDecoration, columns: Array<BaseColumn>, rows: Array<BaseRow>,
 /**

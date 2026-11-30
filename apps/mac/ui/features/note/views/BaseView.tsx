@@ -35,6 +35,7 @@ import { CountPill } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { reasonOf } from "../../../infra/api";
+import { createSettled } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
 import { ready, useAgents } from "../../../infra/query";
 import { createEffect } from "../../../infra/solid";
@@ -50,7 +51,6 @@ import {
   defaultCellForColumn,
   findSelectOption,
   formatCompactDateCell,
-  formatSummaryValue,
   optionToneLook,
   projectBaseTimeline,
   rowTitleOf,
@@ -87,6 +87,8 @@ interface BaseViewProps {
   readonly activeViewId?: string | undefined;
   readonly busy?: boolean | undefined;
   readonly onSelectView: (sheetId: string, viewId: string) => void;
+  /** The search once typing settles: the server narrows the rows, groups and summaries it sends to it. */
+  readonly onSearch?: ((query: string) => void) | undefined;
   readonly onUpsertRow: (req: BaseUpsertRowRequest) => Promise<void> | void;
   readonly onMutateColumn?: ((req: BaseColumnMutateRequest) => Promise<void> | void) | undefined;
   readonly onMutateView?: ((req: BaseViewMutateRequest) => Promise<void> | void) | undefined;
@@ -204,13 +206,10 @@ export function BaseView(props: BaseViewProps) {
   const columnsById = computed(() => new Map(columns().map((c) => [c.id, c])));
   const summaryByCol = computed(() => new Map(summaries().map((s) => [s.columnId, s])));
 
-  const filteredRows = computed(() => {
-    const q = filterText().trim().toLowerCase();
-    const all = rows();
-    if (!q) return all;
-    const cols = columns();
-    return all.filter((row) => cols.some((col) => baseCellAsText(row.cells[col.id]).toLowerCase().includes(q)));
-  });
+  const settledSearch = createSettled(filterText);
+  createEffect(settledSearch, (q) => props.onSearch?.(q));
+  // The server already narrowed the rows to the search (BaseViewRequest.query).
+  const filteredRows = rows;
 
   const rowsById = computed(() => new Map(filteredRows().map((r) => [r.id, r])));
   const drawerRow = computed(() => {
@@ -408,15 +407,9 @@ export function BaseView(props: BaseViewProps) {
     return id === undefined ? undefined : rawColumns().find((c) => c.id === id);
   });
   const boardGroups = computed((): readonly BaseGroupSnapshot[] => {
-    const allowed = new Set(filteredRows().map((r) => r.id));
-    if (groupColumnId() === undefined) {
-      const ids = filteredRows().map((r) => r.id);
-      return [{ key: "_all", label: props.note.title, rowIds: ids, count: ids.length }];
-    }
-    return (props.snapshot?.groups ?? []).map((g) => {
-      const ids = g.rowIds.filter((id) => allowed.has(id));
-      return { ...g, rowIds: ids, count: ids.length };
-    });
+    if (groupColumnId() !== undefined) return props.snapshot?.groups ?? [];
+    const ids = filteredRows().map((r) => r.id);
+    return [{ key: "_all", label: props.note.title, rowIds: ids, count: ids.length }];
   });
   const laneLabel = (g: BaseGroupSnapshot) => (g.uncategorized === true ? t("web.note.base.uncategorized") : g.label);
 
@@ -1113,7 +1106,7 @@ export function BaseView(props: BaseViewProps) {
                                         <If when={sum()} else={<Text class="text-2xs text-faint opacity-0 hover:opacity-100">Σ</Text>}>
                                           {(res) => (
                                             <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
-                                              {`${summaryOpLabel(res().op)}: ${formatSummaryValue(res().value)}`}
+                                              {`${summaryOpLabel(res().op)}: ${res().value}`}
                                             </Text>
                                           )}
                                         </If>

@@ -233,6 +233,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const savedAt = signal<number | undefined>(undefined);
   const activeSheetId = signal<string | undefined>(undefined);
   const activeViewId = signal<string | undefined>(undefined);
+  const baseQuery = signal("");
 
   const effectiveVersion = computed((): number | undefined => {
     const v = props.versionParam;
@@ -280,7 +281,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
     });
   });
   const links = useQuery(() => noteLinksQuery(props.note.id));
-  const baseSnap = useQuery(() => noteBaseQuery({ id: props.note.id, sheetId: activeSheetId(), viewId: activeViewId() }), {
+  const baseSnap = useQuery(() => noteBaseQuery({ id: props.note.id, sheetId: activeSheetId(), viewId: activeViewId(), query: baseQuery() }), {
     enabled: () => props.note.noteType === "base",
     keepPrevious: true,
   });
@@ -673,6 +674,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                     activeSheetId={activeSheetId()}
                     activeViewId={activeViewId()}
                     busy={act.busy()}
+                    onSearch={(q: string) => baseQuery.set(q)}
                     onSelectView={(sid: string, vid: string | undefined) => {
                       activeSheetId.set(sid || undefined);
                       activeViewId.set(vid || undefined);

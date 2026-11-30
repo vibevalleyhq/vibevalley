@@ -12,7 +12,6 @@ import {
   columnKindIcon,
   defaultCellForColumn,
   formatCompactDateCell,
-  formatSummaryValue,
   parseDateRangeCell,
   projectBaseTimeline,
   rowTitleOf,
@@ -58,8 +57,6 @@ test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projectio
   const html = buildSandboxedHtml(new Map([["structure/index.html", "<!doctype html><html><head></head><body>Hi</body></html>"]]));
   expect(html).toContain("connect-src 'none'");
 
-  expect(formatSummaryValue("2.33333")).toBe("2.33");
-  expect(formatSummaryValue("24")).toBe("24");
   expect(parseDateRangeCell("2026-11-23 -> 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
   expect(formatCompactDateCell("2026-11-23 -> 2026-11-26")).toBe("11/23 → 11/26");
   expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29 → 27/1/3");
@@ -112,6 +109,11 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-add-row");
   await app.waitFor("text:upsert:new");
   expect(app.count("id:base-table-row-r-3")).toBe(1);
+
+  // The search goes to the server once typing settles (BaseViewRequest.query); the page does not filter rows itself.
+  await app.type("id:base-filter-input", "auth");
+  await app.waitFor("text:search:auth");
+  expect(app.count("id:base-table-row-r2")).toBe(1);
 
   // Switch across Board, Gallery, Timeline, and back to Table.
   await app.press("id:base-view-switcher-board");

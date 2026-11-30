@@ -765,6 +765,7 @@ export const BaseViewRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),
   viewId: z.exactOptional(z.string()),
+  query: z.exactOptional(z.string()),
 }) satisfies Codec<T.BaseViewRequest>;
 
 export const BaseRunAgentColumnRequest = z.object({

@@ -1035,6 +1035,7 @@ pub(super) async fn tool_base_view(tools: &ToolRegistry, raw_args: Value) -> Too
         return ToolCallResult::error("vv_base_view requires a non-empty id");
     }
     let req = BaseViewRequest {
+        query: None,
         id,
         sheet_id: non_empty_trimmed(args.sheet_id),
         view_id: non_empty_trimmed(args.view_id),

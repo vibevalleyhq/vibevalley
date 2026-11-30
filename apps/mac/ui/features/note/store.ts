@@ -279,16 +279,19 @@ interface NoteBaseQueryInput {
   readonly id: string;
   readonly sheetId?: string | undefined;
   readonly viewId?: string | undefined;
+  /** The search the server narrows rows, groups and summaries by. */
+  readonly query?: string | undefined;
 }
 
 export const noteBaseQuery = defineQuery({
-  key: (req: NoteBaseQueryInput) => ["note-base", req.id, req.sheetId ?? null, req.viewId ?? null],
+  key: (req: NoteBaseQueryInput) => ["note-base", req.id, req.sheetId ?? null, req.viewId ?? null, req.query?.trim() || null],
   fetch: (req, context) =>
     api.note.base.view(
       {
         id: noteId(req.id),
         ...(req.sheetId !== undefined && req.sheetId !== "" ? { sheetId: req.sheetId } : {}),
         ...(req.viewId !== undefined && req.viewId !== "" ? { viewId: req.viewId } : {}),
+        ...(req.query?.trim() ? { query: req.query.trim() } : {}),
       },
       context,
     ),

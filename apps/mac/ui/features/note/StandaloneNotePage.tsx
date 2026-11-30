@@ -108,6 +108,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
   const savedAt = signal<number | undefined>(undefined);
   const activeSheetId = signal<string | undefined>(undefined);
   const activeViewId = signal<string | undefined>(undefined);
+  const baseQuery = signal("");
 
   const docView = useQuery(() => noteDocQuery(props.note.id), {
     enabled: () => props.note.noteType === "doc",
@@ -115,7 +116,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
   const links = useQuery(() => noteLinksQuery(props.note.id), {
     enabled: () => props.note.noteType === "doc",
   });
-  const baseSnap = useQuery(() => noteBaseQuery({ id: props.note.id, sheetId: activeSheetId(), viewId: activeViewId() }), {
+  const baseSnap = useQuery(() => noteBaseQuery({ id: props.note.id, sheetId: activeSheetId(), viewId: activeViewId(), query: baseQuery() }), {
     enabled: () => props.note.noteType === "base",
     keepPrevious: true,
   });
@@ -254,6 +255,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
                   activeSheetId={activeSheetId()}
                   activeViewId={activeViewId()}
                   busy={act.busy()}
+                  onSearch={(q: string) => baseQuery.set(q)}
                   onSelectView={(sid: string, vid: string | undefined) => {
                     activeSheetId.set(sid || undefined);
                     activeViewId.set(vid || undefined);

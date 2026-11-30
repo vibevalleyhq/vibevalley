@@ -2704,6 +2704,8 @@ pub struct BaseViewRequest {
     pub id: NoteId,
     pub sheet_id: Option<String>,
     pub view_id: Option<String>,
+    /// Keeps the rows whose shown cells contain every word of it, ignoring case; groups and summaries count only them.
+    pub query: Option<String>,
 }
 
 #[skip_serializing_none]

@@ -659,6 +659,7 @@ function BaseViewsBench() {
                       }
                       lastEvent.set(`selectView:${sheetId}:${viewId}`);
                     }}
+                    onSearch={(q) => lastEvent.set(`search:${q}`)}
                     onUpsertRow={handleUpsert}
                     onMutateColumn={handleMutateColumn}
                     onMutateView={handleMutateView}

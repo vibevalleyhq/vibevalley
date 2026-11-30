@@ -77,17 +77,6 @@ export function formatBaseNumber(n: number): string {
   return n.toFixed(4).replace(/\.?0+$/u, "");
 }
 
-export function formatSummaryValue(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "—") return "—";
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) return trimmed;
-  if (Math.abs(parsed - Math.round(parsed)) < 1e-9 && Math.abs(parsed) < 1e15) {
-    return String(Math.round(parsed));
-  }
-  return parsed.toFixed(2).replace(/\.?0+$/u, "");
-}
-
 export function summaryOpLabel(op: BaseSummaryOp): string {
   switch (op) {
     case "count":
