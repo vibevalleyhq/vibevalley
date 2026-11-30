@@ -87,6 +87,13 @@ function summary(over: Partial<ActivitySummary>): ActivitySummary {
   };
 }
 
+const userMsg: SessionEvent = { seq: 6, revision: 1, time: at(6), type: "user/message", text: "Please run tests" };
+const assistantMsg: SessionEvent = { seq: 7, revision: 1, time: at(7), type: "assistant/message", text: "All done." };
+const retryStep: SessionEvent = { seq: 8, revision: 1, time: Date.now(), type: "llm/retry", text: "Rate limited, retry in 25s" };
+const errorStep: SessionEvent = { seq: 9, revision: 1, time: at(9), type: "run/error", text: "HTTP 429: Too Many Requests" };
+const permResolvedStep: SessionEvent = { seq: 10, revision: 1, time: at(10), type: "permission/resolved", tool: "Bash", text: "unsafe", ok: false };
+const deniedBashCall = call(11, "Bash", { command: "rm -rf /tmp/x" }, { action: "run_command", ok: false, output: "permission denied" });
+
 const items: ChatFeedItem[] = [
   { kind: "step", key: "s:1", step: editCall, durationMs: 1_000, trailing: false },
   { kind: "step", key: "s:2", step: bashCall, durationMs: 4_000, trailing: false },
@@ -100,8 +107,14 @@ const items: ChatFeedItem[] = [
       { step: childGrep, durationMs: 1_000 },
     ],
     summary: summary({ totalSteps: 2, readCount: 1, searchCount: 1, totalTools: 2 }),
-    trailing: true,
+    trailing: false,
   },
+  { kind: "step", key: "s:6", step: userMsg, trailing: false },
+  { kind: "step", key: "s:7", step: assistantMsg, trailing: false },
+  { kind: "step", key: "s:8", step: retryStep, trailing: false },
+  { kind: "step", key: "s:9", step: errorStep, trailing: false },
+  { kind: "step", key: "s:10", step: permResolvedStep, trailing: false },
+  { kind: "step", key: "s:11", step: deniedBashCall, durationMs: 200, trailing: true },
 ];
 
 const entries: ChatToolStepProjection[] = [
@@ -137,21 +150,32 @@ setCoreBridgeForTest({
 
 function ChatFeedBench() {
   const answered = signal("");
+  const expanded = signal<ReadonlyMap<string, boolean>>(new Map());
   return (
     <View class="h-full w-full">
       <Text testID="answered">{answered()}</Text>
       <ChatFeed
-        shownStepsCount={5}
+        shownStepsCount={11}
         feedItems={items}
         steeredSeqs={new Set()}
         effectivePhase="ready"
         toolEntriesBySeq={new Map(entries.map((e) => [e.seq, e]))}
+        deniedToolSeqs={new Set([11])}
+        expandedKeys={expanded()}
+        onToggleExpand={(k, v) => {
+          const next = new Map(expanded());
+          next.set(k, v);
+          expanded.set(next);
+        }}
         pendingPermissions={permissions}
         pendingInteractions={[]}
         responding={false}
+        onRetryMessage={(s) => answered.set(`retry:${s.seq}`)}
+        onEditMessage={(s) => answered.set(`edit:${s.seq}`)}
+        onRetryError={() => answered.set("retry-error")}
         onDiagramPress={() => {}}
         onGenUiAction={() => {}}
-        onRespondPermission={(id, decision) => answered.set(`${id}:${decision}`)}
+        onRespondPermission={(id, decision, msg) => answered.set(`${id}:${decision}${msg ? `:${msg}` : ""}`)}
         onRespondInteraction={() => {}}
       />
     </View>

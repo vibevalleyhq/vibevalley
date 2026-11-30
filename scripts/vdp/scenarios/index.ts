@@ -1,6 +1,7 @@
 import type { VdpScenario } from "../dsl.ts";
 import { agentPlayScenario } from "./agent-play.ts";
 import { baseInteractionScenario } from "./base-interaction.ts";
+import { chatSessionScenario } from "./chat-session.ts";
 import { chatScenario } from "./chat.ts";
 import { dashboardScenario } from "./dashboard.ts";
 import { docEditorScenario } from "./doc-editor.ts";
@@ -19,6 +20,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [baseInteractionScenario.id]: baseInteractionScenario,
   [issuesScenario.id]: issuesScenario,
   [chatScenario.id]: chatScenario,
+  [chatSessionScenario.id]: chatSessionScenario,
   [libraryScenario.id]: libraryScenario,
   [dashboardScenario.id]: dashboardScenario,
   [settingsScenario.id]: settingsScenario,

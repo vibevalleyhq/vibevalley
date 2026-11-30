@@ -4457,6 +4457,37 @@ export const catalogs = {
         pasteFailed: "图片没贴上：{why}",
         webExcerpt: "返回内容",
         pastedImage: "粘贴的图片",
+        thinkingBeforeReply: "正在思考…",
+        startingSession: "正在启动会话…",
+        turnDuration: "本轮耗时 {duration}",
+        copyMarkdown: "复制 Markdown",
+        retryMessage: "重试",
+        editMessage: "编辑",
+        jumpToLatest: "跳到最新",
+        unreadCount: "{n} 条新消息",
+        errorCategoryNetwork: "网络错误",
+        errorCategoryModel: "模型错误",
+        errorCategoryRateLimit: "触发限流",
+        errorCategoryQuota: "额度不足",
+        errorCategoryUnknown: "出错了",
+        retryCountdown: "{s}s 后重试",
+        nonImageDropped: "暂不支持直接粘贴非图片文件：{name}（请使用添加文件）",
+        mentionTitle: "工作区文件",
+        mentionEmpty: "没有匹配的文件",
+        permissionDenyReasonPlaceholder: "拒绝原因（可不填）",
+        permissionDenied: "已拒绝",
+        permissionAllowed: "已允许",
+        sendDisabledSending: "正在发送…",
+        sendDisabledEmpty: "输入内容或添加文件后发送",
+        composerHints: "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · ↑ 编辑上一条",
+        steerHints: "Enter 插入引导 · Esc 停止",
+        emptyExample1: "解释一下这个模块的工作原理",
+        emptyExample2: "排查并修复潜在的边界问题",
+        emptyExample3: "为最近的改动补充单元测试",
+        runtimeReady: "可用",
+        runtimeUnavailable: "不可用",
+        renameTab: "重命名标签",
+        tabTitlePlaceholder: "会话标题…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -9198,6 +9229,37 @@ export const catalogs = {
         pasteFailed: "Could not paste the image: {why}",
         webExcerpt: "What came back",
         pastedImage: "Pasted image",
+        thinkingBeforeReply: "Thinking…",
+        startingSession: "Starting session…",
+        turnDuration: "Turn {duration}",
+        copyMarkdown: "Copy Markdown",
+        retryMessage: "Retry",
+        editMessage: "Edit",
+        jumpToLatest: "Jump to latest",
+        unreadCount: "{n} new",
+        errorCategoryNetwork: "Network error",
+        errorCategoryModel: "Model error",
+        errorCategoryRateLimit: "Rate limited",
+        errorCategoryQuota: "Quota exceeded",
+        errorCategoryUnknown: "Error",
+        retryCountdown: "Retrying in {s}s",
+        nonImageDropped: "Skipped non-image file: {name} (use Attach file instead)",
+        mentionTitle: "Workspace files",
+        mentionEmpty: "No matching files",
+        permissionDenyReasonPlaceholder: "Reason for denying (optional)",
+        permissionDenied: "Denied",
+        permissionAllowed: "Allowed",
+        sendDisabledSending: "Sending…",
+        sendDisabledEmpty: "Type a message or attach a file to send",
+        composerHints: "Enter send · Shift+Enter newline · / commands · @ files · ↑ edit last",
+        steerHints: "Enter steer · Esc stop",
+        emptyExample1: "Explain how this module works",
+        emptyExample2: "Find and fix any edge-case bugs",
+        emptyExample3: "Write unit tests for recent changes",
+        runtimeReady: "Ready",
+        runtimeUnavailable: "Unavailable",
+        renameTab: "Rename tab",
+        tabTitlePlaceholder: "Session title…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -13672,12 +13734,23 @@ export interface Messages {
   "web.shell.chat.compactedAuto": undefined;
   "web.shell.chat.compactedLeft": { readonly tokens: string | number };
   "web.shell.chat.compactedManual": undefined;
+  "web.shell.chat.composerHints": undefined;
   "web.shell.chat.composerPlaceholder": { readonly runtime: string | number };
   "web.shell.chat.configFailed": { readonly why: string | number };
   "web.shell.chat.copied": undefined;
   "web.shell.chat.copy": undefined;
+  "web.shell.chat.copyMarkdown": undefined;
+  "web.shell.chat.editMessage": undefined;
+  "web.shell.chat.emptyExample1": undefined;
+  "web.shell.chat.emptyExample2": undefined;
+  "web.shell.chat.emptyExample3": undefined;
   "web.shell.chat.emptyHint": undefined;
   "web.shell.chat.emptyTitle": undefined;
+  "web.shell.chat.errorCategoryModel": undefined;
+  "web.shell.chat.errorCategoryNetwork": undefined;
+  "web.shell.chat.errorCategoryQuota": undefined;
+  "web.shell.chat.errorCategoryRateLimit": undefined;
+  "web.shell.chat.errorCategoryUnknown": undefined;
   "web.shell.chat.hookBlocked": { readonly hook: string | number };
   "web.shell.chat.hookFailed": { readonly hook: string | number };
   "web.shell.chat.hookNotice": undefined;
@@ -13688,6 +13761,9 @@ export interface Messages {
   "web.shell.chat.interactionDecline": undefined;
   "web.shell.chat.interactionDeclined": undefined;
   "web.shell.chat.interactionMulti": undefined;
+  "web.shell.chat.jumpToLatest": undefined;
+  "web.shell.chat.mentionEmpty": undefined;
+  "web.shell.chat.mentionTitle": undefined;
   "web.shell.chat.modeAsk": undefined;
   "web.shell.chat.modeAskHint": undefined;
   "web.shell.chat.modeBypass": undefined;
@@ -13696,12 +13772,16 @@ export interface Messages {
   "web.shell.chat.modePlan": undefined;
   "web.shell.chat.modePlanHint": undefined;
   "web.shell.chat.model": undefined;
+  "web.shell.chat.nonImageDropped": { readonly name: string | number };
   "web.shell.chat.pasteFailed": { readonly why: string | number };
   "web.shell.chat.pastedImage": undefined;
   "web.shell.chat.permissionAllowOnce": undefined;
   "web.shell.chat.permissionAllowSession": undefined;
+  "web.shell.chat.permissionAllowed": undefined;
   "web.shell.chat.permissionBadge": undefined;
+  "web.shell.chat.permissionDenied": undefined;
   "web.shell.chat.permissionDeny": undefined;
+  "web.shell.chat.permissionDenyReasonPlaceholder": undefined;
   "web.shell.chat.permissionMode": undefined;
   "web.shell.chat.planApprove": undefined;
   "web.shell.chat.planApproved": undefined;
@@ -13712,9 +13792,16 @@ export interface Messages {
   "web.shell.chat.planKept": undefined;
   "web.shell.chat.planWaiting": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
+  "web.shell.chat.renameTab": undefined;
   "web.shell.chat.respondFailed": { readonly why: string | number };
+  "web.shell.chat.retryCountdown": { readonly s: string | number };
+  "web.shell.chat.retryMessage": undefined;
   "web.shell.chat.runtime": undefined;
+  "web.shell.chat.runtimeReady": undefined;
+  "web.shell.chat.runtimeUnavailable": undefined;
   "web.shell.chat.send": undefined;
+  "web.shell.chat.sendDisabledEmpty": undefined;
+  "web.shell.chat.sendDisabledSending": undefined;
   "web.shell.chat.sendFailed": { readonly why: string | number };
   "web.shell.chat.slashClear": undefined;
   "web.shell.chat.slashCompact": undefined;
@@ -13722,14 +13809,17 @@ export interface Messages {
   "web.shell.chat.slashModel": undefined;
   "web.shell.chat.slashPlan": undefined;
   "web.shell.chat.slashTitle": undefined;
+  "web.shell.chat.startingSession": undefined;
   "web.shell.chat.statusWaiting": undefined;
   "web.shell.chat.steer": undefined;
+  "web.shell.chat.steerHints": undefined;
   "web.shell.chat.steerPlaceholder": undefined;
   "web.shell.chat.steerTag": undefined;
   "web.shell.chat.stop": undefined;
   "web.shell.chat.stopFailed": { readonly why: string | number };
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;
+  "web.shell.chat.tabTitlePlaceholder": undefined;
   "web.shell.chat.telemetryCache": { readonly pct: string | number };
   "web.shell.chat.telemetryCacheTitle": undefined;
   "web.shell.chat.telemetryCached": undefined;
@@ -13747,6 +13837,7 @@ export interface Messages {
   "web.shell.chat.telemetryTurns": { readonly tools: string | number; readonly turns: string | number };
   "web.shell.chat.telemetryUncached": undefined;
   "web.shell.chat.thinking": undefined;
+  "web.shell.chat.thinkingBeforeReply": undefined;
   "web.shell.chat.thoughtHigh": undefined;
   "web.shell.chat.thoughtLevel": undefined;
   "web.shell.chat.thoughtLow": undefined;
@@ -13770,6 +13861,8 @@ export interface Messages {
   "web.shell.chat.toolRunning": undefined;
   "web.shell.chat.toolShell": { readonly id: string | number };
   "web.shell.chat.turnCost": { readonly cost: string | number };
+  "web.shell.chat.turnDuration": { readonly duration: string | number };
+  "web.shell.chat.unreadCount": { readonly n: string | number };
   "web.shell.chat.webExcerpt": undefined;
   "web.shell.fileTree.collapseAllDirs": undefined;
   "web.shell.fileTree.copyAbsPath": undefined;

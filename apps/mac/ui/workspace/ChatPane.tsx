@@ -1,15 +1,26 @@
-import { computed, effect, host, keymap, signal, untracked, View } from "nsh";
+import { cleanup, computed, effect, host, keymap, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
 import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
+import { TextInput } from "../design/Field";
+import { Icon } from "../design/Icon";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
-import { act } from "../infra/bridge";
+import { act, frame } from "../infra/bridge";
 import { readChatPaneParams } from "../infra/hostParams";
 import { formatGenUiAction } from "../infra/rich";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
+import {
+  clearChatDraft,
+  computeDeniedToolSeqs,
+  computeTurnDurations,
+  draftStorageKey,
+  flattenTreeFiles,
+  loadChatDraft,
+  saveChatDraft,
+} from "./chat/chatHelpers";
 import type { SlashAction } from "./chat/slash";
 import {
   asThoughtLevel,
@@ -41,6 +52,7 @@ import {
   type ThoughtLevel,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
+import { ShellIconButton } from "./chrome";
 import { SwarmPanel } from "./SwarmPanel";
 
 function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
@@ -57,7 +69,9 @@ function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
 }
 
 export function WorkspaceChatPane() {
-  const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime } = readChatPaneParams();
+  const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime, title: initialTitle } = readChatPaneParams();
+  const filesFrame = frame("files");
+  const gitFrame = frame("git");
 
   const runtimes = signal<readonly WorkspaceRuntimeOption[]>([]);
   const sessionId = signal<string>(initialSessionId);
@@ -75,9 +89,14 @@ export function WorkspaceChatPane() {
   const steeredSeqs = signal<ReadonlySet<number>>(new Set());
   const pendingInteractions = signal<SessionInteractionRequest[]>([]);
   const pendingPermissions = signal<SessionPermissionRequest[]>([]);
-  const draft = signal("");
+  const draft = signal(loadChatDraft(draftStorageKey(initialSessionId, tabId)));
   const attachedFiles = signal<readonly ComposerFile[]>([]);
   const composerFocused = signal(false);
+  const focusSeq = signal(0);
+  const tabTitle = signal(initialTitle ?? "");
+  const editingTitle = signal(false);
+  const titleDraft = signal("");
+  const expandedKeys = signal<ReadonlyMap<string, boolean>>(new Map());
   const swarm = signal<SessionSwarmState | undefined>(undefined);
   const swarmOpen = signal(false);
   const sending = signal(false);
@@ -86,7 +105,26 @@ export function WorkspaceChatPane() {
   const telemetryOpen = signal(false);
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
   let localSeq = 0;
+  let lastSentText = "";
   const inFlightOptimistic = new Map<number, string>();
+
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushDraft = () => {
+    if (draftTimer !== undefined) {
+      clearTimeout(draftTimer);
+      draftTimer = undefined;
+    }
+    saveChatDraft(draftStorageKey(untracked(sessionId), tabId), untracked(draft));
+  };
+  const scheduleDraftSave = (nextText: string) => {
+    const key = draftStorageKey(untracked(sessionId), tabId);
+    if (draftTimer !== undefined) clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      draftTimer = undefined;
+      saveChatDraft(key, nextText);
+    }, 250);
+  };
+  cleanup(flushDraft);
 
   const hasDraft = computed(() => draft().trim().length > 0);
   const canSend = computed(() => !sending() && (hasDraft() || attachedFiles().length > 0));
@@ -101,6 +139,10 @@ export function WorkspaceChatPane() {
   const effectivePhase = computed((): ChatPhase => (hasAttention() ? "waiting" : phase()));
   const activeProjection = computed(() => chat());
   const shownSteps = computed(() => chat().visibleSteps);
+  const deniedToolSeqs = computed(() => computeDeniedToolSeqs(shownSteps()));
+  const turnDurations = computed(() => computeTurnDurations(shownSteps()));
+  const mentionFiles = computed(() => flattenTreeFiles(filesFrame()?.items ?? []));
+  const currentBranch = computed(() => gitFrame()?.branch);
   const feedItems = computed((): readonly ChatFeedItem[] => {
     const base = chat().feedItems;
     const local = localSteps();
@@ -113,6 +155,12 @@ export function WorkspaceChatPane() {
   const latestTodos = computed(() => chat().latestTodos);
   const telemetry = computed(() => chat().telemetry);
   const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map((activeProjection()?.toolEntries ?? []).map((e) => [e.seq, e])));
+
+  const toggleExpand = (key: string, next: boolean) => {
+    const nextMap = new Map(untracked(expandedKeys));
+    nextMap.set(key, next);
+    expandedKeys.set(nextMap);
+  };
 
   if (host.available()) {
     void fetchWorkspaceRuntimes().then((list) => {
@@ -254,6 +302,7 @@ export function WorkspaceChatPane() {
     } else if (info !== undefined && info.effortLevels.length === 0) {
       thoughtLevel.set(undefined);
     }
+    clearChatDraft(draftStorageKey("", tabId));
     sessionId.set(ws.id);
     if (host.available() && tabId > 0) {
       act({ type: "bind_chat_session", tab_id: tabId, session_id: ws.id, runtime: ws.session.runtime });
@@ -261,9 +310,13 @@ export function WorkspaceChatPane() {
     return ws.id;
   };
 
-  /** Pasted images are kept as attachments right away; their tiles show in the composer until sent. */
+  /** Pasted images are kept as attachments right away; non-image files are surfaced rather than silently dropped. */
   const pasteFiles = async (files: readonly File[]) => {
-    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) {
+        errorText.set(t("web.shell.chat.nonImageDropped", { name: file.name || "file" }));
+        continue;
+      }
       const res = await keepPastedImage(file);
       if (res.ok) attachedFiles.set([...untracked(attachedFiles), res.file]);
       else errorText.set(t("web.shell.chat.pasteFailed", { why: res.reason }));
@@ -278,16 +331,25 @@ export function WorkspaceChatPane() {
     attachedFiles.set([...prev, picked]);
   };
 
-  const send = async () => {
-    const rawDraft = untracked(draft);
+  const updateDraft = (value: string) => {
+    draft.set(value);
+    scheduleDraftSave(value);
+  };
+
+  const send = async (overrideText?: string) => {
+    const rawDraft = overrideText ?? untracked(draft);
     const text = rawDraft.trim();
-    const files = untracked(attachedFiles);
+    const files = overrideText !== undefined ? [] : untracked(attachedFiles);
     if ((text.length === 0 && files.length === 0) || untracked(sending)) return;
+    if (text.length > 0) lastSentText = text;
     errorText.set(undefined);
     sending.set(true);
     const isSteer = untracked(effectivePhase) === "working";
-    draft.set("");
-    attachedFiles.set([]);
+    if (overrideText === undefined) {
+      draft.set("");
+      flushDraft();
+      attachedFiles.set([]);
+    }
     const seq = --localSeq;
     const displayText = text.length > 0 ? text : `[${files.map((f) => f.name).join(", ")}]`;
     inFlightOptimistic.set(seq, displayText);
@@ -314,8 +376,11 @@ export function WorkspaceChatPane() {
           steeredSeqs.set(next);
         }
       }
-      if (untracked(draft) === "") draft.set(rawDraft);
-      if (untracked(attachedFiles).length === 0 && files.length > 0) attachedFiles.set(files);
+      if (overrideText === undefined && untracked(draft) === "") {
+        draft.set(rawDraft);
+        flushDraft();
+      }
+      if (overrideText === undefined && untracked(attachedFiles).length === 0 && files.length > 0) attachedFiles.set(files);
     };
 
     try {
@@ -447,13 +512,59 @@ export function WorkspaceChatPane() {
     else errorText.set(t("web.shell.chat.modeFailed", { why: res.reason }));
   };
 
+  const lastUserMessageText = (): string | undefined => {
+    const steps = untracked(shownSteps);
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      const step = steps[i];
+      if (step?.type === "user/message" && step.text.trim().length > 0) return step.text;
+    }
+    return lastSentText || undefined;
+  };
+
+  const recallLastMessage = () => {
+    const prev = lastUserMessageText();
+    if (!prev) return;
+    updateDraft(prev);
+    focusSeq.set(untracked(focusSeq) + 1);
+  };
+
+  const retryMessage = (step: SessionEvent) => {
+    if (step.type === "user/message") {
+      if (step.text.trim().length > 0) void send(step.text);
+      return;
+    }
+    const steps = untracked(shownSteps);
+    const idx = steps.findIndex((s) => s.seq === step.seq);
+    const upper = idx >= 0 ? idx : steps.length;
+    for (let i = upper - 1; i >= 0; i -= 1) {
+      const prev = steps[i];
+      if (prev?.type === "user/message" && prev.text.trim().length > 0) {
+        void send(prev.text);
+        return;
+      }
+    }
+  };
+
+  const editMessage = (step: SessionEvent) => {
+    updateDraft(step.text);
+    focusSeq.set(untracked(focusSeq) + 1);
+  };
+
+  const retryError = () => {
+    errorText.set(undefined);
+    const prev = lastUserMessageText();
+    if (prev) void send(prev);
+  };
+
   /** A fresh conversation in this tab: the old session stays in history, the tab binds to none until the next send. */
   const startOver = () => {
     const previous = untracked(sessionId);
     if (previous) void closeWorkspaceSession(previous);
+    clearChatDraft(draftStorageKey(previous, tabId));
     sessionId.set("");
     chat.set(EMPTY_CHAT);
     localSteps.set([]);
+    expandedKeys.set(new Map());
     pendingPermissions.set([]);
     pendingInteractions.set([]);
     commands.set([]);
@@ -491,8 +602,64 @@ export function WorkspaceChatPane() {
     return keymap.bind("escape", () => swarmOpen.set(false), { when: "always" });
   });
 
+  const startRename = () => {
+    titleDraft.set(untracked(tabTitle) || currentRuntimeLabel() || t("web.shell.chat.title"));
+    editingTitle.set(true);
+  };
+  const commitRename = () => {
+    const next = untracked(titleDraft).trim();
+    if (next.length > 0) tabTitle.set(next);
+    editingTitle.set(false);
+  };
+
   return (
     <View testID="workspace-chat-pane" class="min-h-0 flex-1 bg-page">
+      <View testID="chat-pane-header" class="h-8 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3">
+        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+          <If
+            when={editingTitle()}
+            else={
+              <View class="min-w-0 flex-row items-center gap-1">
+                <Text testID="chat-pane-title" class="truncate text-xs font-medium text-ink">
+                  {tabTitle() || t("web.shell.chat.title")}
+                </Text>
+                <ShellIconButton compact testID="chat-pane-rename" icon="edit" size={11} label={t("web.shell.chat.renameTab")} onPress={startRename} />
+              </View>
+            }
+          >
+            <TextInput
+              testID="chat-pane-title-input"
+              value={titleDraft()}
+              onInput={(v) => titleDraft.set(v)}
+              onSubmit={commitRename}
+              placeholder={t("web.shell.chat.tabTitlePlaceholder")}
+              accessibilityLabel={t("web.shell.chat.tabTitlePlaceholder")}
+              class="h-6 min-w-32 max-w-56"
+              wide={false}
+            />
+            <ShellIconButton compact testID="chat-pane-rename-save" icon="check" size={11} label={t("web.shell.chat.renameTab")} onPress={commitRename} />
+          </If>
+        </View>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <If when={repo ?? (cwd || undefined)}>
+            {(loc) => (
+              <View testID="chat-pane-cwd" class="max-w-44 flex-row items-center gap-1 rounded-sm bg-side px-1.5 py-0.5">
+                <Icon name="folder" size={10} tone="muted" />
+                <Text class="truncate font-mono text-2xs text-muted">{loc()}</Text>
+              </View>
+            )}
+          </If>
+          <If when={currentBranch()}>
+            {(branch) => (
+              <View testID="chat-pane-branch" class="max-w-32 flex-row items-center gap-1 rounded-sm bg-side px-1.5 py-0.5">
+                <Icon name="branch" size={10} tone="muted" />
+                <Text class="truncate font-mono text-2xs text-muted">{branch()}</Text>
+              </View>
+            )}
+          </If>
+        </View>
+      </View>
+
       <If when={swarmOpen() && swarm() !== undefined}>
         <SwarmPanel sessionId={sessionId()} swarm={swarm()!} onClose={() => swarmOpen.set(false)} />
       </If>
@@ -503,9 +670,25 @@ export function WorkspaceChatPane() {
         steeredSeqs={steeredSeqs()}
         effectivePhase={effectivePhase()}
         toolEntriesBySeq={toolEntriesBySeq()}
+        deniedToolSeqs={deniedToolSeqs()}
+        turnDurations={turnDurations()}
+        expandedKeys={expandedKeys()}
+        onToggleExpand={toggleExpand}
         pendingPermissions={pendingPermissions()}
         pendingInteractions={pendingInteractions()}
         responding={responding()}
+        repo={repo}
+        cwd={cwd || undefined}
+        branch={currentBranch()}
+        runtimeLabel={currentRuntimeLabel()}
+        runtimeAvailable={currentRuntime()?.available}
+        onPickExample={(text) => {
+          updateDraft(text);
+          focusSeq.set(untracked(focusSeq) + 1);
+        }}
+        onRetryMessage={retryMessage}
+        onEditMessage={editMessage}
+        onRetryError={retryError}
         onDiagramPress={(ev) => richPreview.set({ kind: "mermaid", source: ev.source })}
         onGenUiAction={handleGenUiAction}
         onRespondPermission={(requestId, decision, message) => void answerPermission(requestId, decision, message)}
@@ -515,19 +698,24 @@ export function WorkspaceChatPane() {
       <ChatComposer
         errorText={errorText()}
         onClearError={() => errorText.set(undefined)}
+        onRetryError={retryError}
         latestTodos={latestTodos()}
         effectivePhase={effectivePhase()}
+        sending={sending()}
         composerFocused={composerFocused()}
+        focusSeq={focusSeq()}
         onComposerFocusChange={(focused) => composerFocused.set(focused)}
         attachedFiles={attachedFiles()}
         onRemoveAttachment={(path) => attachedFiles.set(attachedFiles().filter((item) => item.path !== path))}
         onPickAttachment={() => void pickAttachment()}
         onPasteFiles={(files) => void pasteFiles(files)}
         draft={draft()}
-        onDraftChange={(value) => draft.set(value)}
+        onDraftChange={updateDraft}
         canSend={canSend()}
         onSend={() => void send()}
         onStop={() => void stop()}
+        onRecallLastMessage={recallLastMessage}
+        mentionFiles={mentionFiles()}
         sessionId={sessionId()}
         runtime={runtime()}
         runtimes={runtimes()}

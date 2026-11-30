@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -33,7 +33,7 @@ import {
 } from "../chatSession";
 import { ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
-import { EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
+import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
 
 function actionIconFor(action: SessionEvent["action"]): IconName {
   if (action !== undefined && action in actionIcon) return actionIcon[action];
@@ -135,49 +135,27 @@ function onKeyChange(key: () => string | number, reset: () => void) {
   });
 }
 
-function CopyTextButton(props: { text: string }) {
-  const copied = signal(false);
-  let resetTimer: ReturnType<typeof setTimeout> | undefined;
-  const clearReset = () => {
-    if (resetTimer !== undefined) {
-      clearTimeout(resetTimer);
-      resetTimer = undefined;
-    }
+/** Uses panel-level expand state when provided so recycled `<List>` cells keep user toggles. */
+function useExpandState(
+  key: () => string,
+  expandedKeys: () => ReadonlyMap<string, boolean> | undefined,
+  onToggleExpand: () => ((key: string, next: boolean) => void) | undefined,
+): [() => boolean | undefined, (next: boolean) => void] {
+  const local = signal<boolean | undefined>(undefined);
+  onKeyChange(key, () => local.set(undefined));
+  const read = () => {
+    const map = expandedKeys();
+    return map !== undefined ? map.get(key()) : local();
   };
-  cleanup(clearReset);
-  onKeyChange(
-    () => props.text,
-    () => {
-      clearReset();
-      copied.set(false);
-    },
-  );
-  const copy = () => {
-    void Clipboard.writeText(props.text).then(
-      () => {
-        copied.set(true);
-        clearReset();
-        resetTimer = setTimeout(() => {
-          resetTimer = undefined;
-          copied.set(false);
-        }, 1_500);
-      },
-      () => undefined,
-    );
+  const write = (next: boolean) => {
+    const cb = onToggleExpand();
+    if (cb !== undefined) cb(key(), next);
+    else local.set(next);
   };
-  return (
-    <ShellIconButton
-      compact
-      icon={copied() ? "check" : "copy"}
-      tone={copied() ? "ok-ink" : undefined}
-      size={11}
-      label={copied() ? t("web.shell.chat.copied") : t("web.shell.chat.copy")}
-      onPress={copy}
-    />
-  );
+  return [read, write];
 }
 
-function DurationPill(props: { durationMs?: number | undefined }) {
+export function DurationPill(props: { durationMs?: number | undefined }) {
   const duration = computed(() => formatDurationMs(props.durationMs));
   return (
     <If when={duration()}>
@@ -190,7 +168,7 @@ function DurationPill(props: { durationMs?: number | undefined }) {
   );
 }
 
-function LiveDurationPill(props: { startedAt: number }) {
+export function LiveDurationPill(props: { startedAt: number }) {
   const now = useNow(1_000);
   const elapsed = computed(() => Math.max(0, now() - props.startedAt));
   return <DurationPill durationMs={elapsed()} />;
@@ -312,12 +290,20 @@ export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; re
   );
 }
 
-export function ThinkingBlock(props: { step: SessionEvent; durationMs?: number | undefined; running?: boolean | undefined; embedded?: boolean | undefined }) {
-  const open = signal(false);
-  onKeyChange(
-    () => props.step.seq,
-    () => open.set(false),
+export function ThinkingBlock(props: {
+  step: SessionEvent;
+  durationMs?: number | undefined;
+  running?: boolean | undefined;
+  embedded?: boolean | undefined;
+  expandedKeys?: ReadonlyMap<string, boolean> | undefined;
+  onToggleExpand?: ((key: string, next: boolean) => void) | undefined;
+}) {
+  const [toggled, setToggled] = useExpandState(
+    () => `thinking:${props.step.seq}`,
+    () => props.expandedKeys,
+    () => props.onToggleExpand,
   );
+  const open = computed(() => toggled() ?? false);
   const preview = computed(() => thinkingPreview(props.step.text));
   const embedded = () => props.embedded === true;
   return (
@@ -326,7 +312,7 @@ export function ThinkingBlock(props: { step: SessionEvent; durationMs?: number |
         role="button"
         testID={`chat-thinking-toggle-${props.step.seq}`}
         accessibilityState={{ expanded: open() }}
-        onPress={() => open.set(!open())}
+        onPress={() => setToggled(!open())}
         class={
           embedded()
             ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2.5 pl-4 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
@@ -382,11 +368,14 @@ export function ToolCallCard(props: {
   durationMs?: number | undefined;
   embedded?: boolean | undefined;
   projected?: ChatToolStepProjection | undefined;
+  denied?: boolean | undefined;
+  expandedKeys?: ReadonlyMap<string, boolean> | undefined;
+  onToggleExpand?: ((key: string, next: boolean) => void) | undefined;
 }) {
-  const toggled = signal<boolean>();
-  onKeyChange(
-    () => props.step.seq,
-    () => toggled.set(undefined),
+  const [toggled, setToggled] = useExpandState(
+    () => `tool:${props.step.seq}`,
+    () => props.expandedKeys,
+    () => props.onToggleExpand,
   );
   // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
   const target = computed(() => props.projected?.target);
@@ -434,13 +423,22 @@ export function ToolCallCard(props: {
   };
   const embedded = () => props.embedded === true;
   const running = () => props.step.ok === undefined;
+  const denied = () => props.denied === true;
   // A plan the user kept planning ended its call as an error; that is a decision, not a failure.
-  const failed = () => props.step.ok === false && plan() === undefined;
+  const failed = () => props.step.ok === false && plan() === undefined && !denied();
   // One line until asked; a failure opens, and a running command opens once it prints, so its output streams in view.
   const images = computed(() => props.step.attachments ?? []);
   const open = computed(() => toggled() ?? (failed() || images().length > 0 || (running() && (command()?.output.length ?? 0) > 0)));
-  const statusText = () => (running() ? t("web.shell.chat.toolRunning") : failed() ? t("web.shell.chat.toolFailed") : t("web.shell.chat.toolOk"));
+  const statusText = () =>
+    running()
+      ? t("web.shell.chat.toolRunning")
+      : denied()
+        ? t("web.shell.chat.permissionDenied")
+        : failed()
+          ? t("web.shell.chat.toolFailed")
+          : t("web.shell.chat.toolOk");
   const iconTone = () => {
+    if (denied()) return "warn-ink";
     if (failed()) return "berry";
     if (running()) return "water";
     const checklist = todo();
@@ -455,7 +453,7 @@ export function ToolCallCard(props: {
           role="button"
           testID={`chat-tool-toggle-${props.step.seq}`}
           accessibilityState={{ expanded: open() }}
-          onPress={() => toggled.set(!open())}
+          onPress={() => setToggled(!open())}
           class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         >
           <View
@@ -488,10 +486,13 @@ export function ToolCallCard(props: {
             <If when={running()} else={<DurationPill durationMs={props.durationMs} />}>
               <LiveDurationPill startedAt={props.step.time} />
             </If>
-            <If when={running()} else={<Icon name={failed() ? "cross" : "check"} size={12} tone={failed() ? "berry" : "faint"} />}>
+            <If
+              when={running()}
+              else={<Icon name={denied() ? "lock" : failed() ? "cross" : "check"} size={12} tone={denied() ? "warn-ink" : failed() ? "berry" : "faint"} />}
+            >
               <Dot tone="water" size={6} ring={false} />
             </If>
-            <Text class={`text-2xs ${failed() ? "text-berry" : running() ? "text-water" : "text-faint"}`}>{statusText()}</Text>
+            <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : running() ? "text-water" : "text-faint"}`}>{statusText()}</Text>
           </View>
         </View>
         <If when={target()}>
@@ -652,13 +653,22 @@ export function ActivityGroup(props: {
   item: Extract<ChatFeedItem, { kind: "activity" }>;
   working: boolean;
   toolEntries?: ReadonlyMap<number, ChatToolStepProjection> | undefined;
+  deniedToolSeqs?: ReadonlySet<number> | undefined;
+  expandedKeys?: ReadonlyMap<string, boolean> | undefined;
+  onToggleExpand?: ((key: string, next: boolean) => void) | undefined;
 }) {
-  const toggled = signal<boolean>();
-  onKeyChange(
-    () => props.item.key,
-    () => toggled.set(undefined),
+  const [toggled, setToggled] = useExpandState(
+    () => `activity:${props.item.key}`,
+    () => props.expandedKeys,
+    () => props.onToggleExpand,
   );
   const autoOpen = computed(() => props.item.summary.runningCount > 0 || props.item.summary.failedCount > 0 || (props.item.trailing && props.working));
+  // Once an activity group opens while running, keep it open after completion unless the user collapses it.
+  effect(() => {
+    if (autoOpen() && untracked(toggled) === undefined) {
+      setToggled(true);
+    }
+  });
   const open = computed(() => toggled() ?? autoOpen());
   const running = () => props.item.summary.runningCount > 0 || (props.item.trailing && props.working);
   const failed = () => props.item.summary.failedCount > 0;
@@ -670,7 +680,7 @@ export function ActivityGroup(props: {
         role="button"
         testID={`chat-activity-toggle-${props.item.key}`}
         accessibilityState={{ expanded: open() }}
-        onPress={() => toggled.set(!open())}
+        onPress={() => setToggled(!open())}
         class="min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
         <View
@@ -770,10 +780,25 @@ export function ActivityGroup(props: {
             {(entry, index) => (
               <View testID={`chat-step-${entry().step.seq}`}>
                 <If when={entry().step.type === "assistant/thinking"}>
-                  <ThinkingBlock step={entry().step} durationMs={entry().durationMs} running={running() && index() === props.item.steps.length - 1} embedded />
+                  <ThinkingBlock
+                    step={entry().step}
+                    durationMs={entry().durationMs}
+                    running={running() && index() === props.item.steps.length - 1}
+                    embedded
+                    expandedKeys={props.expandedKeys}
+                    onToggleExpand={props.onToggleExpand}
+                  />
                 </If>
                 <If when={entry().step.type === "tool/call"}>
-                  <ToolCallCard step={entry().step} durationMs={entry().durationMs} embedded projected={props.toolEntries?.get(entry().step.seq)} />
+                  <ToolCallCard
+                    step={entry().step}
+                    durationMs={entry().durationMs}
+                    embedded
+                    projected={props.toolEntries?.get(entry().step.seq)}
+                    denied={props.deniedToolSeqs?.has(entry().step.seq)}
+                    expandedKeys={props.expandedKeys}
+                    onToggleExpand={props.onToggleExpand}
+                  />
                 </If>
                 <If when={entry().step.type === "memory/recalled"}>
                   <MemoryRecalledRow step={entry().step} embedded />
@@ -792,11 +817,14 @@ export function SubagentGroup(props: {
   item: Extract<ChatFeedItem, { kind: "subagent" }>;
   working: boolean;
   toolEntries?: ReadonlyMap<number, ChatToolStepProjection> | undefined;
+  deniedToolSeqs?: ReadonlySet<number> | undefined;
+  expandedKeys?: ReadonlyMap<string, boolean> | undefined;
+  onToggleExpand?: ((key: string, next: boolean) => void) | undefined;
 }) {
-  const toggled = signal<boolean>();
-  onKeyChange(
-    () => props.item.key,
-    () => toggled.set(undefined),
+  const [toggled, setToggled] = useExpandState(
+    () => `subagent:${props.item.task.seq}`,
+    () => props.expandedKeys,
+    () => props.onToggleExpand,
   );
   const open = computed(() => toggled() ?? props.item.task.ok === false);
   const brief = computed(() => {
@@ -812,7 +840,7 @@ export function SubagentGroup(props: {
         role="button"
         testID={`chat-subagent-toggle-${props.item.task.seq}`}
         accessibilityState={{ expanded: open() }}
-        onPress={() => toggled.set(!open())}
+        onPress={() => setToggled(!open())}
         class="min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
         <View
@@ -860,10 +888,24 @@ export function SubagentGroup(props: {
                 {(entry) => (
                   <View testID={`chat-step-${entry().step.seq}`}>
                     <If when={entry().step.type === "assistant/thinking"}>
-                      <ThinkingBlock step={entry().step} durationMs={entry().durationMs} embedded />
+                      <ThinkingBlock
+                        step={entry().step}
+                        durationMs={entry().durationMs}
+                        embedded
+                        expandedKeys={props.expandedKeys}
+                        onToggleExpand={props.onToggleExpand}
+                      />
                     </If>
                     <If when={entry().step.type === "tool/call"}>
-                      <ToolCallCard step={entry().step} durationMs={entry().durationMs} embedded projected={props.toolEntries?.get(entry().step.seq)} />
+                      <ToolCallCard
+                        step={entry().step}
+                        durationMs={entry().durationMs}
+                        embedded
+                        projected={props.toolEntries?.get(entry().step.seq)}
+                        denied={props.deniedToolSeqs?.has(entry().step.seq)}
+                        expandedKeys={props.expandedKeys}
+                        onToggleExpand={props.onToggleExpand}
+                      />
                     </If>
                     <If when={entry().step.type === "memory/recalled"}>
                       <MemoryRecalledRow step={entry().step} embedded />
@@ -997,7 +1039,16 @@ export function InteractionCard(props: { interaction: SessionInteractionRequest;
   );
 }
 
-export function PermissionCard(props: { permission: SessionPermissionRequest; busy: boolean; onRespond: (decision: SessionPermissionDecision) => void }) {
+export function PermissionCard(props: {
+  permission: SessionPermissionRequest;
+  busy: boolean;
+  onRespond: (decision: SessionPermissionDecision, message?: string) => void;
+}) {
+  const reason = signal("");
+  onKeyChange(
+    () => props.permission.requestId,
+    () => reason.set(""),
+  );
   // Rust reads the input (`permission_preview`); the card never shows the raw JSON.
   const preview = computed(() => coreBridge()?.permissionPreview?.(props.permission.tool, props.permission.input ?? null) ?? undefined);
   return (
@@ -1017,13 +1068,21 @@ export function PermissionCard(props: { permission: SessionPermissionRequest; bu
         <Text class="text-sm text-ink">{props.permission.summary}</Text>
       </If>
       <If when={preview()}>{(p) => <PermissionPreview preview={p()} />}</If>
+      <TextInput
+        testID={`chat-permission-reason-${props.permission.requestId}`}
+        value={reason()}
+        onInput={(v) => reason.set(v)}
+        placeholder={t("web.shell.chat.permissionDenyReasonPlaceholder")}
+        accessibilityLabel={t("web.shell.chat.permissionDenyReasonPlaceholder")}
+        wide={false}
+      />
       <View class="flex-row items-center justify-end gap-1.5">
         <Button
           tone="danger"
           size="compact"
           testID={`chat-permission-deny-${props.permission.requestId}`}
           disabled={props.busy}
-          onPress={() => props.onRespond("deny")}
+          onPress={() => props.onRespond("deny", reason().trim() || undefined)}
         >
           {t("web.shell.chat.permissionDeny")}
         </Button>

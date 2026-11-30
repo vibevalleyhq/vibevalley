@@ -53,3 +53,19 @@ test("permission cards read as a command line or key/value lines, never raw JSON
   await app.press("id:chat-permission-once-p-bash");
   await app.waitFor("text:p-bash:allowOnce");
 });
+
+test("terminal block exposes command copy button, errors classify and retry, and denied tools show Denied", async () => {
+  const app = await feed();
+  expect(app.count("id:chat-tool-terminal-copy")).toBe(1);
+  expect(app.shows(`id:chat-error-category-9 >> text:${t("web.shell.chat.errorCategoryRateLimit")}`)).toBe(true);
+  expect(app.count("id:chat-retry-countdown-8")).toBe(1);
+  expect(app.shows(`id:chat-permission-resolved-10 >> text:${t("web.shell.chat.permissionDenied")}`)).toBe(true);
+  expect(app.shows(`id:chat-tool-11 >> text:${t("web.shell.chat.permissionDenied")}`)).toBe(true);
+
+  await app.press("id:chat-error-retry-9");
+  await app.waitFor("text:retry-error");
+
+  await app.type("id:chat-permission-reason-p-fetch", "unsafe url");
+  await app.press("id:chat-permission-deny-p-fetch");
+  await app.waitFor("text:p-fetch:deny:unsafe url");
+});

@@ -126,6 +126,7 @@ export function SectionHead(props: {
 export function ShellIconButton(props: {
   label: string;
   tooltip?: string;
+  testID?: string | undefined;
   icon: IconName;
   onPress: () => void;
   danger?: boolean;
@@ -143,6 +144,7 @@ export function ShellIconButton(props: {
   };
   return (
     <Button
+      testID={props.testID}
       disabled={props.disabled}
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}

@@ -1,9 +1,10 @@
-import { computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { computed, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Input, Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
 
+import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { motionClass, popupTransition } from "../../design/motion";
@@ -22,6 +23,8 @@ import type {
 import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
+import { applyMention, classifyChatError, errorCategoryLabel, filterMentionFiles, mentionQuery, type MentionFileItem } from "./chatHelpers";
+import { MentionMenu } from "./MentionMenu";
 import { type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
 import { SlashMenu } from "./SlashMenu";
 import { TelemetryPopover } from "./TelemetryPopover";
@@ -53,9 +56,12 @@ function chatModeOf(mode: SessionPermissionMode): ChatMode {
 export function ChatComposer(props: {
   readonly errorText: string | undefined;
   readonly onClearError: () => void;
+  readonly onRetryError?: (() => void) | undefined;
   readonly latestTodos: TodoChecklist | undefined;
   readonly effectivePhase: ChatPhase;
+  readonly sending?: boolean | undefined;
   readonly composerFocused: boolean;
+  readonly focusSeq?: number | undefined;
   readonly onComposerFocusChange: (focused: boolean) => void;
   readonly attachedFiles: readonly ComposerFile[];
   readonly onRemoveAttachment: (path: string) => void;
@@ -67,6 +73,8 @@ export function ChatComposer(props: {
   readonly canSend: boolean;
   readonly onSend: () => void;
   readonly onStop: () => void;
+  readonly onRecallLastMessage?: (() => void) | undefined;
+  readonly mentionFiles?: readonly MentionFileItem[] | undefined;
   readonly sessionId: string;
   readonly runtime: string;
   readonly runtimes: readonly WorkspaceRuntimeOption[];
@@ -91,19 +99,37 @@ export function ChatComposer(props: {
   readonly commands: readonly SessionSlashCommand[];
   readonly onSlashAction: (action: SlashAction) => void;
 }) {
+  let inputRef: InputRef | undefined;
   const modelMenuOpen = signal(false);
   const chatMode = computed(() => chatModeOf(props.permissionMode));
   const slashText = computed(() => slashQuery(props.draft));
+  const slashDismissed = signal(false);
   const slashOptions = computed((): readonly SlashItem[] => {
     const query = slashText();
     return query === undefined ? [] : slashItems(props.commands, query);
   });
-  const slashOpen = computed(() => props.composerFocused && slashText() !== undefined);
+  const slashOpen = computed(() => props.composerFocused && !slashDismissed() && slashText() !== undefined);
   const slashActive = signal(0);
   effect(() => {
     slashText();
+    slashDismissed.set(false);
     slashActive.set(0);
   });
+
+  const mentionText = computed(() => mentionQuery(props.draft));
+  const mentionDismissed = signal(false);
+  const mentionOptions = computed((): readonly MentionFileItem[] => {
+    const query = mentionText();
+    return query === undefined ? [] : filterMentionFiles(props.mentionFiles ?? [], query);
+  });
+  const mentionOpen = computed(() => props.composerFocused && !slashOpen() && !mentionDismissed() && mentionText() !== undefined);
+  const mentionActive = signal(0);
+  effect(() => {
+    mentionText();
+    mentionDismissed.set(false);
+    mentionActive.set(0);
+  });
+
   const pickSlash = (item: SlashItem) => {
     if (item.action === undefined) {
       props.onDraftChange(`/${item.name} `);
@@ -113,10 +139,24 @@ export function ChatComposer(props: {
     if (item.action === "model") modelMenuOpen.set(true);
     else props.onSlashAction(item.action);
   };
+  const pickMention = (item: MentionFileItem) => {
+    props.onDraftChange(
+      applyMention(
+        untracked(() => props.draft),
+        item.path,
+      ),
+    );
+    queueMicrotask(() => inputRef?.focus());
+  };
   const moveSlash = (step: number) => {
     const count = untracked(slashOptions).length;
     if (count === 0) return;
     slashActive.set((untracked(slashActive) + step + count) % count);
+  };
+  const moveMention = (step: number) => {
+    const count = untracked(mentionOptions).length;
+    if (count === 0) return;
+    mentionActive.set((untracked(mentionActive) + step + count) % count);
   };
   effect(() => {
     if (!slashOpen()) return;
@@ -128,12 +168,46 @@ export function ChatComposer(props: {
           const item = untracked(slashOptions).at(untracked(slashActive));
           if (item !== undefined) pickSlash(item);
         },
-        escape: () => props.onDraftChange(""),
+        escape: () => slashDismissed.set(true),
       },
       { when: "always" },
     );
   });
-  /** Enter picks the highlighted command while the menu is open, else sends. */
+  effect(() => {
+    if (!mentionOpen()) return;
+    return keymap.bind(
+      {
+        up: () => moveMention(-1),
+        down: () => moveMention(1),
+        tab: () => {
+          const item = untracked(mentionOptions).at(untracked(mentionActive));
+          if (item !== undefined) pickMention(item);
+        },
+        escape: () => mentionDismissed.set(true),
+      },
+      { when: "always" },
+    );
+  });
+  const isEmpty = computed(() => props.draft.length === 0);
+  const canRecallUp = computed(() => props.composerFocused && isEmpty() && !slashOpen() && !mentionOpen() && props.onRecallLastMessage !== undefined);
+  effect(() => {
+    if (!canRecallUp()) return;
+    return keymap.bind("up", () => props.onRecallLastMessage?.(), { when: "always" });
+  });
+  const canEscStop = computed(() => props.effectivePhase === "working" && !slashOpen() && !mentionOpen());
+  effect(() => {
+    if (!canEscStop()) return;
+    return keymap.bind("escape", () => props.onStop(), { when: "always" });
+  });
+  effect(() => keymap.bind("cmd+l", () => inputRef?.focus(), { when: "always" }));
+  const initialFocusSeq = untracked(() => props.focusSeq ?? 0);
+  effect(() => {
+    const seq = props.focusSeq ?? 0;
+    if (seq > initialFocusSeq) {
+      queueMicrotask(() => inputRef?.focus());
+    }
+  });
+  /** Enter picks the highlighted command or file mention while a menu is open, else sends. */
   const submit = () => {
     if (untracked(slashOpen)) {
       const item = untracked(slashOptions).at(untracked(slashActive));
@@ -142,8 +216,19 @@ export function ChatComposer(props: {
         return;
       }
     }
+    if (untracked(mentionOpen)) {
+      const item = untracked(mentionOptions).at(untracked(mentionActive));
+      if (item !== undefined) {
+        pickMention(item);
+        return;
+      }
+    }
     props.onSend();
   };
+  const sendTooltip = computed(() => {
+    if (props.canSend) return props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send");
+    return props.sending === true ? t("web.shell.chat.sendDisabledSending") : t("web.shell.chat.sendDisabledEmpty");
+  });
   const runtimeOptions = computed((): readonly { value: string; label: string; disabled?: boolean }[] =>
     props.runtimes.map((r) => ({ value: r.id, label: r.name, disabled: !r.available })),
   );
@@ -157,10 +242,25 @@ export function ChatComposer(props: {
         {(err) => (
           <View testID="chat-error" class="flex-row items-center gap-1.5 rounded-md bg-bad-soft px-2.5 py-1">
             <Icon name="cross" size={12} tone="berry" />
+            <View class="rounded-sm bg-page px-1.5 py-px">
+              <Text class="text-2xs font-semibold text-berry">{errorCategoryLabel(classifyChatError(err()))}</Text>
+            </View>
             <Text class="min-w-0 flex-1 text-xs text-berry">{err()}</Text>
+            <If when={props.onRetryError !== undefined}>
+              <Button size="compact" testID="chat-composer-error-retry" onPress={() => props.onRetryError?.()}>
+                {t("web.shell.chat.retryMessage")}
+              </Button>
+            </If>
             <ShellIconButton compact icon="close" size={10} label={t("web.shell.palette.footer.close")} onPress={props.onClearError} />
           </View>
         )}
+      </If>
+
+      <If when={props.effectivePhase === "starting"}>
+        <View testID="chat-starting-badge" class="flex-row items-center gap-1.5 px-1">
+          <Dot tone="water" size={6} ring={false} />
+          <Text class="text-2xs font-medium text-water">{t("web.shell.chat.startingSession")}</Text>
+        </View>
       </If>
 
       <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
@@ -168,6 +268,9 @@ export function ChatComposer(props: {
       <View testID="chat-composer-card" class={`rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
         <If when={slashOpen()}>
           <SlashMenu items={slashOptions()} active={slashActive()} onPick={pickSlash} />
+        </If>
+        <If when={mentionOpen()}>
+          <MentionMenu items={mentionOptions()} active={mentionActive()} onPick={pickMention} />
         </If>
         <If when={props.attachedFiles.length > 0}>
           <View testID="chat-composer-attachments" class="flex-row flex-wrap items-center gap-1.5 border-b border-line px-3 pt-2.5 pb-2">
@@ -206,6 +309,7 @@ export function ChatComposer(props: {
         </If>
 
         <Input
+          ref={(r) => (inputRef = r)}
           multiline
           submitBehavior="submit"
           pasteBehavior="insert"
@@ -420,8 +524,8 @@ export function ChatComposer(props: {
             <View
               role="button"
               testID="chat-send"
-              accessibilityLabel={props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send")}
-              tooltip={<Bubble text={props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send")} />}
+              accessibilityLabel={sendTooltip()}
+              tooltip={<Bubble text={sendTooltip()} />}
               disabled={!props.canSend}
               onPress={props.onSend}
               class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
@@ -435,6 +539,10 @@ export function ChatComposer(props: {
           </View>
         </View>
       </View>
+
+      <Text testID="chat-composer-hints" class="px-1 text-2xs text-faint">
+        {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
+      </Text>
     </View>
   );
 }
