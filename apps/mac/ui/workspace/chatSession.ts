@@ -2,8 +2,6 @@ import type {
   ActivitySummary,
   BoardTextToken,
   ChatFeedItem,
-  ChatSessionProjection,
-  EventTokens,
   Priority,
   RuntimeInfo as ProtocolRuntimeInfo,
   SessionChildStep,
@@ -24,7 +22,6 @@ import type {
   SessionWorkspace,
   TodoChecklist,
   TodoStep,
-  ToolDetails,
 } from "@vibevalley/protocol";
 import { PriorityValues } from "@vibevalley/protocol";
 
@@ -38,8 +35,6 @@ export {
   type ActivitySummary,
   type BoardTextToken,
   type ChatFeedItem,
-  type ChatSessionProjection,
-  type EventTokens,
   type SessionChildStep,
   type SessionEvent,
   type SessionInteractionRequest,
@@ -56,7 +51,6 @@ export {
   type SessionWorkspace,
   type TodoChecklist,
   type TodoStep,
-  type ToolDetails,
 };
 
 export interface ComposerFile {

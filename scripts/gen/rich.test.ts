@@ -85,7 +85,7 @@ describe("crates/rich/src SSOT rich contract generator", () => {
     });
     expect(core?.fns.find((f) => f.name === "parseCompareSpec")).toMatchObject({
       params: [{ name: "raw", rustType: "String" }],
-      ret: "Option<String>",
+      ret: "Option<Wire<CompareSpec>>",
     });
   });
 
@@ -136,6 +136,7 @@ describe("crates/rich/src SSOT rich contract generator", () => {
             #[module(flat)]
             impl Bridge {
                 pub fn run(a: String, mid: Option<String>, b: f64, tail: Option<u32>) -> Option<String> { todo!() }
+                pub fn tokens(text: String, spec: Wire<CompareSpec>) -> Wire<Vec<BoardTextToken>> { todo!() }
             }
 
             pub fn registry() -> Registry {
@@ -156,6 +157,9 @@ describe("crates/rich/src SSOT rich contract generator", () => {
     expect(out).toContain("onTap?: (event: DemoEventPayload) => void;");
     expect(out).toContain("onClose?: () => void;");
     expect(out).toContain("run: (a: string, mid: string | null | undefined, b: number, tail?: number | null) => string | null;");
+    // A Wire<…> is the generated contract type of the same name, imported from the protocol package.
+    expect(out).toContain("tokens: (text: string, spec: CompareSpec) => BoardTextToken[];");
+    expect(out).toContain('import type { BoardTextToken, CompareSpec } from "@vibevalley/protocol";');
     expect(camel("r#type")).toBe("type");
     expect(camel("state_json")).toBe("stateJson");
   });

@@ -102,6 +102,7 @@
 | `spentText` | `base/format.ts` |  |
 | `messageOf` | `base/format.ts` | What a thrown or rejected value says: an Error's message, anything else as text. |
 | `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short `spanText` of @vibevalley/protocol/rules. |
+| `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
 | `spelled` | `base/search.ts` | The text holds the query, ignoring case, or spells it in pinyin; query is lower case. |
@@ -239,16 +240,6 @@
 | `searchParam` | `router/search.ts` | One value of a search key, read with `schema`: a key given twice does not decode. |
 | `search` | `router/search.ts` |  |
 | `localizeRuntimeError` | `runtimeError.ts` | Maps raw English runtime API-key errors (e.g. `no API key is set for the model`) into localized copy with a Settings link. |
-| `stepLimit` | `sessionRuns.ts` | The steps kept for one session's log in the page. |
-| `parseJsonObject` | `sessionRuns.ts` |  |
-| `firstStringField` | `sessionRuns.ts` |  |
-| `firstPositiveInt` | `sessionRuns.ts` |  |
-| `mergeSteps` | `sessionRuns.ts` | Merges incoming steps by `(seq, revision)` in JS (matching `vibevalley_core::trajectory::merge_steps`), |
-| `shownEvents` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops run/result wrappers (matching `vibevalley_core::trajectory::shown_events`). |
-| `visibleChatSteps` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops non-chat lifecycle/prompt wrappers (matching `vibevalley_core::trajectory::visible_chat_steps`). |
-| `extractToolTarget` | `sessionRuns.ts` | Extracts the target file path, line number, and diff capability from a tool step (matching `vibevalley_core::trajectory::extract_tool_target`). |
-| `computeTelemetry` | `sessionRuns.ts` | Aggregates token usage, context fill, turns, and tool counts across a session's steps (matching `vibevalley_core::trajectory::compute_telemetry`). |
-| `formatTokens` | `sessionRuns.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `useSaveSettings` | `settings.ts` | Saves, and the settings the server answers with are the cached ones from then on. |
 | `useUpdates` | `settings.ts` | The desktop's own update as it is now and as it changes (Host.update); undefined where the host is not updated from |
 | `createSignal` | `solid.ts` |  |
