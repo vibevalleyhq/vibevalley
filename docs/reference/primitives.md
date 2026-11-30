@@ -72,6 +72,7 @@
 | `numberText` | `base/format.ts` | A whole number without its .0, as the server writes ids and counts. |
 | `momentText` | `base/format.ts` | A moment as a date and a time of day. |
 | `shortMomentText` | `base/format.ts` | A compact timestamp: HH:MM today, M/D HH:MM earlier this year, YYYY/M/D HH:MM before that. |
+| `dateClockText` | `base/format.ts` | A date + clock timestamp that always includes month/day (M/D HH:MM this year, YYYY/M/D HH:MM otherwise). |
 | `yuan` | `base/format.ts` |  |
 | `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
