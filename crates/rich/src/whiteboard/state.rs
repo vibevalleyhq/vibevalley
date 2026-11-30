@@ -135,13 +135,23 @@ pub(super) struct SelectionSummary {
     pub(super) sticker: Option<String>,
 }
 
+/// The props the remote-sync effect last applied, to tell which of them changed.
+#[derive(Default)]
+pub(super) struct SyncedInputs {
+    board: SharedString,
+    presences: SharedString,
+    collab: SharedString,
+    seq: i64,
+    title: SharedString,
+}
+
 #[derive(Clone)]
 pub(super) struct WbState {
     pub(super) props: VvWhiteboardProps,
     pub(super) cx: Scope<VvWhiteboardEvent>,
     pub(super) controller: Rc<RefCell<WhiteboardController>>,
     pub(super) replica: Rc<RefCell<WhiteboardLoroReplica>>,
-    pub(super) last_sync: Rc<RefCell<(SharedString, SharedString, SharedString, i64, SharedString)>>,
+    pub(super) last_sync: Rc<RefCell<SyncedInputs>>,
     pub(super) store_presences: Rc<RefCell<Vec<Presence>>>,
     pub(super) emit_throttle: Rc<RefCell<PresenceEmitThrottle>>,
     pub(super) anim_timer: Rc<RefCell<Option<Spawned<()>>>>,
@@ -216,13 +226,10 @@ impl WbState {
             cx,
             controller: Rc::new(RefCell::new(WhiteboardController::default())),
             replica: Rc::new(RefCell::new(WhiteboardLoroReplica::new())),
-            last_sync: Rc::new(RefCell::new((
-                SharedString::default(),
-                SharedString::default(),
-                SharedString::default(),
-                i64::MIN,
-                SharedString::default(),
-            ))),
+            last_sync: Rc::new(RefCell::new(SyncedInputs {
+                seq: i64::MIN,
+                ..SyncedInputs::default()
+            })),
             store_presences: Rc::new(RefCell::new(Vec::new())),
             emit_throttle: Rc::new(RefCell::new(PresenceEmitThrottle::default())),
             anim_timer,
@@ -579,13 +586,19 @@ impl WbState {
 
             let (entries_changed, presences_changed, collab_changed) = {
                 let mut prev = st.last_sync.borrow_mut();
-                let ec = prev.0 != board_raw || prev.3 != seq || prev.4 != title;
-                let pc = prev.1 != presences_raw;
-                let cc = prev.2 != collab_raw;
+                let ec = prev.board != board_raw || prev.seq != seq || prev.title != title;
+                let pc = prev.presences != presences_raw;
+                let cc = prev.collab != collab_raw;
                 if !ec && !pc && !cc {
                     return;
                 }
-                *prev = (board_raw.clone(), presences_raw.clone(), collab_raw.clone(), seq, title.clone());
+                *prev = SyncedInputs {
+                    board: board_raw.clone(),
+                    presences: presences_raw.clone(),
+                    collab: collab_raw.clone(),
+                    seq,
+                    title: title.clone(),
+                };
                 (ec, pc, cc)
             };
 
