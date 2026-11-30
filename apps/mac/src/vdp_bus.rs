@@ -18,10 +18,9 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use vibevalley_protocol::{
-    HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpRequest, VdpTarget, VdpUiBounds,
+    HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpPerfReport, VdpRequest, VdpTarget, VdpUiBounds,
     VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpUiProbeError, VdpUiProbeResponse, VdpWireMessage,
 };
-pub use vibevalley_protocol::{VdpLongTaskSample, VdpPerfReport, VdpViewCommitSample};
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
 const REMOTE_CALL_DEFAULT_TIMEOUT_MS: u64 = 10_000;
