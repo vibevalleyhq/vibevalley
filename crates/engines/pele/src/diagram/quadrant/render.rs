@@ -142,10 +142,10 @@ pub fn render_quadrant(model: &QuadrantModel, ctx: &RenderContext<'_>) -> Render
         ctx.theme.fg()
     );
     let mut quadrants = String::new();
-    for k in 0..4 {
+    for (k, quadrant) in model.quadrants.iter().enumerate() {
         let x = if k == 0 || k == 3 { left + w - tile_w } else { left };
         let y = if k < 2 { top } else { top + h - tile_h };
-        let text = make_label(model.quadrants[k].as_ref(), quadrant_size, tile_w - 16.0);
+        let text = make_label(quadrant.as_ref(), quadrant_size, tile_w - 16.0);
         let cx = x + tile_w / 2.0;
         let cy = if has_points { y + text_top + text.height / 2.0 } else { y + tile_h / 2.0 };
         taken.extend_from_slice(&[cx - text.width / 2.0, cy - text.height / 2.0, cx + text.width / 2.0, cy + text.height / 2.0]);

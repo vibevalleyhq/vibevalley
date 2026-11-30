@@ -24,22 +24,22 @@ path = "tests/widget_sandbox.rs"
 
 [dependencies]
 base64 = { workspace = true }
-nsh-base = { version = "0.7.1", default-features = false, features = ["editor", "rich-editor"] }
-nsh-core = { version = "0.7.1", default-features = false, features = ["svg"] }
+nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
+nsh-core = { workspace = true, features = ["svg"] }
 percent-encoding = { workspace = true }
 quick-xml = { workspace = true }
-ratex-font = "0.1.15"
-ratex-layout = "0.1.15"
-ratex-parser = "0.1.15"
-ratex-types = "0.1.15"
+ratex-font = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-parser = "0.1.16"
+ratex-types = "0.1.16"
 roxmltree = { workspace = true }
-rquickjs = { package = "quickjs-jit", version = "0.14.2" }
+rquickjs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-ttf-parser = "0.25"
-usvg = "0.46.0"
+ttf-parser = { workspace = true }
+usvg = { workspace = true, features = ["default"] }
 vibevalley-core = { path = "../core", features = ["collab"] }
 vibevalley-i18n = { path = "../i18n" }
 vibevalley-kit = { workspace = true }
@@ -50,6 +50,6 @@ vibevalley-typst = { workspace = true }
 zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
-nsh-core = { version = "0.7.1", features = ["declarations"] }
-nsh-js = { version = "0.7.1", default-features = false }
-resvg = { version = "0.46.0", default-features = false, features = ["text"] }
+nsh-core = { workspace = true, features = ["declarations"] }
+nsh-js = { version = "0.7.2", default-features = false }
+resvg = { workspace = true, features = ["text"] }

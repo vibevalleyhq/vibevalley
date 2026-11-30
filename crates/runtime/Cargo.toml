@@ -61,9 +61,9 @@ vibevalley-oar = { workspace = true }
 axum = { workspace = true }
 futures-util = { workspace = true }
 jiff = { workspace = true }
-nix = { version = "0.32.0", features = ["signal", "process"] }
+nix = { workspace = true }
 parking_lot = { workspace = true }
-proptest = "1.12.0"
+proptest = { workspace = true }
 reqwest = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }

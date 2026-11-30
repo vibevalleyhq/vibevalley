@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-grep-matcher = "0.1.9"
-grep-regex = "0.1.14"
-grep-searcher = "0.1.17"
-ignore = "0.4.34"
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = { workspace = true }
 notify = "8.2.2"
 nucleo-matcher = "0.3.1"
 thiserror = { workspace = true }

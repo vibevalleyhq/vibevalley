@@ -263,10 +263,7 @@ fn should_keep_row(row: &Row, policy: Option<&HostIslandAgentPolicy>, trigger: H
         }
         HostIslandAgentVisibility::Pinned | HostIslandAgentVisibility::Normal => {}
     }
-    if trigger == HostIslandTriggerMode::AlertsOnly && row.tone == "working" && !row.needs_human {
-        return false;
-    }
-    true
+    !(trigger == HostIslandTriggerMode::AlertsOnly && row.tone == "working" && !row.needs_human)
 }
 
 fn active_assignment_agent(issue: &Issue) -> Option<String> {
