@@ -82,7 +82,7 @@ if [ "$with_diorama" -eq 1 ] && [ -x "$here/diorama.sh" ]; then
   VIBEVALLEY_ASSETS_REPO="$assets_repo" bash "$here/diorama.sh"
 fi
 
-# Regenerate macOS 4-channel app icons, .icns bundles, favicons, and Papertrails DMG background
+# Regenerate macOS 4-channel app icons, .icns bundles and favicons (the DMG background is a hand-made static file)
 if [ -f "$assets_repo/dist/brand/app-icon.png" ]; then
   echo "==> Running mac-branding.ts from $assets_repo/dist/brand..."
   (cd "$root" && vpx scripts/gen/mac-branding.ts --raw-dir "$assets_repo/dist/brand")

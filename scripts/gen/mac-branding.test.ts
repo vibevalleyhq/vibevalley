@@ -55,7 +55,7 @@ describe("mac-branding", () => {
   });
 
   if (process.platform === "darwin") {
-    it("generates all channel icons, icns bundles, and 144 DPI dmg background", () => {
+    it("generates all channel icons, icns bundles and favicons", () => {
       const dir = mkdtempSync(join(tmpdir(), "vv-branding-test-"));
       try {
         const rawDir = join(dir, "raw");
@@ -64,7 +64,7 @@ describe("mac-branding", () => {
         mkdirSync(rawDir, { recursive: true });
         writeFileSync(join(rawDir, "app-icon.png"), makeSolidPng(64, 64, 120, 180, 90));
 
-        expect(generateMacBranding(rawDir, outDir, false, iconsDir)).toBe(0);
+        expect(generateMacBranding(rawDir, outDir, iconsDir)).toBe(0);
 
         for (const name of ["appicon-release.png", "appicon-alpha.png", "appicon-beta.png", "appicon-dev.png"]) {
           const path = join(outDir, name);
@@ -87,13 +87,7 @@ describe("mac-branding", () => {
           expect(iconInfo).toContain(`pixelWidth: ${dim}`);
           expect(iconInfo).toContain(`pixelHeight: ${dim}`);
         }
-
-        const dmg = join(outDir, "dmg-background.png");
-        expect(existsSync(dmg)).toBe(true);
-        const dmgInfo = execFileSync("sips", ["-g", "pixelWidth", "-g", "pixelHeight", "-g", "dpiWidth", dmg], { encoding: "utf8" });
-        expect(dmgInfo).toContain("pixelWidth: 1360");
-        expect(dmgInfo).toContain("pixelHeight: 880");
-        expect(dmgInfo).toContain("dpiWidth: 144");
+        expect(existsSync(join(outDir, "dmg-background.png"))).toBe(false);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

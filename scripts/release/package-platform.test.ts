@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
 import { localUpdateFeedUrl, parseProfileArg, resolvePackageOptions } from "./build.ts";
-import { buildFinderLayoutScript } from "./dmg-layout.ts";
+import { buildFinderLayoutScript, dmgWindowLayout } from "./dmg-layout.ts";
 import {
   channelBundleId,
   channelBundleName,
@@ -68,6 +68,28 @@ test("channel helpers resolve bundle names, bundle IDs, icons, and DMG backgroun
   }
   expect(dmgBackgroundFile).toBe("apps/mac/resources/dmg-background.png");
   expect(existsSync(join(root, dmgBackgroundFile))).toBe(true);
+});
+
+/** Width, height and pixels per metre from a PNG's IHDR and pHYs chunks. */
+function pngGeometry(png: Buffer): { width: number; height: number; perMetre: number | undefined } {
+  let perMetre: number | undefined;
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    const type = png.toString("ascii", at + 4, at + 8);
+    if (type === "pHYs" && png[at + 16] === 1) perMetre = png.readUInt32BE(at + 8);
+    if (type === "IDAT") break;
+    at += 12 + length;
+  }
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20), perMetre };
+}
+
+test("the hand-made DMG background is the Finder window at 2x and 144 DPI", () => {
+  const [x1, y1, x2, y2] = dmgWindowLayout.bounds;
+  const png = readFileSync(resolve(import.meta.dirname, "../..", dmgBackgroundFile));
+  const { width, height, perMetre } = pngGeometry(png);
+  expect({ width, height }).toEqual({ width: (x2 - x1) * 2, height: (y2 - y1) * 2 });
+  // 144 dots per inch is 5669 per metre; Finder shows a 2x image at its point size only with this set.
+  expect(perMetre).toBe(5669);
 });
 
 test("buildFinderLayoutScript targets channel bundle name and exact Retina window coordinates", () => {
