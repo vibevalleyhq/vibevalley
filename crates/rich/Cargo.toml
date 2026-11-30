@@ -6,6 +6,15 @@ license.workspace = true
 autotests = false
 description = "Native Rust rich UI set and rendering engines for VibeValley on nsh 0.7.1"
 
+[features]
+default = []
+ts-gen = ["nsh-core/declarations"]
+
+[[example]]
+name = "export_rich_meta"
+path = "examples/export_rich_meta.rs"
+required-features = ["ts-gen"]
+
 [[test]]
 name = "suite"
 path = "tests/suite.rs"

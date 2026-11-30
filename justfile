@@ -213,11 +213,11 @@ gen-icons-check:
 
 [group('gen')]
 gen-rich:
-    vpx scripts/gen/rich.ts
+    cargo xtask rich --write
 
 [group('gen')]
 gen-rich-check:
-    vpx scripts/gen/rich.ts --check
+    cargo xtask rich
 
 [group('gen')]
 gen-tokens:

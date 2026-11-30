@@ -12,10 +12,45 @@ use serde::de::DeserializeOwned;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wire<T>(pub T);
 
+/// Converts a Rust `std::any::type_name::<T>()` path for a [`Wire`] type into its TypeScript name.
+pub(crate) fn wire_ts_type(rust_name: &str) -> String {
+    let trimmed = rust_name.trim();
+    if let Some(inner) = strip_generic(trimmed, "Vec") {
+        let item = wire_ts_type(inner);
+        return if item.contains('|') || item.contains('&') {
+            format!("({item})[]")
+        } else {
+            format!("{item}[]")
+        };
+    }
+    if let Some(inner) = strip_generic(trimmed, "Option") {
+        return format!("{} | null", wire_ts_type(inner));
+    }
+    let bare = last_path_segment(trimmed);
+    match bare {
+        "String" | "str" => "string".into(),
+        "bool" => "boolean".into(),
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" | "f32" | "f64" => "number".into(),
+        other => other.into(),
+    }
+}
+
+fn strip_generic<'a>(ty: &'a str, wrapper: &str) -> Option<&'a str> {
+    let open = ty.find('<')?;
+    if !ty.ends_with('>') {
+        return None;
+    }
+    let head = last_path_segment(&ty[..open]);
+    (head == wrapper).then(|| &ty[open + 1..ty.len() - 1])
+}
+
+fn last_path_segment(ty: &str) -> &str {
+    ty.rsplit("::").next().unwrap_or(ty).trim()
+}
+
 impl<T: Serialize + DeserializeOwned> JsValue for Wire<T> {
     fn ts_type(_types: &mut TsTypes) -> String {
-        // rich.gen.ts names the contract type from the Rust source; nsh's own declarations are not read.
-        "unknown".into()
+        wire_ts_type(std::any::type_name::<T>())
     }
 
     fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
