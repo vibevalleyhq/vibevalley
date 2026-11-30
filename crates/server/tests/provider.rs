@@ -67,7 +67,7 @@ fn invalid_connection_changes_are_refused() {
         ("understanding", json!({ "connection": "moss", "model": "moss-image-base-1.0" })),
         ("transcription", json!({ "connection": "moss", "model": "moss-image" })),
         ("image", json!({ "connection": "missing", "model": "moss-image-base-1.0" })),
-        ("image", json!({ "connection": "moss", "model": "moss-transcribe-1.0" })),
+        ("image", json!({ "connection": "moss", "model": "moss-transcribe-diarize-pro" })),
         // Fallback policy referencing an unconfigured connection or duplicate scene is refused.
         (
             "scenePolicies",
@@ -104,7 +104,7 @@ fn capability_inference_tags_deepseek_minimax_moss_openai_and_anthropic() {
         vec![ModelCapability::Tts]
     );
     assert_eq!(
-        infer_model_capabilities(ProviderConnectionAdapter::Moss, "moss-transcribe-1.0"),
+        infer_model_capabilities(ProviderConnectionAdapter::Moss, "moss-transcribe-diarize-pro"),
         vec![ModelCapability::Asr]
     );
     assert_eq!(

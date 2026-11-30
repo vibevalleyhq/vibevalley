@@ -997,13 +997,8 @@ impl Moss {
     }
 
     pub fn prepare_transcription(model: &str, file_id: &str, diarize: Option<bool>, keyterms: Option<&Vec<String>>) -> Result<MossBody, VendorError> {
-        let pro = model.starts_with("moss-transcribe-diarize-pro");
         let terms_ok = keyterms.is_none_or(|k| k.len() <= 20 && k.iter().all(|t| text_ok(t, 30)));
-        if !TRANSCRIPTION_MODELS.contains(&model)
-            || !audio_id(file_id)
-            || !terms_ok
-            || (!pro && (diarize == Some(true) || keyterms.is_some_and(|k| !k.is_empty())))
-        {
+        if !TRANSCRIPTION_MODELS.contains(&model) || !audio_id(file_id) || !terms_ok {
             return Err(invalid_input());
         }
         let mut b = json!({ "model": model, "file_id": file_id, "response_format": "json", "async": true, "stream": false });
