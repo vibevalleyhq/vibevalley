@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "agent.list",
+        doc: "",
         module: "agent",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.validate",
+        doc: "The issues of each profile as it would be dispatched now; a draft not saved yet too.",
         module: "agent",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.create",
+        doc: "Create allocates an identity; callers with an existing identity use save.",
         module: "agent",
         about: &[],
         can: &[Caller::User],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.update",
+        doc: "",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.register",
+        doc: "Idempotently register or update an external coding agent teammate with a W-XX code.",
         module: "agent",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.delete",
+        doc: "",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.previewDelete",
+        doc: "What delete would do, refused as it would be; nothing changes.",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.template.list",
+        doc: "The templates a profile can be installed from: the built-in ones, then those added on this machine.",
         module: "agent",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.template.install",
+        doc: "A new profile from a template; installing one again makes another.",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.template.update",
+        doc: "A profile made again from its template's version now.",
         module: "agent",
         about: &["agent"],
         can: &[Caller::User],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.template.add",
+        doc: "A template folder on this machine copied in beside the built-in ones; nothing is installed.",
         module: "agent",
         about: &["path"],
         can: &[Caller::User],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "agent.template.delete",
+        doc: "An added template gone; the profiles installed from it stay.",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "skill.list",
+        doc: "",
         module: "agent",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "skill.create",
+        doc: "Create allocates an identity; callers with an existing identity use save.",
         module: "agent",
         about: &[],
         can: &[Caller::User],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "skill.update",
+        doc: "",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "skill.delete",
+        doc: "",
         module: "agent",
         about: &["id"],
         can: &[Caller::User],

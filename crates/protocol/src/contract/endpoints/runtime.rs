@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "runtime.list",
+        doc: "",
         module: "runtime",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.refresh",
+        doc: "",
         module: "runtime",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.setting.update",
+        doc: "",
         module: "runtime",
         about: &["id"],
         can: &[Caller::User],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcp.list",
+        doc: "",
         module: "runtime",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcp.install",
+        doc: "",
         module: "runtime",
         about: &["host"],
         can: &[Caller::User],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcp.uninstall",
+        doc: "",
         module: "runtime",
         about: &["host"],
         can: &[Caller::User],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcpServer.list",
+        doc: "",
         module: "runtime",
         about: &["host"],
         can: &[Caller::User, Caller::Remote],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcpServer.save",
+        doc: "",
         module: "runtime",
         about: &["host"],
         can: &[Caller::User],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcpServer.toggle",
+        doc: "",
         module: "runtime",
         about: &["host"],
         can: &[Caller::User],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "runtime.mcpServer.remove",
+        doc: "",
         module: "runtime",
         about: &["host"],
         can: &[Caller::User],

@@ -18,7 +18,6 @@
     "ui:gallery": "vpx scripts/audit/ui-gallery.ts",
     "patrol": "vpx scripts/audit/patrol.ts",
     "vdp": "vpx scripts/vdp/run.ts",
-    "api:client": "vpx scripts/gen/api-client.ts",
     "i18n:gen": "vpx scripts/gen/i18n.ts gen",
     "nsh:install": "sh scripts/release/install-nsh.sh 0.7.1",
     "branding:dmg": "vpx scripts/gen/mac-branding.ts --dmg-only",

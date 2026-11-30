@@ -73,7 +73,7 @@ CI 只在 Linux 上运行：PR 标题与正文、`vp check`、`docs:verify`、�
 
 ## 改形状、规则和表
 
-- **形状**：改 `crates/protocol/src/contract/<概念>.rs`，运行 `cargo xtask protocol --write` 重写 `packages/protocol` 的 `shapes.gen.ts` 与 `endpoints.gen.ts`；页面要解码它的，同改手写的 `schema.ts` 和 `api.ts`（各自的测试对着生成物查）；改接口后再运行 `vp run api:client` 和 `vp run capabilities`。
+- **形状**：改 `crates/protocol/src/contract/<概念>.rs`（端点改 `contract/endpoints/`），运行 `cargo xtask protocol --write` 重写 `packages/protocol` 的 `shapes.gen.ts`、`schema.gen.ts`、`endpoints.gen.ts` 与 `client.gen.ts`；TS 侧不再手改任何形状；改接口后再运行 `vp run capabilities`。
 - **规则**：服务端的规则是 `crates/core` 或所属模块里的纯函数，页面的在所属包里，在旁边的测试里用手写的例子写出改了的行为。
 - **表和查询。** 服务端模块共用 `ServerDb`（双后端 SQLite + PostgreSQL，实体与迁移在 `crates/server/src/db/{entities,migration}/`），表名沿用「模块_概念」。宿主 `state.db` 在 [宿主存储](apps/mac/crates/workspace/src/store/mod.rs) 使用 `SeaORM` + `SeaQuery` 实体与建表迁移（[schema.rs](apps/mac/crates/workspace/src/store/schema.rs)），修改后跑 `cargo test -p vibevalley-workspace` 验证。
 - **旧名字**：`vp run names:verify` 检查代码与词典中的废弃命名；重命名后将旧名登记到 `scripts/docs/stale-names.ts`。

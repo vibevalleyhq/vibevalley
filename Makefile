@@ -9,7 +9,7 @@ help:
 	@printf '%s\n' \
 		'  fmt              cargo fmt --all && vp check --fix --deny-warnings' \
 		'  i18n             vp run i18n:gen && vpx scripts/gen/i18n.ts check' \
-		'  gen              protocol-write + api:client + capabilities + primitives + icons:gen + i18n' \
+		'  gen              protocol-write + capabilities + primitives + icons:gen + i18n' \
 		'  rust             cargo xtask check' \
 		'  rust-clippy      cargo clippy --workspace --all-targets -- -D warnings' \
 		'  rust-test        cargo nextest run --profile fast [PKG=<crate>]' \
@@ -50,7 +50,7 @@ fmt:
 i18n:
 	vp run i18n:gen && vpx scripts/gen/i18n.ts check
 gen:
-	$(MAKE) protocol-write && vp run api:client && vp run capabilities && vpx scripts/gen/primitives.ts && vp run icons:gen && $(MAKE) i18n
+	$(MAKE) protocol-write && vp run capabilities && vpx scripts/gen/primitives.ts && vp run icons:gen && $(MAKE) i18n
 rust:
 	cargo xtask check
 rust-clippy:

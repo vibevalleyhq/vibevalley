@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 
 use ts_rs::{Config, TS};
 
+#[path = "typescript_api.rs"]
+mod api;
 #[path = "typescript_zod.rs"]
 mod zod;
 
@@ -242,33 +244,9 @@ fn string_union(decl: &str) -> Option<Vec<&str>> {
 
 const BUILTIN: &[&str] = &["Array", "Record", "Partial", "Branded", "Readonly"];
 
-/// Every `shapes.gen.ts`, `schema.gen.ts`, and `endpoints.gen.ts`, as (path from the repository root, contents).
+/// Every `shapes.gen.ts`, and `schema.gen.ts`, `endpoints.gen.ts` and `client.gen.ts`, as (path from the repository root, contents).
 pub fn files() -> Vec<(String, String)> {
-    let mut out = shape_and_schema_files();
-    out.push(("packages/protocol/src/endpoints.gen.ts".to_owned(), endpoint_table()));
-    out
-}
-
-/// The endpoint table the server serves, for `api.test.ts` to hold `api.ts`'s to: op, who may call it, what it is
-/// about, its dry run.
-fn endpoint_table() -> String {
-    let quote = |s: &str| format!("\"{s}\"");
-    let list = |items: Vec<String>| format!("[{}]", items.join(", "));
-    let mut out = String::from(HEADER);
-    out.push_str("export const servedEndpoints = [\n");
-    for e in crate::contract::ENDPOINTS {
-        let can = list(e.can.iter().map(|c| quote(c.as_str())).collect());
-        let about = list(e.about.iter().map(|a| quote(a)).collect());
-        let dry = e.dry_run.map_or(String::new(), |d| format!(", dryRun: {}", quote(d)));
-        out.push_str(&format!("  {{ op: {}, can: {can}, about: {about}{dry} }},\n", quote(e.op)));
-    }
-    out.push_str("] as const;\n\nexport const servedSubscriptions = [\n");
-    for s in crate::contract::SUBSCRIPTIONS {
-        let can = list(s.can.iter().map(|c| quote(c.as_str())).collect());
-        out.push_str(&format!("  {{ name: {}, can: {can} }},\n", quote(s.name)));
-    }
-    out.push_str("] as const;\n");
-    out
+    shape_and_schema_files()
 }
 
 const HEADER: &str = "// Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.\n\n";
@@ -350,6 +328,12 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
         out_files.push((format!("packages/protocol/src/{}/shapes.gen.ts", m.name), out));
     }
     out_files.push(zod::emit_schema_file(&modules, HEADER, BRAND_NAMES).unwrap_or_else(|e| panic!("{e}")));
+    out_files.extend(api::emit_api_files(&home, HEADER));
+    let mut barrel = String::from(HEADER);
+    for m in &modules {
+        barrel.push_str(&format!("export * from \"./{}/shapes.gen\";\n", m.name));
+    }
+    out_files.push(("packages/protocol/src/shapes.gen.ts".to_owned(), barrel));
     out_files
 }
 

@@ -8,6 +8,7 @@ mod t {
 pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     SubscriptionSpec {
         name: "channel.follow",
+        doc: "What changed in a channel after the revision after, then each change from now on, each the message as it now is.",
         module: "channel",
         can: &[Caller::User, Caller::Remote],
         payload: "ChannelFollowPayload",
@@ -15,6 +16,7 @@ pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     },
     SubscriptionSpec {
         name: "channel.reports",
+        doc: "The turn reports in any channel after the one with this id (by message id, which sorts by time), or the newest when absent, then each report from now on.",
         module: "channel",
         can: &[Caller::User, Caller::Remote],
         payload: "ChannelReportsPayload",
@@ -22,6 +24,7 @@ pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     },
     SubscriptionSpec {
         name: "note.follow",
+        doc: "A note directory's collaborative file changes after this seq, then each commit from now on.",
         module: "note",
         can: &[Caller::User, Caller::Remote],
         payload: "NoteFollowPayload",
@@ -29,6 +32,7 @@ pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     },
     SubscriptionSpec {
         name: "note.suggestion.follow",
+        doc: "A note's suggestions as they now are, then the whole list after each change.",
         module: "note",
         can: &[Caller::User, Caller::Remote],
         payload: "NoteSuggestionFollowPayload",
@@ -36,6 +40,7 @@ pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     },
     SubscriptionSpec {
         name: "note.presence.follow",
+        doc: "A note's ephemeral live presence peers as a snapshot, then incremental upserts and removals.",
         module: "note",
         can: &[Caller::User, Caller::Remote],
         payload: "NotePresenceFollowRequest",
@@ -43,6 +48,7 @@ pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     },
     SubscriptionSpec {
         name: "session.watch",
+        doc: "One session's state, pending permissions/interactions, and live trajectory events after afterSeq.",
         module: "session",
         can: &[Caller::User, Caller::Remote],
         payload: "SessionWatchPayload",
@@ -50,6 +56,7 @@ pub const SUBSCRIPTIONS: &[SubscriptionSpec] = &[
     },
     SubscriptionSpec {
         name: "issue.watch",
+        doc: "",
         module: "issue",
         can: &[Caller::User, Caller::Remote],
         payload: "IssueGetInput",

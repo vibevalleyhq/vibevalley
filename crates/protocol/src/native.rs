@@ -8,6 +8,7 @@ use crate::wire::{Caller, Endpoint, Op};
 pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "media.input.file",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -17,6 +18,7 @@ pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.uploadFile",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -28,6 +30,7 @@ pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
     // authorizes authenticated remote read-only downloads through this spec.
     Endpoint {
         op: "attachment.file",
+        doc: "",
         module: "attachment",
         about: &[],
         can: &[Caller::User, Caller::Remote],

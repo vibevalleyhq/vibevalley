@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "cron.create",
+        doc: "",
         module: "cron",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "cron.list",
+        doc: "",
         module: "cron",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "cron.update",
+        doc: "Only what the body gives changes.",
         module: "cron",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "cron.delete",
+        doc: "",
         module: "cron",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "cron.previewDelete",
+        doc: "What delete would do, refused as it would be; nothing changes.",
         module: "cron",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],

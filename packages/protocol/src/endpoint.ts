@@ -262,8 +262,5 @@ export interface Endpoint {
   readonly dryRun?: keyof Handlers;
 }
 
-/** An endpoint's input: the ids it is about, and its body's fields beside them. */
-export const input = (ids: z.ZodRawShape, body?: z.ZodObject): z.ZodObject => z.object({ ...ids, ...(body ? body.shape : {}) });
-
 /** The fields an endpoint's input takes, what it is about among them; none when it takes nothing. */
 export const fieldsOf = (e: Endpoint): readonly string[] => (e.input === undefined ? [] : Object.keys(e.input.shape));

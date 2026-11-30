@@ -11,71 +11,194 @@
 
 `GET /api/v1/slice/{name}`（`name` 为 `board`、`sessions`、`collab`、`inbox`、`ops` 五个核心切片或独立的 `farm` 画面）、`GET /api/v1/live` 和 `GET /api/v1/events` 不在 `endpoints` 里：用户和连进来的设备都能读；`/slice/{name}` 带 `Accept: application/json` 或 `?once=1` 返回当前 JSON 快照，否则是支持 `Last-Event-ID`／`?after=<seq>` 续读的 SSE，`/live`（别名 `/events`）只推页面要的三种实时 side event。接口都在 `/api/v1` 下；不兼容改动和 v1 的保留见 [接口版本](docs/subsystems/core.md#为什么这样)。
 
-## server
+## agent
 
-服务端本身
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `server.health.get` | 服务端在不在、是哪个版本 | `/api/v1/server/health/get` | ✓ | ✓ |   |   |
-
-## debug
-
-开发者工具：快照、时间线、轨迹、拓扑、故障注入和诊断包导出
+角色：派活时指给谁
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `debug.snapshot` | 读取开发者工具全景快照（概览、路由、覆盖、拓扑、状态缓存与近期时间线） | `/api/v1/debug/snapshot` | ✓ |   |   |   |
-| `debug.timeline.list` | 按通道和游标查询时间线事件 | `/api/v1/debug/timeline/list` | ✓ |   |   |   |
-| `debug.timeline.clear` | 清空开发者工具时间线缓冲区 | `/api/v1/debug/timeline/clear` | ✓ |   |   |   |
-| `debug.trajectory.list` | 列出可检视的执行会话、工作区对话与主助手轨迹摘要 | `/api/v1/debug/trajectory/list` | ✓ |   |   |   |
-| `debug.trajectory.get` | 读取单条执行会话、工作区对话或主助手轨迹详情与原始帧 | `/api/v1/debug/trajectory/get` | ✓ |   |   |   |
-| `debug.trajectory.export` | cap.op.debug.trajectory.export | `/api/v1/debug/trajectory/export` | ✓ |   |   |   |
-| `debug.override.set` | 更新故障注入与延迟覆盖配置 | `/api/v1/debug/override/set` | ✓ |   |   |   |
-| `debug.bundle.export` | 导出脱敏后的本机诊断包 | `/api/v1/debug/bundle/export` | ✓ |   |   |   |
+| `agent.list` | 列出全部角色 | `/api/v1/agent/list` | ✓ | ✓ |   |   |
+| `agent.validate` | 看每份角色现在派活哪里不对，没存的草稿也看 | `/api/v1/agent/validate` | ✓ | ✓ |   |   |
+| `agent.create` | 新建一份角色 | `/api/v1/agent/create` | ✓ |   |   |   |
+| `agent.update` | 改一份角色（整份写入） | `/api/v1/agent/update` | ✓ |   |   |   |
+| `agent.register` | 幂等登记或更新一个外部编程队友并分配稳定 W-XX 编号 | `/api/v1/agent/register` | ✓ | ✓ |   |   |
+| `agent.delete` | 删掉一份角色 | `/api/v1/agent/delete` | ✓ |   |   |   |
+| `agent.previewDelete` | 试删一份角色：说会删掉什么，不真删 | `/api/v1/agent/previewDelete` | ✓ |   |   |   |
+| `agent.template.list` | 列出能装的角色模板：内置的，再是加进来的 | `/api/v1/agent/template/list` | ✓ | ✓ |   |   |
+| `agent.template.install` | 从模板装一份新角色 | `/api/v1/agent/template/install` | ✓ |   |   |   |
+| `agent.template.update` | 照模板现在的版本重做角色，本机的设置留着 | `/api/v1/agent/template/update` | ✓ |   |   |   |
+| `agent.template.add` | 把本机的一个模板文件夹加进来，不装 | `/api/v1/agent/template/add` | ✓ |   |   |   |
+| `agent.template.delete` | 删掉加进来的模板，从它装的角色留着 | `/api/v1/agent/template/delete` | ✓ |   |   |   |
 
-## remote
+## skill
 
-远程访问：开关、局域网直连与可选 Tailscale 监听、设备配对与撤销
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `remote.status` | 查看远程访问状态、局域网 IPv4 / Tailscale 信息与已配对设备 | `/api/v1/remote/status` | ✓ |   |   |   |
-| `remote.enable` | 开启远程访问监听（默认绑定在线 Tailscale IPv4、检测到的局域网 IPv4 或回环地址） | `/api/v1/remote/enable` | ✓ |   |   |   |
-| `remote.disable` | 关闭远程访问监听 | `/api/v1/remote/disable` | ✓ |   |   |   |
-| `remote.pair.create` | 生成 5 分钟有效的一次性配对码与配对深链 | `/api/v1/remote/pair/create` | ✓ |   |   |   |
-| `remote.pair.exchange` | 用一次性配对码交换持久设备令牌 | `/api/v1/remote/pair/exchange` | ✓ | ✓ |   |   |
-| `remote.device.revoke` | 撤销一台已配对设备的访问令牌 | `/api/v1/remote/device/revoke` | ✓ |   |   |   |
-| `remote.whoami` | 查看当前调用者与已配对设备身份 | `/api/v1/remote/whoami` | ✓ | ✓ |   |   |
-
-## machine
-
-设备：本机与远程执行机器
+技能
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `machine.list` | 列出当前可见的本机与远程执行设备 | `/api/v1/machine/list` | ✓ | ✓ |   |   |
+| `skill.list` | 列出全部技能 | `/api/v1/skill/list` | ✓ | ✓ |   |   |
+| `skill.create` | 新建一个技能 | `/api/v1/skill/create` | ✓ |   |   |   |
+| `skill.update` | 改一个技能 | `/api/v1/skill/update` | ✓ |   |   |   |
+| `skill.delete` | 删掉一个技能 | `/api/v1/skill/delete` | ✓ |   |   |   |
 
-## setting
+## runtime
 
-设置：模型、钥匙、目录和别的
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `setting.get` | 看设置 | `/api/v1/setting/get` | ✓ | ✓ |   |   |
-| `setting.validate` | 这些设置会被拒的第一处，不存 | `/api/v1/setting/validate` | ✓ | ✓ |   |   |
-| `setting.update` | 改设置 | `/api/v1/setting/update` | ✓ |   |   |   |
-
-## provider
-
-
+引擎：机器上的编码 agent
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `provider.get` | 读取供应商连接和默认用途，密钥只显示提示 | `/api/v1/provider/get` | ✓ |   |   |   |
-| `provider.update` | 按版本保存供应商连接和默认用途 | `/api/v1/provider/update` | ✓ |   |   |   |
-| `provider.verify` | cap.op.provider.verify | `/api/v1/provider/verify` | ✓ |   |   |   |
-| `provider.voice.list` | 查询指定 MOSS 账号的一页音色，不生成音频 | `/api/v1/provider/voice/list` | ✓ |   |   |   |
+| `runtime.list` | 列出全部引擎 | `/api/v1/runtime/list` | ✓ | ✓ |   |   |
+| `runtime.refresh` | 重新探测一个引擎 | `/api/v1/runtime/refresh` | ✓ | ✓ |   |   |
+| `runtime.setting.update` | 改一个引擎的设置：开关、路径、默认模型、预算 | `/api/v1/runtime/setting/update` | ✓ |   |   |   |
+| `runtime.mcp.list` | cap.op.runtime.mcp.list | `/api/v1/runtime/mcp/list` | ✓ | ✓ |   |   |
+| `runtime.mcp.install` | cap.op.runtime.mcp.install | `/api/v1/runtime/mcp/install` | ✓ |   |   |   |
+| `runtime.mcp.uninstall` | cap.op.runtime.mcp.uninstall | `/api/v1/runtime/mcp/uninstall` | ✓ |   |   |   |
+| `runtime.mcpServer.list` | cap.op.runtime.mcpServer.list | `/api/v1/runtime/mcpServer/list` | ✓ | ✓ |   |   |
+| `runtime.mcpServer.save` | cap.op.runtime.mcpServer.save | `/api/v1/runtime/mcpServer/save` | ✓ |   |   |   |
+| `runtime.mcpServer.toggle` | cap.op.runtime.mcpServer.toggle | `/api/v1/runtime/mcpServer/toggle` | ✓ |   |   |   |
+| `runtime.mcpServer.remove` | cap.op.runtime.mcpServer.remove | `/api/v1/runtime/mcpServer/remove` | ✓ |   |   |   |
+
+## memory
+
+角色的记忆
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `memory.list` | 列出一份角色的记忆：库里的和配置的来源 | `/api/v1/memory/list` | ✓ | ✓ |   |   |
+| `memory.recall` | 看角色对这个仓库和这句话会想起什么 | `/api/v1/memory/recall` | ✓ | ✓ |   |   |
+| `memory.create` | 给一份角色记一条记忆 | `/api/v1/memory/create` | ✓ | ✓ | ✓ | ✓ |
+| `memory.search` | 按字搜记忆，不指定角色就搜全部 | `/api/v1/memory/search` | ✓ | ✓ | ✓ | ✓ |
+| `memory.delete` | 删掉角色的一条记忆 | `/api/v1/memory/delete` | ✓ | ✓ |   |   |
+| `memory.previewDelete` | 试删一条记忆：说会删掉什么，不真删 | `/api/v1/memory/previewDelete` | ✓ | ✓ |   |   |
+
+## repo
+
+仓库：工作区下的 git 仓库
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `repo.pr.submit` | 发布已有本地分支 | `/api/v1/repo/pr/submit` | ✓ |   |   |   |
+| `repo.list` | 列出全部仓库 | `/api/v1/repo/list` | ✓ | ✓ | ✓ |   |
+| `repo.validate` | 新建仓库会被拒的第一处，不真建 | `/api/v1/repo/validate` | ✓ | ✓ |   |   |
+| `repo.create` | 新建一个仓库 | `/api/v1/repo/create` | ✓ | ✓ |   |   |
+| `repo.mount` | cap.op.repo.mount | `/api/v1/repo/mount` | ✓ | ✓ |   |   |
+| `repo.unmount` | cap.op.repo.unmount | `/api/v1/repo/unmount` | ✓ | ✓ |   |   |
+| `repo.language.list` | 仓库用了哪些语言 | `/api/v1/repo/language/list` | ✓ | ✓ |   |   |
+| `repo.template.list` | 仓库的任务模板，按它的栈填好 | `/api/v1/repo/template/list` | ✓ | ✓ |   |   |
+| `repo.activity.get` | 仓库的提交：每天几次、谁提交的 | `/api/v1/repo/activity/get` | ✓ | ✓ |   |   |
+
+## github
+
+GitHub 的检测：gh 装没装、登没登录
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `github.get` | 看 gh 装没装、登没登录 | `/api/v1/github/get` | ✓ | ✓ |   |   |
+| `github.refresh` | 重新检测 GitHub，顺带刷新开着的 PR | `/api/v1/github/refresh` | ✓ | ✓ |   |   |
+
+## session
+
+执行会话
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `session.stop` | 停下执行会话这一轮，执行会话还在 | `/api/v1/session/stop` | ✓ | ✓ | ✓ |   |
+| `session.list` | 列出执行会话，可以只看一份角色的 | `/api/v1/session/list` | ✓ | ✓ | ✓ | ✓ |
+| `session.get` | 看一个执行会话 | `/api/v1/session/get` | ✓ | ✓ |   |   |
+| `session.event.list` | 读一个执行会话的轨迹，从早到晚 | `/api/v1/session/event/list` | ✓ | ✓ |   |   |
+| `session.openWorkspace` | 在工作区目录打开或续接直连对话会话 | `/api/v1/session/openWorkspace` | ✓ | ✓ |   |   |
+| `session.closeWorkspace` | 关闭工作区直连对话会话并回收执行进程 | `/api/v1/session/closeWorkspace` | ✓ | ✓ |   |   |
+| `session.send` | 向直连对话会话发消息（空闲启轮，运行中引导） | `/api/v1/session/send` | ✓ | ✓ |   |   |
+| `session.respondPermission` | 答复会话的工具权限请求 | `/api/v1/session/respondPermission` | ✓ | ✓ |   |   |
+| `session.respondInteraction` | 回复会话的交互式提问 | `/api/v1/session/respondInteraction` | ✓ | ✓ |   |   |
+| `session.setConfig` | 调整工作区会话的模型、推理强度或权限模式 | `/api/v1/session/setConfig` | ✓ | ✓ |   |   |
+| `session.childTranscript` | 读取子代理或协作组员最近的轨迹步骤 | `/api/v1/session/childTranscript` | ✓ | ✓ |   |   |
+| `session.compact` | cap.op.session.compact | `/api/v1/session/compact` | ✓ | ✓ |   |   |
+| `session.runCode` | cap.op.session.runCode | `/api/v1/session/runCode` | ✓ | ✓ |   |   |
+| `session.eval.create` | cap.op.session.eval.create | `/api/v1/session/eval/create` | ✓ | ✓ |   |   |
+| `session.approval.list` | cap.op.session.approval.list | `/api/v1/session/approval/list` | ✓ |   |   |   |
+| `session.approval.resolve` | cap.op.session.approval.resolve | `/api/v1/session/approval/resolve` | ✓ |   |   |   |
+
+## issue
+
+任务：写、改、挪状态、评论、验收
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `issue.conversation.get` | 任务讨论串的位置 | `/api/v1/issue/conversation/get` | ✓ | ✓ |   |   |
+| `issue.comment.create` | 给任务带一句话，交给它最新的执行会话 | `/api/v1/issue/comment/create` | ✓ | ✓ | ✓ |   |
+| `issue.diff.get` | 看任务的改动：提交、文件和 diff | `/api/v1/issue/diff/get` | ✓ | ✓ | ✓ |   |
+| `issue.history.list` | 任务和它们的执行会话历史，缺了记录的也列出 | `/api/v1/issue/history/list` | ✓ | ✓ |   |   |
+| `issue.list` | 列出任务：默认是没关的，新的在前 | `/api/v1/issue/list` | ✓ | ✓ | ✓ |   |
+| `issue.review` | 验收交回来的活：通过或打回；完成另挪状态 | `/api/v1/issue/review` | ✓ | ✓ | ✓ |   |
+| `issue.split` | 把任务拆成子任务，马上开工 | `/api/v1/issue/split` | ✓ | ✓ |   | ✓ |
+| `issue.get` | 看一个任务 | `/api/v1/issue/get` | ✓ | ✓ | ✓ |   |
+| `issue.run.list` | 列出任务的每一轮 | `/api/v1/issue/run/list` | ✓ | ✓ |   |   |
+| `issue.timeline.get` | 任务的时间线和每一轮加起来的花费 | `/api/v1/issue/timeline/get` | ✓ | ✓ |   |   |
+| `issue.create` | 写一张新任务 | `/api/v1/issue/create` | ✓ | ✓ | ✓ |   |
+| `issue.update` | 改一个任务 | `/api/v1/issue/update` | ✓ | ✓ | ✓ |   |
+| `issue.delete` | 删掉一个任务 | `/api/v1/issue/delete` | ✓ | ✓ |   |   |
+| `issue.previewDelete` | 试删一个任务：说会删掉什么，不真删 | `/api/v1/issue/previewDelete` | ✓ | ✓ |   |   |
+| `issue.status.update` | 挪任务的状态：派活、再来一轮、完成或取消 | `/api/v1/issue/status/update` | ✓ | ✓ | ✓ |   |
+| `issue.status.previewUpdate` | 试挪任务的状态：说会发生什么，不动手 | `/api/v1/issue/status/previewUpdate` | ✓ | ✓ | ✓ |   |
+| `issue.refine` | 让一个执行会话读代码，把备选的任务起草好 | `/api/v1/issue/refine` | ✓ | ✓ | ✓ |   |
+| `issue.retro.get` | 按时间窗口统计任务吞吐、阶段耗时、逾期情况、返工率与按仓库、标签、角色分布 | `/api/v1/issue/retro/get` | ✓ | ✓ | ✓ |   |
+| `issue.digest.get` | cap.op.issue.digest.get | `/api/v1/issue/digest/get` | ✓ | ✓ | ✓ |   |
+| `issue.triage.list` | cap.op.issue.triage.list | `/api/v1/issue/triage/list` | ✓ | ✓ | ✓ |   |
+| `issue.triage.suggest` | cap.op.issue.triage.suggest | `/api/v1/issue/triage/suggest` | ✓ | ✓ | ✓ |   |
+| `issue.triage.confirm` | cap.op.issue.triage.confirm | `/api/v1/issue/triage/confirm` | ✓ | ✓ |   |   |
+| `issue.triage.dismiss` | cap.op.issue.triage.dismiss | `/api/v1/issue/triage/dismiss` | ✓ | ✓ |   |   |
+
+## cron
+
+定时任务
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `cron.create` | 新建一个定时任务 | `/api/v1/cron/create` | ✓ | ✓ | ✓ |   |
+| `cron.list` | 列出全部定时任务 | `/api/v1/cron/list` | ✓ | ✓ | ✓ |   |
+| `cron.update` | 改一个定时任务，只改给出的 | `/api/v1/cron/update` | ✓ | ✓ |   |   |
+| `cron.delete` | 删掉一个定时任务 | `/api/v1/cron/delete` | ✓ | ✓ | ✓ |   |
+| `cron.previewDelete` | 试删一个定时任务：说会删掉什么，不真删 | `/api/v1/cron/previewDelete` | ✓ | ✓ | ✓ |   |
+
+## channel
+
+频道和私聊，和里面的消息
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `channel.message.send` | 在频道或串里发一条消息 | `/api/v1/channel/message/send` | ✓ | ✓ |   | ✓ |
+| `channel.create` | 新建一个频道 | `/api/v1/channel/create` | ✓ | ✓ | ✓ |   |
+| `channel.update` | 改一个频道 | `/api/v1/channel/update` | ✓ | ✓ | ✓ |   |
+| `channel.message.list` | 读一个频道的消息，可以往前翻 | `/api/v1/channel/message/list` | ✓ | ✓ | ✓ | ✓ |
+| `channel.markRead` | 标成已读，读到这一条为止 | `/api/v1/channel/markRead` | ✓ | ✓ |   |   |
+| `channel.message.update` | 改你自己发的一条消息，不再通知谁 | `/api/v1/channel/message/update` | ✓ | ✓ |   |   |
+| `channel.message.delete` | 删掉一条消息：字去掉，编号留着 | `/api/v1/channel/message/delete` | ✓ | ✓ |   |   |
+| `channel.message.previewDelete` | 试删一条消息：说会删掉什么，不真删 | `/api/v1/channel/message/previewDelete` | ✓ | ✓ |   |   |
+| `channel.message.search` | 搜消息 | `/api/v1/channel/message/search` | ✓ | ✓ |   |   |
+| `channel.reaction.set` | 给一条消息加上表情，或撤回 | `/api/v1/channel/reaction/set` | ✓ | ✓ |   |   |
+| `channel.pin.set` | 钉住一条消息，或取消钉住 | `/api/v1/channel/pin/set` | ✓ | ✓ |   |   |
+| `channel.pin.list` | 列出频道里钉住的消息，新钉的在前 | `/api/v1/channel/pin/list` | ✓ | ✓ |   |   |
+| `channel.thread.create` | 在一条消息下开话题，已经有就用那个 | `/api/v1/channel/thread/create` | ✓ | ✓ |   |   |
+| `channel.archive.set` | 归档一个频道或取回来，消息留着 | `/api/v1/channel/archive/set` | ✓ | ✓ |   |   |
+| `channel.delete` | 删掉一个频道，连同它的话题和消息 | `/api/v1/channel/delete` | ✓ | ✓ |   |   |
+| `channel.previewDelete` | 试删一个频道：说会删掉什么，不真删 | `/api/v1/channel/previewDelete` | ✓ | ✓ |   |   |
+| `channel.direct.create` | 打开和一份角色的私聊，没有就建 | `/api/v1/channel/direct/create` | ✓ | ✓ |   |   |
+| `channel.notify.set` | 设一个频道的提醒：全部、只在有人 @你 时、不提醒 | `/api/v1/channel/notify/set` | ✓ | ✓ |   |   |
+| `channel.markUnread` | 标成未读，从这一条起 | `/api/v1/channel/markUnread` | ✓ | ✓ |   |   |
+| `channel.list` | 列出全部频道和私聊，默认的在前 | `/api/v1/channel/list` | ✓ | ✓ | ✓ |   |
+| `channel.unread.list` | 列出还没读完的频道和话题，新的在前 | `/api/v1/channel/unread/list` | ✓ | ✓ |   | ✓ |
+
+## connector
+
+连接器：把微信、飞书、QQ 接到频道
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `connector.login` | 登录一个连接器 | `/api/v1/connector/login` | ✓ |   |   |   |
+| `connector.verify` | 交验证码，接着连接器的登录 | `/api/v1/connector/verify` | ✓ |   |   |   |
+| `connector.logout` | 退出一个连接器的登录 | `/api/v1/connector/logout` | ✓ |   |   |   |
+| `connector.channel.set` | 设连接器的消息进哪个频道 | `/api/v1/connector/channel/set` | ✓ |   |   |   |
 
 ## media
 
@@ -120,46 +243,6 @@
 | `library.item.delete` | 从媒体库拿掉一个文件（发过它的消息仍能打开） | `/api/v1/library/item/delete` | ✓ | ✓ |   |   |
 | `library.item.previewDelete` | 试拿掉：说会怎样，不真拿掉 | `/api/v1/library/item/previewDelete` | ✓ | ✓ |   |   |
 
-## channel
-
-频道和私聊，和里面的消息
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `channel.message.send` | 在频道或串里发一条消息 | `/api/v1/channel/message/send` | ✓ | ✓ |   | ✓ |
-| `channel.create` | 新建一个频道 | `/api/v1/channel/create` | ✓ | ✓ | ✓ |   |
-| `channel.update` | 改一个频道 | `/api/v1/channel/update` | ✓ | ✓ | ✓ |   |
-| `channel.message.list` | 读一个频道的消息，可以往前翻 | `/api/v1/channel/message/list` | ✓ | ✓ | ✓ | ✓ |
-| `channel.markRead` | 标成已读，读到这一条为止 | `/api/v1/channel/markRead` | ✓ | ✓ |   |   |
-| `channel.message.update` | 改你自己发的一条消息，不再通知谁 | `/api/v1/channel/message/update` | ✓ | ✓ |   |   |
-| `channel.message.delete` | 删掉一条消息：字去掉，编号留着 | `/api/v1/channel/message/delete` | ✓ | ✓ |   |   |
-| `channel.message.previewDelete` | 试删一条消息：说会删掉什么，不真删 | `/api/v1/channel/message/previewDelete` | ✓ | ✓ |   |   |
-| `channel.message.search` | 搜消息 | `/api/v1/channel/message/search` | ✓ | ✓ |   |   |
-| `channel.reaction.set` | 给一条消息加上表情，或撤回 | `/api/v1/channel/reaction/set` | ✓ | ✓ |   |   |
-| `channel.pin.set` | 钉住一条消息，或取消钉住 | `/api/v1/channel/pin/set` | ✓ | ✓ |   |   |
-| `channel.pin.list` | 列出频道里钉住的消息，新钉的在前 | `/api/v1/channel/pin/list` | ✓ | ✓ |   |   |
-| `channel.thread.create` | 在一条消息下开话题，已经有就用那个 | `/api/v1/channel/thread/create` | ✓ | ✓ |   |   |
-| `channel.archive.set` | 归档一个频道或取回来，消息留着 | `/api/v1/channel/archive/set` | ✓ | ✓ |   |   |
-| `channel.delete` | 删掉一个频道，连同它的话题和消息 | `/api/v1/channel/delete` | ✓ | ✓ |   |   |
-| `channel.previewDelete` | 试删一个频道：说会删掉什么，不真删 | `/api/v1/channel/previewDelete` | ✓ | ✓ |   |   |
-| `channel.direct.create` | 打开和一份角色的私聊，没有就建 | `/api/v1/channel/direct/create` | ✓ | ✓ |   |   |
-| `channel.notify.set` | 设一个频道的提醒：全部、只在有人 @你 时、不提醒 | `/api/v1/channel/notify/set` | ✓ | ✓ |   |   |
-| `channel.markUnread` | 标成未读，从这一条起 | `/api/v1/channel/markUnread` | ✓ | ✓ |   |   |
-| `channel.list` | 列出全部频道和私聊，默认的在前 | `/api/v1/channel/list` | ✓ | ✓ | ✓ |   |
-| `channel.unread.list` | 列出还没读完的频道和话题，新的在前 | `/api/v1/channel/unread/list` | ✓ | ✓ |   | ✓ |
-
-## cron
-
-定时任务
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `cron.create` | 新建一个定时任务 | `/api/v1/cron/create` | ✓ | ✓ | ✓ |   |
-| `cron.list` | 列出全部定时任务 | `/api/v1/cron/list` | ✓ | ✓ | ✓ |   |
-| `cron.update` | 改一个定时任务，只改给出的 | `/api/v1/cron/update` | ✓ | ✓ |   |   |
-| `cron.delete` | 删掉一个定时任务 | `/api/v1/cron/delete` | ✓ | ✓ | ✓ |   |
-| `cron.previewDelete` | 试删一个定时任务：说会删掉什么，不真删 | `/api/v1/cron/previewDelete` | ✓ | ✓ | ✓ |   |
-
 ## voice
 
 MOSS Live 语音通话
@@ -167,59 +250,6 @@ MOSS Live 语音通话
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
 | `voice.moss.verify` | 试 MOSS 的钥匙能不能用，什么都不说 | `/api/v1/voice/moss/verify` | ✓ |   |   |   |
-
-## issue
-
-任务：写、改、挪状态、评论、验收
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `issue.conversation.get` | 任务讨论串的位置 | `/api/v1/issue/conversation/get` | ✓ | ✓ |   |   |
-| `issue.comment.create` | 给任务带一句话，交给它最新的执行会话 | `/api/v1/issue/comment/create` | ✓ | ✓ | ✓ |   |
-| `issue.diff.get` | 看任务的改动：提交、文件和 diff | `/api/v1/issue/diff/get` | ✓ | ✓ | ✓ |   |
-| `issue.history.list` | 任务和它们的执行会话历史，缺了记录的也列出 | `/api/v1/issue/history/list` | ✓ | ✓ |   |   |
-| `issue.list` | 列出任务：默认是没关的，新的在前 | `/api/v1/issue/list` | ✓ | ✓ | ✓ |   |
-| `issue.review` | 验收交回来的活：通过或打回；完成另挪状态 | `/api/v1/issue/review` | ✓ | ✓ | ✓ |   |
-| `issue.split` | 把任务拆成子任务，马上开工 | `/api/v1/issue/split` | ✓ | ✓ |   | ✓ |
-| `issue.get` | 看一个任务 | `/api/v1/issue/get` | ✓ | ✓ | ✓ |   |
-| `issue.run.list` | 列出任务的每一轮 | `/api/v1/issue/run/list` | ✓ | ✓ |   |   |
-| `issue.timeline.get` | 任务的时间线和每一轮加起来的花费 | `/api/v1/issue/timeline/get` | ✓ | ✓ |   |   |
-| `issue.create` | 写一张新任务 | `/api/v1/issue/create` | ✓ | ✓ | ✓ |   |
-| `issue.update` | 改一个任务 | `/api/v1/issue/update` | ✓ | ✓ | ✓ |   |
-| `issue.delete` | 删掉一个任务 | `/api/v1/issue/delete` | ✓ | ✓ |   |   |
-| `issue.previewDelete` | 试删一个任务：说会删掉什么，不真删 | `/api/v1/issue/previewDelete` | ✓ | ✓ |   |   |
-| `issue.status.update` | 挪任务的状态：派活、再来一轮、完成或取消 | `/api/v1/issue/status/update` | ✓ | ✓ | ✓ |   |
-| `issue.status.previewUpdate` | 试挪任务的状态：说会发生什么，不动手 | `/api/v1/issue/status/previewUpdate` | ✓ | ✓ | ✓ |   |
-| `issue.refine` | 让一个执行会话读代码，把备选的任务起草好 | `/api/v1/issue/refine` | ✓ | ✓ | ✓ |   |
-| `issue.retro.get` | 按时间窗口统计任务吞吐、阶段耗时、逾期情况、返工率与按仓库、标签、角色分布 | `/api/v1/issue/retro/get` | ✓ | ✓ | ✓ |   |
-| `issue.digest.get` | cap.op.issue.digest.get | `/api/v1/issue/digest/get` | ✓ | ✓ | ✓ |   |
-| `issue.triage.list` | cap.op.issue.triage.list | `/api/v1/issue/triage/list` | ✓ | ✓ | ✓ |   |
-| `issue.triage.suggest` | cap.op.issue.triage.suggest | `/api/v1/issue/triage/suggest` | ✓ | ✓ | ✓ |   |
-| `issue.triage.confirm` | cap.op.issue.triage.confirm | `/api/v1/issue/triage/confirm` | ✓ | ✓ |   |   |
-| `issue.triage.dismiss` | cap.op.issue.triage.dismiss | `/api/v1/issue/triage/dismiss` | ✓ | ✓ |   |   |
-
-## session
-
-执行会话
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `session.stop` | 停下执行会话这一轮，执行会话还在 | `/api/v1/session/stop` | ✓ | ✓ | ✓ |   |
-| `session.list` | 列出执行会话，可以只看一份角色的 | `/api/v1/session/list` | ✓ | ✓ | ✓ | ✓ |
-| `session.get` | 看一个执行会话 | `/api/v1/session/get` | ✓ | ✓ |   |   |
-| `session.event.list` | 读一个执行会话的轨迹，从早到晚 | `/api/v1/session/event/list` | ✓ | ✓ |   |   |
-| `session.openWorkspace` | 在工作区目录打开或续接直连对话会话 | `/api/v1/session/openWorkspace` | ✓ | ✓ |   |   |
-| `session.closeWorkspace` | 关闭工作区直连对话会话并回收执行进程 | `/api/v1/session/closeWorkspace` | ✓ | ✓ |   |   |
-| `session.send` | 向直连对话会话发消息（空闲启轮，运行中引导） | `/api/v1/session/send` | ✓ | ✓ |   |   |
-| `session.respondPermission` | 答复会话的工具权限请求 | `/api/v1/session/respondPermission` | ✓ | ✓ |   |   |
-| `session.respondInteraction` | 回复会话的交互式提问 | `/api/v1/session/respondInteraction` | ✓ | ✓ |   |   |
-| `session.setConfig` | 调整工作区会话的模型、推理强度或权限模式 | `/api/v1/session/setConfig` | ✓ | ✓ |   |   |
-| `session.childTranscript` | 读取子代理或协作组员最近的轨迹步骤 | `/api/v1/session/childTranscript` | ✓ | ✓ |   |   |
-| `session.compact` | cap.op.session.compact | `/api/v1/session/compact` | ✓ | ✓ |   |   |
-| `session.runCode` | cap.op.session.runCode | `/api/v1/session/runCode` | ✓ | ✓ |   |   |
-| `session.eval.create` | cap.op.session.eval.create | `/api/v1/session/eval/create` | ✓ | ✓ |   |   |
-| `session.approval.list` | cap.op.session.approval.list | `/api/v1/session/approval/list` | ✓ |   |   |   |
-| `session.approval.resolve` | cap.op.session.approval.resolve | `/api/v1/session/approval/resolve` | ✓ |   |   |   |
 
 ## note
 
@@ -284,110 +314,26 @@ MOSS Live 语音通话
 | `entity.link.upsert` | cap.op.entity.link.upsert | `/api/v1/entity/link/upsert` | ✓ | ✓ | ✓ | ✓ |
 | `entity.link.delete` | cap.op.entity.link.delete | `/api/v1/entity/link/delete` | ✓ | ✓ | ✓ | ✓ |
 
-## game
+## provider
 
-里程碑和称号
 
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `game.shop.list` | 列出田头小摊里的庭院摆件和工单模板 | `/api/v1/game/shop/list` | ✓ | ✓ |   |   |
-| `game.shop.buy` | 用金币买一件庭院摆件或工单模板 | `/api/v1/game/shop/buy` | ✓ | ✓ |   |   |
-
-## runtime
-
-引擎：机器上的编码 agent
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `runtime.list` | 列出全部引擎 | `/api/v1/runtime/list` | ✓ | ✓ |   |   |
-| `runtime.refresh` | 重新探测一个引擎 | `/api/v1/runtime/refresh` | ✓ | ✓ |   |   |
-| `runtime.setting.update` | 改一个引擎的设置：开关、路径、默认模型、预算 | `/api/v1/runtime/setting/update` | ✓ |   |   |   |
-| `runtime.mcp.list` | cap.op.runtime.mcp.list | `/api/v1/runtime/mcp/list` | ✓ | ✓ |   |   |
-| `runtime.mcp.install` | cap.op.runtime.mcp.install | `/api/v1/runtime/mcp/install` | ✓ |   |   |   |
-| `runtime.mcp.uninstall` | cap.op.runtime.mcp.uninstall | `/api/v1/runtime/mcp/uninstall` | ✓ |   |   |   |
-| `runtime.mcpServer.list` | cap.op.runtime.mcpServer.list | `/api/v1/runtime/mcpServer/list` | ✓ | ✓ |   |   |
-| `runtime.mcpServer.save` | cap.op.runtime.mcpServer.save | `/api/v1/runtime/mcpServer/save` | ✓ |   |   |   |
-| `runtime.mcpServer.toggle` | cap.op.runtime.mcpServer.toggle | `/api/v1/runtime/mcpServer/toggle` | ✓ |   |   |   |
-| `runtime.mcpServer.remove` | cap.op.runtime.mcpServer.remove | `/api/v1/runtime/mcpServer/remove` | ✓ |   |   |   |
+| `provider.get` | 读取供应商连接和默认用途，密钥只显示提示 | `/api/v1/provider/get` | ✓ |   |   |   |
+| `provider.update` | 按版本保存供应商连接和默认用途 | `/api/v1/provider/update` | ✓ |   |   |   |
+| `provider.verify` | cap.op.provider.verify | `/api/v1/provider/verify` | ✓ |   |   |   |
+| `provider.voice.list` | 查询指定 MOSS 账号的一页音色，不生成音频 | `/api/v1/provider/voice/list` | ✓ |   |   |   |
 
-## repo
+## setting
 
-仓库：工作区下的 git 仓库
+设置：模型、钥匙、目录和别的
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `repo.pr.submit` | 发布已有本地分支 | `/api/v1/repo/pr/submit` | ✓ |   |   |   |
-| `repo.list` | 列出全部仓库 | `/api/v1/repo/list` | ✓ | ✓ | ✓ |   |
-| `repo.validate` | 新建仓库会被拒的第一处，不真建 | `/api/v1/repo/validate` | ✓ | ✓ |   |   |
-| `repo.create` | 新建一个仓库 | `/api/v1/repo/create` | ✓ | ✓ |   |   |
-| `repo.mount` | cap.op.repo.mount | `/api/v1/repo/mount` | ✓ | ✓ |   |   |
-| `repo.unmount` | cap.op.repo.unmount | `/api/v1/repo/unmount` | ✓ | ✓ |   |   |
-| `repo.language.list` | 仓库用了哪些语言 | `/api/v1/repo/language/list` | ✓ | ✓ |   |   |
-| `repo.template.list` | 仓库的任务模板，按它的栈填好 | `/api/v1/repo/template/list` | ✓ | ✓ |   |   |
-| `repo.activity.get` | 仓库的提交：每天几次、谁提交的 | `/api/v1/repo/activity/get` | ✓ | ✓ |   |   |
-
-## github
-
-GitHub 的检测：gh 装没装、登没登录
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `github.get` | 看 gh 装没装、登没登录 | `/api/v1/github/get` | ✓ | ✓ |   |   |
-| `github.refresh` | 重新检测 GitHub，顺带刷新开着的 PR | `/api/v1/github/refresh` | ✓ | ✓ |   |   |
-
-## agent
-
-角色：派活时指给谁
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `agent.list` | 列出全部角色 | `/api/v1/agent/list` | ✓ | ✓ |   |   |
-| `agent.validate` | 看每份角色现在派活哪里不对，没存的草稿也看 | `/api/v1/agent/validate` | ✓ | ✓ |   |   |
-| `agent.create` | 新建一份角色 | `/api/v1/agent/create` | ✓ |   |   |   |
-| `agent.update` | 改一份角色（整份写入） | `/api/v1/agent/update` | ✓ |   |   |   |
-| `agent.register` | 幂等登记或更新一个外部编程队友并分配稳定 W-XX 编号 | `/api/v1/agent/register` | ✓ | ✓ |   |   |
-| `agent.delete` | 删掉一份角色 | `/api/v1/agent/delete` | ✓ |   |   |   |
-| `agent.previewDelete` | 试删一份角色：说会删掉什么，不真删 | `/api/v1/agent/previewDelete` | ✓ |   |   |   |
-| `agent.template.list` | 列出能装的角色模板：内置的，再是加进来的 | `/api/v1/agent/template/list` | ✓ | ✓ |   |   |
-| `agent.template.install` | 从模板装一份新角色 | `/api/v1/agent/template/install` | ✓ |   |   |   |
-| `agent.template.update` | 照模板现在的版本重做角色，本机的设置留着 | `/api/v1/agent/template/update` | ✓ |   |   |   |
-| `agent.template.add` | 把本机的一个模板文件夹加进来，不装 | `/api/v1/agent/template/add` | ✓ |   |   |   |
-| `agent.template.delete` | 删掉加进来的模板，从它装的角色留着 | `/api/v1/agent/template/delete` | ✓ |   |   |   |
-
-## skill
-
-技能
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `skill.list` | 列出全部技能 | `/api/v1/skill/list` | ✓ | ✓ |   |   |
-| `skill.create` | 新建一个技能 | `/api/v1/skill/create` | ✓ |   |   |   |
-| `skill.update` | 改一个技能 | `/api/v1/skill/update` | ✓ |   |   |   |
-| `skill.delete` | 删掉一个技能 | `/api/v1/skill/delete` | ✓ |   |   |   |
-
-## memory
-
-角色的记忆
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `memory.list` | 列出一份角色的记忆：库里的和配置的来源 | `/api/v1/memory/list` | ✓ | ✓ |   |   |
-| `memory.recall` | 看角色对这个仓库和这句话会想起什么 | `/api/v1/memory/recall` | ✓ | ✓ |   |   |
-| `memory.create` | 给一份角色记一条记忆 | `/api/v1/memory/create` | ✓ | ✓ | ✓ | ✓ |
-| `memory.search` | 按字搜记忆，不指定角色就搜全部 | `/api/v1/memory/search` | ✓ | ✓ | ✓ | ✓ |
-| `memory.delete` | 删掉角色的一条记忆 | `/api/v1/memory/delete` | ✓ | ✓ |   |   |
-| `memory.previewDelete` | 试删一条记忆：说会删掉什么，不真删 | `/api/v1/memory/previewDelete` | ✓ | ✓ |   |   |
-
-## connector
-
-连接器：把微信、飞书、QQ 接到频道
-
-| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
-|---|---|---|---|---|---|---|
-| `connector.login` | 登录一个连接器 | `/api/v1/connector/login` | ✓ |   |   |   |
-| `connector.verify` | 交验证码，接着连接器的登录 | `/api/v1/connector/verify` | ✓ |   |   |   |
-| `connector.logout` | 退出一个连接器的登录 | `/api/v1/connector/logout` | ✓ |   |   |   |
-| `connector.channel.set` | 设连接器的消息进哪个频道 | `/api/v1/connector/channel/set` | ✓ |   |   |   |
+| `setting.get` | 看设置 | `/api/v1/setting/get` | ✓ | ✓ |   |   |
+| `setting.validate` | 这些设置会被拒的第一处，不存 | `/api/v1/setting/validate` | ✓ | ✓ |   |   |
+| `setting.update` | 改设置 | `/api/v1/setting/update` | ✓ |   |   |   |
 
 ## attachment
 
@@ -397,3 +343,57 @@ GitHub 的检测：gh 装没装、登没登录
 |---|---|---|---|---|---|---|
 | `attachment.create` | 上传一个文件，给消息带上或放进媒体库 | `/api/v1/attachment/create` | ✓ | ✓ |   |   |
 | `attachment.importPath` | 将本机常规文件直接导入附件存储（仅本机用户） | `/api/v1/attachment/importPath` | ✓ |   |   |   |
+
+## server
+
+服务端本身
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `server.health.get` | 服务端在不在、是哪个版本 | `/api/v1/server/health/get` | ✓ | ✓ |   |   |
+
+## debug
+
+开发者工具：快照、时间线、轨迹、拓扑、故障注入和诊断包导出
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `debug.snapshot` | 读取开发者工具全景快照（概览、路由、覆盖、拓扑、状态缓存与近期时间线） | `/api/v1/debug/snapshot` | ✓ |   |   |   |
+| `debug.timeline.list` | 按通道和游标查询时间线事件 | `/api/v1/debug/timeline/list` | ✓ |   |   |   |
+| `debug.timeline.clear` | 清空开发者工具时间线缓冲区 | `/api/v1/debug/timeline/clear` | ✓ |   |   |   |
+| `debug.trajectory.list` | 列出可检视的执行会话、工作区对话与主助手轨迹摘要 | `/api/v1/debug/trajectory/list` | ✓ |   |   |   |
+| `debug.trajectory.get` | 读取单条执行会话、工作区对话或主助手轨迹详情与原始帧 | `/api/v1/debug/trajectory/get` | ✓ |   |   |   |
+| `debug.trajectory.export` | cap.op.debug.trajectory.export | `/api/v1/debug/trajectory/export` | ✓ |   |   |   |
+| `debug.override.set` | 更新故障注入与延迟覆盖配置 | `/api/v1/debug/override/set` | ✓ |   |   |   |
+| `debug.bundle.export` | 导出脱敏后的本机诊断包 | `/api/v1/debug/bundle/export` | ✓ |   |   |   |
+
+## remote
+
+远程访问：开关、局域网直连与可选 Tailscale 监听、设备配对与撤销
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `remote.status` | 查看远程访问状态、局域网 IPv4 / Tailscale 信息与已配对设备 | `/api/v1/remote/status` | ✓ |   |   |   |
+| `remote.enable` | 开启远程访问监听（默认绑定在线 Tailscale IPv4、检测到的局域网 IPv4 或回环地址） | `/api/v1/remote/enable` | ✓ |   |   |   |
+| `remote.disable` | 关闭远程访问监听 | `/api/v1/remote/disable` | ✓ |   |   |   |
+| `remote.pair.create` | 生成 5 分钟有效的一次性配对码与配对深链 | `/api/v1/remote/pair/create` | ✓ |   |   |   |
+| `remote.pair.exchange` | 用一次性配对码交换持久设备令牌 | `/api/v1/remote/pair/exchange` | ✓ | ✓ |   |   |
+| `remote.device.revoke` | 撤销一台已配对设备的访问令牌 | `/api/v1/remote/device/revoke` | ✓ |   |   |   |
+| `remote.whoami` | 查看当前调用者与已配对设备身份 | `/api/v1/remote/whoami` | ✓ | ✓ |   |   |
+
+## machine
+
+设备：本机与远程执行机器
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `machine.list` | 列出当前可见的本机与远程执行设备 | `/api/v1/machine/list` | ✓ | ✓ |   |   |
+
+## game
+
+里程碑和称号
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `game.shop.list` | 列出田头小摊里的庭院摆件和工单模板 | `/api/v1/game/shop/list` | ✓ | ✓ |   |   |
+| `game.shop.buy` | 用金币买一件庭院摆件或工单模板 | `/api/v1/game/shop/buy` | ✓ | ✓ |   |   |

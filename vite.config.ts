@@ -21,7 +21,7 @@ export default defineConfig({
   // vp dev, build and preview at the root mean the site: the app is Rust (apps/mac), built by cargo.
   defaultPackage: "./apps/site",
   // Checks are tasks here and in each package's vite.config.ts: cached, so a run with nothing changed replays its
-  // result. What writes files (api:client, i18n:gen…) stays a package.json script; Rust checks live in `cargo xtask`.
+  // result. What writes files (i18n:gen…) stays a package.json script; Rust checks live in `cargo xtask`.
   run: {
     tasks: {
       "scripts:test": { command: "vp test run", cache: false },
@@ -32,7 +32,6 @@ export default defineConfig({
         "vpx scripts/docs/glossary.ts",
         "vpx scripts/gen/i18n.ts check",
         "vpx scripts/gen/capabilities.ts --check",
-        "vpx scripts/gen/api-client.ts --check",
         "vpx scripts/gen/primitives.ts --check",
         "vpx scripts/gen/icons.ts --check",
         "vpx scripts/gen/rich.ts --check",

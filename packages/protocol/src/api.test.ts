@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { endpoints, fieldsOf, pathOf, subscriptions } from "./api";
-import { servedEndpoints, servedSubscriptions } from "./endpoints.gen";
+import { endpoints, fieldsOf, pathOf } from "./api";
 
 // What a word may end in: s is a plural, the words that end so in the singular aside (status, and MOSS Live's name).
 const singular = (word: string) => !word.endsWith("s") || word === "status" || word === "moss";
@@ -43,18 +42,5 @@ describe("the endpoint table", () => {
       .filter((e) => e.about.some((f) => !fieldsOf(e).includes(f)))
       .map((e) => e.op);
     expect(missing).toEqual([]);
-  });
-
-  test("is the table the server serves (crates/protocol/src/contract/endpoints/)", () => {
-    const row = (e: { op: string; can: readonly string[]; about: readonly string[]; dryRun?: string }) =>
-      `${e.op} can [${e.can.join(" ")}] about [${e.about.join(" ")}]${e.dryRun ? ` dry run ${e.dryRun}` : ""}`;
-    expect(endpoints.map(row).toSorted()).toEqual(servedEndpoints.map(row).toSorted());
-  });
-
-  test("matches served subscription RBAC table (crates/protocol/src/contract/endpoints/subscription.rs)", () => {
-    const served = new Map<string, readonly string[]>(servedSubscriptions.map((s) => [s.name, s.can]));
-    for (const [name, spec] of Object.entries(subscriptions)) {
-      expect(served.get(name), `missing subscription ${name}`).toEqual(spec.can);
-    }
   });
 });
