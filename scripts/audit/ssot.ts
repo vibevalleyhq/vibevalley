@@ -212,7 +212,7 @@ export const RULES: readonly Rule[] = [
     id: "rust-mirror-fn",
     holds: "no hand TS function is named like a Rust domain rule unless it is a binding to the native module",
     fix: "serve the value from Rust (a slice field, an endpoint result, or a `vibevalley/rich` binding) and delete the copy",
-    budget: 16,
+    budget: 12,
     scan: () => rustMirrorsIn([...appCode(), ...handProtocol()], rustRuleNames()),
   },
   {
@@ -232,7 +232,7 @@ export const RULES: readonly Rule[] = [
     id: "protocol-rules-import",
     holds: "pages import fewer TS-side rules from @vibevalley/protocol/rules (ratchet)",
     fix: "use the field Rust computes for it, or a generated helper",
-    budget: 71,
+    budget: 2,
     scan: () => grep(appCode(), /from "@vibevalley\/protocol\/rules"/u),
   },
   {
