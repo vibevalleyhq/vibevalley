@@ -12,6 +12,7 @@ members = [
   "crates/machine",
   "crates/agent",
   "crates/runtime",
+  "crates/realtime",
   "crates/server",
   "crates/cli",
   "crates/rich",

@@ -65,7 +65,7 @@ struct StubTranscriber;
 impl Transcriber for StubTranscriber {
     fn transcribe_wav_async<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> vibevalley_server::BoxFuture<'a, Result<String, String>> {
         assert_eq!(key.expose(), "test-key");
-        assert_eq!(model, "moss-transcribe-1.0");
+        assert_eq!(model, "moss-transcribe-diarize-pro");
         assert!(wav.starts_with(b"RIFF"));
         Box::pin(async move { Ok("合成听写结果".into()) })
     }
@@ -341,7 +341,7 @@ fn asr_dictation_and_transcription_work_offline() {
             "revision": 0,
             "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true, "key": "test-key" }],
             "live": { "connection": "moss", "model": "moss-live-1.0" },
-            "transcription": { "connection": "moss", "model": "moss-transcribe-1.0" },
+            "transcription": { "connection": "moss", "model": "moss-transcribe-diarize-pro" },
             "image": null, "understanding": null, "speech": null, "speakers": null,
             "voiceDesign": null, "vision": null
         }),

@@ -107,7 +107,7 @@ test("Voice Stage respects reduceMotion off, previews voice catalog, and navigat
       speech: { connection: "moss", model: "moss-tts-1.5-flash" },
       speakers: null,
       voiceDesign: null,
-      transcription: { connection: "moss", model: "moss-transcribe-1.0" },
+      transcription: { connection: "moss", model: "moss-transcribe-diarize-pro" },
       live: { connection: "moss", model: "moss-live-1.0" },
       vision: null,
       scenePolicies: [],
@@ -126,7 +126,7 @@ test("Voice Stage respects reduceMotion off, previews voice catalog, and navigat
   await fake.pumpUntil(app, () => app.count("id:voice-catalog-row") === 1 && app.texts().includes("Ash"));
   expect(app.texts()).toContain("MOSS · moss-live-1.0");
   expect(app.texts()).toContain("MOSS · moss-tts-1.5-flash");
-  expect(app.texts()).toContain("MOSS · moss-transcribe-1.0");
+  expect(app.texts()).toContain("MOSS · moss-transcribe-diarize-pro");
   expect(app.texts()).toContain("Cedar");
 
   await app.press("id:native-call-start");

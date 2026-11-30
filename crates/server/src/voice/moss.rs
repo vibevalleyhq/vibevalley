@@ -675,7 +675,7 @@ mod tests {
 
         let (vendor, _) = crate::fake::moss::network();
         let text = HttpTranscriber(vendor)
-            .transcribe_wav_async(&Secret::new("test-key"), "moss-transcribe-1.0", wav)
+            .transcribe_wav_async(&Secret::new("test-key"), "moss-transcribe-diarize-pro", wav)
             .await
             .unwrap();
         assert_eq!(text, "First synthetic speaker. Second synthetic speaker.");

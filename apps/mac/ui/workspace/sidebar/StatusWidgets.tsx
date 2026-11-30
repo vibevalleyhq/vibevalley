@@ -21,7 +21,7 @@ export function TabIconStatus(props: {
   return (
     <View class="relative size-4 shrink-0 items-center justify-center">
       <If when={props.logoSrc} else={<Icon name={props.fallbackIcon} size={14} tone={props.iconTone} />}>
-        {(src) => <Image src={src()} class="size-4 object-contain" />}
+        {(src) => <Image src={src()} class="size-3.5 object-contain" />}
       </If>
       <If when={props.state === "working"}>
         <View
