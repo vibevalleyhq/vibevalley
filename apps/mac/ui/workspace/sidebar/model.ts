@@ -55,11 +55,8 @@ export interface SidebarTreeCtx {
 
 /** Left inset of a repo row; each tree level below it (worktree, then terminal/chat tab) steps in by one `INDENT_STEP`. */
 export const ROW_BASE_PAD = 8;
-/** Every row leads with a `size-4` icon box and a `gap-1.5` before its label. */
-const ROW_ICON_BOX = 16;
-const ROW_ICON_GAP = 6;
-/** A child's icon starts where its parent's label starts. */
-export const INDENT_STEP = ROW_ICON_BOX + ROW_ICON_GAP;
+/** Every row leads with a `size-4` icon box; a child steps in by exactly one box, so its icon starts where its parent's icon ends. */
+export const INDENT_STEP = 16;
 
 export const rowClass = (selected: boolean) => `relative h-7 flex-row items-center gap-1.5 rounded-md pr-1.5 ${selected ? "bg-selected" : "hover:bg-hover"}`;
 export const repoFoldKey = (repo: RepoNode) => `repo:${repo.path}`;
