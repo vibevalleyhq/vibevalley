@@ -1078,6 +1078,13 @@ pub struct Issue {
     #[serde(default)]
     pub machine_id: Option<String>,
     pub assignments: Vec<Assignment>,
+    /// The open assignment's agent: `assignments` read for clients.
+    #[serde(default)]
+    pub assigned_agent: Option<String>,
+    /// The worker sessions that executed it, oldest first: `assignments` read for clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::SessionId>>", optional))]
+    pub sessions: Vec<SessionId>,
     pub priority: Priority,
     pub rank: Option<i64>,
     pub created_at: i64,
@@ -1149,6 +1156,13 @@ pub struct AppliedIssue {
     #[serde(default)]
     pub machine_id: Option<String>,
     pub assignments: Vec<Assignment>,
+    /// The open assignment's agent: `assignments` read for clients.
+    #[serde(default)]
+    pub assigned_agent: Option<String>,
+    /// The worker sessions that executed it, oldest first: `assignments` read for clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<crate::typescript::SessionId>>", optional))]
+    pub sessions: Vec<SessionId>,
     pub priority: Priority,
     pub rank: Option<i64>,
     pub created_at: i64,
@@ -1201,7 +1215,8 @@ pub struct AppliedIssue {
 }
 
 impl AppliedIssue {
-    pub fn from_issue(issue: Issue, seq: i64) -> Self {
+    pub fn from_issue(mut issue: Issue, seq: i64) -> Self {
+        issue.fill_assignment_fields();
         Self {
             constraints: issue.constraints,
             id: issue.id,
@@ -1213,6 +1228,8 @@ impl AppliedIssue {
             repo: issue.repo,
             machine_id: issue.machine_id,
             assignments: issue.assignments,
+            assigned_agent: issue.assigned_agent,
+            sessions: issue.sessions,
             priority: issue.priority,
             rank: issue.rank,
             created_at: issue.created_at,

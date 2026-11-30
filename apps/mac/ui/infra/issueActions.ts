@@ -1,9 +1,9 @@
 import { t } from "@vibevalley/i18n";
 import { type ActorRef, type Changes, type DeliveryReceipt, type Issue, type IssueAct, type IssueAction, VibeValleyApiError } from "@vibevalley/protocol";
-import { latestSessionIdOf, omitUndefined } from "@vibevalley/protocol/rules";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { api, newSendKey } from "./api";
+import { omitUndefined } from "./base/omit";
 import { defineQuery, retryRead, useQuery } from "./query";
 
 /** Default placeholder title used when creating an untitled issue draft. */
@@ -33,7 +33,7 @@ export function perform(
     case "say":
       return api.issue.comment.create({ id: issue.id, text: words, ...(sendKey ? { sendKey } : {}) });
     case "stop": {
-      const session = latestSessionIdOf(issue);
+      const session = issue.sessions?.at(-1);
       return session === undefined ? Promise.resolve() : api.session.stop({ id: session });
     }
   }

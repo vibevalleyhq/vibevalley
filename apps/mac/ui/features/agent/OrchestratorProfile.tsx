@@ -2,7 +2,6 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, DEFAULT_ORCHESTRATOR, ORCHESTRATOR_RUNTIME, type OrchestratorLook } from "@vibevalley/protocol";
-import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
 import { ConfirmDialog } from "../../design/ConfirmButton";
@@ -16,6 +15,7 @@ import { Bubble } from "../../design/Tip";
 import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
+import { same } from "../../infra/base/same";
 import { useQueryClient } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { untrack } from "../../infra/solid";

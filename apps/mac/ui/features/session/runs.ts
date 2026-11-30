@@ -11,9 +11,8 @@ import {
   type TrajectoryWaterfallLane,
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
-import { oneLine } from "@vibevalley/protocol/rules";
 
-import { big, tookText } from "../../infra/base/format";
+import { big, tookText, oneLine } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";
 import { localizeRuntimeError } from "../../infra/runtimeError";
 

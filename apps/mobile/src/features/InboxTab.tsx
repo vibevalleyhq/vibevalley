@@ -2,7 +2,6 @@ import { computed, effect, List, Scroll, signal, Text, untracked, View } from "n
 
 import { t } from "@vibevalley/i18n";
 import type { InboxItem, SessionPermissionDecision } from "@vibevalley/protocol";
-import { sessionIssueId } from "@vibevalley/protocol/rules";
 
 import type { MobileLayout } from "../design/layout";
 import { EmptyPanel, FieldInput, MarkdownText, PillButton, SectionCard, SplitPane, StatusTag, TopBar, type TagTone } from "../design/ui";
@@ -131,8 +130,10 @@ export function InboxTab(props: {
     switch (item.target.kind) {
       case "issue":
         return item.target.id;
-      case "session":
-        return sessionIssueId(item.target.id, props.session.board()?.issues ?? []);
+      case "session": {
+        const id = item.target.id;
+        return props.session.sessions()?.sessions.find((s) => s.id === id)?.issue;
+      }
       case "chat":
       case "runtime":
         return undefined;

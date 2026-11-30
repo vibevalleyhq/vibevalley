@@ -86,7 +86,8 @@ function makeSession(overrides: Omit<Partial<Session>, "id"> & { id: string; nam
 function makeLive(session: Session, phaseText = ""): SessionView {
   const phase: SessionView["phase"] =
     session.phase._tag === "working" ? { ...session.phase, doing: { ...session.phase.doing, actionText: "正在改代码" } } : session.phase;
-  return { ...session, phase, phaseText };
+  const orchestrator = session.controller === "daemon" && session.role === "orchestrator";
+  return { ...session, phase, phaseText, ...(orchestrator ? { orchestrator } : {}) };
 }
 
 function makeIssue(id: string, number: number, title: string, workerSessionId?: string): Issue {
@@ -118,6 +119,7 @@ function makeIssue(id: string, number: number, title: string, workerSessionId?: 
             },
           ]
         : [],
+    ...(workerSessionId !== undefined ? { assignedAgent: "laozhou", sessions: [sid(workerSessionId)] } : {}),
     blockedBy: [],
     createdAt: 1_000,
     stage: { state: "working", acts: [] },

@@ -2,7 +2,6 @@ import { signal, Text, untracked, View } from "nsh";
 import { Command } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { channelOf } from "@vibevalley/protocol/rules";
 
 import { Dialog } from "../../../design/Dialog";
 import { OrchestratorFace } from "../../../design/domain/Face";
@@ -13,6 +12,7 @@ import { Bubble } from "../../../design/Tip";
 import { createAct } from "../../../infra/act";
 import { useOrchestrators, useWorkAgents } from "../../../infra/agents";
 import { api } from "../../../infra/api";
+import { channelOf } from "../../../infra/channelMeta";
 import { useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";

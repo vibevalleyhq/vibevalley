@@ -2,7 +2,6 @@ import { computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ModelCapability, ProviderConnection, ProviderConnectionUpdate, ProviderStatus, ProviderUpdate } from "@vibevalley/protocol";
-import { same } from "@vibevalley/protocol/rules";
 
 import { providerLogoUrl, useAssetsDir } from "../../design/art";
 import { Button } from "../../design/Button";
@@ -19,6 +18,7 @@ import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
+import { same } from "../../infra/base/same";
 import { providerQuery, ready, settingsQuery, useQuery, useQueryClient } from "../../infra/query";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { editableProviderUpdate, PROVIDER_CATALOG, type ProviderVendorMeta } from "../provider";

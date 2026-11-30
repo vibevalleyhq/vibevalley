@@ -472,6 +472,21 @@ pub struct SessionView {
     pub machine: Option<String>,
     pub phase: PhaseView,
     pub phase_text: String,
+    /// The issue it executes, if any.
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::IssueId>"))]
+    pub issue: Option<IssueId>,
+    /// The channel it is bound to, if any.
+    pub channel: Option<String>,
+    /// The repository it works in, if any.
+    pub repo: Option<String>,
+    /// The orchestrator a place keeps (a daemon in the orchestrator role).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+    pub orchestrator: bool,
+    /// A session the user started on their own, bound to nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+    pub free_user: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

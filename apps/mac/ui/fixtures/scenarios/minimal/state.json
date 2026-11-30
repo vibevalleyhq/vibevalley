@@ -29,6 +29,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w1"],
         "priority": "high",
         "createdAt": 1795190843624,
         "queuedAt": 1795194263624,
@@ -142,7 +144,9 @@
             "actionText": "改文件"
           }
         },
-        "phaseText": "在改文件：session.ts"
+        "phaseText": "在改文件：session.ts",
+        "issue": "i1",
+        "repo": "~/vibevalley"
       }
     ],
     "machines": []

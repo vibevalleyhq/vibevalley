@@ -11,7 +11,7 @@ pub mod publish;
 mod stats;
 
 pub(crate) use github::{GitHubApiError, GitHubRest, TokenSource};
-pub use github::{github_origin, github_repository, probe_github_async};
+pub use github::{github_origin, probe_github_async};
 pub use local::{Repo, RepoFolder, good_name, repo_problem};
 pub use publish::{Answer, HostRun, HostedRepo, Network, Publisher, check_repository, hosted_origin};
 pub use stats::{activity_of, contributions_of_async, stack_of};

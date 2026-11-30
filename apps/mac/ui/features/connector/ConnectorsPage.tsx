@@ -2,7 +2,6 @@ import { Image, signal, Text, View, windowSize, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type ConnectorID, ConnectorIDValues, type ConnectorLogin, type ConnectorState, type ConnectorStatus } from "@vibevalley/protocol";
-import { defaultOf } from "@vibevalley/protocol/rules";
 
 import { connectorEmblemUrl, useAssetsDir } from "../../design/art";
 import { Button } from "../../design/Button";
@@ -17,7 +16,7 @@ import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { momentText, wallClockText } from "../../infra/base/format";
-import { channelLabel, topsOf } from "../../infra/channelMeta";
+import { channelLabel, topsOf, defaultOf } from "../../infra/channelMeta";
 import { useCollabSlice } from "../../infra/frame";
 import { Link as A } from "../../infra/router";
 

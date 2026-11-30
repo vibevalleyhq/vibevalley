@@ -1,8 +1,7 @@
 import { Clipboard, computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Look } from "@vibevalley/protocol";
-import { oneLine, sessionProfile, sessionRepo, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type Look } from "@vibevalley/protocol";
 
 import { Button, ButtonLink } from "../../../design/Button";
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
@@ -13,7 +12,7 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
-import { spentText, formatTokens } from "../../../infra/base/format";
+import { spentText, formatTokens, oneLine } from "../../../infra/base/format";
 import { useQueryClient } from "../../../infra/query";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { createSessionProjection } from "../events";
@@ -65,11 +64,11 @@ export function RunDetail(props: {
     const bg = status().pillBg;
     return bg ? { backgroundColor: bg() } : undefined;
   };
-  const profileId = () => (props.entry.kind === "orchestrator" ? props.entry.agent.id : (sessionProfile(props.entry.session) ?? ""));
+  const profileId = () => (props.entry.kind === "orchestrator" ? props.entry.agent.id : (props.entry.session.profile ?? ""));
   const workerIssueId = () => (props.entry.kind === "worker" ? props.entry.issue?.id : undefined);
   const workerIssueNumber = () => (props.entry.kind === "worker" ? props.entry.issue?.number : undefined);
   const timing = () => entryTiming(props.entry, props.now);
-  const repo = () => (props.entry.kind === "worker" ? sessionRepo(props.entry.session) : undefined);
+  const repo = () => (props.entry.kind === "worker" ? props.entry.repo : undefined);
   const rollup = createMemo(() => runTelemetryOf(props.entry, proj().trajectory?.telemetry));
   const recoverable = createMemo(() => isRecoverableRun(props.entry));
   const canCompact = createMemo(() => supportsManualCompaction(props.entry));
@@ -168,9 +167,7 @@ export function RunDetail(props: {
               when={props.entry.kind === "orchestrator"}
               else={
                 <If when={props.entry.kind === "worker" ? props.entry : undefined}>
-                  {(w) => (
-                    <AgentFace agentId={sessionProfile(w().session) ?? ""} name={w().session.name} runtime={w().session.runtime} look={props.look} size={24} />
-                  )}
+                  {(w) => <AgentFace agentId={w().session.profile ?? ""} name={w().session.name} runtime={w().session.runtime} look={props.look} size={24} />}
                 </If>
               }
             >

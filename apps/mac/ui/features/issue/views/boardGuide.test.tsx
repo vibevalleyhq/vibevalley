@@ -66,6 +66,7 @@ function makeTodoIssue(id: string, title: string, assignedAgent?: string): Issue
     questions: [],
     findings: [],
     assignments: assignedAgent ? [{ id: `assign-${id}`, issue: id as IssueId, agent: assignedAgent, assignedAt: SCENARIO_NOW - 240_000, executions: [] }] : [],
+    ...(assignedAgent ? { assignedAgent } : {}),
     blockedBy: [],
     createdAt: SCENARIO_NOW - 300_000,
     stage: { state: "draft", acts: [] },

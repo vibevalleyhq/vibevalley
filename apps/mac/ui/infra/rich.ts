@@ -41,6 +41,16 @@ export function coreBridge(): VvCoreBridge | undefined {
   return testCoreBridge ?? richNative();
 }
 
+/** Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. */
+export function plainText(markdown: string): string {
+  return coreBridge()?.plainText?.(markdown) ?? markdown.replace(/\s+/gu, " ").trim();
+}
+
+/** The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. */
+export function githubRepositoryName(input: string): string | undefined {
+  return coreBridge()?.githubRepositoryName?.(input) ?? undefined;
+}
+
 /** Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. */
 export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined): () => void {
   const prev = testCoreBridge;

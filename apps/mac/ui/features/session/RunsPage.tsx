@@ -2,7 +2,6 @@ import { List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
-import { sessionProfile } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
 import { SearchField } from "../../design/Field";
@@ -78,7 +77,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const hasFilters = createMemo(() => scope() !== "all" || agentFilter() !== undefined || issueFilter() !== undefined || query().trim().length > 0);
   const agentById = createMemo(() => new Map(ready(agents, []).map((a) => [a.id, a])));
   const issueById = createMemo(() => new Map<string, NonNullable<ReturnType<typeof board>>["issues"][number]>((board()?.issues ?? []).map((i) => [i.id, i])));
-  const lookOf = (entry: RunEntry): Look | undefined => (entry.kind === "worker" ? agentById().get(sessionProfile(entry.session) ?? "")?.look : undefined);
+  const lookOf = (entry: RunEntry): Look | undefined => (entry.kind === "worker" ? agentById().get(entry.session.profile ?? "")?.look : undefined);
 
   const agentFilterName = createMemo(() => {
     const id = agentFilter();

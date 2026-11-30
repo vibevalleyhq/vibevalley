@@ -93,7 +93,7 @@ impl IssueStatus {
 }
 
 impl IssueStageKind {
-    /// `stageWantsUser` in `packages/protocol/src/rules/stage.ts`.
+    /// Questions the user for something: the page leads with it, the board flags it (`ISSUE_STAGE_WANTS_USER`).
     pub fn wants_user(self) -> bool {
         matches!(self, IssueStageKind::Asking | IssueStageKind::Reviewing | IssueStageKind::Stuck)
     }
@@ -112,24 +112,32 @@ impl Issue {
         self.assignments.iter().flat_map(|a| a.executions.iter())
     }
 
-    /// `latestSessionIdOf` in `packages/protocol/src/rules`: the newest
-    /// worker session.
+    /// The newest worker session.
     pub fn latest_session_id(&self) -> Option<&SessionId> {
-        self.executions()
-            .filter_map(|e| match e {
-                Execution::Worker { session, .. } => Some(session),
-                Execution::Orchestrator { .. } => None,
-            })
-            .last()
+        self.worker_sessions().last()
     }
 
     pub fn was_sent(&self) -> bool {
         self.executions().next().is_some() || self.last_run.is_some()
     }
 
-    /// `assignedAgentOf`: the open assignment's profile.
+    /// The open assignment's profile.
     pub fn assigned_agent(&self) -> Option<&str> {
         self.assignments.iter().rev().find(|a| a.ended_at.is_none()).map(|a| a.agent.as_str())
+    }
+
+    /// The worker sessions that executed it, oldest first.
+    pub fn worker_sessions(&self) -> impl Iterator<Item = &SessionId> {
+        self.executions().filter_map(|e| match e {
+            Execution::Worker { session, .. } => Some(session),
+            Execution::Orchestrator { .. } => None,
+        })
+    }
+
+    /// Writes `assigned_agent` and `sessions`, the wire's reading of `assignments`, so no client folds them itself.
+    pub fn fill_assignment_fields(&mut self) {
+        self.assigned_agent = self.assigned_agent().map(str::to_owned);
+        self.sessions = self.worker_sessions().cloned().collect();
     }
 }
 
@@ -244,6 +252,8 @@ impl Issue {
             relations: vec![],
             projects: vec![],
             body_note_id,
+            assigned_agent: None,
+            sessions: vec![],
         }
     }
 }

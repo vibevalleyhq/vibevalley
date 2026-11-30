@@ -101,6 +101,10 @@
               "issue": "i50"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w50"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794389000000,
@@ -150,6 +154,10 @@
                 "id": "a50",
                 "issue": "i50"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
             ],
             "blockedBy": [],
             "checks": [],
@@ -290,6 +298,10 @@
                 "id": "a50",
                 "issue": "i50"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
             ],
             "blockedBy": [],
             "checks": [],
@@ -455,6 +467,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -619,6 +635,10 @@
               "issue": "i51"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w51"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794386780000,
@@ -667,6 +687,10 @@
                 "id": "a50",
                 "issue": "i50"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
             ],
             "blockedBy": [],
             "checks": [],
@@ -750,6 +774,10 @@
                 "id": "a51",
                 "issue": "i51"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
             ],
             "blockedBy": [],
             "checks": [],
@@ -924,6 +952,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -1006,6 +1038,10 @@
                 "id": "a51",
                 "issue": "i51"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1201,6 +1237,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -1283,6 +1323,10 @@
                 "id": "a51",
                 "issue": "i51"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1478,6 +1522,10 @@
               "issue": "i52"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w52"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794384560000,
@@ -1531,6 +1579,10 @@
                 "id": "a50",
                 "issue": "i50"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1615,6 +1667,10 @@
                 "issue": "i51"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794386780000,
@@ -1693,6 +1749,10 @@
                 "id": "a52",
                 "issue": "i52"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w52"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1909,6 +1969,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -1992,6 +2056,10 @@
                 "issue": "i51"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794386780000,
@@ -2070,6 +2138,10 @@
                 "id": "a52",
                 "issue": "i52"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w52"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2300,6 +2372,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -2383,6 +2459,10 @@
                 "issue": "i51"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794386780000,
@@ -2461,6 +2541,10 @@
                 "id": "a52",
                 "issue": "i52"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w52"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2691,6 +2775,10 @@
               "issue": "i53"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w53"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794382340000,
@@ -2746,6 +2834,10 @@
                 "id": "a50",
                 "issue": "i50"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2830,6 +2922,10 @@
                 "issue": "i51"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794386780000,
@@ -2908,6 +3004,10 @@
                 "id": "a52",
                 "issue": "i52"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w52"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2988,6 +3088,10 @@
                 "id": "a53",
                 "issue": "i53"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w53"
             ],
             "blockedBy": [],
             "checks": [],
@@ -3333,6 +3437,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -3416,6 +3524,10 @@
                 "issue": "i51"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794386780000,
@@ -3494,6 +3606,10 @@
                 "id": "a52",
                 "issue": "i52"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w52"
             ],
             "blockedBy": [],
             "checks": [],
@@ -3574,6 +3690,10 @@
                 "id": "a53",
                 "issue": "i53"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w53"
             ],
             "blockedBy": [],
             "checks": [],
@@ -3910,6 +4030,10 @@
                 "issue": "i50"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w50"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794389000000,
@@ -3993,6 +4117,10 @@
                 "issue": "i51"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w51"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794386780000,
@@ -4071,6 +4199,10 @@
                 "id": "a52",
                 "issue": "i52"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w52"
             ],
             "blockedBy": [],
             "checks": [],
@@ -4151,6 +4283,10 @@
                 "id": "a53",
                 "issue": "i53"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w53"
             ],
             "blockedBy": [],
             "checks": [],
@@ -4540,6 +4676,10 @@
               "issue": "i50"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w50"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794389000000,
@@ -4623,6 +4763,10 @@
               "issue": "i51"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w51"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794386780000,
@@ -4701,6 +4845,10 @@
               "id": "a52",
               "issue": "i52"
             }
+          ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w52"
           ],
           "blockedBy": [],
           "checks": [],
@@ -4781,6 +4929,10 @@
               "id": "a53",
               "issue": "i53"
             }
+          ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w53"
           ],
           "blockedBy": [],
           "checks": [],
@@ -4871,6 +5023,8 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看",
+          "issue": "i50",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4898,6 +5052,8 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看",
+          "issue": "i51",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4925,6 +5081,8 @@
             "_tag": "resting"
           },
           "phaseText": "歇着（上一轮已完成）",
+          "issue": "i52",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4953,6 +5111,8 @@
             "since": 1794500000000
           },
           "phaseText": "在跑命令：vp test",
+          "issue": "i53",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4977,6 +5137,7 @@
             "closed": "merged"
           },
           "phaseText": "",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",

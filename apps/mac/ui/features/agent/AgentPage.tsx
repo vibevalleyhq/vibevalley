@@ -2,7 +2,6 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, type AgentProblem, type RuntimeInfo } from "@vibevalley/protocol";
-import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
 import { ConfirmDialog } from "../../design/ConfirmButton";
@@ -18,6 +17,7 @@ import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { useAgentProblems } from "../../infra/agents";
 import { api, reasonOf } from "../../infra/api";
+import { same } from "../../infra/base/same";
 import { agentsQuery, ready, useAgents, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter, useSearch } from "../../infra/router";
 import { untrack } from "../../infra/solid";

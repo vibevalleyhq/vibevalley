@@ -1,13 +1,13 @@
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
 
 import { motionDuration } from "../../../design/motion";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { useActive } from "../../../infra/base/activity";
+import { omitUndefined } from "../../../infra/base/omit";
 import { useBoardSlice, useRefreshSlice, useSessionsSlice } from "../../../infra/frame";
 import { writeIssue } from "../../../infra/issueActions";
 import { useQueryClient } from "../../../infra/query";
@@ -267,7 +267,7 @@ export function IssuesPage(props: { rest: string }) {
     switch (move) {
       case "start": {
         if (c.kind === "issue") return;
-        if (!assignedAgentOf(c.issue) || !c.issue.repo) {
+        if (!c.issue.assignedAgent || !c.issue.repo) {
           toast(t("web.issue.page.pickFirst"));
           return;
         }

@@ -1428,12 +1428,14 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
       {
         ...sampleSessionsSlice.sessions[0],
         bindings: [],
+        issue: "issue-2",
       },
       {
         ...sampleSessionsSlice.sessions[0],
         id: "sess-2",
         name: "Verifier Owl",
         bindings: [],
+        issue: "issue-3",
       },
     ],
   };
@@ -1453,6 +1455,8 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
                 executions: [{ kind: "worker" as const, session: "sess-1", startedAt: NOW - 60_000 }],
               },
             ],
+            assignedAgent: "builder",
+            sessions: ["sess-1"],
           }
         : iss.id === "issue-3"
           ? {
@@ -1466,6 +1470,8 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
                   executions: [{ kind: "worker" as const, session: "sess-2", startedAt: NOW - 60_000 }],
                 },
               ],
+              assignedAgent: "verifier",
+              sessions: ["sess-2"],
             }
           : iss,
     ),

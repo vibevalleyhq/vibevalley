@@ -1,7 +1,6 @@
 import { cleanup, computed, effect, host, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { sessionRepo } from "@vibevalley/protocol/rules";
 
 import { engineLogoUrl } from "../design/art";
 import { motionOff } from "../design/motion";
@@ -54,7 +53,7 @@ export function Sidebar() {
   const repoNamesKey = computed(() => {
     const names = new Set<string>();
     for (const s of sessions()) {
-      const repo = sessionRepo(s);
+      const repo = s.repo;
       if (repo) names.add(repo);
     }
     for (const i of issues()) {

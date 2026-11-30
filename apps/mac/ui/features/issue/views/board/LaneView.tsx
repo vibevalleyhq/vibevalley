@@ -1,7 +1,7 @@
 import { computed, List, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../../../design/Button";
 import { LaneSlotArt } from "../../../../design/EmptyArt";

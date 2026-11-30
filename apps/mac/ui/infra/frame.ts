@@ -14,7 +14,6 @@ import {
   type SessionView,
   type SliceKind,
 } from "@vibevalley/protocol";
-import { isOrchestratorSession, sessionProfile } from "@vibevalley/protocol/rules";
 import { createSliceStore, type LinkState } from "@vibevalley/protocol/store";
 
 import { createContext, useContext } from "./solid";
@@ -312,7 +311,7 @@ export function useThreadOwner(thread: Accessor<Channel>): Accessor<SessionView 
 export type OrchestratorMood = "idle" | "listening" | "thinking" | "speaking";
 
 const orchestratorSession = (sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR) =>
-  sessions?.find((session) => isOrchestratorSession(session) && sessionProfile(session) === agent);
+  sessions?.find((session) => session.orchestrator === true && session.profile === agent);
 
 export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR): OrchestratorMood {
   const phase = orchestratorSession(sessions, agent)?.phase;

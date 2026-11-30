@@ -55,6 +55,7 @@
             "executions": []
           }
         ],
+        "assignedAgent": "laozhou",
         "mandate": {
           "strength": "explicit",
           "maxBotReviewRounds": 3,
@@ -139,6 +140,7 @@
             "executions": []
           }
         ],
+        "assignedAgent": "xiaolin",
         "mandate": {
           "strength": "explicit",
           "maxBotReviewRounds": 3,
@@ -191,6 +193,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w1"],
         "mandate": {
           "strength": "explicit",
           "maxBotReviewRounds": 3,
@@ -243,6 +247,8 @@
             }
           },
           "phaseText": "",
+          "issue": "i18",
+          "repo": "vibevalley",
           "spent": {
             "tokens": 182400,
             "cny": 0.42
@@ -275,6 +281,8 @@
             ]
           }
         ],
+        "assignedAgent": "xiaolin",
+        "sessions": ["w2"],
         "mandate": {
           "strength": "explicit",
           "maxBotReviewRounds": 3,
@@ -321,6 +329,8 @@
             "_tag": "resting"
           },
           "phaseText": "",
+          "issue": "i17",
+          "repo": "vibevalley",
           "lastRun": {
             "outcome": "completed",
             "summary": "登录过期回到登录页，加了两条测试。",
@@ -354,6 +364,8 @@
             ]
           }
         ],
+        "assignedAgent": "laozhou",
+        "sessions": ["w3"],
         "mandate": {
           "strength": "explicit",
           "maxBotReviewRounds": 3,
@@ -401,7 +413,9 @@
           "phase": {
             "_tag": "done"
           },
-          "phaseText": ""
+          "phaseText": "",
+          "issue": "i12",
+          "repo": "vibevalley"
         }
       ],
       "missingSessions": []
@@ -1912,6 +1926,7 @@
         }
       },
       "phaseText": "",
+      "repo": "vibevalley",
       "cwd": "/Users/me/vibevalley",
       "subagents": {
         "run": "run-2",
@@ -1974,6 +1989,7 @@
         "closed": "merged"
       },
       "phaseText": "",
+      "repo": "vibevalley",
       "cwd": "/Users/me/vibevalley",
       "lastRun": {
         "outcome": "completed",

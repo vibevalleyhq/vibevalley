@@ -2,7 +2,6 @@ import { computed, effect, signal, Text, untracked, View, windowSize } from "nsh
 
 import { t } from "@vibevalley/i18n";
 import { type Channel } from "@vibevalley/protocol";
-import { channelOf } from "@vibevalley/protocol/rules";
 
 import { Dialog } from "../../../design/Dialog";
 import { TextInput } from "../../../design/Field";
@@ -13,6 +12,7 @@ import { Tabs } from "../../../design/Tabs";
 import { Bubble } from "../../../design/Tip";
 import { useActive } from "../../../infra/base/activity";
 import { Keyed } from "../../../infra/base/dom";
+import { channelOf } from "../../../infra/channelMeta";
 import { ready, settingsQuery, useQuery } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
 import { useRouter } from "../../../infra/router";

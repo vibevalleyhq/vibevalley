@@ -8,41 +8,10 @@
 
 | 名字 | 文件 | 说的是 |
 |---|---|---|
-| `defaultOf` | `channel.ts` | The channel words go to when none is named. |
-| `channelOf` | `channel.ts` | A channel by its id; none when no id is given. |
-| `channelName` | `channel.ts` | Display name of a channel (title for direct messages, name or title otherwise). |
-| `channelLabel` | `channel.ts` | Prefixed channel label (`#name` for channels/threads, title for direct messages). |
-| `actorRoleOf` | `channel.ts` | The agent's role when an actor is an agent; undefined for the user or the system. |
-| `mentionLead` | `channel.ts` | What an @name may follow: anything but a Latin letter, a digit, _ or @, so a@b.com names no one while cjk@w3 does (Chinese runs on without spaces). |
-| `oneLine` | `cut.ts` | Runs of white space are one space. |
-| `visitBlocks` | `doc.ts` | Exhaustively visits every `DocBlock` in pre-order across top-level blocks, |
-| `mapBlocks` | `doc.ts` | Recursively transforms every `DocBlock` across `children` and `columns`, returning updated copies |
-| `findBlockById` | `doc.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
-| `collectBlockIds` | `doc.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
-| `freshOf` | `inbox.ts` | The items of now that are news to known: undefined known is the first look, which knows them all and has no news. An id is news once. |
-| `isClosedIssueStatus` | `issues.ts` | Whether `status` is a terminal/closed issue status (from Rust `IssueStatus::spec`). |
-| `assignedAgentOf` | `issues.ts` |  |
-| `executionsOf` | `issues.ts` | Every execution, in assignment and start order. |
-| `sessionIdsOf` | `issues.ts` | The external helper contexts that executed it, in order. |
-| `latestSessionIdOf` | `issues.ts` |  |
-| `closedText` | `issues.ts` | What its close says: done with what it delivered, or canceled and why. |
 | `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. |
 | `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
 | `resolveResourceUri` | `media.ts` | Resolves any attachment, note-relative asset, local path, or direct URI consistently across |
-| `omitUndefined` | `omit.ts` |  |
-| `isOneOf` | `oneOf.ts` |  |
-| `spanText` | `phase.ts` | A short span: seconds under a minute (at least one), else minutes. |
-| `plainText` | `plain.ts` |  |
-| `githubRepository` | `repo.ts` | Only repository home URLs: never credentials, other git transports or command-line options. |
-| `same` | `same.ts` |  |
-| `sessionIssueId` | `session.ts` |  |
-| `sessionChannelId` | `session.ts` |  |
-| `sessionRepo` | `session.ts` |  |
-| `sessionProfile` | `session.ts` |  |
-| `isOrchestratorSession` | `session.ts` |  |
-| `isFreeUserSession` | `session.ts` |  |
-| `stageWantsUser` | `stage.ts` | Questions the user for something: the page leads with it, the board flags it. |
 
 ## `apps/mac/ui/infra`
 
@@ -91,6 +60,7 @@
 | `createSettled` | `base/dom.tsx` | The value once it has stopped changing for `ms`: what is asked of the server while someone types. |
 | `variant` | `base/dom.tsx` |  |
 | `createExternal` | `base/external.ts` | A store outside Solid (subscribe, get) as an accessor. it notifies when `get` returns a different value. |
+| `oneLine` | `base/format.ts` | Runs of white space are one space. |
 | `ago` | `base/format.ts` |  |
 | `tookText` | `base/format.ts` |  |
 | `wallClockText` | `base/format.ts` |  |
@@ -101,10 +71,13 @@
 | `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
 | `messageOf` | `base/format.ts` | What a thrown or rejected value says: an Error's message, anything else as text. |
-| `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short `spanText` of @vibevalley/protocol/rules. |
+| `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. |
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
+| `omitUndefined` | `base/omit.ts` |  |
+| `isOneOf` | `base/oneOf.ts` |  |
+| `same` | `base/same.ts` |  |
 | `spelled` | `base/search.ts` | The text holds the query, ignoring case, or spells it in pinyin; query is lower case. |
 | `matches` | `base/search.ts` | Every word of the query is somewhere in the texts (spelled), ignoring case; an empty query matches everything. |
 | `compareText` | `base/search.ts` |  |
@@ -128,7 +101,15 @@
 | `followed` | `channelFollow.ts` | Shared live message store for followed channels and single thread roots. |
 | `useFollowed` | `channelFollow.ts` | A channel's messages while it is shown; empty with none. |
 | `useMessage` | `channelFollow.ts` | A message by its place (a thread's parent) while it is shown. |
+| `defaultOf` | `channelMeta.ts` | The channel words go to when none is named. |
+| `channelOf` | `channelMeta.ts` | A channel by its id; none when no id is given. |
+| `channelName` | `channelMeta.ts` | Display name of a channel (title for direct messages, name or title otherwise). |
+| `channelLabel` | `channelMeta.ts` | Prefixed channel label (`#name` for channels/threads, title for direct messages). |
 | `topsOf` | `channelMeta.ts` | The open named channels, in the sidebar order the collab slice sends them in. |
+| `visitBlocks` | `docBlocks.ts` | Exhaustively visits every `DocBlock` in pre-order across top-level blocks, |
+| `mapBlocks` | `docBlocks.ts` | Recursively transforms every `DocBlock` across `children` and `columns`, returning updated copies |
+| `findBlockById` | `docBlocks.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
+| `collectBlockIds` | `docBlocks.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
 | `fixtureTransport` | `fixtures.ts` | A link served from memory, as the bridge would serve it. `subscriptions`: the events each subscription (by name) |
 | `useForm` | `form.ts` |  |
 | `createForm` | `form/form.ts` |  |
@@ -207,6 +188,8 @@
 | `formatGenUiAction` | `rich.ts` | Formats a GenUI action event into a concise human-readable line for toasts or channel feedback. |
 | `richNative` | `rich.ts` |  |
 | `coreBridge` | `rich.ts` | Returns the synchronous Rust `VvCore` native bridge (or test override in headless tests). |
+| `plainText` | `rich.ts` | Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. |
+| `githubRepositoryName` | `rich.ts` | The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. |
 | `setCoreBridgeForTest` | `rich.ts` | Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. |
 | `installNativeI18n` | `rich.ts` | Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. |
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |

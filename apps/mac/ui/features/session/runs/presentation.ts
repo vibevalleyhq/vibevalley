@@ -2,12 +2,11 @@ import type { JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionEval, SessionEvent, Spent } from "@vibevalley/protocol";
-import { oneLine, sessionRepo } from "@vibevalley/protocol/rules";
 
 import type { DotTone } from "../../../design/Tag";
 import { mix } from "../../../design/tone";
 import { api } from "../../../infra/api";
-import { ago, yuan, formatTokens } from "../../../infra/base/format";
+import { ago, yuan, formatTokens, oneLine } from "../../../infra/base/format";
 import { defineQuery, retryRead } from "../../../infra/query";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { runActivityAt, type RunEntry, type RunsScope, type RunStatusBadge } from "../runsView";
@@ -117,7 +116,7 @@ export function entrySubtitle(entry: RunEntry): string {
       return (entry.live?.phaseText ? localizeRuntimeError(entry.live.phaseText).text : "") || entry.agent.duty || t("web.agent.list.orchestratorLine");
     case "worker":
       if (entry.issue) return entry.issue.title;
-      return oneLine(entry.session.brief).trim() || sessionRepo(entry.session) || "";
+      return oneLine(entry.session.brief).trim() || entry.repo || "";
   }
 }
 

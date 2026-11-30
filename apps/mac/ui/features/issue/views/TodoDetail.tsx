@@ -3,6 +3,7 @@ import { Menu, MenuItem, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
+  isClosedIssueStatus,
   type ActorRef,
   type Attachment,
   type Deliverable,
@@ -14,7 +15,6 @@ import {
   type Priority,
   PriorityValues,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
@@ -29,6 +29,7 @@ import { createAct } from "../../../infra/act";
 import { useManagedWorkAgents, useWorkAgentReadiness } from "../../../infra/agents";
 import { api, reasonOf } from "../../../infra/api";
 import { ago, shortMomentText } from "../../../infra/base/format";
+import { omitUndefined } from "../../../infra/base/omit";
 import { useTimeout } from "../../../infra/base/timer";
 import { newIssueTitle } from "../../../infra/issueActions";
 import { ready, useQueryClient, useRepos } from "../../../infra/query";
@@ -83,7 +84,7 @@ const draftOf = (i: Issue): Draft => ({
   description: i.description,
   criteria: i.criteria.join("\n"),
   repo: i.repo ?? "",
-  agent: assignedAgentOf(i) ?? "",
+  agent: i.assignedAgent ?? "",
   owner: i.owner,
   priority: i.priority,
   deliver: i.deliver,

@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 
+import { t } from "@vibevalley/i18n";
 import { type ChatMessage, type Phase, type SessionView } from "@vibevalley/protocol";
-import { actorRoleOf, sessionProfile, spanText } from "@vibevalley/protocol/rules";
 
 import { AgentFace, OrchestratorFace, UserFace } from "../../../design/domain/Face";
 import { Icon, type IconSize } from "../../../design/Icon";
@@ -12,7 +12,9 @@ import { useNow } from "../../../infra/base/dom";
 import { useSession } from "../../../infra/frame";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
 
-const span = spanText;
+/** A short span: seconds under a minute (at least one), else minutes. */
+const span = (ms: number) =>
+  ms < 60_000 ? t("shared.seconds", { n: Math.max(1, Math.round(ms / 1000)) }) : t("shared.minutes", { n: Math.round(ms / 60_000) });
 
 export { Dot } from "../../../design/Tag";
 
@@ -90,16 +92,16 @@ export function SenderFace(props: { m: ChatMessage; size?: number }) {
   const size = () => props.size ?? 36;
   const senderAgent = () => {
     const s = session();
-    return props.m.agent ?? (s ? sessionProfile(s) : undefined) ?? props.m.from;
+    return props.m.agent ?? s?.profile ?? props.m.from;
   };
   return (
     <If
       when={props.m.actor.kind === "user"}
       else={
         <If
-          when={actorRoleOf(props.m.actor) === "orchestrator"}
+          when={props.m.actor.kind === "agent" && props.m.actor.role === "orchestrator"}
           else={
-            <If when={actorRoleOf(props.m.actor) === "worker" || props.m.actor.kind === "system"}>
+            <If when={(props.m.actor.kind === "agent" && props.m.actor.role === "worker") || props.m.actor.kind === "system"}>
               <HelperFace agent={senderAgent()} runtime={session()?.runtime} size={size()} />
             </If>
           }

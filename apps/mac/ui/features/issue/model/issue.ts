@@ -1,15 +1,14 @@
 import { t } from "@vibevalley/i18n";
 import type { Issue, Run, RunTrigger, Session, SessionView } from "@vibevalley/protocol";
-import { closedText, latestSessionIdOf, sessionIdsOf } from "@vibevalley/protocol/rules";
 
-export const issueIs = (issue: Issue, id: string) => issue.id === id || sessionIdsOf(issue).some((session) => session === id);
+export const issueIs = (issue: Issue, id: string) => issue.id === id || (issue.sessions ?? []).some((session) => session === id);
 
 /** undefined while it is still running. */
 export const endedAt = (s: Session) => (s.phase._tag === "closed" ? s.phase.at : undefined);
 
 export function issueSession(sessions: readonly SessionView[] | undefined, issue: Issue): SessionView | undefined {
   if (!sessions || issue.closedAt !== undefined) return undefined;
-  const last = latestSessionIdOf(issue);
+  const last = issue.sessions?.at(-1);
   if (last === undefined) return undefined;
   return sessions.find((s) => s.id === last);
 }
@@ -34,6 +33,14 @@ export function issueTag(issue: Issue): IssueTag {
 }
 
 export const tagOpen = (tag: IssueTag) => tag !== "closed";
+
+/** What its close says: done with what it delivered, or canceled and why. */
+export const closedText = (pick: Pick<Issue, "status" | "delivered" | "canceled">): string =>
+  pick.delivered
+    ? t("shared.doneWith", { what: t(`shared.delivered.${pick.delivered}`) })
+    : pick.canceled
+      ? t("shared.canceledFor", { why: t(`shared.canceled.${pick.canceled}`) })
+      : t(`shared.status.${pick.status}`);
 
 export const tagText = (issue: Issue) => (tagOpen(issueTag(issue)) ? t(`shared.status.${issue.status}`) : closedText(issue));
 

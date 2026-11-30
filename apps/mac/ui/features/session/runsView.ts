@@ -1,5 +1,4 @@
 import { type Agent, DEFAULT_ORCHESTRATOR, type Issue, type Session, type SessionTelemetry, type SessionView, type Spent } from "@vibevalley/protocol";
-import { isOrchestratorSession, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 export type RunsScope = "all" | "active" | "orchestrator" | "worker";
 
@@ -19,6 +18,8 @@ export type RunEntry =
       readonly session: Session;
       readonly live?: SessionView | undefined;
       readonly issue?: Issue | undefined;
+      /** The repository it works in, as the session's policy names it. */
+      readonly repo?: string | undefined;
       readonly active: boolean;
     };
 
@@ -191,9 +192,9 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
   const liveOrchByAgent = new Map<string, SessionView>();
   for (const s of input.liveSessions) {
     liveById.set(s.id, s);
-    if (isOrchestratorSession(s)) liveOrchByAgent.set(sessionProfile(s) ?? "", s);
+    if (s.orchestrator === true) liveOrchByAgent.set(s.profile ?? "", s);
   }
-  const issueById = new Map<string, Issue>(input.issues.map((i) => [i.id, i]));
+  const issueBySession = new Map<string, Issue>(input.issues.flatMap((i) => (i.sessions ?? []).map((id) => [id, i] as const)));
 
   const entries: RunEntry[] = [];
 
@@ -210,18 +211,18 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
 
   const workerMap = new Map<string, Session>();
   for (const s of input.sessions) {
-    if (isOrchestratorSession(s)) continue;
+    if (s.controller === "daemon" && s.role === "orchestrator") continue;
     workerMap.set(s.id, s);
   }
   for (const s of input.liveSessions) {
-    if (isOrchestratorSession(s)) continue;
+    if (s.orchestrator === true) continue;
     if (!workerMap.has(s.id)) workerMap.set(s.id, s);
   }
 
   for (const session of workerMap.values()) {
     const live = liveById.get(session.id);
-    const issueId = sessionIssueId(session.id, input.issues);
-    const issue = issueId !== undefined ? issueById.get(issueId) : undefined;
+    const issue = issueBySession.get(session.id);
+    const repo = session.policy.kind === "directCwd" ? session.policy.repo : undefined;
     const phase = live?.phase ?? session.phase;
     entries.push({
       kind: "worker",
@@ -229,6 +230,7 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
       session,
       ...(live !== undefined ? { live } : {}),
       ...(issue !== undefined ? { issue } : {}),
+      ...(repo !== undefined ? { repo } : {}),
       active: phase._tag === "working",
     });
   }
@@ -254,7 +256,7 @@ function matchesAgent(entry: RunEntry, agentId: string): boolean {
     case "orchestrator":
       return entry.agent.id === agentId;
     case "worker":
-      return (sessionProfile(entry.session) ?? "") === agentId;
+      return (entry.session.profile ?? "") === agentId;
   }
 }
 
@@ -275,15 +277,7 @@ function matchesQuery(entry: RunEntry, needle: string): boolean {
     }
     case "worker": {
       const issueParts = entry.issue ? [`#${entry.issue.number}`, entry.issue.title, entry.issue.repo ?? ""] : [];
-      const hay = [
-        entry.id,
-        entry.session.name,
-        sessionProfile(entry.session) ?? "",
-        entry.session.runtime,
-        entry.session.brief,
-        sessionRepo(entry.session) ?? "",
-        ...issueParts,
-      ]
+      const hay = [entry.id, entry.session.name, entry.session.profile ?? "", entry.session.runtime, entry.session.brief, entry.repo ?? "", ...issueParts]
         .join(" ")
         .toLowerCase();
       return hay.includes(needle);

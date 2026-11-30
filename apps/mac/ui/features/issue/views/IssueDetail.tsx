@@ -2,8 +2,16 @@ import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
-import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
-import { closedText, plainText, sessionProfile, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import {
+  isClosedIssueStatus,
+  type Attachment,
+  DeliverableValues,
+  type Issue,
+  type IssueAct,
+  PriorityValues,
+  type Session,
+  type SessionView,
+} from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { OpenTerminal } from "../../../design/domain/OpenTerminal";
@@ -24,6 +32,7 @@ import { shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
+import { plainText } from "../../../infra/rich";
 import { Link as A, useRouter } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
@@ -33,6 +42,7 @@ import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
 import { changesLine } from "../model/changes";
 import { useIssues, useIssueTimeline } from "../model/history";
+import { closedText } from "../model/issue";
 import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
 import { issueMove, movedIssue } from "../model/moves";
 import { issueState } from "../model/overview";
@@ -104,7 +114,7 @@ export function IssueDetail(props: {
   const ownerLabel = useOwnerLabel();
   const doAct = acts.send;
   const sayAct = acts.say;
-  const agent = useAgent(() => sessionProfile(head()));
+  const agent = useAgent(() => head().profile);
   const changesQuery = useIssueChanges(
     () => props.issue.id,
     () => s().showsChanges,
@@ -661,7 +671,7 @@ export function IssueDetail(props: {
       <Property
         label={t("web.issue.detail.helper")}
         icon={
-          <If when={sessionProfile(head())} else={<Icon name="agents" size={13} tone="muted" />}>
+          <If when={head().profile} else={<Icon name="agents" size={13} tone="muted" />}>
             {(profile) => <AgentFaceOf agent={profile()} runtime={head().runtime} size={16} />}
           </If>
         }

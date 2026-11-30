@@ -1,6 +1,6 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
-import type { AgentRole, NoteId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
+import type { AgentRole, IssueId, NoteId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
 import type { MachinePlatform, MachineStatus } from "../machine/shapes.gen";
 
 export const SessionActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other", "thinking", "speaking_text", "none"] as const;
@@ -83,7 +83,27 @@ machine?: string, phase: Phase, };
 /**
  * reduce never sees these: the words are the frame's (projection/frame.ts).
  */
-export type SessionView = { id: SessionId, controller: SessionController, role?: AgentRole, name: string, profile?: string, runtime: string, brief: string, cwd?: string, policy: ExecutionPolicy, bindings: Array<ContextRef>, hiredAt: number, runs: number, lastRun?: LastRun, spent?: Spent, subagents?: SessionSubagents, toolConnections?: Array<ToolConnection>, telemetry?: SessionTelemetry, machine?: string, phase: PhaseView, phaseText: string, };
+export type SessionView = { id: SessionId, controller: SessionController, role?: AgentRole, name: string, profile?: string, runtime: string, brief: string, cwd?: string, policy: ExecutionPolicy, bindings: Array<ContextRef>, hiredAt: number, runs: number, lastRun?: LastRun, spent?: Spent, subagents?: SessionSubagents, toolConnections?: Array<ToolConnection>, telemetry?: SessionTelemetry, machine?: string, phase: PhaseView, phaseText: string,
+/**
+ * The issue it executes, if any.
+ */
+issue?: IssueId,
+/**
+ * The channel it is bound to, if any.
+ */
+channel?: string,
+/**
+ * The repository it works in, if any.
+ */
+repo?: string,
+/**
+ * The orchestrator a place keeps (a daemon in the orchestrator role).
+ */
+orchestrator?: boolean,
+/**
+ * A session the user started on their own, bound to nothing.
+ */
+freeUser?: boolean, };
 
 export const SessionEventTypeValues = ["run/start", "user/message", "memory/recalled", "assistant/thinking", "assistant/message", "tool/call", "tool/result", "permission/request", "permission/resolved", "interaction/request", "interaction/resolved", "llm/retry", "llm/usage", "run/error", "run/end"] as const;
 export type SessionEventType = (typeof SessionEventTypeValues)[number];

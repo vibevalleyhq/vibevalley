@@ -12,9 +12,8 @@ import {
   type MediaUnderstandingJob,
   type Note,
   type NoteType,
-  type Session,
+  type SessionView,
 } from "@vibevalley/protocol";
-import { sessionChannelId, sessionIssueId, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { mediaKindOf, type NoteFacet, noteFacetOf } from "../../infra/state/contentNav";
 
@@ -23,7 +22,7 @@ export type NoteTypeFilter = NoteFacet;
 export interface ContentContextLookup {
   readonly issuesById: ReadonlyMap<string, Pick<Issue, "id" | "number" | "title" | "repo" | "parent" | "assignments">>;
   readonly channelsById: ReadonlyMap<string, Pick<Channel, "id" | "name" | "title" | "repo">>;
-  readonly sessionsById: ReadonlyMap<string, Pick<Session, "id" | "bindings" | "policy">>;
+  readonly sessionsById: ReadonlyMap<string, Pick<SessionView, "id" | "channel" | "issue" | "repo">>;
   readonly jobsById: ReadonlyMap<string, Pick<MediaJob, "id" | "source">>;
 }
 
@@ -115,10 +114,10 @@ export function resolveMediaContext(item: Pick<LibraryItem, "origin">, lookup: C
     }
     case "fetched": {
       const session = item.origin.session !== undefined ? lookup.sessionsById.get(item.origin.session) : undefined;
-      const channelId = session !== undefined ? sessionChannelId(session) : undefined;
-      const rawIssueId = session !== undefined ? sessionIssueId(session.id, [...lookup.issuesById.values()]) : undefined;
+      const channelId = session?.channel;
+      const rawIssueId = session?.issue;
       const resolved = resolveIssueAndRepo(rawIssueId, channelId, lookup);
-      const directRepo = session !== undefined ? sessionRepo(session) : undefined;
+      const directRepo = session?.repo;
       const repo = directRepo ?? resolved.repo;
       return {
         ...(resolved.issueId !== undefined ? { issueId: resolved.issueId } : {}),

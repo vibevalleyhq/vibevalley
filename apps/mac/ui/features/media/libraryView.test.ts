@@ -10,7 +10,7 @@ import {
   type MediaJob,
   type Note,
   NoteTypeValues,
-  type Session,
+  type SessionView,
   type SessionId,
 } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
@@ -319,12 +319,8 @@ test("category filtering resolves repo, parent/issue, channel, and media origin 
     { id: "general", name: "general", title: "general", repo: "vibevalley" },
     { id: "marketing", name: "marketing", title: "marketing", repo: "docs-site" },
   ];
-  const sessions: Pick<Session, "id" | "bindings" | "policy">[] = [
-    {
-      id: "s-1" as SessionId,
-      bindings: [{ kind: "channel", id: "general" }],
-      policy: { kind: "directCwd", repo: "vibevalley", permissionMode: "bypass" },
-    },
+  const sessions: Pick<SessionView, "id" | "channel" | "issue" | "repo">[] = [
+    { id: "s-1" as SessionId, channel: "general", issue: "i-child" as IssueId, repo: "vibevalley" },
   ];
   const jobs: Pick<MediaJob, "id" | "source">[] = [{ id: "job-img", source: { kind: "orchestrator", agent: "orchestrator", channel: "marketing" } }];
   const lookup: ContentContextLookup = {

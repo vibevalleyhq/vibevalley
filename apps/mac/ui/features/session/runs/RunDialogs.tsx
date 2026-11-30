@@ -2,7 +2,6 @@ import { signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionRunCodeResult } from "@vibevalley/protocol";
-import { sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { Dialog } from "../../../design/Dialog";
@@ -31,7 +30,7 @@ export function RerunDialog(props: {
   const submitting = createAct((msg) => toast(msg));
 
   const issueId = () => props.entry.issue?.id;
-  const currentProfile = () => sessionProfile(props.entry.session);
+  const currentProfile = () => props.entry.session.profile;
   const currentRuntime = () => props.entry.session.runtime;
 
   const targetOptions = createMemo(() => {
@@ -98,7 +97,7 @@ export function RerunDialog(props: {
       }
       const session = props.entry.live ?? props.entry.session;
       const cwd = session.cwd?.trim() || undefined;
-      const repo = sessionRepo(session);
+      const repo = props.entry.repo;
       const ws = await api.session.openWorkspace({
         runtime: rawId,
         ...(cwd !== undefined ? { cwd } : {}),
