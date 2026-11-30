@@ -63,16 +63,29 @@ export function Row(props: {
         >
           <Icon name="expand" size={10} tone={props.open ? "ink" : "muted"} />
         </View>
-        <View
-          class={`shrink-0 rounded-sm px-1.5 py-px ${sub() ? "ml-2 w-14 border-l-2" : "w-16"} ${tagTone().bgClass}`}
-          style={(() => {
-            const bg = tagTone().bgStyle;
-            const border = sub() ? { borderColor: mix("leaf", 0.65) } : undefined;
-            return bg || border ? { ...(bg ? { backgroundColor: bg() } : {}), ...border } : undefined;
-          })()}
+        <If
+          when={step().type === "user/message"}
+          else={
+            <View
+              class={`shrink-0 rounded-sm px-1.5 py-px ${sub() ? "ml-2 w-14 border-l-2" : "w-16"} ${tagTone().bgClass}`}
+              style={(() => {
+                const bg = tagTone().bgStyle;
+                const border = sub() ? { borderColor: mix("leaf", 0.65) } : undefined;
+                return bg || border ? { ...(bg ? { backgroundColor: bg() } : {}), ...border } : undefined;
+              })()}
+            >
+              <Text class={`truncate text-center text-2xs font-medium ${tagTone().text}`}>{props.spec.tag}</Text>
+            </View>
+          }
         >
-          <Text class={`truncate text-center text-2xs font-medium ${tagTone().text}`}>{props.spec.tag}</Text>
-        </View>
+          <View
+            testID={`step-user-icon-${String(step().seq)}`}
+            class={`shrink-0 items-center justify-center ${sub() ? "ml-2 w-14 border-l-2" : "w-16"}`}
+            style={sub() ? { borderColor: mix("leaf", 0.65) } : undefined}
+          >
+            <Icon name="chat" size={12} tone="muted" />
+          </View>
+        </If>
         <View class="min-w-0 flex-1">
           <If
             when={tool()}

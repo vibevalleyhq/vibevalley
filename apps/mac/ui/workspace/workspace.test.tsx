@@ -2382,7 +2382,7 @@ test("regression: Sidebar renders active session worktree and issue label while 
   });
 
   expect(app.count("id:workspace-repo-detail")).toBe(0);
-  expect(app.texts()).toContain("#42 Keep sidebar sessions live");
+  expect(app.texts()).toContain("worker-1 · #42 Keep sidebar sessions live");
 });
 
 test("ChatPane drives Claude Code: permission mode switch, plan card, multi-select question, slash menu, and compaction marker", async () => {
@@ -2639,4 +2639,88 @@ test("ChatFeed virtualizes long chat histories with List and opens at the traili
   expect(mounted).toBeLessThan(60);
   expect(app.count(`id:chat-step-${total}`)).toBe(1);
   expect(app.count("id:chat-step-1")).toBe(0);
+});
+
+test("RepoDetailPanel disambiguates worktree-agent-<hash> with agent name, issue title, and muted short hash", async () => {
+  const host = workspaceHost(
+    { view: "sidebar" },
+    {
+      "repo.list": [{ name: "vibevalley", path: "/work/vibevalley", git: true, external: false, maxSessions: 4, pullRequest: { available: true, reason: "" } }],
+    },
+  );
+  const app = await open("../ShellApp.story.tsx", {
+    width: 280,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    host: host.options,
+  });
+  await host.pump(app);
+  await host.pushFrame(app, "slice:board", {
+    seq: 1,
+    issues: [
+      {
+        id: "iss-273",
+        number: 273,
+        title: "Fix quota bar and worktree labels",
+        status: "in_progress",
+        priority: "high",
+        repo: "vibevalley",
+        tags: [],
+        criteria: [],
+        blockedBy: [],
+        createdAt: 1_700_000_000_000,
+        stage: { state: "working", acts: [] },
+      },
+    ],
+  });
+  await host.pushFrame(app, "slice:sessions", {
+    seq: 1,
+    sessions: [
+      {
+        id: "sess-wt-273",
+        name: "前端",
+        brief: "Fix quota bar",
+        controller: "daemon",
+        role: "worker",
+        runtime: "claude",
+        profile: "frontend",
+        cwd: "/work/vibevalley/.claude/worktrees/worktree-agent-a1ad1218c897f",
+        policy: { kind: "directCwd", repo: "vibevalley" },
+        bindings: [{ kind: "issue", id: "iss-273" }],
+        issue: "iss-273",
+        repo: "vibevalley",
+        actions: [],
+        createdAt: 1_700_000_000_000,
+        phase: { _tag: "closed", since: 1_700_000_100_000 },
+      },
+    ],
+    machines: [],
+  });
+  await host.pushFrame(app, "rail", {
+    panel: "files",
+    projects: [
+      {
+        id: 1,
+        name: "vibevalley",
+        path: "/work/vibevalley",
+        initials: "VV",
+        active: true,
+        attention: false,
+        terminals: 1,
+        branch: "main",
+        tabs: [{ id: 101, title: "zsh", active: true, kind: "terminal" }],
+        worktrees: [
+          { path: "/work/vibevalley", branch: "main", main: true },
+          { path: "/work/vibevalley/.claude/worktrees/worktree-agent-a1ad1218c897f", branch: "worktree-agent-a1ad1218c897f" },
+        ],
+      },
+    ],
+  });
+
+  await app.rightClick("text:vibevalley");
+  await app.press("id:sidebar-repo-menu-details-vibevalley");
+  await app.waitUntil(() => app.count("id:workspace-repo-detail") === 1);
+  expect(app.texts()).toContain("前端 · #273 Fix quota bar and worktree labels");
+  expect(app.texts()).toContain("a1ad1218");
 });

@@ -1868,6 +1868,8 @@ export const catalogs = {
         healthTitle: "二、仓库健康度",
         triageTitle: "三、需求池梳理建议（点击确认后修改）",
         triageConfirm: "确认应用",
+        triageApply: "应用",
+        triageConfirmAll: "全部应用",
         triageDismiss: "忽略",
         triageEmpty: "当前没有待确认的需求池梳理建议。",
         quiet: "本时段暂无新增进展或待处理事项。",
@@ -3611,8 +3613,8 @@ export const catalogs = {
       unreadable: "读不到：{why}",
       balance: "{enough, select, true {按量计费，这里是 {provider} 账户余额。} other {按量计费，这里是 {provider} 账户余额，不够用了。}}",
       subscription: "套餐：{tier}",
-      left: "剩 {pct}%",
-      windowLeft: "{label} 剩 {pct}%",
+      usedAndLeft: "已用 {used}% · 剩 {left}%",
+      windowUsedAndLeft: "{label} 已用 {used}% · 剩 {left}%",
       resets: "{moment} 重置",
       can: "能做什么",
       steer: "干活时能接话（steer）",
@@ -6529,6 +6531,8 @@ export const catalogs = {
         healthTitle: "2. Repo Health",
         triageTitle: "3. Backlog Triage (Confirm to Apply)",
         triageConfirm: "Confirm & Apply",
+        triageApply: "Apply",
+        triageConfirmAll: "Apply all",
         triageDismiss: "Dismiss",
         triageEmpty: "No backlog triage suggestions right now.",
         quiet: "No overnight progress or attention items in the selected window.",
@@ -8328,8 +8332,8 @@ export const catalogs = {
       balance:
         "{enough, select, true {Pay as you go: this is the {provider} account's balance.} other {Pay as you go: this is the {provider} account's balance, and it is running out.}}",
       subscription: "Plan: {tier}",
-      left: "{pct}% left",
-      windowLeft: "{label}: {pct}% left",
+      usedAndLeft: "{used}% used · {left}% left",
+      windowUsedAndLeft: "{label}: {used}% used · {left}% left",
       resets: "resets {moment}",
       can: "What it can do",
       steer: "Takes words while it works (steer)",
@@ -10927,7 +10931,9 @@ export interface Messages {
   };
   "web.issue.digest.subtitle": undefined;
   "web.issue.digest.title": undefined;
+  "web.issue.digest.triageApply": undefined;
   "web.issue.digest.triageConfirm": undefined;
+  "web.issue.digest.triageConfirmAll": undefined;
   "web.issue.digest.triageDismiss": undefined;
   "web.issue.digest.triageEmpty": undefined;
   "web.issue.digest.triageTitle": undefined;
@@ -13066,7 +13072,6 @@ export interface Messages {
   "web.runtime.inspectorShow": undefined;
   "web.runtime.inspectorTitle": undefined;
   "web.runtime.installation": undefined;
-  "web.runtime.left": { readonly pct: string | number };
   "web.runtime.library.body": undefined;
   "web.runtime.library.bodyExample": undefined;
   "web.runtime.library.bodyHint": undefined;
@@ -13193,8 +13198,9 @@ export interface Messages {
   "web.runtime.unreported": undefined;
   "web.runtime.unsupported": undefined;
   "web.runtime.unsupportedWhy": { readonly why: string | number };
+  "web.runtime.usedAndLeft": { readonly left: string | number; readonly used: string | number };
   "web.runtime.usedBy": { readonly n: string | number };
-  "web.runtime.windowLeft": { readonly label: string | number; readonly pct: string | number };
+  "web.runtime.windowUsedAndLeft": { readonly label: string | number; readonly left: string | number; readonly used: string | number };
   "web.session.hub.back": undefined;
   "web.session.hub.clear": undefined;
   "web.session.hub.clearFilter": undefined;

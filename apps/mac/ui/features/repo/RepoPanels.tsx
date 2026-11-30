@@ -187,11 +187,11 @@ export function CommitCalendar(props: { activity: Asked<RepoActivity> }) {
           />
         </View>
         <ScrollRow>
-          <View class="min-w-176">
-            <View class="h-4" style={{ width: 20 + calendar().weeks.length * (tile + tileGap) }}>
+          <View class="min-w-176 pr-6">
+            <View class="h-4" style={{ width: 20 + calendar().weeks.length * (tile + tileGap) + 28 }}>
               <Each of={calendar().months} key={(m) => `${m.label}-${m.week}`}>
                 {(m) => (
-                  <Text class="absolute top-0 text-xs text-muted" style={{ left: 20 + tileGap + m().week * (tile + tileGap) }}>
+                  <Text class="absolute top-0 whitespace-nowrap text-xs text-muted" style={{ left: 20 + tileGap + m().week * (tile + tileGap) }}>
                     {m().label}
                   </Text>
                 )}

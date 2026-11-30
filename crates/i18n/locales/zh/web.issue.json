@@ -654,6 +654,8 @@
     "healthTitle": "二、仓库健康度",
     "triageTitle": "三、需求池梳理建议（点击确认后修改）",
     "triageConfirm": "确认应用",
+    "triageApply": "应用",
+    "triageConfirmAll": "全部应用",
     "triageDismiss": "忽略",
     "triageEmpty": "当前没有待确认的需求池梳理建议。",
     "quiet": "本时段暂无新增进展或待处理事项。",

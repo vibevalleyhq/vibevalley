@@ -165,3 +165,11 @@ export function ShellIconButton(props: {
 export function PanelEmpty(props: { text: string; compact?: boolean }) {
   return <Text class={`px-3 text-xs leading-relaxed text-muted ${props.compact === true ? "py-1.5" : "py-2.5"}`}>{props.text}</Text>;
 }
+
+const WORKTREE_AGENT_HASH_RE = /(?:^|\/)worktree-agent-([0-9a-f]{6,})/iu;
+
+export function worktreeShortHash(branchOrPath: string | undefined): string | undefined {
+  if (!branchOrPath) return undefined;
+  const m = WORKTREE_AGENT_HASH_RE.exec(branchOrPath);
+  return m?.[1] ? m[1].slice(0, 8) : undefined;
+}

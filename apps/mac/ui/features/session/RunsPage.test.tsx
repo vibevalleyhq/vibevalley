@@ -712,6 +712,7 @@ test("Trajectory folds empty waterfall lanes into a note and the hover-only mark
   expect(app.count("id:waterfall-lane-tool")).toBe(0);
   expect(app.shows("id:waterfall-missing")).toBe(true);
   expect(app.texts()).toContain("No model calls this time · No tool calls this time");
+  expect(app.count("id:step-user-icon-1")).toBe(1);
 
   const summary = `id:step-toggle-1 >> text:${longAsk.trim()}`;
   const before = app.layout(summary)!;
@@ -723,4 +724,36 @@ test("Trajectory folds empty waterfall lanes into a note and the hover-only mark
   expect(button.x + button.width).toBeLessThanOrEqual(when.x);
   expect(after.x + after.width).toBeLessThanOrEqual(button.x);
   expect(app.shows("id:step-when-1")).toBe(true);
+});
+
+test("Trajectory collapses single-step round into one row without nested round header", async () => {
+  setLocale("en");
+  const ev1: SessionEvent = { seq: 1, run: "r1", type: "user/message", text: "Single step ask", time: SCENARIO_NOW - 10_000, revision: 1 };
+  const fake = fakeHost(scenarios.typical, { route: "/runs?session=orchestrator", locale: "en" });
+  fake.respond("session.event.list", () => ({
+    events: [ev1],
+    hasMore: false,
+    oldestSeq: 1,
+    newestSeq: 1,
+    trajectory: {
+      shown: [ev1],
+      runs: [{ run: "r1", asked: ev1, steps: [], summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 } }],
+      waterfall: { runs: [{ start: ev1.time, end: SCENARIO_NOW, share: 1 }], spans: [] },
+      summary: { runs: 1, steps: 1, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
+      stepDurations: [],
+      stepMeta: [{ seq: 1, collapsedSummary: "Single step ask" }],
+    },
+  }));
+  const app = await open("../../app/main.tsx", {
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    platform: "macos",
+    locale: "en-US",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:step-toggle-1") === 1);
+  expect(app.count("id:run-header-r1")).toBe(0);
+  expect(app.count("id:step-user-icon-1")).toBe(1);
 });

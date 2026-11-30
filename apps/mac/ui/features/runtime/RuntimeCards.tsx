@@ -30,6 +30,14 @@ const staminaTone = {
   unknown: "bg-idle",
 };
 
+const quotaPillTone = {
+  plenty: { box: "bg-ok-soft", text: "text-ok-ink" },
+  low: { box: "bg-warn-soft", text: "text-warn-ink" },
+  gold: { box: "bg-warn-soft", text: "text-warn-ink" },
+  empty: { box: "bg-bad-soft", text: "text-berry" },
+  unknown: { box: "bg-hover", text: "text-muted" },
+};
+
 export const capabilityLabel: Record<RuntimeCapability, string> = {
   listModels: t("web.runtime.capability.listModels"),
   accountUsage: t("web.runtime.capability.accountUsage"),
@@ -126,8 +134,8 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                       <If when={u().subscription}>
                         <View class={`flex-row items-center justify-between gap-4 px-4 py-3 ${u().windows.length > 0 ? "border-b border-line" : ""}`}>
                           <Text class="text-xs font-medium text-muted">{t("web.runtime.subscription", { tier: u().subscription ?? "" })}</Text>
-                          <View class="rounded-full bg-ok-soft px-2 py-0.5">
-                            <Text class="text-2xs font-medium text-ok-ink tabular-nums">{quota().short || "—"}</Text>
+                          <View class={`rounded-full px-2 py-0.5 ${quotaPillTone[quota().level].box}`}>
+                            <Text class={`text-2xs font-medium tabular-nums ${quotaPillTone[quota().level].text}`}>{quota().short || "—"}</Text>
                           </View>
                         </View>
                       </If>
@@ -155,7 +163,9 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
 const pct = (n: number) => String(Math.round(n * 100) / 100);
 
 function Window(props: { window: UsageWindow; last: boolean }) {
-  const left = () => 100 - props.window.usedPercent;
+  const used = () => Math.max(0, Math.min(100, props.window.usedPercent));
+  const left = () => Math.max(0, Math.min(100, 100 - used()));
+  const level = () => quotaLevel(left());
   const label = () => windowLabel(props.window.label);
   return (
     <View class={`gap-2 px-4 py-3 ${props.last ? "" : "border-b border-line"}`}>
@@ -165,18 +175,20 @@ function Window(props: { window: UsageWindow; last: boolean }) {
           {(at) => <Text class="shrink-0 text-xs text-faint tabular-nums">{t("web.runtime.resets", { moment: momentText(at()) })}</Text>}
         </If>
       </View>
-      {/* The bar runs up to its value so the number reads as this bar's. */}
+      {/* The bar consistently draws the used share; low remaining quota (<15%, including <10%) uses the warning color. */}
       <View testID={`runtime-quota-row-${props.window.label}`} class="flex-row items-center gap-3">
         <Stamina
           quota={{
-            level: quotaLevel(left()),
-            fill: left() / 100,
+            level: level(),
+            fill: used() / 100,
             short: `${pct(left())}%`,
-            text: t("web.runtime.windowLeft", { label: label(), pct: pct(left()) }),
+            text: t("web.runtime.windowUsedAndLeft", { label: label(), used: pct(used()), left: pct(left()) }),
           }}
           height={8}
         />
-        <Text class="w-16 shrink-0 text-right text-xs font-medium text-ink tabular-nums">{t("web.runtime.left", { pct: pct(left()) })}</Text>
+        <Text class={`shrink-0 text-right text-xs font-medium tabular-nums ${level() === "empty" ? "text-berry" : "text-ink"}`}>
+          {t("web.runtime.usedAndLeft", { used: pct(used()), left: pct(left()) })}
+        </Text>
       </View>
     </View>
   );

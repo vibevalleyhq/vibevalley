@@ -288,7 +288,8 @@ export function Trajectory(props: {
         >
           <Each of={groups()} key={(g) => g.key}>
             {(group) => {
-              const isRunOpen = () => hasActiveFilter() || !collapsedRuns().has(group().key);
+              const singleStep = () => group().rows.length === 1;
+              const isRunOpen = () => singleStep() || hasActiveFilter() || !collapsedRuns().has(group().key);
               const metaParts = () => {
                 const g = group();
                 return [
@@ -300,44 +301,46 @@ export function Trajectory(props: {
               };
               return (
                 <View testID={`run-group-${group().key}`} class="mb-2.5 overflow-hidden rounded-lg border border-line bg-elevated">
-                  <View
-                    role="button"
-                    testID={`run-header-${group().key}`}
-                    accessibilityState={{ expanded: isRunOpen() }}
-                    accessibilityLabel={isRunOpen() ? t("web.session.log.fold") : t("web.session.log.unfold")}
-                    onPress={() => toggleRun(group().key)}
-                    class={`h-8 flex-row items-center gap-2 bg-side px-3 focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover ${
-                      isRunOpen() ? "border-b border-line" : "border-b-0"
-                    }`}
-                  >
+                  <If when={!singleStep()}>
                     <View
-                      class={`h-3.5 w-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
-                      style={{ transform: [{ rotate: isRunOpen() ? "90deg" : "0deg" }] }}
+                      role="button"
+                      testID={`run-header-${group().key}`}
+                      accessibilityState={{ expanded: isRunOpen() }}
+                      accessibilityLabel={isRunOpen() ? t("web.session.log.fold") : t("web.session.log.unfold")}
+                      onPress={() => toggleRun(group().key)}
+                      class={`h-8 flex-row items-center gap-2 bg-side px-3 focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover ${
+                        isRunOpen() ? "border-b border-line" : "border-b-0"
+                      }`}
                     >
-                      <Icon name="expand" size={10} tone="muted" />
-                    </View>
-                    <View class="h-3.5 w-3.5 shrink-0 items-center justify-center">
-                      <If
-                        when={group().live}
-                        else={
-                          <If when={group().hasError} else={<Icon name="check" size={12} />}>
-                            <Icon name="cross" size={12} />
-                          </If>
-                        }
+                      <View
+                        class={`h-3.5 w-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
+                        style={{ transform: [{ rotate: isRunOpen() ? "90deg" : "0deg" }] }}
                       >
-                        <Dot tone="water" size={7} ring={false} />
+                        <Icon name="expand" size={10} tone="muted" />
+                      </View>
+                      <View class="h-3.5 w-3.5 shrink-0 items-center justify-center">
+                        <If
+                          when={group().live}
+                          else={
+                            <If when={group().hasError} else={<Icon name="check" size={12} />}>
+                              <Icon name="cross" size={12} />
+                            </If>
+                          }
+                        >
+                          <Dot tone="water" size={7} ring={false} />
+                        </If>
+                      </View>
+                      <Text class="shrink-0 text-xs font-semibold text-ink">{group().label}</Text>
+                      <Text
+                        class={`min-w-0 flex-1 truncate text-2xs tabular-nums ${group().live ? "font-medium text-water" : group().hasError ? "text-berry" : "text-muted"}`}
+                      >
+                        {metaParts().join(" · ")}
+                      </Text>
+                      <If when={group().when}>
+                        <Text class="shrink-0 whitespace-nowrap text-right text-2xs text-faint tabular-nums">{group().when}</Text>
                       </If>
                     </View>
-                    <Text class="shrink-0 text-xs font-semibold text-ink">{group().label}</Text>
-                    <Text
-                      class={`min-w-0 flex-1 truncate text-2xs tabular-nums ${group().live ? "font-medium text-water" : group().hasError ? "text-berry" : "text-muted"}`}
-                    >
-                      {metaParts().join(" · ")}
-                    </Text>
-                    <If when={group().when}>
-                      <Text class="shrink-0 whitespace-nowrap text-right text-2xs text-faint tabular-nums">{group().when}</Text>
-                    </If>
-                  </View>
+                  </If>
                   <If when={isRunOpen()}>
                     <List viewport="parent" each={group().rows} keyExtractor={(r) => String(r.step.seq)} estimatedItemSize={40}>
                       {(r, rowIdx) => {

@@ -22,6 +22,9 @@ export interface RepoDetailWorktree {
   readonly isMain: boolean;
   readonly active: boolean;
   readonly sessionRunning: boolean;
+  readonly agentName?: string;
+  readonly issueLabel?: string;
+  readonly shortHash?: string;
   readonly tabsCount: number;
 }
 
@@ -279,16 +282,19 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
                   testID={`repo-detail-worktree-${wt().isMain ? "main" : wt().label}`}
                   onPress={() => act({ type: "activate_path", path: wt().path })}
                   tooltip={<Bubble text={wt().path} />}
-                  class={`h-7.5 flex-row items-center gap-1.5 rounded-md px-2 ${motionClass("transition-opacity duration-120 ease-out")} ${
+                  class={`flex-row items-center gap-1.5 rounded-md px-2 py-1.5 ${motionClass("transition-opacity duration-120 ease-out")} ${
                     wt().active ? "bg-selected" : "hover:bg-hover"
                   } active:opacity-80 focus-visible:outline-2 focus-visible:outline-focus`}
                 >
                   <Icon name="branch" size={12} tone={wt().sessionRunning ? "leaf" : wt().active ? "ink" : "muted"} />
-                  <View class="min-w-0 flex-1 flex-row items-center gap-1">
-                    <Text class="shrink truncate text-xs font-medium text-ink">{wt().label}</Text>
-                    <If when={wt().isMain}>
-                      <Text class="shrink-0 text-2xs text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
-                    </If>
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <View class="min-w-0 flex-row items-center gap-1">
+                      <Text class="shrink truncate text-xs font-medium text-ink">{wt().label}</Text>
+                      <If when={wt().isMain}>
+                        <Text class="shrink-0 text-2xs text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
+                      </If>
+                    </View>
+                    <If when={wt().shortHash}>{(hash) => <Text class="truncate font-mono text-2xs text-faint">{hash()}</Text>}</If>
                   </View>
                   <View class="shrink-0 flex-row items-center gap-1">
                     <If when={wt().sessionRunning}>

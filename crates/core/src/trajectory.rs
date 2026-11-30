@@ -472,15 +472,29 @@ fn is_situation_line(line: &str) -> bool {
         || line.starts_with('│')
 }
 
+/// Strips Markdown formatting to plain single-line text for collapsed step previews.
+fn strip_markdown_summary(body: &str) -> String {
+    if !body.contains("```") {
+        return crate::rules::plain_text(body);
+    }
+    let without_fences: String = body.lines().filter(|line| !line.trim_start().starts_with("```")).collect::<Vec<_>>().join("\n");
+    let plain = crate::rules::plain_text(&without_fences);
+    if !plain.is_empty() {
+        plain
+    } else {
+        collapse_whitespace(&without_fences).trim().to_string()
+    }
+}
+
 /// Strips internal orchestrator prompt-injection scaffolding for collapsed trajectory rows.
 /// Returns empty string when only scaffolding was present so callers can localize a context-update label.
 pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> String {
     if step_type != SessionEventType::UserMessage || !PROMPT_SCAFFOLDING_RE.is_match(body) {
-        return collapse_whitespace(body).trim().to_string();
+        return strip_markdown_summary(body);
     }
     if let Some(pos) = body.rfind("用户说：") {
         let after = &body[pos + "用户说：".len()..];
-        let said = collapse_whitespace(after).trim().to_string();
+        let said = strip_markdown_summary(after);
         if !said.is_empty() {
             return said;
         }
@@ -489,14 +503,19 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
         let target = cap.get(1).map_or("", |m| m.as_str()).trim();
         let first = first_payload_line(cap.get(2).map_or("", |m| m.as_str()));
         if !first.is_empty() {
-            let one = collapse_whitespace(&first).trim().to_string();
-            return if target.is_empty() { one } else { format!("{target} · {one}") };
+            let one = strip_markdown_summary(&first);
+            if !one.is_empty() {
+                return if target.is_empty() { one } else { format!("{target} · {one}") };
+            }
         }
     }
     if let Some(cap) = EVENT_BLOCK_RE.captures(body) {
         let first = first_payload_line(cap.get(1).map_or("", |m| m.as_str()));
         if !first.is_empty() {
-            return collapse_whitespace(&first).trim().to_string();
+            let one = strip_markdown_summary(&first);
+            if !one.is_empty() {
+                return one;
+            }
         }
     }
 
@@ -538,7 +557,7 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
         kept.push(clean_envelope_line(line));
     }
 
-    let summary = collapse_whitespace(&kept.join(" ")).trim().to_string();
+    let summary = strip_markdown_summary(&kept.join(" "));
     if !summary.is_empty() {
         return if source_label.is_empty() {
             summary
@@ -587,7 +606,11 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
         .iter()
         .map(|s| {
             let readable = readable_input(s);
-            let collapsed = (s.r#type == SessionEventType::UserMessage).then(|| collapsed_step_summary_raw(s.r#type, &s.text));
+            let collapsed = matches!(
+                s.r#type,
+                SessionEventType::UserMessage | SessionEventType::AssistantMessage | SessionEventType::AssistantThinking | SessionEventType::RunError
+            )
+            .then(|| collapsed_step_summary_raw(s.r#type, &s.text));
             TrajectoryStepMeta {
                 seq: s.seq,
                 duration_ms: duration_map.get(&s.seq).copied().unwrap_or(0),
@@ -1330,6 +1353,16 @@ mod tests {
         assert_eq!(p.summary.model_ms, p.runs.iter().map(|r| r.summary.model_ms).sum::<i64>());
         assert_eq!(p.waterfall.runs.len(), 2);
         assert!((p.waterfall.runs.iter().map(|r| r.share).sum::<f64>() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn collapsed_step_summary_strips_markdown_for_user_and_assistant() {
+        let md_user = "【现在】 2026-11-30\n\n用户说：**网关架构双周同步** — 见 [文档](https://x.dev/a)";
+        assert_eq!(collapsed_step_summary_raw(SessionEventType::UserMessage, md_user), "网关架构双周同步 — 见 文档");
+        let md_code = "```rust\nfn main() {}\n```";
+        assert_eq!(collapsed_step_summary_raw(SessionEventType::AssistantMessage, md_code), "fn main() {}");
+        let unclosed = "```rust\nlet x = 1;";
+        assert_eq!(collapsed_step_summary_raw(SessionEventType::AssistantThinking, unclosed), "let x = 1;");
     }
 
     #[test]
