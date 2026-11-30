@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { codecImportsIn, generatedTypeNames, judge, mirrorsIn } from "./ssot.ts";
+import { codecImportsIn, generatedTypeNames, judge, mirrorsIn, rustMirrorsIn, rustRuleNames } from "./ssot.ts";
 
 it("the repository holds every Rust-first contract rule within its budget", () => {
   const failing = judge()
@@ -22,4 +22,13 @@ it("counts generated codec imports in pages, leaving the id minters alone", () =
   const file = (text: string) => [{ path: "apps/mac/ui/x.ts", text }];
   expect(codecImportsIn(file('import { issueId, noteId } from "@vibevalley/protocol/schema";'))).toEqual([]);
   expect(codecImportsIn(file('import { IssueStatus, noteId } from "@vibevalley/protocol/schema";'))[0]?.text).toBe("imports IssueStatus");
+});
+
+it("finds module-level TS copies of Rust rules, but not native bindings or local helpers", () => {
+  const rules = new Set(["blocksToMarkdown", "parseBoardTokens", "centerX"]);
+  const file = (text: string) => [{ path: "apps/mac/ui/x.ts", text }];
+  expect(rustMirrorsIn(file("export function blocksToMarkdown(blocks: DocBlock[]): string {\n  return blocks.join();\n}"), rules)).toHaveLength(1);
+  expect(rustMirrorsIn(file("export function parseBoardTokens(text: string) {\n  return coreBridge()?.parseBoardTokens?.(text) ?? [];\n}"), rules)).toEqual([]);
+  expect(rustMirrorsIn(file("function View() {\n  const centerX = () => 1;\n}"), rules)).toEqual([]);
+  expect(rustRuleNames().has("projectChatSession")).toBe(true);
 });

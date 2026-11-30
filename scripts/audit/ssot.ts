@@ -108,6 +108,49 @@ const app = () => files(APP_GLOBS, (p) => !isGenerated(p));
 const appCode = () => files(APP_GLOBS, (p) => !isGenerated(p) && !isTest(p));
 const handProtocol = () => files(PROTOCOL_GLOBS, (p) => !isGenerated(p) && !isTest(p));
 
+/** camelCase names of the `pub fn`s in crates/core and crates/rich: the domain rules Rust owns. */
+export function rustRuleNames(): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const f of files(["crates/core/src/**/*.rs", "crates/rich/src/**/*.rs"])) {
+    for (const m of f.text.matchAll(/pub(?:\(crate\))? fn ([a-z][a-z0-9]*(?:_[a-z0-9]+)+)/gu)) {
+      const [head = "", ...rest] = (m[1] ?? "").split("_");
+      names.add(head + rest.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(""));
+    }
+  }
+  return names;
+}
+
+/** TS twins of a Rust function that are meant to exist, each pinned to Rust by a shared golden. */
+const SANCTIONED_TWINS: ReadonlyMap<string, string> = new Map([
+  ["applyChatDelta", "the client half of the chat fold; crates/protocol/golden/chat_watch.json pins it to crates/core chat_watch"],
+]);
+
+/**
+ * TS functions named like a Rust rule: a hand copy that can drift. A binding that calls the native module
+ * (`coreBridge()`, `richNative()`, `getDesignCoreBridge()`) within its first lines is the sanctioned form, not a copy.
+ */
+export function rustMirrorsIn(files: readonly SourceFile[], rules: ReadonlySet<string>): Hit[] {
+  // Module-level declarations only: a local helper inside a component is not a rule.
+  const declaration = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=\s*(?:<[^>]*>)?\(/u;
+  const hits: Hit[] = [];
+  for (const f of files) {
+    const lines = f.text.split("\n");
+    lines.forEach((text, i) => {
+      const m = declaration.exec(text);
+      const name = m?.[1] ?? m?.[2];
+      if (name === undefined || !rules.has(name) || SANCTIONED_TWINS.has(name)) return;
+      const body = lines.slice(i, i + 8).join("\n");
+      if (/\b(?:coreBridge|richNative|getDesignCoreBridge)\(\)/u.test(body)) return;
+      hits.push({ file: f.path, line: i + 1, text: text.trim() });
+    });
+  }
+  return hits;
+}
+
+/** Lines of hand-written domain modules: page model files and the TS rule set that Rust should own. */
+const domainModules = () =>
+  files(["apps/mac/ui/features/**/model/*.ts", "packages/protocol/src/rules/*.ts", "apps/mobile/src/**/model/*.ts"], (p) => !isTest(p));
+
 export const RULES: readonly Rule[] = [
   {
     id: "hand-protocol-module",
@@ -161,6 +204,88 @@ export const RULES: readonly Rule[] = [
     fix: "a server shape is generated; a local persisted state can stay, everything else is a type",
     budget: 54,
     scan: () => grep(appCode(), /\bz\.object\(/u),
+  },
+  // Where logic lives (#256): domain rules, projections and query/mutation wiring belong to Rust and to generated code.
+  // Each is a ratchet at today's count; the issue sets the target.
+  {
+    id: "rust-mirror-fn",
+    holds: "no hand TS function is named like a Rust domain rule unless it is a binding to the native module",
+    fix: "serve the value from Rust (a slice field, an endpoint result, or a `vibevalley/rich` binding) and delete the copy",
+    budget: 21,
+    scan: () => rustMirrorsIn([...appCode(), ...handProtocol()], rustRuleNames()),
+  },
+  {
+    id: "domain-module-lines",
+    holds: "hand-written domain modules (features/*/model, packages/protocol/rules) only shrink (ratchet, lines)",
+    fix: "move the rule to crates/core and send its result; keep only view state and wording in the page",
+    budget: 4678,
+    scan: () =>
+      domainModules().flatMap((f) =>
+        f.text
+          .split("\n")
+          .map((text, i) => ({ file: f.path, line: i + 1, text }))
+          .filter((h) => h.text.trim() !== ""),
+      ),
+  },
+  {
+    id: "protocol-rules-import",
+    holds: "pages import fewer TS-side rules from @vibevalley/protocol/rules (ratchet)",
+    fix: "use the field Rust computes for it, or a generated helper",
+    budget: 72,
+    scan: () => grep(appCode(), /from "@vibevalley\/protocol\/rules"/u),
+  },
+  {
+    id: "hand-query",
+    holds: "queries come from the generated query table, not hand `defineQuery` (ratchet; target 0 with #256)",
+    fix: "read through the generated `useApi.<module>.<op>`",
+    budget: 42,
+    scan: () => grep(appCode(), /\bdefineQuery\(/u),
+  },
+  {
+    id: "hand-invalidate",
+    holds: "pages do not invalidate cache keys by hand (ratchet; target 0 with #256: invalidation is declared in Rust)",
+    fix: "declare what the op writes in its endpoint row (`writes`) and let the generated mutation invalidate",
+    budget: 81,
+    scan: () => grep(appCode(), /\bqueries\.invalidate\(/u),
+  },
+  {
+    id: "hand-mutation",
+    holds: "writes go through generated mutations, not hand `createAct` + try/catch + error signals (ratchet)",
+    fix: "use the generated `mutate.<module>.<op>` (busy, error and last result included)",
+    budget: 213,
+    scan: () => grep(appCode(), /\bcreateAct\(|\berror\.set\(/u),
+  },
+  {
+    id: "stale-response-guard",
+    holds: "no hand stale-response counters: the query cache keys by input (ratchet; target 0)",
+    fix: "read through a query keyed by its input",
+    budget: 22,
+    scan: () => grep(appCode(), /\b(?:fetchSeq|loadSeq|requestSeq)\b/u),
+  },
+  {
+    id: "rust-twin-comment",
+    holds: "no TS code says it matches a Rust function: a twin to keep in step is a copy (ratchet)",
+    fix: "use the Rust result (slice field, endpoint result, native binding) and delete the twin",
+    budget: 0,
+    scan: () =>
+      grep(
+        appCode().concat(handProtocol()),
+        /\/\/.*\b(?:vibevalley_core::|matching (?:the )?Rust|mirrors? (?:the )?Rust)|\* .*\b(?:vibevalley_core::|matching (?:the )?Rust)/u,
+      ),
+  },
+  {
+    id: "server-text-localizer",
+    holds: "pages do not read meaning out of server text (a `localize…(raw: string)` that pattern-matches English) (ratchet)",
+    fix: "add the code or field to the contract (an `ApiErrorKind`, a `bizCode`, a typed reason) and word it from that",
+    budget: 3,
+    scan: () => grep(appCode(), /^export function localize\w*\(\s*\w+: string\b/u),
+  },
+  {
+    id: "status-literal",
+    holds: "pages branch on issue status through the generated tables, not string literals (ratchet)",
+    fix: "read the status spec (ISSUE_STATUS_SPECS, isClosedIssueStatus, moves) or a server-computed field",
+    budget: 26,
+    scan: () => grep(appCode(), /\.status\s*[!=]==\s*"(?:backlog|todo|in_progress|in_review|done|canceled)"/u),
   },
   {
     id: "unknown-above-transport",
