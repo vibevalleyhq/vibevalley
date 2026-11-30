@@ -14,7 +14,7 @@ import {
 export type SampleCards = Readonly<Record<string, Partial<BoardIssueSummary>>>;
 
 /** A summary for `issue` among `issues`: its status lane, a family when it has children, the orchestrator's when assigned to it, a todo until it ran once. */
-export function sampleIssueSummary(issue: Issue, issues: readonly Issue[], card: Partial<BoardIssueSummary> = {}): BoardIssueSummary {
+function sampleIssueSummary(issue: Issue, issues: readonly Issue[], card: Partial<BoardIssueSummary> = {}): BoardIssueSummary {
   const children = issues.filter((i) => i.parent === issue.id);
   const ran = issue.assignments.some((a) => a.executions.length > 0);
   const orchestrated = issue.assignments.findLast((a) => a.endedAt === undefined)?.agent === DEFAULT_ORCHESTRATOR;
@@ -27,7 +27,7 @@ export function sampleIssueSummary(issue: Issue, issues: readonly Issue[], card:
   };
 }
 
-export function sampleBoardSummary(issues: readonly Issue[], cards: SampleCards = {}, todayDayMs = 0): BoardSummary {
+function sampleBoardSummary(issues: readonly Issue[], cards: SampleCards = {}, todayDayMs = 0): BoardSummary {
   const laneCounts = { backlog: 0, todo: 0, inProgress: 0, inReview: 0, done: 0, canceled: 0 };
   const byIssue: Record<string, BoardIssueSummary> = {};
   for (const issue of issues) {

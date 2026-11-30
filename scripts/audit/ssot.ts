@@ -212,14 +212,14 @@ export const RULES: readonly Rule[] = [
     id: "rust-mirror-fn",
     holds: "no hand TS function is named like a Rust domain rule unless it is a binding to the native module",
     fix: "serve the value from Rust (a slice field, an endpoint result, or a `vibevalley/rich` binding) and delete the copy",
-    budget: 21,
+    budget: 16,
     scan: () => rustMirrorsIn([...appCode(), ...handProtocol()], rustRuleNames()),
   },
   {
     id: "domain-module-lines",
     holds: "hand-written domain modules (features/*/model, packages/protocol/rules) only shrink (ratchet, lines)",
     fix: "move the rule to crates/core and send its result; keep only view state and wording in the page",
-    budget: 4678,
+    budget: 4472,
     scan: () =>
       domainModules().flatMap((f) =>
         f.text
@@ -232,7 +232,7 @@ export const RULES: readonly Rule[] = [
     id: "protocol-rules-import",
     holds: "pages import fewer TS-side rules from @vibevalley/protocol/rules (ratchet)",
     fix: "use the field Rust computes for it, or a generated helper",
-    budget: 72,
+    budget: 71,
     scan: () => grep(appCode(), /from "@vibevalley\/protocol\/rules"/u),
   },
   {
@@ -285,7 +285,7 @@ export const RULES: readonly Rule[] = [
     id: "status-literal",
     holds: "pages branch on issue status through the generated tables, not string literals (ratchet)",
     fix: "read the status spec (ISSUE_STATUS_SPECS, isClosedIssueStatus, moves) or a server-computed field",
-    budget: 26,
+    budget: 21,
     scan: () => grep(appCode(), /\.status\s*[!=]==\s*"(?:backlog|todo|in_progress|in_review|done|canceled)"/u),
   },
   {
