@@ -1,7 +1,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { CommandLineState, UpdateState } from "@vibevalley/protocol/host";
+import type { HostCommandLineState, UpdateState } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { SettingRow } from "../../design/domain/settings";
@@ -328,14 +328,14 @@ export function UpdateRow(props: { state: Accessor<UpdateState | undefined>; las
 
 export function useCommandLine() {
   const cli = currentHost().commandLine;
-  const [state, setState] = createSignal<CommandLineState | undefined>(undefined);
+  const [state, setState] = createSignal<HostCommandLineState | undefined>(undefined);
   onSettled(() => {
     void cli?.state().then(
       (s) => setState(() => s),
       () => undefined,
     );
   });
-  const act = (step: () => Promise<CommandLineState> | undefined) =>
+  const act = (step: () => Promise<HostCommandLineState> | undefined) =>
     void step()?.then(
       (s) => setState(() => s),
       (e: unknown) => toast(reasonOf(e), "bad"),
@@ -343,9 +343,9 @@ export function useCommandLine() {
   return { state, install: () => act(() => cli?.install()), remove: () => act(() => cli?.remove()) };
 }
 
-export function CommandLineRow(props: { state: Accessor<CommandLineState | undefined>; onInstall: () => void; onRemove: () => void; last?: boolean }) {
+export function CommandLineRow(props: { state: Accessor<HostCommandLineState | undefined>; onInstall: () => void; onRemove: () => void; last?: boolean }) {
   const reveal = currentHost().reveal;
-  const hint = (s: CommandLineState) =>
+  const hint = (s: HostCommandLineState) =>
     s.taken
       ? undefined
       : !s.installed

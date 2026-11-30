@@ -43,10 +43,35 @@ export interface VdpUiWaitForResult {
   readonly node?: VdpUiNode | undefined;
 }
 
+export interface VdpViewCommitSample {
+  readonly seq: number;
+  readonly route: string;
+  readonly fromRoute: string;
+  readonly at: number;
+  readonly viewCommitMs: number;
+  readonly firstFrameMs?: number | undefined;
+}
+
+export interface VdpLongTaskSample {
+  readonly seq: number;
+  readonly route: string;
+  readonly at: number;
+  readonly durationMs: number;
+}
+
+export interface VdpPerfReport {
+  readonly seq: number;
+  readonly heartbeatMs: number;
+  readonly longTaskThresholdMs: number;
+  readonly viewCommits: readonly VdpViewCommitSample[];
+  readonly longTasks: readonly VdpLongTaskSample[];
+}
+
 export interface VdpUiTreeResult {
   readonly view: string;
   readonly route?: string | undefined;
   readonly nodes: readonly VdpUiNode[];
+  readonly perf?: VdpPerfReport | undefined;
 }
 
 export interface VdpScreenshotInfo {
@@ -81,6 +106,7 @@ export interface VdpDriver {
     readonly timeoutMs?: number;
   }): Promise<VdpUiWaitForResult>;
   uiGetTree(view?: string, maxDepth?: number): Promise<VdpUiTreeResult>;
+  uiPerf?(view?: string): Promise<VdpPerfReport | null>;
   uiDumpLayout?(view?: string, maxDepth?: number): Promise<VdpLayoutDump>;
   captureScreenshot(outPath: string, target?: "shell" | "webview"): Promise<VdpScreenshotInfo>;
   settle(ms: number): Promise<void>;
@@ -161,10 +187,35 @@ const UiWaitForResultSchema: z.ZodType<VdpUiWaitForResult> = z
     ...(val.node !== undefined ? { node: val.node } : {}),
   }));
 
+const VdpViewCommitSampleSchema: z.ZodType<VdpViewCommitSample> = z.object({
+  seq: z.number().int().nonnegative(),
+  route: z.string(),
+  fromRoute: z.string(),
+  at: z.number(),
+  viewCommitMs: z.number().nonnegative(),
+  firstFrameMs: optNum,
+});
+
+const VdpLongTaskSampleSchema: z.ZodType<VdpLongTaskSample> = z.object({
+  seq: z.number().int().nonnegative(),
+  route: z.string(),
+  at: z.number(),
+  durationMs: z.number().nonnegative(),
+});
+
+const VdpPerfReportSchema: z.ZodType<VdpPerfReport> = z.object({
+  seq: z.number().int().nonnegative(),
+  heartbeatMs: z.number().positive(),
+  longTaskThresholdMs: z.number().positive(),
+  viewCommits: z.array(VdpViewCommitSampleSchema).default([]),
+  longTasks: z.array(VdpLongTaskSampleSchema).default([]),
+});
+
 const UiTreeResultSchema: z.ZodType<VdpUiTreeResult> = z.object({
   view: z.string().default("workbench"),
   route: optStr,
   nodes: z.array(UiNodeSchema).default([]),
+  perf: VdpPerfReportSchema.nullish().transform((v) => v ?? undefined),
 });
 
 const DebugEndpointFileSchema = z.object({
@@ -575,6 +626,10 @@ export function createWsVdpDriver(client: VdpWsClient): VdpDriver {
     },
     async uiGetTree(view = "workbench", maxDepth = 10): Promise<VdpUiTreeResult> {
       return client.callDecoded("UI.getTree", { view, maxDepth }, UiTreeResultSchema);
+    },
+    async uiPerf(view = "workbench"): Promise<VdpPerfReport | null> {
+      const tree = await client.callDecoded("UI.getTree", { view, maxDepth: 0 }, UiTreeResultSchema);
+      return tree.perf ?? null;
     },
     async uiDumpLayout(view?: string, maxDepth = 16): Promise<VdpLayoutDump> {
       await client.call("Page.draw", {}).catch(() => {});

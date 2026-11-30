@@ -1,7 +1,7 @@
-import { cleanup, signal, type Accessor } from "nsh";
+import { cleanup, computed, signal, untracked, type Accessor, type Signal } from "nsh";
 
 import {
-  defaultOrchestrator,
+  DEFAULT_ORCHESTRATOR,
   type BoardSlice,
   type Channel,
   type CollabSlice,
@@ -14,7 +14,7 @@ import {
   type SessionView,
   type SliceKind,
 } from "@vibevalley/protocol";
-import { isOrchestratorSession, sessionIssueId, sessionProfile } from "@vibevalley/protocol/rules";
+import { isOrchestratorSession, sessionProfile } from "@vibevalley/protocol/rules";
 import { createSliceStore, type LinkState } from "@vibevalley/protocol/store";
 
 import { createContext, useContext } from "./solid";
@@ -58,8 +58,48 @@ export const SlicesContext = createContext<Slices>();
 const emptySessions = new Map<string, SessionView>();
 const emptyIssues = new Map<string, Issue>();
 
+/** Fast structural equality for protocol records (treats missing keys and `undefined` identically). */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  let countA = 0;
+  for (let i = 0; i < keysA.length; i++) {
+    const key = keysA[i];
+    const va: unknown = Reflect.get(a, key);
+    if (va === undefined) continue;
+    countA++;
+    if (!deepEqual(va, Reflect.get(b, key))) return false;
+  }
+  let countB = 0;
+  for (let i = 0; i < keysB.length; i++) {
+    if (Reflect.get(b, keysB[i]) !== undefined) countB++;
+  }
+  return countA === countB;
+}
+
+function mapsSameValues<V>(a: ReadonlyMap<string, V>, b: ReadonlyMap<string, V>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) {
+    if (!b.has(k) || !Object.is(b.get(k), v)) return false;
+  }
+  return true;
+}
+
 interface SliceSlot<T> {
-  accessor: Accessor<T | undefined> | undefined;
+  readonly sig: Signal<T | undefined>;
+  subscribed: boolean;
+  readonly read: Accessor<T | undefined>;
   readonly ensure: () => Accessor<T | undefined>;
 }
 
@@ -76,15 +116,21 @@ export function createSlices(source: SlicesSource = slices): Slices {
   });
 
   function makeSlot<K extends SliceKind>(kind: K): SliceSlot<SliceMap[K]> {
+    const sig = signal<SliceMap[K] | undefined>(undefined, { equals: false });
+    const read: Accessor<SliceMap[K] | undefined> = () => sig();
     const slot: SliceSlot<SliceMap[K]> = {
-      accessor: undefined,
+      sig,
+      subscribed: false,
+      read,
       ensure: () => {
-        if (slot.accessor) return slot.accessor;
-        const sig = signal<SliceMap[K] | undefined>(source.get(kind), { equals: false });
-        const off = source.subscribe(kind, () => sig.set(source.get(kind)));
-        disposers.push(off);
-        const read: Accessor<SliceMap[K] | undefined> = () => sig();
-        slot.accessor = read;
+        if (!slot.subscribed) {
+          slot.subscribed = true;
+          untracked(() => {
+            const initial = source.get(kind);
+            if (initial !== undefined) sig.set(initial);
+            disposers.push(source.subscribe(kind, () => sig.set(source.get(kind))));
+          });
+        }
         return read;
       },
     };
@@ -104,57 +150,90 @@ export function createSlices(source: SlicesSource = slices): Slices {
     return slots[kind].ensure();
   }
 
-  let lastSessions: readonly SessionView[] | undefined;
-  let sessionsById: ReadonlyMap<string, SessionView> = emptySessions;
-  let sessionsByIssue: ReadonlyMap<string, SessionView> = emptySessions;
-  let lastIssues: readonly Issue[] | undefined;
-  let issuesById: ReadonlyMap<string, Issue> = emptyIssues;
-
-  const syncIssues = () => {
-    const list = ensureSlice("board")()?.issues;
-    if (list !== lastIssues) {
-      issuesById = list && list.length > 0 ? new Map(list.map((i) => [i.id, i])) : emptyIssues;
-      lastIssues = list;
+  let prevIssues: ReadonlyMap<string, Issue> = emptyIssues;
+  const issuesByIdMemo = computed<ReadonlyMap<string, Issue>>(() => {
+    const list = slots.board.sig()?.issues;
+    if (!list || list.length === 0) {
+      prevIssues = emptyIssues;
+      return emptyIssues;
     }
-  };
-
-  let lastByIssueSessions: readonly SessionView[] | undefined;
-  let lastByIssueIssues: readonly Issue[] | undefined;
-
-  const syncSessions = () => {
-    const list = ensureSlice("sessions")()?.sessions;
-    if (list !== lastSessions) {
-      if (list && list.length > 0) {
-        const byId = new Map<string, SessionView>();
-        for (const s of list) byId.set(s.id, s);
-        sessionsById = byId;
+    let changed = list.length !== prevIssues.size;
+    const next = new Map<string, Issue>();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const prev = prevIssues.get(item.id);
+      if (prev !== undefined && deepEqual(prev, item)) {
+        next.set(item.id, prev);
       } else {
-        sessionsById = emptySessions;
+        changed = true;
+        next.set(item.id, item);
       }
-      lastSessions = list;
     }
-  };
+    if (!changed) return prevIssues;
+    prevIssues = next;
+    return next;
+  });
 
-  const syncSessionsByIssue = () => {
-    syncSessions();
-    syncIssues();
-    const list = lastSessions;
-    const issuesList = lastIssues ?? [];
-    if (list !== lastByIssueSessions || lastIssues !== lastByIssueIssues) {
-      if (list && list.length > 0 && issuesList.length > 0) {
-        const byIssue = new Map<string, SessionView>();
-        for (const s of list) {
-          const issueId = sessionIssueId(s.id, issuesList);
-          if (issueId !== undefined) byIssue.set(issueId, s);
+  let prevSessions: ReadonlyMap<string, SessionView> = emptySessions;
+  const sessionsByIdMemo = computed<ReadonlyMap<string, SessionView>>(() => {
+    const list = slots.sessions.sig()?.sessions;
+    if (!list || list.length === 0) {
+      prevSessions = emptySessions;
+      return emptySessions;
+    }
+    let changed = list.length !== prevSessions.size;
+    const next = new Map<string, SessionView>();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const prev = prevSessions.get(item.id);
+      if (prev !== undefined && deepEqual(prev, item)) {
+        next.set(item.id, prev);
+      } else {
+        changed = true;
+        next.set(item.id, item);
+      }
+    }
+    if (!changed) return prevSessions;
+    prevSessions = next;
+    return next;
+  });
+
+  let prevSessionsByIssue: ReadonlyMap<string, SessionView> = emptySessions;
+  const sessionsByIssueMemo = computed<ReadonlyMap<string, SessionView>>(() => {
+    const byId = sessionsByIdMemo();
+    const issuesList = slots.board.sig()?.issues;
+    if (byId.size === 0 || !issuesList || issuesList.length === 0) {
+      prevSessionsByIssue = emptySessions;
+      return emptySessions;
+    }
+    // Single O(I) pass over issues/assignments/executions with zero `.flatMap()` allocations.
+    const issueIdBySession = new Map<string, string>();
+    for (let i = 0; i < issuesList.length; i++) {
+      const issue = issuesList[i];
+      const assignments = issue.assignments;
+      for (let a = 0; a < assignments.length; a++) {
+        const executions = assignments[a].executions;
+        for (let e = 0; e < executions.length; e++) {
+          const sid = executions[e].session;
+          if (byId.has(sid) && !issueIdBySession.has(sid)) {
+            issueIdBySession.set(sid, issue.id);
+          }
         }
-        sessionsByIssue = byIssue;
-      } else {
-        sessionsByIssue = emptySessions;
       }
-      lastByIssueSessions = list;
-      lastByIssueIssues = lastIssues;
     }
-  };
+    if (issueIdBySession.size === 0) {
+      prevSessionsByIssue = emptySessions;
+      return emptySessions;
+    }
+    const next = new Map<string, SessionView>();
+    for (const [sid, session] of byId) {
+      const issueId = issueIdBySession.get(sid);
+      if (issueId !== undefined) next.set(issueId, session);
+    }
+    if (mapsSameValues(prevSessionsByIssue, next)) return prevSessionsByIssue;
+    prevSessionsByIssue = next;
+    return next;
+  });
 
   return {
     slice: ensureSlice,
@@ -164,16 +243,17 @@ export function createSlices(source: SlicesSource = slices): Slices {
     },
     link: () => linkSig(),
     sessionsById: () => {
-      syncSessions();
-      return sessionsById;
+      slots.sessions.ensure();
+      return sessionsByIdMemo();
     },
     sessionsByIssue: () => {
-      syncSessionsByIssue();
-      return sessionsByIssue;
+      slots.sessions.ensure();
+      slots.board.ensure();
+      return sessionsByIssueMemo();
     },
     issuesById: () => {
-      syncIssues();
-      return issuesById;
+      slots.board.ensure();
+      return issuesByIdMemo();
     },
   };
 }
@@ -204,37 +284,37 @@ export function useSessionsMap(): Accessor<ReadonlyMap<string, SessionView>> {
 
 export function useSession(id: Accessor<string | undefined>): Accessor<SessionView | undefined> {
   const byId = useSessionsMap();
-  return () => {
+  return computed(() => {
     const key = id();
     return key !== undefined ? byId().get(key) : undefined;
-  };
+  });
 }
 
 export function useIssue(id: Accessor<string | undefined>): Accessor<Issue | undefined> {
   const byId = useSlices().issuesById;
-  return () => {
+  return computed(() => {
     const key = id();
     return key !== undefined ? byId().get(key) : undefined;
-  };
+  });
 }
 
 export function useThreadOwner(thread: Accessor<Channel>): Accessor<SessionView | undefined> {
   const s = useSlices();
-  return () => {
+  return computed(() => {
     const c = thread();
     if (c.subjectId === undefined) return undefined;
     if (c.subjectKind === "talk") return s.sessionsById().get(c.subjectId);
     if (c.subjectKind === "issue") return s.sessionsByIssue().get(c.subjectId);
     return undefined;
-  };
+  });
 }
 
 export type OrchestratorMood = "idle" | "listening" | "thinking" | "speaking";
 
-const orchestratorSession = (sessions: readonly SessionView[] | undefined, agent = defaultOrchestrator) =>
+const orchestratorSession = (sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR) =>
   sessions?.find((session) => isOrchestratorSession(session) && sessionProfile(session) === agent);
 
-export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = defaultOrchestrator): OrchestratorMood {
+export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR): OrchestratorMood {
   const phase = orchestratorSession(sessions, agent)?.phase;
   if (!phase || phase._tag === "closed") return "idle";
   if (phase._tag !== "working") return "listening";

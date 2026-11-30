@@ -32,7 +32,7 @@
 | `apps/mac/crates/workspace/src/store/mod.rs` | 原生应用外壳的 `state.db`（SQLite）：项目、终端与布局；连同 `diorama`、`terminal` 共 3 个桌面支撑 crate |
 | `crates/i18n/src/lib.rs`、`crates/i18n/locales/` | 消息格式与词典；词典构建时编进去，前端 `web.*` 词典挂在可选特性 `web` 下（仅 `crates/rich` 开启） |
 | `crates/server/src/fake/runtime.rs` | 测试和验收沙箱用的替身农机 `pi`（`VIBEVALLEY_TEST_RUNTIMES=1`） |
-| `packages/protocol/src/<概念>/` | 页面用的契约：生成的 `shapes.gen.ts`，手写的 `schema.ts`（Zod）和 `api.ts`（额外导出或别名才设 `shapes.ts`）；`src/rules/` 是页面用的纯函数规则；`@vibevalley/protocol/remote`（[transport.ts](packages/protocol/src/remote/transport.ts)）导出零平台依赖的纯 Web Fetch `HttpRemoteTransport`（Bearer 鉴权、`Last-Event-ID` SSE 续读与 `vibevalley://pair` 解析）；`src/client.ts` 是生成的 `VibeValleyApi` |
+| `packages/protocol/src/<概念>/` | 页面用的契约：生成的 `shapes.gen.ts`（额外导出或别名才设 `shapes.ts`）；`src/schema.gen.ts`（每个契约类型的 Zod）、`src/endpoints.gen.ts`（`Handlers`、端点表、订阅）与 `src/client.gen.ts`（方法树）都由 Rust 生成，`src/schemaHelpers.ts` 只放不是形状的辅助；`src/rules/` 是页面用的纯函数规则；`@vibevalley/protocol/remote`（[transport.ts](packages/protocol/src/remote/transport.ts)）导出零平台依赖的纯 Web Fetch `HttpRemoteTransport`（Bearer 鉴权、`Last-Event-ID` SSE 续读与 `vibevalley://pair` 解析）；`src/client.ts` 是 `VibeValleyApi` 的调用运行时（继承生成的方法树） |
 
 ## 模型和不变量
 
@@ -68,7 +68,8 @@
 
 ### 契约、规则和数据库
 
-- **契约以 Rust 为源，生成 TS**：`crates/protocol/src/contract/` 的类型是数据源，`cargo xtask protocol --write` 写出 `packages/protocol` 的 `shapes.gen.ts` 与 `endpoints.gen.ts`，`cargo test` 里的 `tests/typescript.rs` 查最新；页面在边界解码用的 Zod Schema 与 `api.ts` 手写，由 `schema.test.ts`、`api.test.ts` 对着生成物查。词典在 `crates/i18n/locales/`，`vp run i18n:gen` 写出 TS 目录。
+- **契约以 Rust 为源，生成 TS**：`crates/protocol/src/contract/` 的类型是数据源，`cargo xtask protocol --write` 写出 `packages/protocol` 的 `shapes.gen.ts` 与 `endpoints.gen.ts`，`cargo test` 里的 `tests/typescript.rs` 查最新；Zod Schema（`schema.gen.ts`）、端点表与客户端方法也由同一次生成写出，每个 Schema 带 `satisfies Codec<T>`，与类型不一致就编译不过；读不懂的类型让生成直接失败，不退回手写。词典在 `crates/i18n/locales/`，`vp run i18n:gen` 写出 TS 目录。
+- **门内信任生成的契约，Zod 只守进程边界**：客户端到服务端的每条路先是一条未定型的 `Link`（[transport.ts](packages/protocol/src/transport.ts)），再由造它的地方选定一次信任：桌面的进程内桥用 `trusted(link)`，直接按生成的 `OpTypes`、`SubscriptionTypes`、切片和宿主帧表定型，不再解码；手机经远程门来的用 `validated(link, onReject)`，每个答案、切片帧与订阅事件都用生成的 Zod 解码，解不开的丢弃并报告。`Transport` 之上的代码不见 `unknown`，`Transport["call"]` 答 `Reply<T>`（`bizCode: 0` 带数据，否则是登记过的拒绝）。`scripts/audit/ssot.ts`（`vp run ssot`，也在 `make verify` 里）守住：不手写契约模块、不手写生成类型的镜像、不按操作名调、桥上不解码，页面里的契约 Zod、手写 `z.object` 与 `unknown` 只减不增。
 - **生成文件不手改**：`packages/protocol` 的 `*.gen.ts`、`packages/protocol/src/client.ts`、`packages/i18n/src/catalogs.ts`、`iconPaths.gen.ts`（`vp run icons:gen`）、[capabilities.md](docs/reference/capabilities.md) 由脚本生成并有检查。
 - **双后端数据库单库分工（SQLite + PostgreSQL）**：桌面宿主 `state.db` 保留 SQLite（`apps/mac/crates/workspace` 使用 `SeaORM` + `SeaQuery`）。服务端全业务域、工单账本与 `durable::SeaOrmStorage` 共用唯一的 `Database`（`crates/server/src/db/mod.rs`），基于 `SeaORM 2.0.4` + `SeaQuery` 同时支持 SQLite 与 PostgreSQL：默认 SQLite 模式在 `server.db` 启用 WAL、外键约束与 `busy_timeout`，拆分多连接只读 `read_conn()`（`read_only(true)`，上限 6 连接并发 WAL 读）与单连接 `write_conn()`（`max_connections(1)` 串行写，SQLite 写事务统一使用 `BEGIN IMMEDIATE` 避免读写升级死锁），停机时协调执行 `PRAGMA wal_checkpoint(TRUNCATE)` 与 `PRAGMA optimize`；传入 `--database-url` / `VIBEVALLEY_DATABASE_URL`（`postgres://...`）时连接 PostgreSQL 连接池共享读写。启动时自动执行服务端与 `durable` 的 `Migrator::up`。全部业务查询通过顶层 `crates/server/src/service/`（`Service`，挂载于 `Context::service`）调用，其余模块禁止导入 `sea_orm::` 或 `db::entity`。
 - **工单结算与持久执行共用写事务**：账本把工单事实、轮次和待投递结果写入调用方的 `SeaORM` `DatabaseTransaction`（经 `DbTx` 桥接持久执行存储）。一次业务写入占用一个保存点。外层批次提交成功后，服务才发布订阅通知。保存点回滚只撤销这一次写入。[事务](crates/agent/src/durable/store.rs) · [工单账本](crates/server/src/game.rs)
@@ -112,9 +113,9 @@
 
 **新增或修改接口**
 
-1. 改 `crates/protocol/src/contract/<概念>.rs`，跑 `cargo xtask protocol --write` 重写 TS 类型；页面要用的同改 `packages/protocol/src/<概念>/` 的 `schema.ts`、`api.ts`。
+1. 改 `crates/protocol/src/contract/<概念>.rs`（端点改 `contract/endpoints/`），跑 `cargo xtask protocol --write` 重写 TS 类型、Zod、端点表与客户端。
 2. 在 `crates/server/src/<概念>` 实现强类型异步处理方法，并在 [router.rs](crates/server/src/router.rs) 的编译期穷尽 `match` 中直委分发（非 RPC 流走 `GatewayPorts`）。
-3. 跑 `vp run api:client`、`vp run capabilities` 更新生成的客户端与能力表。
+3. 跑 `vp run capabilities` 更新能力表。
 
 ## 为什么这样
 

@@ -1,12 +1,13 @@
 import { t } from "@vibevalley/i18n";
-import { quotaLow, type RuntimeInfo } from "@vibevalley/protocol";
+import { QUOTA_LOW, type RuntimeInfo } from "@vibevalley/protocol";
 
 import { numberText } from "../../infra/base/format";
 
 type QuotaLevel = "plenty" | "low" | "gold" | "empty" | "unknown";
 
 /** How full a quota's bottle is drawn, by the share left. */
-export const quotaLevel = (left: number | undefined): QuotaLevel => (left === undefined ? "unknown" : left < quotaLow ? "empty" : left < 50 ? "low" : "plenty");
+export const quotaLevel = (left: number | undefined): QuotaLevel =>
+  left === undefined ? "unknown" : left < QUOTA_LOW ? "empty" : left < 50 ? "low" : "plenty";
 
 /** Runtimes name their windows in English; the common ones are said in the page's words. */
 export function windowLabel(label: string) {

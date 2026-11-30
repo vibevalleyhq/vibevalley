@@ -2,6 +2,7 @@ import { Clipboard, computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Attachment, DeliveryReceipt, Issue, IssueAction, IssueAnswer, Note as ProtocolNote, Question as QuestionItem } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
@@ -17,10 +18,10 @@ import { TextLink } from "../../../design/TextLink";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
+import { api, background } from "../../../infra/api";
 import { fileUrl, useAttachmentFile } from "../../../infra/attachmentFile";
 import { useNow } from "../../../infra/base/dom";
 import { shortMomentText, tookText } from "../../../infra/base/format";
-import { hostApi } from "../../../infra/bridge";
 import { perform } from "../../../infra/issueActions";
 import { ready } from "../../../infra/query";
 import { Link as A } from "../../../infra/router";
@@ -300,7 +301,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; attachmen
             <View
               role="link"
               testID="delivery-receipt-pr-link"
-              onPress={() => void hostApi.openUrl(pr().url)}
+              onPress={() => background(api.host.openUrl({ url: pr().url }))}
               class="flex-row items-center gap-1.5 self-start rounded-md border border-line bg-side px-2.5 py-1 hover:bg-hover"
             >
               <Icon name="branch" size={12} tone="water" />
@@ -435,7 +436,7 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
   const move = computed(() => issueMoveOf(props.issue.id, moves.list()));
   const busy = computed(() => act.busy() || move()?.state === "moving");
   const tone = computed(() => stageTone[props.issue.stage.state]);
-  const open = computed(() => props.issue.status !== "done" && props.issue.status !== "canceled");
+  const open = computed(() => !isClosedIssueStatus(props.issue.status));
   const attachAct = createAct();
   const addAttachment = (file: Attachment) => {
     const current = (props.issue.attachments ?? []).map((a) => a.id);

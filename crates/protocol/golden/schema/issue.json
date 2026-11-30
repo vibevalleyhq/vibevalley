@@ -97,9 +97,7 @@
     "originTriggerId": "s1062",
     "strength": "explicit"
    },
-   "moves": [
-    "backlog"
-   ],
+   "moves": [],
    "number": 1059,
    "parent": "s1079",
    "priority": "urgent",
@@ -189,9 +187,7 @@
     "maxBotReviewRounds": 1108,
     "strength": "explicit"
    },
-   "moves": [
-    "backlog"
-   ],
+   "moves": [],
    "number": 1105,
    "priority": "urgent",
    "questions": [
@@ -399,9 +395,7 @@
     "originTriggerId": "s987",
     "strength": "explicit"
    },
-   "moves": [
-    "backlog"
-   ],
+   "moves": [],
    "number": 984,
    "parent": "s1004",
    "priority": "urgent",
@@ -490,9 +484,7 @@
     "maxBotReviewRounds": 1032,
     "strength": "explicit"
    },
-   "moves": [
-    "backlog"
-   ],
+   "moves": [],
    "number": 1029,
    "priority": "urgent",
    "questions": [
@@ -726,9 +718,7 @@
      "originTriggerId": "s1142",
      "strength": "explicit"
     },
-    "moves": [
-     "backlog"
-    ],
+    "moves": [],
     "number": 1139,
     "parent": "s1159",
     "priority": "urgent",
@@ -884,9 +874,7 @@
      "maxBotReviewRounds": 1213,
      "strength": "explicit"
     },
-    "moves": [
-     "backlog"
-    ],
+    "moves": [],
     "number": 1210,
     "priority": "urgent",
     "questions": [
@@ -1503,9 +1491,7 @@
      "originTriggerId": "s1337",
      "strength": "inferred"
     },
-    "moves": [
-     "todo"
-    ],
+    "moves": [],
     "number": 1334,
     "parent": "s1354",
     "priority": "high",
@@ -1653,9 +1639,7 @@
      "maxBotReviewRounds": 1406,
      "strength": "inferred"
     },
-    "moves": [
-     "todo"
-    ],
+    "moves": [],
     "number": 1403,
     "priority": "high",
     "questions": [

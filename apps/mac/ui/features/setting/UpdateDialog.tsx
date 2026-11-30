@@ -1,7 +1,7 @@
 import { computed, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { UpdateFailureKind, UpdateState } from "@vibevalley/protocol/host";
+import type { UpdateFailureKind, UpdateState } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Dialog } from "../../design/Dialog";

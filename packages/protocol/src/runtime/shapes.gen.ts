@@ -9,7 +9,20 @@ export type RuntimePreset = { id: string, label: string, blurb: string, look: Lo
 export const RuntimeCapabilityValues = ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools"] as const;
 export type RuntimeCapability = (typeof RuntimeCapabilityValues)[number];
 
-export type RuntimeSupport = { steer: boolean, refused: { [key in string]: string }, capabilities: Array<RuntimeCapability>, inProcess: boolean, inSessionConfig?: boolean, };
+/**
+ * A session option an agent's profile sets, which a runtime may refuse to take.
+ */
+export const SessionOptionValues = ["systemPrompt", "appendSystemPrompt", "effort", "disallowedTools", "env", "mcpServers"] as const;
+/**
+ * A session option an agent's profile sets, which a runtime may refuse to take.
+ */
+export type SessionOption = (typeof SessionOptionValues)[number];
+
+export type RuntimeSupport = { steer: boolean,
+/**
+ * The options this runtime refuses, each with why.
+ */
+refused: { [key in SessionOption]?: string }, capabilities: Array<RuntimeCapability>, inProcess: boolean, inSessionConfig?: boolean, };
 
 export const ViaValues = ["executable", "bundled"] as const;
 export type Via = (typeof ViaValues)[number];

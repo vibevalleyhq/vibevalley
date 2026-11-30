@@ -1,7 +1,8 @@
-import { cleanup, computed, PanResponder, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
+import { cleanup, computed, List, PanResponder, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
@@ -14,10 +15,11 @@ import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix, tone } from "../../../design/tone";
 import { useNow } from "../../../infra/base/dom";
+import { createSelector } from "../../../infra/base/selector";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { type BoardCard, cardAgent, type Tone } from "../model/cards";
 import { type BoardDensity, defaultFields, type IssueFieldVisibility } from "../model/display";
-import { blockerIssuesOf, formatIsoDate } from "../model/meta";
+import { buildIssueIndex, formatIsoDate, indexedBlockersOf } from "../model/meta";
 import {
   addUtcDays,
   buildScheduleForCards,
@@ -45,6 +47,23 @@ const BAR_TITLE_INSIDE_MIN = 160;
 const BAR_INNER_PADDING = 16;
 const BAR_INNER_GAP = 6;
 const TODAY_CHIP_HALF = 20;
+const TICK_WINDOW_OVERSCAN = 6;
+const ROW_WINDOW_OVERSCAN = 6;
+
+export interface ViewportWindow {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Half-open `[start, end)` slice covering `[offset, offset + viewportSize]` plus `overscan` items on each side. */
+export function computeViewportWindow(offset: number, viewportSize: number, itemSize: number, totalCount: number, overscan: number): ViewportWindow {
+  if (totalCount <= 0) return { start: 0, end: 0 };
+  if (viewportSize <= 0 || itemSize <= 0) return { start: 0, end: totalCount };
+  const clampedOffset = Math.max(0, offset);
+  const start = Math.max(0, Math.floor(clampedOffset / itemSize) - overscan);
+  const end = Math.min(totalCount, Math.ceil((clampedOffset + viewportSize) / itemSize) + overscan);
+  return { start, end };
+}
 
 /** Day-tick label step per scale, so labels stay evenly spaced; month starts and today get their own markers. */
 const tickLabelStep: Record<TimelineScale, number> = { week: 1, month: 2, quarter: 7 };
@@ -190,7 +209,9 @@ export function IssueTimeline(props: {
   const showUnscheduled = signal(false);
   const collapsedParents = signal<ReadonlySet<string>>(new Set());
   const gridViewportWidth = signal(0);
+  const gridViewportHeight = signal(0);
   const scrollX = signal(0);
+  const scrollY = signal(0);
   const activeDrag = signal<ActiveDragState | undefined>(undefined);
   const now = useNow(60_000);
   const compact = computed(() => props.density === "compact");
@@ -201,13 +222,78 @@ export function IssueTimeline(props: {
   let timelineScroll: ScrollRef | undefined;
   let disposed = false;
   const frames = createFrameQueue();
+  let pendingScrollX: number | undefined;
+  let pendingScrollY: number | undefined;
+  const scheduleScrollX = (nextX: number) => {
+    const clamped = Math.max(0, nextX);
+    if (pendingScrollX !== undefined) {
+      pendingScrollX = clamped;
+      return;
+    }
+    pendingScrollX = clamped;
+    frames.schedule(() => {
+      const target = pendingScrollX;
+      pendingScrollX = undefined;
+      if (target !== undefined && target !== untracked(scrollX)) scrollX.set(target);
+    });
+  };
+  const scheduleScrollY = (nextY: number) => {
+    const clamped = Math.max(0, nextY);
+    if (pendingScrollY !== undefined) {
+      pendingScrollY = clamped;
+      return;
+    }
+    pendingScrollY = clamped;
+    frames.schedule(() => {
+      const target = pendingScrollY;
+      pendingScrollY = undefined;
+      if (target !== undefined && target !== untracked(scrollY)) scrollY.set(target);
+    });
+  };
 
+  const issueIndex = computed(() => buildIssueIndex(props.allIssues));
+  const isSelected = createSelector(() => props.selected);
   const timeline = computed(() => buildScheduleForCards(props.cards, props.allIssues, scale(), now(), props.summary));
   const dayWidth = computed(() => timelineScaleSpec[scale()].dayWidth);
   const totalGridWidth = computed(() => timeline().totalDays * dayWidth());
   const todayIndex = computed(() => utcDayDiff(timeline().rangeStartMs, timeline().todayDayMs));
   const todayX = computed(() => todayIndex() * dayWidth());
   const rows = computed(() => visibleTreeRows(timeline().rows, collapsedParents()));
+  const tickWindow = computed(() => computeViewportWindow(scrollX(), gridViewportWidth(), dayWidth(), timeline().ticks.length, TICK_WINDOW_OVERSCAN));
+  const visibleTicks = computed(() => {
+    const all = timeline().ticks;
+    const { start, end } = tickWindow();
+    const out: { readonly tick: (typeof all)[number]; readonly idx: number }[] = [];
+    for (let i = start; i < end; i++) {
+      const tick = all[i];
+      if (tick !== undefined) out.push({ tick, idx: i });
+    }
+    return out;
+  });
+  const rowWindow = computed(() =>
+    computeViewportWindow(Math.max(0, scrollY() - HEADER_HEIGHT), gridViewportHeight(), rowHeight(), rows().length, ROW_WINDOW_OVERSCAN),
+  );
+  const visibleRows = computed(() => {
+    const all = rows();
+    const { start, end } = rowWindow();
+    const dragId = activeDrag()?.issueId;
+    const out: { readonly row: ScheduledCardRow; readonly idx: number }[] = [];
+    let dragIncluded = dragId === undefined;
+    for (let i = start; i < end; i++) {
+      const row = all[i];
+      if (row === undefined) continue;
+      if (row.issue.id === dragId) dragIncluded = true;
+      out.push({ row, idx: i });
+    }
+    if (!dragIncluded && dragId !== undefined) {
+      const draggedIdx = all.findIndex((item) => item.issue.id === dragId);
+      const draggedRow = draggedIdx >= 0 ? all[draggedIdx] : undefined;
+      if (draggedRow) out.push({ row: draggedRow, idx: draggedIdx });
+    }
+    return out;
+  });
+  const topRowSpacer = computed(() => rowWindow().start * rowHeight());
+  const bottomRowSpacer = computed(() => Math.max(0, rows().length - rowWindow().end) * rowHeight());
   const toggleCollapsed = (id: string) => {
     const next = new Set(collapsedParents());
     if (next.has(id)) next.delete(id);
@@ -338,7 +424,14 @@ export function IssueTimeline(props: {
                 </View>
               }
             >
-              <Scroll class="min-h-0 flex-1">
+              <Scroll
+                class="min-h-0 flex-1"
+                onScroll={(e) => scheduleScrollY(e.offset.y)}
+                onLayout={(e) => {
+                  const h = Math.floor(e.bounds.size.height);
+                  if (h > 0 && h !== untracked(gridViewportHeight)) gridViewportHeight.set(h);
+                }}
+              >
                 <View class="min-w-0 flex-row items-start">
                   {/* Fixed left issue column synchronized vertically via outer Scroll */}
                   <View class="shrink-0 border-r border-line bg-page" style={{ width: leftColWidth() }}>
@@ -346,11 +439,15 @@ export function IssueTimeline(props: {
                       <Text class="text-xs font-semibold text-muted">{t("web.issue.timeline.issuesColumn")}</Text>
                       <CountPill count={timeline().rows.length} />
                     </View>
-                    <Each of={rows()} key={(r) => r.card.id}>
-                      {(r) => {
-                        const selected = () => props.selected === r().card.id;
-                        const blockers = computed(() => blockerIssuesOf(r().issue, props.allIssues));
-                        const activeBlockers = computed(() => blockers().filter((b) => b.status !== "done" && b.status !== "canceled"));
+                    <If when={topRowSpacer() > 0}>
+                      <View style={{ height: topRowSpacer() }} />
+                    </If>
+                    <Each of={visibleRows()} key={(entry) => entry.row.card.id}>
+                      {(entry) => {
+                        const r = () => entry().row;
+                        const selected = () => isSelected(r().card.id);
+                        const blockers = computed(() => indexedBlockersOf(issueIndex(), r().issue.id));
+                        const activeBlockers = computed(() => blockers().filter((b) => !isClosedIssueStatus(b.status)));
                         const collapsed = () => collapsedParents().has(r().issue.id);
                         const showAgent = computed(() => fields().agent && (Boolean(cardAgent(r().card)) || r().card.kind === "orchestrator"));
                         const showOwner = computed(() => {
@@ -431,6 +528,9 @@ export function IssueTimeline(props: {
                         );
                       }}
                     </Each>
+                    <If when={bottomRowSpacer() > 0}>
+                      <View style={{ height: bottomRowSpacer() }} />
+                    </If>
                   </View>
 
                   {/* Horizontally scrollable time header + Gantt bars */}
@@ -439,7 +539,7 @@ export function IssueTimeline(props: {
                     testID="timeline-grid-scroll"
                     class="min-w-0 flex-1"
                     contentClass="flex-row"
-                    onScroll={(e) => scrollX.set(Math.max(0, e.offset.x))}
+                    onScroll={(e) => scheduleScrollX(e.offset.x)}
                     onLayout={(e) => {
                       const w = e.bounds.size.width;
                       if (w > 0 && gridViewportWidth() === 0) {
@@ -488,8 +588,10 @@ export function IssueTimeline(props: {
                         </View>
                         {/* Bottom day / week ticks */}
                         <View class="relative flex-1 flex-row items-center">
-                          <Each of={timeline().ticks} key={(tk) => tk.dateKey}>
-                            {(tk, idx) => {
+                          <Each of={visibleTicks()} key={(entry) => entry.tick.dateKey}>
+                            {(entry) => {
+                              const tk = () => entry().tick;
+                              const idx = () => entry().idx;
                               const centerX = () => idx() * dayWidth() + dayWidth() / 2;
                               const onStep = () =>
                                 scale() === "quarter"
@@ -535,20 +637,24 @@ export function IssueTimeline(props: {
                       {/* Grid body + vertical Today marker + schedule bars */}
                       <View class="relative" style={{ height: rows().length * rowHeight(), width: totalGridWidth() }}>
                         {/* Day/week vertical lines */}
-                        <Each of={timeline().ticks} key={(tk) => tk.dateKey}>
-                          {(tk, idx) => (
-                            <If when={scale() !== "quarter" || tk().isMonday || tk().isFirstOfMonth || tk().isToday}>
-                              <View
-                                class="pointer-events-none absolute top-0 bottom-0 border-r"
-                                style={{
-                                  left: idx() * dayWidth(),
-                                  width: dayWidth(),
-                                  borderColor: mix("line", tk().isMonday ? 0.55 : 0.28),
-                                  backgroundColor: tk().isWeekend && scale() !== "quarter" ? mix("line", 0.14) : undefined,
-                                }}
-                              />
-                            </If>
-                          )}
+                        <Each of={visibleTicks()} key={(entry) => entry.tick.dateKey}>
+                          {(entry) => {
+                            const tk = () => entry().tick;
+                            const idx = () => entry().idx;
+                            return (
+                              <If when={scale() !== "quarter" || tk().isMonday || tk().isFirstOfMonth || tk().isToday}>
+                                <View
+                                  class="pointer-events-none absolute top-0 bottom-0 border-r"
+                                  style={{
+                                    left: idx() * dayWidth(),
+                                    width: dayWidth(),
+                                    borderColor: mix("line", tk().isMonday ? 0.55 : 0.28),
+                                    backgroundColor: tk().isWeekend && scale() !== "quarter" ? mix("line", 0.14) : undefined,
+                                  }}
+                                />
+                              </If>
+                            );
+                          }}
                         </Each>
 
                         {/* Today vertical marker line (strictly behind schedule bars so it never cuts across bar text) */}
@@ -559,8 +665,10 @@ export function IssueTimeline(props: {
                         />
 
                         {/* Schedule rows */}
-                        <Each of={rows()} key={(r) => r.card.id}>
-                          {(r, rowIdx) => {
+                        <Each of={visibleRows()} key={(entry) => entry.row.card.id}>
+                          {(entry) => {
+                            const r = () => entry().row;
+                            const rowIdx = () => entry().idx;
                             let suppressNextPress = false;
                             let dragOrigin: ScheduledCardRow | undefined;
                             const beginDrag = (mode: TimelineDragMode) => {
@@ -627,7 +735,7 @@ export function IssueTimeline(props: {
                             const barLeft = () => barStartIdx() * dayWidth() + 2;
                             const barWidth = () => Math.max(Math.max(18, dayWidth() - 4), shownDurationDays() * dayWidth() - 4);
                             const barTone = () => barToneOf(r());
-                            const selected = () => props.selected === r().card.id || preview() !== undefined;
+                            const selected = () => isSelected(r().card.id) || preview() !== undefined;
                             const showCompactNumber = () => barWidth() >= 36;
                             const titleFitsInside = () => {
                               const numberW = fields().number ? estimateLabelWidth(`#${r().issue.number}`) + BAR_INNER_GAP : 0;
@@ -766,29 +874,27 @@ export function IssueTimeline(props: {
                     />
                   </If>
                 </View>
-                <Scroll class="min-h-0 max-h-44 shrink">
-                  <View class="px-2 py-1">
-                    <Each of={timeline().unscheduled} key={(c) => c.id}>
-                      {(c) => (
-                        <View testID="timeline-unscheduled-item" class="flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
-                          <View role="button" onPress={() => props.onOpen(c().id)} class="min-w-0 flex-1 flex-row items-center gap-2">
-                            <StatusMark status={c().issue.status} size={13} />
-                            <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${c().issue.number}`}</Text>
-                            <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{c().issue.title}</Text>
-                          </View>
-                          <Button
-                            size="compact"
-                            tone="plain"
-                            icon="calendar"
-                            testID={`timeline-schedule-today-${c().issue.id}`}
-                            onPress={() => scheduleToday(c().issue)}
-                          >
-                            {t("web.issue.timeline.scheduleToday")}
-                          </Button>
+                <Scroll class="min-h-0 max-h-44 shrink" contentClass="px-2 py-1">
+                  <List viewport="parent" each={timeline().unscheduled} keyExtractor={(c) => c.id} estimatedItemSize={32}>
+                    {(c) => (
+                      <View testID="timeline-unscheduled-item" class="flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
+                        <View role="button" onPress={() => props.onOpen(c().id)} class="min-w-0 flex-1 flex-row items-center gap-2">
+                          <StatusMark status={c().issue.status} size={13} />
+                          <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${c().issue.number}`}</Text>
+                          <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{c().issue.title}</Text>
                         </View>
-                      )}
-                    </Each>
-                  </View>
+                        <Button
+                          size="compact"
+                          tone="plain"
+                          icon="calendar"
+                          testID={`timeline-schedule-today-${c().issue.id}`}
+                          onPress={() => scheduleToday(c().issue)}
+                        >
+                          {t("web.issue.timeline.scheduleToday")}
+                        </Button>
+                      </View>
+                    )}
+                  </List>
                 </Scroll>
               </View>
             </If>

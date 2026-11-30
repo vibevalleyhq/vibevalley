@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type Note, type NoteId } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type Note, type NoteId } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { responses as noteResponses } from "../../fixtures/notes";
@@ -15,7 +15,7 @@ function makeDocNote(id: string): Note {
     title: "Responsive Doc Note",
     noteType: "doc",
     sortOrder: 1,
-    by: localUserParticipant,
+    by: LOCAL_USER_PARTICIPANT,
     byName: "You",
     version: 0,
     seq: 1,

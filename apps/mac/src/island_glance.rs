@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
@@ -36,13 +37,33 @@ pub struct LiveActivity {
 }
 
 #[derive(Debug, Default)]
+struct AssetPathCache {
+    assets_dir: Option<PathBuf>,
+    files: HashMap<(&'static str, String), Option<String>>,
+}
+
+impl AssetPathCache {
+    fn resolve_file(&mut self, sub: &'static str, name: String) -> Option<String> {
+        let dir: &Path = self.assets_dir.get_or_insert_with(crate::assets::assets_dir);
+        self.files
+            .entry((sub, name))
+            .or_insert_with_key(|(sub, name)| {
+                let path = dir.join(sub).join(name);
+                path.is_file().then(|| path.to_string_lossy().into_owned())
+            })
+            .clone()
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct IslandState {
-    pub board: Option<BoardSlice>,
-    pub sessions: Option<SessionsSlice>,
-    pub ops: Option<OpsSlice>,
+    pub board: Option<Arc<BoardSlice>>,
+    pub sessions: Option<Arc<SessionsSlice>>,
+    pub ops: Option<Arc<OpsSlice>>,
     pub agents: HashMap<String, Agent>,
     pub live_sessions: HashMap<String, LiveActivity>,
     pub routes: HashMap<String, String>,
+    asset_cache: AssetPathCache,
 }
 
 impl IslandState {
@@ -50,17 +71,17 @@ impl IslandState {
         self.agents = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
     }
 
-    pub fn apply_board(&mut self, board: BoardSlice) {
+    pub fn apply_board(&mut self, board: Arc<BoardSlice>) {
         self.board = Some(board);
     }
 
-    pub fn apply_sessions(&mut self, sessions: SessionsSlice) {
+    pub fn apply_sessions(&mut self, sessions: Arc<SessionsSlice>) {
         let active_ids: HashSet<&str> = sessions.sessions.iter().map(|s| s.id.as_str()).collect();
         self.live_sessions.retain(|id, _| active_ids.contains(id.as_str()));
         self.sessions = Some(sessions);
     }
 
-    pub fn apply_ops(&mut self, ops: OpsSlice) {
+    pub fn apply_ops(&mut self, ops: Arc<OpsSlice>) {
         self.ops = Some(ops);
     }
 
@@ -136,48 +157,47 @@ impl IslandState {
         missing_session || missing_board
     }
 
-    pub fn build_glance(&mut self, settings: &IslandSettings, now_ms: i64) -> Glance {
-        let assets_dir = crate::assets::assets_dir();
+    pub fn build_glance(&mut self, settings: &IslandSettings) -> Glance {
         let is_en = vibevalley_i18n::locale() == "en";
-        let sessions = self.sessions.as_ref().map_or(&[][..], |s| s.sessions.as_slice());
+        let Self {
+            board,
+            sessions,
+            agents,
+            live_sessions,
+            routes,
+            asset_cache,
+            ..
+        } = self;
+        let sessions = sessions.as_ref().map_or(&[][..], |s| s.sessions.as_slice());
         let mut bound_sessions: HashSet<String> = HashSet::new();
-        self.routes.clear();
+        routes.clear();
 
         let mut entries: Vec<(bool, Row)> = Vec::new();
         let mut push_if_kept = |row: Row, route: String, policy: Option<&HostIslandAgentPolicy>| {
             if should_keep_row(&row, policy, settings.trigger_mode) {
-                self.routes.insert(row.issue.clone(), route);
+                routes.insert(row.issue.clone(), route);
                 let pinned = policy.and_then(|p| p.visibility) == Some(HostIslandAgentVisibility::Pinned);
                 entries.push((pinned, row));
             }
         };
 
-        if let Some(board) = &self.board {
+        let ctx = BuildCtx {
+            redact: settings.redact_details,
+            is_en,
+        };
+
+        if let Some(board) = board.as_ref() {
             for issue in &board.issues {
                 let Some(tone) = issue_tone(issue.stage.state) else { continue };
                 let session = find_session_for_issue(issue, sessions);
                 if let Some(s) = session {
                     bound_sessions.insert(s.id.clone());
                 }
-                let live = session.and_then(|s| self.live_sessions.get(&s.id));
+                let live = session.and_then(|s| live_sessions.get(&s.id));
                 let agent_id = session.and_then(|s| s.profile.clone()).or_else(|| active_assignment_agent(issue));
-                let agent = agent_id.as_deref().and_then(|id| self.agents.get(id));
+                let agent = agent_id.as_deref().and_then(|id| agents.get(id));
                 let policy = agent_id.as_deref().and_then(|id| settings.agent_policies.get(id));
-                let row = build_issue_row(
-                    issue,
-                    tone,
-                    session,
-                    live,
-                    agent_id,
-                    agent,
-                    policy,
-                    &assets_dir,
-                    &BuildCtx {
-                        redact: settings.redact_details,
-                        now_ms,
-                        is_en,
-                    },
-                );
+                let row = build_issue_row(issue, tone, session, live, agent_id, agent, policy, asset_cache, &ctx);
                 push_if_kept(row, format!("/issues/{}", issue.id), policy);
             }
         }
@@ -187,24 +207,11 @@ impl IslandState {
                 continue;
             }
             let PhaseView::Working(working_phase) = &session.phase else { continue };
-            let live = self.live_sessions.get(&session.id);
+            let live = live_sessions.get(&session.id);
             let agent_id = session.profile.clone();
-            let agent = agent_id.as_deref().and_then(|id| self.agents.get(id));
+            let agent = agent_id.as_deref().and_then(|id| agents.get(id));
             let policy = agent_id.as_deref().and_then(|id| settings.agent_policies.get(id));
-            let row = build_session_row(
-                session,
-                working_phase.since,
-                live,
-                agent_id,
-                agent,
-                policy,
-                &assets_dir,
-                &BuildCtx {
-                    redact: settings.redact_details,
-                    now_ms,
-                    is_en,
-                },
-            );
+            let row = build_session_row(session, working_phase.since, live, agent_id, agent, policy, asset_cache, &ctx);
             push_if_kept(row, format!("/runs?session={}", session.id), policy);
         }
 
@@ -230,16 +237,10 @@ impl IslandState {
 #[cfg(test)]
 pub fn glance(board: &BoardSlice) -> Glance {
     let mut state = IslandState {
-        board: Some(board.clone()),
+        board: Some(Arc::new(board.clone())),
         ..IslandState::default()
     };
-    state.build_glance(&IslandSettings::default(), now_millis())
-}
-
-pub fn now_millis() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+    state.build_glance(&IslandSettings::default())
 }
 
 fn issue_tone(stage: IssueStageKind) -> Option<&'static str> {
@@ -293,7 +294,6 @@ fn find_session_for_issue<'a>(issue: &Issue, sessions: &'a [SessionView]) -> Opt
 
 struct BuildCtx {
     redact: bool,
-    now_ms: i64,
     is_en: bool,
 }
 
@@ -302,8 +302,7 @@ struct RowMeta<'a> {
     agent_id: Option<String>,
     agent: Option<&'a Agent>,
     policy: Option<&'a HostIslandAgentPolicy>,
-    assets_dir: &'a Path,
-    now_ms: i64,
+    asset_cache: &'a mut AssetPathCache,
 }
 
 struct RowSpec {
@@ -318,12 +317,12 @@ struct RowSpec {
 }
 
 fn assemble_row(spec: RowSpec, meta: RowMeta<'_>) -> Row {
-    let elapsed_sec = spec.since_ms.filter(|&ms| ms > 0).map(|ms| (meta.now_ms.saturating_sub(ms) / 1000) as u64);
+    let since_ms = spec.since_ms.filter(|&ms| ms > 0);
     let agent_name = meta.agent.map(|a| a.name.clone()).or_else(|| meta.session.map(|s| s.name.clone()));
     let agent_code = meta.agent.map(|a| a.code.clone()).filter(|c| !c.is_empty());
     let runtime = meta.agent.map(|a| a.runtime.as_str()).or_else(|| meta.session.map(|s| s.runtime.as_str()));
-    let avatar_path = resolve_avatar_path(meta.assets_dir, meta.agent, meta.agent_id.as_deref());
-    let runtime_icon_path = runtime.and_then(|r| resolve_runtime_icon_path(meta.assets_dir, r));
+    let avatar_path = resolve_avatar_path(meta.asset_cache, meta.agent, meta.agent_id.as_deref());
+    let runtime_icon_path = runtime.and_then(|r| resolve_runtime_icon_path(meta.asset_cache, r));
     let doing = match &agent_name {
         Some(name) => format!("{name} · {}", spec.activity_detail),
         None => spec.activity_detail.clone(),
@@ -341,7 +340,7 @@ fn assemble_row(spec: RowSpec, meta: RowMeta<'_>) -> Row {
         runtime_icon_path,
         activity_kind: spec.activity_kind,
         activity_detail: spec.activity_detail,
-        elapsed_sec,
+        since_ms,
         needs_human: spec.needs_human,
         ring_tone: meta.policy.and_then(|p| p.ring_tone.clone()).filter(|s| !s.is_empty()),
         show_runtime_badge: meta.policy.and_then(|p| p.show_runtime_badge).unwrap_or(true),
@@ -357,7 +356,7 @@ fn build_issue_row(
     agent_id: Option<String>,
     agent: Option<&Agent>,
     policy: Option<&HostIslandAgentPolicy>,
-    assets_dir: &Path,
+    asset_cache: &mut AssetPathCache,
     ctx: &BuildCtx,
 ) -> Row {
     let mut resolved_tone = tone;
@@ -421,8 +420,7 @@ fn build_issue_row(
             agent_id,
             agent,
             policy,
-            assets_dir,
-            now_ms: ctx.now_ms,
+            asset_cache,
         },
     )
 }
@@ -435,7 +433,7 @@ fn build_session_row(
     agent_id: Option<String>,
     agent: Option<&Agent>,
     policy: Option<&HostIslandAgentPolicy>,
-    assets_dir: &Path,
+    asset_cache: &mut AssetPathCache,
     ctx: &BuildCtx,
 ) -> Row {
     let (tone, needs_human, activity_kind, activity_detail) = if let Some(live) = live {
@@ -478,8 +476,7 @@ fn build_session_row(
             agent_id,
             agent,
             policy,
-            assets_dir,
-            now_ms: ctx.now_ms,
+            asset_cache,
         },
     )
 }
@@ -637,14 +634,10 @@ fn truncate_chars(s: &str, max: usize) -> String {
     if chars.next().is_some() { format!("{collected}…") } else { collected }
 }
 
-fn resolve_avatar_path(assets_dir: &Path, agent: Option<&Agent>, agent_id: Option<&str>) -> Option<String> {
-    let path_if_file = |sub: &str, name: String| -> Option<String> {
-        let p = assets_dir.join(sub).join(name);
-        p.is_file().then(|| p.to_string_lossy().into_owned())
-    };
+fn resolve_avatar_path(cache: &mut AssetPathCache, agent: Option<&Agent>, agent_id: Option<&str>) -> Option<String> {
     if let Some(a) = agent {
         if let Some(avatar) = a.look.avatar.as_deref().map(str::trim).filter(|s| !s.is_empty())
-            && let Some(p) = path_if_file("avatars", format!("{avatar}.png"))
+            && let Some(p) = cache.resolve_file("avatars", format!("{avatar}.png"))
         {
             return Some(p);
         }
@@ -657,7 +650,7 @@ fn resolve_avatar_path(assets_dir: &Path, agent: Option<&Agent>, agent_id: Optio
                 Some(OrchestratorLook::Robot) => "robot",
                 Some(OrchestratorLook::Farmer) | None => "default",
             };
-            if let Some(p) = path_if_file("avatars", format!("manager-{key}.png")) {
+            if let Some(p) = cache.resolve_file("avatars", format!("manager-{key}.png")) {
                 return Some(p);
             }
         }
@@ -667,17 +660,16 @@ fn resolve_avatar_path(assets_dir: &Path, agent: Option<&Agent>, agent_id: Optio
         let h = id.encode_utf16().fold(0u32, |acc, c| acc.wrapping_mul(31).wrapping_add(u32::from(c)));
         Species::ALL[(h as usize) % Species::ALL.len()]
     });
-    path_if_file("avatars", format!("species-{}.png", species.as_str()))
+    cache.resolve_file("avatars", format!("species-{}.png", species.as_str()))
 }
 
-fn resolve_runtime_icon_path(assets_dir: &Path, runtime: &str) -> Option<String> {
+fn resolve_runtime_icon_path(cache: &mut AssetPathCache, runtime: &str) -> Option<String> {
     let lower = runtime.trim().to_ascii_lowercase();
     let key = lower.strip_prefix("acp:").unwrap_or(&lower);
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return None;
     }
-    let p = assets_dir.join("engines").join(format!("{key}.png"));
-    p.is_file().then(|| p.to_string_lossy().into_owned())
+    cache.resolve_file("engines", format!("{key}.png"))
 }
 
 #[cfg(test)]
@@ -780,12 +772,12 @@ mod tests {
 
         let mut state = IslandState::default();
         state.set_agents(vec![test_agent("fox-1", "阿狐", "W-01", Some("avatar-frontend"), "claude")]);
-        state.apply_board(BoardSlice {
+        state.apply_board(Arc::new(BoardSlice {
             seq: 1,
             issues: vec![issue],
             ..Default::default()
-        });
-        state.apply_sessions(SessionsSlice {
+        }));
+        state.apply_sessions(Arc::new(SessionsSlice {
             seq: 1,
             sessions: vec![test_session(
                 "s-1",
@@ -795,7 +787,7 @@ mod tests {
                 "cargo test -p vibevalley-mac",
             )],
             machines: vec![],
-        });
+        }));
         state.apply_live(&LiveEvent::Event(LiveEventSession {
             at: 20_000,
             id: "s-1".into(),
@@ -823,24 +815,22 @@ mod tests {
             },
         }));
 
-        let unredacted = state.build_glance(&IslandSettings::default(), 25_000);
+        let unredacted = state.build_glance(&IslandSettings::default());
         assert_eq!(unredacted.rows.len(), 1);
         let row = &unredacted.rows[0];
         assert_eq!(row.activity_kind, ActivityKind::Editing);
         assert_eq!(row.activity_detail, "正在编辑 island.rs");
-        assert_eq!(row.elapsed_sec, Some(15));
+        assert_eq!(row.since_ms, Some(10_000));
         assert_eq!(row.agent_name.as_deref(), Some("阿狐"));
         assert_eq!(row.agent_code.as_deref(), Some("W-01"));
         assert!(row.avatar_path.as_deref().unwrap_or("").ends_with("avatar-frontend.png"));
         assert!(row.runtime_icon_path.as_deref().unwrap_or("").ends_with("claude.png"));
+        assert!(!state.asset_cache.files.is_empty());
 
-        let redacted = state.build_glance(
-            &IslandSettings {
-                redact_details: true,
-                ..Default::default()
-            },
-            25_000,
-        );
+        let redacted = state.build_glance(&IslandSettings {
+            redact_details: true,
+            ..Default::default()
+        });
         assert_eq!(redacted.rows[0].activity_detail, "正在编辑文件");
 
         // Permission request flips row to asking / needs_human.
@@ -875,7 +865,7 @@ mod tests {
                 interaction_resolution: None,
             },
         }));
-        let asking = state.build_glance(&IslandSettings::default(), 30_000);
+        let asking = state.build_glance(&IslandSettings::default());
         assert_eq!(asking.rows[0].tone, "waiting");
         assert!(asking.rows[0].needs_human);
         assert_eq!(asking.rows[0].activity_kind, ActivityKind::Asking);
@@ -929,11 +919,11 @@ mod tests {
         });
 
         let mut state = IslandState::default();
-        state.apply_board(BoardSlice {
+        state.apply_board(Arc::new(BoardSlice {
             seq: 1,
             issues: vec![i_working_pinned, i_waiting_normal, i_working_alerts_only, i_waiting_muted],
             ..Default::default()
-        });
+        }));
 
         let mut policies = BTreeMap::new();
         policies.insert(
@@ -967,7 +957,7 @@ mod tests {
             redact_details: false,
             agent_policies: policies,
         };
-        let glance = state.build_glance(&settings, 5000);
+        let glance = state.build_glance(&settings);
         // muted-agent & working alerts-agent filtered out; pinned-agent sorts before normal waiting-agent.
         assert_eq!(glance.rows.len(), 2);
         assert_eq!(glance.rows[0].issue, "i-1");
@@ -981,7 +971,7 @@ mod tests {
             trigger_mode: HostIslandTriggerMode::AlertsOnly,
             ..settings
         };
-        let alerts_glance = state.build_glance(&alerts_settings, 5000);
+        let alerts_glance = state.build_glance(&alerts_settings);
         assert_eq!(alerts_glance.rows.len(), 1);
         assert_eq!(alerts_glance.rows[0].issue, "i-2");
     }

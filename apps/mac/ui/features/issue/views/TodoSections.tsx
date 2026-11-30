@@ -2,9 +2,7 @@ import { computed, effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { Issue } from "@vibevalley/protocol";
-
-type CriterionCheck = Issue["checks"][number];
+import type { CriterionCheck } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";

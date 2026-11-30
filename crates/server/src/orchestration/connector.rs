@@ -385,10 +385,10 @@ impl ConnectorWorkflow {
 
         let cancel = ctx.task.child_token();
         let feed_handle = ctx.spawn("connector.feed", feed(connector.clone(), chat.clone(), chat.subscribe_events(), cancel.clone()));
-        let board_rx = ctx.feed.subscribe_json(SliceKind::Board);
+        let connector_rx = ctx.live.subscribe_connector_changes();
         let board_handle = ctx.spawn(
             "connector.board_events",
-            watch_board_events(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), board_rx, cancel.clone()),
+            watch_board_events(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), connector_rx, cancel.clone()),
         );
         let perm_rx = runtime.subscribe_permissions();
         let perm_handle = ctx.spawn(
@@ -604,46 +604,101 @@ fn issue_top_channel(chat: &Chat, issue: &Issue, sessions: &[Session]) -> Option
     Some(chat.top_of(ch).id)
 }
 
+fn has_paired_push_target(connector: &Connector, notify: &NotifyRouter) -> bool {
+    notify.options().push_targets.iter().any(|id| connector.is_paired(*id))
+}
+
+async fn process_board_slice_json_async(ctx: &Context, connector: &Connector, chat: &Chat, notify: &NotifyRouter, json: &str, require_published_seq: bool) {
+    if connector.is_closing() || !has_paired_push_target(connector, notify) {
+        return;
+    }
+    let Ok(board) = serde_json::from_str::<BoardSlice>(json) else {
+        return;
+    };
+    if require_published_seq && board.seq <= 0 {
+        return;
+    }
+    let sessions = ctx.service.session.all().await.unwrap_or_default();
+    let now_ms = ctx.now();
+    let (events, settled) = notify.diff_board_issues(&board.issues, &sessions, now_ms, |issue| issue_top_channel(chat, issue, &sessions));
+    for settled_msg_id in settled {
+        connector.withdraw_push_message_all_async(&settled_msg_id).await;
+    }
+    for event in events {
+        let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
+        let _ = notify.submit_event_async(ctx, None, &event, channel_notify).await;
+    }
+}
+
 async fn watch_board_events(
     ctx: Arc<Context>,
     connector: Arc<Connector>,
     chat: Arc<Chat>,
     notify: Arc<NotifyRouter>,
-    mut board_rx: watch::Receiver<Arc<str>>,
+    mut connector_rx: watch::Receiver<u64>,
     cancel: CancellationToken,
 ) {
-    let _ = board_rx.borrow_and_update();
+    let mut board_rx: Option<watch::Receiver<Arc<str>>> = None;
     loop {
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return,
-            changed = board_rx.changed() => {
-                if changed.is_err() {
-                    return;
+        if connector.is_closing() {
+            return;
+        }
+        // Snapshot connector version before checking `has_paired_push_target` so a concurrent
+        // pairing update cannot be missed between the check and `changed().await`.
+        let _ = connector_rx.borrow_and_update();
+        if !has_paired_push_target(&connector, &notify) {
+            board_rx = None;
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return,
+                changed = connector_rx.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
                 }
             }
+            continue;
+        }
+
+        if board_rx.is_none() {
+            let mut rx = ctx.feed.subscribe_json(SliceKind::Board);
+            let initial_json = rx.borrow_and_update().clone();
+            board_rx = Some(rx);
+            process_board_slice_json_async(&ctx, &connector, &chat, &notify, &initial_json, true).await;
+            continue;
+        }
+
+        enum Wake {
+            BoardChanged,
+            ConnectorChanged,
+            Stop,
+        }
+        let woke = {
+            let rx = board_rx.as_mut().expect("board_rx initialized above");
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => Wake::Stop,
+                changed = rx.changed() => if changed.is_ok() { Wake::BoardChanged } else { Wake::Stop },
+                changed = connector_rx.changed() => if changed.is_ok() { Wake::ConnectorChanged } else { Wake::Stop },
+            }
+        };
+        match woke {
+            Wake::Stop => return,
+            Wake::ConnectorChanged => continue,
+            Wake::BoardChanged => {}
         }
         if connector.is_closing() {
             return;
         }
-        let json = board_rx.borrow_and_update().clone();
-        let Ok(board) = serde_json::from_str::<BoardSlice>(&json) else {
+        if !has_paired_push_target(&connector, &notify) {
+            board_rx = None;
+            continue;
+        }
+        let Some(rx) = board_rx.as_mut() else {
             continue;
         };
-        let sessions = ctx.service.session.all().await.unwrap_or_default();
-        let now_ms = ctx.now();
-        let (events, settled) = notify.diff_board_issues(&board.issues, &sessions, now_ms, |issue| issue_top_channel(&chat, issue, &sessions));
-        for settled_msg_id in settled {
-            connector.withdraw_push_message_all_async(&settled_msg_id).await;
-        }
-        let has_paired = notify.options().push_targets.iter().any(|id| connector.is_paired(*id));
-        if !has_paired {
-            continue;
-        }
-        for event in events {
-            let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
-            let _ = notify.submit_event_async(&ctx, None, &event, channel_notify).await;
-        }
+        let json = rx.borrow_and_update().clone();
+        process_board_slice_json_async(&ctx, &connector, &chat, &notify, &json, false).await;
     }
 }
 

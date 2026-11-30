@@ -7,20 +7,28 @@ use std::collections::BTreeMap;
 use vibevalley_i18n::{list, t};
 use vibevalley_protocol::{
     AccountUsage, Agent, AgentProblem, AgentProblemLevel, Installation, ModelEntry, PersonaMode, RuntimeInfo, RuntimePreset, RuntimeQuota, RuntimeSettings,
-    RuntimeSupport,
+    RuntimeSupport, SessionOption,
 };
 use vibevalley_runtime::oar::{BUILTIN_RUNTIME_SPECS, RefusableOption, runtime_refused_options, runtime_spec};
 
 use super::text::runtime_presets;
 pub use super::text::{runtime_label, yuan};
 
-/// Profile-visible session options that `session_options` checks against `RuntimeSupport.refused`.
-const PROFILE_REFUSABLE: [RefusableOption; 4] = [
-    RefusableOption::SystemPrompt,
-    RefusableOption::AppendSystemPrompt,
-    RefusableOption::Effort,
-    RefusableOption::DisallowedTools,
-];
+/// The profile-visible option an OAR refusal is about; the rest are not set from a profile.
+fn session_option_of(opt: RefusableOption) -> Option<SessionOption> {
+    match opt {
+        RefusableOption::SystemPrompt => Some(SessionOption::SystemPrompt),
+        RefusableOption::AppendSystemPrompt => Some(SessionOption::AppendSystemPrompt),
+        RefusableOption::Effort => Some(SessionOption::Effort),
+        RefusableOption::DisallowedTools => Some(SessionOption::DisallowedTools),
+        RefusableOption::AllowedTools
+        | RefusableOption::Name
+        | RefusableOption::ServiceTier
+        | RefusableOption::AdditionalDirectories
+        | RefusableOption::OutputSchema
+        | RefusableOption::LaunchArgs => None,
+    }
+}
 
 pub fn default_settings() -> RuntimeSettings {
     RuntimeSettings {
@@ -58,16 +66,12 @@ pub fn support_of(runtime: &str) -> RuntimeSupport {
     let preset = runtime_presets().runtime_support.get(runtime);
     if let Some(spec) = runtime_spec(runtime) {
         let mut refused = BTreeMap::new();
-        for opt in runtime_refused_options(runtime) {
-            if !PROFILE_REFUSABLE.contains(opt) {
-                continue;
-            }
-            let key = opt.camel_name();
+        for key in runtime_refused_options(runtime).iter().filter_map(|opt| session_option_of(*opt)) {
             let reason = preset
-                .and_then(|p| p.refused.get(key))
+                .and_then(|p| p.refused.get(&key))
                 .cloned()
-                .unwrap_or_else(|| format!("{} does not support {key}", spec.display_name));
-            refused.insert(key.to_string(), reason);
+                .unwrap_or_else(|| format!("{} does not support {}", spec.display_name, key.as_str()));
+            refused.insert(key, reason);
         }
         return RuntimeSupport {
             steer: spec.capabilities.steer,
@@ -319,34 +323,33 @@ pub fn session_options(agent: &Agent, settings: Option<&RuntimeSettings>, runtim
     let support = runtime.map(|r| r.support.clone()).unwrap_or_else(|| support_of(&agent.runtime));
     let refused = &support.refused;
     let prompt_option = match agent.persona_mode {
-        PersonaMode::Append => "appendSystemPrompt",
-        PersonaMode::Replace => "systemPrompt",
-        _ => "",
+        PersonaMode::Append => Some(SessionOption::AppendSystemPrompt),
+        PersonaMode::Replace => Some(SessionOption::SystemPrompt),
+        _ => None,
     };
     use AgentProblemLevel::{Error, Warn};
     if !blank(&agent.persona)
-        && !prompt_option.is_empty()
-        && let Some(why) = refused.get(prompt_option)
+        && let Some(why) = prompt_option.and_then(|o| refused.get(&o))
     {
         problems.push(problem("persona", Error, t("server.runtime.persona", &[("refused", why.clone().into())])));
     }
     if !effort.is_empty()
-        && let Some(why) = refused.get("effort")
+        && let Some(why) = refused.get(&SessionOption::Effort)
     {
         problems.push(problem("effort", Error, why.clone()));
     }
     if !env.is_empty()
-        && let Some(why) = refused.get("env")
+        && let Some(why) = refused.get(&SessionOption::Env)
     {
         problems.push(problem("env", Error, why.clone()));
     }
     if !agent.mcp_servers.is_empty()
-        && let Some(why) = refused.get("mcpServers")
+        && let Some(why) = refused.get(&SessionOption::McpServers)
     {
         problems.push(problem("mcpServers", Error, why.clone()));
     }
     if !agent.disallowed_tools.is_empty()
-        && let Some(why) = refused.get("disallowedTools")
+        && let Some(why) = refused.get(&SessionOption::DisallowedTools)
     {
         problems.push(problem("disallowedTools", Error, why.clone()));
     }
@@ -526,12 +529,8 @@ mod tests {
                     "{} in_session_config ({locale})",
                     spec.id
                 );
-                let expected_refused: Vec<&str> = runtime_refused_options(spec.id)
-                    .iter()
-                    .filter(|o| PROFILE_REFUSABLE.contains(o))
-                    .map(|o| o.camel_name())
-                    .collect();
-                let mut actual_refused: Vec<&str> = s.refused.keys().map(String::as_str).collect();
+                let expected_refused: Vec<SessionOption> = runtime_refused_options(spec.id).iter().filter_map(|o| session_option_of(*o)).collect();
+                let mut actual_refused: Vec<SessionOption> = s.refused.keys().copied().collect();
                 let mut expected_sorted = expected_refused;
                 actual_refused.sort_unstable();
                 expected_sorted.sort_unstable();

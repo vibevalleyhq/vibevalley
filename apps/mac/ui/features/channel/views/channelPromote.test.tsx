@@ -2,8 +2,8 @@ import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
+import { type DocBlock, type Channel, type ChatMessage, type Issue, LOCAL_USER_PARTICIPANT, type Note, type NoteType } from "@vibevalley/protocol";
 import "@vibevalley/i18n/catalogs";
-import { type Channel, type ChatMessage, type Issue, localUserParticipant, type Note, type NoteType } from "@vibevalley/protocol";
 import { issueId, messageId, noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -16,7 +16,7 @@ const sampleNote: Note = {
   title: "设计稿和录屏在这，参考 https://example.com/design",
   noteType: "doc",
   sortOrder: 0,
-  by: localUserParticipant,
+  by: LOCAL_USER_PARTICIPANT,
   byName: "You",
   version: 1,
   seq: 1,
@@ -64,8 +64,8 @@ test("promote helpers carry /chat/<channel>?m=<seq> back-links, body, attachment
     id: messageId("m-42"),
     number: 42,
     channel: "design",
-    from: localUserParticipant,
-    actor: { kind: "user", id: localUserParticipant, name: "You" },
+    from: LOCAL_USER_PARTICIPANT,
+    actor: { kind: "user", id: LOCAL_USER_PARTICIPANT, name: "You" },
     name: "You",
     kind: "chat",
     text: "Fix login redirect loop\nCheck session expiry handling.",
@@ -102,12 +102,12 @@ test("promote helpers carry /chat/<channel>?m=<seq> back-links, body, attachment
       const blocks = md
         .split(/\n\n+/u)
         .filter((s) => s.trim().length > 0)
-        .map((chunk, i) =>
+        .map((chunk, i): DocBlock =>
           chunk.trim().startsWith(">")
             ? { id: `b${i + 1}`, type: "quote", text: chunk.trim().replace(/^>\s?/u, "") }
             : { id: `b${i + 1}`, type: "prose", text: chunk.trim() },
         );
-      return JSON.stringify(blocks);
+      return blocks;
     },
   });
   let docJson: { version: number; blocks: { type: string; text?: string }[] };

@@ -35,7 +35,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 | `apps/mac/ui/features/setting/RemoteAccessPage.tsx` | Mac 设置页 `/settings/remote`：桌面控制面连接模式（本地内置 / 远程控制面切换与重置）、远程访问开关、局域网直连（同一 Wi-Fi）与可选 Tailscale 跨网地址展示及模式切换、二维码配对（`host.qr`）与已配对设备撤销 |
 | `apps/mobile/` | 独立原生移动应用（`nsh/mobile`，iOS + Android 折叠屏／iPhone Duo 自适应）：基于 `@vibevalley/protocol/remote`（[transport.ts](packages/protocol/src/remote/transport.ts)）连接 Mac 远程门，含配对页、4 个一级标签（收件箱、频道、会话、任务；会话与任务行在指定机器时展示轻量机器徽标）、[layout.ts](apps/mobile/src/design/layout.ts) 自适应单／双栏布局与 `<Canvas>` + `Path2D` 97 枚 reicons 渲染 |
 | `crates/server/src/gateway/bridge/` | 桥的 Rust 一半：`Hub` 把一个 `Server` 分给多个视图；`fake::FakeServer` 用样例状态和写好的回答顶替服务端 |
-| `packages/protocol/src/host.ts` | `Host` 接口：页面能向宿主要的东西 |
+| `apps/mac/ui/infra/host.ts` | `Host` 接口：页面能向宿主要的东西，桌面上由生成的 `api.host.*` 实现，测试和故事里是什么也做不了的浏览器宿主 |
 | `apps/island/` | 刘海上的灵动岛（Swift）：一个单独的小程序，stdin 收工单摘要，stdout 说点了哪一行（[apps/island/README.md](apps/island/README.md)）；`apps/mac` 从包内带起它，退出时关闭 |
 
 ## 模型和不变量
@@ -44,7 +44,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 
 - **默认本地合体，支持零代码切换远程控制面**：[connection.rs](apps/mac/src/hosted/connection.rs) 从 `$VIBEVALLEY_HOME/desktop-connection.json`（Unix `0o600` 权限，令牌以 `Secret` 包装并在 `Debug`/`Display` 中脱敏）解析桌面连接模式，并允许环境变量 `VIBEVALLEY_CONTROL_PLANE_URL` 与 `VIBEVALLEY_CONTROL_PLANE_TOKEN`（可选 `VIBEVALLEY_CONTROL_PLANE_LABEL`）优先覆盖供无头或 CI 测试使用：
   - **`Mode::Embedded`（默认，零配置）**：`BridgeHub::install` 在后台线程调 `vibevalley_server::start`，家目录按当前发布通道解析（`VIBEVALLEY_HOME` 覆盖，默认 `~/.vibevalley{,-beta,-alpha,-dev}`，见[设置和配置](docs/subsystems/setting.md#发布通道默认端口与数据目录)），工作目录是 `$VIBEVALLEY_WORK_ROOT`，默认 `~/vibevalley-dev`；起来之前的调用由 `LateServer` 接住（通过 `ready_async()` 与 `subscribe_slice`/`subscribe_live` 透传走 Tokio 异步快速路径，不额外起转发线程），启动失败时以 `FailedServer` 挂接空静态切片并在所有调用返回 `BizCode::ServiceUnavailable` 诊断根因。开场等待服务端、HTTP 地址公告和项目加载都成功；退出应用经 `cx.background_executor()` 异步排空落盘与关机，不阻塞 GPUI 主线程。`apps/mac/src` 中任务统一经 `rt::current_or_global_handle()` 派发，等待使用 `flume` / `Notify` 而非 `std::thread::sleep`。
-  - **`Mode::Remote`**：启动时不拉起本机内置 `vibevalley-server`，直接将 [remote.rs](apps/mac/src/hosted/remote.rs) 的 `RemoteServer`（实现 `vibevalley_server::transport::api::Server`）挂到 `BridgeHub` 上。`RemoteServer` 携带 `Authorization: Bearer <token>` 与 `X-VibeValley-Client: remote`，通过 `POST /api/v1/{op}`、`GET /api/v1/slice/{name}`（SSE + `Last-Event-ID` 自动重连，快照走 `?once=1`）、`GET /api/v1/live` 与 `GET /api/v1/subscribe/{name}` 与远程控制面对接，页面、桥与切片消费层零感知切换。
+  - **`Mode::Remote`**：启动时不拉起本机内置 `vibevalley-server`，直接将 [remote.rs](apps/mac/src/hosted/remote.rs) 的 `RemoteServer`（实现 `vibevalley_server::transport::api::Server`）挂到 `BridgeHub` 上。`RemoteServer` 携带 `Authorization: Bearer <token>` 与 `X-VibeValley-Client: remote`，通过 `POST /api/v1/{op}`、`GET /api/v1/slice/{name}`（SSE + `Last-Event-ID` 自动重连，快照走 `?once=1`）、`GET /api/v1/live` 与 `GET /api/v1/subscribe/{name}` 与远程控制面对接，页面、桥与切片消费层零感知切换。页面信任桥，所以另一台 Mac 的答案、切片帧与订阅事件在 `RemoteServer` 里先按各自的契约类型解码（`vibevalley_protocol::relay`），对不上的答案回成内部错误，帧与事件丢弃并记日志，不会以未校验的形状进到页面。
 - **桌面控制面连接设置**：[hosted/mod.rs](apps/mac/src/hosted/mod.rs) 拦截 `host.connectionState`、`host.connectionSave` 与 `host.connectionReset` 三个桌面宿主操作，支持在 `/settings/remote`（[RemoteAccessPage.tsx](apps/mac/ui/features/setting/RemoteAccessPage.tsx)）查看当前运行态与持久化配置、通过 6 位配对码（经 `POST /api/v1/remote/pair/exchange` 换领令牌）或 Bearer 令牌保存远程目标，或一键切回本地内置模式并提示重启生效；该分区独立于远端 `remote.status` 渲染，即使当前配置的远程控制面不可达也可随时修改或重置。
 - **内置模式另开一道本机的 HTTP 门**：`vibevalley_server::transport::http::serve` 默认按当前发布通道绑定 `127.0.0.1:<默认端口>`（`release` `8787`、`beta` `8788`、`alpha` `8789`、`dev` `8790`）；未显式设置 `VIBEVALLEY_PORT` 且首选端口已被占用（`AddrInUse`）时，应用向 stderr 打印告警并自动回落到空闲端口（`127.0.0.1:0`），显式设置非零 `VIBEVALLEY_PORT` 冲突时直接失败；实际监听地址写进家目录的 `server.json`，命令行据此找到它，帮工的 `/mcp` 也在这道门上。
 - **一个服务端只有一个本机用户，远程设备按需配对**：主回环门只听 `127.0.0.1`，本机来的请求直接为 `Caller::User`；远程监听门默认关闭，仅当用户在本机 `/settings/remote` 显式开启并完成一次性配对后，才接受已配对设备的 Bearer 令牌（`Caller::Remote` + `CallerPrincipal::RemoteDevice`，见[受控远程访问](docs/subsystems/core.md#受控远程访问)）。
@@ -84,12 +84,13 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 | `slice(kind, listener)` | `watch`（`topic: "slice:<kind>"`）、`unwatch` | `frame:slice:<kind>`，6 路独立域切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）。页面用 `applied` 确认修订号，慢窗口可跳过中间修订。 |
 | `frame("live")`、`onLive(fn)` | `watch` | `frame:live`，每个事件一个 `LiveEvent` |
 | `subscribe(name, payload, on, ended)` | `subscribe`、`unsubscribe` | `sub:<id>`，每个事件一次，结束一次 |
-| `hostApi.<名字>` | `call`，`op` 是 `host.<名字>` | 外壳的 `Shell::host_call` 答 |
+| `api.host.<名字>(…)`（生成） | `call`，`op` 是 `host.<名字>` | 外壳的 `Shell::host_call` 答，结果类型由 `HOST_ENDPOINTS` 定 |
+| `frame(name)`、`onHostEvent(name, fn)` | `watch` | `frame:<name>` 与宿主事件，类型分别由生成的 `HostFrameTypes`、`HostEventTypes` 定 |
 
 - **`call` 不抛**：失败是 `bizCode` 非 0 的信封；没有宿主或超时回 `ServiceUnavailable`。关闭工作区对话标签页直接经 `Server::call("session.closeWorkspace", ...)` 停机回收，不经进程全局静态锁；音频与语音句柄经 `Server::speech_streams()` / `Server::voice() -> Option<SharedLiveVoice>`（`LiveVoicePort`）获取，桌面宿主 `apps/mac/src/` 不导入 `vibevalley_server::<domain>::*`（由 `cargo xtask audit` 守住），`LateServer` 同步转发 `subscribe_with`、`voice` 与 `remote_auth`，启动期经 `Started::set_mcp_url` 注入 `/mcp` 地址。
 - **工作台按 6 个一级入口与 5 栏设置组织**：左侧导航主栏（`places.ts`）固定收敛为频道（`/chat`）、工单（`/issues`）、项目（`/repos`）、笔记（`/library`）、队友（`/agents`）与设置（`/settings`）6 项一级位置；环境（`/runtimes`）与运行中心（`/runs`）作为次级/工具入口可达；设置页收拢为「通用 / 模型 / 语音 / 连接 / 关于」5 栏，所有面向用户的菜单与设置沿用日常中文词汇（如模型、成员、设置），避免内部工程缩写或农场隐喻外溢。
 - **统一作品中心、上下文模板与工作区预览**：`/library` 与 `/notes/*` 共用嵌套布局 `ContentShell`（`apps/mac/ui/features/note/hub/`），提供可折叠统一侧栏 `ContentSidebar`（铺平高亮选中态、与标题同轴对齐的 `PageTree`，顶栏 `+ 新建` 下拉提供 3+1 原语直创（`⌘N`）与模板跳转，底部常驻「模板中心」入口与右侧工具栏 `library-templates-btn` 打开 66 套双语模板库 `TemplateModal`（`⌘⇧N`；位于具体类型分区或详情页时自动预选对应分类）；在宿主支持 `applet` 能力时提供「已安装应用」独立筛选视图与作品卡片一键「安装为桌面应用 / 打开独立应用」入口，`⌘\` 切换，全屏演示 `contentPresenting` 时自动收起）、统一搜索 `ContentSearchModal`；[LibraryPage.tsx](apps/mac/ui/features/media/LibraryPage.tsx) 工具栏支持按关联仓库、计划/工单与频道归属联动筛选作品与素材（窄屏收起为筛选浮层），媒体库仅在支持 AI 生成的类别（全部/图片/音频）展示「生成」入口，视频与其它不支持；右侧 `HistoryPanel` 收敛版本快照与历史回放。`ContentShell` 持续记录当前作品路径（剥离 `?make=`/`?nav`/`?understand` 瞬态参数），离开再点左栏「作品」或访问 `/content` 时经 `safeLastContentPath()` 恢复上次视图。工作区文件树点击暂不支持应用内预览的二进制/文档格式（如 `.pdf`、`.zip`、音视频等）时，以锚定浮层询问「用默认方式打开」或「在应用内打开」，原生二进制/超大占位卡同步提供「用默认方式打开」与「在 Finder 中显示」。
-- **工作台的请求只经 `Transport`**（`apps/mac/ui/infra/transport.ts`）：`VibeValleyApi.over` 直接在契约信封上收发，不绕合成的 HTTP `Request`/`Response`；应用里是桥（`bridged.ts` 的 `useBridge()`），测试和故事换成基于 `SliceBundle` 的替身（`infra/fixtures.ts`）；页面的代码不直接碰 `host`。
+- **工作台的请求只经生成的客户端**：页面调 `api.<模块>.<操作>(…)`（服务端、原生与 `host.*` 操作同一张 `OpTypes`），不按操作名拼字符串，也不再对答案做 Zod 解码。底下是一条未定型的 `Link`（`apps/mac/ui/infra/transport.ts` 的 `setLink`）：应用里是桥（`bridged.ts` 的 `useBridge()`），测试和故事换成基于 `SliceBundle` 的替身（`infra/fixtures.ts`）。桌面上的 `Link` 一律经 `trusted(link)` 定型，因为进程内的服务端和外壳用同一份生成的契约序列化每个值（[契约](docs/subsystems/foundation.md#契约规则和数据库)）。
 
 ### 页面状态与数据流
 
@@ -100,7 +101,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 - **UI 目录单向依赖**：`infra` → `design` → `features` → `{app, farm, workspace}`，`app`、`farm` 与 `workspace` 之间互不引用；由 `oxlint` 的 `vibevalley/ui-layer-boundaries` 规则拦截。
 - **状态中间层是 `state/`**：跨组件的状态 `defineAtom`（`atom.ts`）、本机存下的选择 `defineStored`（`stored.ts`、`prefs.ts`）、乐观意图 `defineIntent`（`intent.ts`）。
 - **乐观意图等切片 `seq` 追上后结算**：`Intent` 是按 `phase` 区分的判别联合；写操作带 `requestKey` 或 `sendKey` 叠在当前切片上，等到对应切片的 `slice.seq >= reply.seq` 或频道出现对应消息才结算。
-- **错误是结构化的 `UiFault`**：`infra/api.ts` 的 `faultOf` 从信封里取出六位 `bizCode`、`reason`、`next`、`settings` 和由 `bizCodeMeta` 决定的 `retryable`，只挂在失败或降级的分支上。
+- **错误是结构化的 `UiFault`**：`infra/api.ts` 的 `faultOf` 从信封里取出六位 `bizCode`、`reason`、`next`、`settings` 和由 `BIZ_CODE_META` 决定的 `retryable`，只挂在失败或降级的分支上。
 - **一次性读取走 `infra/query.ts`**：自有的 Query client 管缓存与失效，结果先经 Schema 解码。会话轨迹经 `features/session/runs.ts` 的 `SessionLogs` 先订直播流、再读快照并按 `seq` 与 `revision` 合并。
 - **按概念分 feature**：`features/<概念>/` 的名字和服务端的模块、契约的文件夹一样；路由表、导航和设置的分区以代码为准，这里不抄。
 
@@ -148,7 +149,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 `apps/mac/src/update` 只在打包版本上按通道包名启动更新检查，启动时和每 30 分钟各检查一次（[fetch.rs](apps/mac/src/update/fetch.rs) 匹配通道包名与归档）。稳定版读最新正式版，alpha、beta 各读同阶段最新版本；仓库运行和 `0.0.0`（`Feed::Off`）初始化为 `disabled` 态，不误报「已是最新版本」。`VIBEVALLEY_UPDATE_FEED=off` 关闭检查，指定清单 URL 可验证本地更新：
 
 - **非阻塞检查与推送优先**：`UpdateOp::Check` 在后台任务启动检查并立即返回（`apps/mac/src/update/updater.rs`）；`Updater` 经 `tokio::sync::watch` 持有最新状态，变化时通过 `HostedView` 推送 `update_state` 事件，页面边界经 `UpdateState.safeParse` 解码，仅保留 `60 秒` 低频兜底拉取。
-- **9 态显式状态机与 7 类失败分类**：[host.ts](packages/protocol/src/host.ts) 定义 9 个 `UpdateState` 分支（`disabled`、`idle`、`checking`、`downloading`、`verifying`、`ready`、`installing`、`manual`、`failed`）与 7 种 `FailureKind`（`network`、`rateLimit`、`integrity`、`signature`、`permission`、`install`、`unknown`）；[UpdateRow.tsx](apps/mac/ui/features/setting/UpdateRow.tsx) 穷尽渲染全部分支，[Shell.tsx](apps/mac/ui/app/Shell.tsx) 点击 `rail-update-btn` 始终打开克制的更新预览弹窗（含版本变更、活跃会话提醒、「下次退出时更新」与「立即重启更新」），不静默退出。
+- **9 态显式状态机与 7 类失败分类**：[host.rs](crates/protocol/src/contract/host.rs) 定义 9 个 `UpdateState` 分支（`disabled`、`idle`、`checking`、`downloading`、`verifying`、`ready`、`installing`、`manual`、`failed`）与 7 种 `UpdateFailureKind`（`network`、`rateLimit`、`integrity`、`signature`、`permission`、`install`、`unknown`）；[UpdateRow.tsx](apps/mac/ui/features/setting/UpdateRow.tsx) 穷尽渲染全部分支，[Shell.tsx](apps/mac/ui/app/Shell.tsx) 点击 `rail-update-btn` 始终打开克制的更新预览弹窗（含版本变更、活跃会话提醒、「下次退出时更新」与「立即重启更新」），不静默退出。
 - **可续传下载与 ETag 缓存**：下载写入 `$VIBEVALLEY_HOME/updates/<version>/update.zip.part`，支持 HTTP `Range` 断点续传（`206` 追加、`200` 截断重写、`416` 重置）、`backon` 指数退避重试、约 `200 ms` 节流字节速率遥测与 `EtagCache`（`If-None-Match` / `304` 复用，避免 GitHub API 限流）；进入 `ready` 后清理旧版本暂存与残留临时目录。
 - **原子替换与下次启动恢复**：更新包的大小、SHA-512、归档路径、通道包名和同团队 Developer ID 签名全部通过后进入 `ready`；DMG、系统转移位置或不可写目录进入 `manual`。`swap(true)` 先推 `installing` 再复制 `.app` 并拉起独立 `swap.sh`；`swap.sh` 将日志写入 `$VIBEVALLEY_HOME/updates/swap.log`，失败回滚时原子写出 `swap-failed.txt`，下次 `Updater::from_env()` 启动核对版本后呈现 `failed(kind = "install")`（已升级成功则静默清除）。普通退出仍由 `on_app_quit` 静默替换，原包保留在 `.VibeValley-previous-<pid>.app`，不迁移用户数据。
 

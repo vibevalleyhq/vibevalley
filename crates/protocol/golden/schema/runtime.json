@@ -55,7 +55,7 @@
   {
    "steer": true,
    "refused": {
-    "k229": "s230"
+    "systemPrompt": "s230"
    },
    "capabilities": [
     "listModels"
@@ -65,7 +65,7 @@
   {
    "steer": true,
    "refused": {
-    "k233": "s234"
+    "systemPrompt": "s234"
    },
    "capabilities": [
     "listModels"
@@ -260,7 +260,7 @@
    "support": {
     "steer": true,
     "refused": {
-     "k305": "s306"
+     "systemPrompt": "s306"
     },
     "capabilities": [
      "listModels"
@@ -358,7 +358,7 @@
    "support": {
     "steer": false,
     "refused": {
-     "k352": "s353"
+     "systemPrompt": "s353"
     },
     "capabilities": [
      "listModels"

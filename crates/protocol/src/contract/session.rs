@@ -1359,6 +1359,48 @@ pub struct ChatSessionProjection {
     pub tool_entries: Vec<ChatToolStepProjection>,
 }
 
+/// The visible steps from `from` on, replacing those the projection had there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ChatStepSplice {
+    pub from: u32,
+    pub steps: Vec<SessionEvent>,
+}
+
+/// The feed items from `from` on, replacing those the projection had there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ChatFeedSplice {
+    pub from: u32,
+    pub items: Vec<ChatFeedItem>,
+}
+
+/// The tool entries from `from` on, replacing those the projection had there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ChatToolSplice {
+    pub from: u32,
+    pub entries: Vec<ChatToolStepProjection>,
+}
+
+/// How one event changed a watcher's [`ChatSessionProjection`]: each list keeps its items before `from` and takes the
+/// rest from the splice. Applying every delta to the `History` snapshot gives exactly the projection of the same events.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct ChatProjectionDelta {
+    pub visible: ChatStepSplice,
+    pub feed: ChatFeedSplice,
+    pub tools: ChatToolSplice,
+    pub latest_todos: Option<TodoChecklist>,
+    pub telemetry: ChatTelemetry,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1369,7 +1411,8 @@ pub struct SessionEventPage {
     pub has_more: bool,
     pub oldest_seq: Option<i64>,
     pub newest_seq: Option<i64>,
-    pub trajectory: Option<SessionTrajectoryProjection>,
+    /// The server's projection of `events`: what the trajectory views draw (they never fold events themselves).
+    pub trajectory: SessionTrajectoryProjection,
 }
 
 #[skip_serializing_none]
@@ -1791,18 +1834,19 @@ pub enum SessionWatchEvent {
         swarm: Option<SessionSwarmState>,
     },
     #[serde(rename_all = "camelCase")]
+    /// The chat as it stands: the snapshot every later `Event` delta applies to.
     History {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
         session: SessionId,
-        events: Vec<SessionEvent>,
-        projection: Option<ChatSessionProjection>,
+        projection: ChatSessionProjection,
     },
+    /// One trajectory event and how it changed the chat.
     #[serde(rename_all = "camelCase")]
     Event {
         #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::SessionId"))]
         session: SessionId,
         event: SessionEvent,
-        projection: Option<ChatSessionProjection>,
+        delta: ChatProjectionDelta,
     },
     #[serde(rename_all = "camelCase")]
     Missing {
@@ -1892,6 +1936,10 @@ crate::typescript::module! {
     BoardTextTokenKind,
     BoardTextToken,
     ChatSessionProjection,
+    ChatStepSplice,
+    ChatFeedSplice,
+    ChatToolSplice,
+    ChatProjectionDelta,
     SessionEventPage,
     SessionBindingInput,
     SessionContextFile,

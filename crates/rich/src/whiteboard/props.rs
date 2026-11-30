@@ -3,8 +3,8 @@ use nsh_core::prelude::*;
 /// Props of [`super::VvWhiteboard`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct VvWhiteboardProps {
-    /// Serialized JSON array of whiteboard entry records stored on the artifact.
-    pub entries_json: Prop<SharedString>,
+    /// Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board.
+    pub board_json: Prop<SharedString>,
     /// Optional serialized JSON array of extra live [`crate::engine::whiteboard::Presence`] objects (e.g. working agents).
     #[prop(default)]
     pub presences_json: Prop<SharedString>,

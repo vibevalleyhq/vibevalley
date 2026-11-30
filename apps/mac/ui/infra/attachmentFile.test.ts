@@ -6,7 +6,7 @@ import type { Attachment } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 
 import { importLocalAttachment, localPathFromUri } from "./attachmentFile";
-import { setTransport, type Transport } from "./transport";
+import { setLink, type Link } from "./transport";
 
 const originalDescriptor = Object.getOwnPropertyDescriptor(host, "params");
 
@@ -27,7 +27,7 @@ afterEach(() => {
 
 function recordingTransport(handler: (op: string, payload: unknown) => Promise<{ bizCode: number; message: string; data?: unknown }>) {
   const calls: { op: string; payload: unknown }[] = [];
-  const t: Transport = {
+  const t: Link = {
     call: async (op, payload) => {
       calls.push({ op, payload });
       return handler(op, payload);
@@ -36,7 +36,7 @@ function recordingTransport(handler: (op: string, payload: unknown) => Promise<{
     live: () => () => {},
     subscribe: () => () => {},
   };
-  setTransport(t);
+  setLink(t);
   return calls;
 }
 

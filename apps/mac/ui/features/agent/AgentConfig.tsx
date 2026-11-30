@@ -6,16 +6,11 @@ import {
   type InventoryEntry,
   type MCPServer,
   type PersonaMode,
+  type SessionOption,
   type RuntimeInfo,
   type RuntimeSupport,
   type Toolset,
   ToolsetValues,
-  sessionAppendSystemPrompt,
-  sessionDisallowedTools,
-  sessionEffort,
-  sessionEnv,
-  sessionMcpServers,
-  sessionSystemPrompt,
 } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
@@ -55,7 +50,7 @@ export function ConfigTabs(props: { draft: Agent; runtime?: RuntimeInfo | undefi
     ...(props.isNew ? [] : savedTabs),
   ]);
   const tabItems = computed(() => tabs().map(([value, label]) => ({ value, label })));
-  const envRefused = computed(() => support().refused[sessionEnv]);
+  const envRefused = computed(() => support().refused.env);
   const draft = () => props.draft;
   return (
     <View class="min-h-0 flex-1">
@@ -244,7 +239,7 @@ function RuntimeChoice(props: { draft: Agent; patch: Patch }) {
   const runtimes = computed(() => sortRuntimes(ready(all, [])));
   const choose = (info: RuntimeInfo) => {
     const f = supportOf(info);
-    const cannotTakeSystemPrompt = !!f.refused[sessionAppendSystemPrompt] || !!f.refused[sessionSystemPrompt];
+    const cannotTakeSystemPrompt = !!f.refused.appendSystemPrompt || !!f.refused.systemPrompt;
     const d = props.draft;
     // A persona the new runtime can't take as a system prompt goes into each job instead.
     props.patch({
@@ -308,7 +303,7 @@ function ModelAndEffort(props: { draft: Agent; runtime?: RuntimeInfo | undefined
   const models = computed(() => props.runtime?.models ?? []);
   const fallback = computed(() => props.runtime?.settings.defaultModel || models().find((m) => m.isDefault)?.id || "");
   const model = computed(() => models().find((m) => m.id === (props.draft.model || fallback())));
-  const refusedEffort = computed(() => supportOf(props.runtime).refused[sessionEffort]);
+  const refusedEffort = computed(() => supportOf(props.runtime).refused.effort);
   const levels = computed(() => model()?.effortLevels ?? []);
   const modelOptions = computed(() =>
     models().map((m) => ({
@@ -385,9 +380,9 @@ function Support(props: { runtime: string; info?: RuntimeInfo | undefined }) {
   );
 }
 
-const personaModes: { value: PersonaMode; label: string; detail: string; option?: string }[] = [
-  { value: "append", label: t("web.agent.persona.append.label"), detail: t("web.agent.persona.append.detail"), option: sessionAppendSystemPrompt },
-  { value: "replace", label: t("web.agent.persona.replace.label"), detail: t("web.agent.persona.replace.detail"), option: sessionSystemPrompt },
+const personaModes: { value: PersonaMode; label: string; detail: string; option?: SessionOption }[] = [
+  { value: "append", label: t("web.agent.persona.append.label"), detail: t("web.agent.persona.append.detail"), option: "appendSystemPrompt" },
+  { value: "replace", label: t("web.agent.persona.replace.label"), detail: t("web.agent.persona.replace.detail"), option: "systemPrompt" },
   { value: "prompt", label: t("web.agent.persona.prompt.label"), detail: t("web.agent.persona.prompt.detail") },
 ];
 
@@ -491,8 +486,8 @@ const mcpTarget = (s: MCPServer) => (s.type === "stdio" ? [s.command, ...s.args]
 
 function Tools(props: { draft: Agent; runtime?: RuntimeInfo | undefined; patch: Patch }) {
   const support = computed(() => supportOf(props.runtime));
-  const mcpRefused = computed(() => support().refused[sessionMcpServers]);
-  const toolsRefused = computed(() => support().refused[sessionDisallowedTools]);
+  const mcpRefused = computed(() => support().refused.mcpServers);
+  const toolsRefused = computed(() => support().refused.disallowedTools);
   const roleToolsets = computed(() => (props.draft.role === "orchestrator" ? [...ToolsetValues] : workerToolsets));
   const toggleToolset = (ts: Toolset) => {
     const current = props.draft.toolsets;

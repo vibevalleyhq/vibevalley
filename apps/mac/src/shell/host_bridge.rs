@@ -6,7 +6,7 @@ use vibevalley_workspace::PaneKind;
 
 use crate::host::percent_decode;
 use crate::hosted::{Action, HostedEvent, HostedView};
-use crate::theme::{MotionChoice, ThemeChoice, Ui};
+use crate::theme::Ui;
 
 use super::{InspectorSlot, Shell, should_mount_inspector, should_start_sidebar, update_menus};
 
@@ -269,7 +269,7 @@ impl Shell {
     /// The `host.*` ops of the bridge: VibeValley's host capabilities
     /// (packages/protocol/src/host.ts) and VibeValley's terminal, decoded once into [`vibevalley_protocol::HostOp`].
     pub fn host_call(&mut self, op: vibevalley_protocol::HostOp, reply: crate::hosted::Replier, window: &mut Window, cx: &mut Context<Self>) {
-        use vibevalley_protocol::{HostMotionChoice, HostOp, HostOpeningPhase, HostThemeChoice};
+        use vibevalley_protocol::{HostOp, HostOpeningPhase, host_ops};
         use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
         let envelope = match op {
@@ -279,10 +279,10 @@ impl Shell {
             HostOp::Info => {
                 let settings = Ui::get(cx).settings.clone();
                 if let Some(fonts) = crate::host::cached_mono_fonts() {
-                    Envelope::ok(host_info_payload(&settings, fonts))
+                    Envelope::answer::<host_ops::Info>(shell_info(&settings, fonts))
                 } else {
                     Self::bg(cx, crate::host::mono_fonts, move |_, fonts, _| {
-                        reply.send(Envelope::ok(host_info_payload(&settings, &fonts)));
+                        reply.send(Envelope::answer::<host_ops::Info>(shell_info(&settings, &fonts)));
                     });
                     return;
                 }
@@ -311,11 +311,11 @@ impl Shell {
                 }
                 self.save_settings(cx);
                 cx.notify();
-                Envelope::ok(json!({
-                    "monoFont": mono,
-                    "terminalFontSize": term_size,
-                    "uiFontSize": ui_size,
-                }))
+                Envelope::answer::<host_ops::Font>(vibevalley_protocol::HostFontSettings {
+                    mono_font: mono,
+                    terminal_font_size: term_size,
+                    ui_font_size: ui_size,
+                })
             }
             HostOp::Notify(req) => {
                 Self::bg(
@@ -343,7 +343,7 @@ impl Shell {
                 vibevalley_i18n::set_locale(loc);
                 update_menus(cx);
                 crate::tray::refresh();
-                self.notify_locale(loc, cx);
+                self.notify_locale(locale, cx);
                 self.refresh_island(cx);
                 self.overlays.locale = Some(loc.to_string());
                 Envelope::void()
@@ -357,27 +357,17 @@ impl Shell {
                     refusal(BizCode::InvalidInput, "reveal takes an absolute path")
                 }
             }
-            HostOp::Theme(choice) => {
-                let theme = match choice {
-                    HostThemeChoice::Light => ThemeChoice::Light,
-                    HostThemeChoice::Dark => ThemeChoice::Dark,
-                    HostThemeChoice::System => ThemeChoice::System,
-                };
+            HostOp::Theme(theme) => {
                 self.set_theme(theme, cx);
                 Envelope::void()
             }
-            HostOp::Motion(choice) => {
-                let motion = match choice {
-                    HostMotionChoice::Off => MotionChoice::Off,
-                    HostMotionChoice::On => MotionChoice::On,
-                    HostMotionChoice::System => MotionChoice::System,
-                };
+            HostOp::Motion(motion) => {
                 self.set_motion(motion, cx);
                 Envelope::void()
             }
             HostOp::Island(req) => {
                 let updated = self.update_island_settings(req, cx);
-                Envelope::ok(island_info_fields(&updated))
+                Envelope::answer::<host_ops::Island>(crate::host::island_settings(&updated))
             }
             HostOp::Opening(state) => {
                 if let Some(opening) = &self.overlays.launch {
@@ -394,7 +384,7 @@ impl Shell {
             HostOp::OpenTerminal(req) => {
                 self.open_terminal_at(PathBuf::from(req.cwd), req.title, req.command, window, cx, move |result| {
                     reply.send(match result {
-                        Ok(id) => Envelope::ok(json!({ "terminalId": id })),
+                        Ok(id) => Envelope::answer::<host_ops::OpenTerminal>(vibevalley_protocol::HostOpenedTerminal { terminal_id: id.to_string() }),
                         Err(reason) => refusal(BizCode::Refused, reason),
                     })
                 });
@@ -493,7 +483,7 @@ impl Shell {
                         Err(error) => Err(error.to_string()),
                     };
                     reply.send(match result {
-                        Ok(file) => Envelope::ok(json!(file)),
+                        Ok(file) => Envelope::answer::<host_ops::PickFile>(file),
                         Err(error) => refusal(BizCode::Refused, error),
                     });
                 })
@@ -518,7 +508,7 @@ impl Shell {
                         Err(error) => Err(error.to_string()),
                     };
                     reply.send(match result {
-                        Ok(folder) => Envelope::ok(json!(folder)),
+                        Ok(folder) => Envelope::answer::<host_ops::PickFolder>(folder),
                         Err(error) => refusal(BizCode::Refused, error),
                     });
                 })
@@ -551,14 +541,14 @@ impl Shell {
                         Err(error) => Err(error.to_string()),
                     };
                     reply.send(match result {
-                        Ok(saved) => Envelope::ok(json!({"saved": saved})),
+                        Ok(saved) => Envelope::answer::<host_ops::SaveFile>(vibevalley_protocol::HostSavedFile { saved }),
                         Err(error) => refusal(BizCode::Refused, error),
                     });
                 })
                 .detach();
                 return;
             }
-            HostOp::SpeechState(req) => Envelope::ok(json!(crate::speech_audio::state(req.id.as_deref().unwrap_or_default()))),
+            HostOp::SpeechState(req) => Envelope::answer::<host_ops::SpeechState>(crate::speech_audio::state(req.id.as_deref().unwrap_or_default())),
             HostOp::SpeechStart(req) => {
                 let id = req.id.unwrap_or_default();
                 let server = cx.try_global::<crate::hosted::BridgeHub>().map(|b| b.0.server().clone());
@@ -572,15 +562,15 @@ impl Shell {
                     },
                     move |_, result, _| {
                         reply.send(match result {
-                            Ok(state) => Envelope::ok(json!(state)),
+                            Ok(state) => Envelope::answer::<host_ops::SpeechStart>(state),
                             Err(error) => refusal(BizCode::Refused, error),
                         });
                     },
                 );
                 return;
             }
-            HostOp::SpeechStop(req) => Envelope::ok(json!(crate::speech_audio::stop(Some(req.id.as_deref().unwrap_or_default())))),
-            HostOp::AsrState(req) => Envelope::ok(json!(crate::voice_asr::state(req.id.as_deref().unwrap_or_default()))),
+            HostOp::SpeechStop(req) => Envelope::answer::<host_ops::SpeechStop>(crate::speech_audio::stop(Some(req.id.as_deref().unwrap_or_default()))),
+            HostOp::AsrState(req) => Envelope::answer::<host_ops::AsrState>(crate::voice_asr::state(req.id.as_deref().unwrap_or_default())),
             HostOp::AsrStart(req) => {
                 let id = req.id.unwrap_or_default();
                 let server = cx.try_global::<crate::hosted::BridgeHub>().map(|b| b.0.server().clone());
@@ -592,15 +582,15 @@ impl Shell {
                     },
                     move |_, result, _| {
                         reply.send(match result {
-                            Ok(state) => Envelope::ok(json!(state)),
+                            Ok(state) => Envelope::answer::<host_ops::AsrStart>(state),
                             Err(error) => refusal(BizCode::Refused, error),
                         });
                     },
                 );
                 return;
             }
-            HostOp::AsrStop(req) => Envelope::ok(json!(crate::voice_asr::stop(Some(req.id.as_deref().unwrap_or_default())))),
-            HostOp::VoiceState(req) => Envelope::ok(json!(crate::live_voice::state(req.id.as_deref().unwrap_or_default()))),
+            HostOp::AsrStop(req) => Envelope::answer::<host_ops::AsrStop>(crate::voice_asr::stop(Some(req.id.as_deref().unwrap_or_default()))),
+            HostOp::VoiceState(req) => Envelope::answer::<host_ops::VoiceState>(crate::live_voice::state(req.id.as_deref().unwrap_or_default())),
             HostOp::VoiceStart(req) => {
                 let id = req.id.unwrap_or_default();
                 let server = cx.try_global::<crate::hosted::BridgeHub>().map(|b| b.0.server().clone());
@@ -612,24 +602,24 @@ impl Shell {
                     },
                     move |_, result, _| {
                         reply.send(match result {
-                            Ok(state) => Envelope::ok(json!(state)),
+                            Ok(state) => Envelope::answer::<host_ops::VoiceStart>(state),
                             Err(error) => refusal(BizCode::Refused, error),
                         });
                     },
                 );
                 return;
             }
-            HostOp::VoiceStop(req) => Envelope::ok(json!(crate::live_voice::stop(Some(req.id.as_deref().unwrap_or_default())))),
-            HostOp::VoiceMute(req) => Envelope::ok(json!(crate::live_voice::mute(req.id.as_deref().unwrap_or_default(), req.muted))),
+            HostOp::VoiceStop(req) => Envelope::answer::<host_ops::VoiceStop>(crate::live_voice::stop(Some(req.id.as_deref().unwrap_or_default()))),
+            HostOp::VoiceMute(req) => Envelope::answer::<host_ops::VoiceMute>(crate::live_voice::mute(req.id.as_deref().unwrap_or_default(), req.muted)),
             HostOp::PlayAudio(req) => {
                 let seconds = req.position.unwrap_or(0.0);
                 let path = PathBuf::from(req.path);
-                crate::audio::dispatch(reply, move || crate::audio::play(&path, seconds));
+                crate::audio::dispatch::<host_ops::PlayAudio>(reply, move || crate::audio::play(&path, seconds));
                 return;
             }
             HostOp::PlaySound(req) => {
                 let name = req.name;
-                crate::audio::dispatch(reply, move || crate::audio::play_sound(name));
+                crate::audio::dispatch::<host_ops::PlaySound>(reply, move || crate::audio::play_sound(name));
                 return;
             }
             // A file the user dropped on a view: nsh gives views file: URLs
@@ -646,7 +636,7 @@ impl Shell {
                         move || crate::host::read_file(&path),
                         move |_, r, _| {
                             reply.send(match r {
-                                Ok(v) => Envelope::ok(v),
+                                Ok(bytes) => Envelope::answer::<host_ops::ReadFile>(bytes),
                                 Err(e) => refusal(BizCode::InvalidInput, e),
                             });
                         },
@@ -655,7 +645,7 @@ impl Shell {
                 }
             }
             HostOp::StopAudio => {
-                crate::audio::dispatch(reply, || {
+                crate::audio::dispatch::<host_ops::StopAudio>(reply, || {
                     crate::audio::stop();
                     Ok(())
                 });
@@ -671,7 +661,9 @@ impl Shell {
                     },
                     move |_, found, _| {
                         reply.send(match found {
-                            Some(dir) => Envelope::ok(json!({ "path": dir })),
+                            Some(dir) => Envelope::answer::<host_ops::AssetsDir>(vibevalley_protocol::HostAssetsDir {
+                                path: dir.to_string_lossy().into_owned(),
+                            }),
                             None => refusal(BizCode::NotFound, "the assets directory is not installed"),
                         });
                     },
@@ -681,7 +673,7 @@ impl Shell {
             HostOp::AppletList => {
                 Self::bg(cx, crate::applet::AppletHost::list, move |_, result, _| {
                     reply.send(match result {
-                        Ok(list) => Envelope::ok(json!(list)),
+                        Ok(list) => Envelope::answer::<host_ops::AppletList>(list),
                         Err(error) => refusal(BizCode::Refused, error),
                     });
                 });
@@ -693,7 +685,7 @@ impl Shell {
                     move || crate::applet::AppletHost::install_applet(request),
                     move |_, result, _| {
                         reply.send(match result {
-                            Ok(info) => Envelope::ok(json!(info)),
+                            Ok(info) => Envelope::answer::<host_ops::AppletInstall>(info),
                             Err(error) => refusal(BizCode::Refused, error),
                         });
                     },
@@ -706,7 +698,7 @@ impl Shell {
                     move || crate::applet::AppletHost::uninstall_applet(&req.note_id),
                     move |_, result, _| {
                         reply.send(match result {
-                            Ok(res) => Envelope::ok(json!(res)),
+                            Ok(res) => Envelope::answer::<host_ops::AppletUninstall>(res),
                             Err(error) => refusal(BizCode::Refused, error),
                         });
                     },
@@ -719,7 +711,7 @@ impl Shell {
                     move || crate::applet::AppletHost::open_applet(&req.note_id),
                     move |_, result, _| {
                         reply.send(match result {
-                            Ok(res) => Envelope::ok(json!(res)),
+                            Ok(res) => Envelope::answer::<host_ops::AppletOpen>(res),
                             Err(error) => refusal(BizCode::Refused, error),
                         });
                     },
@@ -736,7 +728,7 @@ impl Shell {
                     cx,
                     move || vibevalley_protocol::home::discover_local_debug_endpoints(&extra),
                     move |_, endpoints, _| {
-                        reply.send(Envelope::ok(json!(endpoints)));
+                        reply.send(Envelope::answer::<host_ops::VdpDiscover>(endpoints));
                     },
                 );
                 return;
@@ -756,6 +748,7 @@ impl Shell {
     }
 
     fn run_cli_op(&self, cli_op: CliOp, reply: crate::hosted::Replier, cx: &mut Context<Self>) {
+        use vibevalley_protocol::host_ops;
         use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
         Self::bg(
             cx,
@@ -770,7 +763,7 @@ impl Shell {
             },
             move |_, result, _| {
                 reply.send(match result {
-                    Ok(state) => Envelope::ok(json!(state)),
+                    Ok(state) => Envelope::answer::<host_ops::CliState>(state),
                     Err(error) => refusal(BizCode::Refused, error),
                 })
             },
@@ -781,7 +774,7 @@ impl Shell {
         cx.subscribe_in(view, window, move |this, view, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(a) => this.on_action(a.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
-            HostedEvent::Ready => view.read(cx).push_update_state(crate::update::state(), cx),
+            HostedEvent::Ready => view.read(cx).push_update_state(&crate::update::state(), cx),
         })
     }
 
@@ -821,35 +814,14 @@ impl Shell {
     }
 }
 
-fn island_info_fields(settings: &crate::theme::Settings) -> Value {
-    json!({
-        "islandEnabled": settings.island_enabled,
-        "islandTriggerMode": settings.island_trigger_mode,
-        "islandCompactStyle": settings.island_compact_style,
-        "islandRedactDetails": settings.island_redact_details,
-        "islandAgentPolicies": settings.island_agent_policies,
-    })
-}
-
-fn host_info_payload(settings: &crate::theme::Settings, fonts: &[String]) -> Value {
-    json!({
-        "name": "desktop",
-        "version": crate::update::version(),
-        "titleBar": { "top": 28, "left": 68 },
-        "terminal": true,
-        "monoFont": settings.mono_font,
-        "monoFonts": fonts,
-        "terminalFontSize": settings.terminal_font_size,
-        "uiFontSize": settings.ui_font_size,
-        "theme": settings.theme.as_str(),
-        "motion": settings.effective_motion().as_str(),
-        "islandEnabled": settings.island_enabled,
-        "islandTriggerMode": settings.island_trigger_mode,
-        "islandCompactStyle": settings.island_compact_style,
-        "islandRedactDetails": settings.island_redact_details,
-        "islandAgentPolicies": settings.island_agent_policies,
-        "capabilities": ["notify", "tray", "locale", "reveal", "theme", "motion", "island", "font", "opening", "openTerminal", "openUrl", "openFile", "assetsDir", "playAudio", "readFile", "commandLine", "pickFile", "pickFolder", "saveFile", "update", "mossVoice", "applet", "captureWebView", "vdp"],
-    })
+/// The main window's `host.info`: every capability, the title bar beside the traffic lights.
+fn shell_info(settings: &crate::theme::Settings, fonts: &[String]) -> vibevalley_protocol::HostInfo {
+    crate::host::host_info(
+        settings,
+        fonts,
+        vibevalley_protocol::HostTitleBar { top: 28, left: 68 },
+        vibevalley_protocol::HostCapability::ALL.to_vec(),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -862,7 +834,7 @@ enum CliOp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{SETTINGS_KEY, Settings};
+    use crate::theme::{SETTINGS_KEY, Settings, ThemeChoice};
 
     #[tokio::test]
     async fn host_info_reports_persisted_theme_choice() {
@@ -877,7 +849,7 @@ mod tests {
                 .await
                 .expect("persist settings");
             let reloaded: Settings = vibevalley_workspace::persist::load_setting(&store, SETTINGS_KEY).await;
-            let info = host_info_payload(&reloaded, &["Menlo".into()]);
+            let info = serde_json::to_value(shell_info(&reloaded, &["Menlo".into()])).expect("HostInfo serializes");
             assert_eq!(info["theme"], expected);
             assert_eq!(info["islandEnabled"], false);
             assert_eq!(info["islandTriggerMode"], "activeOrWaiting");

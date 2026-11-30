@@ -2,7 +2,8 @@ import { Clipboard, computed, effect, List, platform, Scroll, signal, Text, untr
 import { isAvailable as mobileAvailable, SegmentedControl } from "nsh/mobile";
 
 import { t } from "@vibevalley/i18n";
-import type { DeliveryReceipt, Issue, IssueStatus } from "@vibevalley/protocol";
+import { ISSUE_STATUS_TONES, type DeliveryReceipt, type Issue, type IssueStatus, type IssueStatusTone } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
@@ -36,7 +37,7 @@ function matchesFilter(issue: Issue, filter: IssueFilterKind): boolean {
     case "review":
       return issue.status === "in_review";
     case "done":
-      return issue.status === "done" || issue.status === "canceled";
+      return isClosedIssueStatus(issue.status);
   }
 }
 
@@ -82,21 +83,9 @@ function receiptSummary(receipt: DeliveryReceipt): string | undefined {
   }
 }
 
-function statusTone(status: IssueStatus): TagTone {
-  switch (status) {
-    case "done":
-      return "ok";
-    case "in_review":
-      return "wait";
-    case "in_progress":
-      return "info";
-    case "canceled":
-      return "bad";
-    case "backlog":
-    case "todo":
-      return "neutral";
-  }
-}
+const TAG_TONE_OF: Readonly<Record<IssueStatusTone, TagTone>> = { leaf: "ok", wheat: "wait", water: "info", muted: "neutral", faint: "neutral" };
+
+const statusTone = (status: IssueStatus): TagTone => TAG_TONE_OF[ISSUE_STATUS_TONES[status]];
 
 export function IssuesTab(props: {
   readonly session: RemoteSession;
@@ -172,13 +161,8 @@ export function IssuesTab(props: {
     busy.set(true);
     actionError.set(undefined);
     try {
-      const env = await props.session.call("issue.status.update", { id: issueId, status });
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        hapticImpact("light");
-      }
+      await props.session.api.issue.status.update({ id: issueId, status });
+      hapticImpact("light");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -194,14 +178,9 @@ export function IssuesTab(props: {
     try {
       const notes = (untracked(commentDrafts)[issueId] ?? "").trim();
       const payload = notes ? { id: issueId, pass, text: notes } : { id: issueId, pass };
-      const env = await props.session.call("issue.review", payload);
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        if (notes) setCommentDraft(issueId, "");
-        hapticNotification(pass ? "success" : "warning");
-      }
+      await props.session.api.issue.review(payload);
+      if (notes) setCommentDraft(issueId, "");
+      hapticNotification(pass ? "success" : "warning");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -222,12 +201,8 @@ export function IssuesTab(props: {
       if ((untracked(commentDrafts)[issueId] ?? "") === "") setCommentDraft(issueId, text);
     };
     try {
-      const env = await props.session.call("issue.comment.create", { id: issueId, text });
-      if (env.bizCode !== 0) {
-        rollback(env.message);
-      } else {
-        hapticImpact("light");
-      }
+      await props.session.api.issue.comment.create({ id: issueId, text });
+      hapticImpact("light");
     } catch (err: unknown) {
       rollback(errorMessage(err));
     } finally {
@@ -387,16 +362,16 @@ export function IssuesTab(props: {
               />
               <If when={issue().moves.length > 0}>
                 <View class="flex-row flex-wrap gap-2 pt-1">
-                  <Each of={issue().moves} key={(status) => status}>
-                    {(status) => (
+                  <Each of={issue().moves} key={(move) => move.to}>
+                    {(move) => (
                       <PillButton
-                        testID={`issue-move-${status()}`}
+                        testID={`issue-move-${move().to}`}
                         size="sm"
                         tone="plain"
-                        label={status()}
+                        label={move().to}
                         disabled={busy()}
                         onPress={() => {
-                          void updateStatus(issue().id, status());
+                          void updateStatus(issue().id, move().to);
                         }}
                       />
                     )}

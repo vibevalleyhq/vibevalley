@@ -20,6 +20,7 @@
 | `findBlockById` | `doc.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
 | `collectBlockIds` | `doc.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
 | `freshOf` | `inbox.ts` | The items of now that are news to known: undefined known is the first look, which knows them all and has no news. An id is news once. |
+| `isClosedIssueStatus` | `issues.ts` | Whether `status` is a terminal/closed issue status (from Rust `IssueStatus::spec`). |
 | `assignedAgentOf` | `issues.ts` |  |
 | `executionsOf` | `issues.ts` | Every execution, in assignment and start order. |
 | `sessionIdsOf` | `issues.ts` | The external helper contexts that executed it, in order. |
@@ -58,6 +59,7 @@
 | `sortRuntimes` | `agents.ts` |  |
 | `useOrchestrators` | `agents.ts` | The orchestrators' profiles, the default one first. |
 | `useAgent` | `agents.ts` | A profile by its id, once the profiles are read; undefined for none or one gone. |
+| `agentValidationSignature` | `agents.ts` | Deterministic cache key over all agent & runtime fields that affect `agent.validate`. |
 | `useAgentProblems` | `agents.ts` |  |
 | `useWorkAgentReadiness` | `agents.ts` | Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. |
 | `ApiConnectionError` | `api.ts` | The server could not be reached at all. |
@@ -67,6 +69,7 @@
 | `newSendKey` | `api.ts` | A client's key for one send: a retry with the same key is the same message, said once. |
 | `sha256Hex` | `api.ts` | Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. |
 | `createRequestKey` | `api.ts` | The request key of one thing the user may send again (a form's create, a button's). a new one after. |
+| `background` | `api.ts` | Runs a call nobody waits on (open a URL, reveal a path): a refusal is logged, not thrown into the void. |
 | `attachmentData` | `attachment.ts` | A file's bytes as attachment.create takes them: base64. |
 | `decodeBase64Utf8` | `attachment.ts` | Decodes a base64 UTF-8 attachment payload back into a string. |
 | `fileUrl` | `attachmentFile.ts` |  |
@@ -81,7 +84,9 @@
 | `useInputFile` | `attachmentFile.ts` |  |
 | `localPathFromUri` | `attachmentFile.ts` | Extracts an absolute local filesystem path from a POSIX path or `file:` URL. |
 | `importLocalAttachment` | `attachmentFile.ts` | Imports a dropped or picked local file into CAS. |
-| `useNow` | `base/dom.tsx` | The time, a new reading every `ms`: pooled per interval across active subscribers. |
+| `ActivityContext` | `base/activity.ts` | Whether the subtree is on screen. A route the router keeps alive while another one shows provides `false`, so the |
+| `useActive` | `base/activity.ts` |  |
+| `useNow` | `base/dom.tsx` | The time, a new reading every `ms`: pooled per interval across active subscribers; a hidden kept-alive route stops subscribing. |
 | `Keyed` | `base/dom.tsx` | Rebuilds its children whenever `key` changes, as a React key does: their state starts over. |
 | `createSettled` | `base/dom.tsx` | The value once it has stopped changing for `ms`: what is asked of the server while someone types. |
 | `variant` | `base/dom.tsx` |  |
@@ -96,25 +101,27 @@
 | `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
 | `messageOf` | `base/format.ts` | What a thrown or rejected value says: an Error's message, anything else as text. |
-| `spanText` | `base/format.ts` | How long, in round words: rounded relative duration. |
+| `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short `spanText` of @vibevalley/protocol/rules. |
+| `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
 | `spelled` | `base/search.ts` | The text holds the query, ignoring case, or spells it in pinyin; query is lower case. |
 | `matches` | `base/search.ts` | Every word of the query is somewhere in the texts (spelled), ignoring case; an empty query matches everything. |
 | `compareText` | `base/search.ts` |  |
 | `or` | `base/search.ts` |  |
-| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives. |
+| `createSelector` | `base/selector.ts` | Solid's `createSelector`: `isSelected(key)` is true while `source()` equals `key`, and a change of `source` wakes |
+| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
-| `call` | `bridge.ts` | One endpoint by name. Never rejects: failures are envelopes with a non-zero bizCode. |
-| `callDecoded` | `bridge.ts` | One endpoint by name whose `data` payload is decoded at the bridge boundary with `decoder`. |
+| `call` | `bridge.ts` | One op by name, answered by the server or the shell. Never rejects for a refusal: that is an envelope with a non-zero |
+| `deadline` | `bridge.ts` | A signal that aborts after `ms`: for an op that must answer in time (the shell's update check, a capture). |
 | `watchSlice` | `bridge.ts` | A listener joining an active topic gets the newest cached frame at once. |
-| `frame` | `bridge.ts` | `null` until the first frame arrives and decodes against `decoder`. |
-| `sliceFrame` | `bridge.ts` | Reactive decoded slice reader backed by `@vibevalley/protocol`'s `sliceDecoders`. |
+| `frame` | `bridge.ts` | The shell's frame `name` (reactive), typed by the generated `HostFrameTypes`; `null` until the first one comes. |
+| `onHostEvent` | `bridge.ts` | Each event `name` the shell sends this view, typed by the generated `HostEventTypes`. Returns how to stop. |
+| `sliceFrame` | `bridge.ts` | Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. |
 | `frameRev` | `bridge.ts` | The frame's revision (reactive): goes up by one per frame this view received. |
 | `onLive` | `bridge.ts` | Every LiveEvent from now on. Returns how to stop listening. |
 | `subscribe` | `bridge.ts` | One of api.ts's subscriptions (`channel.follow`, ...). `ended` gets `null` when the server ended it, |
-| `hostApi` | `bridge.ts` | The host's capabilities (packages/protocol's Host, desktop flavour) and the terminal. |
 | `act` | `bridge.ts` | Intent for the shell (VibeValley's own panels): open a file, stage, switch project... |
 | `viewName` | `bridge.ts` | Which surface this view shows (set by Rust before the bundle loads). |
 | `useBridge` | `bridged.ts` |  |
@@ -122,7 +129,7 @@
 | `useFollowed` | `channelFollow.ts` | A channel's messages while it is shown; empty with none. |
 | `useMessage` | `channelFollow.ts` | A message by its place (a thread's parent) while it is shown. |
 | `topsOf` | `channelMeta.ts` |  |
-| `fixtureTransport` | `fixtures.ts` | `subscriptions`: the events each subscription (by name) sends at once; it then stays open, as a quiet stream would. |
+| `fixtureTransport` | `fixtures.ts` | A link served from memory, as the bridge would serve it. `subscriptions`: the events each subscription (by name) |
 | `useForm` | `form.ts` |  |
 | `createForm` | `form/form.ts` |  |
 | `formIssues` | `form/issues.ts` | Zod's issues as the form tells them; read with `reportInput`, so a missing key is told apart from a wrong type. The |
@@ -148,7 +155,7 @@
 | `useThreadOwner` | `frame.ts` |  |
 | `orchestratorMood` | `frame.ts` |  |
 | `subscribeLive` | `frame.ts` | Listens to the live events; returns how to stop. |
-| `followChannel` | `gateway.ts` | What is said in a channel after the message numbered after, then from now on. |
+| `followChannel` | `gateway.ts` |  |
 | `followNote` | `gateway.ts` | A note directory's file changes after this seq, then each committed batch from now on. |
 | `followSuggestions` | `gateway.ts` | A note's suggestions as they now are, then the whole list after each change. |
 | `followNotePresence` | `gateway.ts` | A note's ephemeral live presence peers as a snapshot, then incremental upserts and removals. |
@@ -186,10 +193,8 @@
 | `useRepos` | `query.ts` |  |
 | `useSettings` | `query.ts` |  |
 | `useRuntimes` | `query.ts` |  |
-| `defineQuery` | `query/cache.ts` |  |
+| `defineQuery` | `query/cache.ts` | A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. |
 | `createQueryClient` | `query/cache.ts` |  |
-| `QueryDecodeError` | `query/schema.ts` | A response that is not in the query's shape. Carries none of the issues: they can contain credentials. |
-| `queryDecoder` | `query/schema.ts` |  |
 | `useQueryClient` | `query/solid.tsx` | The client of the nearest QueryProvider, else one for the whole app. |
 | `QueryProvider` | `query/solid.tsx` |  |
 | `useQuery` | `query/solid.tsx` |  |
@@ -207,6 +212,7 @@
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |
 | `useRouter` | `router/context.tsx` |  |
 | `Router` | `router/context.tsx` |  |
+| `ScopedRouter` | `router/context.tsx` | The router as seen from a subtree that reads `location` instead of the app's: a route kept alive while hidden |
 | `useLocation` | `router/context.tsx` |  |
 | `useParams` | `router/context.tsx` |  |
 | `useSearchValues` | `router/context.tsx` |  |
@@ -216,6 +222,8 @@
 | `linkHref` | `router/history.ts` |  |
 | `memoryHistory` | `router/history.ts` |  |
 | `updateSearch` | `router/history.ts` |  |
+| `emptyKeepAlive` | `router/keepAlive.ts` |  |
+| `showKept` | `router/keepAlive.ts` | Shows `key`: it becomes the newest, and once more than `max` are kept the least recently shown ones are dropped. |
 | `Link` | `router/link.tsx` |  |
 | `NavLink` | `router/link.tsx` |  |
 | `Navigate` | `router/link.tsx` |  |
@@ -227,17 +235,11 @@
 | `ambiguousRoutes` | `router/matching.ts` |  |
 | `useMatches` | `router/routes.tsx` |  |
 | `Routes` | `router/routes.tsx` |  |
-| `Outlet` | `router/routes.tsx` |  |
+| `Outlet` | `router/routes.tsx` | The matched route at this depth. With `keepAlive`, the last `keepAlive` routes shown whose `meta.keepAlive` is |
 | `attemptCodec` | `router/search.ts` | A decode or an encode, or undefined when it fails; a Schema that decodes asynchronously never admits a value. |
 | `searchParam` | `router/search.ts` | One value of a search key, read with `schema`: a key given twice does not decode. |
 | `search` | `router/search.ts` |  |
 | `localizeRuntimeError` | `runtimeError.ts` | Maps raw English runtime API-key errors (e.g. `no API key is set for the model`) into localized copy with a Settings link. |
-| `stepLimit` | `sessionRuns.ts` | The steps kept for one session's log in the page. |
-| `mergeSteps` | `sessionRuns.ts` | Merges incoming steps by `(seq, revision)` via Rust `VvCore`, capping to `limit` when set. |
-| `shownEvents` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops hidden step types via Rust `VvCore`. |
-| `extractToolTarget` | `sessionRuns.ts` | Extracts the target file path, line number, and diff capability from a tool step via Rust `VvCore`. |
-| `computeTelemetry` | `sessionRuns.ts` | Aggregates token usage, context fill, turns, and tool counts across a session's steps via Rust `VvCore`. |
-| `formatTokens` | `sessionRuns.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `useSaveSettings` | `settings.ts` | Saves, and the settings the server answers with are the cached ones from then on. |
 | `useUpdates` | `settings.ts` | The desktop's own update as it is now and as it changes (Host.update); undefined where the host is not updated from |
 | `createSignal` | `solid.ts` |  |
@@ -310,9 +312,11 @@
 | `isStorageHydrated` | `state/storage.ts` | Reactive flag that turns `true` once boot hydration from native `Storage` settles. |
 | `defineStored` | `state/stored.ts` | A choice kept on this machine, read and set as the page's value; `name` is unique across the page. |
 | `orFallback` | `state/stored.ts` | A field of a stored struct that reads as `fallback` when it is missing or does not decode, so one bad field does not throw away the others. |
-| `transport` | `transport.ts` |  |
-| `setTransport` | `transport.ts` | Swaps the transport (at start-up: the bridge, or a story's fixtures). |
+| `transport` | `transport.ts` | The typed transport over the current link; every link here is in-process or a fixture, so it is trusted. |
+| `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
+| `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |
 | `onTransportChange` | `transport.ts` |  |
+| `createVdpPerfTracker` | `vdpProbe.ts` | Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. |
 | `isVdpEnabled` | `vdpProbe.ts` | Returns whether VDP probing is active in the current hosted view. |
 | `registerVdpNode` | `vdpProbe.ts` | Registers an inspectable/pressable UI node when VDP is enabled; instant no-op when off. |
 | `useVdpNode` | `vdpProbe.ts` | Registers an inspectable UI node tied to the current nsh reactive owner lifetime. |

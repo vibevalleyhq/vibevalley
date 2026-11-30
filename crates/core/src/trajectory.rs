@@ -40,7 +40,7 @@ fn is_default_hidden(t: SessionEventType) -> bool {
     matches!(t, SessionEventType::ToolResult | SessionEventType::RunStart | SessionEventType::RunEnd)
 }
 
-fn is_chat_hidden(t: SessionEventType) -> bool {
+pub(crate) fn is_chat_hidden(t: SessionEventType) -> bool {
     matches!(
         t,
         SessionEventType::RunStart
@@ -842,20 +842,24 @@ fn summarize_activity(run: &[ActivityStep], end_time: i64) -> ActivitySummary {
 
 /// Groups consecutive intermediate steps into an `Activity` cluster when 2+ appear back-to-back.
 pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
-    let mut items: Vec<ChatFeedItem> = Vec::new();
-    let mut buffer: Vec<ActivityStep> = Vec::new();
-    let mut buffer_end_idx: Option<usize> = None;
+    group_chat_steps_from(steps, 0).0
+}
 
-    let flush = |buf: &mut Vec<ActivityStep>, end_idx: &mut Option<usize>, items: &mut Vec<ChatFeedItem>| {
-        let Some(idx) = end_idx.take() else {
-            buf.clear();
-            return;
-        };
+/// [`group_chat_steps`] for `steps[start..]`, where `start` begins a feed item, so the items equal the tail of the whole
+/// grouping (`trailing` and durations read the steps after, which are all there); also each item's first step index.
+pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Vec<ChatFeedItem>, Vec<usize>) {
+    let mut items: Vec<ChatFeedItem> = Vec::new();
+    let mut starts: Vec<usize> = Vec::new();
+    let mut buffer: Vec<ActivityStep> = Vec::new();
+    let mut buffer_start = start;
+
+    let flush = |buf: &mut Vec<ActivityStep>, first_idx: usize, items: &mut Vec<ChatFeedItem>, starts: &mut Vec<usize>| {
         let (Some(first), Some(last)) = (buf.first(), buf.last()) else {
-            buf.clear();
             return;
         };
-        let trailing = idx + 1 == steps.len();
+        let end_idx = first_idx + buf.len() - 1;
+        let trailing = end_idx + 1 == steps.len();
+        starts.push(first_idx);
         if buf.len() == 1 {
             items.push(ChatFeedItem::Step {
                 key: format!("s:{}", first.step.seq),
@@ -865,7 +869,7 @@ pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
             });
             buf.clear();
         } else {
-            let end_time = steps.get(idx + 1).map_or(last.step.time, |after| after.time);
+            let end_time = steps.get(end_idx + 1).map_or(last.step.time, |after| after.time);
             let moved = std::mem::take(buf);
             let first_seq = moved[0].step.seq;
             let summary = summarize_activity(&moved, end_time);
@@ -878,16 +882,19 @@ pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
         }
     };
 
-    for (i, step) in steps.iter().enumerate() {
+    for (i, step) in steps.iter().enumerate().skip(start) {
         let duration_ms = steps.get(i + 1).map(|next| (next.time - step.time).max(0));
         if is_intermediate_step(step) {
+            if buffer.is_empty() {
+                buffer_start = i;
+            }
             buffer.push(ActivityStep {
                 step: step.clone(),
                 duration_ms,
             });
-            buffer_end_idx = Some(i);
         } else {
-            flush(&mut buffer, &mut buffer_end_idx, &mut items);
+            flush(&mut buffer, buffer_start, &mut items, &mut starts);
+            starts.push(i);
             items.push(ChatFeedItem::Step {
                 key: format!("s:{}", step.seq),
                 step: step.clone(),
@@ -896,8 +903,8 @@ pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
             });
         }
     }
-    flush(&mut buffer, &mut buffer_end_idx, &mut items);
-    items
+    flush(&mut buffer, buffer_start, &mut items, &mut starts);
+    (items, starts)
 }
 
 /// Extracts scannable headline, formatted input, and output line count for a tool step.
@@ -1095,6 +1102,16 @@ pub fn parse_board_tokens(text: &str) -> Vec<BoardTextToken> {
     tokens
 }
 
+/// What the chat shows beside one tool call: its target, headline details and todo checklist.
+pub(crate) fn chat_tool_entry(s: &SessionEvent) -> ChatToolStepProjection {
+    ChatToolStepProjection {
+        seq: s.seq,
+        target: extract_tool_target(s.action, s.tool.as_deref(), s.input.as_deref(), &s.text),
+        details: format_tool_details(s),
+        todo: parse_todo_checklist(s.seq, s.r#type, s.tool.as_deref(), s.input.as_deref()),
+    }
+}
+
 /// Computes the complete workspace chat projection from event history and optional snapshot tokens.
 pub fn project_chat_session(events: &[SessionEvent], latest_tokens: Option<&EventTokens>, default_window: i64) -> ChatSessionProjection {
     let visible_steps = visible_chat_steps(events);
@@ -1104,12 +1121,7 @@ pub fn project_chat_session(events: &[SessionEvent], latest_tokens: Option<&Even
     let tool_entries = visible_steps
         .iter()
         .filter(|s| s.r#type == SessionEventType::ToolCall)
-        .map(|s| ChatToolStepProjection {
-            seq: s.seq,
-            target: extract_tool_target(s.action, s.tool.as_deref(), s.input.as_deref(), &s.text),
-            details: format_tool_details(s),
-            todo: parse_todo_checklist(s.seq, s.r#type, s.tool.as_deref(), s.input.as_deref()),
-        })
+        .map(chat_tool_entry)
         .collect();
     ChatSessionProjection {
         visible_steps,

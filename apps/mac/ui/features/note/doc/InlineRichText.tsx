@@ -1,6 +1,6 @@
 import { computed, Text, untracked, View, type PressEvent, type ViewRef } from "nsh";
 
-import type { Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import { ISSUE_STATUS_TONES, type Issue, type IssueId, type Note, type NoteId } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../../design/Icon";
@@ -10,7 +10,6 @@ import {
   estimateInlineRichTextOffset,
   type InlineSegment,
   type InlineStyleKind,
-  ISSUE_STATUS_DOT_TONE,
   parseInlineLinkSegments,
   parseInlineMarkdownRuns,
   resolveIssueRef,
@@ -201,7 +200,7 @@ export function InlineRichText(props: InlineRichTextProps) {
                                   })()}
                                   else={<Icon name="issues" size={11} tone="accent" />}
                                 >
-                                  {(found) => <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={8} ring={false} />}
+                                  {(found) => <Dot tone={ISSUE_STATUS_TONES[found().status]} size={8} ring={false} />}
                                 </If>
                                 <Text class="min-w-0 max-w-48 truncate text-xs font-medium text-ink">
                                   {(() => {

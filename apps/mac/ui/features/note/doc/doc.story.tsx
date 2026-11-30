@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { DocBlock, DocView, EntityLinkListResult, Issue, Note } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { BlockDocView } from "../BlockDocView";
 
 setLocale("en");
@@ -83,7 +84,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
     repo: "vibevalley",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "in_progress",
-    moves: ["in_review", "done"],
+    moves: movesFrom("in_progress", ["in_review", "done"], true),
     priority: "high",
     deliver: "change",
     criteria: [],
@@ -105,7 +106,7 @@ const SAMPLE_ISSUES: readonly Issue[] = [
     repo: "vibevalley",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["in_progress", "done"],
+    moves: movesFrom("todo", ["in_progress", "done"]),
     priority: "medium",
     deliver: "change",
     criteria: [],

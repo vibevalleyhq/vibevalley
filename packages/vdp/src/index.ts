@@ -21,7 +21,9 @@ export {
 } from "./client.ts";
 export {
   defineScenario,
+  formatPerfSummary,
   runScenarios,
+  summarizePerf,
   VdpScenarioContext,
   writeScenarioArtifacts,
   type LeakRouteRecord,

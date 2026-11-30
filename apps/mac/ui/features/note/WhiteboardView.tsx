@@ -2,7 +2,7 @@ import { colorScheme, computed, effect, Scroll, signal, Text, untracked, View, t
 import { z } from "zod";
 
 import { currentLocale, t } from "@vibevalley/i18n";
-import { localUserParticipant, type Note, type NotePresenceKind, type ViewportRect } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type Note, type NotePresenceKind, type ViewportRect } from "@vibevalley/protocol";
 import { isFreeUserSession, sessionProfile } from "@vibevalley/protocol/rules";
 import { jsonString } from "@vibevalley/protocol/schema";
 
@@ -196,38 +196,6 @@ export function parseBoardDocument(raw: string | undefined): BoardDocument {
   };
 }
 
-/** Projects `structure/board.json` into the entry list shape expected by native `VvWhiteboard`. */
-export function boardToNativeEntries(noteId: string, title: string, doc: BoardDocument, seq: number): unknown[] {
-  const entries: unknown[] = [
-    {
-      noteId,
-      path: "board/meta",
-      kind: "json",
-      mime: "application/json",
-      size: 0,
-      rev: seq,
-      updatedBy: "user",
-      updated: 0,
-      value: JSON.stringify({ title, grid: doc.grid, viewport: doc.viewport }),
-    },
-  ];
-  for (const [elId, el] of Object.entries(doc.elements)) {
-    const value = JSON.stringify(el);
-    entries.push({
-      noteId,
-      path: `elements/${elId}`,
-      kind: "json",
-      mime: "application/json",
-      size: value.length,
-      rev: seq,
-      updatedBy: "user",
-      updated: 0,
-      value,
-    });
-  }
-  return entries;
-}
-
 function labelOfElement(el: { readonly title?: string | undefined; readonly label?: string | undefined; readonly text?: string | undefined }): string {
   return el.title ?? el.label ?? el.text ?? "";
 }
@@ -274,7 +242,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const claims: BoardElement[] = [];
 
     for (const peer of presence.peers()) {
-      if (peer.id === localUserParticipant) continue;
+      if (peer.id === LOCAL_USER_PARTICIPANT) continue;
       out.push({
         id: peer.id,
         name: peer.name,
@@ -324,13 +292,13 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const publishSelectionPresence = (ids: readonly string[]) => {
     const firstId = ids[0];
     if (!firstId) {
-      presence.clear(localUserParticipant);
+      presence.clear(LOCAL_USER_PARTICIPANT);
       return;
     }
     const raw: unknown = boardDoc().elements[firstId];
     const el = raw !== undefined ? parseBoardElement(firstId, raw, "selection") : undefined;
     presence.publish({
-      id: localUserParticipant,
+      id: LOCAL_USER_PARTICIPANT,
       name: t("web.note.blocks.user"),
       color: "blue",
       kind: "selection",
@@ -354,7 +322,6 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const native = richNative();
   if (native) {
     const VvWhiteboard = native.VvWhiteboard;
-    const entriesJson = computed(() => JSON.stringify(boardToNativeEntries(props.note.id, props.note.title, boardDoc(), seq())));
     const presencesJson = computed(() => JSON.stringify(presences()));
 
     // Presence is strictly ephemeral via `note.presence.update`; never persist `presence/*`.
@@ -423,7 +390,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
 
     const handleNativeCursorMove = (ev: VvWhiteboardCursorEvent) => {
       presence.publish({
-        id: localUserParticipant,
+        id: LOCAL_USER_PARTICIPANT,
         name: t("web.note.blocks.user"),
         color: "blue",
         kind: "cursor",
@@ -444,7 +411,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const handleNativeViewportChange = (ev: VvWhiteboardViewportEvent) => {
       liveCam.set({ panX: -ev.x * ev.zoom, panY: -ev.y * ev.zoom, zoom: ev.zoom });
       presence.publish({
-        id: localUserParticipant,
+        id: LOCAL_USER_PARTICIPANT,
         name: t("web.note.blocks.user"),
         color: "blue",
         kind: "viewport",
@@ -474,7 +441,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
 
     const boardReady = computed(() => !snapshot().loading || boardRaw() !== undefined);
     const nativeMountKey = computed(() => `${props.note.id}:${colorScheme()}`);
-    const badgePeers = computed(() => filterRemotePresences(presences(), localUserParticipant));
+    const badgePeers = computed(() => filterRemotePresences(presences(), LOCAL_USER_PARTICIPANT));
     const elementIds = computed(() => Object.keys(boardDoc().elements));
     const activeCamera = computed(() => liveCam() ?? computeFittedCamera(boardDoc(), stageSize().w, stageSize().h));
 
@@ -493,7 +460,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
           <Keyed key={nativeMountKey()}>
             {() => (
               <VvWhiteboard
-                entriesJson={entriesJson()}
+                boardJson={boardRaw() ?? ""}
                 presencesJson={presencesJson()}
                 seq={seq()}
                 readOnly={props.version !== undefined}

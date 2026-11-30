@@ -10,6 +10,7 @@ import { defineScenario, renderScenarioGalleryHtml, runScenarios, type VdpRpcTra
 import { parseVdpRunArgs, resolveRequestedScenarios, summarizeRunMemory } from "./run.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 import { createLeaksScenario } from "./scenarios/leaks.ts";
+import { createRouteSwitchScenario } from "./scenarios/route-switch.ts";
 
 interface RecordedRpcCall {
   readonly method: string;
@@ -217,7 +218,7 @@ describe("vdp TS embedded DSL", () => {
     expect(attached.list).toBe(true);
 
     const ids = listScenarios().map((s) => s.id);
-    expect(ids).toEqual(["note", "doc-editor", "issues", "chat", "library", "dashboard", "settings", "agent-play", "leaks"]);
+    expect(ids).toEqual(["note", "doc-editor", "issues", "chat", "library", "dashboard", "settings", "agent-play", "leaks", "route-switch"]);
     for (const id of ids) {
       expect(SCENARIOS[id]?.id).toBe(id);
     }
@@ -238,13 +239,13 @@ describe("vdp TS embedded DSL", () => {
     expect(() => parseVdpRunArgs(["leaks", "--leak-threshold"], "/repo")).toThrow(/positive number of MB/u);
   });
 
-  it("keeps leaks out of `all` and runs it only when named", () => {
+  it("keeps measurement-only scenarios (leaks, route-switch) out of `all` and runs them when named", () => {
     expect(resolveRequestedScenarios(["all"]).map((s) => s.id)).toEqual(
       listScenarios()
         .map((s) => s.id)
-        .filter((id) => id !== "leaks"),
+        .filter((id) => id !== "leaks" && id !== "route-switch"),
     );
-    expect(resolveRequestedScenarios(["chat", "leaks"]).map((s) => s.id)).toEqual(["chat", "leaks"]);
+    expect(resolveRequestedScenarios(["chat", "leaks", "route-switch"]).map((s) => s.id)).toEqual(["chat", "leaks", "route-switch"]);
     expect(() => resolveRequestedScenarios(["nope"])).toThrow(/unknown VDP scenario "nope"/u);
   });
 });
@@ -318,5 +319,60 @@ describe("summarizeRunMemory", () => {
 
   it("records nothing when a sample is missing", () => {
     expect(summarizeRunMemory(undefined, { currentMB: 700, peakMB: 720 }, 900)).toBeUndefined();
+  });
+});
+
+describe("route-switch scenario", () => {
+  it("records view-commit p50/p95/max and long-task count in the scenario manifest", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "vv-vdp-route-switch-"));
+    try {
+      const { transport, driver } = createFakeHarness(outDir);
+      let seq = 0;
+      let currentRoute = "/";
+      const viewCommits: { seq: number; route: string; fromRoute: string; at: number; viewCommitMs: number }[] = [];
+      const longTasks: { seq: number; route: string; at: number; durationMs: number }[] = [];
+      const perfDriver: VdpDriver = {
+        ...driver,
+        async navigate(next) {
+          await driver.navigate(next);
+          seq += 1;
+          const commitMs = next === "/issues" ? 42 : 14;
+          viewCommits.push({ seq, route: next, fromRoute: currentRoute, at: 1_764_000_000_000 + seq * 100, viewCommitMs: commitMs });
+          if (next === "/issues") {
+            seq += 1;
+            longTasks.push({ seq, route: next, at: 1_764_000_000_000 + seq * 100, durationMs: 68 });
+          }
+          currentRoute = next;
+        },
+        async uiPerf() {
+          return { seq, heartbeatMs: 16, longTaskThresholdMs: 50, viewCommits: [...viewCommits], longTasks: [...longTasks] };
+        },
+      };
+
+      const scenario = createRouteSwitchScenario({ routes: ["/dashboard", "/issues"], rounds: 2, settleMs: 0 });
+      const manifest = await runScenarios([scenario], {
+        transport,
+        driver: perfDriver,
+        outDir,
+        mode: "sandbox",
+        themes: ["light"],
+        viewport: { width: 1440, height: 900 },
+      });
+
+      const result = manifest.scenarios[0];
+      expect(result?.passed).toBe(true);
+      expect(result?.perf).toEqual({
+        commitCount: 4,
+        p50ViewCommitMs: 14,
+        p95ViewCommitMs: 42,
+        maxViewCommitMs: 42,
+        longTaskCount: 2,
+        maxLongTaskMs: 68,
+        totalLongTaskMs: 136,
+      });
+      expect(result?.checks.find((c) => c.name === "route-switch-perf")?.detail).toContain("viewCommit p50=14ms p95=42ms max=42ms (n=4) | longTasks=2");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
   });
 });

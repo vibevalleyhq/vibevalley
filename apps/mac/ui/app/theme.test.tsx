@@ -86,7 +86,7 @@ test("workspace palette and inspector surfaces resolve to identical theme.json t
   });
   await paletteApp.host.send("frame:palette", {
     rev: ++paletteRev,
-    data: { mode: "commands", query: "", loading: false, note: null, items: [{ id: "c1", label: "Open workspace" }] },
+    data: { mode: "commands", query: "", loading: false, items: [{ id: "c1", label: "Open workspace", detail: "", group: "" }] },
   });
   expect(paletteApp.viewStyle("id:palette-root")?.backgroundColor).toBe(normHex(lightTokens.elevated));
   expect(paletteApp.spanStyle("id:palette-root >> text:Open workspace").color).toBe(normHex(lightTokens.ink));

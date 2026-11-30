@@ -455,6 +455,99 @@ async fn user_unread_impl<C: ConnectionTrait>(conn: &C, channel_id: &str, viewer
     Ok(count as i64)
 }
 
+#[derive(FromQueryResult)]
+struct ChannelUnreadCountRow {
+    channel_id: String,
+    unread: i64,
+}
+
+async fn user_unread_batch_impl<C: ConnectionTrait>(conn: &C, channel_ids: &[String], viewer: &str) -> DbResult<HashMap<String, i64>> {
+    if channel_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut out = HashMap::with_capacity(channel_ids.len());
+    let chunk_size = super::super::MAX_SQL_BIND_PARAMS.saturating_sub(2).max(1);
+    for chunk in channel_ids.chunks(chunk_size) {
+        let stmt = Query::select()
+            .expr_as(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)), "channel_id")
+            .expr_as(Expr::col((channel_message::Entity, channel_message::Column::Id)).count(), "unread")
+            .from(channel_message::Entity)
+            .left_join(
+                channel_participant::Entity,
+                Condition::all()
+                    .add(
+                        Expr::col((channel_participant::Entity, channel_participant::Column::ChannelId))
+                            .equals((channel_message::Entity, channel_message::Column::ChannelId)),
+                    )
+                    .add(Expr::col((channel_participant::Entity, channel_participant::Column::ParticipantId)).eq(viewer)),
+            )
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)).is_in(chunk.iter().cloned()))
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::Number)).gt(Func::coalesce([
+                Expr::col((channel_participant::Entity, channel_participant::Column::ReadNumber)),
+                Expr::val(0i64),
+            ])))
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::SenderId)).ne(viewer))
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::Kind)).ne("notice"))
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::DeletedAt)).is_null())
+            .group_by_columns([(channel_message::Entity, channel_message::Column::ChannelId)])
+            .to_owned();
+        let rows = ChannelUnreadCountRow::find_by_statement(conn.get_database_backend().build(&stmt))
+            .all(conn)
+            .await?;
+        for r in rows {
+            out.insert(r.channel_id, r.unread);
+        }
+    }
+    Ok(out)
+}
+
+async fn message_bodies_by_ids_impl<C: ConnectionTrait>(conn: &C, ids: &[String]) -> DbResult<HashMap<String, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut out = HashMap::with_capacity(ids.len());
+    for chunk in ids.chunks(super::super::MAX_SQL_BIND_PARAMS) {
+        let rows: Vec<(String, String)> = channel_message::Entity::find()
+            .select_only()
+            .column(channel_message::Column::Id)
+            .column(channel_message::Column::Body)
+            .filter(channel_message::Column::Id.is_in(chunk.iter().cloned()))
+            .into_tuple()
+            .all(conn)
+            .await?;
+        for (id, body) in rows {
+            out.insert(id, body);
+        }
+    }
+    Ok(out)
+}
+
+async fn messages_by_channel_numbers_impl<C: ConnectionTrait>(conn: &C, pairs: &[(&str, i64)]) -> DbResult<HashMap<String, MsgRow>> {
+    if pairs.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut out = HashMap::with_capacity(pairs.len());
+    let chunk_size = super::super::batch_chunk_rows(2);
+    for chunk in pairs.chunks(chunk_size) {
+        let mut cond = Condition::any();
+        for &(channel_id, number) in chunk {
+            cond = cond.add(
+                Condition::all()
+                    .add(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)).eq(channel_id))
+                    .add(Expr::col((channel_message::Entity, channel_message::Column::Number)).eq(number)),
+            );
+        }
+        let rows = query_msgs(conn, |stmt| {
+            stmt.cond_where(cond);
+        })
+        .await?;
+        for row in rows {
+            out.insert(row.channel_id.clone(), row);
+        }
+    }
+    Ok(out)
+}
+
 async fn latest_number_impl<C: ConnectionTrait>(conn: &C, channel_id: &str) -> DbResult<i64> {
     let stmt = Query::select()
         .expr_as(Func::coalesce([Expr::col(channel_message::Column::Number).max(), Expr::val(0i64)]), "number")
@@ -957,6 +1050,18 @@ impl ChannelService {
 
     pub(crate) async fn user_unread(&self, channel_id: &str, viewer: &str, read: i64) -> DbResult<i64> {
         user_unread_impl(self.db.read_conn(), channel_id, viewer, read).await
+    }
+
+    pub(crate) async fn user_unread_batch(&self, channel_ids: &[String], viewer: &str) -> DbResult<HashMap<String, i64>> {
+        user_unread_batch_impl(self.db.read_conn(), channel_ids, viewer).await
+    }
+
+    pub(crate) async fn message_bodies_by_ids(&self, ids: &[String]) -> DbResult<HashMap<String, String>> {
+        message_bodies_by_ids_impl(self.db.read_conn(), ids).await
+    }
+
+    pub(crate) async fn messages_by_channel_numbers(&self, pairs: &[(&str, i64)]) -> DbResult<HashMap<String, MsgRow>> {
+        messages_by_channel_numbers_impl(self.db.read_conn(), pairs).await
     }
 
     pub(crate) async fn latest_number(&self, channel_id: &str) -> DbResult<i64> {

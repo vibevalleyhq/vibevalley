@@ -1,0 +1,444 @@
+{
+  "columns": [
+    {
+      "id": "title",
+      "name": "Task",
+      "kind": "text",
+      "isPrimary": true
+    },
+    {
+      "id": "status",
+      "name": "Status",
+      "kind": "select",
+      "options": [
+        {
+          "value": "todo",
+          "label": "To Do"
+        },
+        {
+          "value": "doing",
+          "label": "In Progress"
+        },
+        {
+          "value": "done",
+          "label": "Done"
+        }
+      ]
+    },
+    {
+      "id": "points",
+      "name": "Points",
+      "kind": "number"
+    },
+    {
+      "id": "window",
+      "name": "Window",
+      "kind": "date"
+    }
+  ],
+  "rows": [
+    {
+      "id": "r1",
+      "noteId": "n_base",
+      "createdAt": 1775001600000,
+      "updatedAt": 1775001600000,
+      "cells": {
+        "title": {
+          "_tag": "text",
+          "value": "Design schema"
+        },
+        "status": {
+          "_tag": "text",
+          "value": "doing"
+        },
+        "points": {
+          "_tag": "number",
+          "value": 3
+        },
+        "window": {
+          "_tag": "dateRange",
+          "start": "2026-04-01",
+          "end": "2026-04-03"
+        }
+      }
+    },
+    {
+      "id": "r2",
+      "noteId": "n_base",
+      "createdAt": 1775088000000,
+      "updatedAt": 1775088000000,
+      "cells": {
+        "title": {
+          "_tag": "text",
+          "value": "Write golden test"
+        },
+        "status": {
+          "_tag": "text",
+          "value": "todo"
+        },
+        "points": {
+          "_tag": "number",
+          "value": 5
+        },
+        "window": {
+          "_tag": "text",
+          "value": "2026-04-04"
+        }
+      }
+    },
+    {
+      "id": "r3",
+      "noteId": "n_base",
+      "createdAt": 1775174400000,
+      "updatedAt": 1775174400000,
+      "cells": {
+        "title": {
+          "_tag": "text",
+          "value": "Uncategorized item"
+        },
+        "points": {
+          "_tag": "text",
+          "value": "2.5"
+        }
+      }
+    },
+    {
+      "id": "r4",
+      "noteId": "n_base",
+      "createdAt": 0,
+      "updatedAt": 0,
+      "cells": {
+        "title": {
+          "_tag": "text",
+          "value": "Ad-hoc status"
+        },
+        "status": {
+          "_tag": "text",
+          "value": "blocked"
+        },
+        "window": {
+          "_tag": "text",
+          "value": "2026-04-06..2026-04-08"
+        }
+      }
+    }
+  ],
+  "groupsKeepEmpty": [
+    {
+      "key": "todo",
+      "label": "To Do",
+      "rowIds": [
+        "r2"
+      ],
+      "count": 1,
+      "cell": {
+        "_tag": "text",
+        "value": "todo"
+      }
+    },
+    {
+      "key": "doing",
+      "label": "In Progress",
+      "rowIds": [
+        "r1"
+      ],
+      "count": 1,
+      "cell": {
+        "_tag": "text",
+        "value": "doing"
+      }
+    },
+    {
+      "key": "done",
+      "label": "Done",
+      "rowIds": [],
+      "count": 0,
+      "cell": {
+        "_tag": "text",
+        "value": "done"
+      }
+    },
+    {
+      "key": "",
+      "label": "",
+      "rowIds": [
+        "r3"
+      ],
+      "count": 1,
+      "uncategorized": true
+    },
+    {
+      "key": "blocked",
+      "label": "blocked",
+      "rowIds": [
+        "r4"
+      ],
+      "count": 1,
+      "cell": {
+        "_tag": "text",
+        "value": "blocked"
+      }
+    }
+  ],
+  "groupsHideEmpty": [
+    {
+      "key": "todo",
+      "label": "To Do",
+      "rowIds": [
+        "r2"
+      ],
+      "count": 1,
+      "cell": {
+        "_tag": "text",
+        "value": "todo"
+      }
+    },
+    {
+      "key": "doing",
+      "label": "In Progress",
+      "rowIds": [
+        "r1"
+      ],
+      "count": 1,
+      "cell": {
+        "_tag": "text",
+        "value": "doing"
+      }
+    },
+    {
+      "key": "",
+      "label": "",
+      "rowIds": [
+        "r3"
+      ],
+      "count": 1,
+      "uncategorized": true
+    },
+    {
+      "key": "blocked",
+      "label": "blocked",
+      "rowIds": [
+        "r4"
+      ],
+      "count": 1,
+      "cell": {
+        "_tag": "text",
+        "value": "blocked"
+      }
+    }
+  ],
+  "summaryConfigs": [
+    {
+      "columnId": "status",
+      "op": "count"
+    },
+    {
+      "columnId": "status",
+      "op": "countEmpty"
+    },
+    {
+      "columnId": "status",
+      "op": "percentFilled"
+    },
+    {
+      "columnId": "status",
+      "op": "unique"
+    },
+    {
+      "columnId": "points",
+      "op": "sum"
+    },
+    {
+      "columnId": "points",
+      "op": "avg"
+    },
+    {
+      "columnId": "points",
+      "op": "min"
+    },
+    {
+      "columnId": "points",
+      "op": "max"
+    },
+    {
+      "columnId": "title",
+      "op": "sum"
+    }
+  ],
+  "summaries": [
+    {
+      "columnId": "status",
+      "op": "count",
+      "value": "3"
+    },
+    {
+      "columnId": "status",
+      "op": "countEmpty",
+      "value": "1"
+    },
+    {
+      "columnId": "status",
+      "op": "percentFilled",
+      "value": "75%"
+    },
+    {
+      "columnId": "status",
+      "op": "unique",
+      "value": "3"
+    },
+    {
+      "columnId": "points",
+      "op": "sum",
+      "value": "10.5"
+    },
+    {
+      "columnId": "points",
+      "op": "avg",
+      "value": "3.5"
+    },
+    {
+      "columnId": "points",
+      "op": "min",
+      "value": "2.5"
+    },
+    {
+      "columnId": "points",
+      "op": "max",
+      "value": "5"
+    },
+    {
+      "columnId": "title",
+      "op": "sum",
+      "value": "—"
+    }
+  ],
+  "timelineWeek": {
+    "dateColumnId": "window",
+    "minMs": 1775001600000,
+    "maxMs": 1775692800000,
+    "ticks": [
+      {
+        "key": "tick-0",
+        "label": "4/1",
+        "leftPct": 0
+      },
+      {
+        "key": "tick-1",
+        "label": "4/2",
+        "leftPct": 14.285714285714285
+      },
+      {
+        "key": "tick-2",
+        "label": "4/3",
+        "leftPct": 28.57142857142857
+      },
+      {
+        "key": "tick-3",
+        "label": "4/4",
+        "leftPct": 42.857142857142854
+      },
+      {
+        "key": "tick-4",
+        "label": "4/5",
+        "leftPct": 57.14285714285714
+      },
+      {
+        "key": "tick-5",
+        "label": "4/6",
+        "leftPct": 71.42857142857143
+      },
+      {
+        "key": "tick-6",
+        "label": "4/7",
+        "leftPct": 85.71428571428571
+      }
+    ],
+    "bars": [
+      {
+        "rowId": "r1",
+        "startMs": 1775001600000,
+        "endMs": 1775260800000,
+        "leftPct": 0,
+        "widthPct": 37.5
+      },
+      {
+        "rowId": "r2",
+        "startMs": 1775260800000,
+        "endMs": 1775347200000,
+        "leftPct": 37.5,
+        "widthPct": 12.5
+      },
+      {
+        "rowId": "r3",
+        "startMs": 1775174400000,
+        "endMs": 1775260800000,
+        "leftPct": 25,
+        "widthPct": 12.5
+      },
+      {
+        "rowId": "r4",
+        "startMs": 1775433600000,
+        "endMs": 1775692800000,
+        "leftPct": 62.5,
+        "widthPct": 37.5
+      }
+    ]
+  },
+  "timelineMonth": {
+    "dateColumnId": "window",
+    "minMs": 1775001600000,
+    "maxMs": 1777420800000,
+    "ticks": [
+      {
+        "key": "tick-0",
+        "label": "4/1",
+        "leftPct": 0
+      },
+      {
+        "key": "tick-1",
+        "label": "4/8",
+        "leftPct": 25
+      },
+      {
+        "key": "tick-2",
+        "label": "4/15",
+        "leftPct": 50
+      },
+      {
+        "key": "tick-3",
+        "label": "4/22",
+        "leftPct": 75
+      }
+    ],
+    "bars": [
+      {
+        "rowId": "r1",
+        "startMs": 1775001600000,
+        "endMs": 1775260800000,
+        "leftPct": 0,
+        "widthPct": 10.714285714285714
+      },
+      {
+        "rowId": "r2",
+        "startMs": 1775260800000,
+        "endMs": 1775347200000,
+        "leftPct": 10.714285714285714,
+        "widthPct": 4
+      },
+      {
+        "rowId": "r3",
+        "startMs": 1775174400000,
+        "endMs": 1775260800000,
+        "leftPct": 7.142857142857142,
+        "widthPct": 4
+      },
+      {
+        "rowId": "r4",
+        "startMs": 1775433600000,
+        "endMs": 1775692800000,
+        "leftPct": 17.857142857142858,
+        "widthPct": 10.714285714285714
+      }
+    ]
+  }
+}

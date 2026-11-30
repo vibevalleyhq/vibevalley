@@ -7,10 +7,9 @@ import { oneLine, sessionRepo } from "@vibevalley/protocol/rules";
 import type { DotTone } from "../../../design/Tag";
 import { mix } from "../../../design/tone";
 import { api } from "../../../infra/api";
-import { ago, yuan } from "../../../infra/base/format";
+import { ago, yuan, formatTokens } from "../../../infra/base/format";
 import { defineQuery, retryRead } from "../../../infra/query";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
-import { formatTokens } from "../../../infra/sessionRuns";
 import { runActivityAt, type RunEntry, type RunsScope, type RunStatusBadge } from "../runsView";
 
 /** Provided by app/: orchestrator links to runs, so session does not import orchestrator back. */

@@ -18,30 +18,7 @@ const MAX_HTTPS_REDIRECTS: usize = 10;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 const SPEED_MIN_ELAPSED: Duration = Duration::from_millis(50);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum FailureKind {
-    Network,
-    RateLimit,
-    Integrity,
-    Signature,
-    Permission,
-    Install,
-    Unknown,
-}
-
-impl FailureKind {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            FailureKind::Network => "network",
-            FailureKind::RateLimit => "rateLimit",
-            FailureKind::Integrity => "integrity",
-            FailureKind::Signature => "signature",
-            FailureKind::Permission => "permission",
-            FailureKind::Install => "install",
-            FailureKind::Unknown => "unknown",
-        }
-    }
-}
+pub(super) use vibevalley_protocol::UpdateFailureKind as FailureKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct UpdateError {

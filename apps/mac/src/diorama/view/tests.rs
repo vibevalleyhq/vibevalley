@@ -1,6 +1,6 @@
 use vibevalley_diorama::TimeOfDay;
 
-use super::bridge::{DIORAMA_SLICES, attach_diorama_bridge, pump_diorama_slices};
+use super::bridge::{DioramaSlice, pump_diorama_slices};
 use super::hud::{HudPalette, hud_cutaway_label_key, hud_tod_label_key, phone_overlay_size, resolve_dark};
 use crate::diorama::phone::Phone;
 
@@ -113,28 +113,34 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
 
     use parking_lot::Mutex;
     use tokio::sync::Notify;
-    use vibevalley_server::gateway::bridge::Bridge;
+    use vibevalley_protocol::SliceKind;
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
 
+    const DIORAMA_SLICES: &[SliceKind] = &[SliceKind::Farm, SliceKind::Board, SliceKind::Sessions, SliceKind::Inbox, SliceKind::Collab];
+
     let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
-    let bridge = Bridge::new(fake.clone(), 2);
 
     for visit in 0..3 {
-        let (client, rx) = attach_diorama_bridge(&bridge, "farm");
-        assert_eq!(Arc::strong_count(&client), 1, "visit {visit}: no extra strong Arc");
-
-        let weak_client = Arc::downgrade(&client);
         let seen_topics = Arc::new(Mutex::new(BTreeSet::new()));
         let notify = Arc::new(Notify::new());
+        let stop_next = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         let task_topics = seen_topics.clone();
         let task_notify = notify.clone();
-        let task_ack = weak_client.clone();
+        let task_stop = stop_next.clone();
+        let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = fake.clone();
         let pump_handle = vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-            pump_diorama_slices(rx, task_ack, move |topic, _data| {
-                task_topics.lock().insert(topic.to_string());
+            pump_diorama_slices(server, move |slice| {
+                let name = match slice {
+                    DioramaSlice::Farm(_) => "farm",
+                    DioramaSlice::Board(_) => "board",
+                    DioramaSlice::Sessions(_) => "sessions",
+                    DioramaSlice::Inbox(_) => "inbox",
+                    DioramaSlice::Collab(_) => "collab",
+                };
+                task_topics.lock().insert(name);
                 task_notify.notify_waiters();
-                true
+                !task_stop.load(std::sync::atomic::Ordering::Acquire)
             })
             .await;
         });
@@ -155,30 +161,17 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
         })
         .expect("all 5 diorama slices should deliver initial frames");
 
-        vibevalley_kit::rt::block_on(async {
-            let _ = tokio::time::timeout(Duration::from_secs(1), async {
-                while Arc::strong_count(&client) != 1 {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await;
-        });
-        assert_eq!(Arc::strong_count(&client), 1, "pump task must hold Weak<Client> only");
-        let snapshot = bridge.clients_snapshot();
-        assert_eq!(snapshot.len(), 1);
-        assert_eq!(snapshot[0].watches.len(), DIORAMA_SLICES.len());
         for slice in DIORAMA_SLICES {
-            assert_eq!(fake.slice_watchers(*slice), 1, "expected active watcher for {slice:?}");
+            assert_eq!(fake.slice_watchers(*slice), 1, "visit {visit}: expected active watcher for {slice:?}");
         }
 
         if visit % 2 == 0 {
-            drop(client);
-            assert_eq!(weak_client.strong_count(), 0);
-            assert!(weak_client.upgrade().is_none());
+            stop_next.store(true, std::sync::atomic::Ordering::Release);
+            fake.swap_bundle(empty_bundle((visit + 2) as i64));
             vibevalley_kit::rt::block_on(async {
                 tokio::time::timeout(Duration::from_secs(3), pump_handle)
                     .await
-                    .expect("slice pump task should exit once SliceOutlet drops")
+                    .expect("slice pump task should exit once apply returns false")
                     .expect("slice pump task should not panic");
             });
         } else {
@@ -186,12 +179,8 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
             vibevalley_kit::rt::block_on(async {
                 let _ = tokio::time::timeout(Duration::from_secs(1), pump_handle).await;
             });
-            drop(client);
-            assert_eq!(weak_client.strong_count(), 0);
-            assert!(weak_client.upgrade().is_none());
         }
 
-        assert!(bridge.clients_snapshot().is_empty(), "visit {visit}: bridge client leaked");
         vibevalley_kit::rt::block_on(async {
             tokio::time::timeout(Duration::from_secs(3), async {
                 let mut yields = 0usize;

@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { VibeValleyApi, VibeValleyApiError } from "../client";
 import { BizCode } from "../endpoint";
+import { trusted } from "../transport";
 import {
+  createHttpRemoteLink,
   createHttpRemoteTransport,
   normalizeServerUrl,
   pairWithServer,
@@ -13,6 +15,11 @@ import {
 } from "./transport";
 
 const encoder = new TextEncoder();
+
+/** The link hands frames on as parsed JSON: what a mechanics test reads off one. */
+const seqOf = (raw: unknown): number => (typeof raw === "object" && raw !== null && "seq" in raw && typeof raw.seq === "number" ? raw.seq : Number.NaN);
+const noticeOf = (raw: unknown): string | undefined =>
+  typeof raw === "object" && raw !== null && "type" in raw && raw.type === "notice" && "text" in raw && typeof raw.text === "string" ? raw.text : undefined;
 
 function urlOf(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
@@ -119,7 +126,7 @@ describe("pairWithServer", () => {
   });
 });
 
-describe("createHttpRemoteTransport", () => {
+describe("the remote link and transport", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -128,7 +135,7 @@ describe("createHttpRemoteTransport", () => {
     const states: RemoteConnectionState[] = [];
     const seen: { url: string; auth: string | undefined; client: string | undefined; contentType: string | undefined }[] = [];
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "100.99.221.58:8890/",
       token: "vv_dev_tok1",
       onConnectionChange: (s) => states.push(s),
@@ -155,7 +162,7 @@ describe("createHttpRemoteTransport", () => {
       },
     });
 
-    const api = VibeValleyApi.over((op, input, opts) => transport.call(op, input, opts));
+    const api = VibeValleyApi.over(trusted(transport).call);
     const whoami = await api.remote.whoami();
     expect(whoami).toEqual({ caller: "remote", serverName: "Mac", version: "0.1.0", channel: "dev" });
 
@@ -189,7 +196,7 @@ describe("createHttpRemoteTransport", () => {
     const receivedSeqs: number[] = [];
     let attempt = 0;
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://100.99.221.58:8890",
       token: "vv_dev_tok2",
       onConnectionChange: (s) => states.push(s),
@@ -211,7 +218,7 @@ describe("createHttpRemoteTransport", () => {
       },
     });
 
-    const unsub = transport.slice("board", (frame) => receivedSeqs.push(frame.seq));
+    const unsub = transport.slice("board", (frame) => receivedSeqs.push(seqOf(frame)));
 
     await vi.advanceTimersByTimeAsync(0);
     expect(receivedSeqs).toEqual([7]);
@@ -251,7 +258,7 @@ describe("createHttpRemoteTransport", () => {
     const openStream = streamFromChunks(['data: {"type":"notice","at":1,"level":"info","text":"hi"}\n\n'], { holdOpen: true });
     const liveSeen: string[] = [];
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok3",
       fetch: (input) => {
@@ -286,7 +293,8 @@ describe("createHttpRemoteTransport", () => {
       (why) => endedCalls.push(why),
     );
     const unsubLive = transport.live((ev) => {
-      if (ev.type === "notice") liveSeen.push(ev.text);
+      const text = noticeOf(ev);
+      if (text !== undefined) liveSeen.push(text);
     });
 
     await vi.waitFor(() => {
@@ -328,7 +336,7 @@ describe("createHttpRemoteTransport", () => {
     let subAttempts = 0;
     let finishedSubAttempts = 0;
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_lifecycle",
       onConnectionChange: (s) => states.push(s),
@@ -350,7 +358,7 @@ describe("createHttpRemoteTransport", () => {
       },
     });
 
-    const unsubSlice = transport.slice("board", (frame) => receivedSeqs.push(frame.seq));
+    const unsubSlice = transport.slice("board", (frame) => receivedSeqs.push(seqOf(frame)));
     const unsubWatch = transport.subscribe(
       "session.watch",
       { id: "sess-1" },
@@ -358,7 +366,7 @@ describe("createHttpRemoteTransport", () => {
       (why) => subEnded.push(why),
     );
     const unsubDone = transport.subscribe(
-      "one.shot",
+      "channel.reports",
       {},
       () => undefined,
       (why) => subEnded.push(why),
@@ -414,7 +422,7 @@ describe("createHttpRemoteTransport", () => {
     const heldSecond = streamFromChunks(['id: 21\ndata: {"seq":21,"issues":[]}\n\n'], { holdOpen: true });
     const heldThird = streamFromChunks(['id: 22\ndata: {"seq":22,"issues":[]}\n\n'], { holdOpen: true });
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_wake",
       onConnectionChange: (s) => states.push(s),
@@ -431,7 +439,7 @@ describe("createHttpRemoteTransport", () => {
       },
     });
 
-    const unsub = transport.slice("board", (frame) => receivedSeqs.push(frame.seq));
+    const unsub = transport.slice("board", (frame) => receivedSeqs.push(seqOf(frame)));
 
     // Initial failure enters 1000ms backoff.
     await vi.advanceTimersByTimeAsync(0);
@@ -462,7 +470,7 @@ describe("createHttpRemoteTransport", () => {
     vi.useFakeTimers();
     let fetchCalls = 0;
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_pre_suspend",
       fetch: () => {
@@ -475,7 +483,7 @@ describe("createHttpRemoteTransport", () => {
     transport.suspend();
     const unsubDropped = transport.slice("board", () => undefined);
     const received: number[] = [];
-    const unsubKept = transport.slice("board", (frame) => received.push(frame.seq));
+    const unsubKept = transport.slice("board", (frame) => received.push(seqOf(frame)));
 
     await vi.advanceTimersByTimeAsync(5000);
     expect(fetchCalls).toBe(0);
@@ -497,7 +505,7 @@ describe("createHttpRemoteTransport", () => {
     const boardSeqs: number[] = [];
     const inboxSeqs: number[] = [];
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_coalesced",
       fetch: (input) => {
@@ -519,8 +527,8 @@ describe("createHttpRemoteTransport", () => {
       },
     });
 
-    const unsubBoard = transport.slice("board", (frame) => boardSeqs.push(frame.seq));
-    const unsubInbox = transport.slice("inbox", (frame) => inboxSeqs.push(frame.seq));
+    const unsubBoard = transport.slice("board", (frame) => boardSeqs.push(seqOf(frame)));
+    const unsubInbox = transport.slice("inbox", (frame) => inboxSeqs.push(seqOf(frame)));
 
     await vi.advanceTimersByTimeAsync(0);
     expect(boardAttempt).toBe(1);
@@ -539,7 +547,7 @@ describe("createHttpRemoteTransport", () => {
     transport.close();
 
     // Closing while a coalesced backoff timer is pending cancels the timer.
-    const transport2 = createHttpRemoteTransport({
+    const transport2 = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_cancel_timer",
       fetch: () => Promise.reject(new Error("offline")),
@@ -556,7 +564,7 @@ describe("createHttpRemoteTransport", () => {
     let fetchCalls = 0;
     let seenSignal: AbortSignal | undefined;
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_abort",
       fetch: (_input, init) => {
@@ -609,7 +617,7 @@ describe("createHttpRemoteTransport", () => {
 
     const heldRecovered = streamFromChunks(['id: 2\ndata: {"kind":"event","seq":2}\n\n'], { holdOpen: true });
 
-    const transport = createHttpRemoteTransport({
+    const transport = createHttpRemoteLink({
       baseUrl: "http://127.0.0.1:8890",
       token: "vv_dev_tok_sub_backoff",
       fetch: (_input, init) => {
@@ -704,7 +712,7 @@ describe("createHttpRemoteTransport", () => {
       ['event: lagged\ndata: {"skipped":4}\n\n', 'data: {"type":"unknown_kind"}\n\n', 'data: {"type":"notice","at":1,"level":"info","text":"recovered"}\n\n'],
       { holdOpen: true },
     );
-    const subStream = streamFromChunks(["data: {broken json\n\n", 'data: {"kind":"ok"}\n\n'], { holdOpen: true });
+    const subStream = streamFromChunks(["data: {broken json\n\n", 'data: {"_tag":"Message"}\n\n', 'data: {"_tag":"Reset"}\n\n'], { holdOpen: true });
 
     const transport = createHttpRemoteTransport({
       baseUrl: "http://127.0.0.1:8890",
@@ -736,10 +744,16 @@ describe("createHttpRemoteTransport", () => {
     await vi.waitFor(() => {
       expect(boardSeqs).toEqual([2]);
       expect(liveTexts).toEqual(["recovered"]);
-      expect(subEvents).toEqual([{ kind: "ok" }]);
+      expect(subEvents).toEqual([{ _tag: "Reset" }]);
     });
 
-    expect(decodeErrors.map((e) => `${e.stream}:${e.topic}`).toSorted()).toEqual(["live:live", "slice:board", "subscribe:channel.follow"]);
+    // Not JSON, and JSON not of its shape (a Message without its message), are both dropped and told.
+    expect(decodeErrors.map((e) => `${e.stream}:${e.topic}`).toSorted()).toEqual([
+      "live:live",
+      "slice:board",
+      "subscribe:channel.follow",
+      "subscribe:channel.follow",
+    ]);
     expect(warnSpy).toHaveBeenCalled();
 
     unsubSlice();

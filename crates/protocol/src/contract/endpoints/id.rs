@@ -32,6 +32,17 @@ macro_rules! endpoint_ids {
             pub const fn spec(self) -> &'static Endpoint {
                 &ENDPOINTS[self as usize]
             }
+
+            /// Decodes `data` as this endpoint's result type: what a relay of another process's answers (the desktop's
+            /// remote mode) checks before the trusted bridge hands it on. A void answer has no data.
+            pub fn check_result(self, data: Option<&serde_json::Value>) -> Result<(), String> {
+                let data = data.cloned().unwrap_or(serde_json::Value::Null);
+                match self {
+                    $(EndpointId::$variant => serde_json::from_value::<<super::ops::$variant as crate::wire::Op>::Result>(data)
+                        .map(drop)
+                        .map_err(|e| format!("{}: {e}", $op)),)*
+                }
+            }
         }
     };
 }

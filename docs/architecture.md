@@ -51,7 +51,7 @@ flowchart LR
 
 仓库目录结构见根目录 [AGENTS.md](AGENTS.md#目录)。
 
-- **契约与环境约定（`crates/protocol` → `packages/protocol`）**：服务端与客户端唯一的共享契约，以 Rust 为源：`src/contract/` 一个概念一个文件（含 5 域切片、`FarmFrame`、`debug.rs` 的 `DebugKit` 契约、`remote.rs` 的远程访问与配对契约、强类型 `EndpointId`、`crates/protocol/src/native.rs` 的 `NativeEndpointId`、带 `CAN` 的 `SUBSCRIPTIONS`，以及 GPUI 壳 ↔ 托管界面的强类型 `host.rs`：`Host*` 帧、`HostAction` 与 40 成员封闭 `HostOp`），`typescript.rs` 写出 `packages/protocol/src/<概念>/shapes.gen.ts` 与 `endpoints.gen.ts`（`cargo xtask protocol --write`）；`home.rs` 约定家目录、`server.json` 与语言；页面在边界解码用的 Zod（`schema.ts`）和带入参出参的端点表（`api.ts`）是手写的，由测试对着生成物查（[契约](docs/subsystems/foundation.md#契约规则和数据库)）；`@vibevalley/protocol/remote`（[transport.ts](packages/protocol/src/remote/transport.ts)）导出零平台依赖的纯 Web Fetch `HttpRemoteTransport`（支持 Bearer 鉴权、`Last-Event-ID` SSE 断线续读与 `vibevalley://pair` 深链解析）。
+- **契约与环境约定（`crates/protocol` → `packages/protocol`）**：服务端与客户端唯一的共享契约，以 Rust 为源：`src/contract/` 一个概念一个文件（含 5 域切片、`FarmFrame`、`debug.rs` 的 `DebugKit` 契约、`remote.rs` 的远程访问与配对契约、强类型 `EndpointId`、`crates/protocol/src/native.rs` 的 `NativeEndpointId`、带 `CAN` 的 `SUBSCRIPTIONS`，以及 GPUI 壳 ↔ 托管界面的强类型 `host.rs`：`Host*` 帧、`HostAction`、封闭 `HostOp` 与带结果类型的宿主操作表 `HOST_ENDPOINTS`（`host_api.rs`）），`typescript.rs` 写出 `packages/protocol/src/<概念>/shapes.gen.ts` 与 `endpoints.gen.ts`（`cargo xtask protocol --write`）；`home.rs` 约定家目录、`server.json` 与语言；TS 一侧的类型、全部 Zod（`schema.gen.ts`）、端点表与订阅（`endpoints.gen.ts`，含 `OpTypes`、宿主操作 `HOST_ENDPOINTS`、`HostFrameTypes` 与 `HostEventTypes`）和客户端方法树（`client.gen.ts`）都由 Rust 生成，不手写；进程内的桥按生成的类型信任，远程门来的值才用 Zod 解码（[契约](docs/subsystems/foundation.md#契约规则和数据库)）；`@vibevalley/protocol/remote`（[transport.ts](packages/protocol/src/remote/transport.ts)）导出零平台依赖的纯 Web Fetch `HttpRemoteTransport`（支持 Bearer 鉴权、`Last-Event-ID` SSE 断线续读与 `vibevalley://pair` 深链解析）。
 - **规则、投影与内容协同内核（`crates/core`）**：纯函数规则与切片投影层：所有领域计算、解析、折叠与聚合的单一真源——包括 `crates/core/src/projection.rs` 的 6 路切片投影（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）、工单排期父子日期汇总与逾期/层级投影（`schedule.rs`）、`compare` Markdown 块解析与卡片预览提取（`compare.rs`）、执行轨迹与聊天会话事件流折叠及遥测聚合（`trajectory.rs`）、任务状态与阶段和可执行动作、收件箱（`crates/core/src/inbox.rs`）、简报与起草、农场的画面（[核心状态](docs/subsystems/core.md)）、定时任务规则（`cron/`），以及内容平面 Loro 实时协同内核（`crates/core/src/collab/`：`PresenceHub` 与 `CollabDoc`，支撑全类型多人/多 Agent 实时共编）。
 - **服务与网关（`crates/server`）**：扁平、全单数、浅层装配的 Rust 服务端：
   - **入口与浅层装配**：`main.rs` → `log::init(...)` → `create_app(config).await?` → `gateway::serve(...)`；`app.rs` 提供浅层不可变组合根 `App`、`create_app(config)` 与 `App::close()`；`boot.rs` 收拢运行时构建、主助手落座监听、频道/笔记与农场事件桥装配；`router.rs` 与 `router/glue.rs` 构成薄入口门 `Router`，收拢 `check_can`、`trace_id` span、`FaultGate`、`InvokeObserver`、订阅表鉴权以及对全部 `EndpointId` / `NativeEndpointId` 的编译期穷尽分发与端点胶水，非 RPC 流与端口拆出为薄 `GatewayPorts`；`projection.rs` 专注纯 6 路切片投影（`SliceSources`、`project_slice_json`、`finish_boot_and_start_feeds`）；`debug_sources.rs` 承载 DevTools 诊断源（`ServerDebugSources`、`build_debug_kit`）。
@@ -69,6 +69,22 @@ flowchart LR
 - **事务写入 + `Outbox` + 脏掩码**：业务域通过 `ctx.service` 在同一数据库事务内提交状态变更并写入需要异步投递的 `Outbox` 条目，返回脏切片掩码 `SliceMask` 后通知 `StateFeed`。
 - **瞬态进 `LiveState` 与 `game.rs`**：运行中会话的实时事件流与心跳写入 `LiveState`（`context/live.rs`），不落盘；像素农场的瞬态工位状态 `plays` 由 `game.rs` 独立持有，由 `boot.rs` 的事件桥订阅会话与实时事件更新，并在 `projection.rs` 投影 `farm` 切片时按需拼入。
 - **5 域切片 + 独立 `FarmFrame`**：`StateFeed` 维护 6 路基于 `tokio::sync::watch` 的脏合并通道（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），仅对 `SliceMask` 命中的切片做单航班合并查询并调用 `crates/core/src/projection.rs` 纯投影函数输出预编码 `Arc<str>` JSON；游戏特效只进入 `farm` 切片，静态成就列表经 `game.achievement.list` 按需查询。HTTP 门通过 `GET /api/v1/slice/{name}` 以 `WatchStream` 提供无阻塞线程的 SSE（带 `Last-Event-ID` 续读）与 JSON 快照，离线夹具与场景导出使用 `SliceBundle`。
+
+## 单向数据流
+
+数据和渲染只朝一个方向走：Rust 投影出切片或帧，客户端拿来展示，原生视图拿来画，结果不再绕回 Rust 重新解析。一份数据如果先被序列化、再交回给本来就拥有它的 Rust 解析，就是「回旋镖」。回旋镖会在 UI 线程上随每次渲染重复付一遍序列化和解码的开销，还会让同一条规则在两端各写一份。
+
+常见的有这几类，各有对应的去处：
+
+- **页面把协议实体 `JSON.stringify` 后交给 `VvCore`，让 Rust 算派生字段**：派生字段放进 `crates/core` 的投影，跟着切片或增量帧一次给出。
+- **页面把 Rust 自己读得懂的数据重新拼成 JSON，交给原生视图的 `*Json` 属性**：把原始输入（例如白板笔记里 board.json 的原文）或几个标量交给原生视图，由 Rust 在进门处解码一次。
+- **同一进程里的原生模块（Island、Diorama、外壳）把切片 JSON 再反序列化成 Rust 结构体**：用 `StateFeed::subscribe_typed` 直接拿 `Arc` 共享的切片结构体。
+- **为了预览把 SVG 栅格化成 PNG data URL 再回传**：只在显式导出时栅格化。
+
+这些规则由静态检查守住，报错会指向本节：
+
+- oxlint 的 `no-bridge-stringify-boomerang` 规则（[oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts)）拦截交给核心桥或 `Vv*` 原生组件的 `JSON.stringify`。还没清完的文件列在 `stringifyBoomerangAllowed` 里，只能删、不能加。
+- `cargo xtask audit` 的架构规则（[arch_audit.rs](xtask/src/arch_audit.rs)）禁止 `apps/mac/src` 下的 Island、Diorama 和外壳反序列化进程内切片，并限制 `rasterize_svg_to_png_data_url` 只能在导出路径调用。
 
 ## 事件流和接口
 

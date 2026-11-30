@@ -15,6 +15,11 @@ use std::collections::BTreeMap;
 
 use ts_rs::{Config, TS};
 
+#[path = "typescript_api.rs"]
+mod api;
+#[path = "typescript_zod.rs"]
+mod zod;
+
 /// One declaration in a module's file, with its doc comment.
 pub struct Decl {
     pub name: String,
@@ -72,6 +77,8 @@ macro_rules! brands {
                 }
             }
         )*
+
+        const BRAND_NAMES: &[&str] = &[$(stringify!($name)),*];
 
         fn brand_decls(cfg: &Config) -> Vec<Decl> {
             vec![$(declare::<$name>(cfg)),*]
@@ -132,6 +139,60 @@ fn note_types_decl() -> Decl {
     }
 }
 
+fn base_date_range_separators_decl() -> Decl {
+    let names = crate::contract::BASE_DATE_RANGE_SEPARATORS
+        .iter()
+        .map(|s| serde_json::to_string(s).expect("serialize separator"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Decl {
+        name: "BASE_DATE_RANGE_SEPARATORS".to_owned(),
+        text: format!("export const BASE_DATE_RANGE_SEPARATORS = [{names}] as const;"),
+        is_unit_enum: false,
+    }
+}
+
+fn biz_code_decls() -> Vec<Decl> {
+    use crate::envelope::BizCode;
+    let mut object = String::from(
+        "/** Six-digit business error codes grouped by subsystem (100xxx..700xxx), with 0 reserved for success. */\nexport const BizCode = {\n  \"Ok\": 0,\n",
+    );
+    let mut meta = String::from(
+        "/** HTTP status, semantic kind and retryability of every business error code. */\nexport const BIZ_CODE_META: Readonly<Record<BizErrorCode, { readonly status: number; readonly kind: ApiErrorKind; readonly retryable: boolean }>> = {\n",
+    );
+    for code in BizCode::ALL {
+        object.push_str(&format!("  \"{}\": {},\n", code.name(), code.code()));
+        let m = code.meta();
+        let kind = serde_json::to_string(&m.kind).expect("serialize kind");
+        meta.push_str(&format!(
+            "  {}: {{ status: {}, kind: {kind}, retryable: {} }},\n",
+            code.code(),
+            m.status,
+            m.retryable
+        ));
+    }
+    object.push_str("} as const;");
+    meta.push_str("};");
+    let union = BizCode::ALL.iter().map(|c| c.code().to_string()).collect::<Vec<_>>().join(" | ");
+    vec![
+        Decl {
+            name: "BizCode".to_owned(),
+            text: object,
+            is_unit_enum: false,
+        },
+        Decl {
+            name: "BizErrorCode".to_owned(),
+            text: format!("/** A business error code (any but 0). */\nexport type BizErrorCode = {union};"),
+            is_unit_enum: false,
+        },
+        Decl {
+            name: "BIZ_CODE_META".to_owned(),
+            text: meta,
+            is_unit_enum: false,
+        },
+    ]
+}
+
 fn note_type_specs_decl() -> Decl {
     let mut text = String::from("export const NOTE_TYPE_SPECS: Readonly<Record<NoteType, NoteTypeSpec>> = {\n");
     for spec in crate::contract::all_type_specs() {
@@ -153,6 +214,65 @@ fn note_type_specs_decl() -> Decl {
     }
 }
 
+fn issue_closed_statuses_decl() -> Decl {
+    let names = crate::contract::ISSUE_CLOSED_STATUSES
+        .iter()
+        .map(|s| serde_json::to_string(s.as_str()).expect("serialize issue status"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Decl {
+        name: "ISSUE_CLOSED_STATUSES".to_owned(),
+        text: format!("export const ISSUE_CLOSED_STATUSES = [{names}] as const;"),
+        is_unit_enum: false,
+    }
+}
+
+fn issue_status_order_decl() -> Decl {
+    let names = crate::contract::ISSUE_STATUS_ORDER
+        .iter()
+        .map(|s| serde_json::to_string(s.as_str()).expect("serialize issue status"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Decl {
+        name: "ISSUE_STATUS_ORDER".to_owned(),
+        text: format!("export const ISSUE_STATUS_ORDER = [{names}] as const;"),
+        is_unit_enum: false,
+    }
+}
+
+fn issue_status_tones_decl() -> Decl {
+    let mut text = String::from("export const ISSUE_STATUS_TONES: Readonly<Record<IssueStatus, IssueStatusTone>> = {\n");
+    for spec in crate::contract::all_issue_status_specs() {
+        let key = serde_json::to_string(spec.status.as_str()).expect("serialize issue status");
+        let tone = serde_json::to_string(spec.tone.as_str()).expect("serialize issue status tone");
+        text.push_str(&format!("  {key}: {tone},\n"));
+    }
+    text.push_str("};");
+    Decl {
+        name: "ISSUE_STATUS_TONES".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
+fn issue_status_specs_decl() -> Decl {
+    let mut text = String::from("export const ISSUE_STATUS_SPECS: Readonly<Record<IssueStatus, IssueStatusSpec>> = {\n");
+    for spec in crate::contract::all_issue_status_specs() {
+        let key = serde_json::to_string(spec.status.as_str()).expect("serialize issue status");
+        let tone = serde_json::to_string(spec.tone.as_str()).expect("serialize issue status tone");
+        text.push_str(&format!(
+            "  {key}: {{ status: {key}, closed: {}, order: {}, tone: {tone} }},\n",
+            spec.closed, spec.order
+        ));
+    }
+    text.push_str("};");
+    Decl {
+        name: "ISSUE_STATUS_SPECS".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
 /// The strings of `type X = "a" | "b";`, when that is all it is.
 fn string_union(decl: &str) -> Option<Vec<&str>> {
     let body = decl.split_once(" = ")?.1.strip_suffix(';')?;
@@ -165,33 +285,9 @@ fn string_union(decl: &str) -> Option<Vec<&str>> {
 
 const BUILTIN: &[&str] = &["Array", "Record", "Partial", "Branded", "Readonly"];
 
-/// Every `shapes.gen.ts`, `schema.gen.ts`, and `endpoints.gen.ts`, as (path from the repository root, contents).
+/// Every `shapes.gen.ts`, and `schema.gen.ts`, `endpoints.gen.ts` and `client.gen.ts`, as (path from the repository root, contents).
 pub fn files() -> Vec<(String, String)> {
-    let mut out = shape_and_schema_files();
-    out.push(("packages/protocol/src/endpoints.gen.ts".to_owned(), endpoint_table()));
-    out
-}
-
-/// The endpoint table the server serves, for `api.test.ts` to hold `api.ts`'s to: op, who may call it, what it is
-/// about, its dry run.
-fn endpoint_table() -> String {
-    let quote = |s: &str| format!("\"{s}\"");
-    let list = |items: Vec<String>| format!("[{}]", items.join(", "));
-    let mut out = String::from(HEADER);
-    out.push_str("export const servedEndpoints = [\n");
-    for e in crate::contract::ENDPOINTS {
-        let can = list(e.can.iter().map(|c| quote(c.as_str())).collect());
-        let about = list(e.about.iter().map(|a| quote(a)).collect());
-        let dry = e.dry_run.map_or(String::new(), |d| format!(", dryRun: {}", quote(d)));
-        out.push_str(&format!("  {{ op: {}, can: {can}, about: {about}{dry} }},\n", quote(e.op)));
-    }
-    out.push_str("] as const;\n\nexport const servedSubscriptions = [\n");
-    for s in crate::contract::SUBSCRIPTIONS {
-        let can = list(s.can.iter().map(|c| quote(c.as_str())).collect());
-        out.push_str(&format!("  {{ name: {}, can: {can} }},\n", quote(s.name)));
-    }
-    out.push_str("] as const;\n");
-    out
+    shape_and_schema_files()
 }
 
 const HEADER: &str = "// Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.\n\n";
@@ -204,11 +300,30 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             let mut decls = brand_decls(&cfg);
             decls.append(&mut m.decls);
             m.decls = decls;
+            for (name, value) in crate::ext::ts_constants() {
+                let value = serde_json::to_string(&value).expect("serialize constant");
+                m.decls.push(Decl {
+                    name: name.to_owned(),
+                    text: format!("export const {name} = {value};"),
+                    is_unit_enum: false,
+                });
+            }
+        }
+        if m.name == "issue" {
+            let specs_pos = m.decls.iter().position(|d| d.name == "IssueStatusSpec").map_or(m.decls.len(), |i| i + 1);
+            m.decls.insert(specs_pos, issue_closed_statuses_decl());
+            m.decls.insert(specs_pos + 1, issue_status_order_decl());
+            m.decls.insert(specs_pos + 2, issue_status_tones_decl());
+            m.decls.insert(specs_pos + 3, issue_status_specs_decl());
+        }
+        if m.name == "envelope" {
+            m.decls.extend(biz_code_decls());
         }
         if m.name == "note" {
             let specs_pos = m.decls.iter().position(|d| d.name == "NoteTypeSpec").map_or(m.decls.len(), |i| i + 1);
             m.decls.insert(specs_pos, note_types_decl());
             m.decls.insert(specs_pos + 1, note_type_specs_decl());
+            m.decls.push(base_date_range_separators_decl());
         }
     }
     fold_tags(&mut modules);
@@ -263,17 +378,14 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             }
         }
         out_files.push((format!("packages/protocol/src/{}/shapes.gen.ts", m.name), out));
-
-        let enums: Vec<&str> = m.decls.iter().filter(|d| d.is_unit_enum).map(|d| d.name.as_str()).collect();
-        if !enums.is_empty() {
-            let mut schema = String::from(HEADER);
-            schema.push_str("import { z } from \"zod\";\n\nimport type { Codec } from \"../codec\";\nimport * as T from \"./shapes.gen\";\n\n");
-            for name in enums {
-                schema.push_str(&format!("export const {name} = z.enum(T.{name}Values) satisfies Codec<T.{name}>;\n"));
-            }
-            out_files.push((format!("packages/protocol/src/{}/schema.gen.ts", m.name), schema));
-        }
     }
+    out_files.push(zod::emit_schema_file(&modules, HEADER, BRAND_NAMES).unwrap_or_else(|e| panic!("{e}")));
+    out_files.extend(api::emit_api_files(&home, HEADER));
+    let mut barrel = String::from(HEADER);
+    for m in &modules {
+        barrel.push_str(&format!("export * from \"./{}/shapes.gen\";\n", m.name));
+    }
+    out_files.push(("packages/protocol/src/shapes.gen.ts".to_owned(), barrel));
     out_files
 }
 

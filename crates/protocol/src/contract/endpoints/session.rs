@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "session.stop",
+        doc: "Stops a session's turn; it stays, and a comment starts the next.",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.list",
+        doc: "",
         module: "session",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.get",
+        doc: "",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.event.list",
+        doc: "Its log, oldest first. `run` narrows to one run; cursor fields page history.",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.openWorkspace",
+        doc: "",
         module: "session",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.closeWorkspace",
+        doc: "Closes a direct workspace chat session, aborting any running turn without touching the project directory.",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.send",
+        doc: "Starts a turn when idle; steers the current turn when working.",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.respondPermission",
+        doc: "",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.respondInteraction",
+        doc: "",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.setConfig",
+        doc: "",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.childTranscript",
+        doc: "",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.compact",
+        doc: "Manually triggers context compaction for a durable or runtime session.",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.runCode",
+        doc: "Executes a durable CodeMode JavaScript script in the session's tool context.",
         module: "session",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.eval.create",
+        doc: "Saves the turn begun at a step of a session's log as an eval case with expected behavior.",
         module: "session",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.approval.list",
+        doc: "Lists pending durable tool approvals for a session.",
         module: "session",
         about: &["id"],
         can: &[Caller::User],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "session.approval.resolve",
+        doc: "Approves or rejects a pending durable tool approval for a session.",
         module: "session",
         about: &["id", "taskId", "toolCallId"],
         can: &[Caller::User],

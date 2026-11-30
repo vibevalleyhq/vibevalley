@@ -447,6 +447,7 @@ impl Manager {
             .await;
 
         self.base_view_async(&BaseViewRequest {
+            query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
             view_id: None,
@@ -633,6 +634,7 @@ impl Manager {
             .await?;
         let snapshot = self
             .base_view_async(&BaseViewRequest {
+                query: None,
                 id: note.id.clone(),
                 sheet_id: None,
                 view_id: None,
@@ -780,6 +782,7 @@ impl Manager {
 
         self.save_base_doc_async(maker, &req.id, &doc, req.origin.clone(), "Mutate base schema").await?;
         self.base_view_async(&BaseViewRequest {
+            query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
             view_id: None,
@@ -880,6 +883,7 @@ impl Manager {
 
         self.save_base_doc_async(maker, &req.id, &doc, req.origin.clone(), "Mutate base view").await?;
         self.base_view_async(&BaseViewRequest {
+            query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
             view_id: target_view_id,
@@ -1039,6 +1043,7 @@ impl Manager {
         }
 
         self.base_view_async(&BaseViewRequest {
+            query: None,
             id: req.id.clone(),
             sheet_id: Some(sheet_id),
             view_id: None,

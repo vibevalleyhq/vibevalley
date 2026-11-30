@@ -1,7 +1,8 @@
 import { computed } from "nsh";
 import { z } from "zod";
 
-import { ThemeChoice } from "@vibevalley/protocol/host";
+import type { HostThemeChoice } from "@vibevalley/protocol";
+import { HostThemeChoice as StoredThemeChoice } from "@vibevalley/protocol/schema";
 
 import type { Accessor } from "../solid";
 import { defineStored, orFallback } from "./stored";
@@ -20,7 +21,7 @@ const PrefsSchema = z.object({
   /** The repo the last issue was given to on this machine ("" none), for the next quick add. */
   repo: orFallback(z.string(), ""),
   pet: orFallback(z.string().min(1), "dog"),
-  theme: orFallback(ThemeChoice, "system"),
+  theme: orFallback(StoredThemeChoice, "system"),
   scale: orFallback(z.literal(ScaleValues), 100),
   start: orFallback(z.literal(StartValues), "workbench"),
   /** A pane's width the user dragged it to (ui/Splitter.tsx), by the pane's name; one not dragged has its default. */
@@ -60,7 +61,7 @@ const prefKeys: readonly (keyof Prefs)[] = Object.keys(prefKeySet).filter((k): k
 const set = (patch: Partial<Prefs>) =>
   prefs.update((p) => (prefKeys.some((key) => Object.hasOwn(patch, key) && !Object.is(p[key], patch[key])) ? { ...p, ...patch } : p));
 
-export const setTheme = (theme: ThemeChoice) => set({ theme });
+export const setTheme = (theme: HostThemeChoice) => set({ theme });
 export const setScale = (scale: Scale) => set({ scale });
 export const setStart = (start: Start) => set({ start });
 export const setLibraryTile = (libraryTile: number) => set({ libraryTile });

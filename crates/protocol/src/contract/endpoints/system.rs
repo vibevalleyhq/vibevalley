@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "attachment.create",
+        doc: "Kept once by its bytes: the same file again is the same attachment.",
         module: "attachment",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "attachment.importPath",
+        doc: "Local regular file imported directly into CAS without base64 framing (`Caller::User` only).",
         module: "attachment",
         about: &[],
         can: &[Caller::User],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "server.health.get",
+        doc: "",
         module: "core",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.snapshot",
+        doc: "",
         module: "debug",
         about: &[],
         can: &[Caller::User],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.timeline.list",
+        doc: "",
         module: "debug",
         about: &[],
         can: &[Caller::User],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.timeline.clear",
+        doc: "",
         module: "debug",
         about: &[],
         can: &[Caller::User],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.trajectory.list",
+        doc: "",
         module: "debug",
         about: &[],
         can: &[Caller::User],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.trajectory.get",
+        doc: "",
         module: "debug",
         about: &["id"],
         can: &[Caller::User],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.trajectory.export",
+        doc: "",
         module: "debug",
         about: &["id"],
         can: &[Caller::User],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.override.set",
+        doc: "",
         module: "debug",
         about: &[],
         can: &[Caller::User],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "debug.bundle.export",
+        doc: "",
         module: "debug",
         about: &[],
         can: &[Caller::User],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.status",
+        doc: "",
         module: "remote",
         about: &[],
         can: &[Caller::User],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.enable",
+        doc: "",
         module: "remote",
         about: &[],
         can: &[Caller::User],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.disable",
+        doc: "",
         module: "remote",
         about: &[],
         can: &[Caller::User],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.pair.create",
+        doc: "",
         module: "remote",
         about: &[],
         can: &[Caller::User],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.pair.exchange",
+        doc: "",
         module: "remote",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -147,6 +163,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.device.revoke",
+        doc: "",
         module: "remote",
         about: &["id"],
         can: &[Caller::User],
@@ -156,6 +173,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "remote.whoami",
+        doc: "",
         module: "remote",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -165,6 +183,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "machine.list",
+        doc: "",
         module: "machine",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -174,6 +193,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "game.shop.list",
+        doc: "",
         module: "game",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -183,6 +203,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "game.shop.buy",
+        doc: "",
         module: "game",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],

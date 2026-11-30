@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "connector.login",
+        doc: "",
         module: "connector",
         about: &["id"],
         can: &[Caller::User],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "connector.verify",
+        doc: "",
         module: "connector",
         about: &["id"],
         can: &[Caller::User],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "connector.logout",
+        doc: "",
         module: "connector",
         about: &["id"],
         can: &[Caller::User],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "connector.channel.set",
+        doc: "",
         module: "connector",
         about: &["id"],
         can: &[Caller::User],

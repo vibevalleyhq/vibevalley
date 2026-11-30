@@ -1,13 +1,13 @@
 import { Image, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
+import type { VdpEndpointInfo } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Field, TextArea, TextInput } from "../../design/Field";
 import { Empty } from "../../design/layout";
 import { Tag } from "../../design/Tag";
 import { wallClockText } from "../../infra/base/format";
-import type { VdpEndpointInfo } from "../../infra/bridge";
 import { formatFrameMs, QUICK_ROUTES } from "./format";
 import { logTone, type RemoteLogRow, type RemoteMetrics, type RemoteScreenshot, type RemoteUiNode } from "./remoteVdpModel";
 import { JsonPreview, MetricTile, SectionHeader } from "./shared";

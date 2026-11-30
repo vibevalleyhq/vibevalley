@@ -1,7 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import type { IssueRetroReport, RetroBreakdownBucket, RetroWindow } from "@vibevalley/protocol";
 
-import { spanText, tookText } from "../../infra/base/format";
+import { roughSpanText, tookText } from "../../infra/base/format";
 
 const DAY_MS = 86_400_000;
 
@@ -20,7 +20,7 @@ export function retroWindowLabel(window: RetroWindow): string {
 
 export function retroDurationText(ms: number | undefined): string {
   if (ms === undefined) return "—";
-  return ms >= DAY_MS ? spanText(ms) : tookText(ms);
+  return ms >= DAY_MS ? roughSpanText(ms) : tookText(ms);
 }
 
 export function retroRateText(pct: number | undefined): string {

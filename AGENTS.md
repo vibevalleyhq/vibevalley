@@ -31,8 +31,8 @@ apps/island/               刘海上的灵动岛（Swift）：单独的小程序
 apps/shim/                 Swift macOS Applet WebView 宿主（apps/shim/README.md）
 apps/site/                 官网 vibevalley.dev（Vite + Solid 2 静态生成），Papertrails 图用根目录 assets/ 的
 assets/                    从 vibevalley-assets 同步的轻量 Papertrails 产物：diorama/、brand/、icons/、avatars/、engines/、providers/、site/
-packages/protocol/         页面用的契约：src/<概念>/shapes.gen.ts 和 endpoints.gen.ts 是生成的；Zod（schema.ts）、端点表（api.ts）、双端规则（rules/）、
-                           纯 Web Fetch 远程传输层（@vibevalley/protocol/remote：remote/transport.ts）、client.ts、宿主接口（host.ts）是手写的
+packages/protocol/         页面用的契约：src/<概念>/shapes.gen.ts、schema.gen.ts（全部类型的 Zod）、endpoints.gen.ts（Handlers、端点表、订阅）与 client.gen.ts 由 Rust 生成；
+                           手写的只有不是形状的部分：schemaHelpers.ts、双端规则（rules/）、远程传输层（remote/transport.ts）、client.ts 的调用运行时与宿主接口（host.ts）
 packages/i18n/             页面里 t("key")：src/catalogs.ts 由 i18n:gen 从 crates/i18n/locales 写出
 packages/vdp/              VDP（VibeValley DevTools Protocol）测试驱动与自动视觉/布局几何验收套件（DSL、layout assertions、WS client）
 design/                    设计令牌（tokens.json）与素材同步脚本（sync-assets.sh、diorama.sh）；所有原始素材与生成脚本在同级仓库 vibevalley-assets
@@ -53,7 +53,7 @@ cargo run -p vibevalley-mac                                     # 原生应用�
 cargo run -p vibevalley-server                                  # 只跑服务端；按发布通道默认端口（dev 8790 / alpha 8789 / beta 8788 / release 8787），VIBEVALLEY_CHANNEL、VIBEVALLEY_HOME、VIBEVALLEY_WORK_ROOT、VIBEVALLEY_PORT、VIBEVALLEY_DATABASE_URL（--database-url）改位置与数据库后端
 cargo run -p vibevalley-cli -- issue list                       # 命令行：issue、session、repo、cron、agent、orchestrator、runtime、memory、channel、chat、note、library、media、attachment、state、setting、doctor（--json 输出原始 JSON）
 make fmt                                                        # 一键格式化 Rust + TS（cargo fmt + vp check --fix --deny-warnings）
-make gen                                                        # 改完契约/接口/词典后一次性重生成 protocol、api:client、capabilities 与 i18n
+make gen                                                        # 改完契约/接口/词典后一次性重生成 protocol、capabilities 与 i18n
 make i18n                                                       # 改了 crates/i18n/locales：重写 catalogs.ts 并校验词典（i18n:gen + check）
 make rust                                                       # 或 cargo xtask check：改完 crates/、xtask/ 或 apps/mac/src，跑 fmt、clippy（-D warnings）与测试
 make rust-clippy                                                # 全仓 cargo clippy --workspace --all-targets -- -D warnings
@@ -111,8 +111,8 @@ agent 照着已有的代码抄，走最短的路，所以要让容易的写法�
 - **深模块**：每个模块对外一个窄接口；不靠一个带 `kind` 的入口复用多种操作（[模块设计](docs/style/module-design.md)）。
 - **Rust 异步与并发**：共用单一 `vibevalley_kit::rt`（`vibevalley_runtime::rt` 重导出），异步函数与 `Drop` 禁 `rt::block_on`（用 `close_async`），测试用 `start_paused` + `ManualClock` 及 `--features loom` 内核，`crates/rich` 重计算离线程卸载，按需复用 `vibevalley_kit::{sync::KeyLock, cache::{LruCache, TtlCache}, task::Ticker, queue::{KeyedLane, BoundedSink}}`（[Rust 异步并发规范](docs/style/rust-async-concurrency.md)，`cargo xtask audit`）。
 - **封闭的联合穷尽处理**：Rust 的 `match` 不写吞掉新成员的 `_`（`router.rs` 对全部 `EndpointId` 与 `NativeEndpointId` 穷尽分发）；TS 按 `_tag`、`kind`、`type` 分支时 `switch` 覆盖全部成员（`switch-exhaustiveness-check` 查）。
-- **契约改在 Rust**：形状和接口表改 `crates/protocol/src/contract`，TS 的类型由它生成；页面要用的同改手写的 `schema.ts` 与 `api.ts`，它们的测试对着生成物查（[契约](docs/subsystems/foundation.md#契约规则和数据库)）。
-- **生成的不手改**：`packages/protocol` 的 `shapes.gen.ts` 与 `endpoints.gen.ts`（`cargo xtask protocol --write`）、`client.ts`（`api:client`）、`packages/i18n/src/catalogs.ts`（`i18n:gen`）、`iconPaths.gen.ts`（`icons:gen`）、golden（`cargo xtask goldens`）和生成的参考表由脚本写出，`cargo xtask protocol` 和 `vp run docs:verify` 查是不是最新。宿主 `state.db` 与服务端、持久执行统一使用 `SeaORM` + `SeaQuery`（服务端与持久执行同时支持 SQLite 与 PostgreSQL，前向增量迁移由 `seaql_server_migrations` / `seaql_migrations` 跟踪并在启动时校验表结构）。
+- **契约改在 Rust，TS 不写镜像**：形状、端点和订阅改 `crates/protocol/src/contract`，类型、Zod、`Handlers`、端点表与客户端方法全部由它生成；TS 侧要么不写，要么是生成物，不手抄任何形状（[契约](docs/subsystems/foundation.md#契约规则和数据库)）。
+- **生成的不手改**：`packages/protocol` 的 `shapes.gen.ts`、`schema.gen.ts`、`endpoints.gen.ts` 与 `client.gen.ts`（`cargo xtask protocol --write`）、`packages/i18n/src/catalogs.ts`（`i18n:gen`）、`iconPaths.gen.ts`（`icons:gen`）、golden（`cargo xtask goldens`）和生成的参考表由脚本写出，`cargo xtask protocol` 和 `vp run docs:verify` 查是不是最新。宿主 `state.db` 与服务端、持久执行统一使用 `SeaORM` + `SeaQuery`（服务端与持久执行同时支持 SQLite 与 PostgreSQL，前向增量迁移由 `seaql_server_migrations` / `seaql_migrations` 跟踪并在启动时校验表结构）。
 - **内部不留兼容**：改名、改形状、改落盘格式直接改，不写兼容层、旧数据兜底或迁移脚本；对外 HTTP `v1` 是唯一例外（[接口版本](docs/subsystems/core.md)）。
 - **页面不折状态，计算下沉 Rust**：领域计算、Markdown/载荷解析、事件流折叠、汇总聚合与切片投影统一放在 Rust（`crates/core` 与 `crates/rich`），经契约切片/接口或 `vibevalley/rich` 原生模块单源输出给桌面、移动端与命令行；TS 只做薄类型绑定、视图呈现、文案本地化与本地 UI 交互态（筛选、折叠、选中、草稿、拖拽预览），缺数据就补进契约与纯投影或调接口问服务端（[架构](docs/architecture.md#分层)、[客户端](docs/subsystems/app.md)）。
 - **页面守 `nsh` 响应式**：动态 JSX 分支用 `<If>`、列表用带稳定 `key` 的 `<Each>` 或 `<List>`，不解构 `props`、不提前求值访问器、多处派生用 `computed()`（[NSH TSX 规范](docs/style/nsh-tsx.md)）。

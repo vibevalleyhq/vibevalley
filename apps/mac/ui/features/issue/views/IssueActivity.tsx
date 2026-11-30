@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatMessage, Issue, IssueTimeline, Milestone, Note, Run } from "@vibevalley/protocol";
-import { channelOf, plainText } from "@vibevalley/protocol/rules";
+import { channelOf, plainText, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { UserAvatar } from "../../../design/domain/Face";
@@ -195,7 +195,7 @@ export function IssueActivity(props: {
   const allNotes = computed(() => ready(notesQuery, []));
   const commentDraft = signal("");
   // The server refuses comments on closed issues; say so up front instead of after the user typed one.
-  const closedForComments = () => props.issue.status === "done" || props.issue.status === "canceled";
+  const closedForComments = () => isClosedIssueStatus(props.issue.status);
 
   const ownTimelineQuery = useIssueTimeline(
     () => props.issue,

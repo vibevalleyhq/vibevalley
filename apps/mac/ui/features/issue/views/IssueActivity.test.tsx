@@ -20,6 +20,7 @@ import type {
 } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
 function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
@@ -28,7 +29,7 @@ function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
     description: "Unified issue activity stream test.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "in_review",
-    moves: ["todo", "done", "canceled"],
+    moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
     priority: "medium",
     deliver: "change",
     criteria: ["Chronological stream merges milestones, comments, and run steps"],

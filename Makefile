@@ -3,13 +3,13 @@ PKG ?=
 SCENE ?= all
 VDP_OUT ?= /tmp/vv-vdp
 
-.PHONY: help fmt i18n gen rust rust-clippy rust-test rust-changed rust-fast rust-audit rust-loom protocol protocol-write goldens ts mac mobile site docs check verify verify-fast pr-check vdp vdp-ui vdp-fast vdp-leaks dev-server dev-mac package-alpha package-alpha-dmg deadcode patrol comment-review bump build-alpha build-beta build-release
+.PHONY: help fmt i18n gen ssot rust rust-clippy rust-test rust-changed rust-fast rust-audit rust-loom protocol protocol-write goldens ts mac mobile site docs check verify verify-fast pr-check vdp vdp-ui vdp-fast vdp-leaks dev-server dev-mac package-alpha package-alpha-dmg deadcode patrol comment-review bump build-alpha build-beta build-release
 
 help:
 	@printf '%s\n' \
 		'  fmt              cargo fmt --all && vp check --fix --deny-warnings' \
 		'  i18n             vp run i18n:gen && vpx scripts/gen/i18n.ts check' \
-		'  gen              protocol-write + api:client + capabilities + primitives + icons:gen + i18n' \
+		'  gen              protocol-write + capabilities + primitives + icons:gen + i18n' \
 		'  rust             cargo xtask check' \
 		'  rust-clippy      cargo clippy --workspace --all-targets -- -D warnings' \
 		'  rust-test        cargo nextest run --profile fast [PKG=<crate>]' \
@@ -50,7 +50,7 @@ fmt:
 i18n:
 	vp run i18n:gen && vpx scripts/gen/i18n.ts check
 gen:
-	$(MAKE) protocol-write && vp run api:client && vp run capabilities && vpx scripts/gen/primitives.ts && vp run icons:gen && $(MAKE) i18n
+	$(MAKE) protocol-write && vp run capabilities && vpx scripts/gen/primitives.ts && vp run icons:gen && $(MAKE) i18n
 rust:
 	cargo xtask check
 rust-clippy:
@@ -83,12 +83,14 @@ docs:
 	vp run docs:verify
 check:
 	$(MAKE) rust && $(MAKE) rust-audit && $(MAKE) ts && $(MAKE) docs
+ssot:
+	vp run ssot
 verify:
-	$(MAKE) rust && $(MAKE) rust-audit && cargo xtask protocol --skip-goldens && vp run packages:build && vp run mac:build-test && vp check --deny-warnings && vp run packages:test && vp test run && $(MAKE) docs
+	$(MAKE) rust && $(MAKE) rust-audit && cargo xtask protocol --skip-goldens && vp run packages:build && vp run mac:build-test && vp check --deny-warnings && vp run packages:test && vp test run && vp run ssot && $(MAKE) docs
 verify-fast:
-	$(MAKE) rust-fast BASE=$(BASE) && cargo xtask protocol --skip-goldens && vp run packages:build && vp run mac:build-test && vp run mobile:build-test && vp check --deny-warnings && vp run packages:test && vp test run && $(MAKE) docs
+	$(MAKE) rust-fast BASE=$(BASE) && cargo xtask protocol --skip-goldens && vp run packages:build && vp run mac:build-test && vp run mobile:build-test && vp check --deny-warnings && vp run packages:test && vp test run && vp run ssot && $(MAKE) docs
 pr-check:
-	$(MAKE) rust && $(MAKE) rust-audit && cargo xtask protocol --skip-goldens && vp run packages:build && vp run mac:build-test && vp run mobile:build-test && vp check --deny-warnings && vp run packages:test && vp test run && $(MAKE) docs && $(MAKE) deadcode
+	$(MAKE) rust && $(MAKE) rust-audit && cargo xtask protocol --skip-goldens && vp run packages:build && vp run mac:build-test && vp run mobile:build-test && vp check --deny-warnings && vp run packages:test && vp test run && vp run ssot && $(MAKE) docs && $(MAKE) deadcode
 vdp:
 	vp run vdp $(SCENE) --out $(VDP_OUT)
 vdp-ui:

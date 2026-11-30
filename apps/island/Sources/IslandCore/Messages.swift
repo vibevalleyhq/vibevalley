@@ -50,7 +50,7 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
   public var runtimeIconPath: String?
   public var activityKind: ActivityKind
   public var activityDetail: String
-  public var elapsedSec: Int?
+  public var sinceMs: Int64?
   public var needsHuman: Bool
   public var ringTone: String?
   public var showRuntimeBadge: Bool
@@ -70,7 +70,7 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
     runtimeIconPath: String? = nil,
     activityKind: ActivityKind? = nil,
     activityDetail: String? = nil,
-    elapsedSec: Int? = nil,
+    sinceMs: Int64? = nil,
     needsHuman: Bool? = nil,
     ringTone: String? = nil,
     showRuntimeBadge: Bool = true
@@ -87,7 +87,7 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
     self.runtimeIconPath = runtimeIconPath
     self.activityKind = activityKind ?? Self.defaultActivityKind(for: tone)
     self.activityDetail = activityDetail ?? doing
-    self.elapsedSec = elapsedSec
+    self.sinceMs = sinceMs
     self.needsHuman = needsHuman ?? (tone != .working)
     self.ringTone = ringTone
     self.showRuntimeBadge = showRuntimeBadge
@@ -96,7 +96,7 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
   private enum CodingKeys: String, CodingKey {
     case issue, number, title, doing, tone
     case agentId, agentName, agentCode, avatarPath, runtimeIconPath
-    case activityKind, activityDetail, elapsedSec, needsHuman, ringTone, showRuntimeBadge
+    case activityKind, activityDetail, sinceMs, needsHuman, ringTone, showRuntimeBadge
   }
 
   public init(from decoder: Decoder) throws {
@@ -113,7 +113,7 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
     runtimeIconPath = try c.decodeIfPresent(String.self, forKey: .runtimeIconPath)
     activityKind = try c.decodeIfPresent(ActivityKind.self, forKey: .activityKind) ?? Self.defaultActivityKind(for: tone)
     activityDetail = try c.decodeIfPresent(String.self, forKey: .activityDetail) ?? doing
-    elapsedSec = try c.decodeIfPresent(Int.self, forKey: .elapsedSec)
+    sinceMs = try c.decodeIfPresent(Int64.self, forKey: .sinceMs)
     needsHuman = try c.decodeIfPresent(Bool.self, forKey: .needsHuman) ?? (tone != .working)
     ringTone = try c.decodeIfPresent(String.self, forKey: .ringTone)
     showRuntimeBadge = try c.decodeIfPresent(Bool.self, forKey: .showRuntimeBadge) ?? true

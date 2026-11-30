@@ -1,6 +1,16 @@
 import { t } from "@vibevalley/i18n";
-import type { BaseCellValue, BaseColumn, BaseColumnKind, BaseRow, BaseSelectOption, BaseSummaryOp, Note } from "@vibevalley/protocol";
-import { issueId, noteId } from "@vibevalley/protocol/schema";
+import {
+  BASE_DATE_RANGE_SEPARATORS,
+  type BaseTimelineSpan,
+  type BaseTimelineTick,
+  type BaseCellValue,
+  type BaseColumn,
+  type BaseColumnKind,
+  type BaseRow,
+  type BaseSelectOption,
+  type BaseSummaryOp,
+  type Note,
+} from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
 
@@ -75,17 +85,6 @@ export function formatBaseNumber(n: number): string {
     return String(Math.round(n));
   }
   return n.toFixed(4).replace(/\.?0+$/u, "");
-}
-
-export function formatSummaryValue(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "—") return "—";
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) return trimmed;
-  if (Math.abs(parsed - Math.round(parsed)) < 1e-9 && Math.abs(parsed) < 1e15) {
-    return String(Math.round(parsed));
-  }
-  return parsed.toFixed(2).replace(/\.?0+$/u, "");
 }
 
 export function summaryOpLabel(op: BaseSummaryOp): string {
@@ -163,16 +162,14 @@ function extractIsoDay(raw: string | undefined): string | undefined {
   return ISO_DAY_EXACT_RE.test(trimmed) ? trimmed : undefined;
 }
 
+/** Splits a text date range at the first of the server's separators it holds (`BASE_DATE_RANGE_SEPARATORS`). */
 export function parseDateRangeCell(raw: string): ParsedDateCell {
   const trimmed = raw.trim();
   if (!trimmed) return { isRange: false, start: undefined, end: undefined };
-  if (/(?:->|→|\.\.|\s+to\s+)/iu.test(trimmed)) {
-    const parts = trimmed.split(/\s*(?:->|→|\.\.|\s+to\s+)\s*/iu);
-    return {
-      isRange: true,
-      start: extractIsoDay(parts[0]),
-      end: extractIsoDay(parts[1]),
-    };
+  for (const sep of BASE_DATE_RANGE_SEPARATORS) {
+    const at = trimmed.indexOf(sep);
+    if (at < 0) continue;
+    return { isRange: true, start: extractIsoDay(trimmed.slice(0, at)), end: extractIsoDay(trimmed.slice(at + sep.length)) };
   }
   return { isRange: false, start: extractIsoDay(trimmed), end: undefined };
 }
@@ -231,7 +228,8 @@ export function baseCellAsText(cell: BaseCellValue | undefined): string {
         ? `${formatBaseNumber(cell.current)} / ${formatBaseNumber(cell.total)}`
         : `${formatBaseNumber(cell.current)}%`;
     case "dateRange":
-      return cell.end ? `${cell.start} -> ${cell.end}` : cell.start;
+      // As `cell_as_text`: a range ending the day it starts is that one day.
+      return cell.end && cell.end !== cell.start ? `${cell.start} -> ${cell.end}` : cell.start;
     case "issueRef":
       return cell.issueId;
     case "noteRef":
@@ -266,25 +264,17 @@ export function baseCellAsNumber(cell: BaseCellValue | undefined): number {
   }
 }
 
+/** Whether a checkbox cell is ticked: only a bool cell is, as checkbox columns hold nothing else (formulas return bool cells too). */
 export function baseCellAsBool(cell: BaseCellValue | undefined): boolean {
-  if (!cell) return false;
-  switch (cell._tag) {
-    case "bool":
-      return cell.value;
-    case "text":
-      return cell.value.trim().toLowerCase() === "true";
-    case "number":
-      return cell.value !== 0;
-    case "progress":
-      return cell.current > 0;
-    case "strings":
-    case "dateRange":
-    case "issueRef":
-    case "noteRef":
-    case "agentRef":
-    case "agentRun":
-      return false;
-  }
+  return cell?._tag === "bool" && cell.value;
+}
+
+/**
+ * A rating column's stars. The server sends rating columns with `ratingMax` and `min` resolved (`rating_range`); the
+ * fallback only covers a column the page has not had back from it yet.
+ */
+export function ratingRangeOf(col: BaseColumn): { readonly min: number; readonly max: number } {
+  return { min: col.constraints?.min ?? 0, max: Math.max(1, col.constraints?.ratingMax ?? 5) };
 }
 
 export function baseCellAsStrings(cell: BaseCellValue | undefined): string[] {
@@ -340,51 +330,14 @@ export function baseCellAsMediaItems(cell: BaseCellValue | undefined): string[] 
   }
 }
 
-export function defaultCellForColumn(col: BaseColumn): BaseCellValue {
-  switch (col.kind) {
-    case "text":
-    case "date":
-    case "media":
-    case "formula":
-    case "url":
-      return { _tag: "text", value: "" };
-    case "select":
-      return { _tag: "text", value: col.options?.[0]?.value ?? "" };
-    case "number":
-    case "rating":
-      return { _tag: "number", value: 0 };
-    case "progress":
-      return { _tag: "progress", current: 0, total: 100 };
-    case "checkbox":
-      return { _tag: "bool", value: false };
-    case "multiSelect":
-      return { _tag: "strings", items: [] };
-    case "issueRef":
-      return { _tag: "issueRef", issueId: issueId("") };
-    case "noteRef":
-      return { _tag: "noteRef", noteId: noteId("") };
-    case "agentRef":
-      return { _tag: "agentRef", agentId: "" };
-    case "agentAction":
-      return { _tag: "agentRun", status: "idle", updatedAt: Date.now() };
-  }
-}
-
 export function findSelectOption(col: BaseColumn, value: string): BaseSelectOption | undefined {
   return col.options?.find((opt) => opt.value === value);
 }
 
-export function rowTitleOf(row: BaseRow, columns: readonly BaseColumn[]): string {
-  const titleCol =
-    columns.find((c) => c.isPrimary === true) ??
-    columns.find((c) => c.kind === "text" && /title|name/iu.test(c.id)) ??
-    columns.find((c) => c.kind === "text" && /title|name/iu.test(c.name)) ??
-    columns.find((c) => c.kind === "text");
-  if (titleCol) {
-    const val = baseCellAsText(row.cells[titleCol.id]).trim();
-    if (val) return val;
-  }
-  return row.id;
+/** The row's name: its cell in the title column the server chose (`BaseViewSnapshot.primaryColumnId`), else its id. */
+export function rowTitleOf(row: BaseRow, titleColumnId: string | undefined): string {
+  const val = titleColumnId === undefined ? "" : baseCellAsText(row.cells[titleColumnId]).trim();
+  return val || row.id;
 }
 
 export function firstMediaOfRow(row: BaseRow, columns: readonly BaseColumn[], notesById: ReadonlyMap<string, Note>): string | undefined {
@@ -410,24 +363,12 @@ interface TimelineBarItem {
   readonly widthPct: number;
 }
 
-interface TimelineProjection {
+export interface TimelineView {
   readonly dateColumnId: string | undefined;
   readonly minMs: number;
   readonly maxMs: number;
-  readonly ticks: readonly { readonly key: string; readonly label: string; readonly leftPct: number }[];
+  readonly ticks: readonly BaseTimelineTick[];
   readonly bars: readonly TimelineBarItem[];
-}
-
-const DAY_MS = 86_400_000;
-
-function parseIsoDayMs(raw: string): number | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/u.exec(raw.trim());
-  if (!m) return undefined;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  return Date.UTC(year, month - 1, day);
 }
 
 function formatShortUtcDate(ms: number): string {
@@ -435,69 +376,26 @@ function formatShortUtcDate(ms: number): string {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 }
 
-export function projectBaseTimeline(rows: readonly BaseRow[], columns: readonly BaseColumn[], scale: "week" | "month"): TimelineProjection {
-  const dateCol = columns.find((c) => c.kind === "date");
-  const rawSpans = rows.map((row) => {
-    const title = rowTitleOf(row, columns);
-    const rawDate = dateCol ? baseCellAsText(row.cells[dateCol.id]).trim() : "";
-    let startMs: number | undefined;
-    let endMs: number | undefined;
-    if (rawDate) {
-      const parts = rawDate.split(/\s*(?:->|to|\/|\.\.)\s*/iu);
-      startMs = parseIsoDayMs(parts[0] ?? rawDate);
-      endMs = parts[1] ? parseIsoDayMs(parts[1]) : startMs;
-    }
-    const fallbackStart = row.createdAt > 0 ? row.createdAt : Date.UTC(2026, 0, 1);
-    const s = startMs ?? fallbackStart;
-    const e = Math.max(s + DAY_MS, (endMs ?? s) + DAY_MS);
-    return {
+/**
+ * The server's timeline (`BaseViewSnapshot.timeline`) with each bar joined to its row for drawing: the row, its title
+ * and how its dates read. Rows the page no longer has are left out.
+ */
+export function timelineViewOf(span: BaseTimelineSpan | undefined, rowsById: ReadonlyMap<string, BaseRow>, titleColumnId: string | undefined): TimelineView {
+  if (!span) return { dateColumnId: undefined, minMs: 0, maxMs: 0, ticks: [], bars: [] };
+  const bars: TimelineBarItem[] = [];
+  for (const bar of span.bars) {
+    const row = rowsById.get(bar.rowId);
+    if (!row) continue;
+    const rawDate = span.dateColumnId === undefined ? "" : baseCellAsText(row.cells[span.dateColumnId]).trim();
+    bars.push({
       row,
-      title,
-      startMs: s,
-      endMs: e,
-      dateLabel: rawDate ? formatCompactDateCell(rawDate) : formatShortUtcDate(s),
-    };
-  });
-
-  if (rawSpans.length === 0) {
-    return { dateColumnId: dateCol?.id, minMs: 0, maxMs: DAY_MS * 7, ticks: [], bars: [] };
+      title: rowTitleOf(row, titleColumnId),
+      startMs: bar.startMs,
+      endMs: bar.endMs,
+      dateLabel: rawDate ? formatCompactDateCell(rawDate) : formatShortUtcDate(bar.startMs),
+      leftPct: bar.leftPct,
+      widthPct: bar.widthPct,
+    });
   }
-
-  const minMs = Math.min(...rawSpans.map((s) => s.startMs));
-  const rawMax = Math.max(...rawSpans.map((s) => s.endMs));
-  const minWindow = scale === "week" ? DAY_MS * 7 : DAY_MS * 28;
-  const spanMs = Math.max(minWindow, rawMax - minMs);
-  const maxMs = minMs + spanMs;
-
-  const tickCount = scale === "week" ? 7 : 4;
-  const ticks = Array.from({ length: tickCount }, (_, i) => {
-    const tMs = minMs + (spanMs * i) / tickCount;
-    return {
-      key: `tick-${i}`,
-      label: formatShortUtcDate(tMs),
-      leftPct: (i / tickCount) * 100,
-    };
-  });
-
-  const bars: TimelineBarItem[] = rawSpans.map((s) => {
-    const leftPct = Math.max(0, Math.min(96, ((s.startMs - minMs) / spanMs) * 100));
-    const widthPct = Math.max(4, Math.min(100 - leftPct, ((s.endMs - s.startMs) / spanMs) * 100));
-    return {
-      row: s.row,
-      title: s.title,
-      startMs: s.startMs,
-      endMs: s.endMs,
-      dateLabel: s.dateLabel,
-      leftPct,
-      widthPct,
-    };
-  });
-
-  return {
-    dateColumnId: dateCol?.id,
-    minMs,
-    maxMs,
-    ticks,
-    bars,
-  };
+  return { dateColumnId: span.dateColumnId, minMs: span.minMs, maxMs: span.maxMs, ticks: span.ticks, bars };
 }

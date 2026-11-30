@@ -704,9 +704,7 @@
      "originTriggerId": "s5877",
      "strength": "inferred"
     },
-    "moves": [
-     "canceled"
-    ],
+    "moves": [],
     "number": 5874,
     "parent": "s5894",
     "priority": "low",
@@ -797,9 +795,7 @@
      "maxBotReviewRounds": 5923,
      "strength": "inferred"
     },
-    "moves": [
-     "canceled"
-    ],
+    "moves": [],
     "number": 5920,
     "priority": "low",
     "questions": [
@@ -1199,7 +1195,7 @@
      ],
      "inProcess": false,
      "refused": {
-      "k6091": "s6092"
+      "systemPrompt": "s6092"
      },
      "steer": true
     },
@@ -1260,7 +1256,7 @@
      ],
      "inProcess": false,
      "refused": {
-      "k6133": "s6134"
+      "systemPrompt": "s6134"
      },
      "steer": true
     },
@@ -1464,9 +1460,7 @@
       "originTriggerId": "s4945",
       "strength": "explicit"
      },
-     "moves": [
-      "backlog"
-     ],
+     "moves": [],
      "number": 4942,
      "parent": "s4959",
      "priority": "urgent",
@@ -1732,9 +1726,7 @@
       "maxBotReviewRounds": 5048,
       "strength": "explicit"
      },
-     "moves": [
-      "backlog"
-     ],
+     "moves": [],
      "number": 5045,
      "priority": "urgent",
      "questions": [

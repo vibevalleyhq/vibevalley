@@ -1,16 +1,14 @@
 import { cleanup, computed, effect, host, Scroll, signal, Text, untracked, View } from "nsh";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import { sessionRepo } from "@vibevalley/protocol/rules";
 
 import { engineLogoUrl } from "../design/art";
 import { motionOff } from "../design/motion";
-import { act, callDecoded, frame, hostApi, sliceFrame } from "../infra/bridge";
+import { api } from "../infra/api";
+import { act, frame, sliceFrame } from "../infra/bridge";
 import { readHostParams } from "../infra/hostParams";
 import { ShellIconButton } from "./chrome";
-import { filesFrameSchema } from "./FileTree";
-import { gitFrameSchema } from "./GitPanel";
 import { RepoDetailPanel } from "./RepoDetailPanel";
 import { InspectorPane } from "./sidebar/InspectorPane";
 import {
@@ -21,11 +19,9 @@ import {
   isGroupExpandable,
   isRepoExpandable,
   normPath,
-  railFrameSchema,
   repoFoldKey,
   summarizeRepo,
   tabRunningState,
-  vvRepoSchema,
   type RepoNode,
   type SidebarTreeCtx,
   type VvRepo,
@@ -40,9 +36,9 @@ export function Sidebar() {
     return <InspectorPane />;
   }
 
-  const rail = frame("rail", railFrameSchema);
-  const files = frame("files", filesFrameSchema);
-  const git = frame("git", gitFrameSchema);
+  const rail = frame("rail");
+  const files = frame("files");
+  const git = frame("git");
   const vvRepos = signal<VvRepo[]>([]);
   const board = sliceFrame("board");
   const sessionsSlice = sliceFrame("sessions");
@@ -92,16 +88,16 @@ export function Sidebar() {
 
   if (host.available()) {
     if (!untracked(assetsDir)) {
-      void hostApi.assetsDir().then((env) => {
-        if (env.bizCode === 0 && env.data?.path) assetsDir.set(env.data.path);
-      });
+      void api.host.assetsDir().then(
+        (dir) => assetsDir.set(dir.path),
+        () => {},
+      );
     }
     const refreshVvRepos = () =>
-      void callDecoded("repo.list", {}, z.array(vvRepoSchema)).then((env) => {
-        if (env.bizCode === 0 && env.data) {
-          vvRepos.set(env.data);
-        }
-      });
+      void api.repo.list().then(
+        (repos) => vvRepos.set(repos),
+        () => {},
+      );
     effect(() => {
       void repoNamesKey();
       void railProjectsKey();

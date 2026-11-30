@@ -2,7 +2,7 @@
 // (`apps/mac/src/audio.rs`) and played via `host.playSound`.
 import { z } from "zod";
 
-import { hostApi } from "./bridge";
+import { api, background } from "./api";
 import { defineStored } from "./state/stored";
 
 /** Named UI and farm sound effects supported by the native audio engine. */
@@ -48,5 +48,5 @@ const isMuted = muted.get;
 /** Plays a sound unless muted; stays silent when no host is attached. */
 export function playSound(name: SoundName) {
   if (isMuted()) return;
-  void hostApi.playSound(name).catch(() => {});
+  background(api.host.playSound({ name }));
 }

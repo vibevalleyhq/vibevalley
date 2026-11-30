@@ -52,7 +52,7 @@
           "maxBotReviewRounds": 3,
           "autoSubmitPr": false
         },
-        "moves": ["todo"],
+        "moves": [],
         "deliver": "change",
         "findings": [],
         "questions": [],

@@ -6,10 +6,13 @@ import { issueId } from "@vibevalley/protocol/schema";
 
 import {
   blockerIssuesOf,
+  buildIssueIndex,
   childIssuesOf,
   eligibleBlockerOptions,
   eligibleParentOptions,
   formatIsoDate,
+  indexedBlockersOf,
+  indexedChildrenOf,
   normalizeTagList,
   tagSuggestions,
   parseIsoDateInput,
@@ -121,4 +124,23 @@ test("tagSuggestions ranks tags in use by count, then by the newest issue, and n
   expect(tagSuggestions(issues, "", 2)).toEqual(["Onboarding", "Postgres"]);
   expect(tagSuggestions(issues, "post")).toEqual(["Postgres"]);
   expect(tagSuggestions([])).toEqual([]);
+});
+
+test("buildIssueIndex matches childIssuesOf and blockerIssuesOf in O(1) lookup", () => {
+  const parent = issueStub("p1", 1, "todo");
+  const childB = issueStub("c2", 12, "in_progress", "p1");
+  const childA = issueStub("c1", 4, "todo", "p1");
+  const blocker1 = issueStub("b1", 2, "todo");
+  const blocker2 = issueStub("b2", 3, "done");
+  const blocked: Issue = {
+    ...childB,
+    blockedBy: [blocker2.id, blocker1.id, blocker2.id, issueId("missing")],
+  };
+  const all = [parent, blocked, childA, blocker1, blocker2];
+  const index = buildIssueIndex(all);
+  expect(index.byId.get("p1")).toBe(parent);
+  expect(indexedChildrenOf(index, "p1").map((i) => i.id)).toEqual(childIssuesOf("p1", all).map((i) => i.id));
+  expect(indexedChildrenOf(index, "b1")).toEqual([]);
+  expect(indexedBlockersOf(index, "c2").map((i) => i.id)).toEqual(blockerIssuesOf(blocked, all).map((i) => i.id));
+  expect(indexedBlockersOf(index, "p1")).toEqual([]);
 });

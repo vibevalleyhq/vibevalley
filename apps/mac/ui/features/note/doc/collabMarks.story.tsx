@@ -3,7 +3,7 @@ import { mount, signal, Text, View } from "nsh";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type DocView, type Note, type NotePresence, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type DocView, type Note, type NotePresence, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { BlockDocView } from "../BlockDocView";
@@ -54,7 +54,7 @@ function suggestion(id: string, author: string, target: string, content: string)
 }
 
 const SUGGESTIONS: readonly Suggestion[] = [
-  suggestion("sug-own", localUserParticipant, "b_own", "Ship the beta on Monday."),
+  suggestion("sug-own", LOCAL_USER_PARTICIPANT, "b_own", "Ship the beta on Monday."),
   suggestion("sug-peer", "agent:frontend", "b_peer", "Cut the tests."),
 ];
 

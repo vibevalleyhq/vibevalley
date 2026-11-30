@@ -33,6 +33,64 @@ struct ClientRecord {
     inner: Weak<Mutex<Inner>>,
 }
 
+struct ParsedSliceSlot {
+    json: Arc<str>,
+    value: Arc<Value>,
+}
+
+/// Bounded 2-slot-per-slice parsed `Value` cache keyed by `Arc<str>` pointer identity so
+/// multiple clients attached to the same slice revision parse JSON once (keeping both Farm
+/// `burst` and initial `clean` snapshots hot).
+struct SliceValueSlots {
+    by_kind: [Mutex<[Option<ParsedSliceSlot>; 2]>; SliceKind::ALL.len()],
+}
+
+impl Default for SliceValueSlots {
+    fn default() -> Self {
+        Self {
+            by_kind: std::array::from_fn(|_| Mutex::new([None, None])),
+        }
+    }
+}
+
+fn slice_kind_index(kind: SliceKind) -> usize {
+    match kind {
+        SliceKind::Board => 0,
+        SliceKind::Sessions => 1,
+        SliceKind::Collab => 2,
+        SliceKind::Inbox => 3,
+        SliceKind::Ops => 4,
+        SliceKind::Farm => 5,
+    }
+}
+
+impl SliceValueSlots {
+    fn parse(&self, kind: SliceKind, json: &Arc<str>) -> Result<Arc<Value>, serde_json::Error> {
+        let slot_lock = &self.by_kind[slice_kind_index(kind)];
+        {
+            let slots = slot_lock.lock();
+            for slot in slots.iter().flatten() {
+                if Arc::ptr_eq(&slot.json, json) {
+                    return Ok(Arc::clone(&slot.value));
+                }
+            }
+        }
+        let parsed = Arc::new(serde_json::from_str::<Value>(json)?);
+        let mut slots = slot_lock.lock();
+        for slot in slots.iter().flatten() {
+            if Arc::ptr_eq(&slot.json, json) {
+                return Ok(Arc::clone(&slot.value));
+            }
+        }
+        slots[1] = slots[0].take();
+        slots[0] = Some(ParsedSliceSlot {
+            json: Arc::clone(json),
+            value: Arc::clone(&parsed),
+        });
+        Ok(parsed)
+    }
+}
+
 /// Serves one server to any number of views.
 #[derive(Clone)]
 pub struct Bridge {
@@ -40,6 +98,7 @@ pub struct Bridge {
     permits: Arc<Semaphore>,
     clients: Arc<Mutex<HashMap<u64, ClientRecord>>>,
     next_client: Arc<AtomicU64>,
+    parsed_slices: Arc<SliceValueSlots>,
 }
 
 impl Bridge {
@@ -50,6 +109,7 @@ impl Bridge {
             permits: Arc::new(Semaphore::new(workers.max(1))),
             clients: Arc::new(Mutex::new(HashMap::new())),
             next_client: Arc::new(AtomicU64::new(0)),
+            parsed_slices: Arc::new(SliceValueSlots::default()),
         }
     }
 
@@ -204,15 +264,17 @@ where
     }
 }
 
-async fn pump_slice_subscription(
+struct SlicePump {
     server: Arc<dyn Server>,
-    mut sub: SliceSubscription,
+    kind: SliceKind,
+    parsed_slices: Arc<SliceValueSlots>,
     receipt: Arc<SliceReceipt>,
     revisions: Arc<AtomicU64>,
     outlet: Arc<dyn Outlet>,
     event_name: String,
-    task_cancel: CancellationToken,
-) {
+}
+
+async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, task_cancel: CancellationToken) {
     let slice_topic = sub.topic();
     let mut is_initial = true;
     let mut seen_gen = None;
@@ -230,7 +292,7 @@ async fn pump_slice_subscription(
             }
             continue;
         }
-        if let Some(gate) = server.fault_gate() {
+        if let Some(gate) = pump.server.fault_gate() {
             if gate.should_disconnect(slice_topic) {
                 break;
             }
@@ -248,8 +310,8 @@ async fn pump_slice_subscription(
         }
         seen_gen = Some(generation);
         is_initial = false;
-        let data: Value = match serde_json::from_str(&frame.json) {
-            Ok(data) => data,
+        let data: Value = match pump.parsed_slices.parse(pump.kind, &frame.json) {
+            Ok(data) => (*data).clone(),
             Err(err) => {
                 tracing::error!(topic = slice_topic, seq = frame.seq, error = %err, "bridge.slice decode failed; skipping malformed frame");
                 let changed = tokio::select! {
@@ -263,12 +325,12 @@ async fn pump_slice_subscription(
                 continue;
             }
         };
-        let notified = receipt.ack.notified();
+        let notified = pump.receipt.ack.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
-        let rev = revisions.fetch_add(1, Ordering::Relaxed) + 1;
-        receipt.pending.store(rev, Ordering::Release);
-        outlet.send(&event_name, json!({ "rev": rev, "data": data }));
+        let rev = pump.revisions.fetch_add(1, Ordering::Relaxed) + 1;
+        pump.receipt.pending.store(rev, Ordering::Release);
+        pump.outlet.send(&pump.event_name, json!({ "rev": rev, "data": data }));
         tokio::select! {
             biased;
             _ = task_cancel.cancelled() => break,
@@ -335,10 +397,20 @@ impl Client {
             inner.slice_receipts.insert(topic.to_string(), receipt.clone());
             let revisions = self.revisions.clone();
             let server = self.bridge.server.clone();
+            let parsed_slices = self.bridge.parsed_slices.clone();
             let event_name = format!("frame:{topic}");
             spawn_when_ready(server, cancel.clone(), move |server, task_cancel| async move {
                 if let Some(sub) = server.clone().subscribe_slice_async(slice_kind).await {
-                    pump_slice_subscription(server, sub, receipt, revisions, outlet, event_name, task_cancel).await;
+                    let pump = SlicePump {
+                        server,
+                        kind: slice_kind,
+                        parsed_slices,
+                        receipt,
+                        revisions,
+                        outlet,
+                        event_name,
+                    };
+                    pump_slice_subscription(pump, sub, task_cancel).await;
                 } else {
                     tracing::warn!(slice = slice_kind.as_str(), "bridge.watch slice stream unavailable");
                 }
@@ -849,15 +921,17 @@ mod tests {
             let rec = Arc::new(Recorder::default());
             let cancel = CancellationToken::new();
             let fake = SignaledFake::new();
-            let task = tokio::spawn(pump_slice_subscription(
-                fake,
-                sub,
-                receipt.clone(),
+            let parsed_slices = Arc::new(SliceValueSlots::default());
+            let pump = SlicePump {
+                server: fake,
+                kind: SliceKind::Board,
+                parsed_slices,
+                receipt: receipt.clone(),
                 revisions,
-                rec.clone(),
-                "frame:slice:board".into(),
-                cancel.clone(),
-            ));
+                outlet: rec.clone(),
+                event_name: "frame:slice:board".into(),
+            };
+            let task = tokio::spawn(pump_slice_subscription(pump, sub, cancel.clone()));
 
             tokio::time::sleep(Duration::from_millis(20)).await;
             assert!(rec.named("frame:slice:board").is_empty(), "malformed JSON must not emit null frame");
@@ -876,5 +950,28 @@ mod tests {
             cancel.cancel();
             let _ = task.await;
         });
+    }
+
+    #[test]
+    fn slice_value_slots_cache_by_arc_ptr_and_keep_two_slots_per_slice() {
+        let slots = SliceValueSlots::default();
+        let burst: Arc<str> = Arc::from(r#"{"seq":1,"effects":[{"kind":"coin"}]}"#);
+        let clean: Arc<str> = Arc::from(r#"{"seq":1,"effects":[]}"#);
+        let next: Arc<str> = Arc::from(r#"{"seq":2,"effects":[]}"#);
+
+        let v_burst_1 = slots.parse(SliceKind::Farm, &burst).unwrap();
+        let v_burst_2 = slots.parse(SliceKind::Farm, &burst).unwrap();
+        assert!(Arc::ptr_eq(&v_burst_1, &v_burst_2));
+
+        let v_clean_1 = slots.parse(SliceKind::Farm, &clean).unwrap();
+        let v_burst_3 = slots.parse(SliceKind::Farm, &burst).unwrap();
+        let v_clean_2 = slots.parse(SliceKind::Farm, &clean).unwrap();
+        assert!(Arc::ptr_eq(&v_burst_1, &v_burst_3), "both burst and clean stay cached");
+        assert!(Arc::ptr_eq(&v_clean_1, &v_clean_2));
+
+        let v_next = slots.parse(SliceKind::Farm, &next).unwrap();
+        assert_eq!(v_next["seq"], 2);
+        let v_clean_3 = slots.parse(SliceKind::Farm, &clean).unwrap();
+        assert!(Arc::ptr_eq(&v_clean_1, &v_clean_3), "most recent previous slot stays resident");
     }
 }

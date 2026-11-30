@@ -1,5 +1,3 @@
-import { QueryDecodeError, queryDecoder, type QuerySchema } from "./schema";
-
 export type QueryKey = readonly (string | number | boolean | null)[];
 export type QueryRecord<T> = { readonly value: T; readonly updatedAt: number };
 export type QuerySnapshot<T> = {
@@ -68,6 +66,8 @@ function wait(signal: AbortSignal): Promise<void> {
 
 class Entry<T> implements EntryBase {
   readonly watchers = new Map<{ notify: () => void }, QueryDemand>();
+  private activeCount = 0;
+  private intervalCount = 0;
   private record: QueryRecord<T> | undefined;
   private error: Error | undefined;
   private failed = false;
@@ -79,13 +79,14 @@ class Entry<T> implements EntryBase {
   private running: { controller: AbortController; promise: Promise<T> } | undefined;
   private gc: ReturnType<typeof setTimeout> | undefined;
   private poll: ReturnType<typeof setTimeout> | undefined;
+  private pollInterval: number | undefined;
   private expiry: ReturnType<typeof setTimeout> | undefined;
+  private expiryTarget: number | undefined;
   readonly key: QueryKey;
   readonly definition: object;
   private readonly scope: Scope;
   private readonly read: (signal: AbortSignal) => Promise<T>;
   private readonly policy: Policy;
-  private readonly check: (value: T) => T;
   private readonly same: (left: T, right: T) => boolean;
   private readonly remove: () => void;
   constructor(
@@ -93,7 +94,6 @@ class Entry<T> implements EntryBase {
     definition: object,
     scope: Scope,
     read: (signal: AbortSignal) => Promise<T>,
-    check: (value: T) => T,
     same: (left: T, right: T) => boolean,
     policy: Policy,
     remove: () => void,
@@ -102,7 +102,6 @@ class Entry<T> implements EntryBase {
     this.definition = definition;
     this.scope = scope;
     this.read = read;
-    this.check = check;
     this.same = same;
     this.policy = policy;
     this.remove = remove;
@@ -116,40 +115,100 @@ class Entry<T> implements EntryBase {
     stale: this.dirty || !this.record || Date.now() - this.record.updatedAt >= (this.policy.staleTime ?? 0),
   });
   private keep = (value: T): T => (this.record && this.same(this.record.value, value) ? this.record.value : value);
-  private active = () => [...this.watchers.values()].some((d) => d.enabled);
+  private active = () => this.activeCount > 0;
   hasActiveError = () => this.active() && this.failed;
   private notify = () => {
     for (const observer of this.watchers.keys()) observer.notify();
   };
-  private schedule() {
+  private clearTimers() {
     clearTimeout(this.gc);
     clearTimeout(this.poll);
     clearTimeout(this.expiry);
-    if (this.closed) return;
-    if (this.watchers.size === 0 && this.leases === 0) this.gc = timed(() => this.dispose(), this.policy.gcTime ?? 300_000);
+    this.gc = undefined;
+    this.poll = undefined;
+    this.pollInterval = undefined;
+    this.expiry = undefined;
+    this.expiryTarget = undefined;
+  }
+  private schedule() {
+    if (this.closed) {
+      this.clearTimers();
+      return;
+    }
+    if (this.watchers.size === 0 && this.leases === 0) {
+      this.gc ??= timed(() => this.dispose(), this.policy.gcTime ?? 300_000);
+    } else if (this.gc !== undefined) {
+      clearTimeout(this.gc);
+      this.gc = undefined;
+    }
     this.expire();
-    const intervals = [...this.watchers.values()].flatMap((d) => (d.enabled && d.interval !== false ? [d.interval] : []));
-    if (!this.running && intervals.length > 0) this.poll = timed(() => this.background(), Math.min(...intervals));
+    if (this.running || this.intervalCount === 0) {
+      if (this.poll !== undefined) {
+        clearTimeout(this.poll);
+        this.poll = undefined;
+        this.pollInterval = undefined;
+      }
+      return;
+    }
+    let minInterval = Infinity;
+    for (const d of this.watchers.values()) {
+      if (d.enabled && d.interval !== false && d.interval < minInterval) minInterval = d.interval;
+    }
+    if (!Number.isFinite(minInterval)) {
+      if (this.poll !== undefined) {
+        clearTimeout(this.poll);
+        this.poll = undefined;
+        this.pollInterval = undefined;
+      }
+      return;
+    }
+    if (this.poll !== undefined && this.pollInterval === minInterval) return;
+    clearTimeout(this.poll);
+    this.pollInterval = minInterval;
+    this.poll = timed(() => {
+      this.poll = undefined;
+      this.pollInterval = undefined;
+      this.background();
+    }, minInterval);
   }
   private expire() {
+    if (this.closed || !this.record || this.snapshot().stale || this.watchers.size === 0) {
+      if (this.expiry !== undefined) {
+        clearTimeout(this.expiry);
+        this.expiry = undefined;
+        this.expiryTarget = undefined;
+      }
+      return;
+    }
+    const target = this.record.updatedAt + (this.policy.staleTime ?? 0);
+    if (!Number.isFinite(target)) {
+      if (this.expiry !== undefined) {
+        clearTimeout(this.expiry);
+        this.expiry = undefined;
+        this.expiryTarget = undefined;
+      }
+      return;
+    }
+    if (this.expiry !== undefined && this.expiryTarget === target) return;
     clearTimeout(this.expiry);
-    if (this.closed || !this.record || this.snapshot().stale || this.watchers.size === 0) return;
-    this.expiry = timed(
-      () => {
-        this.notify();
-        this.expire();
-      },
-      this.record.updatedAt + (this.policy.staleTime ?? 0) - Date.now(),
-    );
+    this.expiryTarget = target;
+    this.expiry = timed(() => {
+      this.expiry = undefined;
+      this.expiryTarget = undefined;
+      this.notify();
+      this.expire();
+    }, target - Date.now());
   }
-  private cancel() {
+  private cancel(): boolean {
     this.generation++;
     this.running?.controller.abort();
     if (this.running) {
       this.running = undefined;
       this.scope.active--;
       notifyActivity(this.scope);
+      return true;
     }
+    return false;
   }
   private settled(work: Promise<T>): Promise<QuerySnapshot<T>> {
     return work.then(this.snapshot, this.snapshot);
@@ -164,22 +223,35 @@ class Entry<T> implements EntryBase {
     const update = (next: QueryDemand) => {
       if (this.closed) throw new Error("Query entry is disposed");
       if (next.interval !== false && (!Number.isFinite(next.interval) || next.interval <= 0)) throw new Error("Query interval must be positive and finite");
-      const before = this.watchers.get(observer)?.enabled;
+      const prev = this.watchers.get(observer);
+      const wasEnabled = prev?.enabled === true;
+      const hadInterval = wasEnabled && prev.interval !== false;
+      const hasInterval = next.enabled && next.interval !== false;
       this.watchers.set(observer, next);
-      if (next.enabled && before !== true && this.snapshot().stale) this.background();
-      if (!this.active() && this.leases === 0) this.cancel();
+      if (!wasEnabled && next.enabled) this.activeCount++;
+      else if (wasEnabled && !next.enabled) this.activeCount--;
+      if (!hadInterval && hasInterval) this.intervalCount++;
+      else if (hadInterval && !hasInterval) this.intervalCount--;
+      if (next.enabled && !wasEnabled && this.snapshot().stale) this.background();
+      const cancelled = !this.active() && this.leases === 0 ? this.cancel() : false;
       this.schedule();
-      this.notify();
+      if (cancelled) this.notify();
     };
     update(demand);
     return {
       update,
       stop: () => {
         if (this.closed) return;
+        const prev = this.watchers.get(observer);
+        if (!prev) return;
         this.watchers.delete(observer);
-        if (!this.active() && this.leases === 0) this.cancel();
+        if (prev.enabled) {
+          this.activeCount--;
+          if (prev.interval !== false) this.intervalCount--;
+        }
+        const cancelled = !this.active() && this.leases === 0 ? this.cancel() : false;
         this.schedule();
-        this.notify();
+        if (cancelled) this.notify();
       },
     };
   }
@@ -214,7 +286,7 @@ class Entry<T> implements EntryBase {
       } catch (error) {
         if (!current()) throw canceled();
         if (invalidation !== this.invalidation) return run();
-        if (!(error instanceof QueryDecodeError) && attempt < (this.policy.retry ?? 0) && this.policy.retryWhen?.(error) === true) {
+        if (attempt < (this.policy.retry ?? 0) && this.policy.retryWhen?.(error) === true) {
           await wait(signal);
           return run(attempt + 1);
         }
@@ -256,9 +328,8 @@ class Entry<T> implements EntryBase {
   setData(update: (old: QueryRecord<T> | undefined) => { value: T } | undefined) {
     const next = update(this.record);
     if (!next) return;
-    const value = this.check(next.value);
     this.cancel();
-    this.record = { value: this.keep(value), updatedAt: Date.now() };
+    this.record = { value: this.keep(next.value), updatedAt: Date.now() };
     this.failed = false;
     this.error = undefined;
     this.dirty = false;
@@ -278,40 +349,22 @@ class Entry<T> implements EntryBase {
     if (this.closed) return;
     this.closed = true;
     this.watchers.clear();
+    this.activeCount = 0;
+    this.intervalCount = 0;
     this.clear();
     this.remove();
   };
 }
 
-export const defineQuery: {
-  <A = void, T = never>(
-    options: Policy & { schema: QuerySchema<T>; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<unknown> },
-  ): (input: A) => QueryDescriptor<T>;
-  <A = void, T = never>(
-    options: Policy & { schema?: undefined; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> },
-  ): (input: A) => QueryDescriptor<T>;
-} = <A = void, T = never>(
-  options:
-    | (Policy & { schema: QuerySchema<T>; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<unknown> })
-    | (Policy & { schema?: undefined; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> }),
+/** A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. */
+export const defineQuery = <A = void, T = never>(
+  options: Policy & { key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> },
 ): ((input: A) => QueryDescriptor<T>) => {
   for (const n of [options.staleTime ?? 0, options.gcTime ?? 300_000]) if (n < 0 || Number.isNaN(n)) throw new Error("Query durations must be nonnegative");
   if (!Number.isInteger(options.retry ?? 0) || (options.retry ?? 0) < 0) throw new Error("Query retry must be a nonnegative integer");
-  let readFor: (input: A) => (signal: AbortSignal) => Promise<T>;
-  let check: (value: T) => T;
-  let same: (left: T, right: T) => boolean;
-  if (options.schema !== undefined) {
-    const decoder = queryDecoder(options.schema);
-    const schemaFetch = options.fetch;
-    readFor = (input) => async (signal) => decoder.decode(await schemaFetch(input, { signal }), signal);
-    check = decoder.check;
-    same = decoder.same;
-  } else {
-    const directFetch = options.fetch;
-    readFor = (input) => (signal) => directFetch(input, { signal });
-    check = (value) => value;
-    same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-  }
+  const directFetch = options.fetch;
+  const readFor = (input: A) => (signal: AbortSignal) => directFetch(input, { signal });
+  const same = (left: T, right: T) => JSON.stringify(left) === JSON.stringify(right);
   const stores = new WeakMap<Scope, Map<string, Entry<T>>>();
   return (input) => {
     const key = Object.freeze([...options.key(input)]);
@@ -329,7 +382,7 @@ export const defineQuery: {
         const found = store.get(id);
         if (found) return found;
         const entries = store;
-        const entry = new Entry(key, options, scope, readFor(input), check, same, options, () => {
+        const entry = new Entry(key, options, scope, readFor(input), same, options, () => {
           entries.delete(id);
           scope.entries.delete(id);
         });

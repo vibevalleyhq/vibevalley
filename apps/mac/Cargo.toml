@@ -24,6 +24,7 @@ gpui-platform = { package = "gpui-fast-platform", version = "0.1.19", default-fe
 image = { workspace = true }
 indexmap = "2.14.2"
 jiff = { workspace = true }
+mimalloc = { workspace = true }
 nsh-base = { version = "0.7.1", default-features = false, features = ["rich-editor"] }
 nsh-engine = { version = "0.7.1", default-features = false }
 nsh-platform-gpui = { version = "0.7.1", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }

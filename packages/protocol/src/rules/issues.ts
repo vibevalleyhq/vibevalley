@@ -1,6 +1,9 @@
 import { t } from "@vibevalley/i18n";
 
-import type { Assignment, Issue, SessionId } from "../shapes";
+import { ISSUE_STATUS_SPECS, type Assignment, type Issue, type IssueStatus, type SessionId } from "../shapes";
+
+/** Whether `status` is a terminal/closed issue status (from Rust `IssueStatus::spec`). */
+export const isClosedIssueStatus = (status: IssueStatus): boolean => ISSUE_STATUS_SPECS[status].closed;
 
 /** The responsibility in force now. */
 const assignmentOf = (issue: Pick<Issue, "assignments">): Assignment | undefined =>

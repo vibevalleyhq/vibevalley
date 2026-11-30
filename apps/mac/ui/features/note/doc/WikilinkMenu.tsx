@@ -1,13 +1,13 @@
 import { computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Issue, Note } from "@vibevalley/protocol";
+import { ISSUE_STATUS_TONES, type Issue, type Note } from "@vibevalley/protocol";
 
 import { Icon } from "../../../design/Icon";
 import { Dot } from "../../../design/Tag";
 import { matches } from "../../../infra/base/search";
 import { noteTypeIcon, noteTypeLabel } from "../NoteCard";
-import { ISSUE_STATUS_DOT_TONE, type WikilinkMode } from "./docOps";
+import type { WikilinkMode } from "./docOps";
 
 export type WikilinkSuggestion =
   | { readonly key: string; readonly kind: "note"; readonly note: Note }
@@ -161,7 +161,7 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
                         <If when={asIssue(item())}>
                           {(found) => (
                             <>
-                              <Dot tone={ISSUE_STATUS_DOT_TONE[found().status]} size={9} ring={false} />
+                              <Dot tone={ISSUE_STATUS_TONES[found().status]} size={9} ring={false} />
                               <Text class="shrink-0 text-2xs text-muted tabular-nums">{`#${found().number}`}</Text>
                               <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{found().title}</Text>
                             </>

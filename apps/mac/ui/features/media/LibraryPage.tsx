@@ -14,7 +14,6 @@ import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { attachmentData, decodeBase64Utf8 } from "../../infra/attachment";
 import { importLocalAttachment, localPathFromUri } from "../../infra/attachmentFile";
-import { hostApi } from "../../infra/bridge";
 import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { libraryQuery } from "../../infra/libraryQuery";
@@ -369,10 +368,10 @@ export function LibraryPage() {
             const pathOrUri = localPathFromUri(uri) ?? uri;
             const basename = pathOrUri.split("/").at(-1)?.trim() ?? "";
             if (noteFileNameRe.test(basename)) {
-              const read = await hostApi.readFile(uri);
-              if (read.bizCode !== 0 || !read.data) continue;
-              const filename = read.data.name.trim() || basename || "file";
-              lastNote = await importNoteFile(filename, decodeBase64Utf8(read.data.data));
+              const read = await api.host.readFile({ path: uri }).catch(() => undefined);
+              if (!read) continue;
+              const filename = read.name.trim() || basename || "file";
+              lastNote = await importNoteFile(filename, decodeBase64Utf8(read.data));
             } else {
               const kept = await importLocalAttachment(uri);
               lastMedia = await api.library.item.add({ attachment: kept.id });

@@ -12,10 +12,9 @@ import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
-import { reasonOf } from "../../../infra/api";
+import { api, reasonOf } from "../../../infra/api";
 import { variant } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
-import { hostApi } from "../../../infra/bridge";
 import { useIssue } from "../../../infra/frame";
 import { actionOf, approveShownChanges, perform, useIssueChanges } from "../../../infra/issueActions";
 import { ready } from "../../../infra/query";
@@ -589,8 +588,12 @@ function createPresses(lane: () => Lane | undefined) {
 export function ConflictFiles(props: { files: string[]; worktree?: string | undefined }) {
   const error = signal("");
   const open = async (worktree: string, path: string) => {
-    const reply = await hostApi.openWorktreeFile(worktree, path);
-    error.set(reply.bizCode === 0 ? "" : reply.message);
+    error.set(
+      await api.host.openFile({ worktree, path }).then(
+        () => "",
+        (e: unknown) => reasonOf(e),
+      ),
+    );
   };
   return (
     <View class="mt-2 gap-1.5">

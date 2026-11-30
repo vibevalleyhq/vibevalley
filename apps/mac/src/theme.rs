@@ -8,43 +8,7 @@ use vibevalley_terminal::Rgb;
 
 include!("theme_tokens.rs");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ThemeChoice {
-    Dark,
-    Light,
-    #[default]
-    System,
-}
-
-impl ThemeChoice {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ThemeChoice::Dark => "dark",
-            ThemeChoice::Light => "light",
-            ThemeChoice::System => "system",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MotionChoice {
-    Off,
-    On,
-    #[default]
-    System,
-}
-
-impl MotionChoice {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            MotionChoice::Off => "off",
-            MotionChoice::On => "on",
-            MotionChoice::System => "system",
-        }
-    }
-}
+pub use vibevalley_protocol::{HostMotionChoice as MotionChoice, HostThemeChoice as ThemeChoice};
 
 fn is_truthy_env(raw: Option<&str>) -> bool {
     matches!(raw.map(str::trim), Some("1" | "true" | "TRUE" | "True"))

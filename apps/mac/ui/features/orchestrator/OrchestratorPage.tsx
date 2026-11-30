@@ -1,7 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { defaultOrchestrator } from "@vibevalley/protocol";
+import { DEFAULT_ORCHESTRATOR } from "@vibevalley/protocol";
 
 import { orchestratorLooks } from "../../design/domain/cast";
 import { OrchestratorFace } from "../../design/domain/Face";
@@ -27,16 +27,16 @@ type OrchestratorRoute = { readonly kind: "tab"; readonly agent: string; readonl
 /** Which orchestrator and tab a path after /orchestrator/ is: a tab alone is the default orchestrator's. */
 function orchestratorPath(rest: string): OrchestratorRoute {
   const [first = "", second = ""] = rest.split("/").map(decodeURIComponent);
-  if (first === "trajectory") return { kind: "redirect", agent: defaultOrchestrator };
-  if (second === "trajectory") return { kind: "redirect", agent: first || defaultOrchestrator };
+  if (first === "trajectory") return { kind: "redirect", agent: DEFAULT_ORCHESTRATOR };
+  if (second === "trajectory") return { kind: "redirect", agent: first || DEFAULT_ORCHESTRATOR };
   const tabOf = (value: string): Tab => tabs.find((x) => x.id === value)?.id ?? "memory";
-  if (!first || tabs.some((x) => x.id === first)) return { kind: "tab", agent: defaultOrchestrator, tab: tabOf(first) };
+  if (!first || tabs.some((x) => x.id === first)) return { kind: "tab", agent: DEFAULT_ORCHESTRATOR, tab: tabOf(first) };
   return { kind: "tab", agent: first, tab: tabOf(second) };
 }
 
 /** The page of an orchestrator's tab. */
 const orchestratorHref = (agent: string, tab: Tab = "memory") =>
-  agent === defaultOrchestrator ? `/orchestrator/${tab}` : `/orchestrator/${encodeURIComponent(agent)}/${tab}`;
+  agent === DEFAULT_ORCHESTRATOR ? `/orchestrator/${tab}` : `/orchestrator/${encodeURIComponent(agent)}/${tab}`;
 
 /** `rest` is the path after /orchestrator/. */
 export function OrchestratorPage(props: { rest: string }) {
@@ -52,7 +52,7 @@ function OrchestratorOf(props: { agent: string; tab: Tab }) {
   const router = useRouter();
   const profile = useAgent(() => props.agent);
   // Only the default orchestrator is on the phone: the voice is its.
-  const shown = () => tabs.filter((item) => item.id !== "voice" || props.agent === defaultOrchestrator);
+  const shown = () => tabs.filter((item) => item.id !== "voice" || props.agent === DEFAULT_ORCHESTRATOR);
   const at = () => (shown().some((item) => item.id === props.tab) ? props.tab : "memory");
   const look = () => orchestratorLooks.find((l) => l.id === (profile()?.look.orchestrator ?? "farmer"));
   const head = () => (

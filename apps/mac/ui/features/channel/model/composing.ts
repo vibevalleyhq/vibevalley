@@ -6,7 +6,7 @@ import {
   type ChatMessage,
   type Channel,
   type CollabSlice,
-  defaultOrchestrator,
+  DEFAULT_ORCHESTRATOR,
   type SayRequest,
   type SessionsSlice,
 } from "@vibevalley/protocol";
@@ -120,7 +120,7 @@ export function createComposer(
   const settings = useQuery(settingsQuery);
   const skills = useSkills();
   const readiness = () => ready(settings, undefined)?.readiness;
-  const here = computed(() => channelOf(ways.target().id)?.orchestrator ?? defaultOrchestrator);
+  const here = computed(() => channelOf(ways.target().id)?.orchestrator ?? DEFAULT_ORCHESTRATOR);
   const hidden = (kind: Trigger["kind"], found: { readonly start: number } | undefined) => {
     const m = menu();
     return m._tag === "away" || (m._tag === "shut" && found !== undefined && m.at.kind === kind && m.at.start === found.start);

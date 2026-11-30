@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 
 import { definePlugin, defineRule, type ESTree, type Context, type Scope } from "vite-plus/lint/plugins";
 
@@ -214,17 +214,17 @@ const globalDoors = defineRule({
       cast: says(
         "a cast of the global object reads a global nobody declared, so the two sides that share it can drift apart",
         "declare it once in its door (`declare global { interface Window { … } }`) and read `window.x` with that type",
-        "packages/protocol/src/host.ts",
+        "docs/style/code.md",
       ),
       assign: says(
         "Object.assign or defineProperty onto the global object sets a global nobody declared",
         "declare it in its door and set it by its name (`window.x = …`)",
-        "packages/protocol/src/host.ts",
+        "docs/style/code.md",
       ),
       declare: says(
         "a global is a contract between two worlds (a page and its shell, a test and the program it drives), declared in one place",
         "move this declaration into the door that owns it, or list a new door in vite.config.ts with `{ door: true }`",
-        "packages/protocol/src/host.ts",
+        "docs/style/code.md",
       ),
     },
     // { door: true } in a door file: it may declare globals.
@@ -1564,6 +1564,183 @@ const nshScrollHorizontalFlexRow = defineRule({
   },
 });
 
+const unwrapChain = (node: AstNode | null | undefined): AstNode | null | undefined => {
+  let cur = unwrapTypeExpr(node);
+  while (cur?.type === "ChainExpression") cur = unwrapTypeExpr(cur.expression);
+  return cur;
+};
+
+const isStringifyCall = (node: AstNode | null | undefined): boolean => {
+  const cur = unwrapChain(node);
+  if (cur?.type !== "CallExpression") return false;
+  const callee = unwrapChain(cur.callee);
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "JSON" &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "stringify"
+  );
+};
+
+/** What a `const` name is bound to, when it is bound exactly once; a `let` or a parameter has no one value. */
+function constInit(name: string, at: AstNode, context: Context): AstNode | null | undefined {
+  for (let scope: Scope | null = context.sourceCode.getScope(at); scope; scope = scope.upper) {
+    const variable = scope.set.get(name);
+    if (!variable) continue;
+    const def = variable.defs[0];
+    if (variable.defs.length !== 1 || def?.type !== "Variable") return undefined;
+    const { node, parent } = def;
+    if (parent?.type !== "VariableDeclaration" || parent.kind !== "const" || node.type !== "VariableDeclarator") return undefined;
+    return node.init;
+  }
+  return undefined;
+}
+
+/** `() => JSON.stringify(x)`, or a function whose last statement returns one: the body of a `computed`. */
+function returnsStringify(node: AstNode | undefined): boolean {
+  const fn = unwrapChain(node);
+  if (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") return false;
+  const body = fn.body;
+  if (body?.type !== "BlockStatement") return isStringifyCall(body);
+  const last = body.body.at(-1);
+  return last?.type === "ReturnStatement" && isStringifyCall(last.argument);
+}
+
+/**
+ * The value is a JSON string made right here: `JSON.stringify(x)` (through `?:` and `&&`/`||`), or one hop through a
+ * `const` bound to one, either directly (`const json = JSON.stringify(x)`) or as a derivation read by calling it
+ * (`const json = computed(() => JSON.stringify(x))`, then `json()`).
+ */
+function stringified(node: AstNode | null | undefined, context: Context, hop = false): boolean {
+  const cur = unwrapChain(node);
+  if (!cur) return false;
+  if (isStringifyCall(cur)) return true;
+  if (cur.type === "ConditionalExpression") return stringified(cur.consequent, context, hop) || stringified(cur.alternate, context, hop);
+  if (cur.type === "LogicalExpression") return stringified(cur.left, context, hop) || stringified(cur.right, context, hop);
+  if (hop) return false;
+  if (cur.type === "Identifier") return stringified(constInit(cur.name, cur, context), context, true);
+  if (cur.type !== "CallExpression" || cur.arguments.length > 0) return false;
+  const callee = unwrapChain(cur.callee);
+  if (callee?.type !== "Identifier") return false;
+  const init = unwrapChain(constInit(callee.name, callee, context));
+  return init?.type === "CallExpression" && returnsStringify(init.arguments[0]);
+}
+
+const bridgeGetter = /^(?:coreBridge|get\w*CoreBridge)$/u;
+
+/** `coreBridge()` (or a page's own `getXCoreBridge()`), or a `const` holding what it returned. */
+function isBridgeHandle(node: AstNode | null | undefined, context: Context, hop = false): boolean {
+  const cur = unwrapChain(node);
+  if (cur?.type === "CallExpression") {
+    const callee = unwrapChain(cur.callee);
+    return callee?.type === "Identifier" && bridgeGetter.test(callee.name);
+  }
+  return !hop && cur?.type === "Identifier" && isBridgeHandle(constInit(cur.name, cur, context), context, true);
+}
+
+// ratchet: Wave 3/4 removes these. Each still hands the native side a string it made with JSON.stringify; delete its
+// entry when the file stops (the test fails on an entry whose file is gone or no longer stringifies).
+export const stringifyBoomerangAllowed = new Set([
+  "apps/mac/ui/design/compareModel.ts",
+  "apps/mac/ui/features/note/WhiteboardView.tsx",
+  "apps/mac/ui/features/note/doc/SvgArtifactBlockView.tsx",
+  "apps/mac/ui/features/note/doc/WidgetBlockView.tsx",
+]);
+
+const noBridgeStringifyBoomerang = defineRule({
+  meta: {
+    messages: {
+      bridge: says(
+        "a `JSON.stringify` handed to the native core bridge is a boomerang: the page serializes what Rust already had, only for Rust to parse it straight back, on the UI thread on every call",
+        "read the field already projected onto the slice (crates/core/src/projection.rs) or pass the few primitives the bridge needs; a derivation over whole lists belongs in the Rust projection, not in a per-render bridge call",
+        "docs/architecture.md",
+      ),
+      attr: says(
+        "a `JSON.stringify` handed to a native `<{{tag}}>` is a boomerang: the page serializes the value, the native view parses it straight back, on every change",
+        "give the native view the typed slice field or the few values it draws, or let Rust project the payload once; never rebuild a JSON string per render",
+        "docs/architecture.md",
+      ),
+    },
+  },
+  create(context) {
+    if (stringifyBoomerangAllowed.has(relative(repo, context.filename).replaceAll("\\", "/"))) return {};
+    return {
+      CallExpression(node) {
+        const callee = unwrapChain(node.callee);
+        if (callee?.type !== "MemberExpression" || !isBridgeHandle(callee.object, context)) return;
+        for (const arg of node.arguments) if (stringified(arg, context)) context.report({ node: arg, messageId: "bridge" });
+      },
+      JSXAttribute(node) {
+        if (node.parent.type !== "JSXOpeningElement" || node.value?.type !== "JSXExpressionContainer") return;
+        const tag = jsxOpeningTagName(node.parent);
+        if (tag === undefined || !/^Vv[A-Z]/u.test(tag)) return;
+        if (stringified(node.value.expression, context)) context.report({ node, messageId: "attr", data: { tag } });
+      },
+    };
+  },
+});
+
+const canceledWords = ["canceled", "cancelled"];
+
+const noHardcodedClosedStatuses = defineRule({
+  meta: {
+    messages: {
+      closed: says(
+        'naming both "done" and "canceled" (in a list or a chain of comparisons) restates which issue statuses are closed, a rule Rust owns, and drifts the day a status is added',
+        "call isClosedIssueStatus from @vibevalley/protocol/rules, or use ISSUE_STATUS_ORDER / ISSUE_STATUS_SPECS from @vibevalley/protocol (generated from the Rust contract), instead of writing the statuses out",
+        "packages/protocol/src/rules/issues.ts",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      ArrayExpression(node) {
+        const words = new Set<string>();
+        for (const element of node.elements) {
+          const value = unwrapTypeExpr(element);
+          if (value?.type === "Literal" && typeof value.value === "string") words.add(value.value);
+        }
+        if (words.has("done") && canceledWords.some((w) => words.has(w))) context.report({ node, messageId: "closed" });
+      },
+      LogicalExpression(node) {
+        // `s === "done" || s === "canceled"` and `s !== "done" && s !== "canceled"` restate the same set, anywhere in a chain.
+        const op = node.operator === "||" ? "===" : node.operator === "&&" ? "!==" : undefined;
+        if (op === undefined || (node.parent.type === "LogicalExpression" && node.parent.operator === node.operator)) return;
+        const wordsBySubject = new Map<string, Set<string>>();
+        for (const operand of logicalChain(node, node.operator)) {
+          const cmp = statusComparison(operand, op, context);
+          if (cmp === undefined) continue;
+          const words = wordsBySubject.get(cmp.subject) ?? new Set<string>();
+          words.add(cmp.word);
+          wordsBySubject.set(cmp.subject, words);
+        }
+        for (const words of wordsBySubject.values()) {
+          if (words.has("done") && canceledWords.some((w) => words.has(w))) {
+            context.report({ node, messageId: "closed" });
+            return;
+          }
+        }
+      },
+    };
+  },
+});
+
+function logicalChain(node: AstNode, operator: string): AstNode[] {
+  if (node.type !== "LogicalExpression" || node.operator !== operator) return [node];
+  return [...logicalChain(node.left, operator), ...logicalChain(node.right, operator)];
+}
+
+/** `subject op "word"` (either side), as source text; `*.state` is the stage kind, a different enum from the issue status. */
+function statusComparison(node: AstNode, op: string, context: Context): { subject: string; word: string } | undefined {
+  if (node.type !== "BinaryExpression" || node.operator !== op) return undefined;
+  const [lit, other] = node.right.type === "Literal" ? [node.right, node.left] : [node.left, node.right];
+  if (lit.type !== "Literal" || typeof lit.value !== "string") return undefined;
+  if (other.type === "MemberExpression" && other.property.type === "Identifier" && other.property.name === "state") return undefined;
+  return { subject: context.sourceCode.getText(other), word: lit.value };
+}
+
 export default definePlugin({
   meta: { name: "vibevalley" },
   rules: {
@@ -1595,5 +1772,7 @@ export default definePlugin({
     "nsh-keymap-no-text-signal": nshKeymapNoTextSignal,
     "tooltip-repeats-label": tooltipRepeatsLabel,
     "icon-button-needs-tooltip": iconButtonNeedsTooltip,
+    "no-bridge-stringify-boomerang": noBridgeStringifyBoomerang,
+    "no-hardcoded-closed-statuses": noHardcodedClosedStatuses,
   },
 });

@@ -1,19 +1,18 @@
 import "../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { RuntimeInfo, SessionEvent } from "@vibevalley/protocol";
+import type { RuntimeInfo, SessionEvent, SessionWatchEvent } from "@vibevalley/protocol";
+import { sessionId } from "@vibevalley/protocol/schema";
+import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { setCoreBridgeForTest } from "../infra/rich";
-import { setTransport, transport } from "../infra/transport";
+import { link, setLink } from "../infra/transport";
 import {
   clampThoughtLevel,
-  computeTelemetry,
   defaultThoughtLevelFor,
-  extractToolTarget,
   fetchWorkspaceRuntimes,
   formatDurationMs,
   formatTokens,
-  formatToolDetails,
   parseBoardTokens,
   preferredModelFor,
   setWorkspaceConfig,
@@ -42,35 +41,10 @@ test("thin chatSession bindings forward to Rust VvCore bridge cleanly", () => {
   expect(thinkingPreview("a".repeat(20), 10)).toBe("aaaaaaaaa…");
 
   const restore = setCoreBridgeForTest({
-    extractToolTarget: () => JSON.stringify({ path: "src/lib.rs", line: 42, canDiff: true }),
-    parseBoardTokens: () => JSON.stringify([{ kind: "mention", value: "@verifier" }]),
-    formatToolDetails: () => JSON.stringify({ headline: "$ cargo test", formattedInput: "$ cargo test", outputLines: 2 }),
-    projectChatSession: () =>
-      JSON.stringify({
-        visibleSteps: [],
-        feedItems: [],
-        toolEntries: [],
-        telemetry: {
-          cachedRead: 62_400,
-          uncachedInput: 13_600,
-          totalInput: 76_000,
-          output: 6_800,
-          reasoning: 2_100,
-          contextUsed: 76_000,
-          contextWindow: 200_000,
-          contextPct: 38,
-          cacheHitPct: 82,
-          turns: 1,
-          toolCount: 1,
-          hasData: true,
-        },
-      }),
+    parseBoardTokens: () => [{ kind: "mention", value: "@verifier" }],
   });
   try {
-    expect(extractToolTarget(step(1, "tool/call", { action: "edit_file" }))).toEqual({ path: "src/lib.rs", line: 42, canDiff: true });
     expect(parseBoardTokens("@verifier")).toEqual([{ kind: "mention", value: "@verifier" }]);
-    expect(formatToolDetails(step(2, "tool/call", { action: "run_command" })).headline).toBe("$ cargo test");
-    expect(computeTelemetry([]).contextPct).toBe(38);
   } finally {
     restore();
   }
@@ -224,21 +198,21 @@ test("preferredModelFor, defaultThoughtLevelFor, and clampThoughtLevel select an
 });
 
 test("fetchWorkspaceRuntimes returns server preset labels without hardcoded fallback runtimes", async () => {
-  const prev = transport();
+  const prev = link();
   try {
-    setTransport({
+    setLink({
       ...prev,
       call: async () => ({ bizCode: 100009, message: "unavailable" }),
     });
     expect(await fetchWorkspaceRuntimes()).toEqual([]);
 
-    setTransport({
+    setLink({
       ...prev,
       call: async () => ({ bizCode: 0, message: "ok", data: [] }),
     });
     expect(await fetchWorkspaceRuntimes()).toEqual([]);
 
-    setTransport({
+    setLink({
       ...prev,
       call: async () => ({
         bizCode: 0,
@@ -259,46 +233,40 @@ test("fetchWorkspaceRuntimes returns server preset labels without hardcoded fall
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: "custom-engine", name: "Custom Engine", available: true });
   } finally {
-    setTransport(prev);
+    setLink(prev);
   }
 });
 
-test("regression: setWorkspaceConfig and watchWorkspaceSession log and report malformed payloads", async () => {
-  const prev = transport();
-  const origConsoleError = console.error;
-  const logged: unknown[][] = [];
-  console.error = (...args: unknown[]) => {
-    logged.push(args);
-  };
-
+test("regression: setWorkspaceConfig reports a refusal's reason, and watchWorkspaceSession hands trusted bridge frames on as they come", async () => {
+  const prev = link();
   try {
-    let pushWatchFrame: ((raw: unknown) => void) | undefined;
-    setTransport({
+    let pushWatchFrame: ((event: SessionWatchEvent) => void) | undefined;
+    setLink({
       ...prev,
-      call: async () => ({ bizCode: 0, message: "ok", data: { unexpected: true } }),
-      subscribe: (_channel, _payload, onData) => {
-        pushWatchFrame = onData;
+      call: async () => ({ bizCode: 100005, message: "no such session" }),
+      subscribe: (name, _payload, onData) => {
+        if (name === "session.watch") pushWatchFrame = onData;
         return () => {};
       },
     });
 
-    const configResult = await setWorkspaceConfig("sess-bad", { model: "deepseek-chat" });
-    expect(configResult.ok).toBe(false);
-    if (!configResult.ok) {
-      expect(configResult.reason.length).toBeGreaterThan(0);
-    }
-    expect(logged).toHaveLength(1);
-    expect(String(logged[0]?.[0])).toContain("session.setConfig");
+    expect(await setWorkspaceConfig("sess-bad", { model: "deepseek-chat" })).toEqual({ ok: false, reason: "no such session" });
 
     const received: unknown[] = [];
     const stop = watchWorkspaceSession("sess-bad", (ev) => received.push(ev));
-    pushWatchFrame?.({ kind: "not-a-valid-watch-event" });
+    const hello = step(1, "assistant/message", { text: "hello" });
+    const event: SessionWatchEvent = {
+      kind: "event",
+      session: sessionId("sess-bad"),
+      event: hello,
+      delta: { visible: { from: 0, steps: [hello] }, feed: { from: 0, items: [] }, tools: { from: 0, entries: [] }, telemetry: EMPTY_CHAT.telemetry },
+    };
+    pushWatchFrame?.(event);
     stop();
-    expect(received).toHaveLength(0);
-    expect(logged).toHaveLength(2);
-    expect(String(logged[1]?.[0])).toContain("session.watch");
+    // The bridge is trusted: the frame arrives as the same object, not re-decoded or copied.
+    expect(received).toEqual([event]);
+    expect(received[0]).toBe(event);
   } finally {
-    console.error = origConsoleError;
-    setTransport(prev);
+    setLink(prev);
   }
 });

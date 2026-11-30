@@ -456,6 +456,7 @@ const baseSnapFor = (n: Note, sheetId?: string, viewId?: string): BaseViewSnapsh
       { id: "v_board", name: "Board", kind: "board", groupBy: "c_status" },
     ],
     columns: baseColumns,
+    primaryColumnId: "c_title",
     rows: initialBaseRows,
     groups: [],
     summaries: [],

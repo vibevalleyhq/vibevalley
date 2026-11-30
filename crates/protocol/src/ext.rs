@@ -6,10 +6,33 @@ use crate::contract::*;
 /// Unix milliseconds.
 pub type Millis = i64;
 
+/// The orchestrator profile every place has.
 pub const DEFAULT_ORCHESTRATOR: &str = "orchestrator";
+/// The runtime the orchestrator runs on.
 pub const ORCHESTRATOR_RUNTIME: &str = "vibevalley";
+/// The mention that reaches everyone in a channel.
 pub const EVERYONE: &str = "everyone";
+/// The local user as a participant.
+pub const LOCAL_USER_PARTICIPANT: &str = "user:self";
+/// An agent's memories past this go, the longest unused first.
+pub const MEMORY_KEEP: usize = 300;
+/// The percent of a quota window still left below which a runtime is nearly out: the farm warns, and the
+/// orchestrator sends someone else if it can.
+pub const QUOTA_LOW: f64 = 15.0;
 pub const MAX_RUNNING: usize = 6;
+
+/// The constants above that the page reads too, as (name, JSON value) for `common/shapes.gen.ts`.
+#[cfg(feature = "ts-gen")]
+pub(crate) fn ts_constants() -> Vec<(&'static str, serde_json::Value)> {
+    vec![
+        ("DEFAULT_ORCHESTRATOR", DEFAULT_ORCHESTRATOR.into()),
+        ("ORCHESTRATOR_RUNTIME", ORCHESTRATOR_RUNTIME.into()),
+        ("EVERYONE", EVERYONE.into()),
+        ("LOCAL_USER_PARTICIPANT", LOCAL_USER_PARTICIPANT.into()),
+        ("MEMORY_KEEP", MEMORY_KEEP.into()),
+        ("QUOTA_LOW", QUOTA_LOW.into()),
+    ]
+}
 
 impl Actor {
     pub fn is_human(&self) -> bool {

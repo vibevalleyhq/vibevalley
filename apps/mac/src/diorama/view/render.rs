@@ -10,6 +10,7 @@ use super::super::scene::DioramaAction;
 use super::hud::{app_dark, diorama_loading_overlay, motion_enabled, phone_overlay_size};
 use super::{DioramaEvent, DioramaView, SceneState};
 use crate::hosted::{HostedEvent, HostedView};
+use vibevalley_protocol::{HostFarmCalls, HostFarmPhoneParams, host_frames};
 
 impl DioramaView {
     fn overlay(&mut self, name: &'static str, request: Value, window: &mut Window, cx: &mut Context<Self>) -> (Entity<HostedView>, Subscription) {
@@ -85,20 +86,25 @@ impl DioramaView {
         }
         let SceneState::Ready(d) = &self.scene else { return };
         let phone = &d.phone;
-        let calls = json!({
-            "open": phone.open,
-            "narrow": d.view_size.0 - 16.0 < 640.0,
-            "ringing": phone.ringing,
-            "missed": phone.missed(&d.frame.inbox).collect::<Vec<_>>(),
-            "log": phone.log,
-        });
+        let calls = HostFarmCalls {
+            open: phone.open,
+            narrow: d.view_size.0 - 16.0 < 640.0,
+            ringing: phone.ringing.clone(),
+            missed: phone.missed(&d.frame.inbox).cloned().collect(),
+            log: phone.log.iter().cloned().collect(),
+        };
         let unfolded = phone.unfolded;
         let open = phone.open;
         if self.phone.is_none() && open {
-            self.phone = Some(self.overlay("farm-phone", json!({ "calls": calls, "unfolded": unfolded }), window, cx));
+            let params = HostFarmPhoneParams {
+                unfolded,
+                calls: calls.clone(),
+            };
+            let params = serde_json::to_value(params).expect("HostFarmPhoneParams serializes");
+            self.phone = Some(self.overlay("farm-phone", params, window, cx));
         }
         if let Some((view, _)) = &self.phone {
-            view.update(cx, |v, cx| v.push("calls", calls, cx));
+            view.update(cx, |v, cx| v.push::<host_frames::Calls>(&calls, cx));
         }
     }
 
@@ -145,7 +151,8 @@ impl DioramaView {
                     d.phone.unfolded = true;
                 }
                 if let Some((phone, _)) = &self.phone {
-                    phone.update(cx, |v, cx| v.push("unfold", json!(self.taps.len()), cx));
+                    let taps = u32::try_from(self.taps.len()).unwrap_or(u32::MAX);
+                    phone.update(cx, |v, cx| v.push::<host_frames::Unfold>(&taps, cx));
                 }
             }
             DioramaAction::FocusedBuilding | DioramaAction::None => {}

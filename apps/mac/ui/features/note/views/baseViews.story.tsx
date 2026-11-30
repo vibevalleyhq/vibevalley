@@ -7,6 +7,7 @@ import {
   type BaseColumnMutateRequest,
   type BaseRowMutateRequest,
   type BaseRunAgentColumnRequest,
+  type BaseTimelineSpan,
   type BaseUpsertRowRequest,
   type BaseViewMutateRequest,
   type BaseViewSnapshot,
@@ -27,7 +28,7 @@ import { Button } from "../../../design/Button";
 import { createSlices, SlicesContext } from "../../../infra/frame";
 import { QueryProvider } from "../../../infra/query";
 import { pageRegistry, RegistryContext } from "../../../infra/state/atom";
-import { setTransport } from "../../../infra/transport";
+import { setLink } from "../../../infra/transport";
 import { CollabToolbar } from "../CollabToolbar";
 import { HistoryPanel } from "../HistoryPanel";
 import { NoteDirectoryView } from "../NoteDirectoryView";
@@ -178,6 +179,7 @@ const initialSnapshot: BaseViewSnapshot = {
       agentConfig: { promptTemplate: "Review {{Title}}" },
     },
   ],
+  primaryColumnId: "c_title",
   rows: [
     {
       id: "r1",
@@ -230,11 +232,23 @@ const initialSnapshot: BaseViewSnapshot = {
     },
   ],
   groups: [
-    { key: "todo", label: "Todo", rowIds: ["r2"], count: 1 },
-    { key: "doing", label: "Doing", rowIds: ["r1"], count: 1 },
+    { key: "todo", label: "Todo", rowIds: ["r2"], count: 1, cell: { _tag: "text", value: "todo" } },
+    { key: "doing", label: "Doing", rowIds: ["r1"], count: 1, cell: { _tag: "text", value: "doing" } },
   ],
   summaries: [{ columnId: "c_score", op: "sum", value: "30" }],
   totalRows: 2,
+};
+
+// What the server's project_base_timeline returns for the two seeded rows, at both scales.
+const STORY_TIMELINE_SPAN: BaseTimelineSpan = {
+  dateColumnId: "c_due",
+  minMs: Date.UTC(2026, 10, 20),
+  maxMs: Date.UTC(2026, 10, 27),
+  ticks: [{ key: "tick-0", label: "11/20", leftPct: 0 }],
+  bars: [
+    { rowId: "r1", startMs: Date.UTC(2026, 10, 20), endMs: Date.UTC(2026, 10, 23), leftPct: 0, widthPct: 42 },
+    { rowId: "r2", startMs: Date.UTC(2026, 10, 22), endMs: Date.UTC(2026, 10, 25), leftPct: 28, widthPct: 42 },
+  ],
 };
 
 const filesStore = new Map<string, Map<string, NoteFileContent>>([
@@ -384,7 +398,7 @@ const toMeta = (f: NoteFileContent): NoteFileMeta => ({
   updatedAt: f.updatedAt,
 });
 
-setTransport({
+setLink({
   call: async (op, payload) => {
     const p = (payload ?? {}) as Record<string, unknown>;
     if (op === "agent.list") {
@@ -484,8 +498,8 @@ setTransport({
   },
   slice: (kind, listener) => {
     queueMicrotask(() => {
-      if (kind === "sessions") (listener as (d: unknown) => void)({ seq: 1, sessions: [], machines: [] });
-      if (kind === "board") (listener as (d: unknown) => void)({ seq: 1, issues: ISSUES });
+      if (kind === "sessions") listener({ seq: 1, sessions: [], machines: [] });
+      if (kind === "board") listener({ seq: 1, issues: ISSUES });
     });
     return () => {};
   },
@@ -647,10 +661,20 @@ function BaseViewsBench() {
                       const cur = snap();
                       const matched = cur.views.find((v) => v.id === viewId || v.kind === viewId);
                       if (matched) {
-                        snap.set({ ...cur, activeSheetId: sheetId, activeViewId: matched.id, activeViewKind: matched.kind, activeView: matched });
+                        const { groupColumnId: _group, timeline: _timeline, ...rest } = cur;
+                        snap.set({
+                          ...rest,
+                          activeSheetId: sheetId,
+                          activeViewId: matched.id,
+                          activeViewKind: matched.kind,
+                          activeView: matched,
+                          ...(matched.groupBy !== undefined ? { groupColumnId: matched.groupBy } : {}),
+                          ...(matched.kind === "timeline" ? { timeline: { week: STORY_TIMELINE_SPAN, month: STORY_TIMELINE_SPAN } } : {}),
+                        });
                       }
                       lastEvent.set(`selectView:${sheetId}:${viewId}`);
                     }}
+                    onSearch={(q) => lastEvent.set(`search:${q}`)}
                     onUpsertRow={handleUpsert}
                     onMutateColumn={handleMutateColumn}
                     onMutateView={handleMutateView}

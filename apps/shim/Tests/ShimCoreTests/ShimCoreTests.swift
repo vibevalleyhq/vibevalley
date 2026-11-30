@@ -270,6 +270,7 @@ import Testing
     #expect(first.set(key: "note", value: "hello </script>") == true)
     #expect(first.set(key: "", value: "ignored") == false)
     #expect(first.set(key: "huge", value: String(repeating: "x", count: AppletStorage.maxBytes + 1)) == false)
+    first.flush()
 
     let reloaded = AppletStorage(fileURL: file)
     #expect(reloaded.snapshot() == ["theme": "dark", "note": "hello </script>"])
@@ -280,11 +281,31 @@ import Testing
     #expect(script.contains("window.vvStore"))
 
     reloaded.remove(key: "theme")
+    reloaded.flush()
     let afterRemove = AppletStorage(fileURL: file)
     #expect(afterRemove.snapshot() == ["note": "hello </script>"])
 
     afterRemove.clear()
+    afterRemove.flush()
     let afterClear = AppletStorage(fileURL: file)
     #expect(afterClear.snapshot().isEmpty)
+  }
+
+  @Test func coalescesDebouncedWritesOntoBackgroundQueue() async throws {
+    let tmp = FileManager.default.temporaryDirectory
+      .appendingPathComponent("vv-applet-debounce-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let file = tmp.appendingPathComponent("store.json")
+
+    let storage = AppletStorage(fileURL: file, flushDelay: 0.04)
+    #expect(storage.set(key: "k1", value: "v1") == true)
+    #expect(storage.set(key: "k2", value: "v2") == true)
+    #expect(storage.set(key: "k1", value: "v3") == true)
+    // Debounced: not synchronously flushed on caller thread.
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+
+    try await Task.sleep(for: .milliseconds(120))
+    let reloaded = AppletStorage(fileURL: file)
+    #expect(reloaded.snapshot() == ["k1": "v3", "k2": "v2"])
   }
 }

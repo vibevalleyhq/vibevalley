@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { Issue, IssueId, SliceBundle } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { type BoardCard, cardLook, cardMove, cardUrgencyTone } from "../model/cards";
 
@@ -15,7 +16,7 @@ function makeUnsentIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; n
     description: "Verify unsent external-MCP workflow transitions and interactive criteria checklist.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "backlog",
-    moves: ["todo", "in_progress", "in_review", "done", "canceled"],
+    moves: movesFrom("backlog", ["todo", "in_progress", "in_review", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
     criteria: ["Check status transition", "[x] Existing checked item"],
@@ -41,8 +42,8 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
   };
   expect(cardMove(manualTodo, "in_progress")).toBe("track");
   expect(cardMove(manualTodo, "in_review")).toBe("track");
-  expect(cardMove(manualTodo, "done")).toBe("close");
-  expect(cardMove(manualTodo, "canceled")).toBe("close");
+  expect(cardMove(manualTodo, "done")).toBe("complete");
+  expect(cardMove(manualTodo, "canceled")).toBe("drop");
   expect(cardMove(manualTodo, "todo")).toBe("start");
 
   const assignedTodo: BoardCard = {
@@ -78,15 +79,15 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
       number: 53,
       title: "Waiting review",
       status: "in_review",
-      moves: ["backlog", "todo", "in_progress", "done", "canceled"],
+      moves: movesFrom("in_review", ["backlog", "todo", "in_progress", "done", "canceled"]),
       stage: { state: "reviewing", acts: [] },
     }),
   };
   expect(cardMove(waitingTodo, "backlog")).toBe("track");
   expect(cardMove(waitingTodo, "todo")).toBe("track");
   expect(cardMove(waitingTodo, "in_progress")).toBe("track");
-  expect(cardMove(waitingTodo, "done")).toBe("close");
-  expect(cardMove(waitingTodo, "canceled")).toBe("close");
+  expect(cardMove(waitingTodo, "done")).toBe("complete");
+  expect(cardMove(waitingTodo, "canceled")).toBe("drop");
   expect(cardUrgencyTone(waitingTodo)).toBeUndefined();
   expect(cardLook(waitingTodo, (id) => id, [waitingTodo.issue], SCENARIO_NOW).flags).not.toContainEqual({
     text: t("shared.stage.reviewing"),
@@ -102,7 +103,7 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
       number: 54,
       title: "Closed manual",
       status: "done",
-      moves: ["backlog", "todo", "in_progress", "in_review", "canceled"],
+      moves: movesFrom("done", ["backlog", "todo", "in_progress", "in_review", "canceled"]),
       stage: { state: "done", acts: [] },
     }),
   };
@@ -119,7 +120,7 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
     number: 34,
     title: "Track external MCP issue workflow",
     status: "in_progress",
-    moves: ["backlog", "todo", "in_review", "done", "canceled"],
+    moves: movesFrom("in_progress", ["backlog", "todo", "in_review", "done", "canceled"]),
     stage: { state: "working", acts: [] },
   });
 

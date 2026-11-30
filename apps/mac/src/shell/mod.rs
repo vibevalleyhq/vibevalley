@@ -97,7 +97,6 @@ pub struct HostChrome {
 /// Transient overlays, companion processes (island/tray), and host-reported diagnostics.
 pub struct NativeOverlays {
     pub(super) island: Option<crate::island::Island>,
-    pub(super) island_client: Option<Arc<vibevalley_server::gateway::bridge::Client>>,
     /// VibeValley's opening over the window until the projects are in (`VIBEVALLEY_NO_OPENING=1` skips it).
     pub launch: Option<Entity<crate::diorama::OpeningView>>,
     pub(super) startup: startup_error::StartupUiState,

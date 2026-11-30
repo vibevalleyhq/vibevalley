@@ -511,12 +511,13 @@ pub enum HostAction {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub enum HostThemeChoice {
     Light,
     Dark,
+    #[default]
     System,
 }
 
@@ -524,7 +525,7 @@ impl HostThemeChoice {
     pub const ALL: [HostThemeChoice; 3] = [HostThemeChoice::Light, HostThemeChoice::Dark, HostThemeChoice::System];
 
     /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             HostThemeChoice::Light => "light",
             HostThemeChoice::Dark => "dark",
@@ -533,12 +534,13 @@ impl HostThemeChoice {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub enum HostMotionChoice {
     Off,
     On,
+    #[default]
     System,
 }
 
@@ -546,7 +548,7 @@ impl HostMotionChoice {
     pub const ALL: [HostMotionChoice; 3] = [HostMotionChoice::Off, HostMotionChoice::On, HostMotionChoice::System];
 
     /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             HostMotionChoice::Off => "off",
             HostMotionChoice::On => "on",
@@ -928,7 +930,7 @@ pub enum HostIslandActivityKind {
     Working,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostIslandGlanceRow {
     pub issue: String,
@@ -943,7 +945,7 @@ pub struct HostIslandGlanceRow {
     pub runtime_icon_path: Option<String>,
     pub activity_kind: HostIslandActivityKind,
     pub activity_detail: String,
-    pub elapsed_sec: Option<u64>,
+    pub since_ms: Option<i64>,
     pub needs_human: bool,
     pub ring_tone: Option<String>,
     pub show_runtime_badge: bool,
@@ -956,7 +958,7 @@ pub struct HostIslandGlanceStrip {
     pub waiting: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostIslandGlance {
     pub working: usize,
@@ -1337,6 +1339,344 @@ pub struct HostPhoneCallLog {
     pub answered: bool,
 }
 
+/// The `host.params` every hosted view opens with: which view, in what locale, motion and connection.
+/// The shell fills `locale`, `motion` and `connectionMode` when the caller leaves them out.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostViewParams {
+    pub view: Option<String>,
+    pub locale: Option<super::Locale>,
+    pub motion: Option<HostMotionChoice>,
+    pub route: Option<String>,
+    pub role: Option<String>,
+    pub assets_dir: Option<String>,
+    pub global_shell: Option<bool>,
+    pub connection_mode: Option<DesktopConnectionMode>,
+}
+
+/// The `host.params` of a workspace chat pane (`workspace-chat`).
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostChatPaneParams {
+    pub tab_id: u64,
+    pub cwd: String,
+    pub repo: Option<String>,
+    pub session_id: String,
+    pub runtime: String,
+    pub title: Option<String>,
+}
+
+/// The `host.params` of a farm form the diorama opens: a plot (`station`) or a helper.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFarmFormParams {
+    pub repo: String,
+    pub station: Option<u32>,
+    pub session: Option<String>,
+    pub issue: Option<String>,
+    pub kind: String,
+    pub helper_id: Option<String>,
+    pub helper_name: Option<String>,
+    pub helper_role: Option<String>,
+    pub agent_id: Option<String>,
+}
+
+/// The farm phone's calls: the one ringing, the missed ones, and the history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFarmCalls {
+    pub open: bool,
+    pub narrow: bool,
+    pub ringing: Option<super::inbox::InboxItem>,
+    pub missed: Vec<super::inbox::InboxItem>,
+    pub log: Vec<HostPhoneCallLog>,
+}
+
+/// The `host.params` of the farm phone overlay (`farm-phone`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFarmPhoneParams {
+    pub unfolded: bool,
+    pub calls: HostFarmCalls,
+}
+
+/// The `host.params` of the devtools view: docked in the window or in its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostDevToolsParams {
+    pub detached: bool,
+}
+
+/// Where the window's traffic lights leave room for the page's title bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostTitleBar {
+    pub top: u32,
+    pub left: u32,
+}
+
+/// One thing the native host can do for a page (`HostInfo::capabilities`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum HostCapability {
+    Notify,
+    Tray,
+    Locale,
+    Reveal,
+    Theme,
+    Motion,
+    Island,
+    Font,
+    Opening,
+    OpenTerminal,
+    OpenUrl,
+    OpenFile,
+    AssetsDir,
+    PlayAudio,
+    ReadFile,
+    CommandLine,
+    PickFile,
+    PickFolder,
+    SaveFile,
+    Update,
+    MossVoice,
+    Applet,
+    CaptureWebView,
+    Vdp,
+}
+
+impl HostCapability {
+    pub const ALL: [HostCapability; 24] = [
+        HostCapability::Notify,
+        HostCapability::Tray,
+        HostCapability::Locale,
+        HostCapability::Reveal,
+        HostCapability::Theme,
+        HostCapability::Motion,
+        HostCapability::Island,
+        HostCapability::Font,
+        HostCapability::Opening,
+        HostCapability::OpenTerminal,
+        HostCapability::OpenUrl,
+        HostCapability::OpenFile,
+        HostCapability::AssetsDir,
+        HostCapability::PlayAudio,
+        HostCapability::ReadFile,
+        HostCapability::CommandLine,
+        HostCapability::PickFile,
+        HostCapability::PickFolder,
+        HostCapability::SaveFile,
+        HostCapability::Update,
+        HostCapability::MossVoice,
+        HostCapability::Applet,
+        HostCapability::CaptureWebView,
+        HostCapability::Vdp,
+    ];
+}
+
+/// The Dynamic Island settings (`host.island`'s answer, and part of `host.info`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostIslandSettings {
+    pub island_enabled: bool,
+    pub island_trigger_mode: HostIslandTriggerMode,
+    pub island_compact_style: HostIslandCompactStyle,
+    pub island_redact_details: bool,
+    pub island_agent_policies: std::collections::BTreeMap<String, HostIslandAgentPolicy>,
+}
+
+/// What the native host is and the settings it keeps (`host.info`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostInfo {
+    pub version: String,
+    pub title_bar: HostTitleBar,
+    pub mono_font: String,
+    pub mono_fonts: Vec<String>,
+    pub terminal_font_size: f32,
+    pub ui_font_size: f32,
+    pub theme: HostThemeChoice,
+    /// The motion in effect: `off` when the environment turns animation off.
+    pub motion: HostMotionChoice,
+    #[serde(flatten)]
+    pub island: HostIslandSettings,
+    pub capabilities: Vec<HostCapability>,
+}
+
+/// The fonts in effect after `host.font`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFontSettings {
+    pub mono_font: String,
+    pub terminal_font_size: f32,
+    pub ui_font_size: f32,
+}
+
+/// The terminal pane `host.openTerminal` opened.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostOpenedTerminal {
+    pub terminal_id: String,
+}
+
+/// Whether `host.saveFile` wrote the copy (`false`: the user canceled the panel).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostSavedFile {
+    pub saved: bool,
+}
+
+/// A local file's bytes (base64), media type and name (`host.readFile`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostFileBytes {
+    pub data: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+}
+
+/// VibeValley's bundled Papertrails assets root (`host.assetsDir`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostAssetsDir {
+    pub path: String,
+}
+
+/// Lowercase hex (`host.sha256`, `host.randomBytes`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostHex {
+    pub hex: String,
+}
+
+/// Why an update has to be installed by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateManual {
+    DiskImage,
+    Translocated,
+    ReadOnly,
+    NoBuild,
+}
+
+/// What kind of failure stopped an update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateFailureKind {
+    Network,
+    RateLimit,
+    Integrity,
+    Signature,
+    Permission,
+    Install,
+    Unknown,
+}
+
+/// The app's own update, as `host.update*` answer and the `update_state` event sends it; `version` is the running one.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "_tag", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum UpdateState {
+    Disabled {
+        version: String,
+    },
+    Idle {
+        version: String,
+        checked_at: Option<i64>,
+    },
+    Checking {
+        version: String,
+    },
+    Downloading {
+        version: String,
+        next: String,
+        percent: u8,
+        downloaded_bytes: u64,
+        total_bytes: u64,
+        speed_bps: Option<u64>,
+    },
+    Verifying {
+        version: String,
+        next: String,
+    },
+    Ready {
+        version: String,
+        next: String,
+        notes: Vec<String>,
+        new_farm: bool,
+        page: String,
+    },
+    Installing {
+        version: String,
+        next: String,
+    },
+    Manual {
+        version: String,
+        next: String,
+        why: UpdateManual,
+        page: String,
+    },
+    Failed {
+        version: String,
+        why: String,
+        kind: Option<UpdateFailureKind>,
+        page: Option<String>,
+    },
+}
+
+/// The devtools frame `devtools_visible`: whether the docked overlay is open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostDevToolsVisibility {
+    pub visible: bool,
+}
+
+/// The devtools frame `inspector`: whether the element picker is on, and what it last hit.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostInspectorFrame {
+    pub inspecting: bool,
+    pub selection: Option<crate::vdp::VdpUiInspectAtResult>,
+}
+
+/// A key the farm phone's game hears released (`farm-key-up`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum HostFarmKey {
+    Down,
+    X,
+}
+
 /// Every `host.*` bridge call answered by the native shell, decoded once at the boundary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1439,58 +1779,9 @@ pub enum HostOp {
 }
 
 impl HostOp {
-    pub const OP_NAMES: &'static [&'static str] = &[
-        "host.info",
-        "host.updateState",
-        "host.updateCheck",
-        "host.updateInstall",
-        "host.cliState",
-        "host.cliInstall",
-        "host.cliRemove",
-        "host.font",
-        "host.notify",
-        "host.tray",
-        "host.locale",
-        "host.reveal",
-        "host.theme",
-        "host.motion",
-        "host.island",
-        "host.opening",
-        "host.openTerminal",
-        "host.openUrl",
-        "host.openFile",
-        "host.pickFile",
-        "host.pickFolder",
-        "host.saveFile",
-        "host.speechState",
-        "host.speechStart",
-        "host.speechStop",
-        "host.asrState",
-        "host.asrStart",
-        "host.asrStop",
-        "host.voiceState",
-        "host.voiceStart",
-        "host.voiceStop",
-        "host.voiceMute",
-        "host.playAudio",
-        "host.playSound",
-        "host.stopAudio",
-        "host.readFile",
-        "host.assetsDir",
-        "host.sha256",
-        "host.randomBytes",
-        "host.qr",
-        "host.appletList",
-        "host.appletInstall",
-        "host.appletUninstall",
-        "host.appletOpen",
-        "host.captureWebView",
-        "host.vdpDiscover",
-        "host.vdpCall",
-    ];
-
+    /// Whether `op` is a host op ([`crate::HOST_ENDPOINTS`]), whatever its payload.
     pub fn is_known_op(op: &str) -> bool {
-        Self::OP_NAMES.contains(&op)
+        crate::host_endpoint(op).is_some()
     }
 
     pub fn op_name(&self) -> &'static str {
@@ -1725,6 +2016,28 @@ crate::typescript::module! {
     HostSpeechAudioPhase,
     HostSpeechAudioState,
     HostPhoneCallLog,
+    HostViewParams,
+    HostChatPaneParams,
+    HostFarmFormParams,
+    HostFarmCalls,
+    HostFarmPhoneParams,
+    HostDevToolsParams,
+    HostTitleBar,
+    HostCapability,
+    HostIslandSettings,
+    HostInfo,
+    HostFontSettings,
+    HostOpenedTerminal,
+    HostSavedFile,
+    HostFileBytes,
+    HostAssetsDir,
+    HostHex,
+    UpdateManual,
+    UpdateFailureKind,
+    UpdateState,
+    HostDevToolsVisibility,
+    HostInspectorFrame,
+    HostFarmKey,
     HostOp];
     aliases: [];
 }
@@ -1988,7 +2301,14 @@ mod tests {
             assert!(HostOp::is_known_op(op));
             seen.insert(op);
         }
-        assert_eq!(seen.len(), HostOp::OP_NAMES.len(), "every HostOp variant must be tested");
+        // The desktop connection ops are host ops the hosted view answers before the shell's HostOp.
+        let shell_ops: Vec<&str> = crate::HOST_ENDPOINTS
+            .iter()
+            .map(|e| e.op)
+            .filter(|op| !op.starts_with("host.connection"))
+            .collect();
+        assert_eq!(seen.len(), shell_ops.len(), "every HostOp variant must be tested");
+        assert!(shell_ops.iter().all(|op| seen.contains(op)), "HostOp and HOST_ENDPOINTS name the same ops");
     }
 
     #[test]
@@ -2149,5 +2469,54 @@ mod tests {
                 agent_policies: Some(policies),
             })
         );
+    }
+
+    #[test]
+    fn host_params_decode_what_the_shell_and_diorama_send() {
+        let view: HostViewParams = serde_json::from_value(json!({
+            "view": "workbench",
+            "locale": "en",
+            "motion": "system",
+            "connectionMode": "remote",
+            "globalShell": true,
+            "route": "/issues",
+            "assetsDir": "/assets",
+            "randomSeed": "ab12",
+            "vdpEnabled": true
+        }))
+        .unwrap();
+        assert_eq!(view.locale, Some(super::super::Locale::En));
+        assert_eq!(view.motion, Some(HostMotionChoice::System));
+        assert_eq!(view.connection_mode, Some(DesktopConnectionMode::Remote));
+        assert_eq!(view.global_shell, Some(true));
+        assert_eq!(serde_json::to_value(HostViewParams::default()).unwrap(), json!({}));
+
+        let chat: HostChatPaneParams = serde_json::from_value(json!({
+            "tabId": 42, "sessionId": "s1", "runtime": "antigravity", "cwd": "/work/vv", "repo": "vv"
+        }))
+        .unwrap();
+        assert_eq!(chat.tab_id, 42);
+        assert_eq!(chat.title, None);
+
+        let helper: HostFarmFormParams = serde_json::from_value(json!({
+            "kind": "helper", "repo": "demo", "helperId": "h1", "helperName": "Fox", "helperRole": "",
+            "agentId": null, "session": null, "issue": null
+        }))
+        .unwrap();
+        assert_eq!(helper.station, None);
+        assert_eq!(helper.agent_id, None);
+        let sow: HostFarmFormParams = serde_json::from_value(json!({ "kind": "sow", "repo": "demo", "station": 3 })).unwrap();
+        assert_eq!(sow.station, Some(3));
+
+        let phone: HostFarmPhoneParams = serde_json::from_value(json!({
+            "unfolded": true,
+            "calls": { "open": false, "narrow": true, "ringing": null, "missed": [], "log": [] }
+        }))
+        .unwrap();
+        assert!(phone.unfolded);
+        assert!(phone.calls.ringing.is_none());
+
+        let devtools: HostDevToolsParams = serde_json::from_value(json!({ "detached": true })).unwrap();
+        assert!(devtools.detached);
     }
 }

@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
 pub use vibevalley_protocol::HostLocalFile as LocalFile;
 pub use vibevalley_protocol::HostLocalFolder as LocalFolder;
 
@@ -48,7 +46,7 @@ pub(crate) fn percent_decode(raw: &str) -> String {
 
 /// A regular file's bytes as base64, with its name and a type guessed from
 /// its extension.
-pub fn read_file(path: &Path) -> Result<Value, String> {
+pub fn read_file(path: &Path) -> Result<vibevalley_protocol::HostFileBytes, String> {
     use base64::Engine as _;
     let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !meta.is_file() {
@@ -59,7 +57,11 @@ pub fn read_file(path: &Path) -> Result<Value, String> {
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let info = file_info(path)?;
-    Ok(serde_json::json!({ "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "type": info.kind, "name": info.name }))
+    Ok(vibevalley_protocol::HostFileBytes {
+        data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        kind: info.kind,
+        name: info.name,
+    })
 }
 
 pub fn folder_info(path: &Path) -> Result<LocalFolder, String> {

@@ -97,7 +97,6 @@
     "unordered": "order key {a} is not before {b}"
   },
   "greeting": "Hey there! What shall we grow today?",
-  "serverAnswered": "the server answered {status}",
   "seconds": "{n} s",
   "minutes": "{n} min",
   "join": {

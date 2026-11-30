@@ -23,16 +23,27 @@ impl SessionEngine {
     }
 
     pub(super) async fn record_async(&self, session: &str, step: Step) {
-        let cwd = self.session_async(session).await.and_then(|s| s.cwd).unwrap_or_default();
-        if let Some(tr) = &self.0.trajectory {
-            tr.step_async(session, &cwd, step.clone()).await;
-        }
-        if !self.0.listeners.lock().is_empty() {
+        let has_listeners = !self.0.listeners.lock().is_empty();
+        let needs_cwd = has_listeners
+            || matches!(
+                &step,
+                Step::Agent(vibevalley_runtime::oar::Event {
+                    kind: vibevalley_runtime::oar::EventKind::ToolCallStarted { .. },
+                    ..
+                })
+            );
+        let cwd = if needs_cwd { self.session_cwd_async(session).await } else { String::new() };
+        if has_listeners {
+            if let Some(tr) = &self.0.trajectory {
+                tr.step_async(session, &cwd, step.clone()).await;
+            }
             self.announce(News::Step {
                 session: session.into(),
                 cwd,
                 step,
             });
+        } else if let Some(tr) = &self.0.trajectory {
+            tr.step_async(session, &cwd, step).await;
         }
     }
 }

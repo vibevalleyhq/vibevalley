@@ -5,7 +5,10 @@ pub mod contract;
 pub mod envelope;
 mod ext;
 pub mod home;
+#[cfg(feature = "host")]
+mod host_api;
 mod native;
+pub mod relay;
 pub mod secret;
 #[cfg(feature = "ts-gen")]
 pub mod typescript;
@@ -15,6 +18,8 @@ pub mod wire;
 pub use contract::*;
 pub use envelope::*;
 pub use ext::*;
+#[cfg(feature = "host")]
+pub use host_api::*;
 pub use native::*;
 pub use secret::Secret;
 pub use vdp::*;

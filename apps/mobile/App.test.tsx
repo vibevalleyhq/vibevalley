@@ -21,6 +21,7 @@ import {
   TOKEN_ACCOUNT_KEY,
   type SecureTokenStore,
 } from "./src/infra/storage";
+import { chatOf } from "./src/test/watch";
 
 const BASE = "http://127.0.0.1:8890";
 const TOKEN = "vv_dev_mobile_test_token";
@@ -192,7 +193,10 @@ const sampleBoardSlice = {
       createdAt: NOW - 120_000,
       blockedBy: [],
       status: "in_review",
-      moves: ["todo", "done"],
+      moves: [
+        { to: "todo", does: "round" },
+        { to: "done", does: "complete" },
+      ],
       deliver: "change",
       findings: [],
       questions: [],
@@ -213,7 +217,10 @@ const sampleBoardSlice = {
       createdAt: NOW - 90_000,
       blockedBy: [],
       status: "in_progress",
-      moves: ["in_review", "done"],
+      moves: [
+        { to: "in_review", does: "track" },
+        { to: "done", does: "complete" },
+      ],
       deliver: "change",
       findings: [],
       questions: [],
@@ -234,7 +241,7 @@ const sampleBoardSlice = {
       createdAt: NOW - 300_000,
       blockedBy: [],
       status: "done",
-      moves: ["todo"],
+      moves: [{ to: "todo", does: "reopen" }],
       deliver: "change",
       findings: [],
       questions: [],
@@ -340,7 +347,7 @@ const sampleSessionWatchEvents = [
     data: {
       kind: "history",
       session: "sess-1",
-      events: [
+      projection: chatOf([
         {
           seq: 1,
           revision: 1,
@@ -350,7 +357,7 @@ const sampleSessionWatchEvents = [
           text: "Running test suite",
           output: "all 42 tests ok",
         },
-      ],
+      ]),
     },
   },
 ];

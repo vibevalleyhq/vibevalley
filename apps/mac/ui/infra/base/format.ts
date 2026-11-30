@@ -58,11 +58,18 @@ export const spentText = (spent: Spent) =>
 /** What a thrown or rejected value says: an Error's message, anything else as text. */
 export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** How long, in round words: rounded relative duration. */
-export function spanText(ms: number) {
+/** How long, in rough words: floored to under a minute, minutes, hours or days. Not the short `spanText` of @vibevalley/protocol/rules. */
+export function roughSpanText(ms: number) {
   const m = Math.floor(Math.max(0, ms) / 60_000);
   if (m < 1) return t("web.base.time.round.underMinute");
   if (m < 60) return t("web.base.time.round.minutes", { m });
   if (m < 60 * 24) return t("web.base.time.round.hours", { h: Math.floor(m / 60) });
   return t("web.base.time.round.days", { d: Math.floor(m / 60 / 24) });
+}
+
+/** Formats a token count compactly (e.g. `62.4k`, `1M`). */
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/u, "")}k`;
+  return String(Math.round(n));
 }

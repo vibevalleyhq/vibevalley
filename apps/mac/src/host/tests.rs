@@ -169,12 +169,9 @@ fn read_file_gives_bytes_name_and_type_and_refuses_folders() {
     let file = dir.path().join("截图 1.png");
     std::fs::write(&file, b"\x89PNG").unwrap();
     let v = read_file(&file).unwrap();
-    assert_eq!(v["type"], "image/png");
-    assert_eq!(v["name"], "截图 1.png");
-    assert_eq!(
-        base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap(),
-        b"\x89PNG"
-    );
+    assert_eq!(v.kind, "image/png");
+    assert_eq!(v.name, "截图 1.png");
+    assert_eq!(base64::engine::general_purpose::STANDARD.decode(&v.data).unwrap(), b"\x89PNG");
     assert!(read_file(dir.path()).is_err());
     assert!(read_file(&dir.path().join("nope")).is_err());
 }

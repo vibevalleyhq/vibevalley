@@ -18,7 +18,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use vibevalley_protocol::{HostOp, Note};
+use vibevalley_protocol::{HostOp, HostTitleBar, Note, host_ops};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, Server, refusal};
 
 use crate::hosted::{BridgeHub, HostedEvent, HostedView};
@@ -782,15 +782,13 @@ fn handle_standalone_host_call(op: HostOp, reply: crate::host_types::Replier, cx
         return;
     }
     let env = match op {
-        HostOp::Info => Envelope::ok(json!({
-            "name": "desktop",
-            "version": crate::env::bundle_version(),
-            "titleBar": { "top": 0, "left": 0 },
-            "terminal": false,
-            "theme": Ui::get(cx).settings.theme.as_str(),
-            "motion": Ui::get(cx).settings.effective_motion().as_str(),
-            "capabilities": ["openUrl", "openFile", "assetsDir", "playAudio", "readFile", "saveFile"],
-        })),
+        HostOp::Info => {
+            use vibevalley_protocol::HostCapability as C;
+            let settings = &Ui::get(cx).settings;
+            let fonts = crate::host::cached_mono_fonts().map(<[String]>::to_vec).unwrap_or_default();
+            let capabilities = vec![C::OpenUrl, C::OpenFile, C::AssetsDir, C::PlayAudio, C::ReadFile, C::SaveFile];
+            Envelope::answer::<host_ops::Info>(crate::host::host_info(settings, &fonts, HostTitleBar { top: 0, left: 0 }, capabilities))
+        }
         HostOp::OpenUrl(req) => match url::Url::parse(&req.url) {
             Ok(parsed) if matches!(parsed.scheme(), "http" | "https" | "mailto") => {
                 cx.open_url(&req.url);
@@ -810,22 +808,24 @@ fn handle_standalone_host_call(op: HostOp, reply: crate::host_types::Replier, cx
         HostOp::AssetsDir => {
             let dir = crate::assets::assets_dir();
             if dir.is_dir() {
-                Envelope::ok(json!({ "path": dir }))
+                Envelope::answer::<host_ops::AssetsDir>(vibevalley_protocol::HostAssetsDir {
+                    path: dir.to_string_lossy().into_owned(),
+                })
             } else {
                 refusal(BizCode::NotFound, "the assets directory is not installed")
             }
         }
         HostOp::PlayAudio(req) => {
-            crate::audio::dispatch(reply, move || crate::audio::play(Path::new(&req.path), req.position.unwrap_or(0.0)));
+            crate::audio::dispatch::<host_ops::PlayAudio>(reply, move || crate::audio::play(Path::new(&req.path), req.position.unwrap_or(0.0)));
             return;
         }
         HostOp::PlaySound(req) => {
             let name = req.name;
-            crate::audio::dispatch(reply, move || crate::audio::play_sound(name));
+            crate::audio::dispatch::<host_ops::PlaySound>(reply, move || crate::audio::play_sound(name));
             return;
         }
         HostOp::StopAudio => {
-            crate::audio::dispatch(reply, || {
+            crate::audio::dispatch::<host_ops::StopAudio>(reply, || {
                 crate::audio::stop();
                 Ok(())
             });
@@ -837,7 +837,7 @@ fn handle_standalone_host_call(op: HostOp, reply: crate::host_types::Replier, cx
                 refusal(BizCode::InvalidInput, "readFile takes an absolute path or a file: URL")
             } else {
                 match crate::host::read_file(Path::new(&path)) {
-                    Ok(val) => Envelope::ok(val),
+                    Ok(bytes) => Envelope::answer::<host_ops::ReadFile>(bytes),
                     Err(e) => refusal(BizCode::InvalidInput, e),
                 }
             }

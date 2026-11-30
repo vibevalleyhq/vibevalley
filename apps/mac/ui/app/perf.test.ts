@@ -14,7 +14,7 @@ import {
 
 import "../infra/polyfill";
 import { createComposer, draftOf, drafts, flushDrafts } from "../features/channel/model/composing";
-import { SessionLogs } from "../features/session/runs";
+import { EMPTY_TRAJECTORY, SessionLogs } from "../features/session/runs";
 import { state as baseState } from "../fixtures/workbench";
 import { useNow } from "../infra/base/dom";
 import {
@@ -96,10 +96,15 @@ function createMockSlicesSource(initial: SliceBundle) {
   };
 }
 
-test("SessionLogs.subscribeRun isolates live updates to the target run", async () => {
+test("SessionLogs.subscribeRun isolates live updates to the target run, reading the server's projection again", async () => {
   let pushLive: ((e: LiveEvent) => void) | undefined;
+  const kept = [makeEvent(1, 1, "run-1"), makeEvent(2, 1, "run-2")];
+  let reads = 0;
   const logs = new SessionLogs(
-    () => Promise.resolve([makeEvent(1, 1, "run-1"), makeEvent(2, 1, "run-2")]),
+    () => {
+      reads += 1;
+      return Promise.resolve({ events: [...kept], hasMore: false, trajectory: EMPTY_TRAJECTORY });
+    },
     (onEvent, connected) => {
       pushLive = onEvent;
       connected();
@@ -107,6 +112,7 @@ test("SessionLogs.subscribeRun isolates live updates to the target run", async (
         pushLive = undefined;
       };
     },
+    queueMicrotask,
   );
 
   const sid = "s1" as SessionId;
@@ -115,15 +121,22 @@ test("SessionLogs.subscribeRun isolates live updates to the target run", async (
   const off1 = logs.subscribeRun(sid, "run-1", (steps) => run1Updates.push(steps));
   const off2 = logs.subscribeRun(sid, "run-2", (steps) => run2Updates.push(steps));
 
-  await Promise.resolve();
-  await Promise.resolve();
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+  await settle();
   expect(run1Updates.at(-1)?.map((s) => s.seq)).toEqual([1]);
   expect(run2Updates.at(-1)?.map((s) => s.seq)).toEqual([2]);
 
   const run1CallsBeforeLive = run1Updates.length;
+  const readsBeforeLive = reads;
+  kept.push(makeEvent(3, 1, "run-2"), makeEvent(4, 1, "run-2"));
   pushLive?.({ type: "event", at: 300, id: sid, activity: makeEvent(3, 1, "run-2") });
   pushLive?.({ type: "event", at: 400, id: sid, activity: makeEvent(4, 1, "run-2") });
+  await settle();
 
+  // Two live events, one read: the burst is gathered, and the page draws what the server projected.
+  expect(reads).toBe(readsBeforeLive + 1);
   expect(run1Updates.length).toBe(run1CallsBeforeLive);
   expect(run2Updates.at(-1)?.map((s) => s.seq)).toEqual([2, 3, 4]);
 

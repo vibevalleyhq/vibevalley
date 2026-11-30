@@ -20,10 +20,9 @@ import { Segmented } from "../../../design/Segmented";
 import { CountPill } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { mix, tone } from "../../../design/tone";
-import { api, reasonOf } from "../../../infra/api";
+import { api, background, reasonOf } from "../../../infra/api";
 import { playAudio } from "../../../infra/attachmentFile";
 import { useInterval } from "../../../infra/base/timer";
-import { transport } from "../../../infra/transport";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { clampNormalizedRect } from "../doc/mediaAnnotationModel";
 import { MediaAnnotationOverlay, MediaAnnotationStage } from "../doc/MediaAnnotationOverlay";
@@ -518,9 +517,7 @@ export function MediaView(props: MediaViewProps) {
   const togglePlayItem = (item: MediaItemModel) => {
     if (activeAudioId() === item.id) {
       activeAudioId.set(undefined);
-      void transport()
-        .call("host.stopAudio", {})
-        .catch(() => {});
+      background(api.host.stopAudio());
       return;
     }
     if (!item.src) return;

@@ -3,7 +3,7 @@ import { describe, expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, type BaseViewSnapshot, type DocBlock, type Issue, type Note } from "@vibevalley/protocol";
+import { LOCAL_USER_PARTICIPANT, type BaseViewSnapshot, type DocBlock, type Issue, type Note } from "@vibevalley/protocol";
 import { issueId, noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -603,7 +603,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
       title: "Review Doc",
       noteType: "doc",
       sortOrder: 0,
-      by: localUserParticipant,
+      by: LOCAL_USER_PARTICIPANT,
       byName: "You",
       version: 1,
       seq: 1,
@@ -616,7 +616,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
       title: "Visual Review Table",
       noteType: "base",
       sortOrder: 1,
-      by: localUserParticipant,
+      by: LOCAL_USER_PARTICIPANT,
       byName: "You",
       version: 1,
       seq: 1,
@@ -638,6 +638,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
         { id: "c_before", name: "现状 Before 图", kind: "media" },
         { id: "c_after", name: "改后 After 验收图", kind: "media" },
       ],
+      primaryColumnId: "c_issue",
       rows: [
         {
           id: "r1",
@@ -875,7 +876,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
       title: "Table UX Spec",
       noteType: "doc",
       sortOrder: 0,
-      by: localUserParticipant,
+      by: LOCAL_USER_PARTICIPANT,
       byName: "You",
       version: 1,
       seq: 1,

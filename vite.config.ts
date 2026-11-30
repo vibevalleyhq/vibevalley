@@ -21,10 +21,12 @@ export default defineConfig({
   // vp dev, build and preview at the root mean the site: the app is Rust (apps/mac), built by cargo.
   defaultPackage: "./apps/site",
   // Checks are tasks here and in each package's vite.config.ts: cached, so a run with nothing changed replays its
-  // result. What writes files (api:client, i18n:gen…) stays a package.json script; Rust checks live in `cargo xtask`.
+  // result. What writes files (i18n:gen…) stays a package.json script; Rust checks live in `cargo xtask`.
   run: {
     tasks: {
       "scripts:test": { command: "vp test run", cache: false },
+      // Acceptance for the Rust-first contract: generated, not hand-written; the bridge trusted; Zod only at the edge.
+      ssot: { command: "vpx scripts/audit/ssot.ts --full", cache: false },
       "docs:verify": [
         "vpx scripts/docs/skills.ts",
         "vpx scripts/docs/doc-links.ts",
@@ -32,9 +34,9 @@ export default defineConfig({
         "vpx scripts/docs/glossary.ts",
         "vpx scripts/gen/i18n.ts check",
         "vpx scripts/gen/capabilities.ts --check",
-        "vpx scripts/gen/api-client.ts --check",
         "vpx scripts/gen/primitives.ts --check",
         "vpx scripts/gen/icons.ts --check",
+        "vpx scripts/gen/rich.ts --check",
       ],
       "site:check": { command: "vp run --filter @vibevalley/site check", cache: false },
       "site:build": { command: "vp run --filter @vibevalley/site build", cache: false },
@@ -304,8 +306,8 @@ export default defineConfig({
         rules: { "vibevalley/global-doors": "error" },
       },
       {
-        // The doors: what a page shares with the shell that hosts it, and QuickJS's polyfill surface.
-        files: ["packages/protocol/src/host.ts", "apps/mac/ui/infra/polyfill.ts"],
+        // The door: QuickJS's polyfill surface (what a page shares with its shell is generated `api.host.*`, not a global).
+        files: ["apps/mac/ui/infra/polyfill.ts"],
         rules: { "vibevalley/global-doors": ["error", { door: true }] },
       },
       {
@@ -337,6 +339,28 @@ export default defineConfig({
         files: ["apps/mac/ui/**/*.tsx"],
         excludeFiles: ["**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**"],
         rules: { "vibevalley/icon-button-needs-tooltip": "error" },
+      },
+      {
+        // A page hands the native side values, not JSON it just made from them (scripts/audit/oxlint-plugin.ts, no-bridge-stringify-boomerang).
+        files: ["apps/mac/ui/**"],
+        excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx", "**/story.tsx", "**/stories/**", "**/fixtures/**"],
+        rules: { "vibevalley/no-bridge-stringify-boomerang": "error" },
+      },
+      {
+        // Which issue statuses are closed is the Rust contract's, read from the protocol rules (no-hardcoded-closed-statuses).
+        files: ["apps/**", "packages/**", "scripts/**"],
+        excludeFiles: [
+          "packages/protocol/src/rules/**",
+          "**/*.gen.ts",
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*.story.tsx",
+          "**/story.tsx",
+          "**/stories/**",
+          "**/fixtures/**",
+          "packages/*/src/testing/**",
+        ],
+        rules: { "vibevalley/no-hardcoded-closed-statuses": "error" },
       },
       {
         // nsh fine-grained reactivity & UI rules across all native UI views (docs/style/nsh-tsx.md; scripts/audit/oxlint-plugin.ts).

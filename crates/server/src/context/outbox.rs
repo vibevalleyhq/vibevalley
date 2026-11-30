@@ -286,16 +286,21 @@ impl Outbox {
     /// Enqueues a typed [`OutboxEvent`] standalone on the write pool using the configured clock.
     pub async fn enqueue_event(&self, event: &OutboxEvent) -> Result<i64, ApiError> {
         let payload_json = event.serialize_payload_json()?;
-        self.service.outbox.enqueue(event.topic(), &payload_json, self.clock.now_ms()).await
+        let id = self.service.outbox.enqueue(event.topic(), &payload_json, self.clock.now_ms()).await?;
+        self.wake();
+        Ok(id)
     }
 
     /// Enqueues a typed [`OutboxEvent`] standalone scheduled for `available_at` (ms).
     pub async fn enqueue_event_at(&self, event: &OutboxEvent, available_at: i64) -> Result<i64, ApiError> {
         let payload_json = event.serialize_payload_json()?;
-        self.service
+        let id = self
+            .service
             .outbox
             .enqueue_at(event.topic(), &payload_json, self.clock.now_ms(), available_at)
-            .await
+            .await?;
+        self.wake();
+        Ok(id)
     }
 
     /// Enqueues a typed [`OutboxEvent`] inside an open write transaction using the configured clock.
@@ -376,49 +381,66 @@ impl Outbox {
                     return;
                 }
 
-                let drained = match outbox.drain_once_inner(outbox.clock.now_ms()).await {
-                    Ok(count) => count,
-                    Err(err) => {
-                        tracing::warn!(error = %err.message, "outbox.drain_once failed");
-                        0
-                    }
-                };
-
-                if cancel.is_cancelled() {
-                    return;
-                }
-
-                if drained as u64 >= outbox.config.batch_size {
-                    tokio::task::yield_now().await;
-                    continue;
-                }
-
-                let wait = match outbox.next_wait_duration(outbox.clock.now_ms()).await {
-                    Ok(d) => d,
+                let now_ms = outbox.clock.now_ms();
+                let next = match outbox.service.outbox.next_pending_at().await {
+                    Ok(next) => next,
                     Err(err) => {
                         tracing::warn!(error = %err.message, "outbox.next_pending_at failed");
-                        outbox.config.poll_interval
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => return,
+                            _ = outbox.notify.notified() => {}
+                            _ = tokio::time::sleep(outbox.config.poll_interval) => {}
+                        }
+                        continue;
                     }
                 };
 
-                tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return,
-                    _ = outbox.notify.notified() => {}
-                    _ = tokio::time::sleep(wait) => {}
+                match next {
+                    Some(available_at) if available_at <= now_ms => {
+                        let drained = match outbox.drain_once_inner(now_ms).await {
+                            Ok(count) => count,
+                            Err(err) => {
+                                tracing::warn!(error = %err.message, "outbox.drain_once failed");
+                                0
+                            }
+                        };
+
+                        if cancel.is_cancelled() {
+                            return;
+                        }
+
+                        if drained as u64 >= outbox.config.batch_size {
+                            tokio::task::yield_now().await;
+                        } else if drained == 0 {
+                            tokio::select! {
+                                biased;
+                                _ = cancel.cancelled() => return,
+                                _ = outbox.notify.notified() => {}
+                                _ = tokio::time::sleep(outbox.config.poll_interval) => {}
+                            }
+                        }
+                    }
+                    Some(available_at) => {
+                        let wait = Duration::from_millis((available_at - now_ms) as u64).min(outbox.config.poll_interval);
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => return,
+                            _ = outbox.notify.notified() => {}
+                            _ = tokio::time::sleep(wait) => {}
+                        }
+                    }
+                    None => {
+                        // Park completely idle without writer-pool polling until a commit or enqueue wakes us.
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => return,
+                            _ = outbox.notify.notified() => {}
+                        }
+                    }
                 }
             }
         });
-    }
-
-    async fn next_wait_duration(&self, current_ms: i64) -> Result<Duration, ApiError> {
-        let next = self.service.outbox.next_pending_at().await?;
-        let wait = match next {
-            Some(available_at) if available_at <= current_ms => Duration::ZERO,
-            Some(available_at) => Duration::from_millis((available_at - current_ms) as u64).min(self.config.poll_interval),
-            None => self.config.poll_interval,
-        };
-        Ok(wait)
     }
 
     /// Claims and dispatches up to `config.batch_size` due rows at `current_ms`.

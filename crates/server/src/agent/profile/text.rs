@@ -8,7 +8,8 @@ use serde::Deserialize;
 use vibevalley_core::rules::{closed_text, phase_text, short_title, slice};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    ActorKind, Changes, Cron, CronWhen, Issue, IssueStatus, IssueTimeline, Priority, RuntimeCapability, RuntimePreset, RuntimeSettings, Session, Spent,
+    ActorKind, Changes, Cron, CronWhen, Issue, IssueStatus, IssueTimeline, Priority, RuntimeCapability, RuntimePreset, RuntimeSettings, Session, SessionOption,
+    Spent,
 };
 
 use crate::context::text::head;
@@ -51,7 +52,7 @@ pub struct PresetSupport {
     #[serde(default)]
     pub steer: bool,
     #[serde(default)]
-    pub refused: BTreeMap<String, String>,
+    pub refused: BTreeMap<SessionOption, String>,
     #[serde(default)]
     pub capabilities: Vec<RuntimeCapability>,
     #[serde(default)]

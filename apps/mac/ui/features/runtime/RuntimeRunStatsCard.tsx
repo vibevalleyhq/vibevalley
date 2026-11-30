@@ -5,8 +5,7 @@ import type { SessionView } from "@vibevalley/protocol";
 
 import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { Quiet } from "../../design/layout";
-import { yuan } from "../../infra/base/format";
-import { formatTokens } from "../../infra/sessionRuns";
+import { yuan, formatTokens } from "../../infra/base/format";
 
 interface RuntimeSessionSummary {
   sessionsCount: number;

@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { List, Scroll, signal, Text, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Session, SessionEvent, SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
@@ -13,9 +13,10 @@ import { Bubble } from "../../design/Tip";
 import { mix, tone } from "../../design/tone";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
+import { createSelector } from "../../infra/base/selector";
 import { createMemo } from "../../infra/solid";
 import { createSessionProjection } from "./events";
-import { collapsedStepSummary, lastTime, localizeCollapsedSummary, projectTrajectory, secondsText, spanTone, tagOf, tokensText } from "./runs";
+import { collapsedStepSummary, lastTime, localizeCollapsedSummary, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import { SubagentProgress } from "./SubagentProgress";
 import { Markable } from "./trajectory/Markable";
 import {
@@ -102,6 +103,7 @@ export function Trajectory(props: {
   const open = signal<ReadonlySet<number>>(new Set());
   const collapsedRuns = signal<ReadonlySet<string>>(new Set());
   const marked = signal<number>();
+  const isMarked = createSelector(() => marked());
   // The messages marked wrong here, by their step: the case's file.
   const wrong = signal<ReadonlyMap<number, string>>(new Map());
   const rowRefs = new Map<number, ViewRef>();
@@ -110,7 +112,7 @@ export function Trajectory(props: {
     const last = props.steps.at(-1)?.time ?? props.now;
     return props.working === true && props.now > last ? props.now : last;
   });
-  const activeProj = createMemo(() => props.trajectory ?? projectTrajectory(props.steps, end()));
+  const activeProj = createMemo(() => props.trajectory ?? EMPTY_TRAJECTORY);
   const shown = createMemo(() => activeProj()?.shown ?? []);
   const errorCount = createMemo(() => shown().filter(isErrorStep).length);
   const hasActiveFilter = createMemo(() => query().trim().length > 0 || stepFilter() !== "all");
@@ -354,38 +356,36 @@ export function Trajectory(props: {
                     </If>
                   </View>
                   <If when={isRunOpen()}>
-                    <View>
-                      <Each of={group().rows} key={(r) => r.step.seq}>
-                        {(r, rowIdx) => {
-                          const hasDivider = () => rowIdx() < group().rows.length - 1;
-                          const row = (reserve?: () => number) => (
-                            <Row
-                              spec={r()}
-                              open={open().has(r().step.seq)}
-                              marked={marked() === r().step.seq}
-                              reserveRight={reserve?.() ?? 0}
-                              refTo={(el) => rowRefs.set(r().step.seq, el)}
-                              onToggle={() => toggle(r().step.seq)}
-                            />
-                          );
-                          return (
-                            <View class={hasDivider() ? "border-b" : ""} style={hasDivider() ? { borderColor: mix("line", 0.45) } : undefined}>
-                              <If when={r().markable ? props.onMarkWrong : undefined} else={row()}>
-                                {(send) => (
-                                  <Markable
-                                    step={r().step.seq}
-                                    send={send()}
-                                    file={wrong().get(r().step.seq)}
-                                    onMarked={(file) => wrong.set(new Map([...wrong(), [r().step.seq, file]]))}
-                                    row={row}
-                                  />
-                                )}
-                              </If>
-                            </View>
-                          );
-                        }}
-                      </Each>
-                    </View>
+                    <List viewport="parent" each={group().rows} keyExtractor={(r) => String(r.step.seq)} estimatedItemSize={40}>
+                      {(r, rowIdx) => {
+                        const hasDivider = () => rowIdx() < group().rows.length - 1;
+                        const row = (reserve?: () => number) => (
+                          <Row
+                            spec={r()}
+                            open={open().has(r().step.seq)}
+                            marked={isMarked(r().step.seq)}
+                            reserveRight={reserve?.() ?? 0}
+                            refTo={(el) => rowRefs.set(r().step.seq, el)}
+                            onToggle={() => toggle(r().step.seq)}
+                          />
+                        );
+                        return (
+                          <View class={hasDivider() ? "border-b" : ""} style={hasDivider() ? { borderColor: mix("line", 0.45) } : undefined}>
+                            <If when={r().markable ? props.onMarkWrong : undefined} else={row()}>
+                              {(send) => (
+                                <Markable
+                                  step={r().step.seq}
+                                  send={send()}
+                                  file={wrong().get(r().step.seq)}
+                                  onMarked={(file) => wrong.set(new Map([...wrong(), [r().step.seq, file]]))}
+                                  row={row}
+                                />
+                              )}
+                            </If>
+                          </View>
+                        );
+                      }}
+                    </List>
                   </If>
                 </View>
               );

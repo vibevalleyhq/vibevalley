@@ -21,7 +21,28 @@
         "canceled": "lost",
         "blockedBy": [],
         "status": "canceled",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "done"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          }
+        ],
         "pullRequest": {
           "url": "https://github.com/vibevalley/vibevalley/pull/4199",
           "number": 4199,
@@ -64,7 +85,28 @@
         "delivered": "none",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "answer",
         "findings": [],
         "questions": [],
@@ -102,7 +144,28 @@
         "delivered": "kept",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -140,7 +203,28 @@
         "delivered": "submitted",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "branch",
         "findings": [],
         "questions": [],
@@ -178,7 +262,28 @@
         "delivered": "pull_request",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "pullRequest": {
           "url": "https://github.com/vibevalley/vibevalley/pull/4201",
           "number": 4201,
@@ -221,7 +326,28 @@
         "delivered": "merged",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -257,7 +383,28 @@
         "createdAt": 1795172843624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -296,7 +443,28 @@
         "parent": "i-edge-family",
         "blockedBy": [],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -335,7 +503,28 @@
         "parent": "i-edge-family",
         "blockedBy": ["i-edge-fam-1"],
         "status": "done",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -374,7 +563,28 @@
         "parent": "i-edge-family",
         "blockedBy": ["i-edge-fam-2"],
         "status": "canceled",
-        "moves": ["backlog", "todo", "in_progress", "in_review", "done"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "revive"
+          },
+          {
+            "to": "todo",
+            "does": "track"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -413,7 +623,28 @@
         "parent": "i-edge-family",
         "blockedBy": ["i-edge-fam-4"],
         "status": "todo",
-        "moves": ["backlog", "in_progress", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "unqueue"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -450,7 +681,28 @@
         "parent": "i-edge-family",
         "blockedBy": ["i-edge-fam-4", "i-edge-fam-5"],
         "status": "backlog",
-        "moves": ["todo", "in_progress", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "todo",
+            "does": "start"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -492,7 +744,28 @@
         "createdAt": 1795194263624,
         "blockedBy": [],
         "status": "backlog",
-        "moves": ["todo", "in_progress", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "todo",
+            "does": "start"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -548,7 +821,28 @@
         "createdAt": 1795192643624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "answer",
         "findings": [],
         "questions": [],
@@ -602,7 +896,24 @@
         "queuedAt": 1795192163624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -664,7 +975,28 @@
         "queuedAt": 1795192043624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -725,7 +1057,28 @@
         "queuedAt": 1795191743624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [
@@ -786,7 +1139,28 @@
         "queuedAt": 1795191443624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -855,7 +1229,24 @@
         "queuedAt": 1795191143624,
         "blockedBy": [],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -922,7 +1313,28 @@
         "queuedAt": 1795190843624,
         "blockedBy": [],
         "status": "in_review",
-        "moves": ["backlog", "todo", "in_progress", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],
@@ -985,7 +1397,28 @@
         "queuedAt": 1795190243624,
         "blockedBy": [],
         "status": "in_review",
-        "moves": ["backlog", "todo", "in_progress", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "answer",
         "findings": [],
         "questions": [],
@@ -1059,7 +1492,28 @@
         "queuedAt": 1795189043624,
         "blockedBy": [],
         "status": "in_review",
-        "moves": ["backlog", "todo", "in_progress", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "branch",
         "reviewedAt": 1795193963624,
         "findings": [],
@@ -1122,7 +1576,28 @@
         "queuedAt": 1795183643624,
         "blockedBy": [],
         "status": "in_review",
-        "moves": ["backlog", "todo", "in_progress", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_progress",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "pullRequest": {
           "url": "https://github.com/vibevalley/vibevalley/pull/4242/commits/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           "number": 4242,
@@ -1209,7 +1684,28 @@
         "parent": "i-edge-family",
         "blockedBy": ["i-edge-fam-2", "i-edge-fam-3"],
         "status": "in_progress",
-        "moves": ["backlog", "todo", "in_review", "done", "canceled"],
+        "moves": [
+          {
+            "to": "backlog",
+            "does": "track"
+          },
+          {
+            "to": "todo",
+            "does": "round"
+          },
+          {
+            "to": "in_review",
+            "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
+        ],
         "deliver": "change",
         "findings": [],
         "questions": [],

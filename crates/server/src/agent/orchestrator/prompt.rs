@@ -15,7 +15,7 @@ use crate::agent::profile::{Profile, text};
 use crate::agent::tool::{Route, held_for};
 
 /// `quotaLow`: a runtime with less left than this is nearly used up.
-const QUOTA_LOW: f64 = 15.0;
+use vibevalley_protocol::QUOTA_LOW;
 
 fn collect_orchestrator_skills(agent_skills_dir: &std::path::Path, user_skills_dir: &std::path::Path, profile: &Profile) -> Vec<SkillInfo> {
     let mut skills = scan_skills(&[agent_skills_dir.to_path_buf(), user_skills_dir.to_path_buf()]);

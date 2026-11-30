@@ -1,9 +1,7 @@
 import { z } from "zod";
 
-import { BizCode } from "@vibevalley/protocol/api";
-
 import type { TagTone } from "../../design/Tag";
-import { hostApi } from "../../infra/bridge";
+import { api, reasonOf } from "../../infra/api";
 
 export interface AttachedRemoteVdp {
   readonly label: string;
@@ -146,15 +144,16 @@ export async function invokeRemoteVdp(
   method: string,
   params: unknown = {},
 ): Promise<{ ok: true; data: unknown } | { ok: false; message: string }> {
-  const env = await hostApi.vdpCall({
-    wsUrl: conn.wsUrl,
-    port: conn.port,
-    token: conn.token,
-    method,
-    params,
-  });
-  if (env.bizCode !== BizCode.Ok) {
-    return { ok: false, message: env.message || `VDP ${method} failed` };
+  try {
+    const data = await api.host.vdpCall({
+      wsUrl: conn.wsUrl,
+      port: conn.port,
+      token: conn.token,
+      method,
+      params,
+    });
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, message: reasonOf(err) || `VDP ${method} failed` };
   }
-  return { ok: true, data: env.data };
 }

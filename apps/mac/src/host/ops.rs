@@ -92,21 +92,52 @@ pub fn decode_host_op(op: &str, payload: Value) -> Result<vibevalley_protocol::H
     })
 }
 
+/// The Dynamic Island settings as `host.island` and `host.info` report them.
+pub fn island_settings(settings: &crate::theme::Settings) -> vibevalley_protocol::HostIslandSettings {
+    vibevalley_protocol::HostIslandSettings {
+        island_enabled: settings.island_enabled,
+        island_trigger_mode: settings.island_trigger_mode,
+        island_compact_style: settings.island_compact_style,
+        island_redact_details: settings.island_redact_details,
+        island_agent_policies: settings.island_agent_policies.clone(),
+    }
+}
+
+/// `host.info` for a window with `title_bar` that offers `capabilities`.
+pub fn host_info(
+    settings: &crate::theme::Settings,
+    fonts: &[String],
+    title_bar: vibevalley_protocol::HostTitleBar,
+    capabilities: Vec<vibevalley_protocol::HostCapability>,
+) -> vibevalley_protocol::HostInfo {
+    vibevalley_protocol::HostInfo {
+        version: crate::update::version().to_string(),
+        title_bar,
+        mono_font: settings.mono_font.clone(),
+        mono_fonts: fonts.to_vec(),
+        terminal_font_size: settings.terminal_font_size,
+        ui_font_size: settings.ui_font_size,
+        theme: settings.theme,
+        motion: settings.effective_motion(),
+        island: island_settings(settings),
+        capabilities,
+    }
+}
+
 /// Handles fast, stateless host ops (`host.sha256`, `host.randomBytes`, `host.qr`)
 /// on either the engine thread or the shell fallback path.
 pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalley_server::gateway::bridge::Envelope> {
-    use serde_json::json;
-    use vibevalley_protocol::HostOp;
+    use vibevalley_protocol::{HostHex, HostOp, host_ops};
     use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
     match op {
-        HostOp::Sha256(req) => Some(Envelope::ok(json!({ "hex": sha256_hex(&req.text) }))),
+        HostOp::Sha256(req) => Some(Envelope::answer::<host_ops::Sha256>(HostHex { hex: sha256_hex(&req.text) })),
         HostOp::RandomBytes(req) => Some(match random_bytes_hex(req.length as usize) {
-            Ok(hex) => Envelope::ok(json!({ "hex": hex })),
+            Ok(hex) => Envelope::answer::<host_ops::RandomBytes>(HostHex { hex }),
             Err(e) => refusal(BizCode::InvalidInput, e),
         }),
         HostOp::Qr(req) => Some(match crate::qr::encode(&req.text, req.border.unwrap_or(2) as usize) {
-            Ok(matrix) => Envelope::ok(json!(matrix)),
+            Ok(matrix) => Envelope::answer::<host_ops::Qr>(matrix),
             Err(e) => refusal(BizCode::InvalidInput, e),
         }),
         HostOp::Info

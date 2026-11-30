@@ -4,7 +4,6 @@ import { Input, Progress } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 import { type Channel, type HostAsrState as AsrSnapshot, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
 import { sessionProfile } from "@vibevalley/protocol/rules";
-import { HostAsrState } from "@vibevalley/protocol/schema";
 
 import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
@@ -19,7 +18,7 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
-import { api, reasonOf } from "../../../infra/api";
+import { api, background, reasonOf } from "../../../infra/api";
 import { importLocalAttachment } from "../../../infra/attachmentFile";
 import { useInterval } from "../../../infra/base/timer";
 import { typedMarks } from "../../../infra/base/typedMarks";
@@ -27,7 +26,6 @@ import { followed } from "../../../infra/channelFollow";
 import { useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
-import { transport } from "../../../infra/transport";
 import { activeNoteViewContext, clearActiveNoteViewContext, noteChatFocus } from "../../note";
 import { MicWaveform } from "../../voice";
 import {
@@ -257,18 +255,14 @@ export function Composer(props: {
     rawRevert.set(undefined);
   };
 
-  const callAsr = async (op: "host.asrStart" | "host.asrStop" | "host.asrState") => {
-    const reply = await transport().call(op, { id: dictateId });
-    if (dictateClosed && op === "host.asrStart") {
-      void transport().call("host.asrStop", { id: dictateId });
+  const asrOps = { start: api.host.asrStart, stop: api.host.asrStop, state: api.host.asrState } as const;
+  const callAsr = async (op: keyof typeof asrOps) => {
+    const state = await asrOps[op]({ id: dictateId });
+    if (dictateClosed && op === "start") {
+      background(api.host.asrStop({ id: dictateId }));
       return;
     }
-    if (reply.bizCode !== 0) {
-      throw new Error(reply.message);
-    }
-    if (!dictateClosed) {
-      applyDictationState(HostAsrState.parse(reply.data));
-    }
+    if (!dictateClosed) applyDictationState(state);
   };
 
   const stopDictation = async (discardAnchor = false) => {
@@ -278,7 +272,7 @@ export function Composer(props: {
       rawRevert.set(undefined);
     }
     try {
-      await callAsr("host.asrStop");
+      await callAsr("stop");
     } catch (error) {
       problem.set(error instanceof Error ? error.message : String(error));
     }
@@ -298,7 +292,7 @@ export function Composer(props: {
     const safeEnd = Math.max(safeStart, Math.min(end, current.length));
     dictateAnchor.set({ before: current.slice(0, safeStart), after: current.slice(safeEnd) });
     try {
-      await callAsr("host.asrStart");
+      await callAsr("start");
     } catch (error) {
       dictateAnchor.set(undefined);
       dictateSince.set(undefined);
@@ -312,7 +306,7 @@ export function Composer(props: {
     if (dictateSince() !== undefined) dictateNow.set(Date.now());
     if (dictatePolling || asr().phase === "idle") return;
     dictatePolling = true;
-    void callAsr("host.asrState")
+    void callAsr("state")
       .catch((error: unknown) => {
         dictateAnchor.set(undefined);
         dictateSince.set(undefined);
@@ -327,7 +321,7 @@ export function Composer(props: {
   cleanup(() => {
     dictateClosed = true;
     if (asr().phase !== "idle") {
-      void transport().call("host.asrStop", { id: dictateId });
+      background(api.host.asrStop({ id: dictateId }));
     }
   });
   // The system's open panel (VibeValley's hidden file input); the picked files come with their bytes.

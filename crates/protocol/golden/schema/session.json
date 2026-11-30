@@ -452,13 +452,65 @@
  "SessionEventPage": [
   {
    "events": [],
-   "hasMore": false
+   "hasMore": false,
+   "trajectory": {
+    "shown": [],
+    "runs": [],
+    "waterfall": {
+     "runs": [],
+     "spans": []
+    },
+    "summary": {
+     "runs": 0,
+     "steps": 0,
+     "modelMs": 0,
+     "toolMs": 0,
+     "input": 0,
+     "cacheRead": 0,
+     "output": 0
+    },
+    "stepDurations": [],
+    "stepMeta": [],
+    "telemetry": {
+     "inputTokens": 0,
+     "cacheReadTokens": 0,
+     "outputTokens": 0,
+     "llmRetries": 0,
+     "runErrors": 0
+    }
+   }
   },
   {
    "events": [],
    "hasMore": true,
    "newestSeq": 20,
-   "oldestSeq": 1
+   "oldestSeq": 1,
+   "trajectory": {
+    "shown": [],
+    "runs": [],
+    "waterfall": {
+     "runs": [],
+     "spans": []
+    },
+    "summary": {
+     "runs": 0,
+     "steps": 0,
+     "modelMs": 0,
+     "toolMs": 0,
+     "input": 0,
+     "cacheRead": 0,
+     "output": 0
+    },
+    "stepDurations": [],
+    "stepMeta": [],
+    "telemetry": {
+     "inputTokens": 0,
+     "cacheReadTokens": 0,
+     "outputTokens": 0,
+     "llmRetries": 0,
+     "runErrors": 0
+    }
+   }
   }
  ],
  "SessionEventType": [

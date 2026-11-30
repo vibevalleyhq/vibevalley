@@ -10,7 +10,6 @@ mod tests;
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point, Subscription};
@@ -20,13 +19,13 @@ use super::frame::Frame;
 use super::scene::DioramaScene;
 use crate::hosted::{BridgeHub, HostedView};
 
-use bridge::{attach_diorama_bridge, pump_diorama_slices};
+use bridge::pump_diorama_slices;
 use surface::FrameSurface;
 
 /// Events emitted by [`DioramaView`] to the enclosing [`crate::shell::Shell`].
 #[derive(Debug, Clone)]
 pub enum DioramaEvent {
-    Sound(&'static str),
+    Sound(vibevalley_protocol::HostSoundName),
     HostCall {
         op: vibevalley_protocol::HostOp,
         reply: crate::hosted::Replier,
@@ -70,7 +69,6 @@ pub struct DioramaView {
     show_loading: bool,
     _theme_sub: Subscription,
     _slice_task: gpui::Task<()>,
-    _bridge: Arc<vibevalley_server::gateway::bridge::Client>,
 }
 
 impl EventEmitter<DioramaEvent> for DioramaView {}
@@ -83,10 +81,9 @@ impl Focusable for DioramaView {
 
 impl DioramaView {
     pub fn new(kind: &str, props: Value, cx: &mut Context<Self>) -> Self {
-        let (client, rx) = attach_diorama_bridge(&cx.global::<BridgeHub>().0, kind);
-        let ack_client = Arc::downgrade(&client);
+        let server = cx.global::<BridgeHub>().0.server().clone();
         let slice_task = cx.spawn(async move |this, cx| {
-            pump_diorama_slices(rx, ack_client, |topic, data| this.update(cx, |v, cx| v.on_slice(topic, data, cx)).is_ok()).await;
+            pump_diorama_slices(server, |slice| this.update(cx, |v, cx| v.on_slice(slice, cx)).is_ok()).await;
         });
         let theme_sub = cx.observe_global::<crate::theme::Ui>(|_, cx| cx.notify());
 
@@ -141,7 +138,6 @@ impl DioramaView {
             show_loading: false,
             _theme_sub: theme_sub,
             _slice_task: slice_task,
-            _bridge: client,
         }
     }
 }

@@ -56,6 +56,7 @@ const ENDPOINT_COUNT: usize = {
 const ENDPOINTS_STORAGE: [Endpoint; ENDPOINT_COUNT] = {
     let mut out = [Endpoint {
         op: "",
+        doc: "",
         module: "",
         about: &[],
         can: &[],

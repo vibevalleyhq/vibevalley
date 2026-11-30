@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "memory.list",
+        doc: "An agent's memories from the database and its configured sources.",
         module: "memory",
         about: &["agent"],
         can: &[Caller::User, Caller::Remote],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "memory.recall",
+        doc: "What the agent would recall for this repo and input.",
         module: "memory",
         about: &["agent"],
         can: &[Caller::User, Caller::Remote],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "memory.create",
+        doc: "",
         module: "memory",
         about: &["agent"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "memory.search",
+        doc: "Memories whose words match, from every source the agent has; none named is every profile's.",
         module: "memory",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "memory.delete",
+        doc: "",
         module: "memory",
         about: &["agent", "memory"],
         can: &[Caller::User, Caller::Remote],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "memory.previewDelete",
+        doc: "What delete would do, refused as it would be; nothing changes.",
         module: "memory",
         about: &["agent", "memory"],
         can: &[Caller::User, Caller::Remote],

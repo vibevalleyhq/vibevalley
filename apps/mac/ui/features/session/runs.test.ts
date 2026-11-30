@@ -9,20 +9,17 @@ import { setCoreBridgeForTest } from "../../infra/rich";
 import { collapsedStepSummary, localizeCollapsedSummary, waterfallWidths } from "./runs";
 import { computeRunDurationMs, computeTrajectoryDurations, emptySummary, sanitizeTrajectorySummary } from "./trajectory/model";
 
-test("waterfallWidths handles empty/non-positive room and forwards Rust VvCore widths", () => {
+test("waterfallWidths handles empty/non-positive room and damps extreme duration ratios", () => {
   expect(waterfallWidths([], 400)).toEqual([]);
   expect(waterfallWidths([100, 200], 0)).toEqual([]);
   expect(waterfallWidths([100, 200], -10)).toEqual([]);
   expect(waterfallWidths([0, 0, 0], 300)).toEqual([100, 100, 100]);
+  expect(waterfallWidths([100, 300], 400)).toEqual([100, 300]);
 
-  const restore = setCoreBridgeForTest({
-    waterfallWidths: () => JSON.stringify([48, 512]),
-  });
-  try {
-    expect(waterfallWidths([11_000, 27_360_000], 560)).toEqual([48, 512]);
-  } finally {
-    restore();
-  }
+  const damped = waterfallWidths([11_000, 27_360_000], 560);
+  expect(damped).toHaveLength(2);
+  expect(damped[0]).toBeGreaterThan(44);
+  expect(Math.abs(damped[0] + damped[1] - 560)).toBeLessThan(1e-6);
 });
 
 test("localizeCollapsedSummary and collapsedStepSummary localize API-key errors and context-update fallback", () => {

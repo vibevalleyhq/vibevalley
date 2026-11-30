@@ -8,7 +8,7 @@ use vibevalley_server::{ClientRpc, HostDebugBridge};
 use super::bundle::{build_embedded_bundle, capabilities_from, is_workbench_view, resolve_bundle_dir_from};
 use super::hub::{
     BRIDGE_CONCURRENCY, FailedServer, PortPreference, bind_preferred_or_ephemeral, client_identity_for, handle_desktop_connection_op_async,
-    port_preference_from,
+    next_client_identity, port_preference_from,
 };
 use super::view::route_to_bridge;
 use super::*;

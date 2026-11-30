@@ -230,16 +230,19 @@ async fn manual_recheck_recovers_from_failed_and_idle_without_clobbering_ready()
 
 #[test]
 fn each_state_is_said_in_the_contracts_shape() {
-    assert_eq!(State::Disabled.json("0.1.0"), json!({ "_tag": "disabled", "version": "0.1.0" }));
-    assert_eq!(State::Idle { checked_at: None }.json("0.1.0"), json!({ "_tag": "idle", "version": "0.1.0" }));
+    assert_eq!(State::Disabled.wire_json("0.1.0"), json!({ "_tag": "disabled", "version": "0.1.0" }));
+    assert_eq!(
+        State::Idle { checked_at: None }.wire_json("0.1.0"),
+        json!({ "_tag": "idle", "version": "0.1.0" })
+    );
     assert_eq!(
         State::Idle {
             checked_at: Some(1_700_000_000_000)
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({ "_tag": "idle", "version": "0.1.0", "checkedAt": 1_700_000_000_000_i64 })
     );
-    assert_eq!(State::Checking.json("0.1.0"), json!({ "_tag": "checking", "version": "0.1.0" }));
+    assert_eq!(State::Checking.wire_json("0.1.0"), json!({ "_tag": "checking", "version": "0.1.0" }));
     assert_eq!(
         State::Downloading {
             next: "0.2.0".into(),
@@ -248,7 +251,7 @@ fn each_state_is_said_in_the_contracts_shape() {
             total_bytes: 1000,
             speed_bps: None,
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({ "_tag": "downloading", "version": "0.1.0", "next": "0.2.0", "percent": 40, "downloadedBytes": 400, "totalBytes": 1000 })
     );
     assert_eq!(
@@ -259,7 +262,7 @@ fn each_state_is_said_in_the_contracts_shape() {
             total_bytes: 1000,
             speed_bps: Some(12345),
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({
             "_tag": "downloading",
             "version": "0.1.0",
@@ -271,7 +274,7 @@ fn each_state_is_said_in_the_contracts_shape() {
         })
     );
     assert_eq!(
-        State::Verifying { next: "0.2.0".into() }.json("0.1.0"),
+        State::Verifying { next: "0.2.0".into() }.wire_json("0.1.0"),
         json!({ "_tag": "verifying", "version": "0.1.0", "next": "0.2.0" })
     );
     assert_eq!(
@@ -280,11 +283,11 @@ fn each_state_is_said_in_the_contracts_shape() {
             notes: vec!["One".into()],
             page: "p".into()
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({ "_tag": "ready", "version": "0.1.0", "next": "0.2.0", "notes": ["One"], "newFarm": false, "page": "p" })
     );
     assert_eq!(
-        State::Installing { next: "0.2.0".into() }.json("0.1.0"),
+        State::Installing { next: "0.2.0".into() }.wire_json("0.1.0"),
         json!({ "_tag": "installing", "version": "0.1.0", "next": "0.2.0" })
     );
     assert_eq!(
@@ -293,7 +296,7 @@ fn each_state_is_said_in_the_contracts_shape() {
             why: Manual::DiskImage,
             page: "p".into()
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({ "_tag": "manual", "version": "0.1.0", "next": "0.2.0", "why": "diskImage", "page": "p" })
     );
     assert_eq!(
@@ -302,7 +305,7 @@ fn each_state_is_said_in_the_contracts_shape() {
             why: "x".into(),
             page: None,
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({ "_tag": "failed", "version": "0.1.0", "kind": "network", "why": "x" })
     );
     assert_eq!(
@@ -311,7 +314,7 @@ fn each_state_is_said_in_the_contracts_shape() {
             why: "boom".into(),
             page: Some("https://example.test/v0.2.0".into()),
         }
-        .json("0.1.0"),
+        .wire_json("0.1.0"),
         json!({ "_tag": "failed", "version": "0.1.0", "kind": "install", "why": "boom", "page": "https://example.test/v0.2.0" })
     );
 }
@@ -320,10 +323,10 @@ fn each_state_is_said_in_the_contracts_shape() {
 async fn an_app_outside_a_bundle_starts_disabled_never_asks_and_has_nothing_to_swap() {
     let dir = tempfile::tempdir().unwrap();
     let updater = Updater::new("0.1.0".into(), None, dir.path().to_path_buf(), Feed::Off);
-    assert_eq!(updater.state()["_tag"], "disabled");
+    assert_eq!(json_of(&updater.state())["_tag"], "disabled");
     assert!(!updater.begin_check());
     updater.check().await;
-    assert_eq!(updater.state()["_tag"], "disabled");
+    assert_eq!(json_of(&updater.state())["_tag"], "disabled");
     assert_eq!(updater.swap(true).await.unwrap_err(), "no update is ready");
     assert!(writable(dir.path()).await);
     assert!(!writable(&dir.path().join("missing")).await);
@@ -337,18 +340,18 @@ async fn begin_check_is_non_blocking_emits_push_events_and_deduplicates_concurre
     let feed_url = url::Url::from_file_path(&manifest).unwrap().to_string();
     let updater = Updater::new("0.1.0".into(), None, dir.path().join("updates"), Feed::Manifest(feed_url));
     let mut rx = updater.subscribe();
-    assert_eq!(rx.borrow()["_tag"], "idle");
+    assert_eq!(json_of(&rx.borrow())["_tag"], "idle");
 
     assert!(updater.begin_check());
     // Second concurrent check is ignored while already Checking.
     assert!(!updater.begin_check());
 
     rx.changed().await.unwrap();
-    assert_eq!(rx.borrow_and_update()["_tag"], "checking");
+    assert_eq!(json_of(&rx.borrow_and_update())["_tag"], "checking");
 
     updater.run_check().await;
     rx.changed().await.unwrap();
-    let settled = rx.borrow_and_update().clone();
+    let settled = json_of(&rx.borrow_and_update());
     assert_eq!(settled["_tag"], "idle");
     assert!(settled["checkedAt"].as_i64().is_some());
 }
@@ -391,13 +394,13 @@ async fn updater_classifies_http_and_manifest_failures_and_uses_etag_cache() {
 
     let rate_limited = Updater::new("0.1.0".into(), None, dir.path().join("u1"), Feed::Manifest(format!("http://{addr}/403")));
     rate_limited.check().await;
-    assert_eq!(rate_limited.state()["_tag"], "failed");
-    assert_eq!(rate_limited.state()["kind"], "rateLimit");
+    assert_eq!(json_of(&rate_limited.state())["_tag"], "failed");
+    assert_eq!(json_of(&rate_limited.state())["kind"], "rateLimit");
 
     let bad_json = Updater::new("0.1.0".into(), None, dir.path().join("u2"), Feed::Manifest(format!("http://{addr}/bad-json")));
     bad_json.check().await;
-    assert_eq!(bad_json.state()["_tag"], "failed");
-    assert_eq!(bad_json.state()["kind"], "integrity");
+    assert_eq!(json_of(&bad_json.state())["_tag"], "failed");
+    assert_eq!(json_of(&bad_json.state())["kind"], "integrity");
 
     let bad_ver = Updater::new(
         "0.1.0".into(),
@@ -406,16 +409,16 @@ async fn updater_classifies_http_and_manifest_failures_and_uses_etag_cache() {
         Feed::Manifest(format!("http://{addr}/bad-version")),
     );
     bad_ver.check().await;
-    assert_eq!(bad_ver.state()["_tag"], "failed");
-    assert_eq!(bad_ver.state()["kind"], "integrity");
-    assert_eq!(bad_ver.state()["page"], "https://example.test/p");
+    assert_eq!(json_of(&bad_ver.state())["_tag"], "failed");
+    assert_eq!(json_of(&bad_ver.state())["kind"], "integrity");
+    assert_eq!(json_of(&bad_ver.state())["page"], "https://example.test/p");
 
     // ETag cache hit across consecutive checks.
     let cached = Updater::new("0.1.0".into(), None, dir.path().join("u4"), Feed::Manifest(format!("http://{addr}/etag")));
     cached.check().await;
-    assert_eq!(cached.state()["_tag"], "idle");
+    assert_eq!(json_of(&cached.state())["_tag"], "idle");
     cached.check().await;
-    assert_eq!(cached.state()["_tag"], "idle");
+    assert_eq!(json_of(&cached.state())["_tag"], "idle");
     assert_eq!(hits.load(Ordering::SeqCst), 2);
     assert_eq!(not_modified_hits.load(Ordering::SeqCst), 1);
 }
@@ -447,7 +450,7 @@ async fn swap_emits_installing_and_transitions_to_failed_install_if_staging_fail
     let watcher = tokio::spawn(async move {
         let mut seen = Vec::new();
         while rx.changed().await.is_ok() {
-            let tag = rx.borrow_and_update()["_tag"].as_str().unwrap_or_default().to_string();
+            let tag = json_of(&rx.borrow_and_update())["_tag"].as_str().unwrap_or_default().to_string();
             let done = tag == "failed";
             seen.push(tag);
             if done {
@@ -463,7 +466,7 @@ async fn swap_emits_installing_and_transitions_to_failed_install_if_staging_fail
     let seen = watcher.await.unwrap();
     assert!(seen.contains(&"installing".to_string()), "expected installing transition, saw {seen:?}");
     assert!(seen.contains(&"failed".to_string()), "expected failed transition, saw {seen:?}");
-    let final_state = updater.state();
+    let final_state = json_of(&updater.state());
     assert_eq!(final_state["_tag"], "failed");
     assert_eq!(final_state["kind"], "install");
     assert_eq!(final_state["page"], "https://example.test/v0.2.0");
@@ -607,7 +610,7 @@ async fn end_to_end_check_emits_verifying_stages_update_and_cleans_old_versions(
     let seen_task = seen.clone();
     let watcher = tokio::spawn(async move {
         while rx.changed().await.is_ok() {
-            let tag = rx.borrow_and_update()["_tag"].as_str().unwrap_or_default().to_string();
+            let tag = json_of(&rx.borrow_and_update())["_tag"].as_str().unwrap_or_default().to_string();
             let done = tag == "ready" || tag == "failed";
             seen_task.lock().push(tag);
             if done {
@@ -621,7 +624,7 @@ async fn end_to_end_check_emits_verifying_stages_update_and_cleans_old_versions(
     updater.check().await;
     let _ = watcher.await;
 
-    let final_state = updater.state();
+    let final_state = json_of(&updater.state());
     assert_eq!(final_state["_tag"], "ready", "unexpected state: {final_state}");
     assert_eq!(final_state["next"], "0.2.0");
     assert_eq!(final_state["notes"], json!(["Faster updates"]));
@@ -651,4 +654,16 @@ fn login_path_extraction_and_merging_preserve_overrides_and_user_tools() {
         merge_path_entries(Some(custom), login),
         std::ffi::OsStr::new("/tmp/mock-bin:/Users/u/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
     );
+}
+
+/// An update state as it goes on the wire.
+fn json_of(state: &vibevalley_protocol::UpdateState) -> serde_json::Value {
+    serde_json::to_value(state).expect("UpdateState serializes")
+}
+
+impl State {
+    /// The state as the `update_state` event and `host.updateState` put it on the wire.
+    fn wire_json(&self, version: &str) -> serde_json::Value {
+        serde_json::to_value(self.wire(version)).expect("UpdateState serializes")
+    }
 }

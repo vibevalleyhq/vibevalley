@@ -180,14 +180,14 @@ pub fn capture_webview_for_reply<T: 'static>(
     reply: crate::host_types::Replier,
     cx: &mut gpui::Context<T>,
 ) {
-    use serde_json::Value;
+    use vibevalley_protocol::host_ops;
     use vibevalley_server::gateway::bridge::Envelope;
 
     let PendingCapture { rx, dst_w, dst_h } = match start_webview_capture(window, width, height) {
         Ok(started) => started,
         Err(reason) => {
             tracing::debug!(target: "vibevalley::capture", %reason, "skipping webview capture");
-            reply.send(Envelope::ok(Value::Null));
+            reply.send(Envelope::answer::<host_ops::CaptureWebView>(None));
             return;
         }
     };
@@ -198,27 +198,27 @@ pub fn capture_webview_for_reply<T: 'static>(
             Either::Left((Ok(Ok(raw)), _)) => raw,
             Either::Left((Ok(Err(reason)), _)) => {
                 tracing::debug!(target: "vibevalley::capture", %reason, "webview capture skipped");
-                reply.send(Envelope::ok(Value::Null));
+                reply.send(Envelope::answer::<host_ops::CaptureWebView>(None));
                 return;
             }
             Either::Left((Err(_), _)) => {
                 tracing::debug!(target: "vibevalley::capture", "webview capture channel closed");
-                reply.send(Envelope::ok(Value::Null));
+                reply.send(Envelope::answer::<host_ops::CaptureWebView>(None));
                 return;
             }
             Either::Right((_, _)) => {
                 tracing::debug!(target: "vibevalley::capture", "webview capture timed out");
-                reply.send(Envelope::ok(Value::Null));
+                reply.send(Envelope::answer::<host_ops::CaptureWebView>(None));
                 return;
             }
         };
 
         let encoded = cx.background_executor().spawn(async move { encode_cover(raw, dst_w, dst_h) }).await;
         match encoded {
-            Ok(cover) => reply.send(Envelope::ok(serde_json::json!(cover))),
+            Ok(cover) => reply.send(Envelope::answer::<host_ops::CaptureWebView>(Some(cover))),
             Err(reason) => {
                 tracing::debug!(target: "vibevalley::capture", %reason, "webview cover encode failed");
-                reply.send(Envelope::ok(Value::Null));
+                reply.send(Envelope::answer::<host_ops::CaptureWebView>(None));
             }
         }
     })

@@ -1,7 +1,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, type AgentProblem, type RuntimeInfo, sessionAppendSystemPrompt } from "@vibevalley/protocol";
+import { type Agent, type AgentProblem, type RuntimeInfo } from "@vibevalley/protocol";
 import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
@@ -42,7 +42,7 @@ function newAgent(runtime: string, catalog: readonly RuntimeInfo[]): Agent {
     model: "",
     effort: "",
     persona: "",
-    personaMode: supportOf(info).refused[sessionAppendSystemPrompt] ? "prompt" : "append",
+    personaMode: supportOf(info).refused.appendSystemPrompt ? "prompt" : "append",
     skills: [],
     toolsets: defaultToolsets("worker"),
     mcpServers: [],

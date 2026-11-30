@@ -2390,6 +2390,10 @@ pub struct BaseAgentColumnConfig {
     pub spawn_issue_repo: Option<String>,
 }
 
+/// What joins the two days of a date range written as text (`2026-01-01 -> 2026-01-05`): the one list the server's
+/// validation, its timeline and the page's date cells all split on.
+pub const BASE_DATE_RANGE_SEPARATORS: [&str; 2] = ["->", ".."];
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -2663,16 +2667,69 @@ pub struct BaseSheetMeta {
     pub row_count: u32,
 }
 
+/// A tick on a timeline's scale: a short UTC date at `leftPct` of its width.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineTick {
+    pub key: String,
+    pub label: String,
+    pub left_pct: f64,
+}
+
+/// A row's bar on a timeline: its days (a row without a date starts the day it was made) and where it sits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineBar {
+    pub row_id: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub left_pct: f64,
+    pub width_pct: f64,
+}
+
+/// A timeline at one scale: the date column it reads, its window, ticks and one bar per row in row order.
 #[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimelineSpan {
+    pub date_column_id: Option<String>,
+    pub min_ms: i64,
+    pub max_ms: i64,
+    pub ticks: Vec<BaseTimelineTick>,
+    pub bars: Vec<BaseTimelineBar>,
+}
+
+/// A timeline view's projection at both scales, so switching between them asks nothing of the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseTimeline {
+    pub week: BaseTimelineSpan,
+    pub month: BaseTimelineSpan,
+}
+
+/// One lane of a grouped view. A row dropped on the lane takes `cell` in the group column; an `uncategorized` lane
+/// (no value) clears that cell instead; a lane with neither (a group column of a kind that cannot be set by
+/// dragging) is not a drop target.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct BaseGroupSnapshot {
     pub key: String,
+    /// The option's label; empty for the `uncategorized` lane, which the UI words in its own language.
     pub label: String,
     pub row_ids: Vec<String>,
     pub count: u32,
+    pub cell: Option<BaseCellValue>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+    pub uncategorized: bool,
 }
 
 #[skip_serializing_none]
@@ -2696,6 +2753,8 @@ pub struct BaseViewRequest {
     pub id: NoteId,
     pub sheet_id: Option<String>,
     pub view_id: Option<String>,
+    /// Keeps the rows whose shown cells contain every word of it, ignoring case; groups and summaries count only them.
+    pub query: Option<String>,
 }
 
 #[skip_serializing_none]
@@ -2713,11 +2772,19 @@ pub struct BaseViewSnapshot {
     pub active_view: BaseViewConfig,
     pub views: Vec<BaseViewConfig>,
     pub decoration: Option<BaseDecoration>,
+    /// The view's shown columns, hidden ones left out and in the view's order: draw them as they come.
     pub columns: Vec<BaseColumn>,
+    /// The sheet's title column (`primary_column`), which names a row even when the view hides it.
+    pub primary_column_id: Option<String>,
     pub rows: Vec<BaseRow>,
+    /// The column the lanes in `groups` are drawn from: the view's `groupBy`, or for a board without one, its first
+    /// select column, else its first agent column. Absent when the view has no lanes.
+    pub group_column_id: Option<String>,
     pub groups: Vec<BaseGroupSnapshot>,
     pub summaries: Vec<BaseSummaryResult>,
     pub total_rows: u32,
+    /// Present for a timeline view: its rows laid out on the first date column it shows.
+    pub timeline: Option<BaseTimeline>,
 }
 
 #[skip_serializing_none]
@@ -2730,7 +2797,12 @@ pub struct BaseUpsertRowRequest {
     pub id: NoteId,
     pub sheet_id: Option<String>,
     pub row_id: Option<String>,
+    /// Cells to set; the row's other cells stay as they are.
     pub cells: BTreeMap<String, BaseCellValue>,
+    /// Columns whose cells to remove, leaving them empty; applied after `cells`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<String>>", optional))]
+    pub clear_cells: Vec<String>,
     pub origin: Option<String>,
 }
 
@@ -3041,6 +3113,10 @@ crate::typescript::module! {
     BaseViewConfig,
     BaseSheet,
     BaseSheetMeta,
+    BaseTimelineTick,
+    BaseTimelineBar,
+    BaseTimelineSpan,
+    BaseTimeline,
     BaseGroupSnapshot,
     BaseSummaryResult,
     BaseViewRequest,

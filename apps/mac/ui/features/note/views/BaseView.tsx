@@ -1,8 +1,9 @@
-import { computed, keymap, PanResponder, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, keymap, List, PanResponder, Scroll, signal, Text, untracked, View } from "nsh";
 import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
+  BASE_DATE_RANGE_SEPARATORS,
   BaseSummaryOpValues,
   type BaseCellValue,
   type BaseColumn,
@@ -35,6 +36,8 @@ import { CountPill } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { reasonOf } from "../../../infra/api";
+import { createSettled } from "../../../infra/base/dom";
+import { createSelector } from "../../../infra/base/selector";
 import { ready, useAgents } from "../../../infra/query";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
@@ -46,13 +49,11 @@ import {
   baseCellAsText,
   columnKindIcon,
   columnWidthPx,
-  defaultCellForColumn,
   findSelectOption,
   formatCompactDateCell,
-  formatSummaryValue,
   optionToneLook,
-  projectBaseTimeline,
   rowTitleOf,
+  timelineViewOf,
   summaryOpLabel,
 } from "./baseModel";
 import { BaseRowDrawer } from "./BaseRowDrawer";
@@ -86,6 +87,8 @@ interface BaseViewProps {
   readonly activeViewId?: string | undefined;
   readonly busy?: boolean | undefined;
   readonly onSelectView: (sheetId: string, viewId: string) => void;
+  /** The search once typing settles: the server narrows the rows, groups and summaries it sends to it. */
+  readonly onSearch?: ((query: string) => void) | undefined;
   readonly onUpsertRow: (req: BaseUpsertRowRequest) => Promise<void> | void;
   readonly onMutateColumn?: ((req: BaseColumnMutateRequest) => Promise<void> | void) | undefined;
   readonly onMutateView?: ((req: BaseViewMutateRequest) => Promise<void> | void) | undefined;
@@ -109,7 +112,8 @@ export function BaseView(props: BaseViewProps) {
   const boardViewportWidth = signal(0);
   const galleryViewportWidth = signal(0);
 
-  const optimisticCells = signal<ReadonlyMap<string, Readonly<Record<string, BaseCellValue>>>>(new Map());
+  // A cell set to undefined is being cleared.
+  const optimisticCells = signal<ReadonlyMap<string, Readonly<Record<string, BaseCellValue | undefined>>>>(new Map());
   const cellErrors = signal<ReadonlyMap<string, string>>(new Map());
   const focusedCell = signal<{ readonly rowId: string; readonly colId: string } | undefined>(undefined);
   // While a cell picker or editor is open, arrow keys belong to it; moving the grid focus underneath desyncs them.
@@ -130,7 +134,19 @@ export function BaseView(props: BaseViewProps) {
   const timelineTrackWidth = signal(600);
   const timelineDraft = signal<{ readonly rowId: string; readonly leftPct: number; readonly widthPct: number } | undefined>(undefined);
 
-  const rowLayouts = new Map<string, BoxBounds>();
+  const isRowSelected = createSelector(() => selectedRowId());
+  const isCellFocused = createSelector(() => {
+    const f = focusedCell();
+    return f === undefined ? undefined : `${f.rowId}:${f.colId}`;
+  });
+  const isCellEditRequested = createSelector(() => editRequestKey());
+  const isRowDropTarget = createSelector(() => {
+    const dst = dropRowTargetId();
+    const src = draggingRowId();
+    return dst !== undefined && dst !== src ? dst : undefined;
+  });
+
+  let estimatedRowHeight = 36;
   const colLayouts = new Map<string, BoxBounds>();
   const laneLayouts = new Map<string, BoxBounds>();
 
@@ -158,14 +174,9 @@ export function BaseView(props: BaseViewProps) {
   );
   const viewKind = computed((): BaseViewKind => localViewKind() ?? props.snapshot?.activeViewKind ?? activeView().kind);
   const rawColumns = computed(() => props.snapshot?.columns ?? []);
-  const columns = computed(() => {
-    const hidden = new Set(activeView().hiddenColumns ?? []);
-    const order = activeView().columnOrder ?? [];
-    const visible = rawColumns().filter((c) => !hidden.has(c.id));
-    if (order.length === 0) return visible;
-    const rank = new Map(order.map((id, i) => [id, i]));
-    return [...visible].toSorted((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
-  });
+  // The server already left out the hidden columns and put the rest in the view's order.
+  const columns = rawColumns;
+  const titleColumnId = computed(() => props.snapshot?.primaryColumnId);
 
   const rows = computed(() => {
     const optMap = optimisticCells();
@@ -173,7 +184,13 @@ export function BaseView(props: BaseViewProps) {
     if (optMap.size === 0) return list;
     return list.map((row) => {
       const patch = optMap.get(row.id);
-      return patch ? { ...row, cells: { ...row.cells, ...patch } } : row;
+      if (!patch) return row;
+      const cells: Record<string, BaseCellValue> = { ...row.cells };
+      for (const [colId, cell] of Object.entries(patch)) {
+        if (cell === undefined) delete cells[colId];
+        else cells[colId] = cell;
+      }
+      return { ...row, cells };
     });
   });
 
@@ -184,13 +201,10 @@ export function BaseView(props: BaseViewProps) {
   const columnsById = computed(() => new Map(columns().map((c) => [c.id, c])));
   const summaryByCol = computed(() => new Map(summaries().map((s) => [s.columnId, s])));
 
-  const filteredRows = computed(() => {
-    const q = filterText().trim().toLowerCase();
-    const all = rows();
-    if (!q) return all;
-    const cols = columns();
-    return all.filter((row) => cols.some((col) => baseCellAsText(row.cells[col.id]).toLowerCase().includes(q)));
-  });
+  const settledSearch = createSettled(filterText);
+  createEffect(settledSearch, (q) => props.onSearch?.(q));
+  // The server already narrowed the rows to the search (BaseViewRequest.query).
+  const filteredRows = rows;
 
   const rowsById = computed(() => new Map(filteredRows().map((r) => [r.id, r])));
   const drawerRow = computed(() => {
@@ -215,7 +229,8 @@ export function BaseView(props: BaseViewProps) {
     cellErrors.set(next);
   };
 
-  const commitCell = (row: BaseRow, colId: string, nextValue: BaseCellValue) => {
+  /** Writes `nextValue` into the cell, or clears it when undefined. */
+  const commitCell = (row: BaseRow, colId: string, nextValue: BaseCellValue | undefined) => {
     const errKey = `${row.id}:${colId}`;
     clearCellError(errKey);
 
@@ -224,13 +239,13 @@ export function BaseView(props: BaseViewProps) {
     nextMap.set(row.id, { ...prevMap.get(row.id), [colId]: nextValue });
     optimisticCells.set(nextMap);
 
-    const nextCells: Record<string, BaseCellValue> = { ...row.cells, [colId]: nextValue };
     void Promise.resolve(
       props.onUpsertRow({
         id: props.note.id,
         ...(sheetId() ? { sheetId: sheetId() } : {}),
         rowId: row.id,
-        cells: nextCells,
+        cells: nextValue === undefined ? {} : { [colId]: nextValue },
+        ...(nextValue === undefined ? { clearCells: [colId] } : {}),
         origin: "user",
       }),
     )
@@ -258,15 +273,8 @@ export function BaseView(props: BaseViewProps) {
   const addRow = (preset?: Readonly<Record<string, BaseCellValue>>) => {
     focusedCell.set(undefined);
     rowIdsBeforeAdd.set(new Set(untracked(filteredRows).map((r) => r.id)));
-    const cells: Record<string, BaseCellValue> = {};
-    for (const col of rawColumns()) {
-      if (col.kind === "formula") continue;
-      cells[col.id] = col.defaultValue ?? defaultCellForColumn(col);
-    }
-    const titleCol = rawColumns().find((c) => c.isPrimary === true) ?? rawColumns().find((c) => c.kind === "text");
-    // Leave the title empty: a placeholder like "New row 11" would be saved as real data.
-    if (titleCol && !titleCol.defaultValue) cells[titleCol.id] = { _tag: "text", value: "" };
-    if (preset) Object.assign(cells, preset);
+    // Only what the page chose (a lane's cell); the server fills each column's defaultValue, as for any other writer.
+    const cells: Record<string, BaseCellValue> = { ...preset };
     void Promise.resolve(
       props.onUpsertRow({
         id: props.note.id,
@@ -380,62 +388,24 @@ export function BaseView(props: BaseViewProps) {
     },
   );
 
-  const groupColumn = computed((): BaseColumn | undefined => {
-    const gId = activeView().groupBy;
-    if (gId) {
-      const explicit = rawColumns().find((c) => c.id === gId);
-      if (explicit) return explicit;
-    }
-    return columns().find((c) => c.kind === "select") ?? columns().find((c) => c.kind === "agentRef");
+  /** The lanes as the server grouped them; a view with no group column draws one lane of every row. */
+  const groupColumnId = computed(() => props.snapshot?.groupColumnId);
+  const groupColumn = computed(() => {
+    const id = groupColumnId();
+    return id === undefined ? undefined : rawColumns().find((c) => c.id === id);
   });
-
   const boardGroups = computed((): readonly BaseGroupSnapshot[] => {
-    const snapGroups = props.snapshot?.groups ?? [];
-    const allowed = new Set(filteredRows().map((r) => r.id));
-    if (snapGroups.length > 0) {
-      return snapGroups.map((g) => {
-        const ids = g.rowIds.filter((id) => allowed.has(id));
-        return { ...g, rowIds: ids, count: ids.length };
-      });
-    }
-    const gCol = groupColumn();
-    if (!gCol) {
-      const ids = filteredRows().map((r) => r.id);
-      return [{ key: "_all", label: props.note.title, rowIds: ids, count: ids.length }];
-    }
-    const buckets = new Map<string, string[]>();
-    const labels = new Map<string, string>();
-    for (const opt of gCol.options ?? []) {
-      buckets.set(opt.value, []);
-      labels.set(opt.value, opt.label ?? opt.value);
-    }
-    for (const row of filteredRows()) {
-      const raw = baseCellAsText(row.cells[gCol.id]).trim();
-      const key = raw || "_uncategorized";
-      const list = buckets.get(key) ?? [];
-      list.push(row.id);
-      buckets.set(key, list);
-    }
-    const out: BaseGroupSnapshot[] = [];
-    for (const [key, rowIds] of buckets) {
-      if (activeView().hideEmptyGroups === true && rowIds.length === 0) continue;
-      out.push({
-        key,
-        label: key === "_uncategorized" ? t("web.note.base.uncategorized") : (labels.get(key) ?? key),
-        rowIds,
-        count: rowIds.length,
-      });
-    }
-    return out;
+    if (groupColumnId() !== undefined) return props.snapshot?.groups ?? [];
+    const ids = filteredRows().map((r) => r.id);
+    return [{ key: "_all", label: props.note.title, rowIds: ids, count: ids.length }];
   });
+  const laneLabel = (g: BaseGroupSnapshot) => (g.uncategorized === true ? t("web.note.base.uncategorized") : g.label);
 
-  const timelineData = computed(() => projectBaseTimeline(filteredRows(), columns(), timelineScale()));
-
-  const titleColumnId = computed(() => columns().find((c) => c.isPrimary === true)?.id ?? columns().find((c) => c.kind === "text")?.id ?? columns()[0]?.id);
+  const timelineData = computed(() => timelineViewOf(props.snapshot?.timeline?.[timelineScale()], rowsById(), titleColumnId()));
 
   const previewColumns = computed(() => {
     const tColId = titleColumnId();
-    const gColId = groupColumn()?.id;
+    const gColId = groupColumnId();
     return columns()
       .filter((c) => c.kind !== "media" && c.id !== tColId && c.id !== gColId)
       .slice(0, 3);
@@ -976,9 +946,10 @@ export function BaseView(props: BaseViewProps) {
                               </Each>
                             </View>
 
-                            <Each of={filteredRows()} key={(r) => r.id}>
+                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={36}>
                               {(row, idx) => {
-                                const selected = () => selectedRowId() === row().id;
+                                const selected = () => isRowSelected(row().id);
+                                const isDropTarget = () => isRowDropTarget(row().id);
                                 const rowDragPan = PanResponder.create({
                                   onStartShouldSetPanResponder: () => props.onMutateRow !== undefined,
                                   onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
@@ -987,17 +958,11 @@ export function BaseView(props: BaseViewProps) {
                                     dropRowTargetId.set(undefined);
                                   },
                                   onPanResponderMove: (_, g) => {
-                                    const own = rowLayouts.get(row().id);
-                                    if (!own) return;
-                                    const cy = own.y + own.height / 2 + g.dy;
-                                    let bestId: string | undefined;
-                                    for (const [rid, b] of rowLayouts) {
-                                      if (cy >= b.y && cy <= b.y + b.height) {
-                                        bestId = rid;
-                                        break;
-                                      }
-                                    }
-                                    dropRowTargetId.set(bestId);
+                                    const list = untracked(filteredRows);
+                                    if (list.length === 0) return;
+                                    const step = Math.max(24, estimatedRowHeight);
+                                    const targetIdx = Math.max(0, Math.min(list.length - 1, untracked(idx) + Math.round(g.dy / step)));
+                                    dropRowTargetId.set(list[targetIdx]?.id);
                                   },
                                   onPanResponderRelease: () => {
                                     const src = untracked(draggingRowId);
@@ -1012,16 +977,11 @@ export function BaseView(props: BaseViewProps) {
                                   <View
                                     testID={`base-table-row-${row().id}`}
                                     onLayout={(e) => {
-                                      rowLayouts.set(row().id, {
-                                        x: e.bounds.origin.x,
-                                        y: e.bounds.origin.y,
-                                        width: e.bounds.size.width,
-                                        height: e.bounds.size.height,
-                                      });
+                                      if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
                                     }}
                                     class={`group relative flex-row items-center border-t border-line px-2 py-1 ${
                                       selected() ? "bg-selected" : "bg-page hover:bg-hover"
-                                    } ${dropRowTargetId() === row().id && draggingRowId() !== row().id ? "border-t-2 border-t-focus" : ""}`}
+                                    } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
                                   >
                                     <View class="relative w-10 shrink-0 flex-row items-center justify-center">
                                       <If when={props.onMutateRow !== undefined}>
@@ -1067,12 +1027,12 @@ export function BaseView(props: BaseViewProps) {
                                               agents={agents()}
                                               busy={isGlobalBusy() || (col().kind === "agentAction" && runningColumnId() === col().id)}
                                               dense
-                                              focused={focusedCell()?.rowId === row().id && focusedCell()?.colId === col().id}
+                                              focused={isCellFocused(`${row().id}:${col().id}`)}
                                               errorMessage={cellErrors().get(`${row().id}:${col().id}`)}
                                               onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
                                               onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
                                               onEditingChange={(v) => cellEditing.set(v)}
-                                              editRequested={editRequestKey() === `${row().id}:${col().id}`}
+                                              editRequested={isCellEditRequested(`${row().id}:${col().id}`)}
                                               onEditRequestHandled={() => editRequestKey.set(undefined)}
                                               onCommitCell={(colId, next) => commitCell(row(), colId, next)}
                                               onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
@@ -1100,7 +1060,7 @@ export function BaseView(props: BaseViewProps) {
                                   </View>
                                 );
                               }}
-                            </Each>
+                            </List>
 
                             <View
                               role="button"
@@ -1132,7 +1092,7 @@ export function BaseView(props: BaseViewProps) {
                                         <If when={sum()} else={<Text class="text-2xs text-faint opacity-0 hover:opacity-100">Σ</Text>}>
                                           {(res) => (
                                             <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
-                                              {`${summaryOpLabel(res().op)}: ${formatSummaryValue(res().value)}`}
+                                              {`${summaryOpLabel(res().op)}: ${res().value}`}
                                             </Text>
                                           )}
                                         </If>
@@ -1215,8 +1175,10 @@ export function BaseView(props: BaseViewProps) {
                     <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
                       <Each of={boardGroups()} key={(g) => g.key}>
                         {(group) => {
-                          const gCol = () => groupColumn();
-                          const opt = () => (gCol() ? findSelectOption(gCol()!, group().key) : undefined);
+                          const opt = () => {
+                            const col = groupColumn();
+                            return col ? findSelectOption(col, group().key) : undefined;
+                          };
                           const toneLook = () => optionToneLook(opt()?.color);
                           return (
                             <View
@@ -1236,7 +1198,7 @@ export function BaseView(props: BaseViewProps) {
                               <View class="flex-row items-center justify-between gap-2 px-1">
                                 <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                                   <View class={`h-5 items-center justify-center rounded-sm px-2 ${toneLook().bgClass}`}>
-                                    <Text class={`truncate text-xs font-semibold ${toneLook().textClass}`}>{group().label}</Text>
+                                    <Text class={`truncate text-xs font-semibold ${toneLook().textClass}`}>{laneLabel(group())}</Text>
                                   </View>
                                 </View>
                                 <CountPill count={group().count} />
@@ -1272,10 +1234,11 @@ export function BaseView(props: BaseViewProps) {
                                         draggingCard.set(undefined);
                                         dropLaneKey.set(undefined);
                                         const targetRow = rowsById().get(rowId());
-                                        const gc = gCol();
-                                        if (drag && targetLane && targetLane !== drag.fromLane && targetRow && gc) {
-                                          const nextVal = targetLane === "_uncategorized" ? "" : targetLane;
-                                          commitCell(targetRow, gc.id, { _tag: "text", value: nextVal });
+                                        const gid = groupColumnId();
+                                        const lane = targetLane === undefined ? undefined : boardGroups().find((g) => g.key === targetLane);
+                                        if (drag && lane && targetLane !== drag.fromLane && targetRow && gid !== undefined) {
+                                          if (lane.uncategorized === true) commitCell(targetRow, gid, undefined);
+                                          else if (lane.cell) commitCell(targetRow, gid, lane.cell);
                                         }
                                       },
                                     });
@@ -1289,11 +1252,11 @@ export function BaseView(props: BaseViewProps) {
                                             {...cardPan.panHandlers}
                                             onPress={() => selectedRowId.set(r().id)}
                                             class={`gap-2 rounded-lg border p-2.5 ${
-                                              selectedRowId() === r().id ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
+                                              isRowSelected(r().id) ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
                                             }`}
                                           >
                                             <View class="flex-row items-center justify-between gap-2">
-                                              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), columns())}</Text>
+                                              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), titleColumnId())}</Text>
                                               <If when={r().noteId}>
                                                 <Icon name="notes" size={12} tone="accent" />
                                               </If>
@@ -1320,15 +1283,10 @@ export function BaseView(props: BaseViewProps) {
                                 testID={`base-board-add-${group().key}`}
                                 accessibilityLabel={t("web.note.base.addRow")}
                                 onPress={() => {
-                                  const gc = gCol();
                                   if (untracked(isGlobalBusy)) return;
-                                  addRow(
-                                    gc !== undefined && group().key !== "_uncategorized" && group().key !== "_all"
-                                      ? {
-                                          [gc.id]: gc.kind === "multiSelect" ? { _tag: "strings", items: [group().key] } : { _tag: "text", value: group().key },
-                                        }
-                                      : undefined,
-                                  );
+                                  const gid = groupColumnId();
+                                  const cell = group().cell;
+                                  addRow(gid !== undefined && cell ? { [gid]: cell } : undefined);
                                 }}
                                 class="h-7 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-hover"
                               >
@@ -1371,6 +1329,7 @@ export function BaseView(props: BaseViewProps) {
                               baseNoteId={props.note.id}
                               row={row()}
                               columns={columns()}
+                              titleColumnId={titleColumnId()}
                               gallery={activeView().gallery}
                               width={galleryCardWidth()}
                               notes={props.notes}
@@ -1442,7 +1401,7 @@ export function BaseView(props: BaseViewProps) {
 
                         <Each of={timelineData().bars} key={(b) => b.row.id}>
                           {(bar) => {
-                            const selected = () => selectedRowId() === bar().row.id;
+                            const selected = () => isRowSelected(bar().row.id);
                             const activeDraft = () => {
                               const d = timelineDraft();
                               return d && d.rowId === bar().row.id ? d : undefined;
@@ -1497,7 +1456,7 @@ export function BaseView(props: BaseViewProps) {
                                   if (col?.constraints?.isRange === true || b.row.cells[dateColId]?._tag === "dateRange") {
                                     commitCell(b.row, dateColId, { _tag: "dateRange", start: sStr, end: eStr });
                                   } else {
-                                    const serialized = sStr === eStr ? sStr : `${sStr} -> ${eStr}`;
+                                    const serialized = sStr === eStr ? sStr : `${sStr} ${BASE_DATE_RANGE_SEPARATORS[0]} ${eStr}`;
                                     commitCell(b.row, dateColId, { _tag: "text", value: serialized });
                                   }
                                 },
@@ -1555,6 +1514,7 @@ export function BaseView(props: BaseViewProps) {
             row={drawerRow()}
             baseNoteId={props.note.id}
             columns={columns()}
+            titleColumnId={titleColumnId()}
             notes={props.notes}
             issues={props.issues}
             agents={agents()}

@@ -9,6 +9,7 @@ import {
   type DocBlock,
   type Issue,
   type IssueId,
+  ISSUE_STATUS_TONES,
   type IssueStatus,
   type MediaAnnotation,
   MediaInputKindValues,
@@ -33,9 +34,9 @@ import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { createTypedNote, noteBaseQuery } from "../store";
-import { baseCellAsMediaItems, baseCellAsStrings, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook } from "../views/baseModel";
+import { baseCellAsMediaItems, baseCellAsStrings, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
-import { buildVisualReviewBaseDocument, filterIssuesForList, ISSUE_STATUS_DOT_TONE, resolveIssueRef } from "./docOps";
+import { buildVisualReviewBaseDocument, filterIssuesForList, resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
 import { MediaAnnotationStage } from "./MediaAnnotationOverlay";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
@@ -661,7 +662,7 @@ function renderBaseEmbedCell(
   }
   if (col.kind === "rating") {
     const val = cell?._tag === "number" ? Math.max(0, Math.round(cell.value)) : 0;
-    const max = Math.max(1, Math.min(10, col.constraints?.ratingMax ?? 5));
+    const { max } = ratingRangeOf(col);
     return (
       <View class="flex-row items-center gap-0.5">
         <Text class="text-2xs font-semibold text-warn-ink tabular-nums">{"★".repeat(Math.min(val, max))}</Text>
@@ -1191,7 +1192,7 @@ export function IssueCardBlockView(props: {
               onPress={() => props.onOpenIssue(issue().id)}
               class="min-w-0 flex-1 flex-row items-center gap-2 rounded-sm hover:opacity-80"
             >
-              <Dot tone={ISSUE_STATUS_DOT_TONE[issue().status]} size={9} ring={false} />
+              <Dot tone={ISSUE_STATUS_TONES[issue().status]} size={9} ring={false} />
               <Text class="shrink-0 text-xs text-muted tabular-nums">{`#${issue().number}`}</Text>
               <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{issue().title}</Text>
               <View class="shrink-0 rounded-sm bg-side px-1.5 py-0.5">
@@ -1231,7 +1232,7 @@ export function IssueCardBlockView(props: {
                 }}
                 class="flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-hover"
               >
-                <Dot tone={ISSUE_STATUS_DOT_TONE[iss().status]} size={8} ring={false} />
+                <Dot tone={ISSUE_STATUS_TONES[iss().status]} size={8} ring={false} />
                 <Text class="tabular-nums text-2xs text-muted">{`#${iss().number}`}</Text>
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{iss().title}</Text>
               </View>
@@ -1315,7 +1316,7 @@ export function IssueListBlockView(props: {
                 onPress={() => props.onOpenIssue(iss().id)}
                 class="flex-row items-center gap-2 border-b border-line px-2.5 py-1.5 last:border-b-0 hover:bg-hover"
               >
-                <Dot tone={ISSUE_STATUS_DOT_TONE[iss().status]} size={8} ring={false} />
+                <Dot tone={ISSUE_STATUS_TONES[iss().status]} size={8} ring={false} />
                 <Text class="shrink-0 text-2xs text-muted tabular-nums">{`#${iss().number}`}</Text>
                 <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{iss().title}</Text>
                 <Text class="shrink-0 text-2xs text-faint">{statusLabel(iss().status)}</Text>

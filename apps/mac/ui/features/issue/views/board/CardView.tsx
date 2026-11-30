@@ -1,4 +1,4 @@
-import { computed, Image, PanResponder, Text, View, type JSX, type ViewRef } from "nsh";
+import { computed, effect, Image, PanResponder, signal, Text, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
@@ -14,6 +14,7 @@ import { useVdpNode } from "../../../../infra/vdpProbe";
 import {
   type BoardCard,
   cardAgent,
+  type CardLook,
   cardLook,
   type CardPreview,
   cardPreviewOf,
@@ -26,7 +27,7 @@ import {
 } from "../../model/cards";
 import { type BoardDensity, defaultFields, formatCompactDateLabel, type HierarchyMode, type IssueFieldVisibility } from "../../model/display";
 import { useIssues, useNameOf } from "../../model/history";
-import { blockerIssuesOf, childIssuesOf } from "../../model/meta";
+import { blockerIssuesOf, childIssuesOf, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../../model/meta";
 import { BlockedByChips, CardChildRows, OwnerMark, ParentBadge, TagPills } from "../IssueMetaControls";
 import { CardFace, FlagChip, PriorityMark, ProgressMark, StatusMark } from "../Marks";
 import type { Drag } from "./dragFsm";
@@ -101,14 +102,16 @@ export function CardSurface(props: {
   density?: BoardDensity | undefined;
   fields?: IssueFieldVisibility | undefined;
   allIssues?: readonly Issue[] | undefined;
+  issueIndex?: IssueIndex | undefined;
+  look?: CardLook | undefined;
   interactive?: boolean | undefined;
   onOpen?: ((id: string) => void) | undefined;
   onBeforeNestedPress?: (() => void) | undefined;
 }) {
   const nameOf = useNameOf();
   const issues = useIssues();
-  const resolvedIssues = computed(() => [...(props.allIssues ?? issues())]);
-  const look = computed(() => cardLook(props.card, nameOf(), resolvedIssues(), Date.now()));
+  const fallbackIssues = () => props.allIssues ?? issues();
+  const look = computed(() => props.look ?? cardLook(props.card, nameOf(), props.issueIndex?.byId ?? fallbackIssues(), Date.now()));
   const repo = computed(() => cardRepo(props.card));
   const preview = computed(() => cardPreviewOf(props.card));
   const fields = computed(() => props.fields ?? defaultFields);
@@ -134,11 +137,21 @@ export function CardSurface(props: {
   const unassignedTodo = computed(
     () => fields().agent && props.card.kind === "todo" && props.card.lane === "todo" && props.card.issue.status !== "backlog" && !cardAgent(props.card),
   );
-  const parentIssue = computed(() => (props.card.issue.parent ? resolvedIssues().find((item) => item.id === props.card.issue.parent) : undefined));
-  const blockerIssues = computed(() => blockerIssuesOf(props.card.issue, resolvedIssues()));
-  const childIssues = computed(() =>
-    props.hierarchy === "top_level" || props.hierarchy === "parents_only" ? childIssuesOf(props.card.issue.id, resolvedIssues()) : [],
-  );
+  const parentIssue = computed(() => {
+    const parentId = props.card.issue.parent;
+    if (!parentId) return undefined;
+    const idx = props.issueIndex;
+    return idx ? idx.byId.get(parentId) : fallbackIssues().find((item) => item.id === parentId);
+  });
+  const blockerIssues = computed(() => {
+    const idx = props.issueIndex;
+    return idx ? indexedBlockersOf(idx, props.card.issue.id) : blockerIssuesOf(props.card.issue, fallbackIssues());
+  });
+  const childIssues = computed(() => {
+    if (props.hierarchy !== "top_level" && props.hierarchy !== "parents_only") return [];
+    const idx = props.issueIndex;
+    return idx ? indexedChildrenOf(idx, props.card.issue.id) : childIssuesOf(props.card.issue.id, fallbackIssues());
+  });
   const tags = computed(() => (fields().tags ? (props.card.issue.tags ?? []) : []));
   const dateLabel = computed(() => (fields().dates ? formatCompactDateLabel(props.card.issue) : undefined));
   const showProgress = computed(() => (fields().progress ? look().progress : undefined));
@@ -277,6 +290,7 @@ export function CardView(props: {
   density?: BoardDensity | undefined;
   fields?: IssueFieldVisibility | undefined;
   allIssues?: readonly Issue[] | undefined;
+  issueIndex?: IssueIndex | undefined;
   onOpen: (id: string) => void;
   onRetry: (card: BoardCard) => void;
   onPutBack: (card: BoardCard) => void;
@@ -285,13 +299,25 @@ export function CardView(props: {
 }) {
   const nameOf = useNameOf();
   const issues = useIssues();
-  const resolvedIssues = computed(() => [...(props.allIssues ?? issues())]);
-  const look = computed(() => cardLook(props.card, nameOf(), resolvedIssues(), Date.now()));
+  const look = computed(() => cardLook(props.card, nameOf(), props.issueIndex?.byId ?? props.allIssues ?? issues(), Date.now()));
   const compact = computed(() => props.density === "compact");
   const draggable = computed(() => props.card.kind !== "orchestrator" && props.card.kind !== "missing" && props.card.move?.state !== "moving");
   // Dragging sends a synthetic press on mouse-up; suppress opening the card right after a drag ends.
   let suppressPressUntil = 0;
   let cardEl: ViewRef | undefined;
+  const dragEl = signal<ViewRef | undefined>(undefined);
+  effect(() => {
+    const id = props.card.id;
+    const el = dragEl();
+    if (!el) return;
+    return props.drag.card(
+      id,
+      () => props.card.lane,
+      () => props.laneKey,
+      el,
+      () => props.placeable,
+    );
+  });
   createEffect(
     () => props.selected,
     (sel) => {
@@ -341,18 +367,7 @@ export function CardView(props: {
   return (
     <View class={isCollapsed() ? "mb-0 overflow-hidden" : ""} style={isCollapsed() ? { height: 0, opacity: 0 } : undefined}>
       <If when={beforeGhost()}>{(g) => <DropPlaceholder lane={props.lane} number={g().number} title={g().title} height={g().h} compact={compact()} />}</If>
-      <View
-        ref={(r) =>
-          props.drag.card(
-            props.card.id,
-            () => props.card.lane,
-            () => props.laneKey,
-            r,
-            () => props.placeable,
-          )
-        }
-        class={isCollapsed() ? "mb-0" : compact() ? "mb-1.5" : "mb-2"}
-      >
+      <View ref={(r) => dragEl.set(r)} class={isCollapsed() ? "mb-0" : compact() ? "mb-1.5" : "mb-2"}>
         <View
           {...pan.panHandlers}
           ref={(el) => {
@@ -388,6 +403,8 @@ export function CardView(props: {
             density={props.density}
             fields={props.fields}
             allIssues={props.allIssues}
+            issueIndex={props.issueIndex}
+            look={look()}
             interactive
             onOpen={props.onOpen}
             onBeforeNestedPress={() => {

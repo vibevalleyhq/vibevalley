@@ -1,13 +1,12 @@
 //! Endpoints only the native app serves (not in packages/protocol). They sit
 //! beside the generated table: [`crate::endpoint`] finds them too.
 
-use serde::{Deserialize, Serialize};
-
 use crate::wire::{Caller, Endpoint, Op};
 
 pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "media.input.file",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -17,6 +16,7 @@ pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.uploadFile",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -28,6 +28,7 @@ pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
     // authorizes authenticated remote read-only downloads through this spec.
     Endpoint {
         op: "attachment.file",
+        doc: "",
         module: "attachment",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -71,45 +72,15 @@ impl NativeEndpointId {
     }
 }
 
-/// The attachment's id (the sha256 of its bytes).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentFileInput {
-    pub id: String,
-}
-
-/// Where a kept attachment's bytes are on this machine, and its media type:
-/// the views show it from the path; the HTTP adapter serves it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentFile {
-    /// Absolute.
-    pub path: String,
-    pub r#type: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaInputFileInput {
-    pub id: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaInputUploadFileInput {
-    pub id: String,
-    pub path: String,
-}
-
 pub mod native_ops {
     use super::*;
+    use crate::{AttachmentFileInput, MediaInputFileInput, MediaInputUploadFileInput};
 
     pub struct MediaInputFile;
     impl Op for MediaInputFile {
         const NAME: &'static str = "media.input.file";
         type Input = MediaInputFileInput;
-        type Result = super::AttachmentFile;
+        type Result = crate::AttachmentFile;
     }
 
     pub struct MediaInputUploadFile;
@@ -124,7 +95,7 @@ pub mod native_ops {
     impl Op for AttachmentFile {
         const NAME: &'static str = "attachment.file";
         type Input = AttachmentFileInput;
-        type Result = super::AttachmentFile;
+        type Result = crate::AttachmentFile;
     }
 }
 

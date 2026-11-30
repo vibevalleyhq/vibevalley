@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod brief;
 pub mod channel;
+pub mod chat_watch;
 pub mod clock;
 #[cfg(feature = "collab")]
 pub mod collab;

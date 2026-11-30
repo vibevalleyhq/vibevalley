@@ -1,14 +1,13 @@
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { type BoardCard, closedShown, type Lane, lanes } from "./cards";
 import { type BoardLook, groupCards, groupRows, laneOrder, orderRows, rowKeys } from "./display";
 import { buildScheduleForCards } from "./schedule";
 
-const isClosedLane = (lane: Lane) => lane === "done" || lane === "canceled";
-
 function visibleLaneCards(lane: Lane, cards: readonly BoardCard[], ordering: BoardLook["ordering"], older: boolean): BoardCard[] {
   const ordered = laneOrder(lane, [...cards], ordering);
-  return isClosedLane(lane) && !older && ordered.length > closedShown ? ordered.slice(0, closedShown) : ordered;
+  return isClosedIssueStatus(lane) && !older && ordered.length > closedShown ? ordered.slice(0, closedShown) : ordered;
 }
 
 /** Visible issue ids in display order, composing with Group By, Hierarchy, View, Ordering, and closed-lane folding. */

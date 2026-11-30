@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import { type Issue, type IssueHistory, defaultOrchestrator, type Session } from "@vibevalley/protocol";
+import { type Issue, type IssueHistory, DEFAULT_ORCHESTRATOR, type Session } from "@vibevalley/protocol";
 
 import { api } from "../../../infra/api";
 import { useBoardSlice, useSessionsSlice } from "../../../infra/frame";
@@ -78,6 +78,6 @@ export function useNameOf(): () => (id: string) => string {
   const agents = useAgents();
   return createMemo(() => {
     const all = ready(agents, []);
-    return (id: string) => all.find((a) => a.id === id)?.name || (id === defaultOrchestrator ? t("web.issue.orchestrator") : id);
+    return (id: string) => all.find((a) => a.id === id)?.name || (id === DEFAULT_ORCHESTRATOR ? t("web.issue.orchestrator") : id);
   });
 }

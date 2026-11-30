@@ -1,67 +1,28 @@
 // `responses` are read as crates/server/src/transport/bridge/fake.rs reads them: change them there and here together.
-import {
-  type BoardSlice,
-  type CollabSlice,
-  type FarmFrame,
-  type InboxSlice,
-  type LiveEvent,
-  type OpsSlice,
-  type SessionsSlice,
-  type SliceBundle,
-  type SliceKind,
-  SliceKindValues,
-} from "@vibevalley/protocol";
+import { type SliceBundle, type SliceKind, SliceKindValues } from "@vibevalley/protocol";
 
-import type { Envelope, SliceMap, Transport } from "./transport";
-
-const SLICE_KINDS = SliceKindValues;
+import type { Envelope, Link, SliceMap } from "./transport";
 
 function isEnvelope(value: unknown): value is Envelope {
   return typeof value === "object" && value !== null && "bizCode" in value && typeof value.bizCode === "number";
 }
 
-/** `subscriptions`: the events each subscription (by name) sends at once; it then stays open, as a quiet stream would. */
+/** A link served from memory, as the bridge would serve it. `subscriptions`: the events each subscription (by name)
+ * sends at once; it then stays open, as a quiet stream would. */
 export function fixtureTransport(fixture: {
   state: SliceBundle;
   responses: Record<string, unknown>;
   subscriptions?: Record<string, readonly unknown[]>;
-}): Transport & {
+}): Link & {
   setState: (s: SliceBundle) => void;
   setSlice: <K extends SliceKind>(kind: K, data: SliceMap[K]) => void;
 } {
   let state = fixture.state;
-  const watchers: { readonly [K in SliceKind]: Set<(data: SliceMap[K]) => void> } = {
-    board: new Set<(data: BoardSlice) => void>(),
-    sessions: new Set<(data: SessionsSlice) => void>(),
-    collab: new Set<(data: CollabSlice) => void>(),
-    inbox: new Set<(data: InboxSlice) => void>(),
-    ops: new Set<(data: OpsSlice) => void>(),
-    farm: new Set<(data: FarmFrame) => void>(),
+  const watchers = new Map<SliceKind, Set<(raw: unknown) => void>>(SliceKindValues.map((kind) => [kind, new Set()]));
+  const watchersOf = (kind: SliceKind) => watchers.get(kind) ?? new Set();
+  const notify = (kind: SliceKind) => {
+    for (const watcher of [...watchersOf(kind)]) watcher(state[kind]);
   };
-  const live = new Set<(e: LiveEvent) => void>();
-
-  function notify(kind: SliceKind): void {
-    switch (kind) {
-      case "board":
-        for (const watcher of [...watchers.board]) watcher(state.board);
-        break;
-      case "sessions":
-        for (const watcher of [...watchers.sessions]) watcher(state.sessions);
-        break;
-      case "collab":
-        for (const watcher of [...watchers.collab]) watcher(state.collab);
-        break;
-      case "inbox":
-        for (const watcher of [...watchers.inbox]) watcher(state.inbox);
-        break;
-      case "ops":
-        for (const watcher of [...watchers.ops]) watcher(state.ops);
-        break;
-      case "farm":
-        for (const watcher of [...watchers.farm]) watcher(state.farm);
-        break;
-    }
-  }
 
   return {
     call: (op, payload) => {
@@ -79,16 +40,13 @@ export function fixtureTransport(fixture: {
               : { bizCode: 0, message: "ok", data: v };
       return Promise.resolve(envelope);
     },
-    slice: <K extends SliceKind>(kind: K, listener: (data: SliceMap[K]) => void) => {
-      const set = watchers[kind];
+    slice: (kind, listener) => {
+      const set = watchersOf(kind);
       set.add(listener);
       queueMicrotask(() => set.has(listener) && listener(state[kind]));
       return () => void set.delete(listener);
     },
-    live: (listener) => {
-      live.add(listener);
-      return () => void live.delete(listener);
-    },
+    live: () => () => {},
     subscribe: (name, _payload, on) => {
       let open = true;
       queueMicrotask(() => {
@@ -100,7 +58,7 @@ export function fixtureTransport(fixture: {
     },
     setState: (next) => {
       state = next;
-      for (const kind of SLICE_KINDS) notify(kind);
+      for (const kind of SliceKindValues) notify(kind);
     },
     setSlice: (kind, data) => {
       state = { ...state, [kind]: data };

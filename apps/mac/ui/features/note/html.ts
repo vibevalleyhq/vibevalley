@@ -1,7 +1,4 @@
-import { z } from "zod";
-
 import { type DocBlock, NOTE_TYPE_SPECS, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
-import { DocBlock as DocBlockSchema, jsonString } from "@vibevalley/protocol/schema";
 
 import { coreBridge } from "../../infra/rich";
 
@@ -50,15 +47,12 @@ interface DocDocumentPayload {
   readonly blocks: readonly DocBlock[];
 }
 
-const DocBlockArrayJsonSchema = jsonString(z.array(DocBlockSchema));
-
 /** Converts Markdown text into a canonical `structure/doc.json` payload via Rust `VvCore` (with a minimal prose fallback for headless `nsh test`). */
 export function buildDocFromMarkdown(title: string, markdown: string, opts?: { readonly fallbackTitle?: boolean }): DocDocumentPayload {
-  const json = coreBridge()?.markdownToBlocks?.(markdown);
+  const native = coreBridge()?.markdownToBlocks?.(markdown);
   let blocks: DocBlock[] = [];
-  if (json !== undefined) {
-    const parsed = DocBlockArrayJsonSchema.safeParse(json);
-    if (parsed.success) blocks = parsed.data;
+  if (native !== undefined) {
+    blocks = native;
   } else {
     const trimmed = markdown.trim();
     if (trimmed.length > 0) {

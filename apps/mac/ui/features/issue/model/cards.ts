@@ -6,13 +6,14 @@ import type {
   Issue,
   IssueHistory,
   IssueLane,
+  IssueMove,
   IssueStageKind,
   IssueStatus,
   Priority,
   Session,
   SessionView,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, executionsOf, omitUndefined, sessionIdsOf, stageWantsUser } from "@vibevalley/protocol/rules";
+import { assignedAgentOf, executionsOf, omitUndefined, sessionIdsOf, stageWantsUser, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { ago, tookText } from "../../../infra/base/format";
@@ -59,20 +60,6 @@ export function cardStatusLabel(card: BoardCard): string {
 
 function laneOf(s: IssueStatus): Lane {
   return s;
-}
-
-export type Move = "start" | "track" | "close" | "reopen" | "revive";
-
-/** A drop between any two distinct lanes, when the server allows the target status (`Issue.moves`). */
-function moveOf(from: Lane, to: Lane, moves: IssueStatus[], canTrack: boolean): Move | undefined {
-  if (from === to || !moves.includes(to)) return undefined;
-  if (to === "todo") {
-    if (from === "backlog") return "start";
-    return canTrack ? "track" : "reopen";
-  }
-  if (to === "done" || to === "canceled") return "close";
-  if (to === "backlog" && (from === "done" || from === "canceled")) return "revive";
-  return "track";
 }
 
 export const closedShown = 15;
@@ -259,7 +246,7 @@ export const filterShows = (f: BoardFilter, c: BoardCard) =>
   matches(f.query, cardWords(c));
 
 /** What a card and a list row both show. `detail` is everything else: it is the hover tip. */
-interface CardLook {
+export interface CardLook {
   /** The issue's display number, such as #12. */
   number?: string;
   title: string;
@@ -274,7 +261,7 @@ interface CardLook {
 
 const numberOf = (i: Issue) => `#${i.number}`;
 
-export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues: Issue[], now: number): CardLook {
+export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues: readonly Issue[] | ReadonlyMap<string, Issue>, now: number): CardLook {
   const flags: CardLook["flags"] = [];
   const lines: string[] = [];
   switch (c.kind) {
@@ -286,7 +273,7 @@ export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues
         priority: c.issue.priority,
         flags: c.issue.stage.state === "draft" ? [] : [{ text: t(`shared.stage.${c.issue.stage.state}`), tone: stageTone[c.issue.stage.state] }],
         detail: c.issue.description,
-        progress: c.progress ?? { done: c.children.filter((child) => child.status === "done" || child.status === "canceled").length, total: c.children.length },
+        progress: c.progress ?? { done: c.children.filter((child) => isClosedIssueStatus(child.status)).length, total: c.children.length },
       };
     case "todo": {
       const item = c.issue;
@@ -418,9 +405,8 @@ function laneNeutralUrgency(card: BoardCard): "wheat" | "berry" | undefined {
   }
 }
 
-export function cardMove(c: BoardCard, to: Lane): Move | undefined {
-  if (c.kind === "todo" || c.kind === "issue" || c.kind === "family") {
-    return moveOf(c.lane, to, c.issue.moves, c.kind === "todo");
-  }
-  return undefined;
+/** What dropping the card on `to` does, as the server says (`Issue.moves`); undefined where it may not go. */
+export function cardMove(c: BoardCard, to: Lane): IssueMove | undefined {
+  if (c.kind === "orchestrator" || c.lane === to) return undefined;
+  return c.issue.moves.find((m) => m.to === to)?.does;
 }

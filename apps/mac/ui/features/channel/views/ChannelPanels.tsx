@@ -1,4 +1,4 @@
-import { computed, keymap, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, keymap, List, Scroll, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -78,7 +78,7 @@ export function Pins(props: { channel: Channel; onPick: () => void }) {
             </Text>
           )}
         </If>
-        <Each of={pinned() ?? []} key={(m) => m.id}>
+        <List viewport="parent" each={pinned() ?? []} keyExtractor={(m) => m.id} estimatedItemSize={72} contentClass="gap-1">
           {(m) => (
             <View
               role="button"
@@ -99,7 +99,7 @@ export function Pins(props: { channel: Channel; onPick: () => void }) {
               <If when={m().deleted === undefined ? m().note : undefined}>{(card) => <NoteCard card={card()} />}</If>
             </View>
           )}
-        </Each>
+        </List>
       </Scroll>
     </View>
   );
@@ -534,7 +534,7 @@ function FarmSearchBody(props: { onClose: () => void }) {
           <Text class="py-4 text-center text-sm text-muted">{t("web.channel.farmSearch.none")}</Text>
         </If>
         <View role="list" accessibilityLabel={t("web.channel.messages.label")} class="gap-1">
-          <Each of={hits() ?? []} key={(h) => h.message.id}>
+          <List viewport="parent" each={hits() ?? []} keyExtractor={(h) => h.message.id} estimatedItemSize={64} contentClass="gap-1">
             {(h) => (
               <View
                 role="button"
@@ -554,7 +554,7 @@ function FarmSearchBody(props: { onClose: () => void }) {
                 <Text class="line-clamp-2 text-sm text-ink">{localizeRuntimeError(h().message.text).text}</Text>
               </View>
             )}
-          </Each>
+          </List>
         </View>
       </Scroll>
     </View>

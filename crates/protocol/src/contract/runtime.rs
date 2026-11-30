@@ -76,6 +76,33 @@ impl RuntimeCapability {
     }
 }
 
+/// A session option an agent's profile sets, which a runtime may refuse to take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum SessionOption {
+    SystemPrompt,
+    AppendSystemPrompt,
+    Effort,
+    DisallowedTools,
+    Env,
+    McpServers,
+}
+
+impl SessionOption {
+    /// The name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionOption::SystemPrompt => "systemPrompt",
+            SessionOption::AppendSystemPrompt => "appendSystemPrompt",
+            SessionOption::Effort => "effort",
+            SessionOption::DisallowedTools => "disallowedTools",
+            SessionOption::Env => "env",
+            SessionOption::McpServers => "mcpServers",
+        }
+    }
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -83,7 +110,8 @@ impl RuntimeCapability {
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeSupport {
     pub steer: bool,
-    pub refused: BTreeMap<String, String>,
+    /// The options this runtime refuses, each with why.
+    pub refused: BTreeMap<SessionOption, String>,
     pub capabilities: Vec<RuntimeCapability>,
     pub in_process: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -568,6 +596,7 @@ crate::typescript::module! {
     types: [RuntimeQuota,
     RuntimePreset,
     RuntimeCapability,
+    SessionOption,
     RuntimeSupport,
     Via,
     InstallationAvailable,

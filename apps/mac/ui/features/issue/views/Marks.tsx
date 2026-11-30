@@ -1,7 +1,7 @@
 import { Canvas, colorScheme, Path2D, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, defaultOrchestrator, type IssueStatus, type Priority } from "@vibevalley/protocol";
+import { type Agent, DEFAULT_ORCHESTRATOR, ISSUE_STATUS_TONES, type IssueStatus, type Priority } from "@vibevalley/protocol";
 
 import { withDefaultWorkerAvatar, assignWorkerAvatars } from "../../../design/domain/avatar";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../../design/domain/Face";
@@ -12,12 +12,10 @@ import { ready, useAgents } from "../../../infra/query";
 import type { BoardCard, Tone } from "../model/cards";
 import { cardAgent } from "../model/cards";
 
-const statusTone: Record<IssueStatus, Tone> = { backlog: "faint", todo: "muted", in_progress: "water", in_review: "wheat", done: "leaf", canceled: "faint" };
-
 /** A ring that fills as the work goes on, as Linear draws it. */
 export function StatusMark(props: { status: IssueStatus; size?: number; tone?: Tone | undefined; label?: string }) {
   const size = () => props.size ?? 14;
-  const color = () => tone(props.tone ?? statusTone[props.status]);
+  const color = () => tone(props.tone ?? ISSUE_STATUS_TONES[props.status]);
   const page = () => tone("page");
   return (
     <Canvas
@@ -286,7 +284,7 @@ export function CardFace(props: {
         </If>
       }
     >
-      <AgentFaceOf agent={defaultOrchestrator} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
+      <AgentFaceOf agent={DEFAULT_ORCHESTRATOR} size={size()} showIdentity={props.showIdentity} showName={props.showName} showMode={props.showMode} />
     </If>
   );
 }

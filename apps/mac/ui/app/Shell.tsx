@@ -16,9 +16,8 @@ import { mix } from "../design/tone";
 import { QuickSwitcher, switcher } from "../features/channel";
 import { waitingOnUser } from "../features/inbox";
 import { UpdateDialog } from "../features/setting";
-import { reasonOf } from "../infra/api";
+import { api, background, reasonOf } from "../infra/api";
 import { Keyed, variant } from "../infra/base/dom";
-import { hostApi } from "../infra/bridge";
 import { useInboxSlice, useLink, useSessionsSlice } from "../infra/frame";
 import { clampUpdatePercent, currentHost, formatUpdateTransfer } from "../infra/host";
 import { readHostParams } from "../infra/hostParams";
@@ -276,7 +275,7 @@ function RailUpdateControl(props: { small: boolean; working: number }) {
             tooltip={<Bubble text={t(`web.setting.about.manual.${m().why}`, { next: m().next })} placement="right" />}
             onPress={() => {
               const page = m().page.trim();
-              if (page) void hostApi.openUrl(page);
+              if (page) background(api.host.openUrl({ url: page }));
               else router.navigate("/settings/about");
             }}
             class={`${props.small ? "size-9" : "w-15 px-1.5 py-1"} shrink-0 items-center justify-center gap-0.5 rounded-lg border ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}

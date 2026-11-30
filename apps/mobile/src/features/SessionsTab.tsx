@@ -178,7 +178,7 @@ export function SessionsTab(props: {
 
   effect(() => {
     const id = props.selectedSessionId();
-    const canonical = watchState()?.events ?? [];
+    const canonical = watchState()?.chat.visibleSteps ?? [];
     if (id === undefined || canonical.length === 0) return;
     const currentPending = untracked(pendingEvents);
     if (!currentPending.some((item) => item.sessionId === id)) return;
@@ -207,7 +207,7 @@ export function SessionsTab(props: {
 
   const displayedEvents = computed((): readonly SessionEvent[] => {
     const id = props.selectedSessionId();
-    const canonical = watchState()?.events ?? [];
+    const canonical = watchState()?.chat.visibleSteps ?? [];
     if (id === undefined) return canonical;
     const pendingForSession = pendingEvents().filter((item) => item.sessionId === id);
     if (pendingForSession.length === 0) return canonical;
@@ -248,7 +248,7 @@ export function SessionsTab(props: {
     const text = (id !== undefined ? (untracked(promptDrafts)[id] ?? "") : "").trim();
     if (id === undefined || text === "" || untracked(sending)) return;
 
-    const canonical = untracked(watchState)?.events ?? [];
+    const canonical = untracked(watchState)?.chat.visibleSteps ?? [];
     const knownSeqs = new Set(canonical.map((ev) => ev.seq));
     const seq = --localEventSeq;
     const optEvent: SessionEvent = {
@@ -272,12 +272,8 @@ export function SessionsTab(props: {
     };
 
     try {
-      const env = await props.session.call("session.send", { id, text });
-      if (env.bizCode !== 0) {
-        rollback(env.message);
-      } else {
-        hapticImpact("light");
-      }
+      await props.session.api.session.send({ id, text });
+      hapticImpact("light");
     } catch (err: unknown) {
       rollback(errorMessage(err));
     } finally {
@@ -291,13 +287,8 @@ export function SessionsTab(props: {
     stopping.set(true);
     actionError.set(undefined);
     try {
-      const env = await props.session.call("session.stop", { id });
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        hapticNotification("warning");
-      }
+      await props.session.api.session.stop({ id });
+      hapticNotification("warning");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -312,13 +303,8 @@ export function SessionsTab(props: {
     busyAction.set(requestId);
     actionError.set(undefined);
     try {
-      const env = await props.session.call("session.respondPermission", { id, requestId, decision });
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        hapticNotification(decision === "deny" ? "warning" : "success");
-      }
+      await props.session.respondPermission({ id, requestId, decision });
+      hapticNotification(decision === "deny" ? "warning" : "success");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -333,14 +319,9 @@ export function SessionsTab(props: {
     busyAction.set(requestId);
     actionError.set(undefined);
     try {
-      const env = await props.session.call("session.respondInteraction", { id, requestId, ...payload });
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        setInteractionDraft(requestId, "");
-        hapticImpact("light");
-      }
+      await props.session.respondInteraction({ id, requestId, ...payload });
+      setInteractionDraft(requestId, "");
+      hapticImpact("light");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");

@@ -5,9 +5,11 @@ import { t } from "@vibevalley/i18n";
 import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
 import { Empty } from "../../../design/layout";
+import { createSelector } from "../../../infra/base/selector";
 import { type BoardCard, type Lane, laneCountOf, laneLabel, lanes } from "../model/cards";
 import { type GroupBy, groupCards } from "../model/display";
 import { useIssues } from "../model/history";
+import { buildIssueIndex } from "../model/meta";
 import { CardSurface } from "./board/CardView";
 import {
   BOARD_LANE_GAP,
@@ -48,6 +50,8 @@ export function IssueBoard(props: BoardProps) {
   const scrollWidth = signal<number | undefined>(undefined);
   const folded = signal<ReadonlySet<string>>(new Set());
   const issues = useIssues();
+  const issueIndex = computed(() => buildIssueIndex(props.allIssues ?? issues()));
+  const isSelected = createSelector(() => props.selected);
   const groupLabel = useGroupLabel();
   const effectiveGroupBy = computed<GroupBy>(() => props.groupBy ?? "none");
   const compact = computed(() => props.density === "compact");
@@ -150,6 +154,8 @@ export function IssueBoard(props: BoardProps) {
                       emptyMode={l() === primaryEmptyLane() ? "full" : "quiet"}
                       showClear={props.filtered === true && props.cards.length === 0 && props.onClearFilter !== undefined && l() === primaryEmptyLane()}
                       drag={drag}
+                      issueIndex={issueIndex()}
+                      isSelected={isSelected}
                     />
                   )}
                 </Each>
@@ -169,6 +175,8 @@ export function IssueBoard(props: BoardProps) {
                       count={laneCounts()[l()]}
                       showClear={props.filtered === true && props.cards.length === 0 && props.onClearFilter !== undefined && l() === lane()}
                       drag={drag}
+                      issueIndex={issueIndex()}
+                      isSelected={isSelected}
                     />
                   </If>
                 )}
@@ -275,6 +283,8 @@ export function IssueBoard(props: BoardProps) {
                                         laneWidth={laneWidth()}
                                         cards={groupByLane()[l()]}
                                         drag={drag}
+                                        issueIndex={issueIndex()}
+                                        isSelected={isSelected}
                                       />
                                     )}
                                   </Each>
@@ -288,6 +298,8 @@ export function IssueBoard(props: BoardProps) {
                                   laneWidth={laneWidth()}
                                   cards={groupByLane()[lane()]}
                                   drag={drag}
+                                  issueIndex={issueIndex()}
+                                  isSelected={isSelected}
                                 />
                               </If>
                             </View>
@@ -322,6 +334,7 @@ export function IssueBoard(props: BoardProps) {
               density={props.density}
               fields={props.fields}
               allIssues={props.allIssues}
+              issueIndex={issueIndex()}
               interactive={false}
             />
           </View>

@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "setting.get",
+        doc: "",
         module: "setting",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "setting.validate",
+        doc: "The first thing Save would refuse in these settings, without saving them.",
         module: "setting",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "setting.update",
+        doc: "",
         module: "setting",
         about: &[],
         can: &[Caller::User],

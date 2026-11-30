@@ -2,17 +2,11 @@
 // Completely inert (zero listeners, zero console hooks, zero timers) unless
 // the host explicitly enables VDP via `host.params.vdpEnabled === true`.
 import { cleanup, host, untracked, windowSize, type ViewRef } from "nsh";
-import { z } from "zod";
+
+import { type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiRequest } from "@vibevalley/protocol";
 
 import { readHostViewName } from "./hostParams";
 import { appHistory } from "./router";
-
-export interface VdpUiBounds {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
 
 export interface VdpUiNode {
   readonly testId: string;
@@ -62,50 +56,198 @@ interface VdpUiError {
   readonly message: string;
 }
 
-const VDP_ERR_INVALID_PARAMS = -32602;
 const VDP_ERR_UNAVAILABLE = -32000;
 const VDP_ERR_TIMEOUT = -32001;
-
-const VdpUiReqSchema = z.object({
-  type: z.exactOptional(z.literal("vdp_ui_req")),
-  reqId: z.string().min(1),
-  method: z.enum(["UI.getTree", "UI.dumpLayout", "UI.query", "UI.press", "UI.waitFor"]),
-  params: z.exactOptional(z.record(z.string(), z.unknown())),
-});
-
-const VdpUiConfigSchema = z.object({
-  type: z.exactOptional(z.literal("vdp_ui_config")),
-  logEnabled: z.boolean(),
-});
-
-const GetTreeParamsSchema = z.object({
-  view: z.exactOptional(z.string()),
-  maxDepth: z.exactOptional(z.number().int().min(0).max(32)),
-});
-
-const QueryParamsSchema = z.object({
-  testId: z.exactOptional(z.string()),
-  text: z.exactOptional(z.string()),
-  role: z.exactOptional(z.string()),
-  view: z.exactOptional(z.string()),
-});
-
-const PressParamsSchema = z.object({
-  testId: z.string().min(1),
-  view: z.exactOptional(z.string()),
-});
-
-const WaitForParamsSchema = z.object({
-  testId: z.exactOptional(z.string()),
-  text: z.exactOptional(z.string()),
-  role: z.exactOptional(z.string()),
-  view: z.exactOptional(z.string()),
-  timeoutMs: z.exactOptional(z.number().int().min(50).max(30_000)),
-});
 
 type ConsoleLevel = "log" | "info" | "warn" | "error" | "debug";
 const CONSOLE_LEVELS: readonly ConsoleLevel[] = ["log", "info", "warn", "error", "debug"];
 const MAX_LOG_CHARS = 4_096;
+
+/** One route switch: from the history change until the next macrotask after the reactive flush, plus the first display frame after it. */
+export interface VdpViewCommitSample {
+  readonly seq: number;
+  readonly route: string;
+  readonly fromRoute: string;
+  /** Wall-clock time (epoch ms) of the history change. */
+  readonly at: number;
+  readonly viewCommitMs: number;
+  /** Absent when no display frame came within the frame guard. */
+  readonly firstFrameMs?: number | undefined;
+}
+
+/** A heartbeat that fired more than the threshold late: `durationMs` is how late, a lower bound of the task that blocked the thread. */
+export interface VdpLongTaskSample {
+  readonly seq: number;
+  readonly route: string;
+  readonly at: number;
+  readonly durationMs: number;
+}
+
+/** What `UI.getTree` carries as `perf`; `seq` is the newest sample's, so a client keeps it as a cursor and reads only later samples. */
+export interface VdpPerfReport {
+  readonly seq: number;
+  readonly heartbeatMs: number;
+  readonly longTaskThresholdMs: number;
+  readonly viewCommits: readonly VdpViewCommitSample[];
+  readonly longTasks: readonly VdpLongTaskSample[];
+}
+
+export interface VdpPerfClock {
+  /** Monotonic milliseconds. */
+  readonly now: () => number;
+  /** Epoch milliseconds, for `at`. */
+  readonly wallNow: () => number;
+  readonly setTimeout: (fn: () => void, ms: number) => number;
+  readonly clearTimeout: (id: number) => void;
+  readonly queueMicrotask: (fn: () => void) => void;
+  readonly requestFrame?: ((fn: () => void) => number) | undefined;
+  readonly cancelFrame?: ((id: number) => void) | undefined;
+}
+
+export interface VdpPerfTracker {
+  routeChanged(route: string): void;
+  report(): VdpPerfReport;
+  dispose(): void;
+}
+
+const VDP_PERF_HEARTBEAT_MS = 16;
+const VDP_LONG_TASK_THRESHOLD_MS = 50;
+const VDP_PERF_CAPACITY = 128;
+/** A route switch whose first frame does not come within this is kept without `firstFrameMs` (window hidden, display asleep). */
+const FIRST_FRAME_GUARD_MS = 1_000;
+
+interface PendingViewCommit {
+  readonly startedAt: number;
+  readonly at: number;
+  readonly fromRoute: string;
+  route: string;
+  viewCommitMs?: number;
+  timer?: number;
+  frame?: number;
+}
+
+/** Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. */
+export function createVdpPerfTracker(options: {
+  readonly clock: VdpPerfClock;
+  readonly initialRoute: string;
+  readonly heartbeatMs?: number | undefined;
+  readonly longTaskThresholdMs?: number | undefined;
+  readonly capacity?: number | undefined;
+}): VdpPerfTracker {
+  const clock = options.clock;
+  const heartbeatMs = options.heartbeatMs ?? VDP_PERF_HEARTBEAT_MS;
+  const thresholdMs = options.longTaskThresholdMs ?? VDP_LONG_TASK_THRESHOLD_MS;
+  const capacity = Math.max(1, options.capacity ?? VDP_PERF_CAPACITY);
+  const viewCommits: VdpViewCommitSample[] = [];
+  const longTasks: VdpLongTaskSample[] = [];
+  let seq = 0;
+  let route = options.initialRoute;
+  let pending: PendingViewCommit | undefined;
+  let disposed = false;
+
+  const push = <T>(ring: T[], sample: T) => {
+    ring.push(sample);
+    if (ring.length > capacity) ring.splice(0, ring.length - capacity);
+  };
+
+  const finish = (entry: PendingViewCommit, firstFrameMs: number | undefined) => {
+    if (entry.timer !== undefined) clock.clearTimeout(entry.timer);
+    if (entry.frame !== undefined) clock.cancelFrame?.(entry.frame);
+    if (pending === entry) pending = undefined;
+    if (entry.viewCommitMs === undefined) return;
+    seq += 1;
+    push(viewCommits, {
+      seq,
+      route: entry.route,
+      fromRoute: entry.fromRoute,
+      at: entry.at,
+      viewCommitMs: entry.viewCommitMs,
+      ...(firstFrameMs !== undefined ? { firstFrameMs } : {}),
+    });
+  };
+
+  const committed = (entry: PendingViewCommit) => {
+    if (disposed || pending !== entry) return;
+    entry.viewCommitMs = round2(clock.now() - entry.startedAt);
+    if (clock.requestFrame === undefined) {
+      finish(entry, undefined);
+      return;
+    }
+    entry.frame = clock.requestFrame(() => {
+      entry.frame = undefined;
+      if (!disposed && pending === entry) finish(entry, round2(clock.now() - entry.startedAt));
+    });
+    entry.timer = clock.setTimeout(() => {
+      entry.timer = undefined;
+      if (!disposed && pending === entry) finish(entry, undefined);
+    }, FIRST_FRAME_GUARD_MS);
+  };
+
+  const routeChanged = (next: string) => {
+    if (disposed || next === route) return;
+    const previous = route;
+    route = next;
+    if (pending !== undefined && pending.viewCommitMs === undefined) {
+      // A redirect inside the same switch: keep the first start, measure to the final route.
+      pending.route = next;
+      return;
+    }
+    if (pending !== undefined) finish(pending, undefined);
+    const entry: PendingViewCommit = { startedAt: clock.now(), at: clock.wallNow(), fromRoute: previous, route: next };
+    pending = entry;
+    clock.queueMicrotask(() => {
+      if (disposed || pending !== entry) return;
+      entry.timer = clock.setTimeout(() => {
+        entry.timer = undefined;
+        committed(entry);
+      }, 0);
+    });
+  };
+
+  let lastBeat = clock.now();
+  let beatTimer: number | undefined;
+  const beat = () => {
+    if (disposed) return;
+    const now = clock.now();
+    const lateMs = now - lastBeat - heartbeatMs;
+    if (lateMs > thresholdMs) {
+      seq += 1;
+      push(longTasks, { seq, route, at: clock.wallNow(), durationMs: round2(lateMs) });
+    }
+    lastBeat = now;
+    beatTimer = clock.setTimeout(beat, heartbeatMs);
+  };
+  beatTimer = clock.setTimeout(beat, heartbeatMs);
+
+  return {
+    routeChanged,
+    report: () => ({
+      seq,
+      heartbeatMs,
+      longTaskThresholdMs: thresholdMs,
+      viewCommits: [...viewCommits],
+      longTasks: [...longTasks],
+    }),
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      if (beatTimer !== undefined) clock.clearTimeout(beatTimer);
+      if (pending?.timer !== undefined) clock.clearTimeout(pending.timer);
+      if (pending?.frame !== undefined) clock.cancelFrame?.(pending.frame);
+      pending = undefined;
+    },
+  };
+}
+
+const systemPerfClock: VdpPerfClock = {
+  now: () => performance.now(),
+  wallNow: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (id) => clearTimeout(id),
+  queueMicrotask: (fn) => queueMicrotask(fn),
+  requestFrame: (fn) => requestAnimationFrame(() => fn()),
+  cancelFrame: (id) => cancelAnimationFrame(id),
+};
 
 const nodes = new Map<string, VdpNodeRegistration>();
 let probeInstalled = false;
@@ -158,13 +300,13 @@ export function VdpAnchor(props: {
   return null;
 }
 
-function listenDetached(event: string, listener: (payload: unknown) => void): () => void {
+function listenDetached<N extends keyof HostEventTypes>(event: N, listener: (data: HostEventTypes[N]) => void): () => void {
   let active = true;
   let off: (() => void) | undefined;
   queueMicrotask(() => {
     if (!active) return;
     off = host.on(event, (payload) => {
-      if (active) listener(payload);
+      if (active) listener(trustedHostEvent(event, payload));
     });
   });
   return () => {
@@ -275,7 +417,8 @@ async function buildTree(view: string, maxDepth: number): Promise<VdpUiNode> {
   const route = currentRouteFor(view);
   const bounds = currentWindowBounds();
   const rootId = `view:${view}`;
-  const entries = [...nodes.values()];
+  // maxDepth 0 is the cheap perf poll: the root alone, without measuring every node.
+  const entries = maxDepth === 0 ? [] : [...nodes.values()];
   const snapshots = new Map<string, VdpUiNode>();
   await Promise.all(
     entries.map(async (reg) => {
@@ -485,7 +628,11 @@ function postResponse(reqId: string, result?: unknown, error?: VdpUiError): void
  * Does nothing (zero listeners, zero console hooks) unless `host.params.vdpEnabled === true`
  * or `options.enabled === true`.
  */
-export function installVdpProbe(options?: { readonly enabled?: boolean | undefined; readonly view?: string | undefined }): () => void {
+export function installVdpProbe(options?: {
+  readonly enabled?: boolean | undefined;
+  readonly view?: string | undefined;
+  readonly perfClock?: VdpPerfClock | undefined;
+}): () => void {
   if (disposeActiveProbe) {
     disposeActiveProbe();
     disposeActiveProbe = undefined;
@@ -501,6 +648,12 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
   const view = options?.view ?? readHostViewName();
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
   let disposed = false;
+
+  // Only the routed workbench view switches pages; other hosted views get no heartbeat.
+  const routed = view === "vibevalley" || view === "vv";
+  const readPathname = () => untracked(() => appHistory.read().pathname);
+  const perf = routed ? createVdpPerfTracker({ clock: options?.perfClock ?? systemPerfClock, initialRoute: readPathname() }) : undefined;
+  const offHistory = perf !== undefined ? appHistory.subscribe(() => perf.routeChanged(readPathname())) : noop;
 
   const savedConsole = new Map<ConsoleLevel, (...args: unknown[]) => void>();
   let consoleHooked = false;
@@ -542,36 +695,26 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
     }
   };
 
-  const handleRequest = async (raw: unknown) => {
-    const parsed = VdpUiReqSchema.safeParse(raw);
-    if (!parsed.success) return;
-    const { reqId, method, params = {} } = parsed.data;
-
+  const handleRequest = async (req: VdpUiRequest) => {
+    const { reqId } = req;
     try {
-      switch (method) {
+      switch (req.method) {
         case "UI.getTree": {
-          const p = GetTreeParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const maxDepth = p.data.maxDepth ?? 8;
+          const p = req.params;
+          const maxDepth = Math.min(p.maxDepth ?? 8, 32);
           const tree = await buildTree(view, maxDepth);
           const route = currentRouteFor(view);
           postResponse(reqId, {
             view,
             ...(route !== undefined ? { route } : {}),
             nodes: [tree],
+            ...(perf !== undefined ? { perf: perf.report() } : {}),
           });
           return;
         }
         case "UI.dumpLayout": {
-          const p = GetTreeParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const maxDepth = p.data.maxDepth ?? 16;
+          const p = req.params;
+          const maxDepth = Math.min(p.maxDepth ?? 16, 32);
           const root = await buildLayoutTree(view, maxDepth);
           const route = currentRouteFor(view);
           postResponse(reqId, {
@@ -582,13 +725,9 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
           return;
         }
         case "UI.query": {
-          const p = QueryParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
+          const p = req.params;
           const { route, list } = await collectAllNodes(view);
-          const matched = list.filter((node) => matchesQuery(node, p.data));
+          const matched = list.filter((node) => matchesQuery(node, p));
           postResponse(reqId, {
             view,
             ...(route !== undefined ? { route } : {}),
@@ -598,18 +737,14 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
           return;
         }
         case "UI.press": {
-          const p = PressParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const reg = nodes.get(p.data.testId);
+          const p = req.params;
+          const reg = nodes.get(p.testId);
           if (!reg) {
-            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node not found: ${p.data.testId}` });
+            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node not found: ${p.testId}` });
             return;
           }
           if (typeof reg.onPress !== "function") {
-            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node is not pressable: ${p.data.testId}` });
+            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node is not pressable: ${p.testId}` });
             return;
           }
           const bounds = await measureRef(reg.getRef);
@@ -617,18 +752,14 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
           postResponse(reqId, {
             pressed: true,
             view,
-            testId: p.data.testId,
+            testId: p.testId,
             ...(bounds !== undefined ? { bounds } : {}),
           });
           return;
         }
         case "UI.waitFor": {
-          const p = WaitForParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const timeoutMs = p.data.timeoutMs ?? 5_000;
+          const p = req.params;
+          const timeoutMs = Math.min(Math.max(p.timeoutMs ?? 5_000, 50), 30_000);
           const startedAt = Date.now();
           const check = async (): Promise<void> => {
             if (disposed) {
@@ -636,7 +767,7 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
               return;
             }
             const { list } = await collectAllNodes(view);
-            const matched = list.filter((node) => matchesQuery(node, p.data));
+            const matched = list.filter((node) => matchesQuery(node, p));
             const elapsedMs = Date.now() - startedAt;
             if (matched.length > 0) {
               postResponse(reqId, { view, matched: true, node: matched[0], elapsedMs });
@@ -666,19 +797,16 @@ export function installVdpProbe(options?: { readonly enabled?: boolean | undefin
     }
   };
 
-  const offReq = listenDetached("vdp_ui_req", (payload) => {
-    void handleRequest(payload);
-  });
-  const offConfig = listenDetached("vdp_ui_config", (payload) => {
-    const parsed = VdpUiConfigSchema.safeParse(payload);
-    if (parsed.success) setLogEnabled(parsed.data.logEnabled);
-  });
+  const offReq = listenDetached("vdp_ui_req", (req) => void handleRequest(req));
+  const offConfig = listenDetached("vdp_ui_config", (config) => setLogEnabled(config.logEnabled));
 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     offReq();
     offConfig();
+    offHistory();
+    perf?.dispose();
     setLogEnabled(false);
     for (const timer of activeTimers) clearTimeout(timer);
     activeTimers.clear();

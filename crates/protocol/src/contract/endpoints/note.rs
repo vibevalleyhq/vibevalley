@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "note.list",
+        doc: "Notes filtered by channel, issue, noteType, or parentId, newest first.",
         module: "note",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.get",
+        doc: "",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.content.get",
+        doc: "Reads the note's primary entry file content (optionally at a historical immutable snapshot version).",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.create",
+        doc: "Creates a new directory-backed note seeded with starter files for its `noteType`.",
         module: "note",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.version.create",
+        doc: "Cuts a new immutable directory snapshot version over the latest state.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.update",
+        doc: "Updates a note's title, parent, sort order, or linked issue.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.delete",
+        doc: "",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.previewDelete",
+        doc: "",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.tree.move",
+        doc: "Moves a note within the page tree hierarchy (enforcing cycle protection).",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.link.list",
+        doc: "Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for an entity.",
         module: "note",
         about: &["entityId"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "entity.link.list",
+        doc: "Lists outgoing and incoming canonical `entity_link` edges for any entity.",
         module: "note",
         about: &["entityId"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "entity.link.upsert",
+        doc: "Explicitly creates or updates a canonical cross-system link edge.",
         module: "note",
         about: &["source", "target"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "entity.link.delete",
+        doc: "Deletes a cross-system link edge (normalizing symmetric kinds automatically).",
         module: "note",
         about: &["source", "target"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.doc.view",
+        doc: "Projects a `doc` note's blocks, slide count, word count, and extracted links.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.doc.appendBlock",
+        doc: "Appends a DocBlock to a `doc` note cleanly via Loro CRDT.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.doc.applyOps",
+        doc: "Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -147,6 +163,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.view",
+        doc: "Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -156,6 +173,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.upsertRow",
+        doc: "Inserts or updates a row in a `base` note sheet.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -165,6 +183,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.create",
+        doc: "Creates a Base note with template, decoration, sheets, and backing row pages.",
         module: "note",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -174,6 +193,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.mutateColumn",
+        doc: "Mutates Base sheet columns and schema constraints atomically.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -183,6 +203,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.mutateView",
+        doc: "Mutates Base sheet views, filters, sorts, gallery config, or decoration.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -192,6 +213,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.mutateRow",
+        doc: "Mutates Base rows (upsert, delete, reorder) with schema validation and Row=Page lifecycle.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -201,6 +223,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.runAgentColumn",
+        doc: "Runs an Agent Action column across selected or pending rows of a `base` note sheet.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -210,6 +233,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.annotation.upsert",
+        doc: "Upserts a non-destructive `MediaAnnotation` on a `doc` media/compare block or `media` note and optionally syncs its linked `base` row.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -219,6 +243,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.annotation.delete",
+        doc: "Deletes a non-destructive `MediaAnnotation` from a `doc` media/compare block or `media` note.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -228,6 +253,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.base.syncReview",
+        doc: "Bidirectionally syncs `MediaAnnotation` pins in a `doc` note with an embedded `base` review checklist (creating one when absent).",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -237,6 +263,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.type.list",
+        doc: "All 4 consolidated note primitives (`doc`, `base`, `canvas`, `media`).",
         module: "note",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -246,6 +273,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.type.read",
+        doc: "A note primitive's SKILL.md guide or one of its named reference chapters.",
         module: "note",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -255,6 +283,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.file.list",
+        doc: "Lists files (`manifest.json`, `structure/*`, `asset/*`) inside a note directory.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -264,6 +293,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.file.get",
+        doc: "Reads one file by relative path inside a note directory (or historical version snapshot).",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -273,6 +303,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.file.write",
+        doc: "Atomically writes one or more files into `structure/` or `asset/` with origin attribution and collab sync.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -282,6 +313,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.file.delete",
+        doc: "Deletes a relative path under `structure/` or `asset/` with origin attribution and collab sync.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -291,6 +323,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.suggestion.list",
+        doc: "The open and resolved suggestions on a note, oldest first.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -300,6 +333,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.suggestion.create",
+        doc: "A proposed edit to a file or structured target inside a note directory.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -309,6 +343,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.suggestion.accept",
+        doc: "Accepts a pending suggestion and applies it to the note directory and collab state.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -318,6 +353,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.suggestion.reject",
+        doc: "",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -327,6 +363,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.presence.update",
+        doc: "Ephemeral live presence update (cursor, selection, highlight, viewport); never persisted to SQLite.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -336,6 +373,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.history.list",
+        doc: "Collaborative commit history timeline, newest first.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -345,6 +383,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.history.preview",
+        doc: "Read-only snapshot projection at the requested Loro frontiers.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -354,6 +393,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.history.restore",
+        doc: "Restore a note to the snapshot at the requested Loro frontiers as a new commit.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -363,6 +403,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.history.fork",
+        doc: "Fork a new note starting from the snapshot at the requested Loro frontiers.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -372,6 +413,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.history.undoOrigin",
+        doc: "Selectively undo commits matching one origin while preserving concurrent edits from other actors.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -381,6 +423,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.history.compact",
+        doc: "Compact old operation history into a shallow snapshot while keeping current state intact.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -390,6 +433,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.collab.export",
+        doc: "Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -399,6 +443,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.collab.import",
+        doc: "Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -408,6 +453,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.cover.set",
+        doc: "Saves or clears a note cover image (`asset/cover.<ext>` or derived capture).",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -417,6 +463,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.asset.import",
+        doc: "Imports an image into `asset/` from local path, attachment, media job, or safe URL.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -426,6 +473,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.export.pdf",
+        doc: "Exports a `doc` note to a publication-grade vector PDF via Typst.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -435,6 +483,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "note.embed.unfurl",
+        doc: "Unfurls external URL metadata (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web).",
         module: "note",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],

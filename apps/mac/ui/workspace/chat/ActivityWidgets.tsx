@@ -13,14 +13,12 @@ import { actionIcon, type IconName } from "../../design/icons";
 import { motionClass } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
+import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
-import { act, hostApi } from "../../infra/bridge";
+import { act } from "../../infra/bridge";
 import { richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
 import {
-  extractToolTarget,
   formatDurationMs,
-  formatToolDetails,
-  parseTodoChecklist,
   thinkingPreview,
   type ActivitySummary,
   type ChatFeedItem,
@@ -79,7 +77,7 @@ export function ChatMarkdown(props: {
     } else if (url.startsWith("file://")) {
       act({ type: "open_file_adjacent", path: decodeURI(url.slice("file://".length)) });
     } else {
-      void hostApi.openUrl(url);
+      background(api.host.openUrl({ url: url }));
     }
   };
   const handleGenUiAction = (event: VvGenUiActionEvent) => {
@@ -333,9 +331,12 @@ export function ToolCallCard(props: {
 }) {
   const toggled = signal<boolean>();
   const open = computed(() => toggled() ?? props.step.ok === false);
-  const target = computed(() => (props.projected ? props.projected.target : extractToolTarget(props.step)));
-  const details = computed(() => props.projected?.details ?? formatToolDetails(props.step));
-  const todo = computed(() => (props.projected ? props.projected.todo : parseTodoChecklist(props.step)));
+  // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
+  const target = computed(() => props.projected?.target);
+  const details = computed(
+    () => props.projected?.details ?? { headline: props.step.tool ?? props.step.text, formattedInput: props.step.input ?? "", outputLines: 0 },
+  );
+  const todo = computed(() => props.projected?.todo);
   const embedded = () => props.embedded === true;
   const running = () => props.step.ok === undefined;
   const failed = () => props.step.ok === false;

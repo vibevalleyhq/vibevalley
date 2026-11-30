@@ -19,6 +19,14 @@ import {
   type ReleaseChannelName,
 } from "./version.ts";
 
+type BuildProfile = "debug" | "alpha" | "release";
+
+export function parseProfileArg(raw: string | undefined): BuildProfile | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === "debug" || raw === "alpha" || raw === "release") return raw;
+  throw new Error(`Invalid --profile "${raw}". Expected debug, alpha, or release.`);
+}
+
 export function localUpdateFeedUrl(outDir: string): string {
   return pathToFileURL(join(outDir, "release.json")).href;
 }
@@ -28,7 +36,8 @@ export function resolvePackageOptions(options: {
   targetVersion: string;
   outDir: string;
   outArg?: string | undefined;
-  profileArg?: "debug" | "alpha" | "release" | undefined;
+  profileArg?: BuildProfile | undefined;
+  shot?: boolean | undefined;
   noDmg: boolean;
   noZip: boolean;
   noLocalFeed: boolean;
@@ -38,7 +47,7 @@ export function resolvePackageOptions(options: {
   sign?: string | undefined;
   notaryProfile?: string | undefined;
 }): {
-  profile: "debug" | "alpha" | "release";
+  profile: BuildProfile;
   fast: boolean;
   runVerify: boolean;
   makeDmg: boolean;
@@ -46,7 +55,7 @@ export function resolvePackageOptions(options: {
   localFeed: string | undefined;
   packageArgs: string[];
 } {
-  const profile = options.profileArg ?? (options.channel === "alpha" ? "debug" : "release");
+  const profile = options.profileArg ?? (options.channel === "alpha" ? "alpha" : "release");
   const fast = options.channel === "alpha";
   const runVerify = options.channel === "alpha" ? options.verify && !options.skipVerify : !options.skipVerify;
   const makeDmg = !options.noDmg;
@@ -59,6 +68,7 @@ export function resolvePackageOptions(options: {
     "--profile",
     profile,
     ...(fast ? ["--fast"] : []),
+    ...(options.shot === true ? ["--shot"] : []),
     ...(options.skipBuild ? ["--skip-build"] : []),
     ...(makeDmg ? [] : ["--no-dmg"]),
     ...(makeZip ? [] : ["--no-zip"]),
@@ -119,6 +129,8 @@ if (import.meta.main) {
       major: { type: "boolean", default: false },
       set: { type: "string" },
       version: { type: "string" },
+      profile: { type: "string" },
+      shot: { type: "boolean", default: false },
       "no-dmg": { type: "boolean", default: false },
       zip: { type: "boolean", default: false },
       "no-zip": { type: "boolean", default: false },
@@ -139,7 +151,7 @@ if (import.meta.main) {
   const rawChannel = positionals[0];
   if (!rawChannel) {
     throw new Error(
-      "Usage: vp run build:<alpha|beta|release> [-- --bump] [--patch|--minor|--major] [--set <ver>] [--version <ver>] [--install] [--no-local-feed] [--commit] [--tag] [--dry-run]",
+      "Usage: vp run build:<alpha|beta|release> [-- --bump] [--patch|--minor|--major] [--set <ver>] [--version <ver>] [--profile <debug|alpha|release>] [--shot] [--install] [--no-local-feed] [--commit] [--tag] [--dry-run]",
     );
   }
   const channel: ReleaseChannelName | undefined = normalizeChannel(rawChannel);
@@ -197,6 +209,8 @@ if (import.meta.main) {
     targetVersion,
     outDir,
     outArg: values.out,
+    profileArg: parseProfileArg(values.profile),
+    shot: values.shot,
     noDmg: values["no-dmg"],
     noZip: values["no-zip"],
     noLocalFeed: values["no-local-feed"],

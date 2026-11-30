@@ -3,9 +3,10 @@ import { expect, test } from "nsh/test";
 
 import type { AppliedIssue, Issue, IssueId } from "@vibevalley/protocol";
 
+import { movesFrom } from "../../../fixtures/issueMoves";
 import type { Intent } from "../../../infra/state/intent";
 import type { BoardCard } from "../model/cards";
-import { type IssueMove, movedCards, placedCards } from "../model/moves";
+import { type MoveRequest, movedCards, placedCards } from "../model/moves";
 import {
   BOARD_LANE_GAP,
   BOARD_PAD_X,
@@ -28,7 +29,7 @@ function makeIssue(id: string, status: Issue["status"] = "todo"): Issue {
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status,
-    moves: ["backlog", "todo", "done", "canceled"],
+    moves: movesFrom(status, ["backlog", "todo", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
@@ -247,7 +248,7 @@ test("non-manual ordering, closed lanes, and started issues omit manual slot pla
     id: "c-started",
     kind: "issue",
     lane: "in_progress",
-    issue: { ...makeIssue("c-started", "in_progress"), moves: ["todo", "in_progress", "done"] },
+    issue: { ...makeIssue("c-started", "in_progress"), moves: movesFrom("in_progress", ["todo", "in_progress", "done"], true) },
     sessions: [],
     tag: "working",
   };
@@ -265,7 +266,7 @@ test("non-manual ordering, closed lanes, and started issues omit manual slot pla
 
 test("drag hit-testing tolerates empty space below short lanes and 10px inter-lane gaps while rejecting outside board", () => {
   const baseCard = makeTodoCard("c-1", "todo");
-  const cardA: BoardCard = { ...baseCard, issue: { ...baseCard.issue, moves: ["backlog", "todo", "in_progress", "done", "canceled"] } };
+  const cardA: BoardCard = { ...baseCard, issue: { ...baseCard.issue, moves: movesFrom("todo", ["backlog", "todo", "in_progress", "done", "canceled"]) } };
   const placeable = () => false;
 
   let state = dragTransition(initialDragState(), { kind: "start", card: cardA, title: "Card A", at: { x: 260, y: 60 } });
@@ -302,7 +303,7 @@ test("fast-drag release during measuring preserves drop target and resolves clea
 
 test("grouped swimlane hit-testing tracks exact hovered cell overKey, vertical bounds, and per-cell card slots", () => {
   const baseCard = makeTodoCard("c-1", "todo");
-  const cardA: BoardCard = { ...baseCard, issue: { ...baseCard.issue, moves: ["backlog", "todo", "in_progress", "done", "canceled"] } };
+  const cardA: BoardCard = { ...baseCard, issue: { ...baseCard.issue, moves: movesFrom("todo", ["backlog", "todo", "in_progress", "done", "canceled"]) } };
   const placeable = (id: string) => id === "ra-1" || id === "rb-1";
   const groupedTargets: DragTargets = {
     laneRects: [
@@ -344,7 +345,7 @@ test("movedCards and placedCards optimistically place dragged cards at the exact
   const c2 = makeTodoCard("c-2", "todo");
   const c3 = makeTodoCard("c-3", "backlog");
 
-  const crossMove: Intent<IssueMove, AppliedIssue> = {
+  const crossMove: Intent<MoveRequest, AppliedIssue> = {
     key: "k-1",
     phase: "sending",
     input: { id: "c-3", status: "todo", lane: "todo", before: "c-2", edit: { before: "c-2" } },

@@ -1,7 +1,7 @@
 import { computed, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Memory, type MemorySourceInfo, memoryKeep } from "@vibevalley/protocol";
+import { type Memory, type MemorySourceInfo, MEMORY_KEEP } from "@vibevalley/protocol";
 import { omitUndefined } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
@@ -171,7 +171,7 @@ export function MemoryPanel(props: { agent: string }) {
                         ago(m().at, now()),
                         m().recalled > 0 ? recalledText(m().recalled, m().recalledAt, now()) : t("web.memory.memory.neverRecalled"),
                       ]}
-                      warning={m().fading ? t("web.memory.memory.fading", { keep: memoryKeep }) : undefined}
+                      warning={m().fading ? t("web.memory.memory.fading", { keep: MEMORY_KEEP }) : undefined}
                     />
                   }
                 >

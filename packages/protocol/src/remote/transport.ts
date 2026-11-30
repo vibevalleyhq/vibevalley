@@ -1,10 +1,9 @@
 import { z } from "zod";
 
 import { VibeValleyApiError } from "../client";
-import { LiveEvent, sliceDecoders } from "../core/schema";
-import type { LiveEvent as LiveEventShape, SliceKind, SliceMap } from "../core/shapes";
-import { ApiErrorEnvelope, apiSuccessEnvelope, BizCode, bizCodeMeta, type Envelope, EnvelopeSchema, pathOf } from "../endpoint";
-import { RemotePairExchangeResult } from "./schema";
+import { ApiErrorEnvelope, apiSuccessEnvelope, BizCode, BIZ_CODE_META, type Envelope, EnvelopeSchema, pathOf } from "../endpoint";
+import { RemotePairExchangeResult } from "../schema";
+import { type Link, type Rejection, type Transport, validated } from "../transport";
 import type { RemotePairExchangeRequest, RemotePairExchangeResult as RemotePairExchangeResultShape } from "./shapes.gen";
 
 export type RemoteConnectionState = "connecting" | "connected" | "reconnecting" | "unauthorized" | "offline";
@@ -16,14 +15,8 @@ export interface ParsedPairUrl {
 
 export type RemoteEnvelope = Envelope;
 
-export type RemoteSliceMap = SliceMap;
-
-export interface RemoteDecodeError {
-  readonly stream: "slice" | "live" | "subscribe";
-  readonly topic: string;
-  readonly reason: string;
-  readonly raw: string;
-}
+/** What the link dropped because it did not decode against its generated codec. */
+export type RemoteDecodeError = Rejection;
 
 export interface HttpRemoteTransportOptions {
   readonly baseUrl: string;
@@ -33,15 +26,15 @@ export interface HttpRemoteTransportOptions {
   readonly onDecodeError?: (error: RemoteDecodeError) => void;
 }
 
-export interface HttpRemoteTransport {
-  readonly call: (op: string, payload?: unknown, options?: { readonly signal?: AbortSignal }) => Promise<RemoteEnvelope>;
-  readonly slice: <K extends SliceKind>(kind: K, listener: (data: RemoteSliceMap[K]) => void) => () => void;
-  readonly live: (listener: (event: LiveEventShape) => void) => () => void;
-  readonly subscribe: (name: string, payload: unknown, on: (event: unknown) => void, ended: (why: RemoteEnvelope | null) => void) => () => void;
+/** How to pause, resume and end a phone's connection to the Mac. */
+export interface RemoteControl {
   readonly suspend: () => void;
   readonly resume: () => void;
   readonly close: () => void;
 }
+
+/** A phone's link to the Mac: a Transport whose answers are all decoded (`validated`), and how to pause it. */
+export type HttpRemoteTransport = Transport & RemoteControl;
 
 const BACKOFF_MS = [1000, 2000, 4000, 8000] as const;
 const REMOTE_CLIENT_HEADER = "remote";
@@ -76,7 +69,7 @@ function fallbackBizCode(status: number): number {
 function decodeApiErrorOrThrow(status: number, raw: unknown, text: string): VibeValleyApiError {
   const env = ApiErrorEnvelope.safeParse(raw);
   if (env.success) {
-    const meta = bizCodeMeta[env.data.bizCode];
+    const meta = BIZ_CODE_META[env.data.bizCode];
     return new VibeValleyApiError(status === 200 ? meta.status : status, meta.kind, env.data.message, env.data.error, text, env.data.bizCode);
   }
   const msg = MessageEnvelopeSchema.safeParse(raw);
@@ -350,7 +343,31 @@ function combineSignals(parent: AbortSignal, child?: AbortSignal): { readonly si
 }
 
 /** Pure Web-Fetch HTTP + SSE transport for remote mobile clients with Bearer auth and `Last-Event-ID` resync. */
-export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): HttpRemoteTransport {
+/** console.warn at most once per key every few seconds, so a flood of bad frames does not flood the log. */
+function throttledWarn(): (key: string, message: string, detail?: unknown) => void {
+  const lastWarnAt = new Map<string, number>();
+  return (key, message, detail) => {
+    const now = Date.now();
+    if (now - (lastWarnAt.get(key) ?? 0) < 5_000) return;
+    lastWarnAt.set(key, now);
+    if (detail !== undefined) console.warn(message, detail);
+    else console.warn(message);
+  };
+}
+
+/** Tells `onDecodeError` about each frame dropped, and warns once in a while. */
+const decodeReporter =
+  (options: HttpRemoteTransportOptions, warn: ReturnType<typeof throttledWarn>) =>
+  (rejection: Rejection): void => {
+    options.onDecodeError?.(rejection);
+    warn(`decode:${rejection.stream}:${rejection.topic}`, `[remote/${rejection.stream}] dropped (${rejection.topic}): ${rejection.reason}`);
+  };
+
+/**
+ * The phone's link to the Mac: its HTTP calls and SSE streams, reconnection and suspension, with every answer handed
+ * on as parsed JSON. Unchecked on its own; `createHttpRemoteTransport` is what clients use.
+ */
+export function createHttpRemoteLink(options: HttpRemoteTransportOptions): Link & RemoteControl {
   const base = normalizeServerUrl(options.baseUrl);
   const fetchImpl = options.fetch ?? fetch;
   const token = options.token;
@@ -446,7 +463,7 @@ export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): 
     };
   };
 
-  const call: HttpRemoteTransport["call"] = async (op, payload, callOptions) => {
+  const call: Link["call"] = async (op, payload, callOptions) => {
     const combined = combineSignals(master.signal, callOptions?.signal);
     if (combined.signal.aborted) {
       combined.cleanup();
@@ -576,27 +593,11 @@ export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): 
     }
   };
 
-  const DECODE_WARN_THROTTLE_MS = 5_000;
-  const lastWarnAt = new Map<string, number>();
+  const warnThrottled = throttledWarn();
+  const reportDecodeError = decodeReporter(options, warnThrottled);
 
-  const warnThrottled = (key: string, message: string, detail?: unknown) => {
-    const now = Date.now();
-    const prev = lastWarnAt.get(key) ?? 0;
-    if (now - prev >= DECODE_WARN_THROTTLE_MS) {
-      lastWarnAt.set(key, now);
-      if (detail !== undefined) console.warn(message, detail);
-      else console.warn(message);
-    }
-  };
-
-  const reportDecodeError = (stream: RemoteDecodeError["stream"], topic: string, reason: string, raw: string) => {
-    const info: RemoteDecodeError = { stream, topic, reason, raw: raw.slice(0, 200) };
-    options.onDecodeError?.(info);
-    warnThrottled(`decode:${stream}:${topic}`, `[remote/${stream}] dropped malformed frame (${topic}): ${reason}`);
-  };
-
-  const slice: HttpRemoteTransport["slice"] = (kind, listener) => {
-    const decoder = sliceDecoders[kind];
+  // The raw link: frames go on as parsed JSON, and `createHttpRemoteTransport` decodes every one of them.
+  const slice: Link["slice"] = (kind, listener) => {
     let lastEventId: string | undefined;
     return trackStream(async (signal) => {
       await runReconnectableSse(
@@ -606,20 +607,16 @@ export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): 
         (msg) => {
           if (msg.id) lastEventId = msg.id;
           const parsed = parseJsonSafe(msg.data);
-          const decoded = decoder.safeParse(parsed);
-          if (!decoded.success) {
-            const reason = parsed === undefined ? "invalid JSON" : decoded.error.issues.map((i) => `${i.path.join(".") || "<root>"}: ${i.message}`).join("; ");
-            reportDecodeError("slice", kind, reason, msg.data);
-            return;
-          }
-          if (!msg.id) lastEventId = String(decoded.data.seq);
-          listener(decoded.data);
+          if (parsed === undefined) return reportDecodeError({ stream: "slice", topic: kind, reason: "invalid JSON" });
+          const seq = typeof parsed === "object" && parsed !== null && "seq" in parsed ? parsed.seq : undefined;
+          if (!msg.id && typeof seq === "number") lastEventId = String(seq);
+          listener(parsed);
         },
       );
     });
   };
 
-  const live: HttpRemoteTransport["live"] = (listener) =>
+  const live: Link["live"] = (listener) =>
     trackStream(async (signal) => {
       await runReconnectableSse(
         signal,
@@ -631,18 +628,13 @@ export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): 
             return;
           }
           const parsed = parseJsonSafe(msg.data);
-          const decoded = LiveEvent.safeParse(parsed);
-          if (!decoded.success) {
-            const reason = parsed === undefined ? "invalid JSON" : decoded.error.issues.map((i) => `${i.path.join(".") || "<root>"}: ${i.message}`).join("; ");
-            reportDecodeError("live", "live", reason, msg.data);
-            return;
-          }
-          listener(decoded.data);
+          if (parsed === undefined) return reportDecodeError({ stream: "live", topic: "live", reason: "invalid JSON" });
+          listener(parsed);
         },
       );
     });
 
-  const subscribe: HttpRemoteTransport["subscribe"] = (name, payload, on, ended) => {
+  const subscribe: Link["subscribe"] = (name, payload, on, ended) => {
     let finished = false;
     let lastEventId: string | undefined;
     return trackStream(async (signal) => {
@@ -708,7 +700,7 @@ export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): 
               if (parsed !== undefined) {
                 on(parsed);
               } else if (msg.data.trim() !== "") {
-                reportDecodeError("subscribe", name, "invalid JSON", msg.data);
+                reportDecodeError({ stream: "subscribe", topic: name, reason: "invalid JSON" });
               }
             });
             if (signal.aborted || closed) return;
@@ -779,4 +771,10 @@ export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): 
   };
 
   return { call, slice, live, subscribe, suspend, resume, close };
+}
+
+/** The link with every answer decoded by its generated codec (`validated`); what does not decode is dropped and reported. */
+export function createHttpRemoteTransport(options: HttpRemoteTransportOptions): HttpRemoteTransport {
+  const link = createHttpRemoteLink(options);
+  return { ...validated(link, decodeReporter(options, throttledWarn())), suspend: link.suspend, resume: link.resume, close: link.close };
 }

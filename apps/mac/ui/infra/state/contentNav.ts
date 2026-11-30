@@ -15,7 +15,7 @@ export type ContentBucket =
   | { readonly kind: "notes"; readonly noteType?: NoteFacet | undefined }
   | { readonly kind: "media"; readonly fileKind?: LibraryFileKind | undefined };
 
-export type TemplateCategory = "recommended" | "apps" | "engineering" | "doc" | "base" | "canvas" | "media" | "ai";
+export type ContentTemplateCategory = "recommended" | "apps" | "engineering" | "doc" | "base" | "canvas" | "media" | "ai";
 
 export const contentSidebarOpen = defineStored("content.sidebar", z.boolean(), true);
 export const contentBrowseBucket = signal<ContentBucket>({ kind: "recent" });
@@ -27,14 +27,14 @@ const pinnedStorage = defineStored("content.pinned", z.array(z.string()), []);
 const lastContentPathStorage = defineStored("content.lastPath", z.string(), "/library");
 
 export interface TemplatePickerInitial {
-  readonly category: TemplateCategory;
+  readonly category: ContentTemplateCategory;
   readonly noteType?: NoteType | undefined;
 }
 
 export const templatePickerState = defineAtom<TemplatePickerInitial | undefined>(undefined);
 export const contentSearchOpen = defineAtom<boolean>(false);
 
-function categoryForNoteType(type: NoteType): TemplateCategory {
+function categoryForNoteType(type: NoteType): ContentTemplateCategory {
   return type;
 }
 
@@ -74,7 +74,7 @@ export function togglePinned(key: string): boolean {
 }
 
 export function openTemplatePicker(
-  input?: TemplateCategory | { readonly category?: TemplateCategory | undefined; readonly noteType?: NoteType | undefined },
+  input?: ContentTemplateCategory | { readonly category?: ContentTemplateCategory | undefined; readonly noteType?: NoteType | undefined },
 ): void {
   if (typeof input === "string") {
     templatePickerState.set({ category: input });

@@ -316,7 +316,11 @@ impl RemoteSlice {
                                 if !feed.has_watchers() {
                                     return SseStep::Stop;
                                 }
-                                match serde_json::from_str::<Value>(&msg.data) {
+                                // The pages trust the bridge, so another Mac's frame is decoded by its slice type before it is published.
+                                match serde_json::from_str::<Value>(&msg.data)
+                                    .map_err(|e| e.to_string())
+                                    .and_then(|val| vibevalley_protocol::relay::check_slice(kind, &val).map(|()| val))
+                                {
                                     Ok(val) => {
                                         let seq = parse_sse_seq(&msg, val.get("seq").and_then(Value::as_i64).unwrap_or(0));
                                         feed.publish(seq, msg.data);
@@ -434,7 +438,15 @@ impl RemoteServer {
             Ok(text) => text,
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("failed reading remote response: {err}")),
         };
-        parse_envelope_or_fallback(status, &text)
+        let envelope = parse_envelope_or_fallback(status, &text);
+        // The pages trust the bridge, so another Mac's answer is decoded by its op's result type before it is handed on.
+        if envelope.biz_code == 0
+            && let Err(why) = vibevalley_protocol::relay::check_result(op, envelope.data.as_ref())
+        {
+            tracing::warn!("remote answer refused: {why}");
+            return refusal(BizCode::InternalError, format!("the remote server answered {op} outside its contract: {why}"));
+        }
+        envelope
     }
 
     async fn slice_snapshot_json_http(&self, slice: SliceKind) -> Arc<str> {
@@ -452,10 +464,9 @@ impl RemoteServer {
         let Ok(text) = response.text().await else {
             return Arc::<str>::from("null");
         };
-        if serde_json::from_str::<serde::de::IgnoredAny>(&text).is_ok() {
-            Arc::<str>::from(text)
-        } else {
-            Arc::<str>::from("null")
+        match serde_json::from_str::<Value>(&text) {
+            Ok(val) if vibevalley_protocol::relay::check_slice(slice, &val).is_ok() => Arc::<str>::from(text),
+            _ => Arc::<str>::from("null"),
         }
     }
 
@@ -489,14 +500,20 @@ impl RemoteServer {
         self.subs.lock().insert(sub_id, cancel.clone());
         let subs_for_task = self.subs.clone();
 
+        let name = name.to_owned();
         vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            let name = &name;
             let mut last_seq = None;
             let mut is_closed = || tx.is_closed();
             let mut on_message = |msg: SseMessage| {
                 let tx = &tx;
                 async move {
                     if let Ok(val) = serde_json::from_str::<Value>(&msg.data) {
-                        return if tx.send(val).await.is_ok() { SseStep::Continue } else { SseStep::Stop };
+                        // The pages trust the bridge: an event outside the subscription's type is dropped here.
+                        match vibevalley_protocol::relay::check_event(name, &val) {
+                            Ok(()) => return if tx.send(val).await.is_ok() { SseStep::Continue } else { SseStep::Stop },
+                            Err(why) => tracing::warn!("remote event refused: {why}"),
+                        }
                     }
                     if tx.is_closed() { SseStep::Stop } else { SseStep::Continue }
                 }
@@ -928,12 +945,12 @@ mod tests {
         assert!(!debug.contains("vv_dev_header_check_token_42"));
         assert_eq!(remote.label.as_deref(), Some("Test Remote"));
 
-        let env = vibevalley_kit::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "health".into(), Value::Null));
+        let env = vibevalley_kit::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "server.health.get".into(), Value::Null));
         assert_eq!(env.biz_code, 0);
         assert_eq!(env.data.unwrap()["version"], "1.2.3");
 
         let (method, path, auth, client) = seen_requests.lock()[0].clone();
-        assert_eq!((method.as_str(), path.as_str()), ("POST", "/api/v1/health"));
+        assert_eq!((method.as_str(), path.as_str()), ("POST", "/api/v1/server/health/get"));
         assert_eq!(auth.as_deref(), Some("Bearer vv_dev_header_check_token_42"));
         assert_eq!(client.as_deref(), Some("remote"));
     }
@@ -942,7 +959,11 @@ mod tests {
     fn remote_server_call_slice_live_and_subscribe_round_trip_against_remote_http_gate() {
         let token = "vv_dev_roundtrip_token_9999";
         let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
-        fake.respond("machine.list", json!([{ "id": "local", "name": "Studio" }]));
+        // A whole `MachineInfo`: the relay decodes each answer by its op's result type.
+        fake.respond(
+            "machine.list",
+            json!([{ "id": "local", "name": "Studio", "platform": "macos", "status": "online", "here": true, "ephemeral": false, "joinedAt": 1, "runtimes": [] }]),
+        );
         fake.respond(
             "remote.pair.exchange",
             json!({
@@ -1045,6 +1066,24 @@ mod tests {
         assert_eq!(updated_val["issues"][0]["id"], "i-remote");
         drop(sub);
 
+        // 4b. subscribe_board_typed adapts remote SSE JSON into typed Arc<BoardSlice>.
+        let mut typed_board = remote.subscribe_board_typed().expect("remote typed board subscription");
+        let typed_snap = vibevalley_kit::rt::block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let current = typed_board.borrow_and_update().clone();
+                    if current.seq >= 2 {
+                        return current;
+                    }
+                    assert!(typed_board.changed().await.is_ok());
+                }
+            })
+            .await
+        })
+        .expect("timed out waiting for typed remote board slice");
+        assert_eq!(typed_snap.issues[0].id, "i-remote");
+        drop(typed_board);
+
         // 5. subscribe_slice + subscribe_live drive BridgeHub via zero-thread async fast paths.
         let hub = BridgeHub::new(remote.clone(), 2);
         let rec = Arc::new(Recorder::default());
@@ -1107,10 +1146,12 @@ mod tests {
         ))
         .unwrap();
         fake.emit("channel.follow", json!({ "seq": 10, "text": "ping" }));
+        // Not a `ChannelEvent`: the relay drops it, and the next real event is the first one through.
+        fake.emit("channel.follow", json!({ "_tag": "Reset" }));
         let sub_ev = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(5), sub_rx.recv()).await })
             .unwrap()
             .unwrap();
-        assert_eq!(sub_ev["seq"], 10);
+        assert_eq!(sub_ev["_tag"], "Reset");
         remote.unsubscribe(sub_id);
 
         let refused =

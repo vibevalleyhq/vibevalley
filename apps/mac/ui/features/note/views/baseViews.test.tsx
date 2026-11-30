@@ -3,30 +3,15 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { BaseColumnKindValues, type BaseColumn, type BaseRow, type NoteId } from "@vibevalley/protocol";
+import { BaseColumnKindValues, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
-import { boardToNativeEntries, parseBoardDocument } from "../WhiteboardView";
-import {
-  baseCellAsText,
-  cleanWikilinkText,
-  columnKindIcon,
-  defaultCellForColumn,
-  formatCompactDateCell,
-  formatSummaryValue,
-  parseDateRangeCell,
-  projectBaseTimeline,
-  rowTitleOf,
-} from "./baseModel";
+import { parseBoardDocument } from "../WhiteboardView";
+import { baseCellAsText, cleanWikilinkText, columnKindIcon, formatCompactDateCell, parseDateRangeCell, rowTitleOf, timelineViewOf } from "./baseModel";
 import { buildSandboxedHtml } from "./noteFiles";
 
-test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projection, and sandboxed HTML", () => {
+test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
   expect(BaseColumnKindValues).toHaveLength(15);
-  for (const kind of BaseColumnKindValues) {
-    const col: BaseColumn = { id: `c_${kind}`, name: kind, kind };
-    expect(columnKindIcon(kind)).toBeTruthy();
-    const def = defaultCellForColumn(col);
-    expect(typeof baseCellAsText(def)).toBe("string");
-  }
+  for (const kind of BaseColumnKindValues) expect(columnKindIcon(kind)).toBeTruthy();
 
   const firstRow: BaseRow = {
     id: "r1",
@@ -39,28 +24,39 @@ test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projectio
     },
   };
   const rows: BaseRow[] = [firstRow];
-  const cols: BaseColumn[] = [
-    { id: "c_title", name: "Title", kind: "text" },
-    { id: "c_due", name: "Due", kind: "date" },
-  ];
-  expect(rowTitleOf(firstRow, cols)).toBe("Alpha");
-  const tl = projectBaseTimeline(rows, cols, "week");
+  expect(rowTitleOf(firstRow, "c_title")).toBe("Alpha");
+  const tl = timelineViewOf(
+    {
+      dateColumnId: "c_due",
+      minMs: 0,
+      maxMs: 7 * 86_400_000,
+      ticks: [],
+      bars: [
+        { rowId: "r1", startMs: 0, endMs: 86_400_000, leftPct: 0, widthPct: 14 },
+        { rowId: "gone", startMs: 0, endMs: 86_400_000, leftPct: 0, widthPct: 14 },
+      ],
+    },
+    new Map(rows.map((r) => [r.id, r])),
+    "c_title",
+  );
   expect(tl.dateColumnId).toBe("c_due");
-  expect(tl.bars).toHaveLength(1);
-  expect(tl.bars[0]?.widthPct).toBeGreaterThan(0);
+  expect(tl.bars.map((b) => [b.row.id, b.title])).toEqual([["r1", "Alpha"]]);
 
   const board = parseBoardDocument(
     JSON.stringify({ version: 1, grid: "architectural", viewport: { x: 10, y: 20, zoom: 1.5 }, elements: { a: { id: "a", type: "text", label: "Hi" } } }),
   );
-  const entries = boardToNativeEntries("n1", "Board", board, 4);
-  expect(entries).toHaveLength(2);
+  expect(board.viewport).toEqual({ x: 10, y: 20, zoom: 1.5 });
+  expect(Object.keys(board.elements)).toEqual(["a"]);
 
   const html = buildSandboxedHtml(new Map([["structure/index.html", "<!doctype html><html><head></head><body>Hi</body></html>"]]));
   expect(html).toContain("connect-src 'none'");
 
-  expect(formatSummaryValue("2.33333")).toBe("2.33");
-  expect(formatSummaryValue("24")).toBe("24");
   expect(parseDateRangeCell("2026-11-23 -> 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
+  // regression: the page once read `→` and ` to ` as ranges the server refuses to store; it splits where the server does.
+  expect(parseDateRangeCell("2026-11-23 .. 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
+  expect(parseDateRangeCell("2026-11-23 → 2026-11-26").isRange).toBe(false);
+  expect(parseDateRangeCell("2026-11-23 to 2026-11-26").isRange).toBe(false);
+  expect(baseCellAsText({ _tag: "dateRange", start: "2026-11-23", end: "2026-11-23" })).toBe("2026-11-23");
   expect(formatCompactDateCell("2026-11-23 -> 2026-11-26")).toBe("11/23 → 11/26");
   expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29 → 27/1/3");
   expect(formatCompactDateCell("2026-11-23")).toBe("2026-11-23");
@@ -112,6 +108,11 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-add-row");
   await app.waitFor("text:upsert:new");
   expect(app.count("id:base-table-row-r-3")).toBe(1);
+
+  // The search goes to the server once typing settles (BaseViewRequest.query); the page does not filter rows itself.
+  await app.type("id:base-filter-input", "auth");
+  await app.waitFor("text:search:auth");
+  expect(app.count("id:base-table-row-r2")).toBe(1);
 
   // Switch across Board, Gallery, Timeline, and back to Table.
   await app.press("id:base-view-switcher-board");

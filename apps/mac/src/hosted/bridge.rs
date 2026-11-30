@@ -6,29 +6,36 @@
 //! parsed here into [`Action`].
 
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 pub use vibevalley_protocol::{HostAction as Action, HostPanel as Panel};
 
-/// Frames already sent, per topic: a frame equal to the last one is not sent
-/// again, so callers may push on every change without diffing themselves.
+/// Frames already sent, per topic: a frame with the same structural digest as
+/// the last one is not sent again, without retaining a full clone of every JSON
+/// payload in memory.
 #[derive(Debug, Default)]
 pub struct Outbox {
-    last: HashMap<String, (u64, Value)>,
+    last: HashMap<String, (u64, u64)>,
 }
 
 impl Outbox {
     /// The envelope to send for `data` on `topic`, or `None` when the view
-    /// already has an identical `Value` (avoiding re-serialization and bridge sends).
+    /// already has an identical frame (avoiding re-serialization and bridge sends).
     pub fn envelope(&mut self, topic: &str, data: Value) -> Option<(String, Value)> {
-        let entry = self.last.entry(topic.to_string()).or_insert((0, Value::Null));
-        if entry.0 > 0 && entry.1 == data {
-            return None;
+        let digest = hash_value(&data);
+        if let Some((rev, last_digest)) = self.last.get_mut(topic) {
+            if *last_digest == digest {
+                return None;
+            }
+            *rev += 1;
+            *last_digest = digest;
+            return Some((format!("frame:{topic}"), json!({ "rev": *rev, "data": data })));
         }
-        entry.0 += 1;
-        entry.1 = data.clone();
-        Some((format!("frame:{topic}"), json!({ "rev": entry.0, "data": data })))
+        self.last.insert(topic.to_string(), (1, digest));
+        Some((format!("frame:{topic}"), json!({ "rev": 1, "data": data })))
     }
 
     /// Forget what was sent (the view reloaded and starts empty).
@@ -38,6 +45,57 @@ impl Outbox {
 
     pub fn rev(&self, topic: &str) -> u64 {
         self.last.get(topic).map_or(0, |e| e.0)
+    }
+}
+
+fn hash_value(value: &Value) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    write_value_hash(value, &mut hasher);
+    hasher.finish()
+}
+
+fn write_value_hash<H: Hasher>(value: &Value, state: &mut H) {
+    match value {
+        Value::Null => 0u8.hash(state),
+        Value::Bool(b) => {
+            1u8.hash(state);
+            b.hash(state);
+        }
+        Value::Number(n) => {
+            if let Some(u) = n.as_u64() {
+                2u8.hash(state);
+                u.hash(state);
+            } else if let Some(i) = n.as_i64() {
+                3u8.hash(state);
+                i.hash(state);
+            } else if let Some(f) = n.as_f64() {
+                4u8.hash(state);
+                let bits = if f == 0.0 { 0.0f64.to_bits() } else { f.to_bits() };
+                bits.hash(state);
+            } else {
+                5u8.hash(state);
+                n.to_string().hash(state);
+            }
+        }
+        Value::String(s) => {
+            6u8.hash(state);
+            s.hash(state);
+        }
+        Value::Array(items) => {
+            7u8.hash(state);
+            items.len().hash(state);
+            for item in items {
+                write_value_hash(item, state);
+            }
+        }
+        Value::Object(map) => {
+            8u8.hash(state);
+            map.len().hash(state);
+            for (k, v) in map {
+                k.hash(state);
+                write_value_hash(v, state);
+            }
+        }
     }
 }
 
@@ -77,6 +135,25 @@ mod tests {
         let mut out = Outbox::default();
         assert!(out.envelope("t", Value::Null).is_some());
         assert!(out.envelope("t", Value::Null).is_none());
+    }
+
+    #[test]
+    fn structural_hash_distinguishes_types_and_boundaries() {
+        let mut out = Outbox::default();
+        for payload in [
+            Value::Null,
+            json!(false),
+            json!(0),
+            json!(-1),
+            json!(0.5),
+            json!(""),
+            json!([]),
+            json!({}),
+            json!(["ab", "c"]),
+            json!(["a", "bc"]),
+        ] {
+            assert!(out.envelope("t", payload).is_some());
+        }
     }
 
     #[test]

@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use vibevalley_protocol::{
     BaseCellValue, BaseColumn, BaseColumnKind, BaseFilterConjunction, BaseFilterGroup, BaseFilterOp, BaseFilterRule, BaseGroupSnapshot, BaseRow, BaseSheet,
-    BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseUpsertRowRequest, BaseViewConfig, BaseViewKind, BaseViewRequest,
-    BaseViewSnapshot, EntityKind, JsNumber, NoteLinkRef, RelationKind,
+    BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseTimeline, BaseTimelineBar, BaseTimelineSpan, BaseTimelineTick,
+    BaseUpsertRowRequest, BaseViewConfig, BaseViewKind, BaseViewRequest, BaseViewSnapshot, EntityKind, JsNumber, NoteLinkRef, RelationKind,
 };
 
 use crate::note::links::{dedup_links, extract_markdown_links};
@@ -188,7 +188,7 @@ fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<Str
             if t.is_empty() {
                 return Ok((None, None));
             }
-            if let Some((a, b)) = t.split_once("->").or_else(|| t.split_once("..")) {
+            if let Some((a, b)) = split_date_range(t) {
                 let sa = a.trim();
                 let sb = b.trim();
                 if !sa.is_empty() && date_prefix(sa).is_none() {
@@ -209,6 +209,17 @@ fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<Str
         }
         _ => Err("expected date text or dateRange".to_owned()),
     }
+}
+
+/// A rating column's range of stars: `ratingMax`, else `max`, else 5; from `min`, else 0.
+pub fn rating_range(constraints: Option<&vibevalley_protocol::BaseColumnConstraints>) -> (f64, f64) {
+    let max = constraints
+        .and_then(|c| c.rating_max)
+        .map(f64::from)
+        .or_else(|| constraints.and_then(|c| c.max).map(|m| m.0))
+        .unwrap_or(5.0);
+    let min = constraints.and_then(|c| c.min).map(|m| m.0).unwrap_or(0.0);
+    (min, max)
 }
 
 /// Validates a complete or merged row `cells` map against `sheet.columns` constraints and uniqueness across `existing_rows`.
@@ -390,12 +401,7 @@ pub fn validate_row_cells(
             BaseColumnKind::Rating => {
                 if let BaseCellValue::Number { value } = val {
                     let n = value.0;
-                    let max_stars = constraints
-                        .and_then(|c| c.rating_max)
-                        .map(f64::from)
-                        .or_else(|| constraints.and_then(|c| c.max).map(|m| m.0))
-                        .unwrap_or(5.0);
-                    let min_stars = constraints.and_then(|c| c.min).map(|m| m.0).unwrap_or(0.0);
+                    let (min_stars, max_stars) = rating_range(constraints);
                     if !n.is_finite() || n < min_stars || n > max_stars {
                         errors.push(BaseValidationError {
                             column_id: col.id.clone(),
@@ -735,18 +741,20 @@ fn compare_rows(a: &BaseRow, b: &BaseRow, sorts: &[BaseSortRule]) -> Ordering {
     a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id))
 }
 
-fn build_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&str>, hide_empty: bool) -> Vec<BaseGroupSnapshot> {
+/// The lanes of `rows` grouped by `group_col_id`: one per option in option order, then the values met in rows, then
+/// the rows without a value (`uncategorized`, kept only when it has rows). A multi-select row sits in the lane of
+/// each of its items. Each lane carries the cell a row dropped on it takes (see [`BaseGroupSnapshot`]).
+pub fn build_base_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&str>, hide_empty: bool) -> Vec<BaseGroupSnapshot> {
     let Some(col_id) = group_col_id else {
         return Vec::new();
     };
     let col = columns.iter().find(|c| c.id == col_id);
+    let kind = col.map(|c| c.kind);
     let mut buckets: HashMap<String, Vec<String>> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut label_map: HashMap<String, String> = HashMap::new();
 
-    if let Some(col) = col
-        && let Some(options) = &col.options
-    {
+    if let Some(options) = col.and_then(|c| c.options.as_ref()) {
         for opt in options {
             order.push(opt.value.clone());
             label_map.insert(opt.value.clone(), opt.label.clone().unwrap_or_else(|| opt.value.clone()));
@@ -755,38 +763,74 @@ fn build_groups(columns: &[BaseColumn], rows: &[BaseRow], group_col_id: Option<&
     }
 
     for row in rows {
-        let key = row
-            .cells
-            .get(col_id)
-            .map(cell_as_text)
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_default();
-        if !buckets.contains_key(&key) {
-            order.push(key.clone());
+        for key in lane_keys(kind, row.cells.get(col_id)) {
+            if !buckets.contains_key(&key) {
+                order.push(key.clone());
+            }
+            buckets.entry(key).or_default().push(row.id.clone());
         }
-        buckets.entry(key).or_default().push(row.id.clone());
     }
 
     order
         .into_iter()
         .filter_map(|key| {
             let row_ids = buckets.remove(&key)?;
-            if row_ids.is_empty() && (key.is_empty() || hide_empty) {
+            let uncategorized = key.is_empty();
+            if row_ids.is_empty() && (uncategorized || hide_empty) {
                 return None;
             }
-            let label = if key.is_empty() {
-                "Uncategorized".to_owned()
+            let label = if uncategorized {
+                String::new()
             } else {
                 label_map.get(&key).cloned().unwrap_or_else(|| key.clone())
             };
+            let cell = if uncategorized { None } else { lane_cell(kind, &key) };
             let count = row_ids.len() as u32;
-            Some(BaseGroupSnapshot { key, label, row_ids, count })
+            Some(BaseGroupSnapshot {
+                key,
+                label,
+                row_ids,
+                count,
+                cell,
+                uncategorized,
+            })
         })
         .collect()
 }
 
-fn compute_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig]) -> Vec<BaseSummaryResult> {
+/// The lanes a cell puts its row in: each item of a multi-select, else the cell's text; `""` (uncategorized) when empty.
+fn lane_keys(kind: Option<BaseColumnKind>, cell: Option<&BaseCellValue>) -> Vec<String> {
+    let mut keys: Vec<String> = match (kind, cell) {
+        (Some(BaseColumnKind::MultiSelect), Some(BaseCellValue::Strings { items })) => {
+            let mut seen = Vec::new();
+            for item in items.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if !seen.iter().any(|s: &String| s == item) {
+                    seen.push(item.to_owned());
+                }
+            }
+            seen
+        }
+        (_, Some(cell)) => Some(cell_as_text(cell).trim().to_owned()).filter(|s| !s.is_empty()).into_iter().collect(),
+        (_, None) => Vec::new(),
+    };
+    if keys.is_empty() {
+        keys.push(String::new());
+    }
+    keys
+}
+
+/// The cell that puts a row in lane `key`, for the column kinds a drag can set.
+fn lane_cell(kind: Option<BaseColumnKind>, key: &str) -> Option<BaseCellValue> {
+    match kind? {
+        BaseColumnKind::Text | BaseColumnKind::Select | BaseColumnKind::Url => Some(text_cell(key)),
+        BaseColumnKind::MultiSelect => Some(BaseCellValue::Strings { items: vec![key.to_owned()] }),
+        BaseColumnKind::AgentRef => Some(BaseCellValue::AgentRef { agent_id: key.to_owned() }),
+        _ => None,
+    }
+}
+
+/// Computes canonical column summary aggregations (`count`, `count_empty`, `count_filled`, `percent_filled`, `unique`, `sum`, `avg`, `min`, `max`).
+pub fn compute_base_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig]) -> Vec<BaseSummaryResult> {
     summaries
         .iter()
         .map(|cfg| {
@@ -845,6 +889,156 @@ fn compute_summaries(rows: &[BaseRow], summaries: &[BaseSummaryConfig]) -> Vec<B
         .collect()
 }
 
+pub const BASE_TIMELINE_DAY_MS: i64 = 86_400_000;
+const BASE_TIMELINE_FALLBACK_START_MS: i64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+
+/// Scale granularity for canonical Base timeline span projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseTimelineScale {
+    Week,
+    Month,
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
+/// Parses a leading `YYYY-MM-DD` token into UTC midnight milliseconds (matching JS `Date.UTC`).
+pub fn parse_iso_day_ms(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.len() < 10 || !s.is_char_boundary(10) {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: i64 = s[5..7].parse().ok()?;
+    let day: i64 = s[8..10].parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * BASE_TIMELINE_DAY_MS)
+}
+
+fn format_short_utc_date(ms: i64) -> String {
+    let (_, month, day) = civil_from_days(ms.div_euclid(BASE_TIMELINE_DAY_MS));
+    format!("{month}/{day}")
+}
+
+/// The two days of a text date range, split at the first [`BASE_DATE_RANGE_SEPARATORS`] it holds.
+fn split_date_range(text: &str) -> Option<(&str, &str)> {
+    vibevalley_protocol::BASE_DATE_RANGE_SEPARATORS.iter().find_map(|sep| text.split_once(sep))
+}
+
+/// Projects `rows` into canonical timeline span ticks and percentage bar positions.
+pub fn project_base_timeline(rows: &[BaseRow], columns: &[BaseColumn], scale: BaseTimelineScale) -> BaseTimelineSpan {
+    let date_col = columns.iter().find(|c| c.kind == BaseColumnKind::Date);
+    let date_column_id = date_col.map(|c| c.id.clone());
+
+    if rows.is_empty() {
+        return BaseTimelineSpan {
+            date_column_id,
+            min_ms: 0,
+            max_ms: BASE_TIMELINE_DAY_MS * 7,
+            ticks: Vec::new(),
+            bars: Vec::new(),
+        };
+    }
+
+    let mut raw_spans: Vec<(&str, i64, i64)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let raw_date = date_col
+            .and_then(|c| row.cells.get(&c.id))
+            .map(cell_as_text)
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        let (start_ms, end_ms) = if raw_date.is_empty() {
+            (None, None)
+        } else {
+            let (first, second) = split_date_range(&raw_date).map_or((raw_date.as_str(), ""), |(a, b)| (a.trim(), b.trim()));
+            let s = parse_iso_day_ms(first);
+            let e = if second.is_empty() { s } else { parse_iso_day_ms(second) };
+            (s, e)
+        };
+        let fallback_start = if row.created_at > 0 {
+            row.created_at
+        } else {
+            BASE_TIMELINE_FALLBACK_START_MS
+        };
+        let s = start_ms.unwrap_or(fallback_start);
+        let e = (s + BASE_TIMELINE_DAY_MS).max(end_ms.unwrap_or(s) + BASE_TIMELINE_DAY_MS);
+        raw_spans.push((row.id.as_str(), s, e));
+    }
+
+    let min_ms = raw_spans.iter().map(|(_, s, _)| *s).min().unwrap_or(0);
+    let raw_max = raw_spans.iter().map(|(_, _, e)| *e).max().unwrap_or(min_ms);
+    let min_window = match scale {
+        BaseTimelineScale::Week => BASE_TIMELINE_DAY_MS * 7,
+        BaseTimelineScale::Month => BASE_TIMELINE_DAY_MS * 28,
+    };
+    let span_ms = min_window.max(raw_max - min_ms);
+    let max_ms = min_ms + span_ms;
+
+    let tick_count: usize = match scale {
+        BaseTimelineScale::Week => 7,
+        BaseTimelineScale::Month => 4,
+    };
+    let ticks = (0..tick_count)
+        .map(|i| {
+            let t_ms = min_ms + (((span_ms as f64) * (i as f64)) / (tick_count as f64)) as i64;
+            BaseTimelineTick {
+                key: format!("tick-{i}"),
+                label: format_short_utc_date(t_ms),
+                left_pct: ((i as f64) / (tick_count as f64)) * 100.0,
+            }
+        })
+        .collect();
+
+    let bars = raw_spans
+        .into_iter()
+        .map(|(row_id, s, e)| {
+            let left_pct = (((s - min_ms) as f64 / span_ms as f64) * 100.0).clamp(0.0, 96.0);
+            let width_pct = (((e - s) as f64 / span_ms as f64) * 100.0).clamp(4.0, 100.0 - left_pct);
+            BaseTimelineBar {
+                row_id: row_id.to_owned(),
+                start_ms: s,
+                end_ms: e,
+                left_pct,
+                width_pct,
+            }
+        })
+        .collect();
+
+    BaseTimelineSpan {
+        date_column_id,
+        min_ms,
+        max_ms,
+        ticks,
+        bars,
+    }
+}
+
 fn parse_view_kind(raw: &str) -> Option<BaseViewKind> {
     match raw {
         "table" => Some(BaseViewKind::Table),
@@ -899,8 +1093,7 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
                             .views
                             .iter()
                             .find_map(|v| v.group_by.clone())
-                            .or_else(|| sheet.columns.iter().find(|c| c.kind == BaseColumnKind::Select).map(|c| c.id.clone()))
-                            .or_else(|| sheet.columns.iter().find(|c| c.kind == BaseColumnKind::AgentRef).map(|c| c.id.clone()))
+                            .or_else(|| default_board_group_column(&sheet.columns))
                     } else {
                         base_cfg.group_by.clone()
                     };
@@ -935,6 +1128,14 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         columns.sort_by_key(|c| pos_map.get(c.id.as_str()).copied().unwrap_or(usize::MAX));
     }
 
+    // Rating columns go out with their range resolved, so the page draws the stars the server accepts.
+    for col in columns.iter_mut().filter(|c| c.kind == BaseColumnKind::Rating) {
+        let (min, max) = rating_range(col.constraints.as_ref());
+        let constraints = col.constraints.get_or_insert_with(Default::default);
+        constraints.rating_max = Some(max.round().clamp(0.0, f64::from(u8::MAX)) as u8);
+        constraints.min = Some(JsNumber(min));
+    }
+
     let lookup = ColumnLookup::new(&sheet.columns);
     let compiled = CompiledSheetFormulas::compile(&sheet.columns);
     let filters = view.filters.as_deref().unwrap_or(&[]);
@@ -944,15 +1145,25 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         .iter()
         .map(|row| evaluate_row_formulas_compiled(&compiled, &lookup, row))
         .filter(|row| filters.iter().all(|rule| matches_filter(row, rule)) && filter_group.is_none_or(|fg| matches_filter_group(row, fg)))
+        .filter(|row| matches_query(row, &columns, req.query.as_deref()))
         .collect();
     let sorts = view.sorts.as_deref().unwrap_or(&[]);
     if !sorts.is_empty() {
         rows.sort_by(|a, b| compare_rows(a, b, sorts));
     }
 
-    let groups = build_groups(&sheet.columns, &rows, view.group_by.as_deref(), view.hide_empty_groups.unwrap_or(false));
-    let summaries = compute_summaries(&rows, view.summaries.as_deref().unwrap_or(&[]));
+    let group_column_id = view
+        .group_by
+        .clone()
+        .filter(|id| sheet.columns.iter().any(|c| &c.id == id))
+        .or_else(|| (view.kind == BaseViewKind::Board).then(|| default_board_group_column(&sheet.columns)).flatten());
+    let groups = build_base_groups(&sheet.columns, &rows, group_column_id.as_deref(), view.hide_empty_groups.unwrap_or(false));
+    let summaries = compute_base_summaries(&rows, view.summaries.as_deref().unwrap_or(&[]));
     let total_rows = rows.len() as u32;
+    let timeline = (view.kind == BaseViewKind::Timeline).then(|| BaseTimeline {
+        week: project_base_timeline(&rows, &columns, BaseTimelineScale::Week),
+        month: project_base_timeline(&rows, &columns, BaseTimelineScale::Month),
+    });
 
     Ok(BaseViewSnapshot {
         note_id: note_id.to_owned(),
@@ -964,11 +1175,37 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         views: sheet.views.clone(),
         decoration: view.decoration.clone().or_else(|| sheet.decoration.clone()),
         columns,
+        primary_column_id: primary_column(sheet).map(|c| c.id.clone()),
         rows,
+        group_column_id,
         groups,
         summaries,
         total_rows,
+        timeline,
     })
+}
+
+/// Whether every word of `query` is in one of the row's shown cells, ignoring case; no query keeps every row.
+fn matches_query(row: &BaseRow, shown: &[BaseColumn], query: Option<&str>) -> bool {
+    let words: Vec<String> = query.unwrap_or_default().split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return true;
+    }
+    let texts: Vec<String> = shown
+        .iter()
+        .filter_map(|c| row.cells.get(&c.id))
+        .map(|cell| cell_as_text(cell).to_lowercase())
+        .collect();
+    words.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())))
+}
+
+/// The lanes a board without a `groupBy` is drawn in: its first select column, else its first agent column.
+fn default_board_group_column(columns: &[BaseColumn]) -> Option<String> {
+    columns
+        .iter()
+        .find(|c| c.kind == BaseColumnKind::Select)
+        .or_else(|| columns.iter().find(|c| c.kind == BaseColumnKind::AgentRef))
+        .map(|c| c.id.clone())
 }
 
 /// Evaluates all [`BaseColumnKind::Formula`] columns in `columns` against `row`
@@ -1717,6 +1954,9 @@ pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, 
         for (col_id, val) in &req.cells {
             existing.cells.insert(col_id.clone(), val.clone());
         }
+        for col_id in &req.clear_cells {
+            existing.cells.remove(col_id);
+        }
         existing.updated_at = now;
     } else {
         let mut cells = BTreeMap::new();
@@ -1727,6 +1967,9 @@ pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, 
         }
         for (col_id, val) in &req.cells {
             cells.insert(col_id.clone(), val.clone());
+        }
+        for col_id in &req.clear_cells {
+            cells.remove(col_id);
         }
         sheet.rows.push(BaseRow {
             id: row_id.clone(),
@@ -1878,6 +2121,67 @@ mod tests {
     }
 
     #[test]
+    fn regression_a_search_narrows_rows_groups_and_summaries_together() {
+        // The page once filtered rows itself after the server had grouped and summed them all, so a search left
+        // the lanes and the totals counting rows no longer shown.
+        let doc = sample_base_doc();
+        let mut files = BTreeMap::new();
+        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
+        let view = |query: Option<&str>| {
+            project_base_view(
+                "n_base",
+                &files,
+                &BaseViewRequest {
+                    id: "n_base".to_owned(),
+                    sheet_id: None,
+                    view_id: None,
+                    query: query.map(str::to_owned),
+                },
+            )
+            .unwrap()
+        };
+        let all = view(None);
+        let found = view(Some("  ALPHA "));
+        assert_eq!(found.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["r1"]);
+        assert_eq!(found.total_rows, 1);
+        assert_eq!(found.groups.iter().map(|g| g.count).sum::<u32>(), 1);
+        assert_ne!(found.summaries, all.summaries);
+        assert_eq!(found.summaries[0].value, "10");
+        assert!(view(Some("alpha nothing-like-this")).rows.is_empty(), "every word must match");
+    }
+
+    #[test]
+    fn a_timeline_view_carries_its_projection_at_both_scales() {
+        let doc = sample_base_doc();
+        let mut files = BTreeMap::new();
+        files.insert("structure/base.json".to_owned(), serialize_base_document(&doc).unwrap().into_bytes());
+        let view = |view_id: &str| {
+            project_base_view(
+                "n_base",
+                &files,
+                &BaseViewRequest {
+                    id: "n_base".to_owned(),
+                    sheet_id: None,
+                    view_id: Some(view_id.to_owned()),
+                    query: None,
+                },
+            )
+            .unwrap()
+        };
+        let timeline = view("timeline").timeline.expect("a timeline view carries its projection");
+        let rows = view("timeline").rows;
+        for span in [&timeline.week, &timeline.month] {
+            assert_eq!(
+                span.bars.iter().map(|b| b.row_id.as_str()).collect::<Vec<_>>(),
+                rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(timeline.week.ticks.len(), 7);
+        assert_eq!(timeline.month.ticks.len(), 4);
+        assert!(view("table").timeline.is_none(), "other views do not pay for it");
+    }
+
+    #[test]
     fn projects_filtered_sorted_grouped_and_summarized_snapshot() {
         let doc = sample_base_doc();
         let mut files = BTreeMap::new();
@@ -1886,6 +2190,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: None,
                 view_id: None,
@@ -1893,6 +2198,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(snap.rows[0].id, "r2");
+        assert_eq!(snap.primary_column_id.as_deref(), Some("c_title"));
         assert_eq!(snap.groups.len(), 2);
         assert_eq!(snap.summaries[0].value, "40");
         assert_eq!(snap.summaries[1].value, "20");
@@ -1958,6 +2264,7 @@ mod tests {
             "n_bench",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_bench".to_owned(),
                 sheet_id: None,
                 view_id: None,
@@ -2066,6 +2373,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: None,
                 view_id: None,
@@ -2257,6 +2565,7 @@ mod tests {
             "n1",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n1".to_owned(),
                 sheet_id: None,
                 view_id: Some("v1".to_owned()),
@@ -2355,6 +2664,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: Some("s1".to_owned()),
                 view_id: Some("board".to_owned()),
@@ -2370,6 +2680,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: Some("s1".to_owned()),
                 view_id: Some("gallery".to_owned()),
@@ -2383,6 +2694,7 @@ mod tests {
             "n_base",
             &files,
             &BaseViewRequest {
+                query: None,
                 id: "n_base".to_owned(),
                 sheet_id: Some("s1".to_owned()),
                 view_id: Some(String::new()),
@@ -2391,5 +2703,149 @@ mod tests {
         .unwrap();
         assert_eq!(empty_view.active_view_id, "v_table");
         assert_eq!(empty_view.rows.len(), 1);
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct BaseGoldenFixture {
+        columns: Vec<BaseColumn>,
+        rows: Vec<BaseRow>,
+        groups_keep_empty: Vec<BaseGroupSnapshot>,
+        groups_hide_empty: Vec<BaseGroupSnapshot>,
+        summary_configs: Vec<BaseSummaryConfig>,
+        summaries: Vec<BaseSummaryResult>,
+        timeline_week: BaseTimelineSpan,
+        timeline_month: BaseTimelineSpan,
+    }
+
+    #[test]
+    fn regression_board_lanes_carry_the_cell_a_drop_writes_for_every_groupable_kind() {
+        // The board once wrote `{_tag:"text"}` into whatever column it grouped by, and lost drops on the ""
+        // uncategorized lane: agent and multi-select columns refused the text, and that lane ignored the drop.
+        let columns: Vec<BaseColumn> = serde_json::from_value(serde_json::json!([
+            { "id": "title", "name": "Title", "kind": "text", "isPrimary": true },
+            { "id": "tags", "name": "Tags", "kind": "multiSelect", "options": [{ "value": "ui" }, { "value": "api" }] },
+            { "id": "owner", "name": "Owner", "kind": "agentRef" },
+            { "id": "points", "name": "Points", "kind": "number" }
+        ]))
+        .expect("columns");
+        let row = |id: &str, cells: serde_json::Value| BaseRow {
+            id: id.to_owned(),
+            cells: serde_json::from_value(cells).expect("cells"),
+            ..Default::default()
+        };
+        let rows = vec![
+            row(
+                "r1",
+                serde_json::json!({ "tags": { "_tag": "strings", "items": ["ui", "api"] }, "owner": { "_tag": "agentRef", "agentId": "laozhou" } }),
+            ),
+            row("r2", serde_json::json!({ "points": { "_tag": "number", "value": 3 } })),
+        ];
+
+        let tags = build_base_groups(&columns, &rows, Some("tags"), false);
+        let lane = |groups: &[BaseGroupSnapshot], key: &str| groups.iter().find(|g| g.key == key).cloned().expect(key);
+        assert_eq!(lane(&tags, "ui").row_ids, vec!["r1"], "a multi-select row sits in the lane of each item");
+        assert_eq!(lane(&tags, "api").row_ids, vec!["r1"]);
+        assert_eq!(lane(&tags, "ui").cell, Some(BaseCellValue::Strings { items: vec!["ui".to_owned()] }));
+        let none = lane(&tags, "");
+        assert!(
+            none.uncategorized && none.cell.is_none() && none.label.is_empty(),
+            "the uncategorized lane clears the cell"
+        );
+        assert_eq!(none.row_ids, vec!["r2"]);
+
+        let owners = build_base_groups(&columns, &rows, Some("owner"), false);
+        assert_eq!(
+            lane(&owners, "laozhou").cell,
+            Some(BaseCellValue::AgentRef {
+                agent_id: "laozhou".to_owned()
+            })
+        );
+
+        let points = build_base_groups(&columns, &rows, Some("points"), false);
+        let three = lane(&points, "3");
+        assert!(three.cell.is_none() && !three.uncategorized, "a number lane is not a drop target");
+    }
+
+    #[test]
+    fn upsert_row_clears_the_listed_cells_after_setting_the_others() {
+        let mut doc = parse_base_document(r#"{"version":1,"sheets":[{"id":"s1","name":"S","columns":[],"rows":[],"views":[]}]}"#).expect("doc");
+        let sheet_id = "s1".to_owned();
+        let set = |cells: serde_json::Value, clear: &[&str]| BaseUpsertRowRequest {
+            id: "n1".to_owned(),
+            sheet_id: Some(sheet_id.clone()),
+            row_id: Some("r1".to_owned()),
+            cells: serde_json::from_value(cells).expect("cells"),
+            clear_cells: clear.iter().map(|s| (*s).to_owned()).collect(),
+            origin: None,
+        };
+        upsert_row(
+            &mut doc,
+            &set(
+                serde_json::json!({ "a": { "_tag": "text", "value": "x" }, "b": { "_tag": "text", "value": "y" } }),
+                &[],
+            ),
+            1,
+            "r1",
+        )
+        .expect("insert");
+        upsert_row(&mut doc, &set(serde_json::json!({ "c": { "_tag": "text", "value": "z" } }), &["a"]), 2, "r1").expect("update");
+        let row = &doc.sheets[0].rows[0];
+        assert_eq!(row.cells.keys().map(String::as_str).collect::<Vec<_>>(), vec!["b", "c"]);
+    }
+
+    #[test]
+    fn a_board_without_group_by_is_drawn_in_its_first_select_then_agent_column() {
+        let columns: Vec<BaseColumn> = serde_json::from_value(serde_json::json!([
+            { "id": "title", "name": "Title", "kind": "text" },
+            { "id": "owner", "name": "Owner", "kind": "agentRef" }
+        ]))
+        .expect("columns");
+        assert_eq!(default_board_group_column(&columns).as_deref(), Some("owner"));
+        let mut with_select = columns.clone();
+        with_select.push(serde_json::from_value(serde_json::json!({ "id": "status", "name": "Status", "kind": "select" })).expect("col"));
+        assert_eq!(default_board_group_column(&with_select).as_deref(), Some("status"));
+    }
+
+    #[test]
+    fn multi_view_rules_match_shared_rust_ts_golden_fixture() {
+        let raw = include_str!("base.golden.json");
+        let fixture: BaseGoldenFixture = serde_json::from_str(raw).expect("parse base.golden.json");
+
+        assert_eq!(
+            build_base_groups(&fixture.columns, &fixture.rows, Some("status"), false),
+            fixture.groups_keep_empty
+        );
+        assert_eq!(
+            build_base_groups(&fixture.columns, &fixture.rows, Some("status"), true),
+            fixture.groups_hide_empty
+        );
+        assert!(build_base_groups(&fixture.columns, &fixture.rows, None, false).is_empty());
+
+        assert_eq!(compute_base_summaries(&fixture.rows, &fixture.summary_configs), fixture.summaries);
+
+        for (scale, expected) in [
+            (BaseTimelineScale::Week, &fixture.timeline_week),
+            (BaseTimelineScale::Month, &fixture.timeline_month),
+        ] {
+            let actual = project_base_timeline(&fixture.rows, &fixture.columns, scale);
+            assert_eq!(actual.date_column_id, expected.date_column_id);
+            assert_eq!(actual.min_ms, expected.min_ms);
+            assert_eq!(actual.max_ms, expected.max_ms);
+            assert_eq!(actual.ticks.len(), expected.ticks.len());
+            for (a, e) in actual.ticks.iter().zip(&expected.ticks) {
+                assert_eq!(a.key, e.key);
+                assert_eq!(a.label, e.label);
+                assert!((a.left_pct - e.left_pct).abs() < 1e-6);
+            }
+            assert_eq!(actual.bars.len(), expected.bars.len());
+            for (a, e) in actual.bars.iter().zip(&expected.bars) {
+                assert_eq!(a.row_id, e.row_id);
+                assert_eq!(a.start_ms, e.start_ms);
+                assert_eq!(a.end_ms, e.end_ms);
+                assert!((a.left_pct - e.left_pct).abs() < 1e-6);
+                assert!((a.width_pct - e.width_pct).abs() < 1e-6);
+            }
+        }
     }
 }

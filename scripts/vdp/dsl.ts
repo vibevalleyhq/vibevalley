@@ -1,10 +1,12 @@
 export {
   defineScenario,
   flattenLayoutDump,
+  formatPerfSummary,
   playAgentCanvasSession,
   playAgentDocSession,
   renderScenarioGalleryHtml,
   runScenarios,
+  summarizePerf,
   VdpScenarioContext,
   writeScenarioArtifacts,
   type VdpRpcTransport,

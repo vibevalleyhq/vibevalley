@@ -16,8 +16,7 @@ import { Banner, Empty } from "../../design/layout";
 import { CountPill, Tag } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { api, reasonOf } from "../../infra/api";
-import { wallClockText } from "../../infra/base/format";
-import { formatTokens } from "../../infra/sessionRuns";
+import { wallClockText, formatTokens } from "../../infra/base/format";
 import { formatBytes, formatDurationMs, formatTokenBreakdown, totalTokens, trajectoryKindLabel, trajectoryKindTone, type TrajectoryJumpFocus } from "./format";
 import { CopyButton, JsonPreview, SectionHeader } from "./shared";
 

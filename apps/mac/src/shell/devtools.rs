@@ -5,7 +5,6 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowHandle, WindowOptions, div, px, size,
 };
 use serde_json::json;
-use vibevalley_protocol::{SessionsSlice, SliceKind};
 
 use crate::hosted::{BridgeHub, HostedEvent, HostedView, ShellDebugHandle};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
@@ -13,9 +12,6 @@ use crate::theme::Ui;
 
 use super::Shell;
 use super::menus::{CloseWindow, ToggleDevtools};
-
-pub const DEVTOOLS_VISIBLE_TOPIC: &str = "devtools_visible";
-pub const INSPECTOR_STATE_TOPIC: &str = "inspector";
 
 pub use crate::env::devtools_enabled;
 #[cfg(test)]
@@ -64,8 +60,10 @@ impl DevtoolsState {
         self.enabled && self.open && !self.detached
     }
 
-    pub fn overlay_visibility_frame(&self) -> serde_json::Value {
-        json!({ "visible": self.is_overlay_open() })
+    pub fn overlay_visibility_frame(&self) -> vibevalley_protocol::HostDevToolsVisibility {
+        vibevalley_protocol::HostDevToolsVisibility {
+            visible: self.is_overlay_open(),
+        }
     }
 
     pub fn should_record_frame(&self, duration_us: u64) -> bool {
@@ -218,9 +216,13 @@ impl Shell {
                         if !server_ready {
                             return (port, 0, active_subs, 0);
                         }
-                        let raw = bridge.server().clone().slice_snapshot_json_async(SliceKind::Sessions).await;
-                        let (active_sessions, latest_seq) = serde_json::from_str::<SessionsSlice>(&raw)
-                            .map(|slice| (slice.sessions.len() as u32, slice.seq))
+                        let (active_sessions, latest_seq) = bridge
+                            .server()
+                            .subscribe_sessions_typed()
+                            .map(|rx| {
+                                let slice = rx.borrow();
+                                (slice.sessions.len() as u32, slice.seq)
+                            })
                             .unwrap_or((0, 0));
                         (port, active_sessions, active_subs, latest_seq)
                     })
@@ -259,7 +261,7 @@ impl Shell {
     fn push_devtools_overlay_visibility(&self, cx: &mut Context<Self>) {
         if let Some((view, _)) = &self.overlays.devtools.overlay {
             let frame = self.overlays.devtools.state.overlay_visibility_frame();
-            view.update(cx, |v, cx| v.push(DEVTOOLS_VISIBLE_TOPIC, frame, cx));
+            view.update(cx, |v, cx| v.push::<vibevalley_protocol::host_frames::DevToolsVisible>(&frame, cx));
         }
     }
 
@@ -431,11 +433,11 @@ impl Shell {
     }
 
     pub(super) fn push_devtools_inspector(&self, cx: &mut Context<Self>) {
-        let payload = json!({
-            "inspecting": self.overlays.devtools.inspecting,
-            "selection": self.overlays.devtools.highlighted,
-        });
-        self.devtools_for_each_view(cx, |v, cx| v.push(INSPECTOR_STATE_TOPIC, payload.clone(), cx));
+        let frame = vibevalley_protocol::HostInspectorFrame {
+            inspecting: self.overlays.devtools.inspecting,
+            selection: self.overlays.devtools.highlighted.clone(),
+        };
+        self.devtools_for_each_view(cx, |v, cx| v.push::<vibevalley_protocol::host_frames::Inspector>(&frame, cx));
     }
 
     pub fn set_devtools_inspecting(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -945,6 +947,12 @@ mod tests {
         assert!(text.contains("4.2ms") || text.contains("4.3ms"), "missing frame ms in {text}");
     }
 
+    const VISIBLE: &str = <vibevalley_protocol::host_frames::DevToolsVisible as vibevalley_protocol::HostFrame>::NAME;
+
+    fn visibility(state: &DevtoolsState) -> serde_json::Value {
+        serde_json::to_value(state.overlay_visibility_frame()).expect("HostDevToolsVisibility serializes")
+    }
+
     #[test]
     fn cached_overlay_visibility_frame_tracks_open_close_reopen_and_ready_reset() {
         let mut state = DevtoolsState::new(true, "dev", 8790);
@@ -952,34 +960,27 @@ mod tests {
 
         assert!(state.toggle());
         let (event, env) = outbox
-            .envelope(DEVTOOLS_VISIBLE_TOPIC, state.overlay_visibility_frame())
+            .envelope(VISIBLE, visibility(&state))
             .expect("initial open pushes devtools_visible frame");
         assert_eq!(event, "frame:devtools_visible");
         assert_eq!(env["rev"], 1);
         assert_eq!(env["data"], json!({ "visible": true }));
 
-        assert!(
-            outbox.envelope(DEVTOOLS_VISIBLE_TOPIC, state.overlay_visibility_frame()).is_none(),
-            "unchanged visibility is deduplicated"
-        );
+        assert!(outbox.envelope(VISIBLE, visibility(&state)).is_none(), "unchanged visibility is deduplicated");
 
         outbox.reset();
-        let (_, ready_env) = outbox
-            .envelope(DEVTOOLS_VISIBLE_TOPIC, state.overlay_visibility_frame())
-            .expect("Ready re-pushes current visibility");
+        let (_, ready_env) = outbox.envelope(VISIBLE, visibility(&state)).expect("Ready re-pushes current visibility");
         assert_eq!(ready_env["rev"], 1);
         assert_eq!(ready_env["data"], json!({ "visible": true }));
 
         assert!(state.close());
-        let (_, hidden_env) = outbox
-            .envelope(DEVTOOLS_VISIBLE_TOPIC, state.overlay_visibility_frame())
-            .expect("closing pushes visible=false");
+        let (_, hidden_env) = outbox.envelope(VISIBLE, visibility(&state)).expect("closing pushes visible=false");
         assert_eq!(hidden_env["rev"], 2);
         assert_eq!(hidden_env["data"], json!({ "visible": false }));
 
         assert!(state.toggle());
         let (_, reopened_env) = outbox
-            .envelope(DEVTOOLS_VISIBLE_TOPIC, state.overlay_visibility_frame())
+            .envelope(VISIBLE, visibility(&state))
             .expect("reopening cached overlay pushes visible=true");
         assert_eq!(reopened_env["rev"], 3);
         assert_eq!(reopened_env["data"], json!({ "visible": true }));
@@ -987,9 +988,7 @@ mod tests {
         assert!(state.toggle());
         assert!(!state.is_overlay_open());
         outbox.reset();
-        let (_, closed_ready_env) = outbox
-            .envelope(DEVTOOLS_VISIBLE_TOPIC, state.overlay_visibility_frame())
-            .expect("Ready after close pushes visible=false");
+        let (_, closed_ready_env) = outbox.envelope(VISIBLE, visibility(&state)).expect("Ready after close pushes visible=false");
         assert_eq!(closed_ready_env["rev"], 1);
         assert_eq!(closed_ready_env["data"], json!({ "visible": false }));
     }

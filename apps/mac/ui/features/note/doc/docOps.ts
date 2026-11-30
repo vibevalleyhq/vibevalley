@@ -1,23 +1,13 @@
 import { t } from "@vibevalley/i18n";
-import type { BaseColumn, BaseViewKind, DocBlock, DocColumn, DocKpiItem, DocMutationOp, Issue, IssueStatus, Suggestion } from "@vibevalley/protocol";
+import type { BaseColumn, BaseViewKind, DocBlock, DocColumn, DocKpiItem, DocMutationOp, Issue, Suggestion } from "@vibevalley/protocol";
 import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "@vibevalley/protocol/rules";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 export { collectBlockIds, findBlockById };
 
 import type { IconName } from "../../../design/icons";
-import type { DotTone } from "../../../design/Tag";
 import { matches } from "../../../infra/base/search";
 import { isValidHashIssueBoundary } from "./richInlineCodec";
-
-export const ISSUE_STATUS_DOT_TONE: Record<IssueStatus, DotTone> = {
-  backlog: "faint",
-  todo: "muted",
-  in_progress: "water",
-  in_review: "wheat",
-  done: "leaf",
-  canceled: "faint",
-};
 
 export type BlockType = DocBlock["type"];
 type SlashCategory = "basic" | "structure" | "data";

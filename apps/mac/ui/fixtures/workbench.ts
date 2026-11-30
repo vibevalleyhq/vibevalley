@@ -40,7 +40,7 @@ const d = session(
 const issues: Issue[] = [
   issue(21, "写一句话就能起草工单", "backlog", "medium"),
   // Startable: the server lists the moves an issue may make; the samples list none.
-  { ...issue(22, "看板拖拽的手感", "todo", "high", { agent: "laozhou", repo: "vibevalley", queuedAt: now - 5 * min }), moves: ["todo"] },
+  { ...issue(22, "看板拖拽的手感", "todo", "high", { agent: "laozhou", repo: "vibevalley", queuedAt: now - 5 * min }), moves: [] },
   issue(23, "灵动岛的动画", "todo", "low"),
   issue(24, "首页的加载条", "todo", "medium", { agent: "xiaolin", repo: "vibevalley" }),
   issue(18, "修好登录", "in_progress", "urgent", { agent: "laozhou", repo: "vibevalley", sessionIds: [w.id] }),

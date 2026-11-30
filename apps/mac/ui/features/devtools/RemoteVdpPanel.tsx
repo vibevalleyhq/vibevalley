@@ -1,14 +1,14 @@
 import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { BizCode } from "@vibevalley/protocol/api";
+import type { VdpEndpointInfo } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Banner } from "../../design/layout";
 import { Tag } from "../../design/Tag";
+import { api, reasonOf } from "../../infra/api";
 import { useInterval } from "../../infra/base/timer";
-import { hostApi, type VdpEndpointInfo } from "../../infra/bridge";
 import { onSettled } from "../../infra/solid";
 import { formatJson } from "./format";
 import {
@@ -87,13 +87,13 @@ export function RemoteVdpPanel(props: { visible: () => boolean; onConnectionChan
     if (untracked(scanning)) return;
     scanning.set(true);
     error.set(undefined);
-    const res = await hostApi.vdpDiscover();
-    scanning.set(false);
-    if (res.bizCode !== BizCode.Ok || res.data === undefined) {
-      error.set(res.message);
-      return;
+    try {
+      instances.set(await api.host.vdpDiscover({}));
+    } catch (err) {
+      error.set(reasonOf(err));
+    } finally {
+      scanning.set(false);
     }
-    instances.set(res.data);
   };
 
   const refreshAttached = async (conn: AttachedRemoteVdp): Promise<boolean> => {

@@ -1,7 +1,15 @@
 import { computed, List, signal, Text, untracked, View, type JSX, type ListRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type ChatMessage, type Channel, type MessageHit, defaultOrchestrator, isHumanParticipant, type Outcome, participantRawId } from "@vibevalley/protocol";
+import {
+  type ChatMessage,
+  type Channel,
+  type MessageHit,
+  DEFAULT_ORCHESTRATOR,
+  isHumanParticipant,
+  type Outcome,
+  participantRawId,
+} from "@vibevalley/protocol";
 import { actorRoleOf, channelOf, plainText, sessionIssueId } from "@vibevalley/protocol/rules";
 
 import { OrchestratorFace, UserFace } from "../../../design/domain/Face";
@@ -17,6 +25,7 @@ import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { tookText, spentText } from "../../../infra/base/format";
+import { createSelector } from "../../../infra/base/selector";
 import { followed, useMessage } from "../../../infra/channelFollow";
 import { useBoardSlice, useCollabSlice, useIssue, useSession, useSessionsMap, useSessionsSlice, useThreadOwner } from "../../../infra/frame";
 import { useRouter, Link as A } from "../../../infra/router";
@@ -86,6 +95,7 @@ export function MessageList(props: {
   let log: ListRef | undefined;
   // The message an address points at: older pages are read until it is among them, then it is scrolled to and lit up a while.
   const lit = signal<number | undefined>(undefined);
+  const isLit = createSelector(() => lit());
   createEffect(
     () => {
       const at = id();
@@ -141,7 +151,12 @@ export function MessageList(props: {
         )
       : feedOf(collab()?.chat, said().messages),
   );
-  const addressOf = (m: ChatMessage) => (m.channel === id() ? undefined : hits()?.find((h) => h.message.id === m.id)?.address);
+  const hitAddressById = computed(() => {
+    const list = hits();
+    if (!list || list.length === 0) return undefined;
+    return new Map(list.map((h) => [h.message.id, h.address]));
+  });
+  const addressOf = (m: ChatMessage) => (m.channel === id() ? undefined : hitAddressById()?.get(m.id));
   const firstNew = computed(() => (searching() ? undefined : said().messages.find((m) => m.number > readTo && !isHumanParticipant(m.from))?.id));
   const parent = useMessage(() => (props.channel ? parentAt(collab()?.chat, props.channel) : undefined));
   const hasOlder = computed(() => !!id() && said().messages.length > 0 && !said().complete);
@@ -245,6 +260,7 @@ export function MessageList(props: {
         ref={(r) => (log = r)}
         each={items()}
         keyExtractor={(item) => item.message.id}
+        estimatedItemSize={72}
         alignment="bottom"
         initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: awayPx }}
@@ -260,7 +276,7 @@ export function MessageList(props: {
             <FeedRow
               item={item()}
               here={id()}
-              lit={lit() === item().message.number && item().message.channel === id()}
+              lit={isLit(item().message.number) && item().message.channel === id()}
               firstNew={item().message.id === firstNew()}
               inChannel={props.channel?.type === "channel"}
               where={addressOf(item().message)}
@@ -522,7 +538,7 @@ function MessageRow(props: {
     const raw = participantRawId(who);
     return (
       orchestrators().find((a) => a.id === who || a.id === raw)?.name ??
-      (who === defaultOrchestrator || raw === defaultOrchestrator ? t("web.channel.orchestrator") : undefined) ??
+      (who === DEFAULT_ORCHESTRATOR || raw === DEFAULT_ORCHESTRATOR ? t("web.channel.orchestrator") : undefined) ??
       sessionsById().get(who)?.name ??
       sessionsById().get(raw)?.name ??
       who

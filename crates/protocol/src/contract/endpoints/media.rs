@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "media.dialogue.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Orchestrator],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.voiceDesign.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Orchestrator],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.clone.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.transcription.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.audio.resume",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.audio.previewCleanup",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.audio.cleanup",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.adopt",
+        doc: "A kept attachment (a library item) taken as an input, checked as an upload is.",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.list",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.delete",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.input.previewDelete",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.image.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Orchestrator, Caller::Session],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.understanding.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.understanding.authorize",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.understanding.start",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::Orchestrator],
@@ -147,6 +163,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.speech.create",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Orchestrator],
@@ -156,6 +173,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.speech.resume",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -165,6 +183,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.understanding.cleanup",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -174,6 +193,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.job.get",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User, Caller::Orchestrator, Caller::Session],
@@ -183,6 +203,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.job.cancel",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User, Caller::Orchestrator, Caller::Session],
@@ -192,6 +213,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.job.previewRelease",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -201,6 +223,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.job.release",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User],
@@ -210,6 +233,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.job.download",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User, Caller::Orchestrator, Caller::Session],
@@ -219,6 +243,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "media.job.list",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Orchestrator, Caller::Session],
@@ -228,6 +253,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "library.item.list",
+        doc: "Newest first.",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -237,6 +263,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "library.item.add",
+        doc: "",
         module: "media",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -246,6 +273,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "library.item.delete",
+        doc: "Only the item goes: a message that has the file still opens it.",
         module: "media",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -255,6 +283,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "library.item.previewDelete",
+        doc: "",
         module: "media",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],

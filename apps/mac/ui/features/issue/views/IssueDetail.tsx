@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
 import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
-import { closedText, plainText, sessionProfile } from "@vibevalley/protocol/rules";
+import { closedText, plainText, sessionProfile, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { OpenTerminal } from "../../../design/domain/OpenTerminal";
@@ -18,11 +18,10 @@ import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
-import { api, reasonOf } from "../../../infra/api";
+import { api, background, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
-import { hostApi } from "../../../infra/bridge";
 import { useBoardSlice } from "../../../infra/frame";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
@@ -517,7 +516,7 @@ export function IssueDetail(props: {
             <View
               role="link"
               class="mt-2 flex-row items-center gap-1.5 self-start rounded-md border border-line bg-page px-2.5 py-1 hover:bg-hover"
-              onPress={() => void hostApi.openUrl(pr().url)}
+              onPress={() => background(api.host.openUrl({ url: pr().url }))}
             >
               <Icon name="branch" size={12} tone="water" />
               <Text class="text-xs font-medium text-ink underline">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
@@ -578,7 +577,7 @@ export function IssueDetail(props: {
   });
   const side = (
     <>
-      <If when={live().status === "done" || live().status === "canceled"}>
+      <If when={isClosedIssueStatus(live().status)}>
         <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
           <Icon name="lock" size={12} tone="muted" />
           <Text class="min-w-0 flex-1 truncate text-xs text-muted">

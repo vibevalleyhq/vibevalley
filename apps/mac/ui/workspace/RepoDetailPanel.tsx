@@ -3,14 +3,14 @@ import { Button } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { RepoActivity as RepoActivityData, RepoLanguages as RepoLanguagesData } from "@vibevalley/protocol";
-import { RepoActivity, RepoLanguages } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
 import { middleEllipsis } from "../design/textOverflow";
 import { Bubble } from "../design/Tip";
 import { mix } from "../design/tone";
-import { act, callDecoded, hostApi } from "../infra/bridge";
+import { api, background } from "../infra/api";
+import { act } from "../infra/bridge";
 import { languageShares, number as formatNumber, percent as formatPercent } from "../infra/repos";
 import { formatDisplayPath, ShellIconButton } from "./chrome";
 
@@ -85,12 +85,14 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
     languages.set(null);
     if (!repoName || !host.available()) return;
 
-    void callDecoded("repo.activity.get", { id: repoName }, RepoActivity).then((env) => {
-      if (fetchSeq === seq && env.bizCode === 0 && env.data) activity.set(env.data);
-    });
-    void callDecoded("repo.language.list", { id: repoName }, RepoLanguages).then((env) => {
-      if (fetchSeq === seq && env.bizCode === 0 && env.data) languages.set(env.data);
-    });
+    void api.repo.activity.get({ id: repoName }).then(
+      (got) => fetchSeq === seq && activity.set(got),
+      () => {},
+    );
+    void api.repo.language.list({ id: repoName }).then(
+      (got) => fetchSeq === seq && languages.set(got),
+      () => {},
+    );
   });
 
   const isGit = computed(() => props.repo.git === true || Boolean(props.repo.branch) || props.repo.worktrees.length > 1);
@@ -176,7 +178,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
             </Button>
             <Button
               testID="repo-detail-reveal"
-              onPress={() => void hostApi.reveal(props.repo.path)}
+              onPress={() => background(api.host.reveal(props.repo.path))}
               accessibilityLabel={t("web.shell.sidebar.revealInFinder")}
               tooltip={<Bubble text={t("web.shell.sidebar.revealInFinder")} />}
               class={`size-5 shrink-0 items-center justify-center rounded-sm ${motionClass("transition-opacity duration-120 ease-out")} hover:bg-hover active:opacity-80 focus-visible:outline-2 focus-visible:outline-focus`}

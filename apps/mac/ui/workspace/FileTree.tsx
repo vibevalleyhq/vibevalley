@@ -1,20 +1,21 @@
 // The file tree: nsh's Tree over the frame Rust keeps (directories load as
 // they expand), with git status colors.
 import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
-import { Button, ContextMenu, MenuItem, MenuSeparator, Tree, type TreeItem } from "nsh/base";
-import { z } from "zod";
+import { Button, ContextMenu, MenuItem, MenuSeparator, Tree } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import type { HostFileTreeFrame, HostTreeItem } from "@vibevalley/protocol";
 
 import { Icon } from "../design/Icon";
 import { IconButton } from "../design/IconButton";
 import { motionClass } from "../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../design/Skeleton";
-import { act, hostApi } from "../infra/bridge";
+import { api, background } from "../infra/api";
+import { act } from "../infra/bridge";
 import { gitToneIconTone, gitToneTextClass, menuItemClass, menuPopupClass, menuSeparatorClass, PanelEmpty, SectionHead, ShellIconButton } from "./chrome";
 
-export type FileItem = TreeItem & { tone?: string; hidden?: boolean; loading?: boolean; children?: FileItem[] };
-export type FilesFrame = { root?: string; name?: string; items: FileItem[]; expanded?: string[]; selected?: string | null; loading?: boolean };
+export type FileItem = HostTreeItem;
+export type FilesFrame = HostFileTreeFrame;
 
 const UNSUPPORTED_PREVIEW_EXTENSIONS = new Set([
   "pdf",
@@ -104,26 +105,6 @@ function isUnsupportedPreviewFile(path: string): boolean {
   if (dot <= 0 || dot === base.length - 1) return false;
   return UNSUPPORTED_PREVIEW_EXTENSIONS.has(base.slice(dot + 1).toLowerCase());
 }
-
-const fileItemSchema: z.ZodType<FileItem> = z.lazy(() =>
-  z.object({
-    id: z.string(),
-    label: z.string(),
-    tone: z.exactOptional(z.string()),
-    hidden: z.exactOptional(z.boolean()),
-    loading: z.exactOptional(z.boolean()),
-    children: z.exactOptional(z.array(fileItemSchema)),
-  }),
-);
-
-export const filesFrameSchema: z.ZodType<FilesFrame> = z.object({
-  root: z.exactOptional(z.string()),
-  name: z.exactOptional(z.string()),
-  items: z.array(fileItemSchema),
-  expanded: z.exactOptional(z.array(z.string())),
-  selected: z.exactOptional(z.string().nullable()),
-  loading: z.exactOptional(z.boolean()),
-});
 
 function index(items: FileItem[], into: Map<string, FileItem>) {
   for (const i of items) {
@@ -265,7 +246,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                         testID="file-menu-open-default"
                         onSelect={() => {
                           unsupportedChoice.set(null);
-                          void hostApi.openFile(entry.id);
+                          background(api.host.openFile({ path: entry.id }));
                         }}
                         class={menuItemClass}
                       >
@@ -280,7 +261,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                       <Text class="text-xs text-ink">{t("web.shell.fileTree.copyAbsPath")}</Text>
                     </MenuItem>
                     <MenuSeparator class={menuSeparatorClass} />
-                    <MenuItem onSelect={() => void hostApi.reveal(entry.id)} class={menuItemClass}>
+                    <MenuItem onSelect={() => background(api.host.reveal(entry.id))} class={menuItemClass}>
                       <Text class="text-xs text-ink">{t("web.shell.fileTree.revealInFinder")}</Text>
                     </MenuItem>
                     <MenuItem onSelect={() => act({ type: "new_terminal_at", path: dirOf(entry.id, entry.folder) })} class={menuItemClass}>
@@ -317,7 +298,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                 onPress={() => {
                   const target = choice().path;
                   unsupportedChoice.set(null);
-                  void hostApi.openFile(target);
+                  background(api.host.openFile({ path: target }));
                 }}
                 class={`h-7 flex-1 flex-row items-center justify-center gap-1.5 rounded-md bg-accent px-2 ${motionClass("transition-transform duration-120 ease-out")} hover:opacity-90 active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
               >

@@ -5,4 +5,4 @@ mod channel;
 mod hub;
 
 pub use channel::{FeedChannel, FeedFrame, FeedSubscription};
-pub use hub::{FeedHub, FeedKey};
+pub use hub::{BatchMetaOutcome, FeedHub, FeedKey, FeedPublish};

@@ -25,6 +25,7 @@ interface BaseRowDrawerProps {
   readonly row: BaseRow | undefined;
   readonly baseNoteId?: NoteId | undefined;
   readonly columns: readonly BaseColumn[];
+  readonly titleColumnId: string | undefined;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
   readonly agents: readonly Agent[];
@@ -35,7 +36,7 @@ interface BaseRowDrawerProps {
   readonly canCreatePage: boolean;
   readonly cellErrors?: ReadonlyMap<string, string> | undefined;
   readonly onClose: () => void;
-  readonly onCommitCell: (row: BaseRow, colId: string, next: BaseCellValue) => void;
+  readonly onCommitCell: (row: BaseRow, colId: string, next: BaseCellValue | undefined) => void;
   readonly onRunAgentRow: (colId: string, rowId: string) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
@@ -56,7 +57,7 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
   const deleteOpen = signal(false);
   const creatingPage = signal(false);
 
-  const title = computed(() => (props.row ? rowTitleOf(props.row, props.columns) : ""));
+  const title = computed(() => (props.row ? rowTitleOf(props.row, props.titleColumnId) : ""));
   const linkedNote = computed(() => {
     const pageId = props.row?.noteId;
     return pageId ? props.notesById.get(pageId) : undefined;

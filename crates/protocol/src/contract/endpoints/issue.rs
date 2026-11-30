@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "issue.conversation.get",
+        doc: "",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.comment.create",
+        doc: "To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.diff.get",
+        doc: "",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.history.list",
+        doc: "One joined read of issues and their real sessions, including explicit missing records.",
         module: "issue",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.list",
+        doc: "The open issues by default, the newest first; the filter narrows them.",
         module: "issue",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.review",
+        doc: "A verdict on what was handed back; a pass only makes it ready, completing it is issue.status.update to done.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.split",
+        doc: "The issue becomes a parent issue and the split's issues its children, started at once.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Session],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.get",
+        doc: "",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.run.list",
+        doc: "",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.timeline.get",
+        doc: "The issue's milestones, newest first, and what all its runs cost.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.create",
+        doc: "",
         module: "issue",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.update",
+        doc: "",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.delete",
+        doc: "",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.previewDelete",
+        doc: "What issue.delete would do, refused as it would be; nothing changes.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.status.update",
+        doc: "Moving an issue is what it does, by where it stands: todo sends it out (or waits for room), or back from review is another round (the words are the findings.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.status.previewUpdate",
+        doc: "What issue.status.update would do with the same body, refused as it would be; nothing changes.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -147,6 +163,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.refine",
+        doc: "A session reads the code and writes the backlog issue to the issue's format (title, description, criteria), then leaves.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -156,6 +173,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.retro.get",
+        doc: "Deterministic issue cycle-time and retro analytics for a time window.",
         module: "issue",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -165,6 +183,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.digest.get",
+        doc: "Three-part morning digest combining overnight progress, repo health, and confirmable backlog triage.",
         module: "issue",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -174,6 +193,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.triage.list",
+        doc: "Pending backlog triage suggestions awaiting explicit user confirmation.",
         module: "issue",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -183,6 +203,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.triage.suggest",
+        doc: "Proposes a non-destructive triage suggestion for a backlog issue without overwriting its fields.",
         module: "issue",
         about: &["issueId"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -192,6 +213,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.triage.confirm",
+        doc: "Applies a pending backlog triage suggestion after explicit user click/confirmation.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -201,6 +223,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "issue.triage.dismiss",
+        doc: "Dismisses a pending backlog triage suggestion without modifying the issue.",
         module: "issue",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],

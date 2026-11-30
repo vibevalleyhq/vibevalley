@@ -17,9 +17,9 @@ import { PanelEmpty, SectionHead, ShellIconButton } from "./chrome";
 import { BranchesTab } from "./git/BranchesTab";
 import { ChangesTab } from "./git/ChangesTab";
 import { CommitsTab } from "./git/CommitsTab";
-import { gitFrameSchema, normWtPath, type GitFrame, type GitTab, type GitWorktree, type GitWorktreeMeta, type WorktreesSectionCtx } from "./git/model";
+import { normWtPath, type GitFrame, type GitTab, type GitWorktree, type GitWorktreeMeta, type WorktreesSectionCtx } from "./git/model";
 
-export { gitFrameSchema, type GitFrame, type GitTab, type GitWorktree };
+export { type GitFrame, type GitTab, type GitWorktree };
 
 export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
   const message = signal("");

@@ -18,8 +18,8 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use vibevalley_protocol::{
-    HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpRequest, VdpTarget, VdpUiBounds,
-    VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpWireMessage,
+    HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpPerfReport, VdpRequest, VdpTarget, VdpUiBounds,
+    VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpUiProbeError, VdpUiProbeResponse, VdpWireMessage,
 };
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
@@ -130,6 +130,17 @@ pub(crate) fn emit_notification(notification: VdpNotification) {
 // Process-wide UI probe response table
 // ---------------------------------------------------------------------------
 
+fn normalize_ui_probe_result(mut result: Value) -> Value {
+    if let Some(obj) = result.as_object_mut()
+        && let Some(raw_perf) = obj.remove("perf")
+        && let Ok(perf) = serde_json::from_value::<VdpPerfReport>(raw_perf)
+        && let Ok(encoded) = serde_json::to_value(&perf)
+    {
+        obj.insert("perf".to_string(), encoded);
+    }
+    result
+}
+
 pub(crate) struct PendingUiRequests {
     pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, VdpError>>>>,
 }
@@ -153,27 +164,23 @@ impl PendingUiRequests {
     }
 
     pub(crate) fn resolve(&self, value: &Value) -> bool {
-        let Some(req_id) = value.get("reqId").and_then(Value::as_str) else {
+        let Ok(resp) = serde_json::from_value::<VdpUiProbeResponse>(value.clone()) else {
             return false;
         };
-        let Some(tx) = self.pending.lock().remove(req_id) else {
+        let Some(tx) = self.pending.lock().remove(&resp.req_id) else {
             return false;
         };
-        let outcome = if let Some(err) = value.get("error").filter(|v| !v.is_null()) {
-            let vdp_err = if let Some(msg) = err.as_str() {
-                VdpError::internal(msg)
-            } else {
-                let code = err
-                    .get("code")
-                    .and_then(Value::as_i64)
-                    .and_then(|c| i32::try_from(c).ok())
-                    .unwrap_or(VdpError::INTERNAL_ERROR);
-                let message = err.get("message").and_then(Value::as_str).unwrap_or("UI probe error").to_string();
-                VdpError::new(code, message)
+        let outcome = if let Some(err) = resp.error {
+            let vdp_err = match err {
+                VdpUiProbeError::Message(msg) => VdpError::internal(msg),
+                VdpUiProbeError::Structured { code, message } => {
+                    let code = code.and_then(|c| i32::try_from(c).ok()).unwrap_or(VdpError::INTERNAL_ERROR);
+                    VdpError::new(code, message.unwrap_or_else(|| "UI probe error".to_string()))
+                }
             };
             Err(vdp_err)
         } else {
-            Ok(value.get("result").cloned().unwrap_or(Value::Null))
+            Ok(normalize_ui_probe_result(resp.result.unwrap_or(Value::Null)))
         };
         tx.send(outcome).is_ok()
     }
@@ -454,7 +461,7 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
                     {
                         let _ = ws.close(None).await;
                         return match resp.into_result() {
-                            Ok(val) => Envelope::ok(val),
+                            Ok(val) => Envelope::answer::<vibevalley_protocol::host_ops::VdpCall>(vibevalley_protocol::VdpCallResult(val)),
                             Err(err) => refusal(biz_code_for_vdp_error(err.code), err.message),
                         };
                     }
@@ -470,5 +477,66 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
     match tokio::time::timeout(timeout, work).await {
         Ok(env) => env,
         Err(_) => refusal(BizCode::ServiceUnavailable, format!("VDP call timed out after {}ms", timeout.as_millis())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_probe_response_normalizes_typed_perf_report_and_drops_malformed_perf() {
+        let pending = PendingUiRequests::new();
+        let (mut rx, mut guard) = pending.register("req-perf".to_string());
+        assert!(pending.resolve(&json!({
+            "type": "vdp_ui_res",
+            "reqId": "req-perf",
+            "result": {
+                "view": "vibevalley",
+                "nodes": [],
+                "perf": {
+                    "seq": 2,
+                    "heartbeatMs": 16,
+                    "longTaskThresholdMs": 50,
+                    "viewCommits": [{
+                        "seq": 1,
+                        "route": "/issues",
+                        "fromRoute": "/dashboard",
+                        "at": 1_764_000_000_000_i64,
+                        "viewCommitMs": 24.5,
+                        "firstFrameMs": 31.25
+                    }],
+                    "longTasks": [{
+                        "seq": 2,
+                        "route": "/issues",
+                        "at": 1_764_000_000_050_i64,
+                        "durationMs": 72.5
+                    }]
+                }
+            }
+        })));
+        guard.disarm();
+        let val = rx.try_recv().expect("perf reply ready").expect("perf reply ok");
+        let perf: VdpPerfReport = serde_json::from_value(val["perf"].clone()).expect("typed perf report");
+        assert_eq!(perf.seq, 2);
+        assert_eq!(perf.view_commits.len(), 1);
+        assert_eq!(perf.view_commits[0].view_commit_ms, 24.5);
+        assert_eq!(perf.view_commits[0].first_frame_ms, Some(31.25));
+        assert_eq!(perf.long_tasks.len(), 1);
+        assert_eq!(perf.long_tasks[0].duration_ms, 72.5);
+
+        let (mut rx_bad, mut guard_bad) = pending.register("req-bad-perf".to_string());
+        assert!(pending.resolve(&json!({
+            "type": "vdp_ui_res",
+            "reqId": "req-bad-perf",
+            "result": {
+                "view": "vibevalley",
+                "nodes": [],
+                "perf": { "seq": "not-a-number" }
+            }
+        })));
+        guard_bad.disarm();
+        let bad_val = rx_bad.try_recv().expect("bad perf reply ready").expect("bad perf reply ok");
+        assert!(bad_val.get("perf").is_none());
     }
 }

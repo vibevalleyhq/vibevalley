@@ -6,6 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { Attachment, Channel, ChatMessage, Issue, IssueId, MessageId, SliceBundle } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
 function makeIssue(id: string, number: number): Issue {
@@ -17,7 +18,7 @@ function makeIssue(id: string, number: number): Issue {
     description: "Issue thread should render media and file attachments.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["in_progress", "done", "canceled"],
+    moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
     criteria: ["Images open Lightbox"],

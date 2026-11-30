@@ -3,7 +3,7 @@ import { expect, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { localUserParticipant, NOTE_TYPE_SPECS, NOTE_TYPES, NoteTypeValues } from "@vibevalley/protocol";
+import { type DocBlock, LOCAL_USER_PARTICIPANT, NOTE_TYPE_SPECS, NOTE_TYPES, NoteTypeValues } from "@vibevalley/protocol";
 
 import { tone } from "../../design/tone";
 import { decodeBase64Utf8 } from "../../infra/attachment";
@@ -57,7 +57,7 @@ test("infers all 3+1 note primitives from canonical filenames and standard forma
 });
 
 test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallback", () => {
-  const stubBlocks = [
+  const stubBlocks: DocBlock[] = [
     { id: "b1", type: "heading", level: 2, text: "Roadmap" },
     { id: "b2", type: "list", ordered: false, items: ["Ship UI"] },
     { id: "b3", type: "todo", checked: true, text: "Run checks" },
@@ -68,7 +68,7 @@ test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallbac
   const restore = setCoreBridgeForTest({
     markdownToBlocks: (md) => {
       forwarded = md;
-      return JSON.stringify(stubBlocks);
+      return stubBlocks;
     },
   });
   try {
@@ -101,7 +101,7 @@ test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallbac
 test("presenceHighlightCommand filters local user, scopes by path, and normalizes highlight colors", () => {
   const cmd = presenceHighlightCommand(
     [
-      { id: localUserParticipant, name: "Me", kind: "highlight", selector: "#local", updatedAt: 1 },
+      { id: LOCAL_USER_PARTICIPANT, name: "Me", kind: "highlight", selector: "#local", updatedAt: 1 },
       {
         id: "session:1",
         name: "老周",

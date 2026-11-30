@@ -4,6 +4,7 @@ import { expect, test } from "nsh/test";
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { Registry } from "../../../infra/state/atom";
 import { buildCards } from "./cards";
 import { boardLook, defaultFields, defaultLook, formatCompactDateLabel, isLookCustomized, resetBoardLook, toggleBoardField } from "./display";
@@ -16,7 +17,7 @@ function issueStub(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
     description: "",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "todo",
-    moves: ["in_progress", "done", "canceled"],
+    moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
     criteria: [],
@@ -85,6 +86,26 @@ test("buildScheduleForCards generates scale ticks and month bands across week, m
   const quarterGrid = buildScheduleForCards(cards, [issue], "quarter", now, summary);
   expect(quarterGrid.totalDays).toBeGreaterThanOrEqual(98);
   expect(quarterGrid.ticks[0]?.isMonday).toBe(true);
+});
+
+test("buildScheduleForCards without a board summary lays out flat local spans", () => {
+  const now = Date.UTC(2026, 10, 20);
+  const dated = issueStub({ id: "i-dated", number: 2, startAt: Date.UTC(2026, 10, 10), dueAt: Date.UTC(2026, 10, 12) });
+  const undated = issueStub({ id: "i-undated", number: 3 });
+  const cards = buildCards(
+    [
+      { issue: dated, sessions: [], missingSessions: [] },
+      { issue: undated, sessions: [], missingSessions: [] },
+    ],
+    { seq: 1, issues: [dated, undated] },
+    undefined,
+    new Set(),
+  );
+  const grid = buildScheduleForCards(cards, [dated, undated], "month", now);
+  expect(grid.rows.map((r) => r.issue.id)).toEqual([dated.id]);
+  expect(grid.rows[0]?.span.durationDays).toBe(3);
+  expect(grid.rows[0]?.span.overdue).toBe(true);
+  expect(grid.unscheduled.map((c) => c.issue.id)).toEqual([undated.id]);
 });
 
 test("buildMonthGrid creates Mon-Sun calendar grids and groupScheduledByDay maps multi-day spans", () => {

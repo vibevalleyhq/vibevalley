@@ -18,7 +18,7 @@
 |---|---|
 | `scripts/docs/skills.ts`、`doc-links.ts` | 校验 skill 结构、文档地图覆盖、仓库根路径链接与反引号源码路径（含 `.rs`、`.toml`） |
 | `scripts/docs/stale-names.ts`、`glossary.ts` | 拦截已废弃旧名字、校验用语表代码名 |
-| `scripts/gen/capabilities.ts`、`api-client.ts`、`primitives.ts`、`i18n.ts` | 生成并校验 `capabilities.md`、`client.ts`、`primitives.md` 与双语词典的 `catalogs.ts`；`i18n.ts check` 同步扫描 Rust 的 `t("key")` 与前端词条、拦截 `zh` 非白名单纯英文残值并核对 12 类 `ArtifactType` 全覆盖 |
+| `scripts/gen/capabilities.ts`、`primitives.ts`、`i18n.ts` | 生成并校验 `capabilities.md`、`primitives.md` 与双语词典的 `catalogs.ts`；`i18n.ts check` 同步扫描 Rust 的 `t("key")` 与前端词条、拦截 `zh` 非白名单纯英文残值并核对 12 类 `ArtifactType` 全覆盖 |
 | `scripts/audit/oxlint-plugin.ts`、`deadcode.ts`、`patrol.ts` 与 `xtask/src/{boundaries,ratchets,arch_audit}.rs` | 仓库自定义 lint 规则、`arch-audit` 边界与并发棘轮、`knip` 死代码检查、确定性巡检扫描与台账工具（`vp run patrol`） |
 | `xtask/src/{trace,map,deps,ssot}.rs`、`xtask/src/qa/` | 纯 Rust 零新依赖跨层导航/SSOT 巡检与 QA 门禁套件（`crap`、`dry`、`mutate`、`uml`、`viewer`） |
 | `scripts/release/regression.ts`、`verify-server.ts` | PR 回归测试修改门禁、启动隔离沙箱服务端 |

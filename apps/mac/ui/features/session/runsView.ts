@@ -1,4 +1,4 @@
-import { type Agent, defaultOrchestrator, type Issue, type Session, type SessionTelemetry, type SessionView, type Spent } from "@vibevalley/protocol";
+import { type Agent, DEFAULT_ORCHESTRATOR, type Issue, type Session, type SessionTelemetry, type SessionView, type Spent } from "@vibevalley/protocol";
 import { isOrchestratorSession, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 export type RunsScope = "all" | "active" | "orchestrator" | "worker";
@@ -171,8 +171,8 @@ function compareRunEntries(a: RunEntry, b: RunEntry): number {
   // Inactive entries: keep standing orchestrators visible right below active runs, default first.
   if (a.kind !== b.kind) return a.kind === "orchestrator" ? -1 : 1;
   if (a.kind === "orchestrator" && b.kind === "orchestrator") {
-    if (a.id === defaultOrchestrator) return -1;
-    if (b.id === defaultOrchestrator) return 1;
+    if (a.id === DEFAULT_ORCHESTRATOR) return -1;
+    if (b.id === DEFAULT_ORCHESTRATOR) return 1;
     const timeDiff = runActivityAt(b) - runActivityAt(a);
     if (timeDiff !== 0) return timeDiff;
     const nameDiff = a.agent.name.localeCompare(b.agent.name);

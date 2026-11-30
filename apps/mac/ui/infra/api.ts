@@ -1,6 +1,6 @@
 import { t } from "@vibevalley/i18n";
 import { VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
-import { type ApiErrorKind, bizCodeMeta, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
+import { type ApiErrorKind, BIZ_CODE_META, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
 
 import { messageOf } from "./base/format";
 import { transport } from "./transport";
@@ -45,7 +45,7 @@ export function faultOf(e: unknown): UiFault {
         reason: e.reason,
         ...(e.error?.next ? { next: e.error.next } : {}),
         ...(e.error?.settings ? { settings: e.error.settings } : {}),
-        retryable: e.bizCode !== undefined ? bizCodeMeta[e.bizCode].retryable : e.tag === "VoiceCallFailed" || e.status >= 500,
+        retryable: e.bizCode !== undefined ? BIZ_CODE_META[e.bizCode].retryable : e.tag === "VoiceCallFailed" || e.status >= 500,
       };
     }
     return {
@@ -89,4 +89,9 @@ export function createRequestKey() {
     /** It went through: the next send is another thing. */
     used: () => void (key = newSendKey()),
   };
+}
+
+/** Runs a call nobody waits on (open a URL, reveal a path): a refusal is logged, not thrown into the void. */
+export function background(pending: Promise<unknown>): void {
+  pending.catch((e: unknown) => console.warn(`[api] ${reasonOf(e)}`));
 }

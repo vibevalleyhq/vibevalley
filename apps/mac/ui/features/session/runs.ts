@@ -1,5 +1,4 @@
-import { z } from "zod";
-// Thin UI bindings over Rust session trajectory projections (`SessionEventPage.trajectory` and `VvCore`), plus i18n copy/tones and `SessionLogs`.
+// Thin UI bindings over Rust session trajectory projections (`SessionEventPage.trajectory`), plus local live-delta projection, i18n copy/tones, and `SessionLogs`.
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -13,14 +12,11 @@ import {
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
 import { oneLine } from "@vibevalley/protocol/rules";
-import { jsonString, SessionTrajectoryProjection as SessionTrajectoryProjectionSchema } from "@vibevalley/protocol/schema";
 
 import { big, tookText } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";
 import { localizeRuntimeError } from "../../infra/runtimeError";
-import { mergeSteps, shownEvents, stepLimit } from "../../infra/sessionRuns";
 
-export { shownEvents };
 export type { TrajectorySummary };
 export type RunView = TrajectoryRunView;
 export type Lane = TrajectoryWaterfallLane;
@@ -33,7 +29,19 @@ export interface SessionProjectionState {
 
 const emptySteps: SessionEvent[] = [];
 const emptyProjectionState: SessionProjectionState = { steps: emptySteps };
-const NumberArraySchema = z.array(z.number());
+
+/** What a trajectory view draws before the server's first projection arrives. */
+export const EMPTY_TRAJECTORY: SessionTrajectoryProjection = {
+  shown: [],
+  runs: [],
+  waterfall: { runs: [], spans: [] },
+  summary: { runs: 0, steps: 0, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
+  stepDurations: [],
+  stepMeta: [],
+  telemetry: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 0 },
+};
+const WATERFALL_RATIO_THRESHOLD = 8;
+const WATERFALL_MIN_RUN_PX = 44;
 
 function groupByRun(steps: readonly SessionEvent[]): Map<string, SessionEvent[]> {
   const byRun = new Map<string, SessionEvent[]>();
@@ -58,16 +66,6 @@ function stepsEqual(a: readonly SessionEvent[], b: readonly SessionEvent[]): boo
     if (x === undefined || y === undefined || x.seq !== y.seq || x.revision !== y.revision) return false;
   }
   return true;
-}
-
-const SessionTrajectoryProjectionJsonSchema = jsonString(SessionTrajectoryProjectionSchema);
-
-/** Projects a full `SessionTrajectoryProjection` from raw events via Rust `VvCore` (used for live/unprojected updates). */
-export function projectTrajectory(steps: readonly SessionEvent[], end: number): SessionTrajectoryProjection | undefined {
-  const json = coreBridge()?.projectTrajectory?.(JSON.stringify(steps), end);
-  if (!json) return undefined;
-  const parsed = SessionTrajectoryProjectionJsonSchema.safeParse(json);
-  return parsed.success ? parsed.data : undefined;
 }
 
 /** The last top-level thing it said, if any. */
@@ -195,12 +193,6 @@ export function spanTone(step: SessionEvent): string {
   }
 }
 
-/** A call's input formatted by Rust `VvCore`. */
-export function readableInput(step: SessionEvent): string {
-  if (step.input === undefined || step.input.trim() === "") return "";
-  return coreBridge()?.readableInput?.(JSON.stringify(step)) ?? step.input.trim();
-}
-
 /** Localizes a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
 export function localizeCollapsedSummary(rawSummary: string): string {
   const resolved = rawSummary === "" ? t("web.session.trajectory.contextUpdate") : rawSummary;
@@ -237,17 +229,32 @@ export function runLabel(steps: SessionEvent[], orchestrator: boolean) {
   return tools > 0 ? t("web.session.runs.usedTools", { n: tools }) : t("web.session.runs.process");
 }
 
-const NumberArrayJsonSchema = jsonString(NumberArraySchema);
-
-/** Allocates damped horizontal pixel widths for waterfall runs via Rust `VvCore`. */
+/** Allocates damped horizontal pixel widths for waterfall runs (matching `vibevalley_core::trajectory::waterfall_widths`). */
 export function waterfallWidths(durations: readonly number[], room: number): number[] {
-  if (room <= 0 || durations.length === 0) return [];
-  const json = coreBridge()?.waterfallWidths?.(JSON.stringify(durations), room);
-  if (json !== undefined) {
-    const parsed = NumberArrayJsonSchema.safeParse(json);
-    if (parsed.success) return parsed.data;
+  if (room <= 0 || !Number.isFinite(room) || durations.length === 0) return [];
+  const safe = durations.map((d) => (Number.isFinite(d) && d > 0 ? d : 0));
+  let total = 0;
+  let positiveCount = 0;
+  let minPos = Number.POSITIVE_INFINITY;
+  let maxPos = 0;
+  for (const d of safe) {
+    total += d;
+    if (d > 0) {
+      positiveCount += 1;
+      if (d < minPos) minPos = d;
+      if (d > maxPos) maxPos = d;
+    }
   }
-  return durations.map(() => room / durations.length);
+  if (total <= 0) return safe.map(() => room / safe.length);
+  if (maxPos / minPos <= WATERFALL_RATIO_THRESHOLD) {
+    return safe.map((d) => (room * d) / total);
+  }
+  const minRunPx = Math.min(WATERFALL_MIN_RUN_PX, room / safe.length);
+  const extraRoom = room - positiveCount * minRunPx;
+  const weights = safe.map((d) => (d > 0 ? Math.sqrt(d) : 0));
+  let weightTotal = 0;
+  for (const w of weights) weightTotal += w;
+  return safe.map((d, i) => (d > 0 ? minRunPx + (extraRoom * weights[i]) / weightTotal : 0));
 }
 
 /** null with no usage recorded. */
@@ -307,26 +314,41 @@ interface Log {
   byRun: Map<string, SessionEvent[]>;
   readonly listeners: Set<(state: SessionProjectionState) => void>;
   readonly runListeners: Map<string, Set<(steps: SessionEvent[]) => void>>;
-  reading: { during: SessionEvent[]; again: boolean } | undefined;
+  reading: { again: boolean } | undefined;
+  /** A re-read asked for by live events and not yet started: a burst of events costs one read. */
+  pending: boolean;
 }
 
-/** One current log per observed session. Server-projected trajectories are retained until invalidated by live deltas. */
+/** Live events gather this long before the log is read again; the server projects the trajectory, never this page. */
+const gatherLiveEvents = (reread: () => void) => void setTimeout(reread, 150);
+
+/**
+ * One current log per observed session, as the server projects it (`SessionEventPage.trajectory`). A live event for the
+ * session asks the server again (coalesced); the page never folds events into a trajectory itself.
+ */
 export class SessionLogs {
   private readonly logs = new Map<string, Log>();
   private stop: (() => void) | undefined;
 
-  private readonly read: (id: string) => Promise<SessionEvent[] | SessionEventPage>;
+  private readonly read: (id: string) => Promise<SessionEventPage>;
   private readonly follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void;
-  constructor(read: (id: string) => Promise<SessionEvent[] | SessionEventPage>, follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void) {
+  private readonly gather: (reread: () => void) => void;
+  /** `gather` delays a re-read so a burst of live events costs one (tests pass `queueMicrotask`). */
+  constructor(
+    read: (id: string) => Promise<SessionEventPage>,
+    follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void,
+    gather: (reread: () => void) => void = gatherLiveEvents,
+  ) {
     this.read = read;
     this.follow = follow;
+    this.gather = gather;
   }
 
   private ensureLog(id: string): { readonly log: Log; readonly isFirst: boolean } {
     let log = this.logs.get(id);
     const hadSubscribers = log ? log.listeners.size > 0 || log.runListeners.size > 0 : false;
     if (!log) {
-      log = { id, steps: [], trajectory: undefined, byRun: new Map(), listeners: new Set(), runListeners: new Map(), reading: undefined };
+      log = { id, steps: [], trajectory: undefined, byRun: new Map(), listeners: new Set(), runListeners: new Map(), reading: undefined, pending: false };
       this.logs.set(id, log);
     }
     return { log, isFirst: !hadSubscribers };
@@ -337,14 +359,21 @@ export class SessionLogs {
       (event) => {
         if (event.type !== "event") return;
         const current = this.logs.get(event.id);
-        if (!current) return;
-        if (current.reading) current.reading.during = mergeSteps(current.reading.during, [event.activity]);
-        this.applyActivity(current, event.activity);
+        if (current) this.rereadSoon(current);
       },
       () => {
         for (const current of this.logs.values()) void this.refresh(current);
       },
     );
+  }
+
+  private rereadSoon(log: Log) {
+    if (log.pending) return;
+    log.pending = true;
+    this.gather(() => {
+      log.pending = false;
+      if (this.logs.get(log.id) === log) void this.refresh(log);
+    });
   }
 
   private dropIfIdle(id: string, log: Log) {
@@ -398,32 +427,6 @@ export class SessionLogs {
     for (const listener of log.listeners) listener(state);
   }
 
-  private applyActivity(log: Log, activity: SessionEvent) {
-    const prevHead = log.steps[0];
-    const nextSteps = mergeSteps(log.steps, [activity]);
-    if (stepsEqual(log.steps, nextSteps)) return;
-    const evictedHead = log.steps.length >= stepLimit && prevHead !== undefined && nextSteps[0]?.seq !== prevHead.seq;
-    log.steps = nextSteps;
-    log.trajectory = projectTrajectory(nextSteps, nextSteps.at(-1)?.time ?? 0);
-    this.notifyListeners(log);
-
-    if (log.runListeners.size === 0) {
-      log.byRun = groupByRun(nextSteps);
-      return;
-    }
-    if (!evictedHead && activity.run !== undefined) {
-      const prevSlice = log.byRun.get(activity.run) ?? emptySteps;
-      const nextSlice = mergeSteps(prevSlice, [activity]);
-      if (!stepsEqual(prevSlice, nextSlice)) {
-        log.byRun.set(activity.run, nextSlice);
-        const set = log.runListeners.get(activity.run);
-        if (set) for (const listener of set) listener(nextSlice);
-      }
-      return;
-    }
-    this.reconcileByRun(log, nextSteps);
-  }
-
   private reconcileByRun(log: Log, nextSteps: SessionEvent[]) {
     const nextByRun = groupByRun(nextSteps);
     for (const [run, set] of log.runListeners) {
@@ -449,15 +452,12 @@ export class SessionLogs {
       log.reading.again = true;
       return;
     }
-    const reading: NonNullable<Log["reading"]> = { during: [], again: false };
+    const reading: NonNullable<Log["reading"]> = { again: false };
     log.reading = reading;
     try {
       const page = await this.read(log.id);
       if (this.logs.get(log.id) !== log) return;
-      const snapshot = Array.isArray(page) ? page : page.events;
-      const merged = mergeSteps(snapshot, reading.during);
-      const trajectory = !Array.isArray(page) && reading.during.length === 0 ? page.trajectory : projectTrajectory(merged, merged.at(-1)?.time ?? 0);
-      this.publish(log, merged, trajectory);
+      this.publish(log, page.events, page.trajectory);
     } catch (e) {
       // The query retries a failed read. Keep the received steps.
       if (!(e instanceof Error)) throw e;

@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "channel.message.send",
+        doc: "",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Session],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.create",
+        doc: "",
         module: "channel",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.update",
+        doc: "",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.message.list",
+        doc: "What deleteTask would do, refused as it would be; nothing changes.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.markRead",
+        doc: "",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.message.update",
+        doc: "The user's own words, changed; nobody is told again.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.message.delete",
+        doc: "Any message: its words go, its number stays, and what it still had to hand is dropped.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.message.previewDelete",
+        doc: "What channel.message.delete would do, refused as it would be; nothing changes.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.message.search",
+        doc: "",
         module: "channel",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.reaction.set",
+        doc: "The user's reaction on or off; as it already is, nothing changes.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.pin.set",
+        doc: "The message pinned or not; as it already is, nothing changes.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -102,6 +113,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.pin.list",
+        doc: "A channel's pinned messages, newest pinned first.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -111,6 +123,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.thread.create",
+        doc: "The thread under a message, made if it has none: its id. requestKey: as IssueRequest's.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -120,6 +133,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.archive.set",
+        doc: "Out of the sidebar and the thread lists (on), or back. its messages and address stay.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -129,6 +143,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.delete",
+        doc: "A channel nothing points at any more, with its threads and messages.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -138,6 +153,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.previewDelete",
+        doc: "What channel.delete would do, refused as it would be; nothing changes.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -147,6 +163,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.direct.create",
+        doc: "The user's direct channel with a helper profile (or another participant), made if there is none: its id.",
         module: "channel",
         about: &["agent"],
         can: &[Caller::User, Caller::Remote],
@@ -156,6 +173,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.notify.set",
+        doc: "",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -165,6 +183,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.markUnread",
+        doc: "The user's read moved back to just before this message.",
         module: "channel",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -174,6 +193,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.list",
+        doc: "Every channel and direct channel, the default first.",
         module: "channel",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -183,6 +203,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "channel.unread.list",
+        doc: "The places the caller has not read all of, the newest first.",
         module: "channel",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Session],

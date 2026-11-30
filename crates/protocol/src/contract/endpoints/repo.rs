@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "repo.pr.submit",
+        doc: "",
         module: "repo",
         about: &[],
         can: &[Caller::User],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "github.get",
+        doc: "",
         module: "repo",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "github.refresh",
+        doc: "",
         module: "repo",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.list",
+        doc: "",
         module: "repo",
         about: &[],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator],
@@ -39,6 +43,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.validate",
+        doc: "The first thing Create would refuse in this repo, without making it.",
         module: "repo",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -48,6 +53,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.create",
+        doc: "",
         module: "repo",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -57,6 +63,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.mount",
+        doc: "",
         module: "repo",
         about: &[],
         can: &[Caller::User, Caller::Remote],
@@ -66,6 +73,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.unmount",
+        doc: "",
         module: "repo",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -75,6 +83,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.language.list",
+        doc: "",
         module: "repo",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -84,6 +93,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.template.list",
+        doc: "",
         module: "repo",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],
@@ -93,6 +103,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "repo.activity.get",
+        doc: "",
         module: "repo",
         about: &["id"],
         can: &[Caller::User, Caller::Remote],

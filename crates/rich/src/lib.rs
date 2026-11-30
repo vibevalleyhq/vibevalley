@@ -39,6 +39,7 @@ pub mod theme;
 pub mod typst;
 pub mod whiteboard;
 pub mod widget;
+pub mod wire;
 
 use nsh_core::element::Registry;
 

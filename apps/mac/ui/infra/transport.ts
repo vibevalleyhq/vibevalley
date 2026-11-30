@@ -1,20 +1,9 @@
-import type { Envelope, LiveEvent, SliceKind, SliceMap } from "@vibevalley/protocol";
+import { type Envelope, type Link, type SliceMap, trusted, type Transport } from "@vibevalley/protocol";
 
-export type { Envelope, SliceMap };
-
-export interface Transport {
-  /** `op` as VibeValley names it: `issue.status.update`. */
-  readonly call: (op: string, payload: unknown) => Promise<Envelope>;
-  /** Each frame of `kind` as it comes; returns how to stop. */
-  readonly slice: <K extends SliceKind>(kind: K, listener: (data: SliceMap[K]) => void) => () => void;
-  readonly live: (listener: (event: LiveEvent) => void) => () => void;
-  /** One of api.ts's subscriptions (`channel.follow`, ...): each event as it comes, `ended` once when the server ends
-   * or refuses it (null: ended, else the refusal's envelope). Returns how to stop it. */
-  readonly subscribe?: (name: string, payload: unknown, on: (event: unknown) => void, ended: (why: Envelope | null) => void) => () => void;
-}
+export type { Envelope, Link, SliceMap, Transport };
 
 /** No server: every call fails as an unreachable one would, no frame comes. */
-const offline: Transport = {
+const offline: Link = {
   call: () => Promise.reject(new TypeError("no server")),
   slice: () => () => {},
   live: () => () => {},
@@ -24,14 +13,20 @@ const offline: Transport = {
   },
 };
 
-let current: Transport = offline;
+let currentLink: Link = offline;
+let current: Transport = trusted(offline);
 const changed = new Set<() => void>();
 
+/** The typed transport over the current link; every link here is in-process or a fixture, so it is trusted. */
 export const transport = (): Transport => current;
 
-/** Swaps the transport (at start-up: the bridge, or a story's fixtures). */
-export function setTransport(next: Transport): void {
-  current = next;
+/** The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). */
+export const link = (): Link => currentLink;
+
+/** Swaps the link (at start-up: the bridge, or a story's fixtures). */
+export function setLink(next: Link): void {
+  currentLink = next;
+  current = trusted(next);
   for (const fn of changed) fn();
 }
 

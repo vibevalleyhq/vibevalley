@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::skip_serializing_none;
+#[cfg(feature = "ts-gen")]
+use ts_rs::TS;
 
 macro_rules! biz_codes {
     ($($name:ident = $code:literal => $status:literal, $kind:ident, $retry:literal;)*) => {
@@ -104,6 +106,7 @@ impl<'de> Deserialize<'de> for BizCode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum ApiErrorKind {
     InvalidInput,
     Unauthorized,
@@ -124,23 +127,31 @@ pub struct BizCodeMeta {
     pub retryable: bool,
 }
 
+/// A Settings section a voice problem is fixed in (the page's `/settings/<section>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceFix {
     Models,
     Moss,
 }
 
-/// What to do about a failure: words to say and commands to run.
+/// What to do about a failure: words to say and, when it is a command, the command line's words for it (without the
+/// program's name), runnable as they are.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 pub struct Next {
     pub say: String,
     pub run: Option<Vec<String>>,
 }
 
+/// Remediation a refusal carries in the envelope's `error`: next steps, and the Settings section to fix it in.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 pub struct ApiErrorDetail {
     pub next: Option<Vec<Next>>,
     pub settings: Option<VoiceFix>,
@@ -191,6 +202,17 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// The success envelope of op `O`, its data checked against the op's result type: void when the op answers with nothing.
+    pub fn answer<O: crate::wire::Op>(result: O::Result) -> Envelope
+    where
+        O::Result: 'static,
+    {
+        if std::any::TypeId::of::<O::Result>() == std::any::TypeId::of::<()>() {
+            return Envelope::void();
+        }
+        Envelope::ok(serde_json::to_value(result).expect("a contract result serializes"))
+    }
+
     pub fn ok(data: Value) -> Envelope {
         Envelope {
             biz_code: 0,
@@ -241,4 +263,14 @@ impl Envelope {
             detail: self.error.clone().unwrap_or_default(),
         })
     }
+}
+
+#[cfg(feature = "ts-gen")]
+use crate::wire::Caller;
+
+#[cfg(feature = "ts-gen")]
+crate::typescript::module! {
+    "envelope";
+    types: [Caller, ApiErrorKind, VoiceFix, Next, ApiErrorDetail];
+    aliases: [];
 }

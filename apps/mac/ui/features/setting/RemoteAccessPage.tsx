@@ -1,7 +1,15 @@
 import { Clipboard, computed, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ConnectionSaveRequest, DesktopConnectionSnapshot, RemoteDeviceSummary, RemotePairCode, RemotePlatform, RemoteStatus } from "@vibevalley/protocol";
+import {
+  type ConnectionSaveRequest,
+  type DesktopConnectionSnapshot,
+  type RemoteDeviceSummary,
+  type RemotePairCode,
+  type RemotePlatform,
+  type RemoteStatus,
+  VibeValleyApiError,
+} from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 
 import { Button } from "../../design/Button";
@@ -18,7 +26,6 @@ import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { shortMomentText } from "../../infra/base/format";
 import { useTimeout } from "../../infra/base/timer";
-import { hostApi } from "../../infra/bridge";
 import { onSettled } from "../../infra/solid";
 
 type AuthMethod = "pair" | "token";
@@ -45,14 +52,13 @@ function ControlPlaneConnectionSection() {
   let alive = true;
 
   const refreshConnection = async () => {
-    const env = await hostApi.connectionState();
-    if (!alive) return;
-    if (env.bizCode === 0) {
-      if (env.data !== undefined) conn.set(env.data);
-      return;
-    }
-    if (env.bizCode !== BizCode.RouteNotFound && env.bizCode !== BizCode.ServiceUnavailable) {
-      errorText.set(env.message);
+    try {
+      const snapshot = await api.host.connectionState();
+      if (alive) conn.set(snapshot);
+    } catch (err) {
+      if (!alive) return;
+      if (err instanceof VibeValleyApiError && (err.bizCode === BizCode.RouteNotFound || err.bizCode === BizCode.ServiceUnavailable)) return;
+      errorText.set(reasonOf(err));
     }
   };
 
@@ -97,16 +103,14 @@ function ControlPlaneConnectionSection() {
               token: tokenDraft().trim(),
               ...(trimmedLabel !== "" ? { label: trimmedLabel } : {}),
             };
-      const env = await hostApi.connectionSave(input);
+      const snapshot = await api.host.connectionSave(input);
       if (!alive) return;
-      if (env.bizCode !== 0) {
-        errorText.set(env.message);
-        return;
-      }
-      if (env.data !== undefined) conn.set(env.data);
+      conn.set(snapshot);
       codeDraft.set("");
       tokenDraft.set("");
       editing.set(false);
+    } catch (err) {
+      if (alive) errorText.set(reasonOf(err));
     } finally {
       if (alive) busy.set(false);
     }
@@ -117,14 +121,12 @@ function ControlPlaneConnectionSection() {
     busy.set(true);
     errorText.set(undefined);
     try {
-      const env = await hostApi.connectionReset();
+      const snapshot = await api.host.connectionReset();
       if (!alive) return;
-      if (env.bizCode !== 0) {
-        errorText.set(env.message);
-        return;
-      }
-      if (env.data !== undefined) conn.set(env.data);
+      conn.set(snapshot);
       editing.set(false);
+    } catch (err) {
+      if (alive) errorText.set(reasonOf(err));
     } finally {
       if (alive) busy.set(false);
     }

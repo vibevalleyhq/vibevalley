@@ -9,7 +9,8 @@ import { ActiveBar } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
 import { middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
-import { act, hostApi } from "../../infra/bridge";
+import { api, background } from "../../infra/api";
+import { act } from "../../infra/bridge";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { formatDisplayPath, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { NewAtMenu, RepoContextMenu, WorktreeContextMenu } from "./ContextMenus";
@@ -124,7 +125,7 @@ function TabRow(props: { group: WorktreeGroup; tab: RailTab; depth: number; ctx:
             <Icon name="terminal" size={13} tone="muted" />
             <Text class="text-sm text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>
           </MenuItem>
-          <MenuItem testID={`sidebar-tab-menu-reveal-${props.tab.id}`} onSelect={() => void hostApi.reveal(props.group.path)} class={tabMenuItemClass}>
+          <MenuItem testID={`sidebar-tab-menu-reveal-${props.tab.id}`} onSelect={() => background(api.host.reveal(props.group.path))} class={tabMenuItemClass}>
             <Icon name="folder" size={13} tone="muted" />
             <Text class="text-sm text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
           </MenuItem>

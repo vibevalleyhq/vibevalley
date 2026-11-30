@@ -81,6 +81,7 @@ final class ShimAppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    windowController.flushStorage()
     socketClient?.disconnectAndSendDetach()
   }
 

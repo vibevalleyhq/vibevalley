@@ -44,6 +44,28 @@ pub trait Server: Send + Sync + 'static {
     fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
         Box::pin(async move { self.subscribe_slice(slice) })
     }
+    /// Typed `watch::Receiver<Arc<BoardSlice>>` for in-process Rust consumers. The
+    /// embedded router overrides the six `subscribe_*_typed` methods with zero-JSON
+    /// feeds; JSON-backed servers (remote, fake, failed) inherit a default that
+    /// decodes each published frame once at this boundary. `None` until ready.
+    fn subscribe_board_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::BoardSlice>>> {
+        self.subscribe_slice(SliceKind::Board).and_then(typed_from_json)
+    }
+    fn subscribe_sessions_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::SessionsSlice>>> {
+        self.subscribe_slice(SliceKind::Sessions).and_then(typed_from_json)
+    }
+    fn subscribe_collab_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::CollabSlice>>> {
+        self.subscribe_slice(SliceKind::Collab).and_then(typed_from_json)
+    }
+    fn subscribe_inbox_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::InboxSlice>>> {
+        self.subscribe_slice(SliceKind::Inbox).and_then(typed_from_json)
+    }
+    fn subscribe_ops_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::OpsSlice>>> {
+        self.subscribe_slice(SliceKind::Ops).and_then(typed_from_json)
+    }
+    fn subscribe_farm_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::FarmFrame>>> {
+        self.subscribe_slice(SliceKind::Farm).and_then(typed_from_json)
+    }
     /// Current fault-injection gate, if attached.
     fn fault_gate(&self) -> Option<SharedFaultGate> {
         None
@@ -96,6 +118,38 @@ pub trait Server: Send + Sync + 'static {
     fn machine_bus(&self) -> Option<SharedMachineBus> {
         self.ports().machine
     }
+}
+
+/// Adapts a pre-encoded JSON slice subscription into a typed watch receiver for
+/// servers without an in-process typed feed. Each frame is decoded once here;
+/// the pump stops (releasing its JSON watcher) once every typed receiver drops.
+fn typed_from_json<T>(mut sub: crate::context::SliceSubscription) -> Option<tokio::sync::watch::Receiver<Arc<T>>>
+where
+    T: serde::de::DeserializeOwned + Send + Sync + 'static,
+{
+    let initial = serde_json::from_str::<T>(&sub.borrow_and_update(true).json).ok()?;
+    let (tx, rx) = tokio::sync::watch::channel(Arc::new(initial));
+    vibevalley_runtime::rt::current_or_global_handle().spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                () = tx.closed() => break,
+                alive = sub.changed() => {
+                    if !alive {
+                        break;
+                    }
+                    let frame = sub.borrow_and_update(false);
+                    match serde_json::from_str::<T>(&frame.json) {
+                        Ok(value) => {
+                            tx.send_replace(Arc::new(value));
+                        }
+                        Err(err) => tracing::warn!(topic = sub.topic(), error = %err, "typed slice decode failed; keeping previous value"),
+                    }
+                }
+            }
+        }
+    });
+    Some(rx)
 }
 
 pub(crate) fn check_can(ctx: &CallerContext, op: &str, spec: &vibevalley_protocol::Endpoint) -> Option<Envelope> {

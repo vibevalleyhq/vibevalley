@@ -627,8 +627,21 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     );
     assert_eq!(sent.biz_code, 0, "{}", sent.message);
 
-    // Wait for `llm/usage` event and updated `state` with extended tokens.
-    let usage_ev = recv_until(&mut rx, "llm/usage event", |v| v["kind"] == "event" && v["event"]["type"] == "llm/usage");
+    // Wait for `llm/usage` event and updated `state` with extended tokens: the state and the event travel on different
+    // streams (sessions slice, live events), so either may come first.
+    let is_usage = |v: &Value| v["kind"] == "event" && v["event"]["type"] == "llm/usage";
+    let is_done = |v: &Value| v["kind"] == "state" && v["session"]["runs"] == 1 && v["tokens"].is_object();
+    let mut usage_seen = None;
+    let mut done_seen = None;
+    while usage_seen.is_none() || done_seen.is_none() {
+        let v = recv_until(&mut rx, "llm/usage event and completed state with tokens", |v| is_usage(v) || is_done(v));
+        if is_usage(&v) {
+            usage_seen = Some(v);
+        } else {
+            done_seen = Some(v);
+        }
+    }
+    let (usage_ev, done_state) = (usage_seen.unwrap(), done_seen.unwrap());
     assert_eq!(usage_ev["event"]["tokens"]["input"], 8813);
     assert_eq!(usage_ev["event"]["tokens"]["cacheRead"], 6000);
     assert_eq!(usage_ev["event"]["tokens"]["cacheWrite"], 400);
@@ -637,9 +650,6 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     assert_eq!(usage_ev["event"]["tokens"]["contextUsed"], 8856);
     assert_eq!(usage_ev["event"]["tokens"]["contextWindow"], 1_048_576);
 
-    let done_state = recv_until(&mut rx, "completed state with tokens", |v| {
-        v["kind"] == "state" && v["session"]["runs"] == 1 && v["tokens"].is_object()
-    });
     assert_eq!(done_state["tokens"]["reasoning"], 41);
 
     // Verify `ContentBlock::File` & `ContentBlock::Image` reached the OAR session.
@@ -660,7 +670,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     let (sub2, mut rx2) = server.router().subscribe("session.watch", json!({ "id": sid, "afterSeq": cutoff })).unwrap();
     let filtered = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
     assert_eq!(filtered["kind"], "history");
-    let evs = filtered["events"].as_array().unwrap();
+    let evs = filtered["projection"]["visibleSteps"].as_array().unwrap();
     assert!(!evs.is_empty());
     assert!(evs.iter().all(|e| e["seq"].as_i64().unwrap() > cutoff), "{evs:?}");
     server.router().unsubscribe(sub2);
@@ -764,7 +774,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     let (sub3, mut rx3) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
     let hist3 = recv_timeout(&mut rx3, Duration::from_secs(2)).unwrap();
     assert_eq!(hist3["kind"], "history");
-    assert!(!hist3["events"].as_array().unwrap().is_empty(), "history survives restart");
+    assert!(!hist3["projection"]["visibleSteps"].as_array().unwrap().is_empty(), "history survives restart");
     let state3 = recv_timeout(&mut rx3, Duration::from_secs(2)).unwrap();
     assert_eq!(state3["kind"], "state");
     assert_eq!(state3["permissionMode"], "bypass");

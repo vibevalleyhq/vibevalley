@@ -4,7 +4,7 @@ import { Text, View } from "nsh";
 
 import type { SliceBundle } from "@vibevalley/protocol";
 
-import { act, call, frameRev, hostApi, onLive, sliceFrame, subscribe, type Envelope } from "../infra/bridge";
+import { act, call, frameRev, onLive, sliceFrame, subscribe, type Envelope } from "../infra/bridge";
 
 const probeBundle: SliceBundle = {
   seq: 2,
@@ -27,7 +27,7 @@ export function BridgeProbe() {
   void (async () => {
     results.health = await call("health");
     results.missing = (await call("issue.nope", { id: 1 })).bizCode;
-    results.info = (await hostApi.info()).data;
+    results.info = (await call("host.info")).data;
     const stop = subscribe(
       "channel.follow",
       { id: "c1", after: 0 },
@@ -41,8 +41,8 @@ export function BridgeProbe() {
     await call("fake.setState", { state: probeBundle });
     await call("fake.end", { name: "channel.follow" });
     stop();
-    results.terminal = await hostApi.openTerminal({ cwd: "/tmp", command: "echo PROBE_TERMINAL_$((40+2))" });
-    results.tray = (await hostApi.tray({ title: "2 need you", lines: ["a", "b"] })).bizCode;
+    results.terminal = await call("host.openTerminal", { cwd: "/tmp", command: "echo PROBE_TERMINAL_$((40+2))" });
+    results.tray = (await call("host.tray", { title: "2 need you", lines: ["a", "b"] })).bizCode;
     results.badTheme = (await call("host.theme", "purple")).bizCode;
     setTimeout(report, 1500);
   })();

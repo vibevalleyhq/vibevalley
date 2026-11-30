@@ -1,8 +1,13 @@
-import { onCleanup, onSettled } from "../solid";
+import { effect } from "nsh";
 
-/** fn every ms for as long as the reactive owner lives. */
+import { onCleanup } from "../solid";
+import { useActive } from "./activity";
+
+/** fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. */
 export function useInterval(fn: () => void, ms: number) {
-  onSettled(() => {
+  const active = useActive();
+  effect(() => {
+    if (!active()) return;
     const t = setInterval(fn, ms);
     return () => clearInterval(t);
   });

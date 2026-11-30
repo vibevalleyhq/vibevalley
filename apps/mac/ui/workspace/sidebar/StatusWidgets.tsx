@@ -7,7 +7,7 @@ import { motionClass, motionOff } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { useInterval } from "../../infra/base/timer";
-import type { ActivitySummary, RailRunningState } from "./model";
+import type { RailTally, RailRunningState } from "./model";
 
 export function TabIconStatus(props: {
   tabId: number;
@@ -82,7 +82,7 @@ export function StatusDots(props: { state: RailRunningState; attention?: boolean
   );
 }
 
-export function CollapsedSummary(props: { summary: ActivitySummary; testID?: string }) {
+export function CollapsedSummary(props: { summary: RailTally; testID?: string }) {
   const s = () => props.summary;
   const hasAny = () => s().tabs > 0 || s().working > 0 || s().ready > 0 || s().attention > 0;
   return (

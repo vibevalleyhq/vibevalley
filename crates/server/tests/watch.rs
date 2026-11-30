@@ -247,16 +247,16 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
 
     // Unblock `runtime.open` and verify the direct-channel talk settles and reports cleanly.
     let _ = release_tx.try_send(());
-    crate::support::wait_until_channel_event(started.test_internals().channel, Duration::from_secs(30), "direct talk report landed", || {
+    // The report arrives through the outbox, so it can land before the talk lane settles its delivery: wait for both.
+    crate::support::wait_until_settled(None, Duration::from_secs(30), "direct talk report landed and its delivery settled", || {
         let rows = call("channel.message.list", json!({ "id": direct }));
-        rows.as_array()?.iter().any(|m| m["kind"] == "report").then_some(())
-    });
-    assert!(
-        vibevalley_runtime::rt::block_on(started.test_internals().channel.pending_deliveries_all_async())
-            .unwrap()
+        let reported = rows.as_array()?.iter().any(|m| m["kind"] == "report");
+        let settled = vibevalley_runtime::rt::block_on(started.test_internals().channel.pending_deliveries_all_async())
+            .ok()?
             .iter()
-            .all(|d| d.channel_id != direct)
-    );
+            .all(|d| d.channel_id != direct);
+        (reported && settled).then_some(())
+    });
     vibevalley_runtime::rt::block_on(started.close());
 }
 

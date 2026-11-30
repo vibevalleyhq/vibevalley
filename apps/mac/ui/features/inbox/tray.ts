@@ -1,6 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { CollabSlice, InboxItem, InboxSlice, SessionsSlice } from "@vibevalley/protocol";
-import type { TraySummary } from "@vibevalley/protocol/host";
+import type { CollabSlice, InboxItem, InboxSlice, SessionsSlice, HostTrayPayload } from "@vibevalley/protocol";
 import { isFreeUserSession } from "@vibevalley/protocol/rules";
 
 import { unreadTotal } from "../channel/index";
@@ -10,7 +9,7 @@ export function traySummary(slices: {
   readonly sessions: SessionsSlice | undefined;
   readonly collab: CollabSlice | undefined;
   readonly inbox: InboxSlice;
-}): TraySummary {
+}): HostTrayPayload {
   const working = (slices.sessions?.sessions ?? []).filter((h) => h.role === "worker" && !isFreeUserSession(h) && h.phase._tag === "working").length;
   const waiting = slices.inbox.items.flatMap((c) => (c.words.tray ? [c.words.tray] : []));
   const unread = unreadTotal(slices.collab?.chat, slices.collab?.channelSummary);

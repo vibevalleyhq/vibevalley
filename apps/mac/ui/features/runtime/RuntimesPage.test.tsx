@@ -309,7 +309,7 @@ test("regression: repeated /runtimes mount/unmount cycles keep subscription and 
   const { Router, Routes, route } = await import("../../infra/router");
   const { memoryHistory } = await import("../../infra/router/history");
   const { createSlices, SlicesContext } = await import("../../infra/frame");
-  const { setTransport } = await import("../../infra/transport");
+  const { setLink } = await import("../../infra/transport");
   const { DesignHostProvider } = await import("../../design/host");
 
   // 1. Full app route cycling via FakeHost: zero bridge subscriptions or duplicate slice watches per visit.
@@ -361,7 +361,7 @@ test("regression: repeated /runtimes mount/unmount cycles keep subscription and 
     },
   };
 
-  setTransport({
+  setLink({
     call: async (op) => {
       if (op === "host.assetsDir") return { bizCode: 0, message: "ok", data: { path: "/tmp/assets" } };
       const responses: Record<string, unknown> = scenarios.typical.responses;
@@ -369,6 +369,7 @@ test("regression: repeated /runtimes mount/unmount cycles keep subscription and 
     },
     slice: () => () => {},
     live: () => () => {},
+    subscribe: () => () => {},
   });
 
   const client = createQueryClient();

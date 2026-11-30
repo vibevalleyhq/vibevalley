@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, untracked, View } from "nsh";
+import { List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
@@ -15,6 +15,7 @@ import { mix } from "../../design/tone";
 import { useOrchestrators } from "../../infra/agents";
 import { reasonOf } from "../../infra/api";
 import { Keyed, useNow } from "../../infra/base/dom";
+import { createSelector } from "../../infra/base/selector";
 import { useBoardSlice, useSessionsSlice } from "../../infra/frame";
 import { ready, useAgents, useQuery } from "../../infra/query";
 import { useLocation, useRouter, useSearch } from "../../infra/router";
@@ -72,9 +73,11 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   );
 
   const selected = createMemo(() => resolveSelectedRun(visibleEntries(), sessionParam()));
+  const isSelectedRun = createSelector(() => selected()?.id);
 
   const hasFilters = createMemo(() => scope() !== "all" || agentFilter() !== undefined || issueFilter() !== undefined || query().trim().length > 0);
   const agentById = createMemo(() => new Map(ready(agents, []).map((a) => [a.id, a])));
+  const issueById = createMemo(() => new Map<string, NonNullable<ReturnType<typeof board>>["issues"][number]>((board()?.issues ?? []).map((i) => [i.id, i])));
   const lookOf = (entry: RunEntry): Look | undefined => (entry.kind === "worker" ? agentById().get(sessionProfile(entry.session) ?? "")?.look : undefined);
 
   const agentFilterName = createMemo(() => {
@@ -86,7 +89,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const issueFilterLabel = createMemo(() => {
     const id = issueFilter();
     if (!id) return undefined;
-    const found = (board()?.issues ?? []).find((i) => i.id === id);
+    const found = issueById().get(id);
     return found ? `#${found.number} ${found.title}` : id;
   });
   const scopeOptions = createMemo(() =>
@@ -189,35 +192,33 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
           </View>
         </If>
       </View>
-      <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 p-1.5">
-        <If
-          when={visibleEntries().length > 0}
-          else={
-            <View testID="runs-empty" class="gap-2.5 px-2.5 py-6">
-              <Quiet>
-                {sessions.error() && allEntries().length === 0
-                  ? reasonOf(sessions.error())
-                  : sessions.status() === "pending" && allEntries().length === 0
-                    ? t("web.base.reading")
-                    : hasFilters()
-                      ? t("web.session.hub.emptyFiltered")
-                      : t("web.session.hub.empty")}
-              </Quiet>
-              <If when={hasFilters()}>
-                <Button size="compact" testID="runs-clear-filters" class="self-start" onPress={clearAllFilters}>
-                  {t("web.session.hub.clearFilter")}
-                </Button>
-              </If>
-            </View>
-          }
-        >
-          <Each of={visibleEntries()} key={(entry) => `${entry.kind}:${entry.id}`}>
-            {(entry) => (
-              <RunListRow entry={entry()} look={lookOf(entry())} selected={selected()?.id === entry().id} now={now()} onSelect={() => pickEntry(entry())} />
-            )}
-          </Each>
-        </If>
-      </Scroll>
+      <List
+        each={visibleEntries()}
+        keyExtractor={(entry) => `${entry.kind}:${entry.id}`}
+        estimatedItemSize={74}
+        class="min-h-0 flex-1"
+        contentClass="gap-0.5 p-1.5"
+        empty={() => (
+          <View testID="runs-empty" class="gap-2.5 px-2.5 py-6">
+            <Quiet>
+              {sessions.error() && allEntries().length === 0
+                ? reasonOf(sessions.error())
+                : sessions.status() === "pending" && allEntries().length === 0
+                  ? t("web.base.reading")
+                  : hasFilters()
+                    ? t("web.session.hub.emptyFiltered")
+                    : t("web.session.hub.empty")}
+            </Quiet>
+            <If when={hasFilters()}>
+              <Button size="compact" testID="runs-clear-filters" class="self-start" onPress={clearAllFilters}>
+                {t("web.session.hub.clearFilter")}
+              </Button>
+            </If>
+          </View>
+        )}
+      >
+        {(entry) => <RunListRow entry={entry()} look={lookOf(entry())} selected={isSelectedRun(entry().id)} now={now()} onSelect={() => pickEntry(entry())} />}
+      </List>
     </View>
   );
 

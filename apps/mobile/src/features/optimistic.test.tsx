@@ -3,6 +3,7 @@ import { expect, open, test, type StubRequest, type StubResponse } from "nsh/tes
 import { BizCode } from "@vibevalley/protocol/api";
 
 import { PROFILE_STORAGE_KEY, TEST_HARNESS_TOKEN_KEY } from "../infra/storage";
+import { appended, chatOf } from "../test/watch";
 
 const BASE = "http://127.0.0.1:8890";
 const TOKEN = "vv_dev_mobile_optimistic_token";
@@ -119,7 +120,10 @@ const sampleBoardSlice = {
       createdAt: NOW - 120_000,
       blockedBy: [],
       status: "in_review",
-      moves: ["todo", "done"],
+      moves: [
+        { to: "todo", does: "round" },
+        { to: "done", does: "complete" },
+      ],
       deliver: "change",
       findings: [],
       questions: [],
@@ -181,7 +185,7 @@ const sampleSessionWatchInitial = [
     data: {
       kind: "history",
       session: "sess-1",
-      events: [
+      projection: chatOf([
         {
           seq: 1,
           revision: 1,
@@ -191,7 +195,7 @@ const sampleSessionWatchInitial = [
           text: "Running test suite",
           output: "ok",
         },
-      ],
+      ]),
     },
   },
 ];
@@ -345,6 +349,13 @@ test("SessionsTab appends optimistic user/message, rolls back on error, and dedu
                 type: "user/message",
                 text: "Run mobile checks",
               },
+              delta: appended(1, {
+                seq: 2,
+                revision: 1,
+                time: NOW,
+                type: "user/message",
+                text: "Run mobile checks",
+              }),
             },
           },
         ]);
@@ -512,7 +523,7 @@ test("SessionsTab isolates confirmedSeqKeys and promptDraft per session", async 
               data: {
                 kind: "history",
                 session: "sess-2",
-                events: [
+                projection: chatOf([
                   {
                     seq: 2,
                     revision: 1,
@@ -520,7 +531,7 @@ test("SessionsTab isolates confirmedSeqKeys and promptDraft per session", async 
                     type: "assistant/message",
                     text: "Second session event",
                   },
-                ],
+                ]),
               },
             },
           ]);
@@ -538,6 +549,13 @@ test("SessionsTab isolates confirmedSeqKeys and promptDraft per session", async 
                 type: "assistant/message",
                 text: "First session event",
               },
+              delta: appended(1, {
+                seq: 2,
+                revision: 1,
+                time: NOW,
+                type: "assistant/message",
+                text: "First session event",
+              }),
             },
           },
         ]);

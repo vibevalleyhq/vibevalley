@@ -34,8 +34,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -80,8 +86,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -126,8 +138,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -172,8 +190,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -238,8 +262,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -284,8 +314,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -330,8 +366,14 @@
         ],
         "blockedBy": [],
         "moves": [
-          "done",
-          "canceled"
+          {
+            "to": "done",
+            "does": "complete"
+          },
+          {
+            "to": "canceled",
+            "does": "cancel"
+          }
         ],
         "deliver": "change",
         "findings": [],
@@ -363,8 +405,14 @@
         "assignments": [],
         "blockedBy": [],
         "moves": [
-          "backlog",
-          "canceled"
+          {
+            "to": "backlog",
+            "does": "unqueue"
+          },
+          {
+            "to": "canceled",
+            "does": "drop"
+          }
         ],
         "deliver": "change",
         "findings": [],

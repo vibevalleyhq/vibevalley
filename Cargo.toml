@@ -46,6 +46,7 @@ imagesize = "0.15.0"
 jiff = { version = "1.0.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "perf-inline"] }
 loom = "0.7"
 loro = { version = "1.18.0", default-features = false }
+mimalloc = { version = "0.1.52", default-features = false }
 parking_lot = "0.12"
 percent-encoding = "2.3.2"
 png = "0.18.1"
@@ -155,13 +156,12 @@ strip = "symbols"
 
 [profile.alpha]
 inherits = "release"
-opt-level = 0
+opt-level = 2
 debug = "line-tables-only"
-split-debuginfo = "unpacked"
+split-debuginfo = "packed"
 lto = false
-codegen-units = 256
-incremental = true
-strip = "none"
+codegen-units = 16
+incremental = false
 
 [profile.loom]
 inherits = "dev"

@@ -2,7 +2,7 @@ import { Clipboard, computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
-import { oneLine, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import { oneLine, sessionProfile, sessionRepo, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../../design/Button";
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
@@ -12,11 +12,9 @@ import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
-import { spentText } from "../../../infra/base/format";
-import { hostApi } from "../../../infra/bridge";
+import { api, background } from "../../../infra/api";
+import { spentText, formatTokens } from "../../../infra/base/format";
 import { useQueryClient } from "../../../infra/query";
-import { formatTokens } from "../../../infra/sessionRuns";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { createSessionProjection } from "../events";
 import { isRecoverableRun, type RunEntry, runStatusOf, runTelemetryOf, supportsCodeMode, supportsManualCompaction } from "../runsView";
@@ -124,7 +122,7 @@ export function RunDetail(props: {
       if (issueId !== undefined) {
         if (worker.issue?.stage.state === "stuck" || runStatus() === "failed" || runStatus() === "interrupted") {
           await api.issue.status.update({ id: issueId, status: "todo" });
-        } else if (worker.issue && worker.issue.status !== "done" && worker.issue.status !== "canceled") {
+        } else if (worker.issue && !isClosedIssueStatus(worker.issue.status)) {
           await api.issue.comment.create({ id: issueId, text: t("web.session.hub.recovery.resumePrompt") });
         } else {
           await api.issue.status.update({ id: issueId, status: "todo", text: t("web.session.hub.recovery.resumePrompt") });
@@ -264,7 +262,7 @@ export function RunDetail(props: {
                   }
                   onPress={() => {
                     const cwd = terminalCwd();
-                    if (cwd !== undefined) void hostApi.openTerminal({ cwd, title: entryName(props.entry) });
+                    if (cwd !== undefined) background(api.host.openTerminal({ cwd, title: entryName(props.entry) }));
                   }}
                 >
                   {t("web.session.hub.recovery.openWorktree")}

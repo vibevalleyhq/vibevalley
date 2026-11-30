@@ -1,5 +1,4 @@
-import type { SettingsUpdate } from "@vibevalley/protocol";
-import type { UpdateState } from "@vibevalley/protocol/host";
+import type { SettingsUpdate, UpdateState } from "@vibevalley/protocol";
 
 import { api } from "./api";
 import { currentHost } from "./host";

@@ -1,8 +1,6 @@
 import type { BoardSchedule, BoardSummary, Issue, IssueScheduleSpan } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
-import { BoardSchedule as BoardScheduleSchema, jsonString } from "@vibevalley/protocol/schema";
+import { omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
-import { coreBridge } from "../../../infra/rich";
 import type { BoardCard } from "./cards";
 import { formatIsoDate } from "./meta";
 
@@ -122,17 +120,18 @@ export interface MonthGrid {
   readonly weeks: MonthCell[][];
 }
 
-function projectScheduleViaNative(issues: readonly Issue[], now: number): BoardSchedule | undefined {
-  const json = coreBridge()?.computeSchedule?.(JSON.stringify(issues), now);
-  if (!json) return undefined;
-  const parsed = jsonString(BoardScheduleSchema).safeParse(json);
-  return parsed.success ? parsed.data : undefined;
+/** Before the first board slice lands every card takes the flat local span path below. */
+function flatSchedule(cards: readonly BoardCard[], todayDayMs: number): BoardSchedule {
+  return { todayDayMs, scheduled: [], unscheduledIds: cards.map((c) => c.issue.id) };
 }
 
-/** Builds timeline rows from Rust-projected `BoardSummary.schedule` (or `VvCore`) plus pure UTC axis ticks and month bands. */
+/**
+ * Builds timeline rows from the Rust-projected `BoardSummary.schedule` (`BoardSlice.boardSummary`, computed once per
+ * board projection) plus pure UTC axis ticks and month bands. `allIssues` is kept for callers; hierarchy comes from the slice.
+ */
 export function buildScheduleForCards(
   cards: readonly BoardCard[],
-  allIssues: readonly Issue[],
+  _allIssues: readonly Issue[],
   scale: TimelineScale,
   now = Date.now(),
   summary?: BoardSummary,
@@ -140,84 +139,76 @@ export function buildScheduleForCards(
   const todayDayMs = utcDayStart(now);
   const spec = timelineScaleSpec[scale];
 
-  let boardSchedule = summary?.schedule;
-  if (!boardSchedule) {
-    const mergedIssuesMap = new Map<string, Issue>();
-    for (const issue of allIssues) mergedIssuesMap.set(issue.id, issue);
-    for (const card of cards) mergedIssuesMap.set(card.issue.id, card.issue);
-    boardSchedule = projectScheduleViaNative([...mergedIssuesMap.values()], now);
-  }
+  const boardSchedule = summary?.schedule ?? flatSchedule(cards, todayDayMs);
 
   const cardById = new Map(cards.map((c) => [c.issue.id, c]));
   const rows: ScheduledCardRow[] = [];
   const unscheduled: BoardCard[] = [];
   const seen = new Set<string>();
 
-  if (boardSchedule) {
-    for (const entry of boardSchedule.scheduled) {
-      const card = cardById.get(entry.issueId);
-      if (!card) continue;
-      seen.add(card.issue.id);
-      let span = entry.span;
-      // Preserve optimistic local date edits (e.g. Gantt drag / schedule-today) before the server pushes the updated BoardSlice.
-      if (!span.rolledUp) {
-        const startRaw = isPositiveTimestamp(card.issue.startAt) ? utcDayStart(card.issue.startAt) : undefined;
-        const dueRaw = isPositiveTimestamp(card.issue.dueAt) ? utcDayStart(card.issue.dueAt) : undefined;
-        const nextStart = startRaw ?? dueRaw;
-        const nextEnd = dueRaw ?? startRaw;
-        if (nextStart !== undefined && nextEnd !== undefined) {
-          const clampedEnd = Math.max(nextStart, nextEnd);
-          if (clampedEnd !== span.endMs || nextStart !== span.startMs) {
-            span = {
-              ...span,
-              startMs: nextStart,
-              endMs: clampedEnd,
-              durationDays: utcDayDiff(nextStart, clampedEnd) + 1,
-              hasExplicitStart: startRaw !== undefined,
-              hasExplicitDue: dueRaw !== undefined,
-            };
-          }
-        }
-      }
-      rows.push({
-        card,
-        issue: card.issue,
-        span,
-        depth: entry.depth,
-        isParent: entry.isParent,
-        childCount: entry.childCount,
-      });
-    }
-    for (const id of boardSchedule.unscheduledIds) {
-      const card = cardById.get(id);
-      if (!card) continue;
-      seen.add(id);
+  for (const entry of boardSchedule.scheduled) {
+    const card = cardById.get(entry.issueId);
+    if (!card) continue;
+    seen.add(card.issue.id);
+    let span = entry.span;
+    // Preserve optimistic local date edits (e.g. Gantt drag / schedule-today) before the server pushes the updated BoardSlice.
+    if (!span.rolledUp) {
       const startRaw = isPositiveTimestamp(card.issue.startAt) ? utcDayStart(card.issue.startAt) : undefined;
       const dueRaw = isPositiveTimestamp(card.issue.dueAt) ? utcDayStart(card.issue.dueAt) : undefined;
       const nextStart = startRaw ?? dueRaw;
       const nextEnd = dueRaw ?? startRaw;
       if (nextStart !== undefined && nextEnd !== undefined) {
         const clampedEnd = Math.max(nextStart, nextEnd);
-        const closed = card.issue.status === "done" || card.issue.status === "canceled";
-        rows.push({
-          card,
-          issue: card.issue,
-          span: {
+        if (clampedEnd !== span.endMs || nextStart !== span.startMs) {
+          span = {
+            ...span,
             startMs: nextStart,
             endMs: clampedEnd,
             durationDays: utcDayDiff(nextStart, clampedEnd) + 1,
             hasExplicitStart: startRaw !== undefined,
             hasExplicitDue: dueRaw !== undefined,
-            rolledUp: false,
-            overdue: !closed && clampedEnd < todayDayMs,
-          },
-          depth: 0,
-          isParent: false,
-          childCount: 0,
-        });
-      } else {
-        unscheduled.push(card);
+          };
+        }
       }
+    }
+    rows.push({
+      card,
+      issue: card.issue,
+      span,
+      depth: entry.depth,
+      isParent: entry.isParent,
+      childCount: entry.childCount,
+    });
+  }
+  for (const id of boardSchedule.unscheduledIds) {
+    const card = cardById.get(id);
+    if (!card) continue;
+    seen.add(id);
+    const startRaw = isPositiveTimestamp(card.issue.startAt) ? utcDayStart(card.issue.startAt) : undefined;
+    const dueRaw = isPositiveTimestamp(card.issue.dueAt) ? utcDayStart(card.issue.dueAt) : undefined;
+    const nextStart = startRaw ?? dueRaw;
+    const nextEnd = dueRaw ?? startRaw;
+    if (nextStart !== undefined && nextEnd !== undefined) {
+      const clampedEnd = Math.max(nextStart, nextEnd);
+      const closed = isClosedIssueStatus(card.issue.status);
+      rows.push({
+        card,
+        issue: card.issue,
+        span: {
+          startMs: nextStart,
+          endMs: clampedEnd,
+          durationDays: utcDayDiff(nextStart, clampedEnd) + 1,
+          hasExplicitStart: startRaw !== undefined,
+          hasExplicitDue: dueRaw !== undefined,
+          rolledUp: false,
+          overdue: !closed && clampedEnd < todayDayMs,
+        },
+        depth: 0,
+        isParent: false,
+        childCount: 0,
+      });
+    } else {
+      unscheduled.push(card);
     }
   }
   for (const card of cards) {

@@ -7,7 +7,7 @@ use regex::Regex;
 use vibevalley_i18n::{maybe, t};
 use vibevalley_protocol::{DEFAULT_ORCHESTRATOR, EVERYONE, Embed};
 
-const LOCAL_USER_WIRE: &str = "user:self";
+use vibevalley_protocol::LOCAL_USER_PARTICIPANT as LOCAL_USER_WIRE;
 
 /// The chat's names for who is not a helper; the orchestrator's is filled
 /// in where the place is known.

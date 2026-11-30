@@ -23,6 +23,13 @@ use crate::storage::Storage;
 
 type Seater = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Shared channel + `@user` mention projection bundle returned by [`Chat::projection_chat_bundle_async`].
+#[derive(Debug, Default)]
+pub(crate) struct ChatProjectionBundle {
+    pub(crate) channels: Option<Vec<vibevalley_protocol::Channel>>,
+    pub(crate) user_mentions: Option<Vec<UserMention>>,
+}
+
 /// The chat domain service.
 pub struct Chat {
     pub(super) ctx: Arc<Context>,
@@ -103,30 +110,66 @@ impl Chat {
         self.message_events.subscribe()
     }
 
-    /// Projects committed channels snapshot for `SliceMask::BOARD` and diagnostics.
-    pub async fn channels_snapshot_async(&self) -> Result<Vec<vibevalley_protocol::Channel>, ApiError> {
+    /// Projects the channel list and/or active `@user` mentions once for a slice flush batch
+    /// (`Board`, `Collab`, `Inbox`), sharing a single `user_mentions` lookup and batched SQL reads.
+    pub(crate) async fn projection_chat_bundle_async(&self, need_channels: bool, need_mentions: bool) -> Result<ChatProjectionBundle, ApiError> {
+        if !need_channels && !need_mentions {
+            return Ok(ChatProjectionBundle::default());
+        }
         let model = self.model();
         let channels_svc = &self.ctx.service.channel;
-        let mut recent = channels_svc.recent_channels(KEEP_CHANNELS).await.q()?;
-        recent.reverse();
-        let mut channels = Vec::with_capacity(recent.len());
-        for c in &recent {
-            let mut ch = model.counted_async(channels_svc, c).await?;
-            if let Some(published) = model.published_number(&ch.id)
-                && ch.last_number.unwrap_or(0) > published
-            {
-                ch.last_number = Some(published);
+        let viewer = local_user_id();
+
+        let recent = if need_channels {
+            let mut rows = channels_svc.recent_channels(KEEP_CHANNELS).await.q()?;
+            rows.reverse();
+            rows
+        } else {
+            Vec::new()
+        };
+
+        let fetch_mentions = need_mentions || recent.iter().any(|c| c.notify == "mentions");
+        let raw_mentions = if fetch_mentions {
+            Some(channels_svc.user_mentions(&viewer).await.q()?)
+        } else {
+            None
+        };
+
+        let channels = if need_channels {
+            let mut list = model.counted_batch_async(channels_svc, &recent, raw_mentions.as_deref()).await?;
+            for ch in &mut list {
+                if let Some(published) = model.published_number(&ch.id)
+                    && ch.last_number.unwrap_or(0) > published
+                {
+                    ch.last_number = Some(published);
+                }
             }
-            channels.push(ch);
-        }
-        Ok(channels)
+            Some(list)
+        } else {
+            None
+        };
+
+        let user_mentions = if need_mentions {
+            Some(model.user_mentions_from_rows(raw_mentions.unwrap_or_default()))
+        } else {
+            None
+        };
+
+        Ok(ChatProjectionBundle { channels, user_mentions })
+    }
+
+    /// Projects committed channels snapshot for `SliceMask::BOARD` and diagnostics.
+    pub async fn channels_snapshot_async(&self) -> Result<Vec<vibevalley_protocol::Channel>, ApiError> {
+        Ok(self.projection_chat_bundle_async(true, false).await?.channels.unwrap_or_default())
     }
 
     /// Projects the channel list + user mentions bundle for `SliceMask::COLLAB` / `state.get`.
     pub async fn slice_chat_async(&self) -> Result<vibevalley_protocol::Chat, ApiError> {
-        let channels = self.channels_snapshot_async().await?;
-        let user_mentions = self.user_mentions_snapshot_async().await?;
-        Ok(vibevalley_protocol::Chat { channels, user_mentions })
+        let bundle = self.projection_chat_bundle_async(true, true).await?;
+        Ok(vibevalley_protocol::Chat {
+            channels: bundle.channels.unwrap_or_default(),
+            user_mentions: bundle.user_mentions.unwrap_or_default(),
+        })
     }
 
     /// Projects active `@user` mentions for `SliceMask::INBOX` and `collab.chat`.
@@ -137,17 +180,8 @@ impl Chat {
     /// Projects active `@mention` inbox items for a specific human participant.
     pub async fn user_mentions_for_async(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
         let model = self.model();
-        let quiet = |id: &str| model.channel(id).is_some_and(|c| c.notify == "none");
         let rows = self.ctx.service.channel.user_mentions(&viewer.to_string()).await.q()?;
-        Ok(rows
-            .into_iter()
-            .filter(|r| !quiet(&r.row.channel_id) && !quiet(&r.top_id))
-            .map(|r| UserMention {
-                message: to_message(&r.row),
-                channel: r.top_id.clone(),
-                address: model.target_of_row(&r.channel_type, r.root_number, None, Some(&r.top_id), Some(&r.channel_name)),
-            })
-            .collect())
+        Ok(model.user_mentions_from_rows(rows))
     }
 
     pub(super) fn emit_event(&self, event: ChannelEvent) {

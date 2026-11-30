@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { UpdateFailureKind, UpdateState } from "@vibevalley/protocol/host";
+import type { UpdateFailureKind, UpdateState } from "@vibevalley/protocol";
 
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";

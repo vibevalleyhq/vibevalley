@@ -44,11 +44,33 @@ pub struct AttachmentImportPathInput {
     pub mime: Option<String>,
 }
 
+/// The attachment's id (the sha256 of its bytes).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentFileInput {
+    pub id: String,
+}
+
+/// Where a kept attachment's bytes are on this machine, and its media type:
+/// the views show it from the path; the HTTP adapter serves it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentFile {
+    /// Absolute.
+    pub path: String,
+    pub r#type: String,
+    pub name: String,
+}
+
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "attachment";
     types: [Attachment,
     AttachmentUpload,
-    AttachmentImportPathInput];
+    AttachmentImportPathInput,
+    AttachmentFileInput,
+    AttachmentFile];
     aliases: [];
 }

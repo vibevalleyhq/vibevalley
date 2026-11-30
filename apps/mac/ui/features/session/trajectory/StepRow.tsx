@@ -15,7 +15,7 @@ import { mix } from "../../../design/tone";
 import { useTimeout } from "../../../infra/base/timer";
 import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { createEffect, createMemo } from "../../../infra/solid";
-import { collapsedStepSummary, farmToolText, localizeCollapsedSummary, readableInput, secondsText } from "../runs";
+import { collapsedStepSummary, farmToolText, localizeCollapsedSummary, secondsText } from "../runs";
 import { compactTokenBadge, type RowSpec, stepTextOf, tagToneOf } from "./model";
 
 export function Row(props: {
@@ -191,7 +191,7 @@ function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined;
       () => undefined,
     );
   };
-  const input = () => props.readableInput ?? readableInput(props.step);
+  const input = () => props.readableInput ?? props.step.input?.trim() ?? "";
   const running = () => props.step.ok === undefined;
   const failed = () => props.step.ok === false;
   const stateLabel = () =>

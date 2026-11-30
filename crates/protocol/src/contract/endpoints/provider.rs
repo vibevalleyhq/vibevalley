@@ -3,6 +3,7 @@ use crate::wire::{Caller, Endpoint};
 pub(super) const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
         op: "provider.get",
+        doc: "",
         module: "provider",
         about: &[],
         can: &[Caller::User],
@@ -12,6 +13,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "provider.update",
+        doc: "",
         module: "provider",
         about: &[],
         can: &[Caller::User],
@@ -21,6 +23,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "provider.verify",
+        doc: "",
         module: "provider",
         about: &[],
         can: &[Caller::User],
@@ -30,6 +33,7 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         op: "provider.voice.list",
+        doc: "",
         module: "provider",
         about: &["connection"],
         can: &[Caller::User],

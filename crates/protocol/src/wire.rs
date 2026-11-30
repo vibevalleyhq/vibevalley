@@ -105,8 +105,9 @@ macro_rules! literal_bool {
 literal_bool!(LitTrue, true);
 literal_bool!(LitFalse, false);
 
-/// Who may call an endpoint (`Caller` in `endpoint.ts`).
+/// Who may call an endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Caller {
     User,
@@ -131,6 +132,8 @@ impl Caller {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Endpoint {
     pub op: &'static str,
+    /// What it does, for the generated `Handlers` and client; empty when the op's name says it.
+    pub doc: &'static str,
     /// The `packages/protocol/src/<module>` it is declared in.
     pub module: &'static str,
     /// The input's fields that say what it is about.
@@ -155,6 +158,8 @@ pub trait Op {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubscriptionSpec {
     pub name: &'static str,
+    /// What it sends, for the generated `subscriptions` table.
+    pub doc: &'static str,
     pub module: &'static str,
     pub can: &'static [Caller],
     pub payload: &'static str,

@@ -8,7 +8,7 @@ import { Bubble } from "../../../design/Tip";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { BaseCellControl } from "./BaseCell";
-import { firstMediaOfRow, rowTitleOf } from "./baseModel";
+import { firstMediaOfRow, ratingRangeOf, rowTitleOf } from "./baseModel";
 
 /** Collapsible Base decoration banner with accent surface, subtitle, icon, and vertical cover focal-Y drag. */
 export function BaseDecorationBanner(props: {
@@ -78,6 +78,7 @@ export function BaseGalleryCard(props: {
   readonly baseNoteId: NoteId;
   readonly row: BaseRow;
   readonly columns: readonly BaseColumn[];
+  readonly titleColumnId: string | undefined;
   readonly gallery?: BaseGalleryConfig | undefined;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
@@ -87,7 +88,7 @@ export function BaseGalleryCard(props: {
   readonly agentsById: ReadonlyMap<string, Agent>;
   readonly busy: boolean;
   readonly onPeekRow: () => void;
-  readonly onCommitCell: (colId: string, next: BaseCellValue) => void;
+  readonly onCommitCell: (colId: string, next: BaseCellValue | undefined) => void;
   readonly onRunAgentRow: (colId: string, rowId: string) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
@@ -115,7 +116,7 @@ export function BaseGalleryCard(props: {
   );
   const coverUrl = computed(() => resolvedCover() ?? rawCover());
 
-  const title = computed(() => rowTitleOf(props.row, props.columns));
+  const title = computed(() => rowTitleOf(props.row, props.titleColumnId));
 
   const visiblePreviewColumns = computed(() => {
     const primary = props.columns.find((c) => c.isPrimary === true) ?? props.columns.find((c) => c.kind === "text");
@@ -156,7 +157,7 @@ export function BaseGalleryCard(props: {
     if (!ratingCol) return undefined;
     const cell = props.row.cells[ratingCol.id];
     if (cell?._tag !== "number" || cell.value <= 0) return undefined;
-    return `${cell.value}/${ratingCol.constraints?.ratingMax ?? 5}`;
+    return `${cell.value}/${ratingRangeOf(ratingCol).max}`;
   });
 
   return (

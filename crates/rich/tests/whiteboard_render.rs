@@ -388,6 +388,26 @@ struct RecordedWbEvents {
     viewports: Vec<VvWhiteboardViewportEvent>,
 }
 
+/// The `structure/board.json` text the desktop would hand `VvWhiteboard` for these store entries, elements in entry order.
+fn board_json_of(entries: &[WhiteboardEntry]) -> String {
+    let mut head = String::new();
+    let mut elements = Vec::new();
+    for entry in entries {
+        let Some(value) = entry.value.as_deref() else { continue };
+        if entry.path == "board/meta" {
+            let meta: serde_json::Value = serde_json::from_str(value).expect("meta json");
+            for key in ["grid", "viewport"] {
+                if let Some(v) = meta.get(key) {
+                    head.push_str(&format!("{}:{},", serde_json::to_string(key).expect("key"), v));
+                }
+            }
+        } else if let Some(id) = entry.path.strip_prefix("elements/") {
+            elements.push(format!("{}:{value}", serde_json::to_string(id).expect("id")));
+        }
+    }
+    format!("{{{head}\"elements\":{{{}}}}}", elements.join(","))
+}
+
 thread_local! {
     static WB_EVENTS: RefCell<RecordedWbEvents> = RefCell::new(RecordedWbEvents::default());
     static WB_SEED_JSON: RefCell<String> = const { RefCell::new(String::new()) };
@@ -398,11 +418,11 @@ thread_local! {
 
 #[component]
 fn WhiteboardTestRoot() -> impl IntoElement {
-    let entries_json = WB_SEED_JSON.with(|s| s.borrow().clone());
+    let board_json = WB_SEED_JSON.with(|s| s.borrow().clone());
     let presences_json = WB_PRESENCES_JSON.with(|s| s.borrow().clone());
     let collab_update_b64 = WB_REMOTE_COLLAB_B64.with(|s| s.borrow().clone());
     vv_whiteboard()
-        .entries_json(entries_json)
+        .board_json(board_json)
         .presences_json(presences_json)
         .collab_update_b64(collab_update_b64)
         .title("产品发布时间线")
@@ -463,9 +483,8 @@ fn vv_whiteboard_component_mounts_and_emits_export_and_chat_events() {
         });
     }
 
-    let entries_json = serde_json::to_string(&entries).expect("serialize entries");
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
-    WB_SEED_JSON.with(|s| *s.borrow_mut() = entries_json);
+    WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
     WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
@@ -494,7 +513,7 @@ fn vv_whiteboard_component_mounts_and_emits_export_and_chat_events() {
 
 #[test]
 fn vv_whiteboard_presence_follow_banner_and_viewport_callbacks() {
-    let entries_json = "[]".to_owned();
+    let board_json = String::new();
     let presences_json = r##"[
         {"id":"session-planner","name":"Planner","color":"#3b82f6","kind":"highlight","x":320,"y":180,"w":280,"h":160,"status":"排版中","viewport":{"x":120,"y":80,"w":800,"h":500,"zoom":1.35},"updatedAt":1732000001000},
         {"id":"session-coder","name":"Coder","color":"teal","kind":"cursor","x":640,"y":420,"status":"连线中","updatedAt":1732000002000}
@@ -502,7 +521,7 @@ fn vv_whiteboard_presence_follow_banner_and_viewport_callbacks() {
     .to_owned();
 
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
-    WB_SEED_JSON.with(|s| *s.borrow_mut() = entries_json);
+    WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json);
     WB_PRESENCES_JSON.with(|s| *s.borrow_mut() = presences_json);
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
@@ -809,10 +828,8 @@ fn vv_whiteboard_borderless_inline_editor_commits_on_outside_click_and_cancels_o
         value: Some(encoded),
         attachment_id: None,
     }];
-    let entries_json = serde_json::to_string(&entries).expect("serialize inline test entry");
-
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
-    WB_SEED_JSON.with(|s| *s.borrow_mut() = entries_json);
+    WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
     WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
@@ -947,9 +964,8 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
             attachment_id: None,
         });
     }
-    let entries_json = serde_json::to_string(&entries).expect("serialize hud test entries");
     WB_EVENTS.with(|r| *r.borrow_mut() = RecordedWbEvents::default());
-    WB_SEED_JSON.with(|s| *s.borrow_mut() = entries_json);
+    WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
     WB_PRESENCES_JSON.with(|s| s.borrow_mut().clear());
 
     // 1. Wide desktop viewport: top-right has a single actions pill, bottom-dock is centered,

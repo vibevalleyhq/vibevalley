@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { type Issue, type IssueId, localUserParticipant, type Note, type NoteId, type NoteType } from "@vibevalley/protocol";
+import { type Issue, type IssueId, LOCAL_USER_PARTICIPANT, type Note, type NoteId, type NoteType } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../fixtures/fakeHost";
@@ -16,7 +16,7 @@ function makeNote(id: string, title: string, noteType: NoteType = "doc"): Note {
     title,
     noteType,
     sortOrder: 1,
-    by: localUserParticipant,
+    by: LOCAL_USER_PARTICIPANT,
     byName: "You",
     version: 1,
     seq: 1,

@@ -1,4 +1,5 @@
 use gpui::Context;
+use vibevalley_protocol::host_frames;
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::frames::{self, RailProject};
@@ -20,7 +21,7 @@ impl Shell {
         if !sidebar_ready && !inspector_ready {
             return;
         }
-        let rail = topics.rail.then(|| {
+        let rail = (sidebar_ready && topics.rail).then(|| {
             let rail_items: Vec<RailProject> = self
                 .workspace
                 .ws
@@ -135,12 +136,15 @@ impl Shell {
                 .collect();
             frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open))
         });
-        let active_pv = self.workspace.ws.active_id().and_then(|id| self.workspace.projects.get(&id));
-        let files = topics.files.then(|| match active_pv {
+        let inspector_rail = (inspector_ready && topics.rail).then(|| frames::rail(&[], self.chrome.panel, Some(self.chrome.inspector_open)));
+        let active_pv = inspector_ready
+            .then(|| self.workspace.ws.active_id().and_then(|id| self.workspace.projects.get(&id)))
+            .flatten();
+        let files = (inspector_ready && topics.files).then(|| match active_pv {
             Some(pv) => frames::file_tree(&pv.tree, &pv.tones),
             None => frames::empty_file_tree(!self.workspace.loaded),
         });
-        let git = topics.git.then(|| match active_pv {
+        let git = (inspector_ready && topics.git).then(|| match active_pv {
             Some(pv) => frames::git_panel(&frames::GitView {
                 status: pv.status.as_ref(),
                 branches: &pv.branches,
@@ -153,29 +157,24 @@ impl Shell {
             }),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
-        if sidebar_ready {
+        if let Some(r) = rail {
             self.chrome.sidebar.update(cx, |v, cx| {
-                if let Some(r) = &rail {
-                    v.push("rail", r.clone(), cx);
-                }
-                if let Some(f) = &files {
-                    v.push("files", f.clone(), cx);
-                }
-                if let Some(g) = &git {
-                    v.push("git", g.clone(), cx);
-                }
+                v.push::<host_frames::Rail>(&r, cx);
             });
         }
-        if inspector_ready && let Some(slot) = &self.chrome.inspector {
+        if inspector_ready
+            && (inspector_rail.is_some() || files.is_some() || git.is_some())
+            && let Some(slot) = &self.chrome.inspector
+        {
             slot.view.update(cx, |v, cx| {
-                if let Some(r) = rail {
-                    v.push("rail", r, cx);
+                if let Some(r) = inspector_rail {
+                    v.push::<host_frames::Rail>(&r, cx);
                 }
                 if let Some(f) = files {
-                    v.push("files", f, cx);
+                    v.push::<host_frames::Files>(&f, cx);
                 }
                 if let Some(g) = git {
-                    v.push("git", g, cx);
+                    v.push::<host_frames::Git>(&g, cx);
                 }
             });
         }

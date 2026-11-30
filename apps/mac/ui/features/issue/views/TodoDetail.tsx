@@ -14,7 +14,7 @@ import {
   type Priority,
   PriorityValues,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
+import { assignedAgentOf, omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
@@ -30,7 +30,6 @@ import { useManagedWorkAgents, useWorkAgentReadiness } from "../../../infra/agen
 import { api, reasonOf } from "../../../infra/api";
 import { ago, shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
-import { hostApi } from "../../../infra/bridge";
 import { newIssueTitle } from "../../../infra/issueActions";
 import { ready, useQueryClient, useRepos } from "../../../infra/query";
 import { createEffect, createSignal, untrack } from "../../../infra/solid";
@@ -202,9 +201,11 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
 
   const liveStatus = computed(() => movedIssue(props.item, moves.list()).status);
   const backlog = () => liveStatus() === "backlog";
-  const closed = () => liveStatus() === "done" || liveStatus() === "canceled";
+  const closed = () => isClosedIssueStatus(liveStatus());
   const statusOptions = computed(() =>
-    IssueLaneSchema.options.filter((s) => s === liveStatus() || props.item.moves.includes(s)).map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
+    IssueLaneSchema.options
+      .filter((s) => s === liveStatus() || props.item.moves.some((m) => m.to === s))
+      .map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
   );
   const drafting = () => props.item.refining;
   const refined = () => isRefined(props.item);
@@ -276,7 +277,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     markStatusUndoable(next);
   };
   // Reopening goes on with the work (to do) first; the backlog is there for a rethink.
-  const reopenTargets = computed(() => (["todo", "backlog"] as const).filter((s) => props.item.moves.includes(s)));
+  const reopenTargets = computed(() => (["todo", "backlog"] as const).filter((s) => props.item.moves.some((m) => m.to === s)));
   const toggleCriterion = async (index: number) => {
     if (closed() || busy()) return;
     const current = criteria();
@@ -320,9 +321,8 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   });
 
   const mountLocalRepo = async () => {
-    const picked = await hostApi.pickFolder();
-    if (picked.bizCode !== 0 || !picked.data) return;
-    const folder = picked.data;
+    const folder = await api.host.pickFolder().catch(() => null);
+    if (!folder) return;
     try {
       const mounted = await api.repo.mount({ path: folder.path, ...(folder.git ? {} : { initGit: true }) });
       await queries.invalidate({ prefix: ["repos"] });
@@ -370,9 +370,11 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           {(status) => (
             <View class="mb-2">
               <View class="flex-row items-center gap-2">
-                <View class={drafting() ? motionClass("animate-pulse") : ""}>
-                  <Icon name={drafting() ? "bolt" : "idea"} size={14} tone={talkHighlight() ?? "muted"} />
-                </View>
+                <If when={drafting()} else={<Icon name="idea" size={14} tone={talkHighlight() ?? "muted"} />}>
+                  <View class={motionClass("animate-pulse")}>
+                    <Icon name="bolt" size={14} tone={talkHighlight() ?? "muted"} />
+                  </View>
+                </If>
                 <Text class="min-w-0 flex-1 text-sm font-semibold text-ink">{status()[0]}</Text>
               </View>
               <Text class="mt-0.5 text-xs leading-relaxed text-muted">{status()[1]}</Text>

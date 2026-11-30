@@ -7,6 +7,7 @@ import type { Agent, DocView, Issue, IssueId, Note, Session, SessionId, SliceBun
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
+import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
 const LONG_TITLE = "Polish mobile responsive layout for remote worktree session view";
@@ -17,7 +18,7 @@ function makeIssueFixture(overrides: Partial<Omit<Issue, "id">> & { id: string; 
     description: "Ensure long titles stay intact across cards and detail views.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "in_review",
-    moves: ["todo", "done", "canceled"],
+    moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
     priority: "medium",
     deliver: "change",
     criteria: ["Header displays the full issue title", "Unchecked criterion circle remains visible"],
@@ -1154,7 +1155,7 @@ test("Keyboard j/k/Enter/e navigation composes with Hierarchy while cards and ro
     number: 501,
     title: "First backlog item",
     status: "backlog",
-    moves: ["todo", "in_progress", "in_review", "done", "canceled"],
+    moves: movesFrom("backlog", ["todo", "in_progress", "in_review", "done", "canceled"]),
     priority: "medium",
     stage: { state: "draft", acts: [] },
   });
@@ -1163,7 +1164,7 @@ test("Keyboard j/k/Enter/e navigation composes with Hierarchy while cards and ro
     number: 502,
     title: "Second todo item",
     status: "todo",
-    moves: ["backlog", "in_progress", "in_review", "done", "canceled"],
+    moves: movesFrom("todo", ["backlog", "in_progress", "in_review", "done", "canceled"]),
     priority: "high",
     stage: { state: "draft", acts: [] },
   });
@@ -1172,7 +1173,7 @@ test("Keyboard j/k/Enter/e navigation composes with Hierarchy while cards and ro
     number: 503,
     title: "Third review item",
     status: "in_review",
-    moves: ["backlog", "todo", "in_progress", "done", "canceled"],
+    moves: movesFrom("in_review", ["backlog", "todo", "in_progress", "done", "canceled"], true),
     priority: "low",
     stage: { state: "reviewing", acts: [] },
   });
@@ -1182,7 +1183,7 @@ test("Keyboard j/k/Enter/e navigation composes with Hierarchy while cards and ro
     title: "Hidden child in top_level mode",
     parent: t2.id,
     status: "todo",
-    moves: ["backlog", "in_progress", "done", "canceled"],
+    moves: movesFrom("todo", ["backlog", "in_progress", "done", "canceled"]),
     priority: "urgent",
     stage: { state: "draft", acts: [] },
   });

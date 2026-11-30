@@ -1,7 +1,8 @@
 // No DOM here: focus refs, click-away and the viewport come from nsh (autoFocus props, Overlay's onPressOutside, windowSize).
-import { signal, untracked, type Accessor, type JSX } from "nsh";
+import { effect, signal, untracked, type Accessor, type JSX } from "nsh";
 
-import { createEffect, createSignal, onSettled } from "../solid";
+import { createEffect, createSignal } from "../solid";
+import { useActive } from "./activity";
 
 interface ClockBucket {
   readonly read: Accessor<number>;
@@ -27,24 +28,28 @@ function acquireClockBucket(ms: number): ClockBucket {
   return bucket;
 }
 
-/** The time, a new reading every `ms`: pooled per interval across active subscribers. */
+/** The time, a new reading every `ms`: pooled per interval across active subscribers; a hidden kept-alive route stops subscribing. */
 export function useNow(ms = 30_000): Accessor<number> {
   const bucket = acquireClockBucket(ms);
-  onSettled(() => {
-    if (!clockBuckets.has(ms)) clockBuckets.set(ms, bucket);
-    if (bucket.refs === 0) {
-      bucket.write(Date.now());
-      bucket.timer = setInterval(() => bucket.write(Date.now()), ms);
-    }
-    bucket.refs++;
-    return () => {
-      bucket.refs--;
+  const active = useActive();
+  effect(() => {
+    if (!active()) return;
+    return untracked(() => {
+      if (!clockBuckets.has(ms)) clockBuckets.set(ms, bucket);
       if (bucket.refs === 0) {
-        clearInterval(bucket.timer);
-        bucket.timer = undefined;
-        if (clockBuckets.get(ms) === bucket) clockBuckets.delete(ms);
+        bucket.write(Date.now());
+        bucket.timer = setInterval(() => bucket.write(Date.now()), ms);
       }
-    };
+      bucket.refs++;
+      return () => {
+        bucket.refs--;
+        if (bucket.refs === 0) {
+          clearInterval(bucket.timer);
+          bucket.timer = undefined;
+          if (clockBuckets.get(ms) === bucket) clockBuckets.delete(ms);
+        }
+      };
+    });
   });
   return bucket.read;
 }

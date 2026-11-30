@@ -2,6 +2,7 @@ use crate::wire::{Caller, Endpoint};
 
 pub(super) const ENDPOINTS: &[Endpoint] = &[Endpoint {
     op: "voice.moss.verify",
+    doc: "Whether MOSS Live takes the key: a session is attached and closed again, nothing is said.",
     module: "voice",
     about: &[],
     can: &[Caller::User],

@@ -1,14 +1,8 @@
-import { z } from "zod";
+import { api } from "../../infra/api";
 
-import { HostSpeechAudioPhaseValues } from "@vibevalley/protocol";
-
-import { transport } from "../../infra/transport";
-
-const Playback = z.object({ phase: z.enum(HostSpeechAudioPhaseValues), problem: z.string().nullable() });
 const POLL_MS = 250;
 
 export function playSpeech(id: string, changed: (state: "playing" | "done" | "finished") => void, failed: (error: string) => void) {
-  const bridge = transport();
   let stopped = false;
   let finished = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -16,17 +10,12 @@ export function playSpeech(id: string, changed: (state: "playing" | "done" | "fi
     clearTimeout(timer);
     timer = undefined;
   };
-  const call = async (op: string, payload: Record<string, unknown>) => {
-    const reply = await bridge.call(op, { ...payload, id });
-    if (reply.bizCode !== 0) throw new Error(reply.message);
-    return Playback.parse(reply.data);
-  };
   const problem = (error: unknown) => failed(error instanceof Error ? error.message : String(error));
   const stop = () => {
     if (stopped) return;
     stopped = true;
     clear();
-    void call("host.speechStop", {}).catch(problem);
+    void api.host.speechStop({ id }).catch(problem);
   };
   const schedule = () => {
     if (!stopped && !finished) {
@@ -36,7 +25,7 @@ export function playSpeech(id: string, changed: (state: "playing" | "done" | "fi
   const poll = async () => {
     if (stopped || finished) return;
     try {
-      const state = await call("host.speechState", {});
+      const state = await api.host.speechState({ id });
       if (stopped) return;
       if (state.problem) {
         finished = true;
@@ -59,10 +48,11 @@ export function playSpeech(id: string, changed: (state: "playing" | "done" | "fi
       }
     }
   };
-  void call("host.speechStart", { id })
+  void api.host
+    .speechStart({ id })
     .then(async () => {
       if (stopped) {
-        await call("host.speechStop", {});
+        await api.host.speechStop({ id });
         return;
       }
       changed("playing");

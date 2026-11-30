@@ -4,6 +4,10 @@
 //! Remaining configuration reads environment variables via
 //! [`vibevalley_server::Config::from_env`].
 
+#[cfg(not(feature = "loom"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 struct Flags {
     ready_json: bool,
     database_url: Option<String>,

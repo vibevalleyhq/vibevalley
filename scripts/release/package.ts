@@ -26,6 +26,23 @@ function escapeXml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 }
 
+export function resolveCargoBuildSpec(
+  profile: "debug" | "alpha" | "release",
+  options?: { shot?: boolean | undefined },
+): { args: string[]; env: NodeJS.ProcessEnv | undefined } {
+  const enableShot = options?.shot ?? false;
+  if (enableShot && profile === "release") {
+    throw new Error("--shot cannot be combined with --profile release");
+  }
+  const cargoProfileArgs = profile === "release" ? ["--release"] : profile === "alpha" ? ["--profile", "alpha"] : [];
+  const cargoFeatureArgs = enableShot ? ["--features", "vibevalley-mac/shot"] : [];
+  const cargoEnv = profile === "debug" ? { VIBEVALLEY_EMBED_UI: "1" } : undefined;
+  return {
+    args: ["build", "--locked", ...cargoProfileArgs, "-p", "vibevalley-mac", "-p", "vibevalley-cli", ...cargoFeatureArgs],
+    env: cargoEnv,
+  };
+}
+
 export function renderInfoPlist(options: { bundleId: string; bundleName: string; version: string; updateFeed?: string | undefined }): string {
   const shortVersion = options.version.split("-")[0] ?? options.version;
   const updateFeed = options.updateFeed?.trim();
@@ -92,6 +109,7 @@ async function main(): Promise<void> {
       out: { type: "string" },
       profile: { type: "string", default: "release" },
       fast: { type: "boolean", default: false },
+      shot: { type: "boolean", default: false },
       "skip-build": { type: "boolean", default: false },
       "no-dmg": { type: "boolean", default: false },
       "no-zip": { type: "boolean", default: false },
@@ -136,12 +154,8 @@ async function main(): Promise<void> {
       run("vp", ["run", "mac:check"]);
     }
     // Release, alpha, and `debug` + `VIBEVALLEY_EMBED_UI=1` all compile and embed UI bytecode inside `apps/mac/build.rs`.
-    const cargoProfileArgs = profile === "release" ? ["--release"] : profile === "alpha" ? ["--profile", "alpha"] : [];
-    const cargoFeatureArgs = profile === "release" ? [] : ["--features", "vibevalley-mac/shot"];
-    const cargoEnv = profile === "debug" ? { VIBEVALLEY_EMBED_UI: "1" } : undefined;
-    const buildTasks: Promise<void>[] = [
-      runAsync("cargo", ["build", "--locked", ...cargoProfileArgs, "-p", "vibevalley-mac", "-p", "vibevalley-cli", ...cargoFeatureArgs], root, cargoEnv),
-    ];
+    const { args: cargoArgs, env: cargoEnv } = resolveCargoBuildSpec(profile, { shot: values.shot });
+    const buildTasks: Promise<void>[] = [runAsync("cargo", cargoArgs, root, cargoEnv)];
     if (!values.fast || needsSwiftBuild(join(root, "apps/island"), islandBin)) {
       buildTasks.push(runAsync("swift", ["build", "-c", "release", "--package-path", "apps/island"], root));
     }
