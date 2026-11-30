@@ -2153,6 +2153,13 @@
             "cny": 0.09
           }
         },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
+        },
         "phase": {
           "_tag": "failed"
         },
@@ -2238,6 +2245,13 @@
           "outcome": "failed",
           "summary": "未知卡住原因兜底测试。",
           "at": 1795193543624
+        },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
         },
         "phase": {
           "_tag": "failed"

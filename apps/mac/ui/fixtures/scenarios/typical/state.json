@@ -1019,6 +1019,13 @@
             "cny": 0.06
           }
         },
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 1
+        },
         "phase": {
           "_tag": "failed"
         },
