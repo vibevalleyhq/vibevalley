@@ -6,6 +6,7 @@ pub mod arch_metrics;
 mod boundaries;
 mod changed;
 mod deps;
+mod flow;
 mod map;
 mod qa;
 mod ratchets;
@@ -31,6 +32,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Compose justfile atoms into a view and run it: progress, staged fail-fast, parallel lanes, logs, report.
+    Flow {
+        #[command(subcommand)]
+        cmd: flow::FlowCmd,
+    },
     /// Module boundaries: the flat DAG, gateway isolation and the {db,service} data edge.
     Boundaries,
     /// Async and concurrency ratchets.
@@ -140,6 +146,7 @@ fn protocol(root: &Path, write: bool) -> Result<i32, String> {
 
 fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
     match command {
+        Cmd::Flow { cmd } => flow::run(root, cmd),
         Cmd::Boundaries => boundaries::run(root),
         Cmd::Ratchets => ratchets::run(root),
         Cmd::Protocol { write } => protocol(root, write),

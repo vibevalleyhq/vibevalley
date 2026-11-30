@@ -2,8 +2,8 @@
 # dependencies on other recipes. Composing atoms (order, parallel lanes, scoping, resume) is the flow's job
 # (`cargo xtask flow`), never a recipe's. Any atom runs by hand: `just rust-clippy`, `just mac-tests`.
 #
-# Groups: rust, audit, gen, ts, mac, mobile, docs, site are gate atoms (each one maps to one flow step);
-# fix, tool and release are atoms people run by hand.
+# Groups: rust, audit, gen, ts, mac, mobile, docs, site and fix are atoms the flow composes (each one is one flow
+# step); tool, release and hook are atoms run by hand or by git; flow holds the views.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -11,9 +11,59 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 export CARGO_FORK_AUTO_UPDATE := "0"
 
 nsh := justfile_directory() / ".tools/bin/nsh"
+# The flow sets VV_XTASK to the binary its build-xtask step made, so audits never wait on another step's Cargo
+# lock; by hand an audit falls back to `cargo xtask`.
+xtask := env("VV_XTASK", "cargo xtask")
 
 default:
     @just --list --unsorted
+
+# ── flow: views over the atoms (cargo xtask flow) ────────────────────────────
+
+# The everyday gate. Flags: --only/--skip <lane|atom>, --keep-going, --jobs N, --json.
+[group('flow')]
+check *args:
+    cargo xtask flow run check {{ args }}
+
+# Everything a pull request needs.
+[group('flow')]
+pr *args:
+    cargo xtask flow run pr {{ args }}
+
+# What CI runs on Linux.
+[group('flow')]
+ci *args:
+    cargo xtask flow run ci {{ args }}
+
+# Every generator writes its files.
+[group('flow')]
+gen *args:
+    cargo xtask flow run gen {{ args }}
+
+# Every generator checks that its files are current.
+[group('flow')]
+gen-check *args:
+    cargo xtask flow run gen-check {{ args }}
+
+# Apply formatting and lint fixes.
+[group('flow')]
+fix *args:
+    cargo xtask flow run fix {{ args }}
+
+# What a view would run, where, and how long it usually takes; runs nothing.
+[group('flow')]
+plan view="pr" *args:
+    cargo xtask flow plan {{ view }} {{ args }}
+
+# The last run, slowest step first.
+[group('flow')]
+status:
+    cargo xtask flow status
+
+# One step's log from the last run.
+[group('flow')]
+log atom:
+    cargo xtask flow log {{ atom }}
 
 # ── rust ─────────────────────────────────────────────────────────────────────
 
@@ -35,6 +85,20 @@ rust-doctest:
     cargo test --workspace --doc
 
 [group('rust')]
+build-xtask:
+    cargo build -q -p xtask
+
+# The server with its `fake` feature, for the verify-server sandbox. Alone on purpose: with a second `-p`,
+# `--features vibevalley-server/fake` is silently dropped, and the cli's own `fake` is only a dev-dependency.
+[group('rust')]
+build-server-fake:
+    cargo build -q -p vibevalley-server --features fake
+
+[group('rust')]
+build-cli:
+    cargo build -q -p vibevalley-cli
+
+[group('rust')]
 rust-loom package="":
     cargo xtask loom {{ if package == "" { "" } else { "--package " + package } }}
 
@@ -42,33 +106,33 @@ rust-loom package="":
 
 [group('audit')]
 audit-boundaries:
-    cargo xtask boundaries
+    {{ xtask }} boundaries
 
 [group('audit')]
 audit-ratchets:
-    cargo xtask ratchets
+    {{ xtask }} ratchets
 
 [group('audit')]
 audit-arch:
-    cargo xtask arch-audit
+    {{ xtask }} arch-audit
 
 [group('audit')]
 audit-uml:
-    cargo xtask uml arch --strict --no-git
+    {{ xtask }} uml arch --strict --no-git
 
 [group('audit')]
 audit-deps-ui:
-    cargo xtask deps ui --strict
+    {{ xtask }} deps ui --strict
 
 # Rust <-> TS structural drift, from the Rust side.
 [group('audit')]
 audit-rust-ssot:
-    cargo xtask ssot --strict
+    {{ xtask }} ssot --strict
 
 # The generated contract, bridge trust and Zod only at the edge, from the TS side.
 [group('audit')]
 audit-contract:
-    vpx scripts/audit/ssot.ts --full
+    vpx scripts/audit/ssot.ts
 
 [group('audit')]
 deadcode:
@@ -157,7 +221,12 @@ ts-check:
 
 [group('ts')]
 scripts-test:
-    vp test run
+    vp test run --exclude scripts/release/verify-server.test.ts
+
+# The release sandbox against the real server; needs build-server-fake and build-cli.
+[group('ts')]
+verify-server-test:
+    vp test run scripts/release/verify-server.test.ts
 
 # ── mac (apps/mac/ui) ────────────────────────────────────────────────────────
 
@@ -224,7 +293,7 @@ docs-stale-names:
 docs-glossary:
     vpx scripts/docs/glossary.ts
 
-[group('docs')]
+[group('hook')]
 commit-msg file:
     vpx scripts/docs/commit-msg.ts "{{ file }}"
 
