@@ -91,7 +91,7 @@ export function ReplyQuote(props: { channel: string; number: number }) {
 const foldPx = 360;
 
 /** Dispatches a GenUI action emitted inside a channel message: state edits show feedback; explicit actions post a reply. */
-export function handleChannelGenUiAction(m: Pick<ChatMessage, "channel" | "number">, event: VvGenUiActionEvent): void {
+export function handleChannelGenUiAction(m: Pick<ChatMessage, "channel" | "number">, event: Pick<VvGenUiActionEvent, "action" | "payload">): void {
   const action = event.action.trim();
   const summary = formatGenUiAction(event);
   if (!summary) return;

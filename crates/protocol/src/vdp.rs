@@ -1198,6 +1198,66 @@ impl VdpNotification {
     }
 }
 
+/// One route-switch view-commit sample emitted by `vdpProbe.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VdpViewCommitSample {
+    pub seq: u64,
+    pub route: String,
+    pub from_route: String,
+    pub at: i64,
+    pub view_commit_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_frame_ms: Option<f64>,
+}
+
+/// One main-thread long-task (>50ms) sample emitted by `vdpProbe.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VdpLongTaskSample {
+    pub seq: u64,
+    pub route: String,
+    pub at: i64,
+    pub duration_ms: f64,
+}
+
+/// Typed perf snapshot carried on `UI.getTree` probe responses from `vdpProbe.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VdpPerfReport {
+    pub seq: u64,
+    pub heartbeat_ms: u64,
+    pub long_task_threshold_ms: u64,
+    #[serde(default)]
+    pub view_commits: Vec<VdpViewCommitSample>,
+    #[serde(default)]
+    pub long_tasks: Vec<VdpLongTaskSample>,
+}
+
+/// UI probe response envelope posted from `vdpProbe.ts` to the desktop VDP bus.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VdpUiProbeResponse {
+    pub req_id: String,
+    #[serde(default)]
+    pub result: Option<serde_json::Value>,
+    #[serde(default)]
+    pub error: Option<VdpUiProbeError>,
+}
+
+/// Error payload carried on [`VdpUiProbeResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum VdpUiProbeError {
+    Message(String),
+    Structured {
+        #[serde(default)]
+        code: Option<i64>,
+        #[serde(default)]
+        message: Option<String>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

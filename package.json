@@ -14,6 +14,7 @@
     "capabilities": "vpx scripts/gen/capabilities.ts",
     "tokens:gen": "vpx scripts/gen/tokens.ts",
     "icons:gen": "vpx scripts/gen/icons.ts",
+    "rich:gen": "vpx scripts/gen/rich.ts",
     "ui:gallery": "vpx scripts/audit/ui-gallery.ts",
     "patrol": "vpx scripts/audit/patrol.ts",
     "vdp": "vpx scripts/vdp/run.ts",

@@ -15,13 +15,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use parking_lot::{Mutex, RwLock};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use vibevalley_protocol::{
     HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpRequest, VdpTarget, VdpUiBounds,
-    VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpWireMessage,
+    VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpUiProbeError, VdpUiProbeResponse, VdpWireMessage,
 };
+pub use vibevalley_protocol::{VdpLongTaskSample, VdpPerfReport, VdpViewCommitSample};
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
 const REMOTE_CALL_DEFAULT_TIMEOUT_MS: u64 = 10_000;
@@ -130,64 +130,6 @@ pub(crate) fn emit_notification(notification: VdpNotification) {
 // ---------------------------------------------------------------------------
 // Process-wide UI probe response table
 // ---------------------------------------------------------------------------
-
-/// One route-switch view-commit sample emitted by `vdpProbe.ts`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VdpViewCommitSample {
-    pub seq: u64,
-    pub route: String,
-    pub from_route: String,
-    pub at: i64,
-    pub view_commit_ms: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub first_frame_ms: Option<f64>,
-}
-
-/// One main-thread long-task (>50ms) sample emitted by `vdpProbe.ts`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VdpLongTaskSample {
-    pub seq: u64,
-    pub route: String,
-    pub at: i64,
-    pub duration_ms: f64,
-}
-
-/// Typed perf snapshot carried on `UI.getTree` probe responses from `vdpProbe.ts`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VdpPerfReport {
-    pub seq: u64,
-    pub heartbeat_ms: u64,
-    pub long_task_threshold_ms: u64,
-    #[serde(default)]
-    pub view_commits: Vec<VdpViewCommitSample>,
-    #[serde(default)]
-    pub long_tasks: Vec<VdpLongTaskSample>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct VdpUiProbeResponse {
-    req_id: String,
-    #[serde(default)]
-    result: Option<Value>,
-    #[serde(default)]
-    error: Option<VdpUiProbeError>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum VdpUiProbeError {
-    Message(String),
-    Structured {
-        #[serde(default)]
-        code: Option<i64>,
-        #[serde(default)]
-        message: Option<String>,
-    },
-}
 
 fn normalize_ui_probe_result(mut result: Value) -> Value {
     if let Some(obj) = result.as_object_mut()

@@ -395,28 +395,10 @@ export interface VvCoreModule {
   splitCompareBlocks: (text: string) => string;
   /** Serializes a validated `CompareSpec` JSON string into a fenced ` ```compare ` Markdown block. */
   formatCompareBlock: (specJson: string) => string | null;
-  /** Computes hierarchical issue schedule bounds & rollup (`BoardSchedule` JSON) from `Issue[]` JSON. */
-  computeSchedule: (issuesJson: string, nowMs: number) => string;
-  /** Computes full trajectory projection (`SessionTrajectoryProjection` JSON) from `SessionEvent[]` JSON. */
-  projectTrajectory: (eventsJson: string, endMs: number) => string;
-  /** Allocates damped waterfall horizontal pixel widths (`number[]` JSON) from `durations` JSON and room width. */
-  waterfallWidths: (durationsJson: string, room: number) => string;
-  /** Projects workspace chat visible steps, grouped feed items, todo checklist, and telemetry (`ChatSessionProjection` JSON). */
-  projectChatSession: (eventsJson: string, tokensJson: string | null | undefined, defaultWindow: number) => string;
   /** Parses swarm board message tokens (`BoardTextToken[]` JSON). */
   parseBoardTokens: (text: string) => string;
-  /** Extracts file path, optional line number, and edit-diff flag (`ToolTarget` JSON) from a `SessionEvent` JSON string. */
-  extractToolTarget: (stepJson: string) => string | null;
-  /** Extracts tool headline, formatted input, and output line count (`ToolDetails` JSON) from a `SessionEvent` JSON string. */
-  formatToolDetails: (stepJson: string) => string;
-  /** Parses `update_steps` / `TodoWrite` / `update_plan` payloads (`TodoChecklist` JSON) from a `SessionEvent` JSON string. */
-  parseTodoChecklist: (stepJson: string) => string | null;
   /** Strips internal orchestrator prompt-injection scaffolding for collapsed trajectory rows. */
   collapsedStepSummary: (stepType: string, body: string) => string;
-  /** Formats a `tool/call` input into `$ cmd`, pretty-printed JSON, or raw text. */
-  readableInput: (stepJson: string) => string;
-  /** Merges incoming `SessionEvent[]` JSON into existing `SessionEvent[]` JSON by `(seq, revision)`. */
-  mergeSteps: (logJson: string, incomingJson: string, limit: number | null | undefined, replaceSameRevision: boolean) => string;
   /** Converts Markdown text into a canonical `DocBlock[]` JSON array via `vibevalley_core::note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => string;
 }

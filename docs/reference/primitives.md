@@ -20,6 +20,7 @@
 | `findBlockById` | `doc.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
 | `collectBlockIds` | `doc.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
 | `freshOf` | `inbox.ts` | The items of now that are news to known: undefined known is the first look, which knows them all and has no news. An id is news once. |
+| `isClosedIssueStatus` | `issues.ts` | Whether `status` is a terminal/closed issue status (from Rust `IssueStatus::spec`). |
 | `assignedAgentOf` | `issues.ts` |  |
 | `executionsOf` | `issues.ts` | Every execution, in assignment and start order. |
 | `sessionIdsOf` | `issues.ts` | The external helper contexts that executed it, in order. |
@@ -82,7 +83,9 @@
 | `useInputFile` | `attachmentFile.ts` |  |
 | `localPathFromUri` | `attachmentFile.ts` | Extracts an absolute local filesystem path from a POSIX path or `file:` URL. |
 | `importLocalAttachment` | `attachmentFile.ts` | Imports a dropped or picked local file into CAS. |
-| `useNow` | `base/dom.tsx` | The time, a new reading every `ms`: pooled per interval across active subscribers. |
+| `ActivityContext` | `base/activity.ts` | Whether the subtree is on screen. A route the router keeps alive while another one shows provides `false`, so the |
+| `useActive` | `base/activity.ts` |  |
+| `useNow` | `base/dom.tsx` | The time, a new reading every `ms`: pooled per interval across active subscribers; a hidden kept-alive route stops subscribing. |
 | `Keyed` | `base/dom.tsx` | Rebuilds its children whenever `key` changes, as a React key does: their state starts over. |
 | `createSettled` | `base/dom.tsx` | The value once it has stopped changing for `ms`: what is asked of the server while someone types. |
 | `variant` | `base/dom.tsx` |  |
@@ -104,7 +107,8 @@
 | `matches` | `base/search.ts` | Every word of the query is somewhere in the texts (spelled), ignoring case; an empty query matches everything. |
 | `compareText` | `base/search.ts` |  |
 | `or` | `base/search.ts` |  |
-| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives. |
+| `createSelector` | `base/selector.ts` | Solid's `createSelector`: `isSelected(key)` is true while `source()` equals `key`, and a change of `source` wakes |
+| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
 | `isTrustedSlice` | `bridge.ts` | Shallow O(1) header guard for slice snapshots arriving over the trusted in-process Rust host bridge. |
@@ -211,6 +215,7 @@
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |
 | `useRouter` | `router/context.tsx` |  |
 | `Router` | `router/context.tsx` |  |
+| `ScopedRouter` | `router/context.tsx` | The router as seen from a subtree that reads `location` instead of the app's: a route kept alive while hidden |
 | `useLocation` | `router/context.tsx` |  |
 | `useParams` | `router/context.tsx` |  |
 | `useSearchValues` | `router/context.tsx` |  |
@@ -220,6 +225,8 @@
 | `linkHref` | `router/history.ts` |  |
 | `memoryHistory` | `router/history.ts` |  |
 | `updateSearch` | `router/history.ts` |  |
+| `emptyKeepAlive` | `router/keepAlive.ts` |  |
+| `showKept` | `router/keepAlive.ts` | Shows `key`: it becomes the newest, and once more than `max` are kept the least recently shown ones are dropped. |
 | `Link` | `router/link.tsx` |  |
 | `NavLink` | `router/link.tsx` |  |
 | `Navigate` | `router/link.tsx` |  |
@@ -231,16 +238,20 @@
 | `ambiguousRoutes` | `router/matching.ts` |  |
 | `useMatches` | `router/routes.tsx` |  |
 | `Routes` | `router/routes.tsx` |  |
-| `Outlet` | `router/routes.tsx` |  |
+| `Outlet` | `router/routes.tsx` | The matched route at this depth. With `keepAlive`, the last `keepAlive` routes shown whose `meta.keepAlive` is |
 | `attemptCodec` | `router/search.ts` | A decode or an encode, or undefined when it fails; a Schema that decodes asynchronously never admits a value. |
 | `searchParam` | `router/search.ts` | One value of a search key, read with `schema`: a key given twice does not decode. |
 | `search` | `router/search.ts` |  |
 | `localizeRuntimeError` | `runtimeError.ts` | Maps raw English runtime API-key errors (e.g. `no API key is set for the model`) into localized copy with a Settings link. |
 | `stepLimit` | `sessionRuns.ts` | The steps kept for one session's log in the page. |
+| `parseJsonObject` | `sessionRuns.ts` |  |
+| `firstStringField` | `sessionRuns.ts` |  |
+| `firstPositiveInt` | `sessionRuns.ts` |  |
 | `mergeSteps` | `sessionRuns.ts` | Merges incoming steps by `(seq, revision)` in JS (matching `vibevalley_core::trajectory::merge_steps`), |
-| `shownEvents` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops hidden step types via Rust `VvCore`. |
-| `extractToolTarget` | `sessionRuns.ts` | Extracts the target file path, line number, and diff capability from a tool step via Rust `VvCore`. |
-| `computeTelemetry` | `sessionRuns.ts` | Aggregates token usage, context fill, turns, and tool counts across a session's steps via Rust `VvCore`. |
+| `shownEvents` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops run/result wrappers (matching `vibevalley_core::trajectory::shown_events`). |
+| `visibleChatSteps` | `sessionRuns.ts` | Folds `tool/result` onto its matching `tool/call` and drops non-chat lifecycle/prompt wrappers (matching `vibevalley_core::trajectory::visible_chat_steps`). |
+| `extractToolTarget` | `sessionRuns.ts` | Extracts the target file path, line number, and diff capability from a tool step (matching `vibevalley_core::trajectory::extract_tool_target`). |
+| `computeTelemetry` | `sessionRuns.ts` | Aggregates token usage, context fill, turns, and tool counts across a session's steps (matching `vibevalley_core::trajectory::compute_telemetry`). |
 | `formatTokens` | `sessionRuns.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `useSaveSettings` | `settings.ts` | Saves, and the settings the server answers with are the cached ones from then on. |
 | `useUpdates` | `settings.ts` | The desktop's own update as it is now and as it changes (Host.update); undefined where the host is not updated from |
@@ -317,6 +328,10 @@
 | `transport` | `transport.ts` |  |
 | `setTransport` | `transport.ts` | Swaps the transport (at start-up: the bridge, or a story's fixtures). |
 | `onTransportChange` | `transport.ts` |  |
+| `VDP_PERF_HEARTBEAT_MS` | `vdpProbe.ts` |  |
+| `VDP_LONG_TASK_THRESHOLD_MS` | `vdpProbe.ts` |  |
+| `VDP_PERF_CAPACITY` | `vdpProbe.ts` |  |
+| `createVdpPerfTracker` | `vdpProbe.ts` | Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. |
 | `isVdpEnabled` | `vdpProbe.ts` | Returns whether VDP probing is active in the current hosted view. |
 | `registerVdpNode` | `vdpProbe.ts` | Registers an inspectable/pressable UI node when VDP is enabled; instant no-op when off. |
 | `useVdpNode` | `vdpProbe.ts` | Registers an inspectable UI node tied to the current nsh reactive owner lifetime. |
