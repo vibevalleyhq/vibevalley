@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::record::{History, Status, StepReport, format_secs};
+use super::record::{History, Status, StepReport, compiled_in, format_secs};
 use super::step::{Resource, StepId};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -206,6 +206,7 @@ pub fn run(root: &Path, dir: &Path, plan: &Plan, history: &History) -> Result<Ou
                 status: status.clone(),
                 secs: took.as_secs_f64(),
                 log: dir.join(format!("{}.log", spec.recipe)),
+                compiled: compiled_in(&dir.join(format!("{}.log", spec.recipe))),
             }
         })
         .collect();

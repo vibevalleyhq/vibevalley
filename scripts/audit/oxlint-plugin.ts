@@ -276,6 +276,41 @@ const childProcessDoor = defineRule({
   },
 });
 
+const processCalls = new Set(["spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "runChecked", "runAsync", "run"]);
+
+/** The program a process call starts, when it is written out: `spawnSync("cargo", …)` or `execSync("cargo build …")`. */
+function startedProgram(arg: unknown): string | undefined {
+  if (typeof arg !== "object" || arg === null || !("type" in arg)) return undefined;
+  if (arg.type === "Literal" && "value" in arg && typeof arg.value === "string") return arg.value.trim().split(/\s+/u)[0];
+  if (arg.type === "TemplateLiteral" && "quasis" in arg && Array.isArray(arg.quasis)) {
+    const head: unknown = arg.quasis[0];
+    if (typeof head === "object" && head !== null && "value" in head && typeof head.value === "object" && head.value !== null && "cooked" in head.value)
+      return String(head.value.cooked).trim().split(/\s+/u)[0];
+  }
+  return undefined;
+}
+
+const noCargoSpawn = defineRule({
+  meta: {
+    messages: {
+      cargo: says(
+        "a script or test that starts Cargo waits on the lock the flow's Rust steps hold, and its build is one nobody sees or orders (#258 F1)",
+        "build what it needs in a justfile atom (like build-server-fake), make the flow step depend on it, and take the binary's path from target/debug or an env var",
+        "justfile",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const c = node.callee;
+        const name = c.type === "Identifier" ? c.name : c.type === "MemberExpression" && c.property.type === "Identifier" ? c.property.name : undefined;
+        if (name !== undefined && processCalls.has(name) && startedProgram(node.arguments[0]) === "cargo") context.report({ node, messageId: "cargo" });
+      },
+    };
+  },
+});
+
 /** The folder of the package a path is in (the nearest package.json above it), and that package's name. */
 const packages = new Map<string, { dir: string; name: string } | undefined>();
 function packageOf(path: string): { dir: string; name: string } | undefined {
@@ -1753,6 +1788,7 @@ export default definePlugin({
     "ui-layer-boundaries": uiLayerBoundaries,
     "no-cross-package-path": noCrossPackagePath,
     "child-process-door": childProcessDoor,
+    "no-cargo-spawn": noCargoSpawn,
     "one-absent": oneAbsent,
     "global-doors": globalDoors,
     "nsh-no-jsx-conditional": nshNoJsxConditional,

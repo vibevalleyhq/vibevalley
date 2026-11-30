@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 /// How long a step may run before the flow stops it, when there is no history to go by.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
-const MIN_LIMIT: Duration = Duration::from_secs(2 * 60);
+// A limit catches a hung step, not a slow one: a step that is quick when warm can rebuild for minutes after a
+// toolchain, lockfile or cache change, so no limit is shorter than this.
+const MIN_LIMIT: Duration = Duration::from_secs(10 * 60);
 const HISTORY_SAMPLES: usize = 10;
 
 pub fn flow_dir(root: &Path) -> PathBuf {
@@ -48,6 +50,9 @@ pub struct StepReport {
     pub status: Status,
     pub secs: f64,
     pub log: PathBuf,
+    /// Crates Cargo compiled or checked in this step, read from its log; `dep:` marks a third-party crate.
+    #[serde(default)]
+    pub compiled: Vec<String>,
 }
 
 impl StepReport {
@@ -67,6 +72,11 @@ pub struct RunReport {
     pub run: String,
     pub view: String,
     pub cargo: String,
+    /// `rustc -V` and a hash of Cargo.lock: when either differs from the run before, dependencies rebuild on purpose.
+    #[serde(default)]
+    pub rustc: String,
+    #[serde(default)]
+    pub lock: String,
     pub passed: bool,
     pub wall_secs: f64,
     pub steps: Vec<StepReport>,
@@ -85,6 +95,20 @@ impl RunReport {
         let path = flow_dir(root).join("last").join("report.json");
         let text = fs::read_to_string(&path).map_err(|_| format!("flow: no run yet ({} is missing)", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("flow: cannot read {}: {e}", path.display()))
+    }
+
+    /// The run before `run`, if one left a report.
+    pub fn read_before(root: &Path, run: &str) -> Option<RunReport> {
+        let stamp = |name: &str| name.rsplit('-').next().and_then(|s| s.parse::<u64>().ok());
+        let current = stamp(run)?;
+        let previous = fs::read_dir(flow_dir(root))
+            .ok()?
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter_map(|name| Some((stamp(&name)?, name)))
+            .filter(|(t, _)| *t < current)
+            .max()?;
+        let text = fs::read_to_string(flow_dir(root).join(previous.1).join("report.json")).ok()?;
+        serde_json::from_str(&text).ok()
     }
 }
 
@@ -154,6 +178,30 @@ impl History {
     }
 }
 
+/// The crates a step's Cargo output says it compiled. A workspace crate prints its path, a dependency does not.
+pub fn compiled_in(log: &Path) -> Vec<String> {
+    let text = fs::read_to_string(log).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let verb = words.next()?;
+            if verb != "Compiling" && verb != "Checking" {
+                return None;
+            }
+            let name = words.next()?;
+            Some(if line.contains("(/") { name.to_owned() } else { format!("dep:{name}") })
+        })
+        .collect()
+}
+
+/// A fingerprint of Cargo.lock, to tell a dependency change from a cache eviction.
+pub fn lock_hash(root: &Path) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    fs::read(root.join("Cargo.lock")).unwrap_or_default().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
 pub fn format_secs(d: Duration) -> String {
     let s = d.as_secs_f64();
     if s < 60.0 {
@@ -172,10 +220,24 @@ mod tests {
     fn limits_follow_the_median_within_bounds() {
         let mut h = History::default();
         h.medians.insert("fast".to_owned(), Duration::from_secs(5));
-        h.medians.insert("slow".to_owned(), Duration::from_secs(300));
+        h.medians.insert("slow".to_owned(), Duration::from_secs(400));
         assert_eq!(h.limit("fast"), MIN_LIMIT);
-        assert_eq!(h.limit("slow"), Duration::from_secs(900));
+        assert_eq!(h.limit("slow"), Duration::from_secs(1200));
         assert_eq!(h.limit("new"), DEFAULT_LIMIT);
+    }
+
+    #[test]
+    fn compiled_crates_come_from_the_cargo_lines_of_a_log() {
+        let dir = std::env::temp_dir().join(format!("flow-compiled-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("rust-clippy.log");
+        fs::write(
+            &log,
+            "   Compiling serde v1.0.229\n    Checking vibevalley-core v0.1.0 (/repo/crates/core)\n    Finished `dev` profile\n",
+        )
+        .unwrap();
+        assert_eq!(compiled_in(&log), ["dep:serde", "vibevalley-core"]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

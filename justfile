@@ -9,6 +9,9 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # huacnlee/cargo updates itself daily unless told not to; a gate runs on one pinned cargo.
 export CARGO_FORK_AUTO_UPDATE := "0"
+# huacnlee/cargo shares this repo's own compiled units across every worktree and deletes the ones an edit replaces,
+# so another worktree's edit can pull rlibs out from under a running gate step (#258). Third-party deps stay shared.
+export CARGO_SHARE_WORKSPACE_UNITS := "0"
 
 nsh := justfile_directory() / ".tools/bin/nsh"
 # The flow sets VV_XTASK to the binary its build-xtask step made, so audits never wait on another step's Cargo
@@ -59,6 +62,11 @@ plan view="pr" *args:
 [group('flow')]
 status:
     cargo xtask flow status
+
+# What the last run rebuilt, step by step, and why each step ran.
+[group('flow')]
+explain:
+    cargo xtask flow explain
 
 # One step's log from the last run.
 [group('flow')]
@@ -377,10 +385,6 @@ package-alpha:
 [group('release')]
 package-alpha-dmg:
     vpx scripts/release/package.ts --profile alpha --fast --no-zip
-
-[group('release')]
-branding-dmg:
-    vpx scripts/gen/mac-branding.ts --dmg-only
 
 [group('release')]
 update-check:

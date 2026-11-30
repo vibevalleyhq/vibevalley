@@ -1,9 +1,8 @@
 // Acceptance for the Rust-first contract (docs/subsystems/foundation.md): every shape, endpoint, host op and frame is
 // declared once in Rust and reaches TypeScript only as generated code; the desktop bridge is trusted and never decoded
 // again; Zod runs only where a value comes from outside the process. Each rule below either holds at zero or is a
-// ratchet that may only go down. `vpx scripts/audit/ssot.ts` prints the report; `--json` prints it as JSON; `--full`
-// also runs the generators' --check so a stale generated file fails here too.
-import { execFileSync } from "node:child_process";
+// ratchet that may only go down. `vpx scripts/audit/ssot.ts` prints the report; `--json` prints it as JSON. Whether
+// generated files are current is the gen-*-check atoms' job (justfile), not this audit's.
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
@@ -329,26 +328,9 @@ export function coverage() {
   };
 }
 
-const GENERATOR_CHECKS: readonly (readonly [string, readonly string[]])[] = [
-  ["just", ["gen-protocol-check"]],
-  ["just", ["gen-i18n-check"]],
-  ["just", ["gen-primitives-check"]],
-  ["just", ["gen-capabilities-check"]],
-];
-
 function main(argv: readonly string[]) {
   const verdicts = judge();
-  const stale: string[] = [];
-  if (argv.includes("--full")) {
-    for (const [cmd, args] of GENERATOR_CHECKS) {
-      try {
-        execFileSync(cmd, args, { cwd: root, stdio: "pipe" });
-      } catch {
-        stale.push(`${cmd} ${args.join(" ")}`);
-      }
-    }
-  }
-  const report = { verdicts, coverage: coverage(), stale };
+  const report = { verdicts, coverage: coverage() };
   if (argv.includes("--json")) {
     console.log(JSON.stringify(report, null, 2));
   } else {
@@ -365,9 +347,8 @@ function main(argv: readonly string[]) {
     console.log(
       `\ngenerated from Rust: ${c.generatedTypes} types, ${c.generatedCodecs} codecs, ${c.typedOps} typed ops (${c.typedHostOps} host); hand-written protocol files: ${c.handProtocolFiles}`,
     );
-    for (const s of stale) console.log(`FAIL generated files are stale: ${s}`);
   }
-  if (verdicts.some((v) => !v.ok) || stale.length > 0) process.exitCode = 1;
+  if (verdicts.some((v) => !v.ok)) process.exitCode = 1;
 }
 
 if (import.meta.main) main(process.argv.slice(2));

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Args, Subcommand};
 
-use record::{History, RunReport, Status, flow_dir, format_secs};
+use record::{History, RunReport, Status, flow_dir, format_secs, lock_hash};
 use step::{Lane, StepId};
 use view::View;
 
@@ -28,6 +28,8 @@ pub enum FlowCmd {
     Plan(RunArgs),
     /// Summarize the last run.
     Status,
+    /// What the last run rebuilt, step by step.
+    Explain,
     /// Print one step's log from the last run.
     Log { recipe: String },
 }
@@ -57,6 +59,7 @@ pub fn run(root: &Path, cmd: FlowCmd) -> Result<i32, String> {
         FlowCmd::Run(args) => run_view(root, &args),
         FlowCmd::Plan(args) => plan(root, &args),
         FlowCmd::Status => status(root),
+        FlowCmd::Explain => explain(root),
         FlowCmd::Log { recipe } => log(root, &recipe),
     }
 }
@@ -99,8 +102,8 @@ fn preflight(root: &Path, steps: &[(StepId, Vec<String>)]) -> Result<(), String>
     Ok(())
 }
 
-fn cargo_version(root: &Path) -> String {
-    Command::new("cargo")
+fn version_of(root: &Path, program: &str) -> String {
+    Command::new(program)
         .arg("-V")
         .current_dir(root)
         .output()
@@ -118,7 +121,7 @@ fn run_view(root: &Path, args: &RunArgs) -> Result<i32, String> {
     let run_id = format!("{}-{stamp}", args.view.name());
     let dir = flow.join(&run_id);
     fs::create_dir_all(&dir).map_err(|e| format!("flow: cannot create {}: {e}", dir.display()))?;
-    let cargo = cargo_version(root);
+    let cargo = version_of(root, "cargo");
 
     eprintln!(
         "flow {} · {} steps · {}{}",
@@ -144,6 +147,8 @@ fn run_view(root: &Path, args: &RunArgs) -> Result<i32, String> {
         run: run_id,
         view: args.view.name().to_owned(),
         cargo,
+        rustc: version_of(root, "rustc"),
+        lock: lock_hash(root),
         passed,
         wall_secs: wall.as_secs_f64(),
         steps: outcome.steps,
@@ -265,6 +270,56 @@ fn status(root: &Path) -> Result<i32, String> {
         println!("  {:<26} {:>8}  {mark}", s.recipe, format_secs(Duration::from_secs_f64(s.secs)));
     }
     Ok(i32::from(!report.passed))
+}
+
+fn explain(root: &Path) -> Result<i32, String> {
+    let report = RunReport::read_last(root)?;
+    println!("{} · {} · {}", report.run, if report.passed { "passed" } else { "FAILED" }, report.cargo);
+    let prev = RunReport::read_before(root, &report.run);
+    // Why a step rebuilt dependencies, most specific cause first: a changed toolchain or lockfile, or this step not
+    // finishing last time (stopped by a failure elsewhere), before blaming the Cargo cache.
+    let why_deps = |recipe: &str| match &prev {
+        None => "dependencies rebuilt; there is no earlier run to compare with".to_owned(),
+        Some(p) if p.rustc.is_empty() => "dependencies rebuilt; the earlier run did not record its toolchain".to_owned(),
+        Some(p) if p.rustc != report.rustc => format!("dependencies rebuilt: the toolchain changed ({} → {})", p.rustc, report.rustc),
+        Some(p) if p.lock != report.lock => "dependencies rebuilt: Cargo.lock changed since the run before".to_owned(),
+        Some(p) => match p.steps.iter().find(|s| s.recipe == recipe).map(|s| &s.status) {
+            Some(Status::Passed) => {
+                "dependencies rebuilt although this step passed last time with the same Cargo.lock and toolchain: the Cargo cache evicted them".to_owned()
+            }
+            Some(_) => format!(
+                "dependencies rebuilt: this step did not finish in the run before ({}), so it went on building",
+                p.run
+            ),
+            None => format!("dependencies rebuilt: the run before ({}) did not run this step", p.run),
+        },
+    };
+    let mut cargo_secs = 0.0;
+    for s in &report.steps {
+        let deps = s.compiled.iter().filter(|c| c.starts_with("dep:")).count();
+        let own: Vec<&str> = s.compiled.iter().filter(|c| !c.starts_with("dep:")).map(String::as_str).collect();
+        if s.compiled.is_empty() {
+            continue;
+        }
+        cargo_secs += s.secs;
+        println!(
+            "  {:<22} {:>8}  rebuilt {} crates ({deps} dependencies){}",
+            s.recipe,
+            format_secs(Duration::from_secs_f64(s.secs)),
+            s.compiled.len(),
+            if own.is_empty() { String::new() } else { format!(": {}", own.join(", ")) }
+        );
+        if deps > 0 {
+            println!("  {:<22} {:>8}  {}", "", "", why_deps(&s.recipe));
+        }
+    }
+    println!(
+        "\nsteps that compiled took {} of the {} run; each step was selected by the `{}` view",
+        format_secs(Duration::from_secs_f64(cargo_secs)),
+        format_secs(Duration::from_secs_f64(report.wall_secs)),
+        report.view
+    );
+    Ok(0)
 }
 
 fn log(root: &Path, recipe: &str) -> Result<i32, String> {
