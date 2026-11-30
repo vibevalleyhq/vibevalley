@@ -140,7 +140,11 @@ impl IslandState {
                 target: None,
                 error: (!act.text.trim().is_empty()).then(|| act.text.trim().to_string()),
             },
-            SessionEventType::MemoryRecalled | SessionEventType::ToolResult | SessionEventType::LlmUsage | SessionEventType::ContextCompacted | SessionEventType::HookNotice => return,
+            SessionEventType::MemoryRecalled
+            | SessionEventType::ToolResult
+            | SessionEventType::LlmUsage
+            | SessionEventType::ContextCompacted
+            | SessionEventType::HookNotice => return,
         };
         self.live_sessions.insert(ev.id.clone(), next);
     }

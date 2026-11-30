@@ -200,7 +200,9 @@ pub fn wikilink_segments(text: &str) -> Vec<WikiSegment> {
                     }
                     plain.push_str(&rest[..start]);
                     if !plain.is_empty() {
-                        out.push(WikiSegment::Text { text: std::mem::take(&mut plain) });
+                        out.push(WikiSegment::Text {
+                            text: std::mem::take(&mut plain),
+                        });
                     }
                     let (target, alias) = match inner.split_once('|') {
                         Some((left, right)) => (left.trim(), Some(right.trim()).filter(|s| !s.is_empty()).map(str::to_owned)),
@@ -261,7 +263,9 @@ mod tests {
         let wikis: Vec<(&str, Option<&str>, bool, Option<EntityKind>)> = segs
             .iter()
             .filter_map(|s| match s {
-                WikiSegment::Wiki { target, alias, embed, link, .. } => Some((target.as_str(), alias.as_deref(), *embed, link.as_ref().map(|l| l.kind))),
+                WikiSegment::Wiki {
+                    target, alias, embed, link, ..
+                } => Some((target.as_str(), alias.as_deref(), *embed, link.as_ref().map(|l| l.kind))),
                 WikiSegment::Text { .. } => None,
             })
             .collect();
@@ -283,7 +287,12 @@ mod tests {
         let path = format!("{}/../protocol/golden/wikilinks.json", env!("CARGO_MANIFEST_DIR"));
         let golden: serde_json::Map<String, serde_json::Value> = SHARED_INPUTS
             .iter()
-            .map(|input| ((*input).to_owned(), serde_json::to_value(super::wikilink_segments(input)).expect("segments json")))
+            .map(|input| {
+                (
+                    (*input).to_owned(),
+                    serde_json::to_value(super::wikilink_segments(input)).expect("segments json"),
+                )
+            })
             .collect();
         let golden = serde_json::Value::Object(golden);
         if std::env::var_os("VIBEVALLEY_WRITE_GOLDENS").is_some() {

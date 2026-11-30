@@ -143,7 +143,7 @@ test("historyKey tracks board seq and non-session issue status changes", () => {
   expect(historyKey(undefined, [])).toBe("");
 });
 
-test("cardMove allows dragging across all 6 status lanes while keeping backlog->todo dispatch as start", () => {
+test("cardMove allows dragging across all 6 status lanes; backlog->todo is a plain move until an agent is assigned", () => {
   const backlogCard: BoardCard = {
     kind: "todo",
     id: "i-todo",
@@ -152,7 +152,8 @@ test("cardMove allows dragging across all 6 status lanes while keeping backlog->
   };
   expect(cardMove(backlogCard, "done")).toBe("complete");
   expect(cardMove(backlogCard, "canceled")).toBe("drop");
-  expect(cardMove(backlogCard, "todo")).toBe("start");
+  // The golden move table is for an unassigned issue: todo only changes lane (the server says "start" once an agent is assigned).
+  expect(cardMove(backlogCard, "todo")).toBe("track");
   expect(cardMove(backlogCard, "in_progress")).toBe("track");
   expect(cardMove(backlogCard, "in_review")).toBe("track");
 

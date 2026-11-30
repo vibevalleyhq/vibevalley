@@ -13079,6 +13079,10 @@
                 "to": "in_review"
               },
               {
+                "does": "complete",
+                "to": "done"
+              },
+              {
                 "does": "cancel",
                 "to": "canceled"
               }
@@ -14326,6 +14330,10 @@
             {
               "does": "track",
               "to": "in_review"
+            },
+            {
+              "does": "complete",
+              "to": "done"
             },
             {
               "does": "cancel",

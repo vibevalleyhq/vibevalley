@@ -1093,12 +1093,14 @@ export function BaseView(props: BaseViewProps) {
                                       <View
                                         role="button"
                                         testID={`base-summary-cell-${col().id}`}
-                                        class="group h-6 w-full justify-center rounded-sm px-1.5 hover:bg-hover"
+                                        class="group relative h-6 w-full justify-center rounded-sm px-1.5 hover:bg-hover focus-visible:bg-hover"
                                       >
                                         <If
                                           when={sum()}
                                           else={
-                                            <Text class="truncate text-2xs text-faint opacity-0 group-hover:opacity-100">{t("web.note.base.addSummary")}</Text>
+                                            <Text class="absolute inset-x-1.5 truncate text-2xs text-faint opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
+                                              {t("web.note.base.addSummary")}
+                                            </Text>
                                           }
                                         >
                                           {(res) => (
