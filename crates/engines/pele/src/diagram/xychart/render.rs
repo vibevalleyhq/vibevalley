@@ -430,8 +430,8 @@ pub fn render_xychart(model: &XyChartModel, ctx: &RenderContext<'_>) -> Result<R
                 let offset = ((bar_idx as f64) - ((bars - 1) as f64) / 2.0) * thickness - (thickness - gap) / 2.0;
                 bar_idx += 1;
                 let mut rects = String::new();
-                for i in 0..n {
-                    let Some(value) = finite(plot.data[i].1) else { continue };
+                for (i, point) in plot.data.iter().take(n).enumerate() {
+                    let Some(value) = finite(point.1) else { continue };
                     let c = place(i, n);
                     let v = clamp01(scale(value));
                     let from = base.min(v);

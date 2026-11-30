@@ -36,10 +36,10 @@ loom = ["dep:loom", "vibevalley-kit/loom"]
 
 [dependencies]
 arc-swap = { workspace = true }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+axum = { workspace = true }
 backon = { workspace = true }
 base64 = { workspace = true }
-crc32fast = "1.5.5"
+crc32fast = "1.5.6"
 flate2 = "1.1.11"
 futures-util = { workspace = true }
 hex = { workspace = true }
@@ -89,5 +89,4 @@ zip = { workspace = true }
 reqwest = { workspace = true, features = ["blocking"] }
 sqlx = { workspace = true, features = ["runtime-tokio"] }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["test-util"] }
 vibevalley-server = { path = ".", features = ["fake"] }

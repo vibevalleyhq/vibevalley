@@ -6,13 +6,13 @@ license.workspace = true
 
 [dependencies]
 alacritty_terminal = { workspace = true }
-libc = "0.2.191"
+libc = { workspace = true }
 percent-encoding = { workspace = true }
 portable-pty = "0.9.0"
 serde = { workspace = true }
 thiserror = { workspace = true }
-unicode-segmentation = "1.13.3"
-unicode-width = "0.2.3"
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

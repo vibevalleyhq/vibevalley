@@ -11,11 +11,11 @@ name = "suite"
 path = "tests/suite.rs"
 
 [dependencies]
-indexmap = "2.14.2"
+indexmap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
 regex = { workspace = true }
 roxmltree = "0.21.2"
-usvg = { version = "0.46.0", default-features = false }
+usvg = { workspace = true }

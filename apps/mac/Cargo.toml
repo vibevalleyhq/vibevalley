@@ -19,15 +19,15 @@ vibevalley-server = { version = "0.1.0", path = "../../crates/server" }
 vibevalley-diorama = { version = "0.1.0", path = "crates/diorama" }
 vibevalley-terminal = { version = "0.1.0", path = "crates/terminal" }
 vibevalley-workspace = { version = "0.1.0", path = "crates/workspace" }
-gpui = { package = "gpui-fast", version = "0.1.19", default-features = false, features = ["font-kit"] }
-gpui-platform = { package = "gpui-fast-platform", version = "0.1.19", default-features = false, features = ["font-kit"] }
+gpui = { package = "gpui-fast", version = "0.1.20", default-features = false, features = ["font-kit"] }
+gpui-platform = { package = "gpui-fast-platform", version = "0.1.20", default-features = false, features = ["font-kit"] }
 image = { workspace = true }
-indexmap = "2.14.2"
+indexmap = { workspace = true }
 jiff = { workspace = true }
 mimalloc = { workspace = true }
-nsh-base = { version = "0.7.1", default-features = false, features = ["rich-editor"] }
-nsh-engine = { version = "0.7.1", default-features = false }
-nsh-platform-gpui = { version = "0.7.1", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }
+nsh-base = { workspace = true, features = ["rich-editor"] }
+nsh-engine = { version = "0.7.2", default-features = false }
+nsh-platform-gpui = { version = "0.7.2", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -70,26 +70,26 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
   "UNUserNotificationCenter",
 ] }
 hex = { workspace = true }
-libc = "0.2.191"
+libc = { workspace = true }
 quick-xml = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-smallvec = "1.16.5"
+smallvec = "1.16.6"
 subtle = { workspace = true }
-unicode-segmentation = "1.13.3"
+unicode-segmentation = { workspace = true }
 rustybuzz = "0.20.1"
-unicode-width = "0.2.3"
+unicode-width = { workspace = true }
 uuid = { workspace = true }
 zip = { workspace = true }
 
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+axum = { workspace = true }
 backon = { workspace = true }
 parking_lot = { workspace = true }
 rustls = { workspace = true }
-tokio = { workspace = true, features = ["process", "io-util"] }
+tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

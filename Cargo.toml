@@ -36,25 +36,35 @@ license = "Apache-2.0"
 [workspace.dependencies]
 alacritty_terminal = { version = "0.26.0", default-features = false }
 arc-swap = "1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 backon = "1"
 base64 = "0.23.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
 hex = "0.4.3"
 hmac = "0.13.0"
+ignore = "0.4.35"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 imagesize = "0.15.0"
-jiff = { version = "1.0.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "perf-inline"] }
+indexmap = "2.14.2"
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "perf-inline"] }
+libc = "0.2.191"
 loom = "0.7"
-loro = { version = "1.18.0", default-features = false }
+loro = { version = "1.19.1", default-features = false }
 mimalloc = { version = "0.1.52", default-features = false }
+nix = { version = "0.32.0", features = ["process", "signal"] }
+nsh-base = { version = "0.7.2", default-features = false }
+nsh-core = { version = "0.7.2", default-features = false }
 parking_lot = "0.12"
 percent-encoding = "2.3.2"
 png = "0.18.1"
-quick-xml = "0.41.0"
-regex = "1.13.1"
+proptest = "1.12.0"
+quick-xml = "0.42.0"
+regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
+resvg = { version = "0.46.0", default-features = false }
 roxmltree = "0.21.2"
+rquickjs = { package = "quickjs-jit", version = "0.14.2" }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 sea-orm = { version = "2.0.4", default-features = false, features = [
   "macros",
@@ -68,23 +78,28 @@ sea-orm-migration = { version = "2.0.4", default-features = false, features = ["
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-sqlite", "with-json", "with-uuid", "thread-safe"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
-serde_json = "1.0.154"
-sha2 = "0.11.1"
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+sha2 = "0.11.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "derive"] }
 subtle = "2.6.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["fs", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+# Base crates carry one feature set for every member: a member adding its own forks every dependent crate into another build.
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 tokio-util = { version = "0.7.20", features = ["rt", "io", "io-util", "codec"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+ttf-parser = "0.25"
 typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-svg = "0.15.1"
-url = "2.5.8"
-uuid = { version = "1.29.2", features = ["v4", "v7"] }
+unicode-segmentation = "1.13.3"
+unicode-width = "0.2.3"
+url = "2.5.9"
+usvg = { version = "0.46.0", default-features = false }
+uuid = { version = "1.29.3", features = ["v4", "v7"] }
 vibevalley-agent = { path = "crates/agent" }
 vibevalley-kit = { path = "crates/kit" }
 vibevalley-machine = { path = "crates/machine" }
@@ -93,7 +108,7 @@ vibevalley-oar = { path = "crates/oar" }
 vibevalley-typst = { path = "crates/engines/typst" }
 wgpu = "29.0.4"
 which = "8.0.6"
-zip = { version = "9.7.1", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [profile.dev]
 opt-level = 0
