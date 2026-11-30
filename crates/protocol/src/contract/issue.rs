@@ -1392,6 +1392,8 @@ pub struct IssueFilter {
     pub status: Option<IssueStatus>,
     pub text: Option<String>,
     pub repo: Option<String>,
+    /// Keeps issues carrying this tag.
+    pub tag: Option<String>,
     pub limit: Option<i64>,
     pub closed: Option<bool>,
     /// Filters to issues waiting on the user, ordered longest-waiting first.

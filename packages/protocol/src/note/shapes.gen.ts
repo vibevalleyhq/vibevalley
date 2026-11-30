@@ -242,7 +242,12 @@ activePath?: string, slideId?: string, slideIndex?: number, time?: number, activ
  * Creates a new directory-backed note seeded with starter files for `note_type`
  * (and optional initial `content` for the entry file or additional `files`).
  */
-export type NoteRequest = { title: string, noteType: NoteType, parentId?: NoteId, sortOrder?: number, inTree?: boolean, content?: string, files?: Array<NoteFileWriteItem>, announce?: boolean, note?: string, channel?: string, issue?: string, };
+export type NoteRequest = { title: string, noteType: NoteType, parentId?: NoteId, sortOrder?: number, inTree?: boolean, content?: string,
+/**
+ * Markdown the server writes into the type's entry (doc blocks, a base row, a canvas sticky, a media caption);
+ * ignored when `content` or `files` already hold the entry.
+ */
+markdown?: string, files?: Array<NoteFileWriteItem>, announce?: boolean, note?: string, channel?: string, issue?: string, };
 
 export type NoteVersionRequest = { id: NoteId,
 /**
@@ -597,6 +602,17 @@ export type BaseTimelineSpan = { dateColumnId?: string, minMs: number, maxMs: nu
  * A timeline view's projection at both scales, so switching between them asks nothing of the server.
  */
 export type BaseTimeline = { week: BaseTimelineSpan, month: BaseTimelineSpan, };
+
+/**
+ * A date cell's days as a date picker reads them: a text range splits at the first `BASE_DATE_RANGE_SEPARATORS` it
+ * holds; a side that is not `YYYY-MM-DD` is left out.
+ */
+export type BaseDateBounds = { isRange: boolean, start?: string, end?: string, };
+
+/**
+ * The stars a rating column accepts, `min..=max`.
+ */
+export type BaseRatingRange = { min: number, max: number, };
 
 /**
  * One lane of a grouped view. A row dropped on the lane takes `cell` in the group column; an `uncategorized` lane

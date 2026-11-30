@@ -24,7 +24,7 @@ import { api, background, reasonOf } from "../../../infra/api";
 import { playAudio } from "../../../infra/attachmentFile";
 import { useInterval } from "../../../infra/base/timer";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { clampNormalizedRect } from "../doc/mediaAnnotationModel";
+import { storedAnnotationRect } from "../doc/mediaAnnotationModel";
 import { MediaAnnotationOverlay, MediaAnnotationStage } from "../doc/MediaAnnotationOverlay";
 import { saveBase64File, saveTextFile, useNoteDirectory } from "./noteFiles";
 
@@ -372,7 +372,7 @@ export function MediaView(props: MediaViewProps) {
             .join(" "),
         annotations: parseArrayItems(item.annotations, MediaAnnotationRawSchema).map((a) => ({
           id: a.id,
-          rect: clampNormalizedRect(a.rect),
+          rect: storedAnnotationRect(a.rect),
           number: a.number,
           severity: a.severity,
           title: a.title,

@@ -285,6 +285,7 @@ impl Manager {
             let created = Box::pin(self.create_async(
                 maker,
                 &NoteRequest {
+                    markdown: None,
                     title,
                     note_type: NoteType::Doc,
                     parent_id: Some(base_id.to_owned()),
@@ -618,6 +619,7 @@ impl Manager {
             .create_async(
                 maker,
                 &NoteRequest {
+                    markdown: None,
                     title: req.title.clone(),
                     note_type: NoteType::Base,
                     parent_id: req.parent_id.clone(),

@@ -6,8 +6,11 @@ import "@vibevalley/i18n/catalogs";
 import { BaseColumnKindValues, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
 import { parseBoardDocument } from "../WhiteboardView";
-import { baseCellAsText, cleanWikilinkText, columnKindIcon, formatCompactDateCell, parseDateRangeCell, rowTitleOf, timelineViewOf } from "./baseModel";
+import { installBaseCellBridgeStub } from "./baseCellBridgeStub";
+import { columnKindIcon, formatCompactDateCell, timelineViewOf } from "./baseModel";
 import { buildSandboxedHtml } from "./noteFiles";
+
+installBaseCellBridgeStub();
 
 test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
   expect(BaseColumnKindValues).toHaveLength(15);
@@ -24,7 +27,6 @@ test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows
     },
   };
   const rows: BaseRow[] = [firstRow];
-  expect(rowTitleOf(firstRow, "c_title")).toBe("Alpha");
   const tl = timelineViewOf(
     {
       dateColumnId: "c_due",
@@ -40,7 +42,9 @@ test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows
     "c_title",
   );
   expect(tl.dateColumnId).toBe("c_due");
-  expect(tl.bars.map((b) => [b.row.id, b.title])).toEqual([["r1", "Alpha"]]);
+  expect(tl.bars.map((b) => [b.row.id, b.title, b.dateLabel])).toEqual([["r1", "Alpha", "12/1 → 12/4"]]);
+  expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29 → 27/1/3");
+  expect(formatCompactDateCell("2026-11-23")).toBe("2026-11-23");
 
   const board = parseBoardDocument(
     JSON.stringify({ version: 1, grid: "architectural", viewport: { x: 10, y: 20, zoom: 1.5 }, elements: { a: { id: "a", type: "text", label: "Hi" } } }),
@@ -50,17 +54,6 @@ test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows
 
   const html = buildSandboxedHtml(new Map([["structure/index.html", "<!doctype html><html><head></head><body>Hi</body></html>"]]));
   expect(html).toContain("connect-src 'none'");
-
-  expect(parseDateRangeCell("2026-11-23 -> 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
-  // regression: the page once read `→` and ` to ` as ranges the server refuses to store; it splits where the server does.
-  expect(parseDateRangeCell("2026-11-23 .. 2026-11-26")).toEqual({ isRange: true, start: "2026-11-23", end: "2026-11-26" });
-  expect(parseDateRangeCell("2026-11-23 → 2026-11-26").isRange).toBe(false);
-  expect(parseDateRangeCell("2026-11-23 to 2026-11-26").isRange).toBe(false);
-  expect(baseCellAsText({ _tag: "dateRange", start: "2026-11-23", end: "2026-11-23" })).toBe("2026-11-23");
-  expect(formatCompactDateCell("2026-11-23 -> 2026-11-26")).toBe("11/23 → 11/26");
-  expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29 → 27/1/3");
-  expect(formatCompactDateCell("2026-11-23")).toBe("2026-11-23");
-  expect(cleanWikilinkText("Review [[note:note_123|Spec Doc]] and [[issue:iss_1|#4 Bug]]")).toBe("Review Spec Doc and #4 Bug");
 });
 
 test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, and opens 3-mode Row=Page drawer", async () => {
@@ -205,14 +198,6 @@ test("CanvasView, MediaView, CollabToolbar, HistoryPanel, and NoteDirectoryView 
   await app.waitFor("id:note-file-row-structure/base.json");
   await app.press("id:note-file-row-manifest.json");
   await app.waitFor("text:manifest.json");
-});
-
-test("regression: baseCellAsMediaItems preserves data:image URIs intact without splitting at payload commas", async () => {
-  const { baseCellAsMediaItems } = await import("./baseModel");
-  const dataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";
-  expect(baseCellAsMediaItems({ _tag: "text", value: dataUri })).toEqual([dataUri]);
-  expect(baseCellAsMediaItems({ _tag: "text", value: "asset/a.png, asset/b.png" })).toEqual(["asset/a.png", "asset/b.png"]);
-  expect(baseCellAsMediaItems({ _tag: "strings", items: [dataUri, ""] })).toEqual([dataUri]);
 });
 
 test("Base grid selects before editing, column headers open a quick menu, kind changes confirm, and a new row opens its title", async () => {

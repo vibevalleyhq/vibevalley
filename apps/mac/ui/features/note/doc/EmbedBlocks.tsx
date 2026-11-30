@@ -32,11 +32,12 @@ import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { api, reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
+import { coreBridge } from "../../../infra/rich";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { createTypedNote, noteBaseQuery } from "../store";
-import { baseCellAsMediaItems, baseCellAsStrings, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
+import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
-import { buildVisualReviewBaseDocument, filterIssuesForList, resolveIssueRef } from "./docOps";
+import { buildVisualReviewBaseDocument, resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
 import { MediaAnnotationStage } from "./MediaAnnotationOverlay";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
@@ -645,7 +646,7 @@ function renderBaseEmbedCell(
 ) {
   const raw = baseCellAsText(cell);
   if (col.kind === "media") {
-    const items = baseCellAsMediaItems(cell);
+    const items = baseCellItems(cell);
     const primarySrc = items[0] ?? "";
     const extraCount = Math.max(0, items.length - 1);
     return (
@@ -708,7 +709,7 @@ function renderBaseEmbedCell(
     );
   }
   if (col.kind === "multiSelect") {
-    const items = baseCellAsStrings(cell).map((val) => findSelectOption(col, val)?.label ?? val);
+    const items = baseCellItems(cell).map((val) => findSelectOption(col, val)?.label ?? val);
     return <Text class="truncate text-2xs text-ink">{items.join(", ") || "—"}</Text>;
   }
   if (col.kind === "checkbox") {
@@ -1251,13 +1252,8 @@ export function IssueListBlockView(props: {
   readonly onOpenIssue: (id: IssueId) => void;
 }) {
   const editing = signal(false);
-  const matched = computed(() =>
-    filterIssuesForList(props.issues, {
-      repo: props.block.repo,
-      status: props.block.status,
-      tag: props.block.tag,
-      limit: props.block.limit,
-    }),
+  const matched = computed(
+    () => coreBridge()?.issueListIssues?.([...props.issues], props.block.repo, props.block.status, props.block.tag, props.block.limit) ?? [],
   );
 
   return (

@@ -4,7 +4,10 @@
 
 use nsh_core::prelude::module;
 use vibevalley_core::{compare, note, trajectory};
-use vibevalley_protocol::{BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, IssueRef, SessionEventType};
+use vibevalley_protocol::{
+    BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue,
+    IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType,
+};
 
 use crate::wire::Wire;
 
@@ -48,5 +51,67 @@ impl VvCore {
     /// Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`.
     pub fn markdown_to_blocks(markdown: String) -> Wire<Vec<DocBlock>> {
         Wire(note::doc::markdown_to_blocks(&markdown))
+    }
+
+    /// Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`.
+    pub fn blocks_to_markdown(blocks: Wire<Vec<DocBlock>>) -> String {
+        note::doc::blocks_to_markdown(&blocks.0)
+    }
+
+    /// The issues a doc `issueList` block with these fields shows.
+    pub fn issue_list_issues(
+        issues: Wire<Vec<Issue>>,
+        repo: Option<String>,
+        status: Option<String>,
+        tag: Option<String>,
+        limit: Option<u32>,
+    ) -> Wire<Vec<Issue>> {
+        Wire(note::doc::issue_list_issues(
+            &issues.0,
+            repo.as_deref(),
+            status.as_deref(),
+            tag.as_deref(),
+            limit,
+        ))
+    }
+
+    /// A base cell as display text; no cell is `""`.
+    pub fn base_cell_text(cell: Option<Wire<BaseCellValue>>) -> String {
+        cell.map(|c| note::base::cell_as_text(&c.0)).unwrap_or_default()
+    }
+
+    /// A base cell as a number; a cell that holds none is 0.
+    pub fn base_cell_number(cell: Option<Wire<BaseCellValue>>) -> f64 {
+        cell.and_then(|c| note::base::cell_as_number(&c.0)).filter(|n| n.is_finite()).unwrap_or(0.0)
+    }
+
+    /// The values a multi-select or media cell holds.
+    pub fn base_cell_items(cell: Option<Wire<BaseCellValue>>) -> Vec<String> {
+        cell.map(|c| note::base::cell_items(&c.0)).unwrap_or_default()
+    }
+
+    /// The days a date cell's text names.
+    pub fn base_date_bounds(text: String) -> Wire<BaseDateBounds> {
+        Wire(note::base::date_bounds(&text))
+    }
+
+    /// The stars a rating column with these constraints accepts.
+    pub fn base_rating_range(constraints: Option<Wire<BaseColumnConstraints>>) -> Wire<BaseRatingRange> {
+        Wire(note::base::rating_range(constraints.as_ref().map(|c| &c.0)))
+    }
+
+    /// A row's name: its cell in the title column, else its id.
+    pub fn base_row_title(row: Wire<BaseRow>, title_column_id: Option<String>) -> String {
+        note::base::row_title(&row.0, title_column_id.as_deref())
+    }
+
+    /// An annotation rect clamped into the image as the server stores it.
+    pub fn normalize_annotation_rect(rect: Wire<MediaAnnotationRect>) -> Wire<MediaAnnotationRect> {
+        Wire(note::annotation::normalize_rect(rect.0))
+    }
+
+    /// The number a new annotation among `annotations` takes.
+    pub fn next_annotation_number(annotations: Wire<Vec<MediaAnnotation>>) -> u32 {
+        note::annotation::next_annotation_number(&annotations.0)
     }
 }

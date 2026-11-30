@@ -50,7 +50,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 | Notion 工程原语 | VibeValley Note 落地实现 | 核心不变量 |
 |---|---|---|
-| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 24 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown |
+| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 24 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
 | **Collection / DataSource vs View 解耦** | `BaseSheet`（`id`、`name`、`columns`、`rows`）与 `BaseViewConfig`（`id`、`name`、`kind`、`group_by`、`hidden_columns`、`filters`、`sorts`、`summaries`）正交分离 | 同一份 `BaseSheet` 数据源可同时投影为 `table`、`board`、`gallery`、`timeline` 四个视图；切换或新增视图不复制行数据 |
 | **Row = Page** | `BaseRow` 携带 `page_note_id: Option<NoteId>`，指向同空间的 `NoteType::Doc` 子笔记 | 每行既是一条结构化属性记录，也可关联一份完整 24 块 `doc` 页面；侧边 Peek 抽屉同时读写行属性与子页面正文 |
 | **禁止动态 SQL DDL** | 不为用户的每张表执行 `CREATE TABLE` / `ALTER TABLE`；模式与数据统一编码为类型化 `BaseSheet` JSON 存于 `"structure/base.json"` | 新增/重命名/删改列永远是一次文件协同写入与版本号推进，无 Schema 迁移锁表与 SQL 注入面 |
@@ -162,7 +162,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 | **Data & VV** | `preview` | `entry`, `height?`, `title?` | 可交互原型预览块，指向 `"structure/"` 下 HTML 入口，渲染于**无 `allow-same-origin`、`connect-src 'none'` 严格沙箱**内 |
 | **Data & VV** | `baseEmbed` | `noteId`, `sheetId?`, `viewId?` | 内嵌一个 `NoteType::Base` 实时视图；自动向 `entity_link` 写入 `RelationKind::Embed`（`origin = 'parsed'`）边 |
 | **Data & VV** | `issueCard` | `issueId` | 内嵌单张工单实时状态卡片；自动向 `entity_link` 写入 `RelationKind::Embed`（`origin = 'parsed'`）边 |
-| **Data & VV** | `issueList` | `repo?`, `status?`, `tag?`, `limit?` | 动态嵌入工单筛选列表，只读投影 `BoardSlice` 实时状态 |
+| **Data & VV** | `issueList` | `repo?`, `status?`, `tag?`, `limit?` | 动态嵌入工单筛选列表，只读投影 `BoardSlice` 实时状态；挑哪些工单由 Rust `issue_list_issues`（经 `pick_issues` 与 `IssueFilter.tag`）决定：未写状态时只列未关闭的，未写上限时最多 10 张，页面经原生绑定 `issueListIssues` 调它 |
 
 #### 4.2 编辑器交互规范
 
@@ -207,6 +207,8 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 | `NoteRef` | `noteRef` | `NoteRef { noteId }` | 关联其他笔记（由 `stage1-finisher` 补齐协议与链接提取），渲染带 `NoteType` 图标的可跳转胶囊并写入 `entity_link` |
 | `Formula` | `formula` | 投影计算结果（`Text` / `Number` / `Bool` 显示值） | `BaseColumn.formula: Option<String>` 定义表达式，在 `project_base_view` 阶段纯 Rust 确定性求值，不落盘冗余计算列 |
 | `AgentAction` | `agentAction` | `AgentRun { status, summary?, sessionId?, spawnedIssueId?, updatedAt }` | 读 `BaseColumn.agent_config`（`agent_id`、`prompt_template`、`target_column_id`、`spawn_issue_repo`），触发单行或全列批量 Agent 执行 |
+
+单元格怎么读成文字、数字、多值，日期单元格的起止日，评分列的星数，行的名字，都只在 `crates/core/src/note/base.rs`（`cell_as_text`、`cell_as_number`、`cell_items`、`date_bounds`、`rating_range`、`row_title`）；页面经 `vibevalley/rich` 的同步原生绑定（`baseCellText`、`baseCellNumber`、`baseCellItems`、`baseDateBounds`、`baseRatingRange`、`baseRowTitle`）逐格调用，只管排版与紧凑日期等措辞。图片标注同理：存下的标注框经 `normalizeAnnotationRect`（`normalize_rect`）收进图内，新标注编号经 `nextAnnotationNumber`（`next_annotation_number`）取；拖拽中的框保持尺寸、不小于可读大小，属于手势几何，留在页面。
 
 #### 5.2 安全 Rust 公式引擎与 `project_base_view` 投影管线
 
@@ -259,7 +261,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
    - 文档内 `[[issue:<id>]]` 与 `#<number>` 渲染为带工单编号与状态灯的可点击内联胶囊；`issueCard` 与 `issueList` 块将工单实时进度嵌入方案文档。
    - 工单详情页消费 `entity.link.list({ entityKind: "issue", entityId })` 的 `outgoing` 与 `backlinks`，展示关联笔记、反向引用、`discusses` 关联频道与带发现理由的 `origin = 'agent'` 关联胶囊（支持一键移除）。
 4. **频道消息晋升为笔记（Channel promote-to-Note）**：
-   - 频道消息菜单（参考 `apps/mac/ui/features/channel/model/promote.ts` 的草稿构造约定）提供「保存为笔记」操作：默认将消息首行（去除 Markdown 标题前缀）或首附件名作为标题，保留正文与附件引用，并在文末附加引述回链 `> [来自 #<channel> #<seq>](/chat/<channel>?m=<seq>)`；当所选类型为 `doc` 时自动转为结构化 `DocBlock` 序列。
+   - 频道消息菜单（参考 `apps/mac/ui/features/channel/model/promote.ts` 的草稿构造约定）提供「保存为笔记」操作：默认将消息首行（去除 Markdown 标题前缀）或首附件名作为标题，保留正文与附件引用，并在文末附加引述回链 `> [来自 #<channel> #<seq>](/chat/<channel>?m=<seq>)`；保存时页面只把正文作为 `NoteRequest.markdown` 交给 `note.create`，由 Rust `markdown_entry_content`（`crates/core/src/note/starter.rs`）按所选类型写入口文件：`doc` 转为结构化 `DocBlock` 序列，`base` 写一行标题 + 正文，`canvas` 写标题与一张便签，`media` 把正文作为说明。
    - `note.create` 指定 `channel` 且 `announce = true` 时，由 L4 编排层 `NoteWorkflow`（`crates/server/src/orchestration/note.rs`）向源频道投递带版本号的 `NoteCard`，完成「讨论 → 沉淀为结构化笔记 → 派发工单执行 → 写回验收」的完整工作流闭环。
 
 ## 怎么走

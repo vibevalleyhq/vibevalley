@@ -8,10 +8,8 @@ import type { DocBlock, MediaAnnotation } from "@vibevalley/protocol";
 import { createDefaultBlock, insertTableColumnAt, insertTableRowAt, moveTableColumn, moveTableRow, nextTableCellTarget } from "./docOps";
 import {
   buildDocAnnotationIndex,
-  clampNormalizedRect,
   computeContainedImageFrame,
   filterVisibleAnnotations,
-  nextAnnotationNumber,
   normalizedRectToPixels,
   popoverPositionForRect,
   rectFromDragPoints,
@@ -35,14 +33,7 @@ describe("mediaAnnotationModel: normalized geometry, Retina containment, and doc
     expect(retinaFrame).toEqual(wideFrame);
   });
 
-  test("clamps rects, converts drag/click gestures, translates, and flips popovers inside viewport", () => {
-    expect(clampNormalizedRect({ x: 0.95, y: -0.2, w: 0.2, h: 0.001 })).toEqual({
-      x: 0.8,
-      y: 0,
-      w: 0.2,
-      h: 0.025,
-    });
-
+  test("converts drag/click gestures, translates, and flips popovers inside viewport", () => {
     const frame = { offsetX: 100, offsetY: 50, width: 400, height: 200 };
     const clickPin = rectFromDragPoints(300, 150, 302, 151, frame);
     expect(clickPin.w).toBe(0.06);
@@ -60,12 +51,11 @@ describe("mediaAnnotationModel: normalized geometry, Retina containment, and doc
     expect(flippedLeftPop.left).toBe(192);
   });
 
-  test("assigns sequential numbers, filters visibility, resolves severity tokens, and indexes doc blocks", () => {
+  test("filters visibility, resolves severity tokens, and indexes doc blocks", () => {
     const anns: MediaAnnotation[] = [
       { id: "a1", number: 1, rect: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, severity: "p0", title: "One", status: "open", baseRowId: "r1" },
       { id: "a2", number: 3, rect: { x: 0.5, y: 0.5, w: 0.1, h: 0.1 }, severity: "ux", title: "Two", status: "resolved", baseRowId: "r2" },
     ];
-    expect(nextAnnotationNumber(anns)).toBe(4);
     expect(filterVisibleAnnotations(anns, false, false).length).toBe(0);
     expect(filterVisibleAnnotations(anns, true, true).map((a) => a.id)).toEqual(["a1"]);
     expect(severityVisualOf("p0").token).toBe("berry");

@@ -8,6 +8,8 @@ import {
 } from "@vibevalley/protocol";
 import { visitBlocks } from "@vibevalley/protocol/rules";
 
+import { coreBridge } from "../../../infra/rich";
+
 export interface ContainedImageFrame {
   readonly offsetX: number;
   readonly offsetY: number;
@@ -60,8 +62,11 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-/** Clamps a normalized [0..1] rect so it stays fully within image bounds with a minimum legible footprint. */
-export function clampNormalizedRect(rect: MediaAnnotationRect): MediaAnnotationRect {
+/**
+ * Fits a rect being drawn or dragged inside the image: it keeps its size while it moves and never shrinks below a
+ * legible box. The server's `normalize_rect` clamps it again on save (see `storedAnnotationRect`).
+ */
+function fitDraggedRect(rect: MediaAnnotationRect): MediaAnnotationRect {
   const w = Math.max(MIN_NORM_SIZE, Math.min(1, Number.isFinite(rect.w) ? rect.w : DEFAULT_PIN_SIZE));
   const h = Math.max(MIN_NORM_SIZE, Math.min(1, Number.isFinite(rect.h) ? rect.h : DEFAULT_PIN_SIZE));
   const x = Math.max(0, Math.min(1 - w, Number.isFinite(rect.x) ? rect.x : 0));
@@ -102,7 +107,7 @@ export function computeContainedImageFrame(
 
 /** Converts a normalized [0..1] rect to pixel coordinates inside the container. */
 export function normalizedRectToPixels(rect: MediaAnnotationRect, frame: ContainedImageFrame): PixelRect {
-  const safe = clampNormalizedRect(rect);
+  const safe = fitDraggedRect(rect);
   return {
     left: Math.round(frame.offsetX + safe.x * frame.width),
     top: Math.round(frame.offsetY + safe.y * frame.height),
@@ -121,7 +126,7 @@ export function rectFromDragPoints(startX: number, startY: number, endX: number,
   if (dx < CLICK_DRAG_THRESHOLD_PX && dy < CLICK_DRAG_THRESHOLD_PX) {
     const cx = clamp01((startX - frame.offsetX) / fw);
     const cy = clamp01((startY - frame.offsetY) / fh);
-    return clampNormalizedRect({
+    return fitDraggedRect({
       x: cx - DEFAULT_PIN_SIZE / 2,
       y: cy - DEFAULT_PIN_SIZE / 2,
       w: DEFAULT_PIN_SIZE,
@@ -134,7 +139,7 @@ export function rectFromDragPoints(startX: number, startY: number, endX: number,
   const x1 = clamp01((Math.max(startX, endX) - frame.offsetX) / fw);
   const y1 = clamp01((Math.max(startY, endY) - frame.offsetY) / fh);
 
-  return clampNormalizedRect({
+  return fitDraggedRect({
     x: x0,
     y: y0,
     w: Math.max(MIN_NORM_SIZE, x1 - x0),
@@ -144,10 +149,10 @@ export function rectFromDragPoints(startX: number, startY: number, endX: number,
 
 /** Translates a normalized rect by a pixel delta within the contained image frame, clamped to [0..1]. */
 export function translateNormalizedRect(rect: MediaAnnotationRect, dxPx: number, dyPx: number, frame: ContainedImageFrame): MediaAnnotationRect {
-  const safe = clampNormalizedRect(rect);
+  const safe = fitDraggedRect(rect);
   const fw = Math.max(1, frame.width);
   const fh = Math.max(1, frame.height);
-  return clampNormalizedRect({
+  return fitDraggedRect({
     x: safe.x + dxPx / fw,
     y: safe.y + dyPx / fh,
     w: safe.w,
@@ -224,12 +229,14 @@ export function severityVisualOf(severity: MediaAnnotationSeverity): SeverityVis
   }
 }
 
-export function nextAnnotationNumber(annotations: readonly { readonly number: number }[]): number {
-  let max = 0;
-  for (const a of annotations) {
-    if (Number.isFinite(a.number) && a.number > max) max = Math.floor(a.number);
-  }
-  return max + 1;
+/** A stored annotation's rect clamped into the image as the server keeps it (Rust `normalize_rect`). */
+export function storedAnnotationRect(rect: MediaAnnotationRect): MediaAnnotationRect {
+  return coreBridge()?.normalizeAnnotationRect?.(rect) ?? rect;
+}
+
+/** The number a new annotation takes (Rust `next_annotation_number`). */
+export function nextAnnotationNumber(annotations: readonly MediaAnnotation[]): number {
+  return coreBridge()?.nextAnnotationNumber?.([...annotations]) ?? 1;
 }
 
 export function filterVisibleAnnotations<T extends { readonly status: MediaAnnotationStatus }>(

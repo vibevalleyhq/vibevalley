@@ -242,6 +242,7 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, raw_args: Value) -> T
     };
     let note_text = non_empty_trimmed(args.note);
     let req = NoteRequest {
+        markdown: None,
         title,
         note_type: args.note_type,
         parent_id: non_empty_trimmed(args.parent_id),
