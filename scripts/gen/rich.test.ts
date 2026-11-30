@@ -76,11 +76,10 @@ describe("crates/rich/src SSOT rich contract generator", () => {
     ]);
 
     const core = contract.modules.find((m) => m.name === "VvCore");
-    expect(core?.fns.find((f) => f.name === "projectChatSession")).toMatchObject({
+    expect(core?.fns.find((f) => f.name === "collapsedStepSummary")).toMatchObject({
       params: [
-        { name: "eventsJson", rustType: "String" },
-        { name: "tokensJson", rustType: "Option<String>" },
-        { name: "defaultWindow", rustType: "f64" },
+        { name: "stepType", rustType: "String" },
+        { name: "body", rustType: "String" },
       ],
       ret: "String",
     });
