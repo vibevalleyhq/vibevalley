@@ -37,10 +37,11 @@
   "emptyList": "No channels yet",
   "runsEntry": "View running sessions",
   "mood": {
-    "idle": "resting",
-    "listening": "listening",
+    "idle": "Idle",
+    "listening": "Online",
     "thinking": "thinking",
-    "speaking": "speaking"
+    "speaking": "speaking",
+    "unavailable": "Unavailable"
   },
   "orchestrator": "Assistant",
   "nobodyOnIt": "No helper is on it now; the thread stays",

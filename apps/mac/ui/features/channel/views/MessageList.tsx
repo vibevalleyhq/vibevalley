@@ -183,7 +183,7 @@ export function MessageList(props: {
   const toLatest = () => log?.scrollToEnd({ animated: true });
 
   const header = () => (
-    <View class="px-4 pt-3">
+    <View class="mx-auto w-full max-w-3xl px-4 pt-3">
       <View class="items-center pb-2">
         <If
           when={hasOlder() && !searching()}
@@ -234,7 +234,7 @@ export function MessageList(props: {
   );
 
   const footer = () => (
-    <View class="px-4 pb-4">
+    <View class="mx-auto w-full max-w-3xl px-4 pb-4">
       <If when={!searching()}>
         <PendingLines channel={id()} messages={said().messages} />
       </If>
@@ -272,7 +272,7 @@ export function MessageList(props: {
         footer={footer()}
       >
         {(item) => (
-          <View class="px-4">
+          <View class="mx-auto w-full max-w-3xl px-4">
             <FeedRow
               item={item()}
               here={id()}

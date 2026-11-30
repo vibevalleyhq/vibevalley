@@ -126,12 +126,13 @@
     "orchestratorRole": "主助手",
     "status": {
       "working": "进行中",
-      "listening": "在听",
-      "resting": "待命",
+      "listening": "在线",
+      "resting": "空闲",
       "done": "已完成",
       "failed": "失败",
       "interrupted": "已中断",
-      "closed": "已结束"
+      "closed": "已结束",
+      "unavailable": "不可用"
     },
     "telemetry": {
       "tokenBreakdown": "输入 {input} · 缓存 {cached} · 输出 {output}",

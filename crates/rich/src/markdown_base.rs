@@ -4,9 +4,12 @@
 //! [`vv_base_markdown`] without a mutual module cycle or unbounded `markdown -> genui -> markdown`
 //! recursion, while top-level [`crate::markdown::VvMarkdown`] layers `CustomNodeKind::GenUi` on top.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 
 use nsh_base::text_view::{
@@ -546,6 +549,7 @@ fn render_custom_node<Emit, GenUi, WidgetFn>(
     node: &CustomNode,
     streaming: bool,
     issue_revision: Prop<u32>,
+    seen_issues: &RefCell<HashSet<u32>>,
     emit: Emit,
     render_genui: &GenUi,
     render_widget: &WidgetFn,
@@ -566,7 +570,8 @@ where
             let Ok(number) = raw_num.parse::<u32>() else {
                 return text(node.text.clone()).into_element();
             };
-            let chip = render_issue_chip(number, issue_revision, move || {
+            let compact = !seen_issues.borrow_mut().insert(number);
+            let chip = render_issue_chip(number, issue_revision, compact, move || {
                 emit(BaseMarkdownEvent::IssuePress(VvIssuePressEvent { number }))
             });
             with_optional_prefix(prefix, chip)
@@ -630,7 +635,14 @@ where
 {
     provide_context(vv_text_view_parts(props.size));
 
-    let options = computed(move || vv_markdown_options(props.streaming.get()));
+    let seen_issues = Rc::new(RefCell::new(HashSet::<u32>::new()));
+    let seen_for_options = Rc::clone(&seen_issues);
+    let seen_for_md = Rc::clone(&seen_issues);
+
+    let options = computed(move || {
+        seen_for_options.borrow_mut().clear();
+        vv_markdown_options(props.streaming.get())
+    });
     let extensions = computed(move || {
         let mentions = props.mentions.get();
         if allow_genui {
@@ -646,7 +658,10 @@ where
     let issue_revision_prop = props.issue_revision;
 
     text_view()
-        .markdown(move || Some(props.text.get()))
+        .markdown(move || {
+            seen_for_md.borrow_mut().clear();
+            Some(props.text.get())
+        })
         .options(options)
         .extensions(extensions)
         .selectable(props.selectable)
@@ -661,7 +676,17 @@ where
             })
         })
         .render_math(move |math: &TextViewMath| render_math_element(&math.tex, math.display, size_prop.get().body_pt(), selectable_prop.get()))
-        .render_custom(move |node: &CustomNode| render_custom_node(node, streaming_prop.get(), issue_revision_prop, emit, &render_genui, &render_widget))
+        .render_custom(move |node: &CustomNode| {
+            render_custom_node(
+                node,
+                streaming_prop.get(),
+                issue_revision_prop,
+                &seen_issues,
+                emit,
+                &render_genui,
+                &render_widget,
+            )
+        })
         .render_code_block(move |block: &CodeBlock| {
             vv_code_block()
                 .code(block.code.clone())

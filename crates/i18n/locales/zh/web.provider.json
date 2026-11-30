@@ -120,6 +120,6 @@
   "voiceDesignHint": "用一句描述生成新的音色。",
   "sceneGroupTitle": "{group} · {capabilities}",
   "addProviderFirst": "先添加模型商",
-  "verifyNeedsKey": "先填入 API Key 再验证",
+  "verifyNeedsKey": "先填入 API 密钥再验证",
   "visionHint": "实时通话里理解摄像头与屏幕画面。"
 }

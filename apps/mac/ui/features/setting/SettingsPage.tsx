@@ -99,7 +99,7 @@ const searchCatalog = (): readonly SettingRowEntry[] => {
 
 const settingRowCatalog = (): readonly Omit<SettingRowEntry, "section">[] => {
   const generalLabel = t("web.setting.nav.generalAppearance");
-  const modelsLabel = t("web.setting.nav.modelsVoice");
+  const modelsLabel = t("web.setting.nav.groupModels");
   const capabilitiesLabel = t("web.setting.nav.capabilities");
   const integrationsLabel = t("web.setting.nav.integrations");
   const aboutLabel = t("web.setting.nav.dataAbout");

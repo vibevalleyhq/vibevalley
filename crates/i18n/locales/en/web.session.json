@@ -126,12 +126,13 @@
     "orchestratorRole": "Assistant",
     "status": {
       "working": "Working",
-      "listening": "Listening",
+      "listening": "Online",
       "resting": "Idle",
       "done": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
-      "closed": "Closed"
+      "closed": "Closed",
+      "unavailable": "Unavailable"
     },
     "telemetry": {
       "tokenBreakdown": "in {input} · cached {cached} · out {output}",

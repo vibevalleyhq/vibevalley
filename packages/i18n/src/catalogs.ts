@@ -699,7 +699,7 @@ export const catalogs = {
       emptyPreview: "暂无消息",
       emptyList: "这里还没有频道",
       runsEntry: "查看执行会话",
-      mood: { idle: "在歇着", listening: "在听", thinking: "在想", speaking: "在说" },
+      mood: { idle: "空闲", listening: "在线", thinking: "在想", speaking: "在说", unavailable: "不可用" },
       orchestrator: "主助手",
       nobodyOnIt: "现在没有执行会话在干，串还留着",
       replies: "{n} 条回复",
@@ -1818,7 +1818,7 @@ export const catalogs = {
         uploading: "正在上传 {name}…",
         remove: "移除附件 {name}",
       },
-      error: { missingApiKey: "未配置模型 API Key，请先在设置中配置后再重试。", goSettings: "去设置" },
+      error: { missingApiKey: "未配置模型 API 密钥，请先在「设置 -> 模型商」中配置后再重试。", goSettings: "去设置" },
       timeline: {
         today: "今天",
         unscheduled: "未排期",
@@ -3371,7 +3371,7 @@ export const catalogs = {
       voiceDesignHint: "用一句描述生成新的音色。",
       sceneGroupTitle: "{group} · {capabilities}",
       addProviderFirst: "先添加模型商",
-      verifyNeedsKey: "先填入 API Key 再验证",
+      verifyNeedsKey: "先填入 API 密钥再验证",
       visionHint: "实时通话里理解摄像头与屏幕画面。",
     },
     "web.remote": {
@@ -3850,7 +3850,16 @@ export const catalogs = {
         openIssue: "看工单",
         openProfile: "看角色",
         orchestratorRole: "主助手",
-        status: { working: "进行中", listening: "在听", resting: "待命", done: "已完成", failed: "失败", interrupted: "已中断", closed: "已结束" },
+        status: {
+          working: "进行中",
+          listening: "在线",
+          resting: "空闲",
+          done: "已完成",
+          failed: "失败",
+          interrupted: "已中断",
+          closed: "已结束",
+          unavailable: "不可用",
+        },
         telemetry: {
           tokenBreakdown: "输入 {input} · 缓存 {cached} · 输出 {output}",
           context: "上下文 {pct}%（{used}/{window}）",
@@ -3967,7 +3976,6 @@ export const catalogs = {
         appearance: "外观",
         providers: "模型商",
         models: "模型分配",
-        modelsVoice: "模型与语音",
         capabilities: "记忆与能力",
         mcp: "MCP 接入",
         remote: "远程访问",
@@ -4191,9 +4199,9 @@ export const catalogs = {
         cliRemove: "移除",
       },
       missing: {
-        deepseekKey: "还没填 DeepSeek 的钥匙",
+        deepseekKey: "还没填 DeepSeek 的 API 密钥",
         mossAccount: "还没有 MOSS 账号",
-        mossKey: "MOSS 账号还没填钥匙",
+        mossKey: "MOSS 账号还没填 API 密钥",
         mossOff: "用到的 MOSS 账号停用了",
         binding: "还没选用哪个账号和模型",
       },
@@ -4588,9 +4596,9 @@ export const catalogs = {
         voicesHint: "保存语音合成连接后自动拉取可用音色",
         voicesCount: "{n} 个可用音色",
         voicesEmpty: "当前连接下暂无可用音色",
-        manageAll: "在「场景策略」中调整模型",
+        manageAll: "在「模型商」中调整模型",
         bindingSummaryTitle: "语音模型绑定概览",
-        bindingSummaryNote: "单一真源：模型与密钥统一由「模型与语音」维护",
+        bindingSummaryNote: "模型与 API 密钥统一由「模型商」维护",
       },
     },
   },
@@ -5321,7 +5329,7 @@ export const catalogs = {
       emptyPreview: "No messages yet",
       emptyList: "No channels yet",
       runsEntry: "View running sessions",
-      mood: { idle: "resting", listening: "listening", thinking: "thinking", speaking: "speaking" },
+      mood: { idle: "Idle", listening: "Online", thinking: "thinking", speaking: "speaking", unavailable: "Unavailable" },
       orchestrator: "Assistant",
       nobodyOnIt: "No helper is on it now; the thread stays",
       replies: "{n, plural, one {# reply} other {# replies}}",
@@ -8619,7 +8627,16 @@ export const catalogs = {
         openIssue: "Open ticket",
         openProfile: "Open profile",
         orchestratorRole: "Assistant",
-        status: { working: "Working", listening: "Listening", resting: "Idle", done: "Done", failed: "Failed", interrupted: "Interrupted", closed: "Closed" },
+        status: {
+          working: "Working",
+          listening: "Online",
+          resting: "Idle",
+          done: "Done",
+          failed: "Failed",
+          interrupted: "Interrupted",
+          closed: "Closed",
+          unavailable: "Unavailable",
+        },
         telemetry: {
           tokenBreakdown: "in {input} · cached {cached} · out {output}",
           context: "Context {pct}% ({used}/{window})",
@@ -8736,7 +8753,6 @@ export const catalogs = {
         appearance: "Appearance",
         providers: "Model Providers",
         models: "Model routing",
-        modelsVoice: "Models & Voice",
         capabilities: "Memory & Capabilities",
         mcp: "MCP Integrations",
         remote: "Remote Access",
@@ -9363,9 +9379,9 @@ export const catalogs = {
         voicesHint: "Loaded from the saved Speech connection",
         voicesCount: "{n} voices available",
         voicesEmpty: "No voices returned by this connection",
-        manageAll: "Adjust models in Scene Policy",
+        manageAll: "Adjust models in Model Providers",
         bindingSummaryTitle: "Active Voice Bindings",
-        bindingSummaryNote: "Single source of truth under Models & Voice",
+        bindingSummaryNote: "Models and API keys are managed under Model Providers",
       },
     },
   },
@@ -10279,6 +10295,7 @@ export interface Messages {
   "web.channel.mood.listening": undefined;
   "web.channel.mood.speaking": undefined;
   "web.channel.mood.thinking": undefined;
+  "web.channel.mood.unavailable": undefined;
   "web.channel.more.copied": undefined;
   "web.channel.more.copyLink": undefined;
   "web.channel.more.jump": undefined;
@@ -13317,6 +13334,7 @@ export interface Messages {
   "web.session.hub.status.interrupted": undefined;
   "web.session.hub.status.listening": undefined;
   "web.session.hub.status.resting": undefined;
+  "web.session.hub.status.unavailable": undefined;
   "web.session.hub.status.working": undefined;
   "web.session.hub.telemetry.context": { readonly pct: string | number; readonly used: string | number; readonly window: string | number };
   "web.session.hub.telemetry.contextCompact": { readonly pct: string | number };
@@ -13644,7 +13662,6 @@ export interface Messages {
   "web.setting.nav.mcp": undefined;
   "web.setting.nav.memory": undefined;
   "web.setting.nav.models": undefined;
-  "web.setting.nav.modelsVoice": undefined;
   "web.setting.nav.profile": undefined;
   "web.setting.nav.providers": undefined;
   "web.setting.nav.remote": undefined;

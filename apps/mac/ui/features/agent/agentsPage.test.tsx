@@ -41,12 +41,12 @@ test("assignWorkerAvatars gives deterministic distinct Papertrails avatars and r
 
 test("agentProblemView projects typed AgentProblem fix targets to settings links without string matching", () => {
   setLocale("zh");
-  expect(agentProblemView({ field: "runtime", level: "error", text: "还没填 DeepSeek 的钥匙", fix: "deepseekKey" })).toEqual({
-    text: "还没填 DeepSeek 的钥匙",
+  expect(agentProblemView({ field: "runtime", level: "error", text: "还没填 DeepSeek 的 API 密钥", fix: "deepseekKey" })).toEqual({
+    text: "还没填 DeepSeek 的 API 密钥",
     fixHref: "/settings/providers",
   });
   expect(agentProblemView({ field: "runtime", level: "error", text: "", fix: "deepseekKey" })).toEqual({
-    text: "还没填 DeepSeek 的钥匙",
+    text: "还没填 DeepSeek 的 API 密钥",
     fixHref: "/settings/providers",
   });
   expect(agentProblemView({ field: "runtime", level: "error", text: "custom error" })).toEqual({ text: "custom error" });
@@ -64,7 +64,7 @@ test("AgentsPage uses unified top bar, renders server-localized API-key readines
   fake.respond("agent.validate", () => [
     {
       id: "laozhou",
-      problems: [{ field: "runtime", level: "error", text: "还没填 DeepSeek 的钥匙", fix: "deepseekKey" }],
+      problems: [{ field: "runtime", level: "error", text: "还没填 DeepSeek 的 API 密钥", fix: "deepseekKey" }],
     },
   ]);
 
@@ -89,7 +89,7 @@ test("AgentsPage uses unified top bar, renders server-localized API-key readines
   expect(app.texts()).toContain("模板库");
 
   // Localized Chinese error text replaces raw English, paired with a direct 去设置 link.
-  expect(app.texts()).toContain("派不出去：还没填 DeepSeek 的钥匙");
+  expect(app.texts()).toContain("派不出去：还没填 DeepSeek 的 API 密钥");
   expect(app.texts().some((line) => line.includes("no DeepSeek API key is set"))).toBe(false);
   expect(app.count("id:agent-card-fix-laozhou")).toBe(1);
 
@@ -192,7 +192,7 @@ test("AgentsPage renders O-XX/W-XX codes, Managed vs External mode badges, and s
   const fake = fakeHost(scenarios.typical, { route: "/agents", locale: "zh" });
   fake.respond("agent.list", () => [...baseAgents, externalTeammate]);
   fake.respond("agent.validate", () => [
-    { id: "laozhou", problems: [{ field: "runtime", level: "error", text: "还没填 DeepSeek 的钥匙", fix: "deepseekKey" }] },
+    { id: "laozhou", problems: [{ field: "runtime", level: "error", text: "还没填 DeepSeek 的 API 密钥", fix: "deepseekKey" }] },
     { id: "antigravity-ide", problems: [{ field: "runtime", level: "error", text: "ignored for external" }] },
   ]);
 

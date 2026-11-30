@@ -308,12 +308,13 @@ export function useThreadOwner(thread: Accessor<Channel>): Accessor<SessionView 
   });
 }
 
-export type OrchestratorMood = "idle" | "listening" | "thinking" | "speaking";
+export type OrchestratorMood = "idle" | "listening" | "thinking" | "speaking" | "unavailable";
 
 const orchestratorSession = (sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR) =>
   sessions?.find((session) => session.orchestrator === true && session.profile === agent);
 
-export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR): OrchestratorMood {
+export function orchestratorMood(sessions: readonly SessionView[] | undefined, agent = DEFAULT_ORCHESTRATOR, ready = true): OrchestratorMood {
+  if (!ready) return "unavailable";
   const phase = orchestratorSession(sessions, agent)?.phase;
   if (!phase || phase._tag === "closed") return "idle";
   if (phase._tag !== "working") return "listening";

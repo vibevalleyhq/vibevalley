@@ -37,10 +37,11 @@
   "emptyList": "这里还没有频道",
   "runsEntry": "查看执行会话",
   "mood": {
-    "idle": "在歇着",
-    "listening": "在听",
+    "idle": "空闲",
+    "listening": "在线",
     "thinking": "在想",
-    "speaking": "在说"
+    "speaking": "在说",
+    "unavailable": "不可用"
   },
   "orchestrator": "主助手",
   "nobodyOnIt": "现在没有执行会话在干，串还留着",

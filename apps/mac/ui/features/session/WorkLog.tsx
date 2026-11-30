@@ -24,6 +24,7 @@ import {
   EMPTY_TRAJECTORY,
   runLabel,
   runTitle,
+  runToolsSummary,
   type RunView,
   spanLabel,
   spansOf,
@@ -80,6 +81,7 @@ export function RunSteps(props: { session: string; run: string | undefined; orch
     };
   };
   const label = () => (props.run ? runLabel(steps(), props.orchestrator ?? false) : undefined);
+  const toolSummaries = () => (props.run ? runToolsSummary(steps()).slice(0, 3) : []);
   return (
     <If when={label()}>
       {(text) => (
@@ -89,7 +91,7 @@ export function RunSteps(props: { session: string; run: string | undefined; orch
             testID="run-steps"
             onPress={() => open.set(!open())}
             accessibilityState={{ expanded: open() }}
-            class={`flex-row items-center gap-1.5 self-start rounded-md border px-2 py-1 ${
+            class={`flex-row flex-wrap items-center gap-1.5 self-start rounded-md border px-2 py-1 ${
               open() ? "border-line bg-hover" : "border-transparent hover:border-line hover:bg-hover"
             }`}
           >
@@ -101,6 +103,16 @@ export function RunSteps(props: { session: string; run: string | undefined; orch
             </View>
             <Icon name="log" size={12} tone="muted" />
             <Text class="text-xs font-medium text-muted tabular-nums">{text()}</Text>
+            <Each of={toolSummaries()} key={(item) => item.name}>
+              {(item) => (
+                <View testID={`run-tool-${item().name}`} class="flex-row items-center gap-1 rounded-sm bg-hover px-1.5 py-px">
+                  <If when={item().failed}>
+                    <View testID={`run-tool-failed-${item().name}`} class="h-1.5 w-1.5 shrink-0 rounded-full bg-berry" />
+                  </If>
+                  <Text class="font-mono text-2xs text-muted">{item().name}</Text>
+                </View>
+              )}
+            </Each>
           </View>
           <If when={open()}>
             <RunClockLog steps={steps()} trajectory={runTrajectory()} />

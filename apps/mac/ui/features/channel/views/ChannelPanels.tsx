@@ -17,6 +17,7 @@ import { api } from "../../../infra/api";
 import { Keyed, useNow } from "../../../infra/base/dom";
 import { channelOf, defaultOf } from "../../../infra/channelMeta";
 import { orchestratorMood, useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
+import { ready, settingsQuery, useQuery } from "../../../infra/query";
 import { Link as A, useRouter } from "../../../infra/router";
 import { useLatest } from "../../../infra/state/atom";
 import { useIntents } from "../../../infra/state/intent";
@@ -38,7 +39,7 @@ import { BarButton, orchestratorMoodLabels } from "./ChannelSidebar";
 import { Composer, FileDrop } from "./Composer";
 import { notifyOptions } from "./Dialogs";
 import { MessageList } from "./MessageList";
-import { Dot, HelperFace, PhaseGlyph, phaseDot, sessionPhaseText } from "./presence";
+import { Dot, HelperFace, orchestratorDotTone, PhaseGlyph, phaseDot, sessionPhaseText } from "./presence";
 
 const bad = (reason: string) => toast(reason, "bad");
 
@@ -107,6 +108,8 @@ export function Pins(props: { channel: Channel; onPick: () => void }) {
 export function Members(props: { channel: Channel }) {
   const collab = useCollabSlice();
   const sessions = useSessionsSlice();
+  const settings = useQuery(settingsQuery);
+  const orchReady = () => ready(settings, undefined)?.readiness.orchestrator?.ready !== false;
   const router = useRouter();
   const act = createAct();
   const now = useNow();
@@ -139,13 +142,13 @@ export function Members(props: { channel: Channel }) {
       </View>
       <Each of={inside()} key={(id) => id}>
         {(id) => {
-          const mood = () => orchestratorMood(sessions()?.sessions, id());
+          const mood = () => orchestratorMood(sessions()?.sessions, id(), orchReady());
           return (
             <View testID={`member-orchestrator-${id()}`} class="flex-row items-center gap-2 rounded-md px-2 py-1.5">
               <View class="relative shrink-0">
                 <OrchestratorFace size={28} agent={id()} />
                 <View class="absolute -right-0.5 -bottom-0.5">
-                  <Dot tone={mood() === "idle" ? "idle" : mood() === "thinking" ? "wheat" : "leaf"} size={6} />
+                  <Dot tone={orchestratorDotTone(mood())} size={6} />
                 </View>
               </View>
               <View class="min-w-0 flex-1">

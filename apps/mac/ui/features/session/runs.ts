@@ -240,6 +240,30 @@ function toolName(tool: string) {
   return at >= 0 && at + 2 < tool.length ? tool.slice(at + 2) : tool;
 }
 
+export interface RunToolSummary {
+  readonly name: string;
+  readonly failed: boolean;
+}
+
+/** Unique tool names used in a run (in first-seen order), flagging any tool with a failed call or result. */
+export function runToolsSummary(steps: readonly SessionEvent[]): readonly RunToolSummary[] {
+  const failedCalls = new Set<number>();
+  for (const s of steps) {
+    if (s.type === "tool/result" && s.ok === false && s.call !== undefined) {
+      failedCalls.add(s.call);
+    }
+  }
+  const byName = new Map<string, boolean>();
+  for (const s of steps) {
+    if (s.type !== "tool/call" || !s.tool) continue;
+    const name = toolName(s.tool);
+    if (!name) continue;
+    const failed = s.ok === false || failedCalls.has(s.seq);
+    byName.set(name, (byName.get(name) ?? false) || failed);
+  }
+  return Array.from(byName, ([name, failed]) => ({ name, failed }));
+}
+
 /** The trajectory's tag for a step; `asked` names what began a run. */
 export function tagOf(step: SessionEvent, asked?: string, issue = false): string {
   const sub = step.under !== undefined;

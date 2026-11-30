@@ -13,6 +13,7 @@ import {
   type SessionView,
 } from "@vibevalley/protocol";
 
+import { runToolsSummary } from "./runs";
 import {
   buildRunEntries,
   filterRunEntries,
@@ -219,6 +220,7 @@ test("buildRunEntries deduplicates orchestrator sessions, sorts active runs firs
 test("runStatusOf maps every RunEntry phase and outcome deterministically", () => {
   const orch = makeAgent(DEFAULT_ORCHESTRATOR, "orchestrator", "老村长");
   expect(runStatusOf({ kind: "orchestrator", id: orch.id, agent: orch, active: false })).toBe("listening");
+  expect(runStatusOf({ kind: "orchestrator", id: orch.id, agent: orch, active: false, ready: false })).toBe("unavailable");
   expect(
     runStatusOf({
       kind: "orchestrator",
@@ -489,4 +491,19 @@ test("supportsManualCompaction and supportsCodeMode gate run actions by runtime 
   };
   expect(supportsManualCompaction(vvClosed, runtimes)).toBe(false);
   expect(supportsCodeMode(vvClosed, runtimes)).toBe(false);
+});
+
+test("runToolsSummary collects unique tool names in order and flags failed tools", () => {
+  const summary = runToolsSummary([
+    { seq: 1, revision: 1, time: 100, type: "tool/call", tool: "mcp__vibevalley__issue_list", input: "{}", text: "", ok: true },
+    { seq: 2, revision: 1, time: 110, type: "tool/call", tool: "mcp__vibevalley__note_get", input: "{}", text: "" },
+    { seq: 3, revision: 1, time: 120, type: "tool/result", call: 2, ok: false, output: "not found", text: "" },
+    { seq: 4, revision: 1, time: 130, type: "tool/call", tool: "mcp__vibevalley__issue_list", input: "{}", text: "", ok: true },
+    { seq: 5, revision: 1, time: 140, type: "tool/call", tool: "bash", input: "{}", text: "", ok: false },
+  ]);
+  expect(summary).toEqual([
+    { name: "issue_list", failed: false },
+    { name: "note_get", failed: true },
+    { name: "bash", failed: true },
+  ]);
 });

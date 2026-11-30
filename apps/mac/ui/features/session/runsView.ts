@@ -21,6 +21,7 @@ export type RunEntry =
       readonly agent: Agent;
       readonly live?: SessionView | undefined;
       readonly active: boolean;
+      readonly ready?: boolean | undefined;
     }
   | {
       readonly kind: "worker";
@@ -33,13 +34,14 @@ export type RunEntry =
       readonly active: boolean;
     };
 
-export type RunStatusBadge = "working" | "listening" | "resting" | "done" | "failed" | "interrupted" | "closed";
+export type RunStatusBadge = "working" | "listening" | "resting" | "done" | "failed" | "interrupted" | "closed" | "unavailable";
 
 export interface BuildRunsInput {
   readonly orchestrators: readonly Agent[];
   readonly sessions: readonly Session[];
   readonly liveSessions: readonly SessionView[];
   readonly issues: readonly Issue[];
+  readonly orchestratorReady?: boolean | undefined;
 }
 
 export interface RunsFilter {
@@ -128,6 +130,7 @@ export function runActivityAt(entry: RunEntry): number {
 export function runStatusOf(entry: RunEntry): RunStatusBadge {
   switch (entry.kind) {
     case "orchestrator": {
+      if (entry.ready === false) return "unavailable";
       const phase = entry.live?.phase;
       if (!phase) return "listening";
       switch (phase._tag) {
@@ -216,6 +219,7 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
       agent,
       ...(live !== undefined ? { live } : {}),
       active: live?.phase._tag === "working",
+      ...(input.orchestratorReady !== undefined ? { ready: input.orchestratorReady } : {}),
     });
   }
 

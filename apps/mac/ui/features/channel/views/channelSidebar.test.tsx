@@ -195,7 +195,7 @@ test("Sidebar only renders channel-readiness-alert when orchestrator readiness i
   expect(missingChat.app.count("id:channel-main >> id:channel-readiness-alert")).toBe(1);
   expect(missingChat.app.count("id:channels-side >> id:channel-readiness-alert")).toBe(0);
   // Warning is shown once in the conversation alert banner, not duplicated in the orchestrator DM preview row.
-  const warnText = "回不了话：还没填 DeepSeek 的钥匙";
+  const warnText = "回不了话：还没填 DeepSeek 的 API 密钥";
   expect(missingChat.app.texts().filter((line) => line === warnText).length).toBe(1);
   expect(missingChat.app.shows("id:channel-row-d-orchestrator >> text:我随时待命")).toBe(true);
   // Rail, sidebar header, and chat tab use unified 频道 terminology.
@@ -351,6 +351,7 @@ test("An empty channel shows no row time, a chat tile avatar, and starters that 
   });
   await fake.pumpUntil(app, () => app.count("id:chat-starters") === 1);
   expect(app.count("id:channel-row-general >> id:channel-avatar-tile")).toBe(1);
+  expect(app.count("id:channel-row-general >> id:channel-avatar-lead")).toBe(0);
   expect(app.shows(`id:channel-row-general >> text:${channelTime(general.at, SCENARIO_NOW)}`)).toBe(false);
 
   await app.press("id:chat-starter-starterFix");

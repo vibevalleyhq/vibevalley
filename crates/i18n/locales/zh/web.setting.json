@@ -58,7 +58,6 @@
     "appearance": "外观",
     "providers": "模型商",
     "models": "模型分配",
-    "modelsVoice": "模型与语音",
     "capabilities": "记忆与能力",
     "mcp": "MCP 接入",
     "remote": "远程访问",
@@ -307,9 +306,9 @@
     "cliRemove": "移除"
   },
   "missing": {
-    "deepseekKey": "还没填 DeepSeek 的钥匙",
+    "deepseekKey": "还没填 DeepSeek 的 API 密钥",
     "mossAccount": "还没有 MOSS 账号",
-    "mossKey": "MOSS 账号还没填钥匙",
+    "mossKey": "MOSS 账号还没填 API 密钥",
     "mossOff": "用到的 MOSS 账号停用了",
     "binding": "还没选用哪个账号和模型"
   },

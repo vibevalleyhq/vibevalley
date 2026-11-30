@@ -97,6 +97,13 @@ export function statusMeta(status: RunStatusBadge): StatusPresentation {
         pillClass: "bg-hover",
         textClass: "text-muted",
       };
+    case "unavailable":
+      return {
+        label: t("web.session.hub.status.unavailable"),
+        dot: "wheat",
+        pillClass: "bg-warn-soft",
+        textClass: "text-warn-ink",
+      };
   }
 }
 
@@ -112,7 +119,9 @@ export function entryName(entry: RunEntry): string {
 export function entrySubtitle(entry: RunEntry): string {
   switch (entry.kind) {
     case "orchestrator":
-      return entry.live?.phaseText || "" || entry.agent.duty || t("web.agent.list.orchestratorLine");
+      if (entry.ready === false) return t("web.session.hub.status.unavailable");
+      if (entry.live?.phase._tag === "working" && entry.live.phaseText) return entry.live.phaseText;
+      return entry.agent.duty || t("web.agent.list.orchestratorLine");
     case "worker":
       if (entry.issue) return entry.issue.title;
       return singleLine(entry.session.brief).trim() || entry.repo || "";

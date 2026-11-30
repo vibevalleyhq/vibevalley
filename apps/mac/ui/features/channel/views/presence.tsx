@@ -7,15 +7,29 @@ import { AgentFace, OrchestratorFace, UserFace } from "../../../design/domain/Fa
 import { Icon, type IconSize } from "../../../design/Icon";
 import { actionIcon, type IconName } from "../../../design/icons";
 import { motionOff } from "../../../design/motion";
+import { Dot, type DotTone as TagDotTone } from "../../../design/Tag";
 import { useAgent } from "../../../infra/agents";
 import { useNow } from "../../../infra/base/dom";
-import { useSession } from "../../../infra/frame";
+import { type OrchestratorMood, useSession } from "../../../infra/frame";
 
 /** A short span: seconds under a minute (at least one), else minutes. */
 const span = (ms: number) =>
   ms < 60_000 ? t("shared.seconds", { n: Math.max(1, Math.round(ms / 1000)) }) : t("shared.minutes", { n: Math.round(ms / 60_000) });
 
-export { Dot } from "../../../design/Tag";
+export { Dot };
+
+export function orchestratorDotTone(mood: OrchestratorMood): TagDotTone {
+  switch (mood) {
+    case "unavailable":
+    case "thinking":
+      return "wheat";
+    case "listening":
+    case "speaking":
+      return "leaf";
+    case "idle":
+      return "idle";
+  }
+}
 
 /** The server's words for what the session is doing, how long it has been quiet filled in by the clock. */
 export function sessionPhaseText(h: SessionView, now: number) {

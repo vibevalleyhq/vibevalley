@@ -11,6 +11,7 @@ import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { type DotTone } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
+import { mix, tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
@@ -22,7 +23,7 @@ import { useRouter } from "../../../infra/router";
 import { runsHref } from "../../session";
 import { useMarkedChat } from "../model/marks";
 import { archivedOf, type ChatFilter, channelName, channelTime, chatPath, directPeerOf, sidebarChannelsOf, unreadTotal, unreadUnder } from "../model/places";
-import { Count, Dot, dutyShort, HelperFace, phaseDot, sessionPhaseText } from "./presence";
+import { Count, Dot, dutyShort, HelperFace, orchestratorDotTone, phaseDot, sessionPhaseText } from "./presence";
 import { switcher } from "./QuickSwitcher";
 
 export const orchestratorMoodLabels: Record<OrchestratorMood, string> = {
@@ -30,7 +31,19 @@ export const orchestratorMoodLabels: Record<OrchestratorMood, string> = {
   listening: t("web.channel.mood.listening"),
   thinking: t("web.channel.mood.thinking"),
   speaking: t("web.channel.mood.speaking"),
+  unavailable: t("web.channel.mood.unavailable"),
 };
+
+const channelAvatarTones = ["accent", "water", "leaf", "wheat", "berry"] as const;
+
+function channelAvatarTone(channel: Channel | undefined) {
+  const seed = channel?.id ?? channel?.name ?? "";
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return channelAvatarTones[hash % channelAvatarTones.length] ?? "accent";
+}
 
 /** A square icon button of the chat's bars (VibeValley's channelIconButtonStyles). */
 export function BarButton(props: {
@@ -71,28 +84,24 @@ export function ChannelAvatar(props: { channel: Channel | undefined; size?: numb
     const id = peerId();
     return id !== undefined && orchestrators().some((a) => a.id === id);
   };
-  const lead = computed((): string | undefined => {
-    const ch = props.channel;
-    if (!ch || ch.type === "direct" || size() < 32) return undefined;
-    const orcIds = new Set(orchestrators().map((a) => a.id));
-    if (ch.orchestrator && orcIds.has(ch.orchestrator)) return ch.orchestrator;
-    return (ch.members ?? []).find((id) => orcIds.has(id));
-  });
+  const badgeTone = () => channelAvatarTone(props.channel);
+  const glyph = () => {
+    const label = channelName(props.channel).replace(/^#/u, "").trim();
+    const first = Array.from(label)[0];
+    return size() >= 32 && first ? `#${first.toUpperCase()}` : "#";
+  };
   return (
     <If
       when={props.channel?.type === "direct"}
       else={
-        <View testID="channel-avatar-tile" class="relative shrink-0" style={{ width: size(), height: size() }}>
-          <View class="h-full w-full items-center justify-center rounded-md bg-ok-soft">
-            <Icon name="chat" size={size() >= 32 ? 18 : 14} tone="ok-ink" />
-          </View>
-          <If when={lead()}>
-            {(agent) => (
-              <View testID="channel-avatar-lead" class="absolute -right-1 -bottom-1 overflow-hidden rounded-full">
-                <OrchestratorFace size={16} agent={agent()} />
-              </View>
-            )}
-          </If>
+        <View
+          testID="channel-avatar-tile"
+          class="relative shrink-0 items-center justify-center rounded-md"
+          style={{ width: size(), height: size(), backgroundColor: mix(badgeTone(), 0.16) }}
+        >
+          <Text class={`font-semibold ${size() >= 32 ? "text-xs" : "text-sm"}`} style={{ color: tone(badgeTone()) }}>
+            {glyph()}
+          </Text>
         </View>
       }
     >
@@ -312,7 +321,7 @@ function ChannelRow(props: {
   const peerAgent = useAgent(peerId);
   const mood = computed((): OrchestratorMood => {
     const id = peerId();
-    return id !== undefined && isOrc() ? orchestratorMood(sessionsSlice()?.sessions, id) : "idle";
+    return id !== undefined && isOrc() ? orchestratorMood(sessionsSlice()?.sessions, id, props.lacks === undefined) : "idle";
   });
   const workerSession = computed((): SessionView | undefined => {
     if (props.channel.type !== "direct" || isOrc()) return undefined;
@@ -323,12 +332,7 @@ function ChannelRow(props: {
   });
   const dotTone = computed((): DotTone | undefined => {
     if (props.channel.type !== "direct") return undefined;
-    if (isOrc()) {
-      if (props.lacks) return "berry";
-      if (mood() === "thinking") return "wheat";
-      if (mood() === "listening" || mood() === "speaking") return "leaf";
-      return "idle";
-    }
+    if (isOrc()) return orchestratorDotTone(mood());
     const session = workerSession();
     return session ? phaseDot(session.phase) : undefined;
   });

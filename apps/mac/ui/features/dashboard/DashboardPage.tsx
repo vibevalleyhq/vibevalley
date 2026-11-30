@@ -43,6 +43,7 @@ function statusDot(badge: RunStatusBadge): DotTone {
       return "leaf";
     case "resting":
     case "interrupted":
+    case "unavailable":
       return "wheat";
     case "failed":
       return "berry";

@@ -254,8 +254,8 @@ pub(crate) fn entity_pill(label: String, test_id: &'static str) -> Text {
         .rounded(px(4.0))
         .bg(AdaptiveUi::HOVER)
         .px(px(5.0))
-        .py(px(1.0))
-        .mx(px(1.5))
+        .py(px(0.0))
+        .mx(px(3.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(AdaptiveUi::INK)
         .tabular_nums()
@@ -272,9 +272,9 @@ fn status_color(tone: IssueStatusTone) -> AdaptiveColor {
     }
 }
 
-/// An inline `#12`: with the issue in the directory (`issue_chip`), its status dot, number and short title, the full
-/// title and status on hover; without it, the bare number. Redraws when `revision` changes.
-pub(crate) fn render_issue_chip<Press>(number: u32, revision: Prop<u32>, on_press: Press) -> Text
+/// An inline `#12`: first occurrence in a message shows status dot, number, and short title; repeated occurrences
+/// show only `#12` with the full title and status on hover. Redraws when `revision` changes.
+pub(crate) fn render_issue_chip<Press>(number: u32, revision: Prop<u32>, compact: bool, on_press: Press) -> Text
 where
     Press: Fn() + 'static,
 {
@@ -282,12 +282,12 @@ where
         let _ = revision.get();
         issue_chip::chip(number)
     };
-    let dot = text(move || if found().is_some() { "● " } else { "" })
+    let dot = text(move || if !compact && found().is_some() { "● " } else { "" })
         .text_size(px(8.0))
         .text_color(move || found().map_or(AdaptiveUi::FAINT, |c| status_color(c.status.spec().tone)));
     let label = text(move || match found() {
-        Some(c) => format!("#{number} {}", c.short_title()),
-        None => format!("#{number}"),
+        Some(c) if !compact => format!("#{number} {}", c.short_title()),
+        _ => format!("#{number}"),
     });
     let hint = text(move || match found() {
         Some(c) => format!("#{number} {} · {}", c.title.trim(), t(&format!("shared.status.{}", c.status.as_str()), &[])),

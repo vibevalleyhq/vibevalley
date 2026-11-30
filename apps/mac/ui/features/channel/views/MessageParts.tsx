@@ -26,6 +26,7 @@ import { Markdown } from "../../../design/Markdown";
 import { MoreMenu } from "../../../design/MoreMenu";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
+import { mix, tone } from "../../../design/tone";
 import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api, background, newSendKey, reasonOf } from "../../../infra/api";
@@ -82,8 +83,8 @@ export function ReplyQuote(props: { channel: string; number: number }) {
   );
 }
 
-/** Past this height a message's words start folded: a helper's long report should not push the conversation away. */
-const foldPx = 360;
+/** Past this height a message's words start folded: aligned to 15 lines of Base markdown (23pt line height). */
+const foldPx = 345;
 
 /** Dispatches a GenUI action emitted inside a channel message: state edits show feedback; explicit actions post a reply. */
 export function handleChannelGenUiAction(m: Pick<ChatMessage, "channel" | "number">, event: Pick<VvGenUiActionEvent, "action" | "payload">): void {
@@ -111,7 +112,7 @@ export function MessageBody(props: { m: ChatMessage }) {
       <If when={props.m.text}>
         <View
           testID={isFolded() ? "message-body-folded" : "message-body"}
-          class={isFolded() ? "overflow-hidden" : ""}
+          class={isFolded() ? "relative overflow-hidden" : ""}
           style={isFolded() ? { maxHeight: foldPx } : undefined}
         >
           <View
@@ -123,6 +124,13 @@ export function MessageBody(props: { m: ChatMessage }) {
           >
             <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(props.m, ev)} />
           </View>
+          <If when={isFolded()}>
+            <View
+              testID="message-body-fade"
+              class="pointer-events-none absolute right-0 bottom-0 left-0 h-8"
+              style={{ backgroundImage: `linear-gradient(to bottom, ${mix("page", 0)}, ${tone("page")})` }}
+            />
+          </If>
         </View>
         <If when={fold() !== "short"}>
           <View
@@ -130,7 +138,7 @@ export function MessageBody(props: { m: ChatMessage }) {
             testID="message-more"
             accessibilityState={{ expanded: isExpanded() }}
             onPress={() => fold.set(isExpanded() ? "folded" : "expanded")}
-            class="mt-0.5 self-start rounded-sm px-1 hover:bg-hover"
+            class="mt-1 self-start rounded-sm px-1 hover:bg-hover"
           >
             <Text class="text-xs text-muted">{isExpanded() ? t("web.base.rich.longLess") : t("web.base.rich.longMore")}</Text>
           </View>

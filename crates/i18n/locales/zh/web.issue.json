@@ -583,7 +583,7 @@
     "remove": "移除附件 {name}"
   },
   "error": {
-    "missingApiKey": "未配置模型 API Key，请先在设置中配置后再重试。",
+    "missingApiKey": "未配置模型 API 密钥，请先在「设置 -> 模型商」中配置后再重试。",
     "goSettings": "去设置"
   },
   "timeline": {

@@ -1,5 +1,5 @@
 {
-  "noKey": "I don't have an active chat model API key yet, so I can't think. Add a provider API key in Settings -> Models & Voice, then tell me again.",
+  "noKey": "I don't have an active chat model API key yet, so I can't think. Add an API key in Settings -> Model Providers, then tell me again.",
   "cannotStart": "I can't start on my side: {why}",
-  "unknownProvider": "Unknown model provider or connection `{configured}`. Configure a connection under Models & Voice -> Model Providers, or use `<connectionId>/<model>`."
+  "unknownProvider": "Unknown model provider or connection `{configured}`. Configure a connection under Settings -> Model Providers, or use `<connectionId>/<model>`."
 }

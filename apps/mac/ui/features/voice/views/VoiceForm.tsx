@@ -80,7 +80,7 @@ function VoiceBindingCard(props: { status: ProviderStatus }) {
       title={t("web.voice.moss.bindingSummaryTitle")}
       note={t("web.voice.moss.bindingSummaryNote")}
       action={
-        <TextLink href="/settings/models" testid="voice-go-models">
+        <TextLink href="/settings/providers" testid="voice-go-models">
           {t("web.voice.moss.manageAll")}
         </TextLink>
       }
