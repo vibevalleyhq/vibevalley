@@ -9,6 +9,7 @@
 | `crates/server/src/context/api.rs` | `LiveVoicePort`、`LiveVoiceLine` 与 `SharedLiveVoice` 窄端口 trait：隔离开服务端具体 `Voice` 实现与桌面宿主（含 `grant`、`start`、`stop`、`heard`、`said`、`moss_line`、`asr_line`、`can_transcribe`、`transcribe_wav_async`、`polish_transcript_async`） |
 | `crates/server/src/voice/` | `Voice`（实现 `LiveVoicePort`）：通话凭据与会话（`grant`、`start`、`stop`、`heard_async`、`said_async`、`speak`）、ASR 听写与转写（`asr_line`、`transcribe_wav_async`、`polish_transcript_async`）、验 MOSS 的 Key（`verify_moss_async`） |
 | `crates/server/src/voice/moss.rs` | MOSS Live 文字帧（`ask_orchestrator` 工具、通话与听写 `session_update`、旁白、验 Key）与批量 WAV 转写（`HttpTranscriber`） |
+| `crates/realtime/src/moss/` | `vibevalley-realtime` 的 MOSS 客户端：MOSS Live 类型化帧（`live.rs`）、`tagged-v1` 二进制帧与 Opus 包表（`frame.rs`）、无 IO 会话状态机 `Session`（`session.rs`：握手顺序、按实际播放发回执、打断时如实报 `played_audio_ms`、工具回合、累计指令额度、续连）、WebSocket 薄连接（`connect.rs`），以及经 `Fetch` 的语音 HTTP（`client.rs`：合成、多人、音色设计、音色、转写、任务、文件）。尚未替换上面两行与 `apps/mac` 的驱动，接入跟踪在 #260 |
 | `crates/server/src/voice/prompt.rs` | 通话与听写里对模型说的话 |
 | `crates/server/src/agent/orchestrator/mod.rs` 的 `answer`、`brief` | 助手这一轮的话除了写进群聊，也通过窄端口交给等着它的那通电话（`Reply`） |
 | `crates/server/src/setting.rs` | `settings.json` 里的语音人设与开场白（`VoiceSettings { persona, greeting }`） |

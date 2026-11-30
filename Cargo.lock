@@ -14002,6 +14002,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-realtime"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "vibevalley-kit",
+]
+
+[[package]]
 name = "vibevalley-rich"
 version = "0.1.0"
 dependencies = [
