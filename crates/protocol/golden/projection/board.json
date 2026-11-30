@@ -14130,7 +14130,14 @@
           "profile": "lab",
           "role": "worker",
           "runs": 0,
-          "runtime": "claude"
+          "runtime": "claude",
+          "telemetry": {
+            "inputTokens": 0,
+            "cacheReadTokens": 0,
+            "outputTokens": 0,
+            "llmRetries": 1,
+            "runErrors": 0
+          }
         },
         {
           "bindings": [],
@@ -14157,7 +14164,14 @@
           "profile": "lab",
           "role": "worker",
           "runs": 1,
-          "runtime": "claude"
+          "runtime": "claude",
+          "telemetry": {
+            "inputTokens": 0,
+            "cacheReadTokens": 0,
+            "outputTokens": 0,
+            "llmRetries": 0,
+            "runErrors": 1
+          }
         }
       ]
     },

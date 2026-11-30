@@ -628,7 +628,7 @@ function HelperGuide(props: { onSow: (agentId: string) => void }) {
   const roleText = helperRole ?? "";
   const isOrchestrator = helperId === "orchestrator";
   const stageHint = (item: Issue) => {
-    if (item.status === "in_review" || item.stage.state === "reviewing") return t("web.farm.helper.reviewReady");
+    if (item.stage.state === "reviewing") return t("web.farm.helper.reviewReady");
     if (item.stage.state === "asking") return t("web.farm.helper.askingYou");
     return t("web.farm.helper.workingOn");
   };
@@ -670,7 +670,7 @@ function HelperGuide(props: { onSow: (agentId: string) => void }) {
               <Key
                 id="helper-open-issue"
                 primary
-                title={item().status === "in_review" || item().stage.state === "reviewing" ? t("web.farm.helper.goReview") : t("web.farm.helper.openIssue")}
+                title={item().stage.state === "reviewing" ? t("web.farm.helper.goReview") : t("web.farm.helper.openIssue")}
                 onPress={() => route(`/issues/${encodeURIComponent(item().id)}`)}
               />
             </Buttons>

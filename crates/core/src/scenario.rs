@@ -1530,6 +1530,118 @@ fn default_media_jobs(now: Millis) -> Vec<MediaJob> {
     ]
 }
 
+fn session_event(seq: i64, time: Millis, r#type: SessionEventType, run: &str, text: &str) -> SessionEvent {
+    SessionEvent {
+        seq,
+        revision: 1,
+        time,
+        r#type,
+        run: Some(run.into()),
+        call: None,
+        under: None,
+        thread_id: None,
+        text: text.into(),
+        action: None,
+        action_text: None,
+        tool: None,
+        input: None,
+        output: None,
+        ok: None,
+        tokens: None,
+        connection: None,
+        permission: None,
+        interaction: None,
+        interaction_resolution: None,
+    }
+}
+
+fn tool_call(seq: i64, time: Millis, run: &str, action: ToolAction, tool: &str, input: &str) -> SessionEvent {
+    SessionEvent {
+        action: Some(action),
+        tool: Some(tool.into()),
+        input: Some(input.into()),
+        action_text: Some(input.into()),
+        ..session_event(seq, time, SessionEventType::ToolCall, run, "")
+    }
+}
+
+/// The log of the session a scenario's run views read (`session.event.list`): one finished run, then for every density
+/// but `minimal` a second run still working; `dense` adds fifty-odd steps to the first run.
+pub fn session_events(density: Density) -> Vec<SessionEvent> {
+    use SessionEventType as T;
+    if density == Density::Empty {
+        return Vec::new();
+    }
+    let now = SCENARIO_NOW;
+    let t0 = now - 3 * MIN_MS;
+    let mut events = vec![
+        session_event(1, t0, T::RunStart, "run-1", ""),
+        session_event(2, t0 + 1_000, T::UserMessage, "run-1", "修好登录过期：过期就回到登录页，说清楚为什么。"),
+        session_event(3, t0 + 2_000, T::AssistantThinking, "run-1", "先检查鉴权中间件和登录跳转。"),
+        tool_call(4, t0 + 4_000, "run-1", ToolAction::ReadFile, "read", "session.ts"),
+        SessionEvent {
+            call: Some(4),
+            output: Some("export function isExpired() {}".into()),
+            ok: Some(true),
+            ..session_event(5, t0 + 5_000, T::ToolResult, "run-1", "")
+        },
+        session_event(6, t0 + 12_000, T::AssistantMessage, "run-1", "已修复过期跳转并补充回归测试。"),
+    ];
+    if density == Density::Dense {
+        for i in 7..=58 {
+            let time = t0 + i * 2_000;
+            events.push(if i % 2 == 0 {
+                session_event(i, time, T::AssistantMessage, "run-1", &format!("第 {i} 步：校验状态与界面性能指标"))
+            } else {
+                tool_call(i, time, "run-1", ToolAction::RunCommand, "bash", &format!("step-{i}"))
+            });
+        }
+    }
+    let next = events.len() as i64 + 1;
+    if density == Density::Minimal {
+        events.push(session_event(next, now - 30_000, T::RunEnd, "run-1", ""));
+    } else {
+        events.extend([
+            session_event(next, now - 45_000, T::RunStart, "run-2", ""),
+            session_event(next + 1, now - 44_000, T::UserMessage, "run-2", "继续运行全量测试并确认耗时。"),
+            tool_call(next + 2, now - 30_000, "run-2", ToolAction::RunCommand, "bash", "vp test run"),
+        ]);
+    }
+    events
+}
+
+/// The `session.event.list` page the server answers for [`session_events`]: the whole log and its trajectory
+/// projection, as `SessionJournal::events_page_async` builds it.
+pub fn session_event_page(density: Density) -> SessionEventPage {
+    let events = session_events(density);
+    let end_ms = events.last().map_or(0, |e| e.time);
+    let trajectory = crate::trajectory::project_trajectory(&events, end_ms);
+    SessionEventPage {
+        oldest_seq: events.first().map(|e| e.seq),
+        newest_seq: events.last().map(|e| e.seq),
+        has_more: false,
+        events,
+        trajectory,
+    }
+}
+
+/// The fixture files a scenario writes under `apps/mac/ui/fixtures/`: each path and its pretty JSON, fields in
+/// contract order. The slice bundle goes to `scenarios/<slug>/state.json` and its run's `session.event.list` page to
+/// `trajectory/<slug>.json`.
+pub fn fixture_files(density: Density) -> [(String, String); 2] {
+    let slug = density.slug();
+    [
+        (
+            format!("scenarios/{slug}/state.json"),
+            serde_json::to_string_pretty(&preset(density)).expect("serialize scenario state"),
+        ),
+        (
+            format!("trajectory/{slug}.json"),
+            serde_json::to_string_pretty(&session_event_page(density)).expect("serialize scenario event page"),
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1880,27 +1992,43 @@ mod tests {
     }
 
     #[test]
+    fn scenario_event_pages_project_their_whole_log() {
+        assert!(session_event_page(Density::Empty).events.is_empty());
+        let minimal = session_event_page(Density::Minimal);
+        assert_eq!(minimal.trajectory.runs.len(), 1);
+        let typical = session_event_page(Density::Typical);
+        assert_eq!(typical.trajectory.runs.len(), 2);
+        assert_eq!(typical.newest_seq, typical.events.last().map(|e| e.seq));
+        let dense = session_event_page(Density::Dense);
+        assert!(dense.events.len() > 50);
+        assert!(
+            dense.trajectory.shown.len() < dense.events.len(),
+            "run bounds and tool results fold into the steps they belong to"
+        );
+    }
+
+    #[test]
     fn committed_scenario_fixtures_match_presets() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/mac/ui/fixtures/scenarios");
-        for density in Density::ALL {
-            let target = root.join(density.slug()).join("state.json");
-            let expected = serde_json::to_value(preset(density)).expect("serialize preset value");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/mac/ui/fixtures");
+        for (name, expected) in Density::ALL.into_iter().flat_map(fixture_files) {
+            let target = root.join(name);
             let raw = std::fs::read_to_string(&target).unwrap_or_else(|e| {
                 panic!(
-                    "missing scenario fixture {} ({e}); run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures/scenarios",
+                    "missing scenario fixture {} ({e}); run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures",
                     target.display()
                 )
             });
             let actual: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
                 panic!(
-                    "invalid scenario fixture {} ({e}); run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures/scenarios",
+                    "invalid scenario fixture {} ({e}); run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures",
                     target.display()
                 )
             });
+            let expected: serde_json::Value = serde_json::from_str(&expected).expect("reparse scenario fixture");
             assert_eq!(
                 actual,
                 expected,
-                "scenario fixture {} is out of date; run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures/scenarios",
+                "scenario fixture {} is out of date; run: cargo run -p vibevalley-core --features scenarios --example export_scenarios -- apps/mac/ui/fixtures",
                 target.display()
             );
         }

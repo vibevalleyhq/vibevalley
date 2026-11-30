@@ -131,7 +131,14 @@ test("DashboardPage omits redundant profile hero card, hides zero pending rows, 
   // When all pending items clear, zero rows collapse to the calm empty note.
   await fake.setSlice(app, "inbox", { ...scenarios.typical.state.inbox, items: [] });
   await fake.pumpUntil(app, () => app.count("id:dashboard-pending-waiting") === 0);
-  await fake.setSlice(app, "board", { ...scenarios.typical.state.board, issues: [] });
+  // An empty board as the server projects it: no issues, and lane counts of zero.
+  const emptyLanes = { backlog: 0, todo: 0, inProgress: 0, inReview: 0, done: 0, canceled: 0 };
+  const typicalBoard = scenarios.typical.state.board;
+  await fake.setSlice(app, "board", {
+    ...typicalBoard,
+    issues: [],
+    boardSummary: { ...typicalBoard.boardSummary, laneCounts: emptyLanes, byIssue: {} },
+  });
   await fake.pumpUntil(app, () => app.count("id:dashboard-pending-empty") === 1);
   expect(app.count("id:dashboard-pending-review")).toBe(0);
   expect(app.count("id:dashboard-pending-todo")).toBe(0);

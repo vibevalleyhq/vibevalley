@@ -5,13 +5,17 @@ import {
   LOCAL_USER_PARTICIPANT,
   type MorningDigest,
   type RetroWindow,
-  type SessionEvent,
   type SessionEventPage,
   type SliceBundle,
 } from "@vibevalley/protocol";
-import { SliceBundle as SliceBundleSchema } from "@vibevalley/protocol/schema";
+import { SessionEventPage as SessionEventPageSchema, SliceBundle as SliceBundleSchema } from "@vibevalley/protocol/schema";
 
-import { scenarioTrajectory } from "../trajectory";
+import denseEvents from "../trajectory/dense.json";
+import edgeEvents from "../trajectory/edge.json";
+import emptyEvents from "../trajectory/empty.json";
+import extremeEvents from "../trajectory/extreme.json";
+import minimalEvents from "../trajectory/minimal.json";
+import typicalEvents from "../trajectory/typical.json";
 import workbenchResponsesJson from "../workbench/responses.json";
 import denseRaw from "./dense/state.json";
 import edgeRaw from "./edge/state.json";
@@ -85,64 +89,6 @@ function emptyDigest(): MorningDigest {
   };
 }
 
-function buildSessionEvents(now: number, working: boolean, dense: boolean): SessionEvent[] {
-  const t0 = now - 3 * MIN_MS;
-  const events: SessionEvent[] = [
-    { seq: 1, revision: 1, time: t0, type: "run/start", run: "run-1", text: "" },
-    { seq: 2, revision: 1, time: t0 + 1_000, type: "user/message", run: "run-1", text: "修好登录过期：过期就回到登录页，说清楚为什么。" },
-    { seq: 3, revision: 1, time: t0 + 2_000, type: "assistant/thinking", run: "run-1", text: "先检查鉴权中间件和登录跳转。" },
-    {
-      seq: 4,
-      revision: 1,
-      time: t0 + 4_000,
-      type: "tool/call",
-      run: "run-1",
-      action: "read_file",
-      tool: "read",
-      input: "session.ts",
-      actionText: "session.ts",
-      text: "",
-    },
-    { seq: 5, revision: 1, time: t0 + 5_000, type: "tool/result", run: "run-1", call: 4, output: "export function isExpired() {}", ok: true, text: "" },
-    { seq: 6, revision: 1, time: t0 + 12_000, type: "assistant/message", run: "run-1", text: "已修复过期跳转并补充回归测试。" },
-  ];
-  if (dense) {
-    for (let i = 7; i <= 58; i++) {
-      events.push({
-        seq: i,
-        revision: 1,
-        time: t0 + i * 2_000,
-        type: i % 2 === 0 ? "assistant/message" : "tool/call",
-        run: "run-1",
-        ...(i % 2 !== 0 ? { action: "run_command" as const, tool: "bash", input: `step-${i}`, actionText: `step-${i}` } : {}),
-        text: i % 2 === 0 ? `第 ${i} 步：校验状态与界面性能指标` : "",
-      });
-    }
-  }
-  if (working) {
-    const seqBase = events.length + 1;
-    events.push(
-      { seq: seqBase, revision: 1, time: now - 45_000, type: "run/start", run: "run-2", text: "" },
-      { seq: seqBase + 1, revision: 1, time: now - 44_000, type: "user/message", run: "run-2", text: "继续运行全量测试并确认耗时。" },
-      {
-        seq: seqBase + 2,
-        revision: 1,
-        time: now - 30_000,
-        type: "tool/call",
-        run: "run-2",
-        action: "run_command",
-        tool: "bash",
-        input: "vp test run",
-        actionText: "vp test run",
-        text: "",
-      },
-    );
-  } else {
-    events.push({ seq: events.length + 1, revision: 1, time: now - 30_000, type: "run/end", run: "run-1", text: "" });
-  }
-  return events;
-}
-
 function buildMessages(density: ScenarioDensity, now: number): ChatMessage[] {
   if (density === "empty") return [];
   const sample = (baseResponses["channel.message.list"] as ChatMessage[] | undefined) ?? [];
@@ -183,18 +129,6 @@ function buildMessages(density: ScenarioDensity, now: number): ChatMessage[] {
   return [...anchored, ...extra];
 }
 
-function eventPage(events: SessionEvent[]): SessionEventPage {
-  const oldestSeq = events[0]?.seq;
-  const newestSeq = events.at(-1)?.seq;
-  return {
-    events,
-    hasMore: false,
-    ...(oldestSeq !== undefined ? { oldestSeq } : {}),
-    ...(newestSeq !== undefined ? { newestSeq } : {}),
-    trajectory: scenarioTrajectory(events),
-  };
-}
-
 function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<string, unknown> {
   const assetsDir = { path: decodeURI(new URL("../../../../../assets", import.meta.url).pathname) };
   const baseSettings = (baseResponses["setting.get"] as Record<string, unknown> | undefined) ?? {};
@@ -226,7 +160,7 @@ function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<str
       "channel.pin.list": [],
       "channel.message.search": [],
       "session.list": [],
-      "session.event.list": eventPage([]),
+      "session.event.list": eventPages.empty,
       "note.list": [],
       "note.suggestion.list": [],
       "library.item.list": [],
@@ -257,7 +191,7 @@ function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<str
     "channel.message.list": messages,
     "channel.pin.list": messages.filter((m) => m.pinned !== undefined),
     "session.list": bundle.sessions.sessions,
-    "session.event.list": eventPage(buildSessionEvents(SCENARIO_NOW, density !== "minimal", density === "dense")),
+    "session.event.list": eventPages[density],
     "library.item.list": [
       {
         attachment: { id: "lib-poster", name: "海报.png", type: "image/png", size: 482_113 },
@@ -278,6 +212,19 @@ function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<str
 function asBundle(raw: unknown): SliceBundle {
   return SliceBundleSchema.parse(raw);
 }
+
+/**
+ * Each scenario's `session.event.list` answer, as the server projects it: `vibevalley_core::scenario::session_event_page`
+ * writes `fixtures/trajectory/<density>.json` (`export_scenarios`), so the trajectory views read a real projection.
+ */
+const eventPages: Record<ScenarioDensity, SessionEventPage> = {
+  empty: SessionEventPageSchema.parse(emptyEvents),
+  minimal: SessionEventPageSchema.parse(minimalEvents),
+  typical: SessionEventPageSchema.parse(typicalEvents),
+  dense: SessionEventPageSchema.parse(denseEvents),
+  extreme: SessionEventPageSchema.parse(extremeEvents),
+  edge: SessionEventPageSchema.parse(edgeEvents),
+};
 
 const rawBundles: Record<ScenarioDensity, SliceBundle> = {
   empty: asBundle(emptyRaw),

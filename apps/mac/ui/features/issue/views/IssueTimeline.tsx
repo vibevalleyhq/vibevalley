@@ -1,7 +1,7 @@
 import { cleanup, computed, List, PanResponder, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { DAY_MS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
+import { DAY_MS, ISSUE_STATUS_SPECS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
 import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
@@ -104,11 +104,11 @@ const scaleOptions = (): { value: TimelineScale; label: string }[] =>
   }));
 
 function barToneOf(row: ScheduledCardRow): Tone {
-  if (row.issue.status === "done") return "leaf";
-  if (row.issue.status === "canceled") return "faint";
+  const spec = ISSUE_STATUS_SPECS[row.issue.status];
+  if (spec.closed) return spec.tone;
   if (row.span.overdue) return "berry";
-  if (row.issue.status === "in_review") return "wheat";
-  if (row.issue.status === "in_progress") return "water";
+  // Work under way keeps its status tone; queued and draft bars take their priority's.
+  if (spec.tone === "wheat" || spec.tone === "water") return spec.tone;
   if (row.issue.priority === "urgent") return "berry";
   if (row.issue.priority === "high") return "wheat";
   return "water";

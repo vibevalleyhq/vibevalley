@@ -207,7 +207,7 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
   const toDone = fake.calls.findLast((c) => c.op === "issue.status.update");
   expect((toDone?.payload as { status?: string } | undefined)?.status).toBe("done");
 
-  expect(app.texts()).toContain(t("web.issue.todo.closedDone"));
+  expect(app.texts()).toContain(t("web.issue.todo.readOnly.done"));
   expect(app.count("id:todo-reopen")).toBe(1);
   await app.press("id:todo-reopen-where");
   await fake.pumpUntil(app, () => app.count("id:todo-reopen-backlog") === 1);

@@ -14,7 +14,7 @@ import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
 import { spentText, formatTokens } from "../../../infra/base/format";
-import { useQueryClient } from "../../../infra/query";
+import { ready, useQueryClient, useRuntimes } from "../../../infra/query";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { createSessionProjection } from "../events";
 import { isRecoverableRun, type RunEntry, runStatusOf, runTelemetryOf, supportsCodeMode, supportsManualCompaction } from "../runsView";
@@ -72,8 +72,9 @@ export function RunDetail(props: {
   const repo = () => (props.entry.kind === "worker" ? sessionRepo(props.entry.session) : undefined);
   const rollup = createMemo(() => runTelemetryOf(props.entry, proj().trajectory?.telemetry));
   const recoverable = createMemo(() => isRecoverableRun(props.entry));
-  const canCompact = createMemo(() => supportsManualCompaction(props.entry));
-  const canRunCode = createMemo(() => supportsCodeMode(props.entry));
+  const runtimes = useRuntimes();
+  const canCompact = createMemo(() => supportsManualCompaction(props.entry, ready(runtimes, [])));
+  const canRunCode = createMemo(() => supportsCodeMode(props.entry, ready(runtimes, [])));
   const compactContext = () => {
     if (compactAct.busy()) return;
     void compactAct.run(async () => {

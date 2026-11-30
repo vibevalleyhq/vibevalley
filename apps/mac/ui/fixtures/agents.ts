@@ -107,7 +107,12 @@ const ready = (command: string, version: string) => ({ status: "available" as co
 
 const runtime = (more: Partial<RuntimeInfo> & Pick<RuntimeInfo, "id" | "preset">): RuntimeInfo => ({
   stop: "",
-  support: { steer: true, refused: {}, capabilities: RuntimeCapabilityValues.filter((c) => c !== "upgrade"), inProcess: false },
+  support: {
+    steer: true,
+    refused: {},
+    capabilities: RuntimeCapabilityValues.filter((c) => c !== "upgrade" && c !== "compact" && c !== "codeMode"),
+    inProcess: false,
+  },
   installation: ready(`/opt/homebrew/bin/${more.id}`, "1.0.0"),
   models: null,
   usage: null,
@@ -129,6 +134,7 @@ const runtimes: RuntimeInfo[] = [
       look: look({ build: "treads", head: "terminal", body: "#b07a45", trim: "#3a2a18", hat: "#e8b84a" }),
     },
     installation: ready("/opt/homebrew/bin/claude", "2.1.4"),
+    support: { steer: true, refused: {}, capabilities: RuntimeCapabilityValues.filter((c) => c !== "upgrade" && c !== "codeMode"), inProcess: false },
     models: [
       { id: "opus", name: "Opus", effortLevels: ["low", "medium", "high"], isDefault: true },
       { id: "sonnet", name: "Sonnet", effortLevels: ["low", "medium", "high"], isDefault: false },
@@ -159,7 +165,7 @@ const runtimes: RuntimeInfo[] = [
     support: {
       steer: true,
       refused: { appendSystemPrompt: "Codex 只收开发者说明，不收追加的系统提示" },
-      capabilities: RuntimeCapabilityValues.filter((c) => c === "listModels" || c === "accountUsage" || c === "skills"),
+      capabilities: RuntimeCapabilityValues.filter((c) => c === "listModels" || c === "accountUsage" || c === "skills" || c === "compact"),
       inProcess: false,
     },
     models: [{ id: "gpt-5", name: "GPT-5", effortLevels: ["minimal", "low", "medium", "high"], isDefault: true }],
@@ -176,7 +182,7 @@ const runtimes: RuntimeInfo[] = [
     id: "vibevalley",
     preset: { id: "vibevalley", label: "VibeValley", blurb: "农场自己的 agent，跑在服务里。", look: look() },
     installation: { status: "available", via: "bundled", command: "vibevalley", version: null },
-    support: { steer: true, refused: {}, capabilities: ["accountUsage"], inProcess: true },
+    support: { steer: true, refused: {}, capabilities: ["accountUsage", "compact", "codeMode"], inProcess: true },
     usage: { status: "balance", provider: "DeepSeek", available: true, balances: [{ currency: "CNY", amount: 23.5 }] },
     spentToday: 1.2,
     settings: { enabled: true, binPath: "", defaultModel: "", defaultEffort: "", env: {}, dailyBudget: 5 },

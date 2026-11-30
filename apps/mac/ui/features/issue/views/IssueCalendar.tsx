@@ -1,7 +1,7 @@
 import { computed, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { BoardSummary, Issue, Priority } from "@vibevalley/protocol";
+import { ISSUE_STATUS_SPECS, type BoardSummary, type Issue, type IssueStatusTone, type Priority } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
@@ -32,13 +32,15 @@ const priorityDotTone: Record<Priority, DotTone> = {
   low: "faint",
 };
 
+/** How strongly an open issue's status tone tints its pill; quiet tones leave it untinted. */
+const openPillPart: Partial<Record<IssueStatusTone, number>> = { water: 0.14, wheat: 0.16 };
+
 function pillBackground(row: ScheduledCardRow): string | undefined {
-  if (row.issue.status === "done") return mix("leaf", 0.14);
-  if (row.issue.status === "canceled") return mix("idle", 0.14);
+  const spec = ISSUE_STATUS_SPECS[row.issue.status];
+  if (spec.closed) return mix(spec.tone, 0.14);
   if (row.span.overdue) return mix("berry", 0.14);
-  if (row.issue.status === "in_progress") return mix("water", 0.14);
-  if (row.issue.status === "in_review") return mix("wheat", 0.16);
-  return undefined;
+  const part = openPillPart[spec.tone];
+  return part === undefined ? undefined : mix(spec.tone, part);
 }
 
 function pillTooltip(row: ScheduledCardRow): string {

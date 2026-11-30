@@ -361,8 +361,10 @@
     "removeChildren": "{n} 个子工单会解除父子关系",
     "removeAttachments": "{n} 个附件一并删除",
     "removeBody": "正文笔记一并删除",
-    "closedDone": "已完成的工单只读",
-    "closedCanceled": "已取消的工单只读",
+    "readOnly": {
+      "done": "已完成的工单只读",
+      "canceled": "已取消的工单只读"
+    },
     "reopen": "重新打开",
     "reopenTo": "重新打开到「{status}」",
     "reopenWhere": "重新打开到哪一列",

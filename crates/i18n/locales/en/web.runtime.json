@@ -6,7 +6,9 @@
     "upgrade": "Upgrade",
     "skills": "Skill list",
     "mcpServers": "MCP list",
-    "tools": "Tool list"
+    "tools": "Tool list",
+    "compact": "Manual compaction",
+    "codeMode": "CodeMode scripts"
   },
   "available": "Ready",
   "disabled": "disabled",

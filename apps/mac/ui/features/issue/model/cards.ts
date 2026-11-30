@@ -1,6 +1,7 @@
 import { list, t } from "@vibevalley/i18n";
 import {
   ISSUE_SCOPE_STATUSES,
+  ISSUE_STATUS_TONES,
   type BoardCardPreview,
   type BoardSlice,
   type BoardSummary,
@@ -375,7 +376,7 @@ function laneNeutralUrgency(card: BoardCard): "wheat" | "berry" | undefined {
     case "missing":
       return stageUrgencyTone(card.issue.stage.state) ?? "berry";
     case "todo":
-      return card.issue.status === "in_review" ? "wheat" : undefined;
+      return ISSUE_STATUS_TONES[card.issue.status] === "wheat" ? "wheat" : undefined;
     case "orchestrator":
       return undefined;
   }
