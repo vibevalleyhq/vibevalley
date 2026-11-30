@@ -6,8 +6,8 @@ import {
   MediaAnnotationSeverityValues,
   type MediaAnnotationStatus,
 } from "@vibevalley/protocol";
-import { visitBlocks } from "@vibevalley/protocol/rules";
 
+import { visitBlocks } from "../../../infra/docBlocks";
 import { coreBridge } from "../../../infra/rich";
 
 export interface ContainedImageFrame {

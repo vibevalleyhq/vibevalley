@@ -941,6 +941,10 @@
               "issue": "i1"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w1"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794497780000,
@@ -991,6 +995,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1274,6 +1282,10 @@
               "issue": "i2"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w2"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794495560000,
@@ -1330,6 +1342,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1410,6 +1426,10 @@
                 "id": "a2",
                 "issue": "i2"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1691,6 +1711,10 @@
               "issue": "i3"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w3"
+          ],
           "blockedBy": [],
           "checks": [],
           "conflict": {
@@ -1745,6 +1769,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -1826,6 +1854,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -1903,6 +1935,10 @@
                 "id": "a3",
                 "issue": "i3"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2182,6 +2218,10 @@
               "issue": "i4"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w4"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794491120000,
@@ -2230,6 +2270,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2311,6 +2355,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -2389,6 +2437,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -2464,6 +2516,10 @@
                 "id": "a4",
                 "issue": "i4"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2737,6 +2793,10 @@
               "issue": "i5"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w5"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794488900000,
@@ -2786,6 +2846,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -2867,6 +2931,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -2945,6 +3013,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -3021,6 +3093,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -3090,6 +3166,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -3375,6 +3455,10 @@
               "issue": "i6"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w6"
+          ],
           "blockedBy": [],
           "checks": [],
           "constraints": {
@@ -3430,6 +3514,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -3511,6 +3599,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -3589,6 +3681,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -3665,6 +3761,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -3734,6 +3834,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -3816,6 +3920,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -4090,6 +4198,7 @@
               "issue": "i7"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794484460000,
@@ -4134,6 +4243,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -4211,6 +4321,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -4292,6 +4406,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -4370,6 +4488,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -4446,6 +4568,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -4515,6 +4641,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -4597,6 +4727,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -4871,6 +5005,7 @@
               "issue": "i8"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794482240000,
@@ -4915,6 +5050,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -4980,6 +5116,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -5057,6 +5194,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -5138,6 +5279,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -5216,6 +5361,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -5292,6 +5441,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -5361,6 +5514,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -5443,6 +5600,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -5717,6 +5878,7 @@
               "issue": "i9"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "closedAt": 1794500000000,
@@ -5762,6 +5924,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -5828,6 +5991,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -5893,6 +6057,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -5970,6 +6135,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -6051,6 +6220,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -6129,6 +6302,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -6205,6 +6382,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -6274,6 +6455,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -6356,6 +6541,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -6630,6 +6819,7 @@
               "issue": "i10"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "canceled": "dismissed",
           "checks": [],
@@ -6675,6 +6865,7 @@
                 "issue": "i10"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "canceled": "dismissed",
             "checks": [],
@@ -6743,6 +6934,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -6809,6 +7001,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -6874,6 +7067,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -6951,6 +7145,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -7032,6 +7230,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -7110,6 +7312,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -7186,6 +7392,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -7255,6 +7465,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -7337,6 +7551,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -7611,6 +7829,7 @@
               "issue": "i11"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794475580000,
@@ -7659,6 +7878,7 @@
                 "issue": "i11"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794475580000,
@@ -7736,6 +7956,7 @@
                 "issue": "i10"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "canceled": "dismissed",
             "checks": [],
@@ -7804,6 +8025,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -7870,6 +8092,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -7935,6 +8158,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -8012,6 +8236,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -8093,6 +8321,10 @@
                 "issue": "i2"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794495560000,
@@ -8171,6 +8403,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -8247,6 +8483,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -8316,6 +8556,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -8398,6 +8642,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -8694,6 +8942,7 @@
                 "issue": "i11"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794475580000,
@@ -8771,6 +9020,7 @@
                 "issue": "i10"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "canceled": "dismissed",
             "checks": [],
@@ -8839,6 +9089,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -8905,6 +9156,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -8970,6 +9222,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -9047,6 +9300,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -9127,6 +9384,10 @@
                 "id": "a2",
                 "issue": "i2"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
             ],
             "blockedBy": [],
             "checks": [],
@@ -9212,6 +9473,10 @@
                 "issue": "i3"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
+            ],
             "blockedBy": [],
             "checks": [],
             "conflict": {
@@ -9288,6 +9553,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -9357,6 +9626,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -9439,6 +9712,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -9732,6 +10009,7 @@
                 "issue": "i11"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794475580000,
@@ -9809,6 +10087,7 @@
                 "issue": "i10"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "canceled": "dismissed",
             "checks": [],
@@ -9877,6 +10156,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -9943,6 +10223,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -10008,6 +10289,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -10085,6 +10367,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -10165,6 +10451,10 @@
                 "id": "a2",
                 "issue": "i2"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
             ],
             "blockedBy": [],
             "checks": [],
@@ -10249,6 +10539,10 @@
                 "id": "a3",
                 "issue": "i3"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
             ],
             "blockedBy": [],
             "checks": [],
@@ -10339,6 +10633,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -10408,6 +10706,10 @@
                 "id": "a5",
                 "issue": "i5"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
             ],
             "blockedBy": [],
             "checks": [],
@@ -10490,6 +10792,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -10808,6 +11114,7 @@
                 "issue": "i11"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794475580000,
@@ -10885,6 +11192,7 @@
                 "issue": "i10"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "canceled": "dismissed",
             "checks": [],
@@ -10953,6 +11261,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -11019,6 +11328,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -11084,6 +11394,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -11161,6 +11472,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -11241,6 +11556,10 @@
                 "id": "a2",
                 "issue": "i2"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
             ],
             "blockedBy": [],
             "checks": [],
@@ -11325,6 +11644,10 @@
                 "id": "a3",
                 "issue": "i3"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
             ],
             "blockedBy": [],
             "checks": [],
@@ -11415,6 +11738,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -11503,6 +11830,10 @@
                 "issue": "i5"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794488900000,
@@ -11584,6 +11915,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -11906,6 +12241,7 @@
                 "issue": "i11"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794475580000,
@@ -11983,6 +12319,7 @@
                 "issue": "i10"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "canceled": "dismissed",
             "checks": [],
@@ -12051,6 +12388,7 @@
                 "issue": "i9"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "closedAt": 1794500000000,
@@ -12117,6 +12455,7 @@
                 "issue": "i8"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794482240000,
@@ -12182,6 +12521,7 @@
                 "issue": "i7"
               }
             ],
+            "assignedAgent": "lab",
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794484460000,
@@ -12259,6 +12599,10 @@
                 "id": "a1",
                 "issue": "i1"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w1"
             ],
             "blockedBy": [],
             "checks": [],
@@ -12339,6 +12683,10 @@
                 "id": "a2",
                 "issue": "i2"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w2"
             ],
             "blockedBy": [],
             "checks": [],
@@ -12423,6 +12771,10 @@
                 "id": "a3",
                 "issue": "i3"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w3"
             ],
             "blockedBy": [],
             "checks": [],
@@ -12513,6 +12865,10 @@
                 "issue": "i4"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w4"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794491120000,
@@ -12601,6 +12957,10 @@
                 "issue": "i5"
               }
             ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w5"
+            ],
             "blockedBy": [],
             "checks": [],
             "createdAt": 1794488900000,
@@ -12682,6 +13042,10 @@
                 "id": "a6",
                 "issue": "i6"
               }
+            ],
+            "assignedAgent": "lab",
+            "sessions": [
+              "w6"
             ],
             "blockedBy": [],
             "checks": [],
@@ -13126,6 +13490,7 @@
               "issue": "i11"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794475580000,
@@ -13203,6 +13568,7 @@
               "issue": "i10"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "canceled": "dismissed",
           "checks": [],
@@ -13271,6 +13637,7 @@
               "issue": "i9"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "closedAt": 1794500000000,
@@ -13337,6 +13704,7 @@
               "issue": "i8"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794482240000,
@@ -13402,6 +13770,7 @@
               "issue": "i7"
             }
           ],
+          "assignedAgent": "lab",
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794484460000,
@@ -13479,6 +13848,10 @@
               "id": "a1",
               "issue": "i1"
             }
+          ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w1"
           ],
           "blockedBy": [],
           "checks": [],
@@ -13559,6 +13932,10 @@
               "id": "a2",
               "issue": "i2"
             }
+          ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w2"
           ],
           "blockedBy": [],
           "checks": [],
@@ -13643,6 +14020,10 @@
               "id": "a3",
               "issue": "i3"
             }
+          ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w3"
           ],
           "blockedBy": [],
           "checks": [],
@@ -13733,6 +14114,10 @@
               "issue": "i4"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w4"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794491120000,
@@ -13821,6 +14206,10 @@
               "issue": "i5"
             }
           ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w5"
+          ],
           "blockedBy": [],
           "checks": [],
           "createdAt": 1794488900000,
@@ -13902,6 +14291,10 @@
               "id": "a6",
               "issue": "i6"
             }
+          ],
+          "assignedAgent": "lab",
+          "sessions": [
+            "w6"
           ],
           "blockedBy": [],
           "checks": [],
@@ -13994,6 +14387,8 @@
             "since": 1794500000000
           },
           "phaseText": "在跑命令：vp test",
+          "issue": "i1",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -14021,6 +14416,8 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看",
+          "issue": "i2",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -14048,6 +14445,8 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看，合进 main 会冲突（a.ts）",
+          "issue": "i3",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -14089,6 +14488,8 @@
             "_tag": "done"
           },
           "phaseText": "这一轮做完了，等你看",
+          "issue": "i4",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -14122,6 +14523,8 @@
             "since": 1794500000000
           },
           "phaseText": "在跑命令：vp test（已经 {span}没动静了）",
+          "issue": "i5",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -14156,6 +14559,8 @@
             "_tag": "failed"
           },
           "phaseText": "这一轮没做成",
+          "issue": "i6",
+          "repo": "demo",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",

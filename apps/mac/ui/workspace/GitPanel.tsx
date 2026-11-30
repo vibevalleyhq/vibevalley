@@ -6,7 +6,6 @@ import { computed, effect, keymap, Scroll, signal, Text, untracked, View } from 
 import { Button } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { sessionIssueId } from "@vibevalley/protocol/rules";
 
 import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
@@ -57,7 +56,7 @@ export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
       if (session.phase._tag === "closed") continue;
       const target = normWtPath(session.cwd);
       if (!target || map.has(target)) continue;
-      const iid = sessionIssueId(session.id, issues);
+      const iid = session.issue;
       const issue = iid ? issuesById.get(iid) : undefined;
       const running = session.phase._tag === "working";
       const parts = [issue ? `#${issue.number} ${issue.title}` : session.name, running ? t("web.shell.git.wtRunning") : ""].filter(Boolean);

@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { currentLocale, t } from "@vibevalley/i18n";
 import { LOCAL_USER_PARTICIPANT, type Note, type NotePresenceKind, type ViewportRect } from "@vibevalley/protocol";
-import { isFreeUserSession, sessionProfile } from "@vibevalley/protocol/rules";
 import { jsonString } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
@@ -271,8 +270,8 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
 
     const sessions = sessionsSlice()?.sessions ?? [];
     for (const sess of sessions) {
-      if (isFreeUserSession(sess) || sess.phase._tag !== "working") continue;
-      const id = sessionProfile(sess) ?? sess.id;
+      if (sess.freeUser === true || sess.phase._tag !== "working") continue;
+      const id = sess.profile ?? sess.id;
       if (seen.has(id)) continue;
       const ownClaim = claims.find((c) => c.id.includes(id) || labelOfElement(c).includes(sess.name));
       out.push({

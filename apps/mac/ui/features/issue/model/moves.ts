@@ -1,7 +1,8 @@
 import type { AppliedIssue, Changes, DeliveryReceipt, Issue, IssueStatus, IssueUpdate } from "@vibevalley/protocol";
-import { omitUndefined, same } from "@vibevalley/protocol/rules";
 
 import { api } from "../../../infra/api";
+import { omitUndefined } from "../../../infra/base/omit";
+import { same } from "../../../infra/base/same";
 import { bySeq, defineIntent, type Intent, type Intents, type Sent } from "../../../infra/state/intent";
 import type { BoardCard, Lane } from "./cards";
 

@@ -173,6 +173,11 @@ mod tests {
                 subagents: None,
                 tool_connections: None,
                 machine: None,
+                issue: None,
+                channel: None,
+                repo: None,
+                orchestrator: false,
+                free_user: false,
                 phase: PhaseView::Working(PhaseWorkingView {
                     since: 1,
                     quiet_since: None,

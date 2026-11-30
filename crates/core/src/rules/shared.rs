@@ -57,8 +57,8 @@ pub fn compare_text(a: &str, b: &str) -> Ordering {
     a.cmp(b)
 }
 
-/// `plainText`: markdown read as plain words.
-pub(crate) fn plain_text(markdown: &str) -> String {
+/// Markdown read as plain words, on one line.
+pub fn plain_text(markdown: &str) -> String {
     use regex::Regex;
     use std::sync::LazyLock;
     static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"```[\s\S]*?```").unwrap());
@@ -104,13 +104,7 @@ fn strip_emphasis(s: &str) -> String {
 
 /// `sessionIdsOf`: the helper sessions that executed it, in order.
 pub fn session_ids_of(issue: &Issue) -> Vec<&SessionId> {
-    issue
-        .executions()
-        .filter_map(|e| match e {
-            Execution::Worker { session, .. } => Some(session),
-            Execution::Orchestrator { .. } => None,
-        })
-        .collect()
+    issue.worker_sessions().collect()
 }
 
 const TITLE_MAX: usize = 120;
@@ -296,7 +290,7 @@ pub(crate) fn session_issues_map(issues: &[Issue]) -> std::collections::HashMap<
     let mut map = std::collections::HashMap::with_capacity(issues.len());
     for issue in issues {
         for exec in issue.executions() {
-            map.insert(exec.session(), issue);
+            map.entry(exec.session()).or_insert(issue);
         }
     }
     map
@@ -419,6 +413,12 @@ mod tests {
     #[test]
     fn plain_text_drops_markdown() {
         assert_eq!(plain_text("# Hi **there** [x](y)\n- `a` | b"), "Hi there x a b");
+        assert_eq!(
+            plain_text("## 做完了\n\n- 加了 **计时**\n- 改了 `clock.ts`，见 [PR](https://x.test/1)\n1. 测试过了"),
+            "做完了 加了 计时 改了 clock.ts，见 PR 测试过了"
+        );
+        assert_eq!(plain_text("看这里：\n```ts\nconst a = 1;\n```\n就这样"), "看这里： 就这样");
+        assert_eq!(plain_text("用 8787 还是 8797?"), "用 8787 还是 8797?");
     }
 
     #[test]

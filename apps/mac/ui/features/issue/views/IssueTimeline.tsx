@@ -1,8 +1,7 @@
 import { cleanup, computed, List, PanResponder, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { DAY_MS, ISSUE_STATUS_SPECS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, DAY_MS, ISSUE_STATUS_SPECS, type BoardSchedule, type BoardSummary, type Issue } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";

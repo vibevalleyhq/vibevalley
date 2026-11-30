@@ -32,7 +32,7 @@ apps/shim/                 Swift macOS Applet WebView 宿主（apps/shim/README.
 apps/site/                 官网 vibevalley.dev（Vite + Solid 2 静态生成），Papertrails 图用根目录 assets/ 的
 assets/                    从 vibevalley-assets 同步的轻量 Papertrails 产物：diorama/、brand/、icons/、avatars/、engines/、providers/、site/
 packages/protocol/         页面用的契约：src/<概念>/shapes.gen.ts、schema.gen.ts（全部类型的 Zod）、endpoints.gen.ts（Handlers、端点表、订阅）与 client.gen.ts 由 Rust 生成；
-                           手写的只有不是形状的部分：schemaHelpers.ts、双端规则（rules/）、远程传输层（remote/transport.ts）、client.ts 的调用运行时与宿主接口（host.ts）
+                           手写的只有不是形状的部分：schemaHelpers.ts、两个应用共用的媒体源解析（rules/media.ts）、远程传输层（remote/transport.ts）、client.ts 的调用运行时与宿主接口（host.ts）
 packages/i18n/             页面里 t("key")：src/catalogs.ts 由 i18n:gen 从 crates/i18n/locales 写出
 packages/vdp/              VDP（VibeValley DevTools Protocol）测试驱动与自动视觉/布局几何验收套件（DSL、layout assertions、WS client）
 design/                    设计令牌（tokens.json）与素材同步脚本（sync-assets.sh、diorama.sh）；所有原始素材与生成脚本在同级仓库 vibevalley-assets

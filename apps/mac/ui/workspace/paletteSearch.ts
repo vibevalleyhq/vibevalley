@@ -1,10 +1,10 @@
 import type { CommandItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { Issue, Note, NoteType, Session, SessionView } from "@vibevalley/protocol";
-import { isClosedIssueStatus, oneLine, sessionIssueId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type Issue, type Note, type NoteType, type Session, type SessionView } from "@vibevalley/protocol";
 
 import type { IconName } from "../design/icons";
+import { oneLine } from "../infra/base/format";
 import { matches, spelled } from "../infra/base/search";
 
 export interface PaletteEntryInput extends CommandItem {
@@ -303,7 +303,8 @@ export function buildCommandsPaletteEntries(input: {
     metaById.set(id, { detail, icon: NOTE_TYPE_ICONS[note.noteType], route: `/notes/${encodeURIComponent(note.id)}` });
   }
 
-  const issueById = new Map<string, Issue>(input.issues.map((i) => [i.id, i]));
+  const issueBySession = new Map<string, Issue>(input.issues.flatMap((i) => (i.sessions ?? []).map((id) => [id, i] as const)));
+  const repoOf = (s: Session | SessionView) => (s.policy.kind === "directCwd" ? s.policy.repo : undefined);
   const mergedSessions = new Map<string, Session | SessionView>();
   for (const s of input.sessions) mergedSessions.set(s.id, s);
   for (const s of input.liveSessions) mergedSessions.set(s.id, s);
@@ -311,18 +312,8 @@ export function buildCommandsPaletteEntries(input: {
   const runGroup = t("web.shell.palette.groups.runs");
   const matchedRuns = [...mergedSessions.values()]
     .filter((s) => {
-      const issueId = sessionIssueId(s.id, input.issues);
-      const linked = issueId !== undefined ? issueById.get(issueId) : undefined;
-      return matches(q, [
-        s.id,
-        s.name,
-        sessionProfile(s),
-        s.runtime,
-        sessionRepo(s),
-        oneLine(s.brief),
-        linked ? `#${linked.number}` : undefined,
-        linked?.title,
-      ]);
+      const linked = issueBySession.get(s.id);
+      return matches(q, [s.id, s.name, s.profile, s.runtime, repoOf(s), oneLine(s.brief), linked ? `#${linked.number}` : undefined, linked?.title]);
     })
     .toSorted((a, b) => {
       const aWorking = a.phase._tag === "working" ? 0 : 1;
@@ -334,10 +325,9 @@ export function buildCommandsPaletteEntries(input: {
 
   for (const s of matchedRuns) {
     const id = `run:${s.id}`;
-    const issueId = sessionIssueId(s.id, input.issues);
-    const linked = issueId !== undefined ? issueById.get(issueId) : undefined;
-    const issueLabel = linked ? `#${linked.number} ${linked.title}` : sessionRepo(s);
-    const detail = [sessionProfile(s), s.runtime, issueLabel, runStatusLabel(s)].filter(Boolean).join(" · ");
+    const linked = issueBySession.get(s.id);
+    const issueLabel = linked ? `#${linked.number} ${linked.title}` : repoOf(s);
+    const detail = [s.profile, s.runtime, issueLabel, runStatusLabel(s)].filter(Boolean).join(" · ");
     items.push({ id, label: s.name, group: runGroup });
     metaById.set(id, { detail, icon: "runtimes", route: `/dashboard/runs?session=${encodeURIComponent(s.id)}` });
   }

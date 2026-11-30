@@ -3,7 +3,6 @@ import { Input, Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, type HostAsrState as AsrSnapshot, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
-import { sessionProfile } from "@vibevalley/protocol/rules";
 
 import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
@@ -455,7 +454,7 @@ export function Composer(props: {
                     </If>
                   }
                 >
-                  {(s) => <HelperFace agent={sessionProfile(s()) ?? ""} runtime={s().runtime} size={20} />}
+                  {(s) => <HelperFace agent={s().profile ?? ""} runtime={s().runtime} size={20} />}
                 </If>
                 <Text class="font-mono text-xs text-ink">
                   {n().token}

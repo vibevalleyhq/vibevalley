@@ -116,6 +116,8 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
         executions: [{ kind: "worker", session: session.id, startedAt: SCENARIO_NOW - 500_000 }],
       },
     ],
+    assignedAgent: "helper",
+    sessions: [session.id],
   });
   const channel = makeChannel(issue.id, "ch-act-1");
   const milestones: Milestone[] = [

@@ -1,5 +1,7 @@
 import { list, t } from "@vibevalley/i18n";
 import {
+  ISSUE_STAGE_WANTS_USER,
+  isClosedIssueStatus,
   ISSUE_SCOPE_STATUSES,
   ISSUE_STATUS_TONES,
   type BoardCardPreview,
@@ -16,10 +18,10 @@ import {
   type Session,
   type SessionView,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined, sessionIdsOf, stageWantsUser, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { ago, tookText } from "../../../infra/base/format";
+import { omitUndefined } from "../../../infra/base/omit";
 import { matches } from "../../../infra/base/search";
 import { describeSubagents } from "../../session";
 import { endedAt, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
@@ -84,8 +86,8 @@ export function boardRows(
       {
         issue,
         summary,
-        sessions: sessionIdsOf(issue).flatMap((id) => present.get(id) ?? row?.sessions.find((s) => s.id === id) ?? seen.get(id) ?? []),
-        missingSessions: (row?.missingSessions ?? []).filter((id) => sessionIdsOf(issue).includes(id) && !present.has(id)),
+        sessions: (issue.sessions ?? []).flatMap((id) => present.get(id) ?? row?.sessions.find((s) => s.id === id) ?? seen.get(id) ?? []),
+        missingSessions: (row?.missingSessions ?? []).filter((id) => (issue.sessions ?? []).includes(id) && !present.has(id)),
       },
     ];
   });
@@ -97,7 +99,7 @@ export function boardRows(
 /** Tracks board sequence, every issue's status + sessions, and active farm sessions so non-session transitions invalidate issue history too. */
 export const historyKey = (board: BoardSlice | undefined, sessions: readonly SessionView[] | undefined): string =>
   board
-    ? `${board.seq}|${board.issues.map((i) => `${i.id}:${i.status}:${sessionIdsOf(i).join(",")}`).join(";")}|${(sessions ?? []).map((s) => s.id).join(",")}`
+    ? `${board.seq}|${board.issues.map((i) => `${i.id}:${i.status}:${(i.sessions ?? []).join(",")}`).join(";")}|${(sessions ?? []).map((s) => s.id).join(",")}`
     : "";
 
 /** The palette's names (src/style.css) a mark or flag is tinted with. */
@@ -115,7 +117,7 @@ export type BoardCard = (
 ) & { readonly move?: CardMove; readonly preview?: BoardCardPreview };
 
 export const cardRepo = (c: BoardCard) => c.issue.repo;
-export const cardAgent = (c: BoardCard) => assignedAgentOf(c.issue);
+export const cardAgent = (c: BoardCard) => c.issue.assignedAgent;
 const cardTags = (c: BoardCard) => c.issue.tags ?? [];
 
 /** One card per row, of the kind and in the lane the server's `BoardIssueSummary` gives it. */
@@ -257,7 +259,7 @@ export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues
       if (item.refining) flags.push({ text: t("web.issue.card.refining", { name: item.refining.name }), tone: "water" });
       if (item.queuedAt !== undefined) flags.push({ text: t("web.issue.card.queued"), tone: "water" });
       if (item.cron !== undefined) flags.push({ text: t("web.issue.card.cron"), tone: "faint" });
-      const agent = assignedAgentOf(item);
+      const agent = item.assignedAgent;
       lines.push(agent === undefined ? t("web.issue.card.noHelper") : nameOf(agent));
       if (agent === undefined || item.repo === undefined) lines.push(t("web.issue.card.pickFirst"));
       lines.push(
@@ -279,7 +281,7 @@ export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues
       // The board says what the page says: the stage, when it waits on the user.
       // A stuck issue says why on the board as on its page (conflict).
       const st = issue.stage;
-      if (stageWantsUser(st.state))
+      if (ISSUE_STAGE_WANTS_USER[st.state])
         flags.push({
           text: st.stuck
             ? t("shared.join.labeled", { label: t(`shared.stage.${st.state}`), text: t(`shared.stuck.${st.stuck}`) })

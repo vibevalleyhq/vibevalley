@@ -23,6 +23,7 @@ pub mod pr;
 pub mod projection;
 pub mod prompts;
 pub mod refine;
+pub mod repo;
 pub mod retro;
 pub mod rules;
 #[cfg(any(test, feature = "scenarios"))]

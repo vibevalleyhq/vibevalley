@@ -1,12 +1,12 @@
 import { t } from "@vibevalley/i18n";
 import type { BaseColumn, BaseViewKind, DocBlock, DocColumn, DocKpiItem, DocMutationOp, Issue, Suggestion } from "@vibevalley/protocol";
-import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "@vibevalley/protocol/rules";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 export { collectBlockIds, findBlockById };
 
 import type { IconName } from "../../../design/icons";
 import { matches } from "../../../infra/base/search";
+import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "../../../infra/docBlocks";
 import { coreBridge } from "../../../infra/rich";
 import { isValidHashIssueBoundary } from "./richInlineCodec";
 

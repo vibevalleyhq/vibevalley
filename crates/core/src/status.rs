@@ -301,7 +301,14 @@ pub(crate) fn apply_issue_statuses(issues: &mut [Issue], sessions: &[Session]) -
         next.stage = issue_stage_of(&next, session, has_children);
         next.stage.prompt = issue_prompt_of(&next);
         next.moves = status_moves(&next);
-        if next.status == t.status && next.refining == t.refining && next.stage == t.stage && next.moves == t.moves {
+        next.fill_assignment_fields();
+        if next.status == t.status
+            && next.refining == t.refining
+            && next.stage == t.stage
+            && next.moves == t.moves
+            && next.assigned_agent == t.assigned_agent
+            && next.sessions == t.sessions
+        {
             continue;
         }
         changes.push((i, next));

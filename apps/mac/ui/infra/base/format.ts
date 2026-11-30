@@ -1,6 +1,9 @@
 import { currentLocale, t } from "@vibevalley/i18n";
 import type { Spent } from "@vibevalley/protocol";
 
+/** Runs of white space are one space. */
+export const oneLine = (s: string) => s.replace(/\s+/gu, " ");
+
 export function ago(at: number, now: number) {
   const s = Math.max(0, Math.round((now - at) / 1000));
   if (s < 5) return t("web.base.time.justNow");
@@ -58,7 +61,7 @@ export const spentText = (spent: Spent) =>
 /** What a thrown or rejected value says: an Error's message, anything else as text. */
 export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** How long, in rough words: floored to under a minute, minutes, hours or days. Not the short `spanText` of @vibevalley/protocol/rules. */
+/** How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. */
 export function roughSpanText(ms: number) {
   const m = Math.floor(Math.max(0, ms) / 60_000);
   if (m < 1) return t("web.base.time.round.underMinute");

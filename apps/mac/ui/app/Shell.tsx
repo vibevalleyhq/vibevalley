@@ -1,7 +1,6 @@
 import { colorScheme, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { isFreeUserSession } from "@vibevalley/protocol/rules";
 
 import { hasOpenModal } from "../design/Dialog";
 import { UserAvatar } from "../design/domain/Face";
@@ -297,7 +296,7 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   const inbox = useInboxSlice();
   const link = useLink();
   const waiting = () => waitingOnUser(inbox()?.items ?? []);
-  const working = () => sessions()?.sessions.filter((s) => !isFreeUserSession(s) && s.phase._tag === "working").length ?? 0;
+  const working = () => sessions()?.sessions.filter((s) => s.freeUser !== true && s.phase._tag === "working").length ?? 0;
   const atDashboard = () => props.here === dashboardPlace;
   const settings = settingsPlace;
   const atSettings = () => props.here === settings;

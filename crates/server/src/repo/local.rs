@@ -9,12 +9,12 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use tracing::instrument::WithSubscriber;
+use vibevalley_core::repo::github_repository;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, GitHubAuthMode, GitHubStatus, MAX_RUNNING, MountRepo, NewRepo, PullRequestCapability, RepoSummary, Validation};
 
 use super::github::{
-    GhProbe, GitHubCache, GitHubRest, github_origin, github_repository, probe_capabilities_for_folders_async, probe_github_with_runner_async,
-    probe_single_capability_async,
+    GhProbe, GitHubCache, GitHubRest, github_origin, probe_capabilities_for_folders_async, probe_github_with_runner_async, probe_single_capability_async,
 };
 use crate::context::Context;
 use crate::context::error::{LookIn, missing};

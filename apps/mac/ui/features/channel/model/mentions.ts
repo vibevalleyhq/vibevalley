@@ -1,6 +1,5 @@
 import { t } from "@vibevalley/i18n";
 import { type Agent, EVERYONE, DEFAULT_ORCHESTRATOR, LOCAL_USER_PARTICIPANT, type Session, type SessionView } from "@vibevalley/protocol";
-import { isFreeUserSession, mentionLead } from "@vibevalley/protocol/rules";
 
 import { spelled } from "../../../infra/base/search";
 import { phaseText } from "../views/presence";
@@ -26,7 +25,7 @@ const menuMax = 6;
 /** The place's orchestrator (here) is @the orchestrator, every other orchestrator its @<profile id>; everyone only when there is
  * more than one helper. */
 export const nameables = (sessions: SessionView[], orchestrators: readonly Agent[], here: string, now: number): Nameable[] => {
-  const active = sessions.filter((h) => !isFreeUserSession(h));
+  const active = sessions.filter((h) => h.freeUser !== true);
   return [
     ...active.filter((h) => h.role === "worker").map((h) => ({ token: `@${h.id}`, name: h.name, note: phaseText(h, now), session: h })),
     {
@@ -44,7 +43,8 @@ export const nameables = (sessions: SessionView[], orchestrators: readonly Agent
   ];
 };
 
-const typed = new RegExp(String.raw`${mentionLead}@([\p{L}\p{N}_]*)$`, "u");
+/** An @ the caret can complete: not after a Latin letter, a digit, _ or @, so typing a@b.com offers no one (Chinese runs on without spaces). */
+const typed = /(?<![\p{Script=Latin}\p{N}_@])@([\p{L}\p{N}_]*)$/u;
 
 /** The @name being typed before the caret: where its @ is and what follows it. */
 export function typedName(text: string, caret: number) {

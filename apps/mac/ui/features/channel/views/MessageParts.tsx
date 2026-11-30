@@ -12,7 +12,6 @@ import {
   NOTE_TYPES,
   type NoteType,
 } from "@vibevalley/protocol";
-import { channelOf } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { ConfirmDialog } from "../../../design/ConfirmButton";
@@ -32,6 +31,7 @@ import { createAct } from "../../../infra/act";
 import { api, background, newSendKey, reasonOf } from "../../../infra/api";
 import { fileUrl, openAttachment, playAudio, useAttachmentFile } from "../../../infra/attachmentFile";
 import { useMessage } from "../../../infra/channelFollow";
+import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
 import { useQueryClient } from "../../../infra/query";
 import { formatGenUiAction, type VvGenUiActionEvent } from "../../../infra/rich";

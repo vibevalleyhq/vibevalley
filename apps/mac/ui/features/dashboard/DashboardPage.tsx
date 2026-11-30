@@ -1,7 +1,6 @@
 import { computed, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionProfile } from "@vibevalley/protocol/rules";
 
 import { AgentFace, OrchestratorFace } from "../../design/domain/Face";
 import { Icon } from "../../design/Icon";
@@ -88,7 +87,7 @@ function DashboardOverview() {
   const sessions = useQuery(allSessionsQuery);
   const now = useNow();
 
-  const workingSessions = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => !isFreeUserSession(s) && s.phase._tag === "working"));
+  const workingSessions = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => s.freeUser !== true && s.phase._tag === "working"));
   const waitingCount = computed(() => waitingOnUser(inbox()?.items ?? []));
   const laneCounts = computed(() => board()?.boardSummary.laneCounts);
   const openIssueCount = computed(() => (laneCounts()?.todo ?? 0) + (laneCounts()?.inProgress ?? 0));
@@ -165,9 +164,9 @@ function DashboardOverview() {
             <View>
               <Each of={workingSessions().slice(0, 6)} key={(s) => s.id}>
                 {(s, i) => {
-                  const profileId = () => sessionProfile(s()) ?? "";
-                  const issueId = () => sessionIssueId(s().id, board()?.issues ?? []);
-                  const isOrch = () => isOrchestratorSession(s());
+                  const profileId = () => s().profile ?? "";
+                  const issueId = () => s().issue;
+                  const isOrch = () => s().orchestrator === true;
                   return (
                     <A
                       href={`/dashboard/runs?session=${encodeURIComponent(s().id)}`}
@@ -310,7 +309,7 @@ export function DashboardPage(props: { tab?: DashboardTab | undefined; approvals
   const router = useRouter();
   const sessionsSlice = useSessionsSlice();
   const tab = () => props.tab ?? "overview";
-  const activeCount = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => !isFreeUserSession(s) && s.phase._tag === "working").length);
+  const activeCount = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => s.freeUser !== true && s.phase._tag === "working").length);
   return (
     <View testID="dashboard-page" class="h-full min-h-0 flex-1 bg-page">
       <PageHeader

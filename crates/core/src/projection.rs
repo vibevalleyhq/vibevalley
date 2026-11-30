@@ -324,14 +324,14 @@ pub fn project_sessions_shared(
         .overlaid_sessions
         .iter()
         .map(|h| {
-            let conflict = session_issues.get(h.id.as_str()).and_then(|i| i.conflict.as_ref());
+            let issue = session_issues.get(h.id.as_str()).copied();
             let live_has_tel = live.sessions.get(&h.id).is_some_and(|o| o.telemetry.is_some());
             if !live_has_tel && let Some(tel) = telemetry.remove(&h.id) {
                 let mut with_tel = h.clone();
                 with_tel.telemetry = Some(tel);
-                return session_view(&with_tel, conflict);
+                return session_view(&with_tel, issue);
             }
-            session_view(h, conflict)
+            session_view(h, issue)
         })
         .collect();
     SessionsSlice { seq, sessions, machines }
@@ -386,10 +386,7 @@ pub fn project_sessions(input: &SessionInput, live: &LiveSnapshot, seq: i64) -> 
     let session_issues = crate::rules::session_issues_map(&input.issues);
     SessionsSlice {
         seq,
-        sessions: sessions
-            .iter()
-            .map(|h| session_view(h, session_issues.get(h.id.as_str()).and_then(|i| i.conflict.as_ref())))
-            .collect(),
+        sessions: sessions.iter().map(|h| session_view(h, session_issues.get(h.id.as_str()).copied())).collect(),
         machines: input.machines.clone(),
     }
 }
@@ -533,6 +530,92 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn slices_carry_the_assignment_and_session_readings_clients_used_to_fold() {
+        let mut issue = Issue::new("i1", 1, "Fix login", 100);
+        issue.assignments.push(Assignment {
+            id: "a0".into(),
+            issue: "i1".into(),
+            agent: "orchestrator".into(),
+            assigned_at: 100,
+            ended_at: Some(105),
+            executions: vec![Execution::Orchestrator {
+                session: "o1".into(),
+                started_at: 101,
+            }],
+        });
+        issue.assignments.push(Assignment {
+            id: "a1".into(),
+            issue: "i1".into(),
+            agent: "laozhou".into(),
+            assigned_at: 110,
+            ended_at: None,
+            executions: vec![
+                Execution::Worker {
+                    session: "w1".into(),
+                    started_at: 110,
+                },
+                Execution::Worker {
+                    session: "w2".into(),
+                    started_at: 120,
+                },
+            ],
+        });
+        let mut worker = Session::new(
+            "w2",
+            SessionController::IssueBoard,
+            "Laozhou",
+            "claude",
+            ExecutionPolicy::DirectCwd {
+                repo: Some("demo".into()),
+                permission_mode: SessionPermissionMode::Bypass,
+            },
+            120,
+        );
+        worker.bindings = vec![ContextRef::Channel { id: "general".into() }];
+        let mut orchestrator = Session::new("o9", SessionController::Daemon, "Orchestrator", "vibevalley", ExecutionPolicy::SandboxDir, 90);
+        orchestrator.role = Some(AgentRole::Orchestrator);
+        let free = Session::new("u1", SessionController::User, "Scratch", "claude", ExecutionPolicy::SandboxDir, 95);
+        let sessions = vec![worker, orchestrator, free];
+        let issues = vec![issue];
+        let live = LiveSnapshot::default();
+
+        let board = project_board(
+            &BoardInput {
+                issues: issues.clone(),
+                sessions: sessions.clone(),
+                ..Default::default()
+            },
+            &live,
+            1,
+        );
+        assert_eq!(board.issues[0].assigned_agent.as_deref(), Some("laozhou"));
+        assert_eq!(board.issues[0].sessions, vec![SessionId::from("w1"), SessionId::from("w2")]);
+        let applied = AppliedIssue::from_issue(issues[0].clone(), 1);
+        assert_eq!(applied.assigned_agent.as_deref(), Some("laozhou"));
+        assert_eq!(applied.sessions, board.issues[0].sessions);
+
+        let slice = project_sessions(
+            &SessionInput {
+                sessions,
+                issues,
+                ..Default::default()
+            },
+            &live,
+            1,
+        );
+        let view = |id: &str| slice.sessions.iter().find(|s| s.id == id).unwrap();
+        let w2 = view("w2");
+        assert_eq!(w2.issue.as_deref(), Some("i1"));
+        assert_eq!(w2.channel.as_deref(), Some("general"));
+        assert_eq!(w2.repo.as_deref(), Some("demo"));
+        assert!(!w2.orchestrator && !w2.free_user);
+        let o9 = view("o9");
+        assert!(o9.orchestrator && !o9.free_user && o9.issue.is_none());
+        let u1 = view("u1");
+        assert!(u1.free_user && !u1.orchestrator && u1.repo.is_none());
     }
 
     #[test]

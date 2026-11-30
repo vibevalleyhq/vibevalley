@@ -2,7 +2,6 @@ import { computed, signal, Text, View, type InputRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type RuntimeCapability, RuntimeCapabilityValues, type RuntimeInfo, type RuntimeSettings, type UsageWindow } from "@vibevalley/protocol";
-import { same } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../design/Button";
 import { KeyValueEditor } from "../../design/Chips";
@@ -16,6 +15,7 @@ import { createAct } from "../../infra/act";
 import { api, background } from "../../infra/api";
 import { variant } from "../../infra/base/dom";
 import { momentText, yuan } from "../../infra/base/format";
+import { same } from "../../infra/base/same";
 import { createEffect, untrack } from "../../infra/solid";
 import { type Quota, quotaLevel, quotaOf, windowLabel } from "./quota";
 

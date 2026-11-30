@@ -3,7 +3,7 @@
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
 use nsh_core::prelude::module;
-use vibevalley_core::{compare, note, trajectory};
+use vibevalley_core::{compare, note, repo, rules, trajectory};
 use vibevalley_protocol::{
     BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue,
     IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType,
@@ -46,6 +46,16 @@ impl VvCore {
     /// Reads an issue reference (`i12`, `12`, `#12`) the way the server does; `None` when it is blank.
     pub fn parse_issue_ref(raw: String) -> Option<Wire<IssueRef>> {
         IssueRef::parse(&raw).map(Wire)
+    }
+
+    /// Markdown read as plain words on one line (`vibevalley_core::rules::plain_text`).
+    pub fn plain_text(markdown: String) -> String {
+        rules::plain_text(&markdown)
+    }
+
+    /// The repository name of a GitHub home URL the user typed; none for anything else (`vibevalley_core::repo::github_repository`).
+    pub fn github_repository_name(input: String) -> Option<String> {
+        repo::github_repository(&input).map(|(name, _)| name)
     }
 
     /// Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`.

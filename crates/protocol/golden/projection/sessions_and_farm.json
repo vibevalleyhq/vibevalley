@@ -5012,6 +5012,7 @@
       "repo": "demo"
      },
      "profile": "lab",
+     "repo": "demo",
      "role": "worker",
      "runs": 0,
      "runtime": "claude",
@@ -5026,6 +5027,7 @@
      "hiredAt": 1794500000000,
      "id": "o1",
      "name": "Helper o1",
+     "orchestrator": true,
      "phase": {
       "_tag": "resting"
      },
@@ -5065,6 +5067,7 @@
       "repo": "demo"
      },
      "profile": "lab",
+     "repo": "demo",
      "role": "worker",
      "runs": 2,
      "runtime": "claude",
@@ -5088,6 +5091,7 @@
       "repo": "demo"
      },
      "profile": "lab",
+     "repo": "demo",
      "role": "worker",
      "runs": 0,
      "runtime": "claude"

@@ -402,6 +402,10 @@ export interface VvCoreModule {
   collapsedStepSummary: (stepType: string, body: string) => string;
   /** Reads an issue reference (`i12`, `12`, `#12`) the way the server does; `None` when it is blank. */
   parseIssueRef: (raw: string) => IssueRef | null;
+  /** Markdown read as plain words on one line (`vibevalley_core::rules::plain_text`). */
+  plainText: (markdown: string) => string;
+  /** The repository name of a GitHub home URL the user typed; none for anything else (`vibevalley_core::repo::github_repository`). */
+  githubRepositoryName: (input: string) => string | null;
   /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
   /** Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`. */

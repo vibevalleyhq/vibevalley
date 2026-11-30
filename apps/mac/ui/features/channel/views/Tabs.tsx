@@ -2,7 +2,6 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Channel, CronView } from "@vibevalley/protocol";
-import { isFreeUserSession, sessionChannelId, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../../design/Button";
 import { ConfirmDialog } from "../../../design/ConfirmButton";
@@ -13,22 +12,21 @@ import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
+import { useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { chatPath, sessionThreadOf } from "../model/places";
 import { Dot, HelperFace, PhaseGlyph, phaseDot, phaseText } from "./presence";
 
 /** The sessions arranged in this channel; the general holds those arranged in no channel. */
 export function Sessions(props: { channel: Channel }) {
-  const board = useBoardSlice();
   const sessionsSlice = useSessionsSlice();
   const collab = useCollabSlice();
   const router = useRouter();
   const now = useNow();
   const sessions = computed(() =>
     (sessionsSlice()?.sessions ?? []).filter((h) => {
-      if (isFreeUserSession(h)) return false;
-      const channelId = sessionChannelId(h);
+      if (h.freeUser === true) return false;
+      const channelId = h.channel;
       return channelId ? channelId === props.channel.id : props.channel.default;
     }),
   );
@@ -55,12 +53,12 @@ export function Sessions(props: { channel: Channel }) {
       <Scroll class="flex-1" contentClass="gap-2.5 p-4">
         <Each of={sessions()} key={(h) => h.id}>
           {(h) => {
-            const thread = () => sessionThreadOf(collab()?.chat, h(), board()?.issues);
-            const meta = () => [`@${h().id}`, sessionRepo(h())].filter(Boolean).join(" · ");
+            const thread = () => sessionThreadOf(collab()?.chat, h());
+            const meta = () => [`@${h().id}`, h().repo].filter(Boolean).join(" · ");
             return (
               <View testID={`channel-session-${h().id}`} class="flex-row items-center gap-3 rounded-lg border border-line bg-page px-3.5 py-3 hover:bg-hover">
                 <View class="relative shrink-0">
-                  <HelperFace agent={sessionProfile(h()) ?? ""} runtime={h().runtime} size={36} />
+                  <HelperFace agent={h().profile ?? ""} runtime={h().runtime} size={36} />
                   <View class="absolute -right-0.5 -bottom-0.5">
                     <Dot tone={phaseDot(h().phase)} size={7} />
                   </View>

@@ -11,10 +11,9 @@ import {
   type Session,
   type SessionView,
 } from "@vibevalley/protocol";
-import { channelOf, defaultOf, isOrchestratorSession, sessionChannelId, sessionIssueId, sessionProfile } from "@vibevalley/protocol/rules";
 
 import { compareText, or, spelled } from "../../../infra/base/search";
-import { channelLabel, channelName, topsOf } from "../../../infra/channelMeta";
+import { channelLabel, channelName, channelOf, defaultOf, topsOf } from "../../../infra/channelMeta";
 
 export { channelLabel, channelName, topsOf };
 
@@ -98,16 +97,16 @@ const findLast = <T>(xs: readonly T[] | undefined, test: (x: T) => boolean) => x
 
 export const issueThreadOf = (chat: Chat | undefined, issue: string) => findLast(chat?.channels, (c) => c.subjectKind === "issue" && c.subjectId === issue);
 
-export function sessionThreadOf(chat: Chat | undefined, session: Session, issues: readonly Issue[] = []) {
-  const issueId = sessionIssueId(session.id, issues);
+export function sessionThreadOf(chat: Chat | undefined, session: SessionView) {
+  const issueId = session.issue;
   if (issueId) return issueThreadOf(chat, issueId);
   return findLast(chat?.channels, (c) => c.subjectKind === "talk" && c.subjectId === session.id);
 }
 
-export function threadOwnerOf<S extends Session>(thread: Channel, sessions: readonly S[], issues: readonly Issue[] = []): S | undefined {
+export function threadOwnerOf(thread: Channel, sessions: readonly SessionView[]): SessionView | undefined {
   switch (thread.subjectKind) {
     case "issue":
-      return findLast(sessions, (h) => sessionIssueId(h.id, issues) === thread.subjectId);
+      return findLast(sessions, (h) => h.issue === thread.subjectId);
     case "talk":
       return sessions.find((h) => h.id === thread.subjectId);
     default:
@@ -188,9 +187,9 @@ export function orchestratorTyping(
   if (!channel) return undefined;
   for (const session of sessions ?? []) {
     const phase = session.phase;
-    if (isOrchestratorSession(session) && sessionChannelId(session) === channel.id && phase._tag === "working")
+    if (session.orchestrator === true && session.channel === channel.id && phase._tag === "working")
       return {
-        agent: sessionProfile(session) ?? DEFAULT_ORCHESTRATOR,
+        agent: session.profile ?? DEFAULT_ORCHESTRATOR,
         mood: phase.doing.action === "speaking_text" ? "speaking" : "thinking",
         since: phase.since,
       };

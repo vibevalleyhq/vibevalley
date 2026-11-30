@@ -1,8 +1,7 @@
 import { computed, effect, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
-import { channelLabel } from "@vibevalley/protocol/rules";
+import { type Channel, type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
 import { messageId } from "@vibevalley/protocol/schema";
 import { mergeChannelMessages } from "@vibevalley/protocol/store";
 
@@ -18,6 +17,9 @@ interface OptimisticChannelMessage {
   readonly sendKey: string;
   readonly message: ChatMessage;
 }
+
+/** A direct message goes by its title, a channel or thread by `#name`. */
+const channelLabel = (c: Channel | undefined): string => (c?.type === "direct" ? c.title : `#${c?.name ?? c?.title ?? ""}`);
 
 export function ChannelsTab(props: {
   readonly session: RemoteSession;

@@ -293,6 +293,31 @@ fn issue_scope_statuses_decl() -> Decl {
     }
 }
 
+fn is_closed_issue_status_decl() -> Decl {
+    Decl {
+        name: "isClosedIssueStatus".to_owned(),
+        text: "/** Whether `status` closes an issue (`IssueStatus::is_closed`). */\nexport const isClosedIssueStatus = (status: IssueStatus): boolean => ISSUE_STATUS_SPECS[status].closed;"
+            .to_owned(),
+        is_unit_enum: false,
+    }
+}
+
+fn issue_stage_wants_user_decl() -> Decl {
+    let mut text = String::from(
+        "/** Whether a stage questions the user for something: the page leads with it, the board flags it (`IssueStageKind::wants_user`). */\nexport const ISSUE_STAGE_WANTS_USER: Readonly<Record<IssueStageKind, boolean>> = {\n",
+    );
+    for kind in crate::contract::IssueStageKind::ALL {
+        let key = serde_json::to_string(kind.as_str()).expect("serialize issue stage");
+        text.push_str(&format!("  {key}: {},\n", kind.wants_user()));
+    }
+    text.push_str("};");
+    Decl {
+        name: "ISSUE_STAGE_WANTS_USER".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
 /// The strings of `type X = "a" | "b";`, when that is all it is.
 fn string_union(decl: &str) -> Option<Vec<&str>> {
     let body = decl.split_once(" = ")?.1.strip_suffix(';')?;
@@ -335,6 +360,8 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             m.decls.insert(specs_pos + 1, issue_status_order_decl());
             m.decls.insert(specs_pos + 2, issue_status_tones_decl());
             m.decls.insert(specs_pos + 3, issue_status_specs_decl());
+            m.decls.insert(specs_pos + 4, is_closed_issue_status_decl());
+            m.decls.push(issue_stage_wants_user_decl());
             let scope_pos = m.decls.iter().position(|d| d.name == "IssueScope").map_or(m.decls.len(), |i| i + 1);
             m.decls.insert(scope_pos, issue_scope_statuses_decl());
         }

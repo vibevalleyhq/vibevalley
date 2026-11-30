@@ -1,8 +1,7 @@
 import { computed, List, Scroll, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ActorRef, Issue } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type ActorRef, type Issue } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { OrchestratorFace } from "../../../design/domain/Face";

@@ -1,7 +1,6 @@
 import { cleanup, signal, untracked, type ScrollRef, type ViewRef } from "nsh";
 
-import type { BoardSummary, Issue } from "@vibevalley/protocol";
-import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, type BoardSummary, type Issue } from "@vibevalley/protocol";
 
 import { type BoardCard, cardMove, type Lane } from "../../model/cards";
 import type { BoardDensity, GroupBy, HierarchyMode, IssueFieldVisibility, Ordering } from "../../model/display";

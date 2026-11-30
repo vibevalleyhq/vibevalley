@@ -75,6 +75,8 @@ test("IssueDetail shows full unclamped title, omits empty repo crumb, localizes 
         executions: [{ kind: "worker", session: session.id, startedAt: SCENARIO_NOW - 300_000 }],
       },
     ],
+    assignedAgent: "laozhou",
+    sessions: [session.id],
   });
 
   const state: SliceBundle = {
@@ -150,6 +152,8 @@ test("IssueDetail renders inline comment composer when an issue thread channel e
         executions: [{ kind: "worker", session: session.id, startedAt: SCENARIO_NOW - 300_000 }],
       },
     ],
+    assignedAgent: "laozhou",
+    sessions: [session.id],
   });
   const threadChannel = {
     id: "ch-issue-18",
@@ -732,6 +736,8 @@ test("Searchable OwnerPicker sets owner on NewIssue, TodoDetail, and IssueDetail
         executions: [{ kind: "worker", session: runningSession.id, startedAt: SCENARIO_NOW - 1000 }],
       },
     ],
+    assignedAgent: "laozhou",
+    sessions: [runningSession.id],
     stage: { state: "stuck", stuck: "failed", acts: [] },
   });
   const base = scenarios.typical;
@@ -1014,6 +1020,8 @@ test("BlockedByPicker edits blockedBy with cycle-safe options and clickable Bloc
         executions: [{ kind: "worker", session: "s-dep-c" as SessionId, startedAt: SCENARIO_NOW - 10_000 }],
       },
     ],
+    assignedAgent: "laozhou",
+    sessions: ["s-dep-c" as SessionId],
     stage: { state: "working", acts: [] },
   });
   const depSession = makeFailedSession("s-dep-c", "Running telemetry");
@@ -1393,6 +1401,7 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
         executions: [],
       },
     ],
+    assignedAgent: "laozhou",
     stage: { state: "draft", acts: [] },
   });
 
@@ -1663,6 +1672,8 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
         executions: [{ kind: "worker", session: session.id, startedAt: SCENARIO_NOW - 300_000 }],
       },
     ],
+    assignedAgent: "laozhou",
+    sessions: [session.id],
     criteria: ["Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
     checks: [{ criterion: 1, result: "met", proof: "Verified in #91" }],
     attachments: [{ id: "att-shot-1", name: "after.png", type: "image/png", size: 2048 }],

@@ -33,7 +33,6 @@
     }
   },
   "dependencies": {
-    "@vibevalley/i18n": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

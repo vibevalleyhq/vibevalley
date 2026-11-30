@@ -52,7 +52,7 @@
 | `budget_reached` | 持久执行引擎（`pi.inbox`）触发预算上限告警（`InboxFrom::Runtime` / `InboxTarget::Runtime { task_id, session_id }`） |
 
 - **纯函数现算并合流运行时告警**：`StateFeed` 投影 `inbox` 切片时将当域任务、频道提及、待批定时任务与持久执行引擎告警（`pi.inbox`）交由 `crates/core/src/inbox.rs` 算出 `InboxSlice.items`，每条有稳定的 id、带 `who` 和预填文案 `words`（`label`、`title`、`body`、`tray`）。子任务成功完成后自动合入父分支，不单独产生 `review`。
-- **首次打开已有的不响铃（`freshOf`）**：页面首次打开经 `packages/protocol/src/rules/inbox.ts` 的 `freshOf` 记下存量 id，之后新出现的 id 才响铃和通知，同一个只响一次。
+- **首次打开已有的不响铃（`freshOf`）**：页面首次打开经 `apps/mac/ui/features/inbox/fresh.ts` 的 `freshOf` 记下存量 id，之后新出现的 id 才响铃和通知，同一个只响一次。
 
 ### 切片、SSE 流和其余路由
 

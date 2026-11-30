@@ -1,8 +1,8 @@
 import { type Applied, type AppliedIssue, type Issue, type IssueUpdate } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { api } from "../../../infra/api";
+import { omitUndefined } from "../../../infra/base/omit";
 import { bySeq, defineIntent, type Intent, type Intents, sendReplacing } from "../../../infra/state/intent";
 
 /** Replaces the attachment list on an open issue. */

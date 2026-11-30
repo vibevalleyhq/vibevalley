@@ -2,8 +2,7 @@ import { computed, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { ISSUE_STATUS_ORDER, type Attachment, type Issue, type IssueStatus } from "@vibevalley/protocol";
-import { omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { isClosedIssueStatus, ISSUE_STATUS_ORDER, type Attachment, type Issue, type IssueStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Diagram } from "../../../design/code/Diagram";
@@ -16,6 +15,7 @@ import { tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { shortMomentText } from "../../../infra/base/format";
+import { omitUndefined } from "../../../infra/base/omit";
 import { ready, useQueryClient } from "../../../infra/query";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";

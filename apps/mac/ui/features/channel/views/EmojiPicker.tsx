@@ -3,9 +3,9 @@ import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
-import { isOneOf } from "@vibevalley/protocol/rules";
 
 import { Bubble } from "../../../design/Tip";
+import { isOneOf } from "../../../infra/base/oneOf";
 
 /** What pressing an emoji on a message asks for: the user's reaction off when it is on the message now, else on. */
 export const reactionOn = (m: Pick<ChatMessage, "reactions">, emoji: string) =>
