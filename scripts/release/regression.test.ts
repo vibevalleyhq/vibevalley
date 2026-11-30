@@ -29,7 +29,7 @@ describe("regression tests", () => {
     expect(found.get("regression: the helper idle longest goes home")).toBe(kept.slice(0, -1));
   });
 
-  test("changed or removed, they are named in the body's Regression section", () => {
+  test("weakened or removed, they are named in the body's Regression section", () => {
     const before = file(kept);
     expect(regressionProblems({ before, after: file(weakened), branch: "feat/x", body: body() })).toHaveLength(1);
     expect(regressionProblems({ before, after: file(""), branch: "refactor/x", body: body() })).toHaveLength(1);
@@ -42,6 +42,42 @@ describe("regression tests", () => {
       }),
     ).toEqual([]);
     expect(regressionProblems({ before, after: file(kept), branch: "feat/x", body: body() })).toEqual([]);
+  });
+
+  test("edits that keep every check pass without a word: a rename, a new field, a fixture's new shape", () => {
+    const before = file(
+      `it("regression: the viewer is the user", () => {\n  const me = localUserParticipant;\n  expect(isOwn(me)).toBe(true);\n  expect(name(me, [])).toEqual("You");\n});`,
+    );
+    const after = file(
+      `it("regression: the viewer is the user", () => {\n  const me = LOCAL_USER_PARTICIPANT;\n  setLink({ ...fake, subscribe: () => () => {} });\n  expect(isOwn(me)).toBe(true);\n  expect(name(me, [], { query: undefined })).toEqual("You");\n});`,
+    );
+    expect(regressionProblems({ before, after, branch: "refactor/x", body: body() })).toEqual([]);
+  });
+
+  test("a loosened matcher, a dropped check or a skip is caught", () => {
+    const before = file(`it("regression: x", () => {\n  expect(a).toBe(1);\n  expect(b).not.toThrow();\n});`);
+    const loosened = file(`it("regression: x", () => {\n  expect(a).toBeDefined();\n  expect(b).not.toThrow();\n});`);
+    const dropped = file(`it("regression: x", () => {\n  expect(a).toBe(1);\n});`);
+    const skipped = file(`it.skip("regression: x", () => {\n  expect(a).toBe(1);\n  expect(b).not.toThrow();\n});`);
+    for (const after of [loosened, dropped, skipped]) expect(regressionProblems({ before, after, branch: "refactor/x", body: body() })).toHaveLength(1);
+    expect(regressionProblems({ before, after: dropped, branch: "refactor/x", body: body() })[0]).toContain("not.toThrow 1→0");
+  });
+
+  test("in Rust, a dropped assertion or a new #[ignore] is caught, a changed setup is not", () => {
+    const rs = (inner: string, attrs = "#[test]") => regressionTestsIn("crates/x/tests/a.rs", `${attrs}\nfn regression_holds() {\n${inner}\n}`);
+    const before = rs("    let v = old();\n    assert_eq!(v, 1);\n    assert!(ok());");
+    expect(
+      regressionProblems({ before, after: rs("    let v = new(Default::default());\n    assert_eq!(v, 1);\n    assert!(ok());"), branch: "x", body: body() }),
+    ).toEqual([]);
+    expect(regressionProblems({ before, after: rs("    let v = old();\n    assert_eq!(v, 1);"), branch: "x", body: body() })).toHaveLength(1);
+    expect(
+      regressionProblems({
+        before,
+        after: rs("    let v = old();\n    assert_eq!(v, 1);\n    assert!(ok());", "#[test]\n#[ignore]"),
+        branch: "x",
+        body: body(),
+      }),
+    ).toHaveLength(1);
   });
 
   test("a section naming another test does not cover this one", () => {
