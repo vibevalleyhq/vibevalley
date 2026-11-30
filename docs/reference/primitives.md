@@ -328,9 +328,6 @@
 | `transport` | `transport.ts` |  |
 | `setTransport` | `transport.ts` | Swaps the transport (at start-up: the bridge, or a story's fixtures). |
 | `onTransportChange` | `transport.ts` |  |
-| `VDP_PERF_HEARTBEAT_MS` | `vdpProbe.ts` |  |
-| `VDP_LONG_TASK_THRESHOLD_MS` | `vdpProbe.ts` |  |
-| `VDP_PERF_CAPACITY` | `vdpProbe.ts` |  |
 | `createVdpPerfTracker` | `vdpProbe.ts` | Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. |
 | `isVdpEnabled` | `vdpProbe.ts` | Returns whether VDP probing is active in the current hosted view. |
 | `registerVdpNode` | `vdpProbe.ts` | Registers an inspectable/pressable UI node when VDP is enabled; instant no-op when off. |
