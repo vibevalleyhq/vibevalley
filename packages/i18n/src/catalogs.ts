@@ -1880,7 +1880,6 @@ export const catalogs = {
     },
     "web.library": {
       upload: "上传",
-      uploading: "正在上传…",
       make: "生成",
       makeTitle: "生成",
       empty: "还没有媒体文件",
@@ -6631,7 +6630,6 @@ export const catalogs = {
     },
     "web.library": {
       upload: "Upload",
-      uploading: "Uploading…",
       make: "Generate",
       makeTitle: "Generate",
       empty: "Nothing here yet",
@@ -12078,7 +12076,6 @@ export interface Messages {
   "web.library.understandTitle": { readonly name: string | number };
   "web.library.understood": undefined;
   "web.library.upload": undefined;
-  "web.library.uploading": undefined;
   "web.media.advanced": undefined;
   "web.media.cancel": undefined;
   "web.media.cancelAsk": undefined;
