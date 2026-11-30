@@ -196,38 +196,6 @@ export function parseBoardDocument(raw: string | undefined): BoardDocument {
   };
 }
 
-/** Projects `structure/board.json` into the entry list shape expected by native `VvWhiteboard`. */
-export function boardToNativeEntries(noteId: string, title: string, doc: BoardDocument, seq: number): unknown[] {
-  const entries: unknown[] = [
-    {
-      noteId,
-      path: "board/meta",
-      kind: "json",
-      mime: "application/json",
-      size: 0,
-      rev: seq,
-      updatedBy: "user",
-      updated: 0,
-      value: JSON.stringify({ title, grid: doc.grid, viewport: doc.viewport }),
-    },
-  ];
-  for (const [elId, el] of Object.entries(doc.elements)) {
-    const value = JSON.stringify(el);
-    entries.push({
-      noteId,
-      path: `elements/${elId}`,
-      kind: "json",
-      mime: "application/json",
-      size: value.length,
-      rev: seq,
-      updatedBy: "user",
-      updated: 0,
-      value,
-    });
-  }
-  return entries;
-}
-
 function labelOfElement(el: { readonly title?: string | undefined; readonly label?: string | undefined; readonly text?: string | undefined }): string {
   return el.title ?? el.label ?? el.text ?? "";
 }
@@ -354,7 +322,6 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const native = richNative();
   if (native) {
     const VvWhiteboard = native.VvWhiteboard;
-    const entriesJson = computed(() => JSON.stringify(boardToNativeEntries(props.note.id, props.note.title, boardDoc(), seq())));
     const presencesJson = computed(() => JSON.stringify(presences()));
 
     // Presence is strictly ephemeral via `note.presence.update`; never persist `presence/*`.
@@ -493,7 +460,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
           <Keyed key={nativeMountKey()}>
             {() => (
               <VvWhiteboard
-                entriesJson={entriesJson()}
+                boardJson={boardRaw() ?? ""}
                 presencesJson={presencesJson()}
                 seq={seq()}
                 readOnly={props.version !== undefined}

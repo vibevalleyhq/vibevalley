@@ -70,6 +70,22 @@ flowchart LR
 - **瞬态进 `LiveState` 与 `game.rs`**：运行中会话的实时事件流与心跳写入 `LiveState`（`context/live.rs`），不落盘；像素农场的瞬态工位状态 `plays` 由 `game.rs` 独立持有，由 `boot.rs` 的事件桥订阅会话与实时事件更新，并在 `projection.rs` 投影 `farm` 切片时按需拼入。
 - **5 域切片 + 独立 `FarmFrame`**：`StateFeed` 维护 6 路基于 `tokio::sync::watch` 的脏合并通道（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），仅对 `SliceMask` 命中的切片做单航班合并查询并调用 `crates/core/src/projection.rs` 纯投影函数输出预编码 `Arc<str>` JSON；游戏特效只进入 `farm` 切片，静态成就列表经 `game.achievement.list` 按需查询。HTTP 门通过 `GET /api/v1/slice/{name}` 以 `WatchStream` 提供无阻塞线程的 SSE（带 `Last-Event-ID` 续读）与 JSON 快照，离线夹具与场景导出使用 `SliceBundle`。
 
+## 单向数据流
+
+数据和渲染只朝一个方向走：Rust 投影出切片或帧，客户端拿来展示，原生视图拿来画，结果不再绕回 Rust 重新解析。一份数据如果先被序列化、再交回给本来就拥有它的 Rust 解析，就是「回旋镖」。回旋镖会在 UI 线程上随每次渲染重复付一遍序列化和解码的开销，还会让同一条规则在两端各写一份。
+
+常见的有这几类，各有对应的去处：
+
+- **页面把协议实体 `JSON.stringify` 后交给 `VvCore`，让 Rust 算派生字段**：派生字段放进 `crates/core` 的投影，跟着切片或增量帧一次给出。
+- **页面把 Rust 自己读得懂的数据重新拼成 JSON，交给原生视图的 `*Json` 属性**：把原始输入（例如白板笔记里 board.json 的原文）或几个标量交给原生视图，由 Rust 在进门处解码一次。
+- **同一进程里的原生模块（Island、Diorama、外壳）把切片 JSON 再反序列化成 Rust 结构体**：用 `StateFeed::subscribe_typed` 直接拿 `Arc` 共享的切片结构体。
+- **为了预览把 SVG 栅格化成 PNG data URL 再回传**：只在显式导出时栅格化。
+
+这些规则由静态检查守住，报错会指向本节：
+
+- oxlint 的 `no-bridge-stringify-boomerang` 规则（[oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts)）拦截交给核心桥或 `Vv*` 原生组件的 `JSON.stringify`。还没清完的文件列在 `stringifyBoomerangAllowed` 里，只能删、不能加。
+- `cargo xtask audit` 的架构规则（[arch_audit.rs](xtask/src/arch_audit.rs)）禁止 `apps/mac/src` 下的 Island、Diorama 和外壳反序列化进程内切片，并限制 `rasterize_svg_to_png_data_url` 只能在导出路径调用。
+
 ## 事件流和接口
 
 HTTP 门上命令走 `POST /api/v1/<路径>`，状态、事件和订阅走 SSE；全部路由、流、权限 `can`、受控远程访问与错误信封见[核心状态和接口](docs/subsystems/core.md)，每个接口的权限见生成的[能力表](docs/reference/capabilities.md)。主监听只听 `127.0.0.1`；远程监听默认关闭，显式开启后仅绑定 Tailscale IPv4（`100.64.0.0/10`）或开发用回环地址，并对每个请求强制校验 Bearer 令牌与 `Caller::Remote` 边界。

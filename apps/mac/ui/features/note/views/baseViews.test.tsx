@@ -5,7 +5,7 @@ import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { BaseColumnKindValues, type BaseColumn, type BaseRow, type NoteId } from "@vibevalley/protocol";
 
-import { boardToNativeEntries, parseBoardDocument } from "../WhiteboardView";
+import { parseBoardDocument } from "../WhiteboardView";
 import {
   baseCellAsText,
   cleanWikilinkText,
@@ -52,8 +52,8 @@ test("baseModel covers all 15 BaseColumnKinds, default cells, timeline projectio
   const board = parseBoardDocument(
     JSON.stringify({ version: 1, grid: "architectural", viewport: { x: 10, y: 20, zoom: 1.5 }, elements: { a: { id: "a", type: "text", label: "Hi" } } }),
   );
-  const entries = boardToNativeEntries("n1", "Board", board, 4);
-  expect(entries).toHaveLength(2);
+  expect(board.viewport).toEqual({ x: 10, y: 20, zoom: 1.5 });
+  expect(Object.keys(board.elements)).toEqual(["a"]);
 
   const html = buildSandboxedHtml(new Map([["structure/index.html", "<!doctype html><html><head></head><body>Hi</body></html>"]]));
   expect(html).toContain("connect-src 'none'");

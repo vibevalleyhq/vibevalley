@@ -2,6 +2,7 @@
 // cache itself (cache.ts) is VibeValley's, vendored as it is.
 import { cleanup, computed, context, signal, untracked, type Accessor, type JSX } from "nsh";
 
+import { useActive } from "../base/activity";
 import { createEffect } from "../solid";
 import { createQueryClient, type QueryClient, type QueryDescriptor, type QueryKey, type QuerySnapshot } from "./cache";
 
@@ -42,6 +43,8 @@ export function useQuery<T>(
   options: { enabled?: Accessor<boolean>; interval?: Accessor<number | false>; keepPrevious?: boolean } = {},
 ): QueryResult<T> {
   const client = useQueryClient();
+  // A kept-alive route hidden behind another one keeps its cached data but stops polling until it shows again.
+  const active = useActive();
   const query = computed(descriptor);
   const initial = untracked(query);
   const observed = signal({ key: initial.key, value: client.read(initial) });
@@ -53,7 +56,7 @@ export function useQuery<T>(
   const previous = signal<{ key: QueryKey; value: T } | undefined>(undefined);
   let bound: { query: QueryDescriptor<T>; subscription: ReturnType<QueryClient["subscribe"]> } | undefined;
   createEffect(
-    () => ({ query: query(), enabled: options.enabled?.() ?? true, interval: options.interval?.() ?? false }),
+    () => ({ query: query(), enabled: options.enabled?.() ?? true, interval: active() ? (options.interval?.() ?? false) : false }),
     (next) => {
       client.read(next.query);
       if (bound && sameKey(bound.query.key, next.query.key)) {

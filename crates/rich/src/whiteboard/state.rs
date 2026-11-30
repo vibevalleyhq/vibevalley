@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 
 use crate::engine::whiteboard::{
     ArrowCurve, BoardAction, BoardDoc, ControllerEffect, ElementId, ElementKind, ExportFormat, GridStyle, Modifiers as WbModifiers, Point2,
-    PointerButton as WbPointerButton, Presence, Rect2, ShapeKind, StrokeStyle, Tool, WhiteboardController, WhiteboardEntry, build_export_painter,
+    PointerButton as WbPointerButton, Presence, Rect2, ShapeKind, StrokeStyle, Tool, WhiteboardController, board_file_entries, build_export_painter,
     decode_board_entries, decode_presences_json, encode_element_json, export_json, export_json_canvas, export_svg, merge_live_presences,
 };
 
@@ -141,7 +141,7 @@ pub(super) struct WbState {
     pub(super) cx: Scope<VvWhiteboardEvent>,
     pub(super) controller: Rc<RefCell<WhiteboardController>>,
     pub(super) replica: Rc<RefCell<WhiteboardLoroReplica>>,
-    pub(super) last_sync: Rc<RefCell<(SharedString, SharedString, SharedString, i64)>>,
+    pub(super) last_sync: Rc<RefCell<(SharedString, SharedString, SharedString, i64, SharedString)>>,
     pub(super) store_presences: Rc<RefCell<Vec<Presence>>>,
     pub(super) emit_throttle: Rc<RefCell<PresenceEmitThrottle>>,
     pub(super) anim_timer: Rc<RefCell<Option<Spawned<()>>>>,
@@ -221,6 +221,7 @@ impl WbState {
                 SharedString::default(),
                 SharedString::default(),
                 i64::MIN,
+                SharedString::default(),
             ))),
             store_presences: Rc::new(RefCell::new(Vec::new())),
             emit_throttle: Rc::new(RefCell::new(PresenceEmitThrottle::default())),
@@ -569,7 +570,8 @@ impl WbState {
     pub(super) fn attach_remote_sync_effect(&self) {
         let st = self.clone();
         effect(move || {
-            let entries_raw = st.props.entries_json.get();
+            let board_raw = st.props.board_json.get();
+            let title = st.props.title.get();
             let presences_raw = st.props.presences_json.get();
             let collab_raw = st.props.collab_update_b64.get();
             let seq = st.props.seq.get();
@@ -577,13 +579,13 @@ impl WbState {
 
             let (entries_changed, presences_changed, collab_changed) = {
                 let mut prev = st.last_sync.borrow_mut();
-                let ec = prev.0 != entries_raw || prev.3 != seq;
+                let ec = prev.0 != board_raw || prev.3 != seq || prev.4 != title;
                 let pc = prev.1 != presences_raw;
                 let cc = prev.2 != collab_raw;
                 if !ec && !pc && !cc {
                     return;
                 }
-                *prev = (entries_raw.clone(), presences_raw.clone(), collab_raw.clone(), seq);
+                *prev = (board_raw.clone(), presences_raw.clone(), collab_raw.clone(), seq, title.clone());
                 (ec, pc, cc)
             };
 
@@ -616,7 +618,7 @@ impl WbState {
                     (false, None, updated, deleted, has_changes)
                 }
             } else {
-                let parsed_entries: Vec<WhiteboardEntry> = serde_json::from_str(entries_raw.as_str()).unwrap_or_default();
+                let parsed_entries = board_file_entries(board_raw.as_str(), title.as_str(), seq);
                 let (updated, deleted, is_initial) = st.replica.borrow_mut().sync_remote_entries(&parsed_entries, seq);
                 let has_changes = !updated.is_empty() || !deleted.is_empty();
                 if is_initial {

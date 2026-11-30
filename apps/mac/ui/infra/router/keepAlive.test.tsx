@@ -31,6 +31,13 @@ test("an outlet with keepAlive keeps recent routes mounted, frozen and inactive 
 
   await app.wait(3000);
   expect(app.texts()).toContain("a ticks 3");
+  const polledBeforeHide = Number(
+    app
+      .texts()
+      .find((t) => t.startsWith("a polls "))
+      ?.slice("a polls ".length),
+  );
+  expect(polledBeforeHide).toBeGreaterThan(1);
 
   await app.press("text:go b");
   await app.waitFor("text:b mounted 1");
@@ -47,6 +54,8 @@ test("an outlet with keepAlive keeps recent routes mounted, frozen and inactive 
   expect(app.texts()).toContain("a mounted 1");
   expect(app.texts()).toContain("a active true at /a");
   expect(app.texts()).toContain("a ticks 3");
+  // a's polled query stopped while hidden too.
+  expect(app.texts()).toContain(`a polls ${polledBeforeHide}`);
   await app.keyboard.press("mod+j");
   expect(app.texts()).toContain("key a");
 

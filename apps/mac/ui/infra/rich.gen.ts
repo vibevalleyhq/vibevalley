@@ -304,8 +304,8 @@ export interface VvSvgStageProps extends ComponentHostProps {
 
 /** Props of `VvWhiteboard`. */
 export interface VvWhiteboardProps extends ComponentHostProps {
-  /** Serialized JSON array of whiteboard entry records stored on the artifact. */
-  entriesJson: string;
+  /** Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board. */
+  boardJson: string;
   /** Optional serialized JSON array of extra live `engine::whiteboard::Presence` objects (e.g. working agents). */
   presencesJson?: string;
   /** Optional base64-encoded Loro CRDT update or snapshot bytes for incremental replica sync. */

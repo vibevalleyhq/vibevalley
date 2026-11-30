@@ -4,10 +4,22 @@ import { keymap, mount, signal, Text, untracked, View } from "nsh";
 
 import { useActive } from "../../base/activity";
 import { useInterval } from "../../base/timer";
+import { defineQuery } from "../../query/cache";
+import { useQuery } from "../../query/solid";
 import { Link, Outlet, Router, Routes, useLocation, type RouteDefinition } from "../../router";
 
 const mounts: Record<string, number> = {};
 const lastKey = signal("none");
+const fetches: Record<string, number> = {};
+const polls = signal<Record<string, number>>({});
+const pollQuery = defineQuery({
+  key: (name: string) => ["poll", name],
+  fetch: (name: string) => {
+    fetches[name] = (fetches[name] ?? 0) + 1;
+    polls.set({ ...fetches });
+    return Promise.resolve(fetches[name]);
+  },
+});
 
 function Page(props: { name: string }) {
   const name = untracked(() => props.name);
@@ -17,12 +29,14 @@ function Page(props: { name: string }) {
   const location = useLocation();
   const ticks = signal(0);
   useInterval(() => ticks.update((n) => n + 1), 1000);
+  useQuery(() => pollQuery(name), { interval: () => 1000 });
   keymap.bind("mod+j", () => lastKey.set(name), { when: "always" });
   return (
     <View testID={`page-${name}`}>
       <Text>{`${name} mounted ${mounted}`}</Text>
       <Text>{`${name} active ${String(active())} at ${location().pathname}`}</Text>
       <Text>{`${name} ticks ${ticks()}`}</Text>
+      <Text>{`${name} polls ${polls()[name] ?? 0}`}</Text>
     </View>
   );
 }
