@@ -154,8 +154,8 @@ fn is_compatible_cell(kind: BaseColumnKind, cell: &BaseCellValue) -> bool {
 
 fn date_prefix(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
-    if trimmed.len() >= 10 {
-        let day = &trimmed[..10];
+    // `get` returns None when byte 10 falls inside a multi-byte character, which is not a date either.
+    if let Some(day) = trimmed.get(..10) {
         let b = day.as_bytes();
         if b[0..4].iter().all(u8::is_ascii_digit)
             && b[4] == b'-'
@@ -2073,6 +2073,13 @@ pub fn number_cell(v: f64) -> BaseCellValue {
 mod tests {
     use super::*;
     use vibevalley_protocol::BaseColumnConstraints;
+
+    #[test]
+    fn regression_date_bounds_read_text_whose_tenth_byte_is_inside_a_cjk_character() {
+        // Byte 10 of 「2026-11-3发布」 falls inside 「发」 (bytes 9..12); slicing there panicked in the native binding and blanked the page.
+        assert_eq!(date_bounds("2026-11-3发布"), BaseDateBounds::default());
+        assert_eq!(date_bounds("2026-11-30 发布").start.as_deref(), Some("2026-11-30"));
+    }
 
     #[test]
     fn regression_cell_items_keep_data_image_uris_whole_without_splitting_at_payload_commas() {
