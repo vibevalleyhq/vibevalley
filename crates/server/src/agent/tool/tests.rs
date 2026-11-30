@@ -541,6 +541,7 @@ async fn entity_link_governance_and_parsed_preservation() {
         .create_async(
             &maker,
             &vibevalley_protocol::NoteRequest {
+                markdown: None,
                 title: "Gov Note".into(),
                 note_type: vibevalley_protocol::NoteType::Doc,
                 parent_id: None,

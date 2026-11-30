@@ -83,6 +83,7 @@ pub async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<String, S
         None => None,
     };
     let filter = IssueFilter {
+        tag: None,
         status,
         text: given(&a.text).map(String::from),
         repo: given(&a.repo).map(String::from),

@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_protocol::{BlockKind, CompareImage, CompareSpec, DocBlock, DocColumn, DocMutationOp, DocView, EntityKind, JsNumber, NoteLinkRef, RelationKind};
+use vibevalley_protocol::{
+    BlockKind, CompareImage, CompareSpec, DocBlock, DocColumn, DocMutationOp, DocView, EntityKind, Issue, IssueFilter, JsNumber, NoteLinkRef, RelationKind,
+};
 
 use crate::compare::parse_compare_spec;
 use crate::note::annotation::{doc_annotation_summary, extract_annotation_links};
@@ -47,16 +49,68 @@ pub fn serialize_doc_document(doc: &DocDocument) -> Result<String, String> {
     Ok(out)
 }
 
-/// Parses a Markdown pipe row (`| a | b |`) into trimmed cells.
+/// Parses a Markdown pipe row (`| a | b |`) into trimmed cells: `\|` is a literal pipe, a pipe inside a closed
+/// backtick span does not split, and `<br>` is a line break inside the cell.
 fn parse_pipe_row(line: &str) -> Option<Vec<String>> {
     let trimmed = line.trim();
     if !trimmed.contains('|') {
         return None;
     }
     let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    let cells: Vec<String> = inner.split('|').map(|c| c.trim().to_owned()).collect();
-    (!cells.is_empty()).then_some(cells)
+    let inner = if inner.ends_with('|') && !inner.ends_with("\\|") {
+        &inner[..inner.len() - 1]
+    } else {
+        inner
+    };
+    let chars: Vec<char> = inner.chars().collect();
+    let mut cells = Vec::new();
+    let mut cur = String::new();
+    let mut in_backticks = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\\' && chars.get(i + 1) == Some(&'|') {
+            cur.push('|');
+            i += 2;
+            continue;
+        }
+        if ch == '`' {
+            if in_backticks {
+                in_backticks = false;
+            } else if chars[i + 1..].contains(&'`') {
+                in_backticks = true;
+            }
+            cur.push(ch);
+        } else if ch == '|' && !in_backticks {
+            cells.push(table_cell_text(&cur));
+            cur.clear();
+        } else {
+            cur.push(ch);
+        }
+        i += 1;
+    }
+    cells.push(table_cell_text(&cur));
+    Some(cells)
+}
+
+fn table_cell_text(raw: &str) -> String {
+    static BR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)<br\s*/?>").expect("valid br regex"));
+    BR.replace_all(raw.trim(), "\n").into_owned()
+}
+
+/// A cell as Markdown table text: line breaks become `<br>` and bare pipes are escaped, so [`parse_pipe_row`] reads it back.
+fn format_table_cell(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev = '\0';
+    for ch in raw.replace("\r\n", "\n").chars() {
+        match ch {
+            '\n' => out.push_str("<br>"),
+            '|' if prev != '\\' => out.push_str("\\|"),
+            _ => out.push(ch),
+        }
+        prev = ch;
+    }
+    out
 }
 
 /// Parses a Markdown table separator row (`| :--- | :---: | ---: |`).
@@ -279,6 +333,23 @@ fn format_column_width_ratio(ratio: JsNumber) -> String {
     } else {
         format!("{v}")
     }
+}
+
+/// Issues an `issueList` block shows when it names no limit.
+pub const ISSUE_LIST_DEFAULT_LIMIT: u32 = 10;
+
+/// The issues an `issueList` block shows: its repo, status and tag narrow them (an unknown status is ignored), open
+/// ones only unless it names a closed status, at most its limit.
+pub fn issue_list_issues(all: &[Issue], repo: Option<&str>, status: Option<&str>, tag: Option<&str>, limit: Option<u32>) -> Vec<Issue> {
+    let present = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let filter = IssueFilter {
+        status: present(status).and_then(|s| serde_json::from_value(serde_json::Value::String(s)).ok()),
+        repo: present(repo),
+        tag: present(tag),
+        limit: Some(i64::from(limit.filter(|n| *n > 0).unwrap_or(ISSUE_LIST_DEFAULT_LIMIT))),
+        ..IssueFilter::default()
+    };
+    crate::status::pick_issues(all, &filter, 0)
 }
 
 /// Converts Markdown lines into a flat sequence of [`DocBlock`]s.
@@ -846,7 +917,13 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
         }
         BlockKind::Table { headers, rows, alignments, .. } => {
             if !headers.is_empty() {
-                let mut table_lines = vec![format!("| {} |", headers.join(" | "))];
+                let cells = |row: &[String]| {
+                    (0..headers.len())
+                        .map(|idx| format_table_cell(row.get(idx).map(String::as_str).unwrap_or("")))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                };
+                let mut table_lines = vec![format!("| {} |", cells(headers))];
                 let sep: Vec<&str> = (0..headers.len())
                     .map(|idx| match alignments.as_ref().and_then(|a| a.get(idx)).map(String::as_str) {
                         Some("left") => ":---",
@@ -857,8 +934,7 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
                     .collect();
                 table_lines.push(format!("| {} |", sep.join(" | ")));
                 for row in rows {
-                    let padded: Vec<&str> = (0..headers.len()).map(|idx| row.get(idx).map(String::as_str).unwrap_or("")).collect();
-                    table_lines.push(format!("| {} |", padded.join(" | ")));
+                    table_lines.push(format!("| {} |", cells(row)));
                 }
                 out.push(table_lines.join("\n"));
             }
@@ -1480,6 +1556,50 @@ mod tests {
         assert_eq!(view.extracted_links.len(), 2);
         assert_eq!(view.extracted_links[0].kind, EntityKind::Note);
         assert_eq!(view.extracted_links[1].relation, RelationKind::Embed);
+    }
+
+    #[test]
+    fn table_cells_keep_escaped_pipes_code_spans_and_line_breaks_through_a_roundtrip() {
+        let md = [
+            "| **Step** | `Pipe \\| Code` | **Details** |",
+            "| :--- | :---: | ---: |",
+            "| **1. Smoke** | `a | b` | line one<br>line two |",
+        ]
+        .join("\n");
+        let blocks = markdown_to_blocks(&md);
+        assert_eq!(blocks.len(), 1);
+        let BlockKind::Table { headers, rows, alignments, .. } = &blocks[0].kind else {
+            panic!("expected a table, got {:?}", blocks[0].kind);
+        };
+        assert_eq!(headers, &["**Step**", "`Pipe | Code`", "**Details**"]);
+        assert_eq!(alignments.as_deref(), Some(&["left".to_owned(), "center".to_owned(), "right".to_owned()][..]));
+        assert_eq!(rows[0], ["**1. Smoke**", "`a | b`", "line one\nline two"]);
+
+        let again = markdown_to_blocks(&blocks_to_markdown(&blocks));
+        assert_eq!(again[0].kind, blocks[0].kind);
+    }
+
+    #[test]
+    fn issue_list_block_narrows_by_repo_status_and_tag_and_hides_closed_issues_by_default() {
+        let mk = |id: &str, n: i64, repo: &str, status: vibevalley_protocol::IssueStatus, tags: &[&str]| {
+            let mut issue = Issue::new(id, n, id, n);
+            issue.repo = Some(repo.to_owned());
+            issue.status = status;
+            issue.tags = tags.iter().map(|t| (*t).to_owned()).collect();
+            issue
+        };
+        use vibevalley_protocol::IssueStatus::{Backlog, Done};
+        let all = vec![
+            mk("i1", 1, "r1", Backlog, &["ui"]),
+            mk("i2", 2, "r1", Done, &["ui"]),
+            mk("i3", 3, "r2", Backlog, &[]),
+        ];
+        let ids = |v: Vec<Issue>| v.into_iter().map(|i| i.id).collect::<Vec<_>>();
+
+        assert_eq!(ids(issue_list_issues(&all, Some("r1"), None, Some("ui"), None)), ["i1"]);
+        assert_eq!(ids(issue_list_issues(&all, None, Some("done"), None, None)), ["i2"]);
+        assert_eq!(ids(issue_list_issues(&all, None, None, None, Some(1))), ["i1"]);
+        assert_eq!(ids(issue_list_issues(&all, None, Some("nonsense"), None, None)), ["i1", "i3"]);
     }
 
     #[test]

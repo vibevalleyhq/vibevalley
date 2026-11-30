@@ -3342,6 +3342,7 @@ export const IssueFilter = z.object({
   status: z.exactOptional(IssueStatus),
   text: z.exactOptional(z.string()),
   repo: z.exactOptional(z.string()),
+  tag: z.exactOptional(z.string()),
   limit: z.exactOptional(z.number()),
   closed: z.exactOptional(z.boolean()),
   wantsUser: z.exactOptional(z.boolean()),
@@ -4231,6 +4232,7 @@ export const NoteRequest = z.object({
   sortOrder: z.exactOptional(z.number()),
   inTree: z.exactOptional(z.boolean()),
   content: z.exactOptional(z.string()),
+  markdown: z.exactOptional(z.string()),
   files: z.exactOptional(z.array(NoteFileWriteItem)),
   announce: z.exactOptional(z.boolean()),
   note: z.exactOptional(z.string()),
@@ -5203,6 +5205,15 @@ export const BaseSheet = z.object({
   views: z.array(BaseViewConfig),
   decoration: z.exactOptional(BaseDecoration),
 }) satisfies Codec<T.BaseSheet>;
+export const BaseDateBounds = z.object({
+  isRange: z.boolean(),
+  start: z.exactOptional(z.string()),
+  end: z.exactOptional(z.string()),
+}) satisfies Codec<T.BaseDateBounds>;
+export const BaseRatingRange = z.object({
+  min: z.number(),
+  max: z.number(),
+}) satisfies Codec<T.BaseRatingRange>;
 export const BaseViewRequest = z.object({
   id: NoteId,
   sheetId: z.exactOptional(z.string()),

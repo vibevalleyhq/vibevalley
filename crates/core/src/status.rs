@@ -364,6 +364,7 @@ pub(crate) fn with_issue(all: &mut Vec<Issue>, t: Issue) {
 pub fn pick_issues(all: &[Issue], f: &IssueFilter, now: i64) -> Vec<Issue> {
     let words: Vec<&str> = f.text.as_deref().unwrap_or("").split_whitespace().collect();
     let repo = f.repo.as_deref().unwrap_or("").trim();
+    let tag = f.tag.as_deref().unwrap_or("").trim();
     let mut found: Vec<Issue> = all
         .iter()
         .filter(|item| {
@@ -372,6 +373,7 @@ pub fn pick_issues(all: &[Issue], f: &IssueFilter, now: i64) -> Vec<Issue> {
                 None => f.closed == Some(true) || !item.status.is_closed(),
             }) && (f.wants_user != Some(true) || item.stage.state.wants_user())
                 && (repo.is_empty() || item.repo.as_deref() == Some(repo))
+                && (tag.is_empty() || item.tags.iter().any(|t| t == tag))
                 && words.iter().all(|w| format!("{}\n{}", item.title, item.description).contains(w))
         })
         .cloned()

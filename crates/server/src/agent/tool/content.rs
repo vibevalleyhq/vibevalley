@@ -568,6 +568,7 @@ mod tests {
     fn note_request_accepts_all_4_types() {
         for ty in NoteType::ALL {
             let req = NoteRequest {
+                markdown: None,
                 title: "Spec".into(),
                 note_type: ty,
                 parent_id: None,

@@ -392,6 +392,7 @@ pub(super) async fn tool_issue_list(tools: &ToolRegistry, raw_args: Value) -> To
     let limit = args.limit.unwrap_or(50).clamp(1, 200);
     let agent_filter = non_empty_trimmed(args.agent);
     let filter = IssueFilter {
+        tag: None,
         status: args.status,
         repo: non_empty_trimmed(args.repo),
         text: non_empty_trimmed(args.text),

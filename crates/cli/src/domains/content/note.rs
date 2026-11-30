@@ -693,6 +693,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
         } => {
             let content = content.as_deref().map(read_text_input).transpose()?;
             let request = NoteRequest {
+                markdown: None,
                 title,
                 note_type: note_type.into(),
                 parent_id: parent,

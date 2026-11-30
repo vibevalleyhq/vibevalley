@@ -639,6 +639,9 @@ pub struct NoteRequest {
     pub sort_order: Option<i64>,
     pub in_tree: Option<bool>,
     pub content: Option<String>,
+    /// Markdown the server writes into the type's entry (doc blocks, a base row, a canvas sticky, a media caption);
+    /// ignored when `content` or `files` already hold the entry.
+    pub markdown: Option<String>,
     pub files: Option<Vec<NoteFileWriteItem>>,
     pub announce: Option<bool>,
     pub note: Option<String>,
@@ -2712,6 +2715,28 @@ pub struct BaseTimeline {
     pub month: BaseTimelineSpan,
 }
 
+/// A date cell's days as a date picker reads them: a text range splits at the first `BASE_DATE_RANGE_SEPARATORS` it
+/// holds; a side that is not `YYYY-MM-DD` is left out.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseDateBounds {
+    pub is_range: bool,
+    pub start: Option<String>,
+    pub end: Option<String>,
+}
+
+/// The stars a rating column accepts, `min..=max`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BaseRatingRange {
+    pub min: JsNumber,
+    pub max: JsNumber,
+}
+
 /// One lane of a grouped view. A row dropped on the lane takes `cell` in the group column; an `uncategorized` lane
 /// (no value) clears that cell instead; a lane with neither (a group column of a kind that cannot be set by
 /// dragging) is not a drop target.
@@ -3117,6 +3142,8 @@ crate::typescript::module! {
     BaseTimelineBar,
     BaseTimelineSpan,
     BaseTimeline,
+    BaseDateBounds,
+    BaseRatingRange,
     BaseGroupSnapshot,
     BaseSummaryResult,
     BaseViewRequest,

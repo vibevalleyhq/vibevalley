@@ -302,7 +302,11 @@ export type IssueFilter = {
 /**
  * Includes closed issues when set to `done` or `canceled`.
  */
-status?: IssueStatus, text?: string, repo?: string, limit?: number, closed?: boolean,
+status?: IssueStatus, text?: string, repo?: string,
+/**
+ * Keeps issues carrying this tag.
+ */
+tag?: string, limit?: number, closed?: boolean,
 /**
  * Filters to issues waiting on the user, ordered longest-waiting first.
  */

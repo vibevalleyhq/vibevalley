@@ -11,7 +11,7 @@ use vibevalley_protocol::{
 };
 
 use crate::note::base::{BaseDocument, ensure_primary_column, serialize_base_document};
-use crate::note::doc::{DocDocument, serialize_doc_document};
+use crate::note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use crate::note::manifest::{NoteManifest, default_manifest, serialize_manifest, type_spec};
 use crate::note::path::MANIFEST_FILE;
 use crate::note::review::review_checklist_base_document;
@@ -739,6 +739,91 @@ pub fn base_document_for_template(template: BaseTemplateKind, title: &str) -> Ba
     doc
 }
 
+/// The entry file of a `note_type` note seeded from Markdown (a channel message saved as a note): a doc's blocks, a base
+/// with one row holding the title and the text, a canvas with a title and a sticky, a media note with the text as
+/// its caption.
+pub fn markdown_entry_content(note_type: NoteType, title: &str, markdown: &str) -> String {
+    let label = clean_title(title, type_spec(note_type).slug);
+    match note_type {
+        NoteType::Doc => serialize_doc_document(&DocDocument {
+            version: 1,
+            blocks: markdown_to_blocks(markdown),
+        })
+        .expect("markdown doc serializes"),
+        NoteType::Base => {
+            let mut cells = BTreeMap::new();
+            cells.insert("c_title".to_owned(), BaseCellValue::Text { value: label.clone() });
+            cells.insert("c_notes".to_owned(), BaseCellValue::Text { value: markdown.to_owned() });
+            let mut sheet = BaseSheet {
+                id: "sheet1".to_owned(),
+                name: label,
+                columns: vec![
+                    BaseColumn {
+                        width: Some(240),
+                        ..base_col("c_title", "Title", BaseColumnKind::Text)
+                    },
+                    BaseColumn {
+                        width: Some(360),
+                        ..base_col("c_notes", "Notes", BaseColumnKind::Text)
+                    },
+                ],
+                rows: vec![BaseRow {
+                    id: "r1".to_owned(),
+                    cells,
+                    note_id: String::new(),
+                    annotation_ref: None,
+                    created_at: 0,
+                    updated_at: 0,
+                }],
+                views: vec![BaseViewConfig {
+                    id: "v_table".to_owned(),
+                    name: "Table".to_owned(),
+                    kind: BaseViewKind::Table,
+                    ..Default::default()
+                }],
+                decoration: None,
+            };
+            ensure_primary_column(&mut sheet);
+            serialize_base_document(&BaseDocument {
+                version: 1,
+                sheets: vec![sheet],
+            })
+            .expect("markdown base serializes")
+        }
+        NoteType::Canvas => {
+            json_file(
+                "structure/board.json",
+                json!({
+                    "version": 1,
+                    "grid": "architectural",
+                    "theme": "warm",
+                    "viewport": { "x": 0, "y": 0, "zoom": 1 },
+                    "elements": {
+                        "t1": { "id": "t1", "type": "text", "variant": "title", "x": 80, "y": 40, "w": 640, "h": 54, "label": label },
+                        "c1": { "id": "c1", "type": "sticky", "x": 80, "y": 120, "w": 420, "h": 220, "label": label, "body": markdown }
+                    }
+                }),
+            )
+            .content
+        }
+        NoteType::Media => {
+            json_file(
+                "structure/media.json",
+                json!({
+                    "version": 1,
+                    "title": label,
+                    "mediaKind": "audio",
+                    "caption": markdown,
+                    "durationSec": null,
+                    "posterAsset": null,
+                    "items": []
+                }),
+            )
+            .content
+        }
+    }
+}
+
 /// Builds the complete starter directory (`manifest.json`, directories, and `structure/*` files)
 /// for a new note of `note_type`.
 pub fn starter_directory(id: &str, note_type: NoteType, title: &str) -> StarterDirectory {
@@ -761,5 +846,34 @@ pub fn starter_directory(id: &str, note_type: NoteType, title: &str) -> StarterD
         manifest,
         dirs: spec.default_dirs.iter().map(|d| (*d).to_owned()).collect(),
         files,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::note::base::parse_base_document;
+    use crate::note::doc::parse_doc_document;
+
+    #[test]
+    fn markdown_seeds_each_note_type_entry() {
+        let md = "Fix login redirect loop\n\n> [Source](/chat/design?m=42)";
+
+        let doc = parse_doc_document(&markdown_entry_content(NoteType::Doc, "Fix login", md)).unwrap();
+        assert!(matches!(&doc.blocks[0].kind, BlockKind::Prose { text } if text == "Fix login redirect loop"));
+        assert!(matches!(&doc.blocks[1].kind, BlockKind::Quote { text, .. } if text.contains("/chat/design?m=42")));
+
+        let base = parse_base_document(&markdown_entry_content(NoteType::Base, " Fix login ", md)).unwrap();
+        let sheet = &base.sheets[0];
+        assert_eq!(sheet.name, "Fix login");
+        assert_eq!(sheet.columns[0].is_primary, Some(true));
+        assert_eq!(sheet.rows[0].cells.get("c_notes"), Some(&BaseCellValue::Text { value: md.to_owned() }));
+
+        let board: Value = serde_json::from_str(&markdown_entry_content(NoteType::Canvas, "Fix login", md)).unwrap();
+        assert_eq!(board["elements"]["c1"]["body"], md);
+
+        let media: Value = serde_json::from_str(&markdown_entry_content(NoteType::Media, "", md)).unwrap();
+        assert_eq!(media["caption"], md);
+        assert_eq!(media["title"], type_spec(NoteType::Media).slug);
     }
 }
