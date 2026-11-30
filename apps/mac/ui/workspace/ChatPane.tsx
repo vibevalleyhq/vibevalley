@@ -2,6 +2,7 @@ import { computed, effect, host, keymap, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
+import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { act } from "../infra/bridge";
@@ -12,14 +13,11 @@ import { ChatFeed } from "./chat/ChatFeed";
 import {
   asThoughtLevel,
   clampThoughtLevel,
-  computeTelemetry,
   defaultThoughtLevelFor,
   fetchWorkspaceRuntimes,
-  mergeChatSteps,
   openWorkspaceSession,
   pickWorkspaceFile,
   preferredModelFor,
-  projectChatSession,
   respondWorkspaceInteraction,
   respondWorkspacePermission,
   sendWorkspaceMessage,
@@ -28,7 +26,6 @@ import {
   watchWorkspaceSession,
   type ChatPhase,
   type ComposerFile,
-  type EventTokens,
   type SessionEvent,
   type SessionInteractionRequest,
   type SessionPermissionDecision,
@@ -61,10 +58,11 @@ export function WorkspaceChatPane() {
   const model = signal<string>("");
   const thoughtLevel = signal<ThoughtLevel | undefined>(undefined);
   const phase = signal<ChatPhase>(initialSessionId ? "starting" : "ready");
-  const steps = signal<SessionEvent[]>([]);
-  const serverProjection = signal<ChatSessionProjection | undefined>(undefined);
+  /** The chat as the server folds it: its `history` snapshot with each event's delta placed in. */
+  const chat = signal<ChatSessionProjection>(EMPTY_CHAT);
+  /** What the user sent and the server has not echoed yet, shown after the chat (seq < 0). */
+  const localSteps = signal<SessionEvent[]>([]);
   const steeredSeqs = signal<ReadonlySet<number>>(new Set());
-  const latestTokens = signal<EventTokens | undefined>(undefined);
   const pendingInteractions = signal<SessionInteractionRequest[]>([]);
   const pendingPermissions = signal<SessionPermissionRequest[]>([]);
   const draft = signal("");
@@ -91,30 +89,19 @@ export function WorkspaceChatPane() {
   const effectiveThoughtLevel = computed((): ThoughtLevel | undefined => clampThoughtLevel(currentModelInfo(), thoughtLevel()));
   const hasAttention = computed(() => pendingInteractions().length > 0 || pendingPermissions().length > 0);
   const effectivePhase = computed((): ChatPhase => (hasAttention() ? "waiting" : phase()));
-  const activeProjection = computed(() => serverProjection() ?? projectChatSession(steps(), latestTokens()));
-  const shownSteps = computed(() => activeProjection()?.visibleSteps ?? []);
+  const activeProjection = computed(() => chat());
+  const shownSteps = computed(() => chat().visibleSteps);
   const feedItems = computed((): readonly ChatFeedItem[] => {
-    const base = activeProjection()?.feedItems;
-    const current = steps();
-    const hasLocal = current.length > 0 && current[0].seq < 0;
-    if (base !== undefined) {
-      if (serverProjection() !== undefined && hasLocal) {
-        const localOnly = current.filter((s) => s.seq < 0);
-        if (localOnly.length > 0) {
-          return [
-            ...base.map((item) => ({ ...item, trailing: false })),
-            ...localOnly.map((step, idx): ChatFeedItem => ({ kind: "step", key: `s:${step.seq}`, step, trailing: idx === localOnly.length - 1 })),
-          ];
-        }
-      }
-      return base;
-    }
-    if (!hasLocal) return [];
-    const localOnly = current.filter((s) => s.seq < 0);
-    return localOnly.map((step, idx): ChatFeedItem => ({ kind: "step", key: `s:${step.seq}`, step, trailing: idx === localOnly.length - 1 }));
+    const base = chat().feedItems;
+    const local = localSteps();
+    if (local.length === 0) return base;
+    return [
+      ...base.map((item) => ({ ...item, trailing: false })),
+      ...local.map((step, idx): ChatFeedItem => ({ kind: "step", key: `s:${step.seq}`, step, trailing: idx === local.length - 1 })),
+    ];
   });
-  const latestTodos = computed(() => activeProjection()?.latestTodos);
-  const telemetry = computed(() => activeProjection()?.telemetry ?? computeTelemetry(steps(), latestTokens()));
+  const latestTodos = computed(() => chat().latestTodos);
+  const telemetry = computed(() => chat().telemetry);
   const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map((activeProjection()?.toolEntries ?? []).map((e) => [e.seq, e])));
 
   if (host.available()) {
@@ -153,44 +140,27 @@ export function WorkspaceChatPane() {
           }
           pendingPermissions.set(ev.pendingPermissions);
           pendingInteractions.set(ev.pendingInteractions);
-          if (ev.tokens !== undefined) latestTokens.set(ev.tokens);
           swarm.set(ev.swarm);
           if (ev.swarm === undefined) swarmOpen.set(false);
           break;
         }
         case "history": {
-          // Drop completed optimistic local placeholders once canonical history arrives, but keep still-in-flight ones unless echoed.
-          const canonical = untracked(steps).filter((s) => s.seq > 0);
-          const knownSeqs = new Set(canonical.map((s) => s.seq));
-          const incomingUserTexts = new Set(ev.events.filter((e) => e.type === "user/message" && !knownSeqs.has(e.seq)).map((e) => e.text));
-          const preserved = untracked(steps).filter((s) => {
-            if (s.seq > 0) return true;
-            if (!inFlightOptimistic.has(s.seq)) return false;
-            return !incomingUserTexts.has(s.text);
-          });
-          serverProjection.set(preserved.length === 0 ? ev.projection : undefined);
-          steps.set(preserved.length === 0 && ev.projection !== undefined ? ev.events : mergeChatSteps(preserved, ev.events));
+          chat.set(ev.projection);
+          // A placeholder the history already echoes is done; one still in flight stays until its echo comes.
+          const echoed = new Set(ev.projection.visibleSteps.filter((e) => e.type === "user/message").map((e) => e.text));
+          localSteps.set(untracked(localSteps).filter((s) => inFlightOptimistic.has(s.seq) && !echoed.has(s.text)));
           break;
         }
         case "event": {
           const step = ev.event;
-          const currentSteps = untracked(steps);
-          let prev = currentSteps;
-          if (step.type === "user/message" && currentSteps.length > 0 && currentSteps[0].seq < 0) {
-            const hasMatchingLocal = currentSteps.some((s) => s.seq < 0 && s.text === step.text);
-            if (hasMatchingLocal) {
-              prev = currentSteps.filter((s) => {
-                if (s.seq < 0 && s.text === step.text) {
-                  inFlightOptimistic.delete(s.seq);
-                  return false;
-                }
-                return true;
-              });
+          chat.set(applyChatDelta(untracked(chat), ev.delta));
+          if (step.type === "user/message") {
+            const echo = untracked(localSteps).find((s) => s.text === step.text);
+            if (echo !== undefined) {
+              inFlightOptimistic.delete(echo.seq);
+              localSteps.set(untracked(localSteps).filter((s) => s !== echo));
             }
           }
-          serverProjection.set(ev.projection);
-          const nextSteps = mergeChatSteps(prev, [step]);
-          if (nextSteps !== currentSteps) steps.set(nextSteps);
           switch (step.type) {
             case "run/start":
               phase.set("working");
@@ -305,22 +275,12 @@ export function WorkspaceChatPane() {
       next.add(seq);
       steeredSeqs.set(next);
     }
-    steps.set(
-      mergeChatSteps(untracked(steps), [
-        {
-          seq,
-          revision: 1,
-          time: Date.now(),
-          type: "user/message",
-          text: displayText,
-        },
-      ]),
-    );
+    localSteps.set([...untracked(localSteps), { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText }]);
     phase.set(untracked(sessionId) ? "working" : "starting");
 
     const rollbackOptimistic = () => {
       inFlightOptimistic.delete(seq);
-      steps.set(untracked(steps).filter((s) => s.seq !== seq));
+      localSteps.set(untracked(localSteps).filter((s) => s.seq !== seq));
       if (isSteer) {
         const prevSteered = untracked(steeredSeqs);
         if (prevSteered.has(seq)) {

@@ -5877,12 +5877,31 @@ export const ChatSessionProjection = z.object({
   telemetry: ChatTelemetry,
   toolEntries: z.array(ChatToolStepProjection),
 }) satisfies Codec<T.ChatSessionProjection>;
+export const ChatStepSplice = z.object({
+  from: z.number(),
+  steps: z.array(SessionEvent),
+}) satisfies Codec<T.ChatStepSplice>;
+export const ChatFeedSplice = z.object({
+  from: z.number(),
+  items: z.array(ChatFeedItem),
+}) satisfies Codec<T.ChatFeedSplice>;
+export const ChatToolSplice = z.object({
+  from: z.number(),
+  entries: z.array(ChatToolStepProjection),
+}) satisfies Codec<T.ChatToolSplice>;
+export const ChatProjectionDelta = z.object({
+  visible: ChatStepSplice,
+  feed: ChatFeedSplice,
+  tools: ChatToolSplice,
+  latestTodos: z.exactOptional(TodoChecklist),
+  telemetry: ChatTelemetry,
+}) satisfies Codec<T.ChatProjectionDelta>;
 export const SessionEventPage = z.object({
   events: z.array(SessionEvent),
   hasMore: z.boolean(),
   oldestSeq: z.exactOptional(z.number()),
   newestSeq: z.exactOptional(z.number()),
-  trajectory: z.exactOptional(SessionTrajectoryProjection),
+  trajectory: SessionTrajectoryProjection,
 }) satisfies Codec<T.SessionEventPage>;
 export const SessionBindingInput = z.object({
   id: z.string(),
@@ -6080,13 +6099,12 @@ export const SessionWatchEvent = z.discriminatedUnion("kind", [z.object({
 }), z.object({
   kind: z.literal("history"),
   session: SessionId,
-  events: z.array(SessionEvent),
-  projection: z.exactOptional(ChatSessionProjection),
+  projection: ChatSessionProjection,
 }), z.object({
   kind: z.literal("event"),
   session: SessionId,
   event: SessionEvent,
-  projection: z.exactOptional(ChatSessionProjection),
+  delta: ChatProjectionDelta,
 }), z.object({
   kind: z.literal("missing"),
   session: SessionId,

@@ -8,7 +8,6 @@ import type {
   InboxItem,
   InboxSlice,
   RemotePlatform,
-  SessionEvent,
   SessionInteractionRequest,
   SessionPermissionRequest,
   SessionRespondInteractionInput,
@@ -27,7 +26,7 @@ import {
   type HttpRemoteTransport,
   type RemoteConnectionState,
 } from "@vibevalley/protocol/remote";
-import { EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
+import { applySessionWatchEvent, EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
 
 import {
   clearAllNotifications,
@@ -91,122 +90,9 @@ export interface RemoteSession {
 
 const EMPTY_WATCH_STATE: SessionWatchState = EMPTY_SESSION_WATCH_STATE;
 
-function isStrictlyAscendingEvents(events: readonly SessionEvent[]): boolean {
-  for (let i = 1; i < events.length; i++) {
-    if (events[i].seq <= events[i - 1].seq) return false;
-  }
-  return true;
-}
-
-/**
- * Merges session transcript events by `(seq, revision)`, fast-pathing append-only
- * and tail-revision streaming deltas without `O(M log M)` sorting.
- */
-export function mergeSessionEventsFast(existing: readonly SessionEvent[], incoming: readonly SessionEvent[]): readonly SessionEvent[] {
-  if (incoming.length === 0) return existing;
-  if (incoming.length === 1) {
-    const ev = incoming[0];
-    if (existing.length === 0) return [ev];
-    const last = existing[existing.length - 1];
-    if (ev.seq > last.seq) {
-      return [...existing, ev];
-    }
-    if (ev.seq === last.seq) {
-      if (ev.revision < last.revision) return existing;
-      const next = existing.slice();
-      next[next.length - 1] = ev;
-      return next;
-    }
-  } else if (isStrictlyAscendingEvents(incoming)) {
-    if (existing.length === 0) return incoming;
-    if (incoming[0].seq > existing[existing.length - 1].seq) {
-      return [...existing, ...incoming];
-    }
-  }
-
-  const bySeq = new Map<number, SessionEvent>();
-  for (let i = 0; i < existing.length; i++) {
-    const ev = existing[i];
-    bySeq.set(ev.seq, ev);
-  }
-  let changed = false;
-  for (let i = 0; i < incoming.length; i++) {
-    const ev = incoming[i];
-    const prev = bySeq.get(ev.seq);
-    if (!prev || ev.revision >= prev.revision) {
-      bySeq.set(ev.seq, ev);
-      changed = true;
-    }
-  }
-  if (!changed) return existing;
-  return [...bySeq.values()].toSorted((a, b) => a.seq - b.seq);
-}
-
-function upsertByRequestId<T extends { readonly requestId: string }>(list: readonly T[], req: T): T[] {
-  const next = list.filter((item) => item.requestId !== req.requestId);
-  next.push(req);
-  return next;
-}
-
+/** Whether two pending lists hold the same requests in the same order (the attention badge only moves when they differ). */
 function sameRequestList<T extends { readonly requestId: string }>(a: readonly T[], b: readonly T[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].requestId !== b[i].requestId) return false;
-  }
-  return true;
-}
-
-function applySessionWatchEventFast(prev: SessionWatchState, event: SessionWatchEvent): SessionWatchState {
-  switch (event.kind) {
-    case "state":
-      return {
-        ...prev,
-        session: event.session,
-        pendingPermissions: event.pendingPermissions,
-        pendingInteractions: event.pendingInteractions,
-        missing: false,
-      };
-    case "history": {
-      const nextEvents = mergeSessionEventsFast(prev.events, event.events);
-      if (nextEvents === prev.events) return prev;
-      return {
-        ...prev,
-        events: nextEvents,
-      };
-    }
-    case "event": {
-      const nextEvents = mergeSessionEventsFast(prev.events, [event.event]);
-      let nextPermissions = prev.pendingPermissions;
-      let nextInteractions = prev.pendingInteractions;
-      if (event.event.type === "permission/request" && event.event.permission) {
-        nextPermissions = upsertByRequestId(nextPermissions, event.event.permission);
-      } else if (event.event.type === "permission/resolved" && event.event.permission) {
-        const resolvedId = event.event.permission.requestId;
-        if (nextPermissions.some((item) => item.requestId === resolvedId)) {
-          nextPermissions = nextPermissions.filter((item) => item.requestId !== resolvedId);
-        }
-      } else if (event.event.type === "interaction/request" && event.event.interaction) {
-        nextInteractions = upsertByRequestId(nextInteractions, event.event.interaction);
-      } else if (event.event.type === "interaction/resolved" && event.event.interactionResolution) {
-        const resolvedId = event.event.interactionResolution.requestId;
-        if (nextInteractions.some((item) => item.requestId === resolvedId)) {
-          nextInteractions = nextInteractions.filter((item) => item.requestId !== resolvedId);
-        }
-      }
-      if (nextEvents === prev.events && nextPermissions === prev.pendingPermissions && nextInteractions === prev.pendingInteractions) {
-        return prev;
-      }
-      return {
-        ...prev,
-        events: nextEvents,
-        pendingPermissions: nextPermissions,
-        pendingInteractions: nextInteractions,
-      };
-    }
-    case "missing":
-      return prev.missing ? prev : { ...prev, missing: true };
-  }
+  return a === b || (a.length === b.length && a.every((item, i) => item.requestId === b[i]?.requestId));
 }
 
 export const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -424,7 +310,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
         { id: sessionId },
         (event) => {
           if (disposed || transport !== activeTransport) return;
-          updateWatchState(sessionId, (prev) => applySessionWatchEventFast(prev, event));
+          updateWatchState(sessionId, (prev) => applySessionWatchEvent(prev, event));
           processWatchNotifications(sessionId, event);
         },
         () => {

@@ -1,8 +1,11 @@
-import { describe, expect, test } from "vite-plus/test";
+import { readFileSync } from "node:fs";
 
-import type { BoardSlice, SessionEvent, SliceKind } from "../index";
-import { SessionId } from "../schema";
-import { applySessionWatchEvent, createSliceStore, EMPTY_SESSION_WATCH_STATE, mergeSessionEvents, type SliceMap } from "./index";
+import { describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+
+import type { BoardSlice, SliceKind } from "../index";
+import { ChatProjectionDelta, ChatSessionProjection, SessionId } from "../schema";
+import { applyChatDelta, applySessionWatchEvent, createSliceStore, EMPTY_CHAT, EMPTY_SESSION_WATCH_STATE, type SliceMap } from "./index";
 
 describe("client SliceStore & SessionWatch reducer", () => {
   test("createSliceStore refcounts subscriptions, preserves snapshot on refresh, and reconnects active channels", () => {
@@ -57,39 +60,27 @@ describe("client SliceStore & SessionWatch reducer", () => {
     stopLink();
   });
 
-  test("mergeSessionEvents and applySessionWatchEvent fold revisions and permission/interaction queues", () => {
-    const e1: SessionEvent = { seq: 2, revision: 1, time: 10, type: "assistant/message", text: "v1" };
-    const e1Updated: SessionEvent = { seq: 2, revision: 2, time: 11, type: "assistant/message", text: "v2" };
-    const e0: SessionEvent = { seq: 1, revision: 1, time: 5, type: "user/message", text: "hi" };
-    const merged = mergeSessionEvents([e1], [e0, e1Updated]);
-    expect(merged.map((e) => [e.seq, e.text])).toEqual([
-      [1, "hi"],
-      [2, "v2"],
-    ]);
+  test("applying the server's deltas to its snapshot gives the projection Rust folded (crates/core chat_watch golden)", () => {
+    const golden = z
+      .object({ snapshot: ChatSessionProjection, deltas: z.array(ChatProjectionDelta), final: ChatSessionProjection })
+      .parse(JSON.parse(readFileSync(new URL("../../../../crates/protocol/golden/chat_watch.json", import.meta.url), "utf8")));
+    expect(golden.deltas.length).toBeGreaterThan(10);
+    expect(golden.deltas.reduce(applyChatDelta, golden.snapshot)).toEqual(golden.final);
+  });
 
-    const permReq = {
-      requestId: "req-1",
-      tool: "bash",
-      summary: "Run tests",
-      options: [],
-      at: 100,
-    };
+  test("applySessionWatchEvent takes the server's state, snapshot and deltas as they come", () => {
     const sid = SessionId.parse("sess-1");
-    const s1 = applySessionWatchEvent(EMPTY_SESSION_WATCH_STATE, {
-      kind: "event",
-      session: sid,
-      event: { seq: 3, revision: 1, time: 100, type: "permission/request", text: "", permission: permReq },
-    });
-    expect(s1.pendingPermissions).toHaveLength(1);
-
+    const step = { seq: 1, revision: 1, time: 5, type: "user/message", text: "hi" } as const;
+    const s1 = applySessionWatchEvent(EMPTY_SESSION_WATCH_STATE, { kind: "history", session: sid, projection: { ...EMPTY_CHAT, visibleSteps: [step] } });
+    expect(s1.chat.visibleSteps).toEqual([step]);
+    const later = { ...step, seq: 2, text: "again" };
     const s2 = applySessionWatchEvent(s1, {
       kind: "event",
       session: sid,
-      event: { seq: 4, revision: 1, time: 105, type: "permission/resolved", text: "", permission: permReq },
+      event: later,
+      delta: { visible: { from: 1, steps: [later] }, feed: { from: 0, items: [] }, tools: { from: 0, entries: [] }, telemetry: EMPTY_CHAT.telemetry },
     });
-    expect(s2.pendingPermissions).toHaveLength(0);
-
-    const s3 = applySessionWatchEvent(s2, { kind: "missing", session: sid });
-    expect(s3.missing).toBe(true);
+    expect(s2.chat.visibleSteps.map((s) => s.seq)).toEqual([1, 2]);
+    expect(applySessionWatchEvent(s2, { kind: "missing", session: sid }).missing).toBe(true);
   });
 });

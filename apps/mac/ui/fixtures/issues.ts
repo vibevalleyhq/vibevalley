@@ -2,6 +2,7 @@ import type { Milestone, Run } from "@vibevalley/protocol";
 
 import { min, now, sampleChanges, sampleSession, working } from "../features/issue/model/issue.samples";
 import { finishedRun, liveRun } from "../features/session/session.samples";
+import { scenarioTrajectory } from "./trajectory";
 
 const milestones: Milestone[] = [
   { at: now - 40 * min, kind: "opened", text: "写下这张工单" },
@@ -59,6 +60,7 @@ export const responses: Record<string, unknown> = {
     hasMore: false,
     ...(oldestSeq !== undefined ? { oldestSeq } : {}),
     ...(newestSeq !== undefined ? { newestSeq } : {}),
+    trajectory: scenarioTrajectory(sessionEvents),
   },
 };
 

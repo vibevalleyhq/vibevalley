@@ -5,14 +5,9 @@ import {
   type LiveEvent,
   type SessionEvent,
   type SessionEventPage,
-  type SessionTelemetry,
   type SessionTrajectoryProjection,
-  type TrajectoryLaneSpan,
   type TrajectoryRunView,
-  type TrajectoryStepDuration,
-  type TrajectoryStepMeta,
   type TrajectorySummary,
-  type TrajectoryWaterfall,
   type TrajectoryWaterfallLane,
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
@@ -21,9 +16,7 @@ import { oneLine } from "@vibevalley/protocol/rules";
 import { big, tookText } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";
 import { localizeRuntimeError } from "../../infra/runtimeError";
-import { mergeSteps, parseJsonObject, shownEvents, stepLimit } from "../../infra/sessionRuns";
 
-export { shownEvents };
 export type { TrajectorySummary };
 export type RunView = TrajectoryRunView;
 export type Lane = TrajectoryWaterfallLane;
@@ -36,6 +29,17 @@ export interface SessionProjectionState {
 
 const emptySteps: SessionEvent[] = [];
 const emptyProjectionState: SessionProjectionState = { steps: emptySteps };
+
+/** What a trajectory view draws before the server's first projection arrives. */
+export const EMPTY_TRAJECTORY: SessionTrajectoryProjection = {
+  shown: [],
+  runs: [],
+  waterfall: { runs: [], spans: [] },
+  summary: { runs: 0, steps: 0, modelMs: 0, toolMs: 0, input: 0, cacheRead: 0, output: 0 },
+  stepDurations: [],
+  stepMeta: [],
+  telemetry: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 0 },
+};
 const WATERFALL_RATIO_THRESHOLD = 8;
 const WATERFALL_MIN_RUN_PX = 44;
 
@@ -62,233 +66,6 @@ function stepsEqual(a: readonly SessionEvent[], b: readonly SessionEvent[]): boo
     if (x === undefined || y === undefined || x.seq !== y.seq || x.revision !== y.revision) return false;
   }
   return true;
-}
-
-function runsOf(steps: readonly SessionEvent[]): TrajectoryRunView[] {
-  const views: TrajectoryRunView[] = [];
-  for (const s of steps) {
-    const last = views.at(-1);
-    if (last === undefined || last.run !== s.run) {
-      views.push(s.run !== undefined ? { run: s.run, steps: [] } : { steps: [] });
-    }
-    const view = views[views.length - 1];
-    if (view.asked === undefined && view.steps.length === 0 && s.type === "user/message" && s.under === undefined) {
-      view.asked = s;
-    } else {
-      view.steps.push(s);
-    }
-  }
-  return views;
-}
-
-function stepDurationsOf(
-  log: readonly SessionEvent[],
-  shown: readonly SessionEvent[],
-  views: readonly TrajectoryRunView[],
-  endMs: number,
-): TrajectoryStepDuration[] {
-  const durations = new Map<number, number>();
-  for (let idx = 0; idx < views.length; idx++) {
-    const all = allOf(views[idx]);
-    const lastTime = all.at(-1)?.time ?? endMs;
-    const runEnd = idx + 1 === views.length ? Math.max(endMs, lastTime) : lastTime;
-    for (let i = 0; i < all.length; i++) {
-      const step = all[i];
-      if (step.type === "llm/usage" || step.type === "run/error" || step.type === "tool/call") continue;
-      const until = all[i + 1]?.time ?? runEnd;
-      durations.set(step.seq, Math.max(0, until - step.time));
-    }
-  }
-
-  const openCalls = new Map<number, { time: number; run: string | undefined }>();
-  const runEnds = new Map<string | undefined, number>();
-  for (const e of log) {
-    if (e.type === "run/start" || e.type === "run/end") continue;
-    const prevEnd = runEnds.get(e.run) ?? 0;
-    if (e.time > prevEnd) runEnds.set(e.run, e.time);
-    if (e.type === "tool/call") {
-      openCalls.set(e.seq, { time: e.time, run: e.run });
-    } else if (e.type === "tool/result" && e.call !== undefined) {
-      const opened = openCalls.get(e.call);
-      if (opened !== undefined) {
-        openCalls.delete(e.call);
-        durations.set(e.call, Math.max(0, e.time - opened.time));
-      }
-    }
-  }
-
-  const lastRun = views.at(-1)?.run;
-  for (const [seq, { time: callTime, run: callRun }] of openCalls) {
-    const observedEnd = runEnds.get(callRun) ?? callTime;
-    const fallbackEnd = callRun === lastRun ? Math.max(endMs, observedEnd) : observedEnd;
-    durations.set(seq, Math.max(0, fallbackEnd - callTime));
-  }
-
-  return [...durations.entries()].toSorted((a, b) => a[0] - b[0]).map(([seq, durationMs]) => ({ seq, durationMs }));
-}
-
-function waterfallOf(log: readonly SessionEvent[], endMs: number): TrajectoryWaterfall {
-  const top = log.filter((e) => e.under === undefined && e.type !== "run/start" && e.type !== "run/end");
-  const views = runsOf(top);
-  const runs: [number, number][] = [];
-  const spans: TrajectoryLaneSpan[] = [];
-
-  for (let g = 0; g < views.length; g++) {
-    const steps = allOf(views[g]);
-    const first = steps[0];
-    const last = steps.at(-1);
-    if (first === undefined || last === undefined) continue;
-    const from = first.time;
-    const to = g + 1 === views.length && endMs > last.time ? endMs : last.time;
-    runs.push([from, to]);
-
-    const calls = new Map<number, number>();
-    let waiting = from;
-    let open: { start: number; seq: number } | undefined;
-    let prev = from;
-
-    const closeOpen = (at: number): void => {
-      if (open === undefined) return;
-      spans.push({ lane: "model", start: open.start, end: at < open.start ? open.start : at, seq: open.seq });
-      open = undefined;
-    };
-
-    for (let i = 0; i < steps.length; i++) {
-      const e = steps[i];
-      switch (e.type) {
-        case "user/message":
-          spans.push({ lane: "asked", start: e.time, end: steps[i + 1]?.time ?? to, seq: e.seq });
-          waiting = e.time;
-          break;
-        case "assistant/thinking":
-        case "assistant/message":
-        case "tool/call":
-          open ??= { start: waiting, seq: e.seq };
-          if (e.type === "tool/call") calls.set(e.seq, e.time);
-          break;
-        case "llm/usage":
-        case "run/error":
-          closeOpen(e.time);
-          waiting = e.time;
-          break;
-        case "tool/result": {
-          closeOpen(prev);
-          if (e.call !== undefined) {
-            const start = calls.get(e.call);
-            if (start !== undefined) {
-              calls.delete(e.call);
-              spans.push({ lane: "tool", start, end: e.time, seq: e.call });
-            }
-          }
-          waiting = e.time;
-          break;
-        }
-        case "memory/recalled":
-          if (open === undefined) waiting = e.time;
-          break;
-        case "llm/retry":
-        case "permission/request":
-        case "permission/resolved":
-        case "interaction/request":
-        case "interaction/resolved":
-        case "run/start":
-        case "run/end":
-          break;
-      }
-      prev = e.time;
-    }
-    closeOpen(to);
-    for (const [seq, start] of [...calls.entries()].toSorted((a, b) => a[0] - b[0])) {
-      spans.push({ lane: "tool", start, end: to, seq });
-    }
-  }
-
-  return { runs, spans };
-}
-
-function foldSessionTelemetry(events: readonly SessionEvent[]): SessionTelemetry {
-  const dst: SessionTelemetry = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, llmRetries: 0, runErrors: 0 };
-  for (const event of events) {
-    if (event.type === "llm/retry") dst.llmRetries += 1;
-    else if (event.type === "run/error") dst.runErrors += 1;
-    const tok = event.tokens;
-    if (tok === undefined) continue;
-    const input = Math.max(0, tok.input);
-    const cacheRead = Math.max(0, tok.cacheRead);
-    const output = Math.max(0, tok.output);
-    dst.inputTokens += input;
-    dst.cacheReadTokens += cacheRead;
-    dst.outputTokens += output;
-    if (tok.cacheWrite !== undefined && tok.cacheWrite > 0) {
-      dst.cacheWriteTokens = (dst.cacheWriteTokens ?? 0) + tok.cacheWrite;
-    }
-    if (tok.reasoning !== undefined && tok.reasoning > 0) {
-      dst.reasoningTokens = (dst.reasoningTokens ?? 0) + tok.reasoning;
-    }
-    if (tok.contextUsed !== undefined && tok.contextUsed > 0) {
-      dst.contextUsed = tok.contextUsed;
-    } else {
-      const fallback = Math.max(input, cacheRead);
-      if (fallback > 0) dst.contextUsed = fallback;
-    }
-    if (tok.contextWindow !== undefined && tok.contextWindow > 0) {
-      dst.contextWindow = tok.contextWindow;
-    }
-  }
-  return dst;
-}
-
-/** Projects a full `SessionTrajectoryProjection` from raw events (used for live/unprojected updates, matching `vibevalley_core::trajectory::project_trajectory`). */
-export function projectTrajectory(steps: readonly SessionEvent[], end: number): SessionTrajectoryProjection {
-  const shown = shownEvents(steps);
-  const runs = runsOf(shown);
-  const waterfall = waterfallOf(steps, end);
-  let modelMs = 0;
-  let toolMs = 0;
-  for (const s of waterfall.spans) {
-    if (s.lane === "model") modelMs += s.end - s.start;
-    else if (s.lane === "tool") toolMs += s.end - s.start;
-  }
-  let input = 0;
-  let cacheRead = 0;
-  let output = 0;
-  for (const e of steps) {
-    if (e.tokens !== undefined) {
-      input += e.tokens.input;
-      cacheRead += e.tokens.cacheRead;
-      output += e.tokens.output;
-    }
-  }
-  const summary: TrajectorySummary = {
-    runs: runs.length,
-    steps: shown.filter((e) => e.type !== "llm/usage").length,
-    modelMs,
-    toolMs,
-    input,
-    cacheRead,
-    output,
-  };
-  const stepDurations = stepDurationsOf(steps, shown, runs, end);
-  const durationMap = new Map(stepDurations.map((d) => [d.seq, d.durationMs]));
-  const nativeCollapsed = coreBridge()?.collapsedStepSummary;
-  const stepMeta: TrajectoryStepMeta[] = shown.map((s) => {
-    const readable = readableInput(s);
-    const meta: TrajectoryStepMeta = { seq: s.seq, durationMs: durationMap.get(s.seq) ?? 0 };
-    if (readable.length > 0) meta.readableInput = readable;
-    if (s.type === "user/message") {
-      meta.collapsedSummary = nativeCollapsed !== undefined ? nativeCollapsed(s.type, s.text) : oneLine(s.text).trim();
-    }
-    return meta;
-  });
-  return {
-    shown,
-    runs,
-    waterfall,
-    summary,
-    stepDurations,
-    stepMeta,
-    telemetry: foldSessionTelemetry(steps),
-  };
 }
 
 /** The last top-level thing it said, if any. */
@@ -416,18 +193,6 @@ export function spanTone(step: SessionEvent): string {
   }
 }
 
-/** A call's input formatted as `$ <command>`, pretty-printed JSON, or trimmed text (matching `vibevalley_core::trajectory::readable_input`). */
-export function readableInput(step: SessionEvent): string {
-  const raw = step.input?.trim() ?? "";
-  if (raw === "") return "";
-  const obj = parseJsonObject(raw);
-  if (obj !== undefined) {
-    if (typeof obj.command === "string") return `$ ${obj.command}`;
-    return JSON.stringify(obj, null, 2);
-  }
-  return raw;
-}
-
 /** Localizes a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
 export function localizeCollapsedSummary(rawSummary: string): string {
   const resolved = rawSummary === "" ? t("web.session.trajectory.contextUpdate") : rawSummary;
@@ -549,26 +314,41 @@ interface Log {
   byRun: Map<string, SessionEvent[]>;
   readonly listeners: Set<(state: SessionProjectionState) => void>;
   readonly runListeners: Map<string, Set<(steps: SessionEvent[]) => void>>;
-  reading: { during: SessionEvent[]; again: boolean } | undefined;
+  reading: { again: boolean } | undefined;
+  /** A re-read asked for by live events and not yet started: a burst of events costs one read. */
+  pending: boolean;
 }
 
-/** One current log per observed session. Server-projected trajectories are retained until invalidated by live deltas. */
+/** Live events gather this long before the log is read again; the server projects the trajectory, never this page. */
+const gatherLiveEvents = (reread: () => void) => void setTimeout(reread, 150);
+
+/**
+ * One current log per observed session, as the server projects it (`SessionEventPage.trajectory`). A live event for the
+ * session asks the server again (coalesced); the page never folds events into a trajectory itself.
+ */
 export class SessionLogs {
   private readonly logs = new Map<string, Log>();
   private stop: (() => void) | undefined;
 
-  private readonly read: (id: string) => Promise<SessionEvent[] | SessionEventPage>;
+  private readonly read: (id: string) => Promise<SessionEventPage>;
   private readonly follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void;
-  constructor(read: (id: string) => Promise<SessionEvent[] | SessionEventPage>, follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void) {
+  private readonly gather: (reread: () => void) => void;
+  /** `gather` delays a re-read so a burst of live events costs one (tests pass `queueMicrotask`). */
+  constructor(
+    read: (id: string) => Promise<SessionEventPage>,
+    follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void,
+    gather: (reread: () => void) => void = gatherLiveEvents,
+  ) {
     this.read = read;
     this.follow = follow;
+    this.gather = gather;
   }
 
   private ensureLog(id: string): { readonly log: Log; readonly isFirst: boolean } {
     let log = this.logs.get(id);
     const hadSubscribers = log ? log.listeners.size > 0 || log.runListeners.size > 0 : false;
     if (!log) {
-      log = { id, steps: [], trajectory: undefined, byRun: new Map(), listeners: new Set(), runListeners: new Map(), reading: undefined };
+      log = { id, steps: [], trajectory: undefined, byRun: new Map(), listeners: new Set(), runListeners: new Map(), reading: undefined, pending: false };
       this.logs.set(id, log);
     }
     return { log, isFirst: !hadSubscribers };
@@ -579,14 +359,21 @@ export class SessionLogs {
       (event) => {
         if (event.type !== "event") return;
         const current = this.logs.get(event.id);
-        if (!current) return;
-        if (current.reading) current.reading.during = mergeSteps(current.reading.during, [event.activity]);
-        this.applyActivity(current, event.activity);
+        if (current) this.rereadSoon(current);
       },
       () => {
         for (const current of this.logs.values()) void this.refresh(current);
       },
     );
+  }
+
+  private rereadSoon(log: Log) {
+    if (log.pending) return;
+    log.pending = true;
+    this.gather(() => {
+      log.pending = false;
+      if (this.logs.get(log.id) === log) void this.refresh(log);
+    });
   }
 
   private dropIfIdle(id: string, log: Log) {
@@ -640,32 +427,6 @@ export class SessionLogs {
     for (const listener of log.listeners) listener(state);
   }
 
-  private applyActivity(log: Log, activity: SessionEvent) {
-    const prevHead = log.steps[0];
-    const nextSteps = mergeSteps(log.steps, [activity]);
-    if (stepsEqual(log.steps, nextSteps)) return;
-    const evictedHead = log.steps.length >= stepLimit && prevHead !== undefined && nextSteps[0]?.seq !== prevHead.seq;
-    log.steps = nextSteps;
-    log.trajectory = projectTrajectory(nextSteps, nextSteps.at(-1)?.time ?? 0);
-    this.notifyListeners(log);
-
-    if (log.runListeners.size === 0) {
-      log.byRun = groupByRun(nextSteps);
-      return;
-    }
-    if (!evictedHead && activity.run !== undefined) {
-      const prevSlice = log.byRun.get(activity.run) ?? emptySteps;
-      const nextSlice = mergeSteps(prevSlice, [activity]);
-      if (!stepsEqual(prevSlice, nextSlice)) {
-        log.byRun.set(activity.run, nextSlice);
-        const set = log.runListeners.get(activity.run);
-        if (set) for (const listener of set) listener(nextSlice);
-      }
-      return;
-    }
-    this.reconcileByRun(log, nextSteps);
-  }
-
   private reconcileByRun(log: Log, nextSteps: SessionEvent[]) {
     const nextByRun = groupByRun(nextSteps);
     for (const [run, set] of log.runListeners) {
@@ -691,15 +452,12 @@ export class SessionLogs {
       log.reading.again = true;
       return;
     }
-    const reading: NonNullable<Log["reading"]> = { during: [], again: false };
+    const reading: NonNullable<Log["reading"]> = { again: false };
     log.reading = reading;
     try {
       const page = await this.read(log.id);
       if (this.logs.get(log.id) !== log) return;
-      const snapshot = Array.isArray(page) ? page : page.events;
-      const merged = mergeSteps(snapshot, reading.during);
-      const trajectory = !Array.isArray(page) && reading.during.length === 0 ? page.trajectory : projectTrajectory(merged, merged.at(-1)?.time ?? 0);
-      this.publish(log, merged, trajectory);
+      this.publish(log, page.events, page.trajectory);
     } catch (e) {
       // The query retries a failed read. Keep the received steps.
       if (!(e instanceof Error)) throw e;

@@ -11,7 +11,6 @@ import { mix } from "../../design/tone";
 import { ago } from "../../infra/base/format";
 import { createMemo } from "../../infra/solid";
 import { createSessionProjection } from "./events";
-import { shownEvents } from "./runs";
 import { describeSubagents, type SubagentSummary } from "./subagents";
 import { WorkLogStep } from "./WorkLog";
 
@@ -201,7 +200,7 @@ function ThreadLog(props: { session: string; run: string; thread: string; now: n
     () => true,
   );
   const log = createMemo(() => {
-    const shown = proj().trajectory?.shown ?? shownEvents(proj().steps);
+    const shown = proj().trajectory?.shown ?? [];
     return shown.filter((step) => step.run === props.run && step.threadId === props.thread);
   });
   return (

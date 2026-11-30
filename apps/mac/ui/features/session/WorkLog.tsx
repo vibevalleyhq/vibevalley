@@ -22,8 +22,7 @@ import {
   farmToolText,
   isLongText,
   lastTime,
-  projectTrajectory,
-  readableInput,
+  EMPTY_TRAJECTORY,
   runLabel,
   runMs,
   runTitle,
@@ -124,7 +123,7 @@ export function WorkLog(props: {
   class?: string | undefined;
   height?: number;
 }) {
-  const activeProj = () => props.trajectory ?? projectTrajectory(props.steps, props.now);
+  const activeProj = () => props.trajectory ?? EMPTY_TRAJECTORY;
   const shown = () => activeProj()?.shown ?? [];
   const runs = () => activeProj()?.runs ?? [];
   const firstAsked = () => shown().find((s) => s.type === "user/message" && s.under === undefined)?.seq;
@@ -404,7 +403,7 @@ function ToolStep(props: { step: SessionEvent; now: number; readableInput?: stri
   };
   const farm = computed(() => farmToolText(props.step.text));
   const kind = () => (farm() ? t("web.session.log.farm") : (props.step.actionText ?? ""));
-  const input = computed(() => props.readableInput ?? readableInput(props.step));
+  const input = computed(() => props.readableInput ?? props.step.input?.trim() ?? "");
   const running = () => props.step.ok === undefined;
   const failed = () => props.step.ok === false;
   const state = () => (running() ? t("web.session.log.running") : props.step.ok === true ? t("web.session.log.ok") : t("web.session.log.failed"));

@@ -222,7 +222,32 @@ export type BoardTextToken = { kind: BoardTextTokenKind, value: string, };
 
 export type ChatSessionProjection = { visibleSteps: Array<SessionEvent>, feedItems: Array<ChatFeedItem>, latestTodos?: TodoChecklist, telemetry: ChatTelemetry, toolEntries: Array<ChatToolStepProjection>, };
 
-export type SessionEventPage = { events: Array<SessionEvent>, hasMore: boolean, oldestSeq?: number, newestSeq?: number, trajectory?: SessionTrajectoryProjection, };
+/**
+ * The visible steps from `from` on, replacing those the projection had there.
+ */
+export type ChatStepSplice = { from: number, steps: Array<SessionEvent>, };
+
+/**
+ * The feed items from `from` on, replacing those the projection had there.
+ */
+export type ChatFeedSplice = { from: number, items: Array<ChatFeedItem>, };
+
+/**
+ * The tool entries from `from` on, replacing those the projection had there.
+ */
+export type ChatToolSplice = { from: number, entries: Array<ChatToolStepProjection>, };
+
+/**
+ * How one event changed a watcher's [`ChatSessionProjection`]: each list keeps its items before `from` and takes the
+ * rest from the splice. Applying every delta to the `History` snapshot gives exactly the projection of the same events.
+ */
+export type ChatProjectionDelta = { visible: ChatStepSplice, feed: ChatFeedSplice, tools: ChatToolSplice, latestTodos?: TodoChecklist, telemetry: ChatTelemetry, };
+
+export type SessionEventPage = { events: Array<SessionEvent>, hasMore: boolean, oldestSeq?: number, newestSeq?: number,
+/**
+ * The server's projection of `events`: what the trajectory views draw (they never fold events themselves).
+ */
+trajectory: SessionTrajectoryProjection, };
 
 export type SessionBindingInput = { id: string, binding: ContextRef, };
 
@@ -302,4 +327,4 @@ export type SessionApprovalResolveInput = { id: string, taskId: string, toolCall
 
 export type SessionWatchPayload = { id: string, afterSeq?: number, };
 
-export type SessionWatchEvent = { "kind": "state", session: Session, title?: string, model?: string, effort?: string, permissionMode: SessionPermissionMode, pendingPermissions: Array<SessionPermissionRequest>, pendingInteractions: Array<SessionInteractionRequest>, tokens?: EventTokens, swarm?: SessionSwarmState, } | { "kind": "history", session: SessionId, events: Array<SessionEvent>, projection?: ChatSessionProjection, } | { "kind": "event", session: SessionId, event: SessionEvent, projection?: ChatSessionProjection, } | { "kind": "missing", session: SessionId, };
+export type SessionWatchEvent = { "kind": "state", session: Session, title?: string, model?: string, effort?: string, permissionMode: SessionPermissionMode, pendingPermissions: Array<SessionPermissionRequest>, pendingInteractions: Array<SessionInteractionRequest>, tokens?: EventTokens, swarm?: SessionSwarmState, } | { "kind": "history", session: SessionId, projection: ChatSessionProjection, } | { "kind": "event", session: SessionId, event: SessionEvent, delta: ChatProjectionDelta, } | { "kind": "missing", session: SessionId, };

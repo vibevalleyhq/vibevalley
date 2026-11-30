@@ -178,7 +178,7 @@ export function SessionsTab(props: {
 
   effect(() => {
     const id = props.selectedSessionId();
-    const canonical = watchState()?.events ?? [];
+    const canonical = watchState()?.chat.visibleSteps ?? [];
     if (id === undefined || canonical.length === 0) return;
     const currentPending = untracked(pendingEvents);
     if (!currentPending.some((item) => item.sessionId === id)) return;
@@ -207,7 +207,7 @@ export function SessionsTab(props: {
 
   const displayedEvents = computed((): readonly SessionEvent[] => {
     const id = props.selectedSessionId();
-    const canonical = watchState()?.events ?? [];
+    const canonical = watchState()?.chat.visibleSteps ?? [];
     if (id === undefined) return canonical;
     const pendingForSession = pendingEvents().filter((item) => item.sessionId === id);
     if (pendingForSession.length === 0) return canonical;
@@ -248,7 +248,7 @@ export function SessionsTab(props: {
     const text = (id !== undefined ? (untracked(promptDrafts)[id] ?? "") : "").trim();
     if (id === undefined || text === "" || untracked(sending)) return;
 
-    const canonical = untracked(watchState)?.events ?? [];
+    const canonical = untracked(watchState)?.chat.visibleSteps ?? [];
     const knownSeqs = new Set(canonical.map((ev) => ev.seq));
     const seq = --localEventSeq;
     const optEvent: SessionEvent = {

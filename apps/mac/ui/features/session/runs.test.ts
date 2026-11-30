@@ -6,7 +6,7 @@ import "@vibevalley/i18n/catalogs";
 import type { SessionEvent } from "@vibevalley/protocol";
 
 import { setCoreBridgeForTest } from "../../infra/rich";
-import { collapsedStepSummary, localizeCollapsedSummary, projectTrajectory, readableInput, waterfallWidths } from "./runs";
+import { collapsedStepSummary, localizeCollapsedSummary, waterfallWidths } from "./runs";
 import { computeRunDurationMs, computeTrajectoryDurations, emptySummary, sanitizeTrajectorySummary } from "./trajectory/model";
 
 test("waterfallWidths handles empty/non-positive room and damps extreme duration ratios", () => {
@@ -20,32 +20,6 @@ test("waterfallWidths handles empty/non-positive room and damps extreme duration
   expect(damped).toHaveLength(2);
   expect(damped[0]).toBeGreaterThan(44);
   expect(Math.abs(damped[0] + damped[1] - 560)).toBeLessThan(1e-6);
-});
-
-test("readableInput and projectTrajectory compute trajectory projections without JSON boomerangs", () => {
-  const events: SessionEvent[] = [
-    { seq: 1, run: "r1", revision: 1, time: 1_000, type: "user/message", text: "Run tests" },
-    {
-      seq: 2,
-      run: "r1",
-      revision: 1,
-      time: 2_000,
-      type: "tool/call",
-      action: "run_command",
-      tool: "run_command",
-      input: JSON.stringify({ command: "cargo test" }),
-      text: "",
-    },
-    { seq: 3, run: "r1", revision: 1, time: 4_500, type: "tool/result", call: 2, ok: true, output: "ok", text: "" },
-    { seq: 4, run: "r1", revision: 1, time: 5_000, type: "assistant/message", text: "Done" },
-  ];
-  expect(readableInput(events[1])).toBe("$ cargo test");
-
-  const proj = projectTrajectory(events, 5_000);
-  expect(proj.shown.map((s) => s.seq)).toEqual([1, 2, 4]);
-  expect(proj.runs).toHaveLength(1);
-  expect(proj.summary.toolMs).toBe(2_500);
-  expect(proj.stepMeta.find((m) => m.seq === 2)?.readableInput).toBe("$ cargo test");
 });
 
 test("localizeCollapsedSummary and collapsedStepSummary localize API-key errors and context-update fallback", () => {

@@ -3,12 +3,24 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { RuntimeInfo } from "@vibevalley/protocol";
+import type { ChatProjectionDelta, ChatSessionProjection, RuntimeInfo } from "@vibevalley/protocol";
+import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import type { FilesFrame } from "./FileTree";
 import type { GitFrame } from "./GitPanel";
 
 type App = Awaited<ReturnType<typeof open>>;
+
+/** A delta that replaces the whole chat with `projection`: what a test means by "the server now shows this". */
+function wholeDelta(projection: ChatSessionProjection): ChatProjectionDelta {
+  return {
+    visible: { from: 0, steps: projection.visibleSteps },
+    feed: { from: 0, items: projection.feedItems },
+    tools: { from: 0, entries: projection.toolEntries },
+    telemetry: projection.telemetry,
+    ...(projection.latestTodos !== undefined ? { latestTodos: projection.latestTodos } : {}),
+  };
+}
 
 function workspaceHost(params: Record<string, unknown>, rpcResponses: Record<string, unknown> = {}, deferOps: readonly string[] = []) {
   const queue: [string, unknown][] = [];
@@ -1008,8 +1020,8 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
     text: "crates/runtime/src/oar/acp/mod.rs",
     input: JSON.stringify({ path: "crates/runtime/src/oar/acp/mod.rs", line: 136 }),
   };
-  const ws1Step4 = { seq: 4, revision: 1, time: 1_700_000_004_000, type: "tool/result" as const, call: 3, ok: true, text: "", output: "updated 42 lines" };
   const ws1Step5 = { seq: 5, revision: 1, time: 1_700_000_005_000, type: "assistant/message" as const, text: "Updated ACP driver." };
+  // The server folds result seq 4 into call 3 before it sends the chat.
   const ws1Merged3 = { ...ws1Step3, ok: true, output: "updated 42 lines" };
   const ws1Tel = {
     cachedRead: 62_400,
@@ -1037,7 +1049,6 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   await host.emitSub(app, "session.watch", {
     kind: "history",
     session: "sess-ws-1",
-    events: [ws1Step1, ws1Step2, ws1Step3, ws1Step4, ws1Step5],
     projection: {
       visibleSteps: [ws1Step1, ws1Step2, ws1Merged3, ws1Step5],
       feedItems: [
@@ -1116,7 +1127,7 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
     kind: "event",
     session: "sess-ws-1",
     event: ws1Step6,
-    projection: {
+    delta: wholeDelta({
       visibleSteps: [ws1Step1, ws1Step2, ws1Merged3, ws1Step5, ws1Step6],
       feedItems: [
         { kind: "step", key: "s:1", step: ws1Step1, durationMs: 1_000, trailing: false },
@@ -1155,7 +1166,7 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
           details: { headline: "$ cargo test -p vibevalley-runtime", formattedInput: "$ cargo test -p vibevalley-runtime", outputLines: 1 },
         },
       ],
-    },
+    }),
   });
   await host.pump(app);
   expect(app.count("id:chat-tool-6")).toBe(1);
@@ -1745,8 +1756,8 @@ test("regression: ChatPane sends optimistically before session.openWorkspace set
   await host.releaseDeferred(app, "session.openWorkspace");
   await host.emitSub(app, "session.watch", {
     kind: "history",
+    projection: EMPTY_CHAT,
     session: "sess-opt-1",
-    events: [],
   });
   expect(app.count("id:chat-step--1")).toBe(1);
   expect(app.texts()).toContain("Optimistic check");
@@ -1757,7 +1768,7 @@ test("regression: ChatPane sends optimistically before session.openWorkspace set
     kind: "event",
     session: "sess-opt-1",
     event: optEv,
-    projection: {
+    delta: wholeDelta({
       visibleSteps: [optEv],
       feedItems: [{ kind: "step", key: "s:1", step: optEv, trailing: true }],
       telemetry: {
@@ -1775,7 +1786,7 @@ test("regression: ChatPane sends optimistically before session.openWorkspace set
         hasData: false,
       },
       toolEntries: [],
-    },
+    }),
   });
   expect(app.count("id:chat-step--1")).toBe(0);
   expect(app.count("id:chat-step-1")).toBe(1);
@@ -1840,7 +1851,6 @@ test("workspace ChatPane opens RichPreviewModal when clicking inline mermaid pre
   await host.emitSub(app, "session.watch", {
     kind: "history",
     session: "sess-mermaid-1",
-    events: [mermaidStep],
     projection: {
       visibleSteps: [mermaidStep],
       feedItems: [{ kind: "step", key: "s:1", step: mermaidStep, trailing: true }],
@@ -1985,7 +1995,6 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
   await host.emitSub(app, "session.watch", {
     kind: "history",
     session: "sess-live-1",
-    events: [liveStep1, liveStep2, liveStep3, liveStep4],
     projection: {
       visibleSteps: [liveStep1, liveStep2, liveStep3, liveStep4],
       feedItems: [
@@ -2089,7 +2098,7 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
     kind: "event",
     session: "sess-live-1",
     event: liveStep5,
-    projection: {
+    delta: wholeDelta({
       visibleSteps: [liveStep1, liveStep2, liveStep3, liveStep4Done],
       feedItems: [
         { kind: "step", key: "s:1", step: liveStep1, durationMs: 1_000, trailing: false },
@@ -2119,13 +2128,13 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
       latestTodos: todoInit,
       telemetry: liveTel,
       toolEntries: [liveToolEntry3, liveToolEntry4Done],
-    },
+    }),
   });
   await host.emitSub(app, "session.watch", {
     kind: "event",
     session: "sess-live-1",
     event: liveStep6,
-    projection: {
+    delta: wholeDelta({
       visibleSteps: [liveStep1, liveStep2, liveStep3, liveStep4Done, liveStep6],
       feedItems: [
         { kind: "step", key: "s:1", step: liveStep1, durationMs: 1_000, trailing: false },
@@ -2160,14 +2169,14 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
       latestTodos: todoDone,
       telemetry: { ...liveTel, toolCount: 3 },
       toolEntries: [liveToolEntry3, liveToolEntry4Done, liveToolEntry6],
-    },
+    }),
   });
   const liveStep7 = { seq: 7, revision: 1, time: start + 7_000, type: "run/end" as const, text: "done" };
   await host.emitSub(app, "session.watch", {
     kind: "event",
     session: "sess-live-1",
     event: liveStep7,
-    projection: {
+    delta: wholeDelta({
       visibleSteps: [liveStep1, liveStep2, liveStep3, liveStep4Done, liveStep6],
       feedItems: [
         { kind: "step", key: "s:1", step: liveStep1, durationMs: 1_000, trailing: false },
@@ -2202,7 +2211,7 @@ test("workspace ChatPane shows collapsed activity latest command, ticks elapsed 
       latestTodos: todoDone,
       telemetry: { ...liveTel, toolCount: 3 },
       toolEntries: [liveToolEntry3, liveToolEntry4Done, liveToolEntry6],
-    },
+    }),
   });
   await host.emitSub(app, "session.watch", {
     kind: "state",

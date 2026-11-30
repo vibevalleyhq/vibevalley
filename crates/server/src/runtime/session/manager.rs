@@ -192,7 +192,7 @@ async fn watch_session(
     sink: crate::context::Sink,
 ) {
     let id = initial.id.clone();
-    let mut history: Vec<_> = match &sessions.0.trajectory {
+    let history: Vec<_> = match &sessions.0.trajectory {
         Some(tr) => match after_seq {
             Some(after) => tr.events_after_async(&id, None, after, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
             None => tr.events_tail_async(&id, None, WATCH_HISTORY_LIMIT).await.unwrap_or_default(),
@@ -200,13 +200,13 @@ async fn watch_session(
         None => Vec::new(),
     };
     let snap_tokens = sessions.workspace_snapshot(&id).tokens;
-    let projection = Some(vibevalley_core::trajectory::project_chat_session(&history, snap_tokens.as_ref(), 200_000));
+    // The watcher's chat, folded here once per event: the client gets the snapshot, then one delta per event.
+    let mut chat = vibevalley_core::chat_watch::ChatWatch::new(history, snap_tokens.as_ref(), WATCH_HISTORY_LIMIT, 200_000);
     if !send_watch_event(
         &sink,
         &SessionWatchEvent::History {
             session: id.clone(),
-            events: history.clone(),
-            projection,
+            projection: chat.projection().clone(),
         },
     ) {
         return;
@@ -256,15 +256,14 @@ async fn watch_session(
                 if let LiveEvent::Event(e) = *ev
                     && e.id == id
                 {
-                    history = vibevalley_core::trajectory::merge_steps(history, std::slice::from_ref(&e.activity), Some(WATCH_HISTORY_LIMIT), true);
                     let snap_tokens = sessions.workspace_snapshot(&id).tokens;
-                    let projection = Some(vibevalley_core::trajectory::project_chat_session(&history, snap_tokens.as_ref(), 200_000));
+                    let delta = chat.apply(&e.activity, snap_tokens.as_ref());
                     if !send_watch_event(
                         &sink,
                         &SessionWatchEvent::Event {
                             session: e.id.clone(),
                             event: e.activity,
-                            projection,
+                            delta,
                         },
                     ) {
                         return;

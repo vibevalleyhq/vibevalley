@@ -6,7 +6,7 @@ import type { SessionEvent, TrajectoryWaterfall } from "@vibevalley/protocol";
 import { Bubble } from "../../../design/Tip";
 import { tone } from "../../../design/tone";
 import { createMemo } from "../../../infra/solid";
-import { lanes, projectTrajectory, secondsText, waterfallWidths } from "../runs";
+import { lanes, EMPTY_TRAJECTORY, secondsText, waterfallWidths } from "../runs";
 import { laneNames } from "./model";
 
 /** Runs side by side by how long each took; the idle time between them is a fixed gap. */
@@ -23,7 +23,7 @@ export function WaterfallView(props: {
   const lane = 12;
   const gap = 3;
   const between = 4;
-  const fall = createMemo(() => props.waterfall ?? projectTrajectory(props.steps, props.end)?.waterfall ?? { runs: [], spans: [] });
+  const fall = createMemo(() => props.waterfall ?? EMPTY_TRAJECTORY.waterfall);
   const shownLanes = createMemo(() => lanes.filter((l) => fall().spans.some((span) => span.lane === l)));
   const missingNotes = createMemo(() => {
     const shown = shownLanes();

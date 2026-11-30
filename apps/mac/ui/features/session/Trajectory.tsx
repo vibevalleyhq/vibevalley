@@ -16,7 +16,7 @@ import { ago } from "../../infra/base/format";
 import { createSelector } from "../../infra/base/selector";
 import { createMemo } from "../../infra/solid";
 import { createSessionProjection } from "./events";
-import { collapsedStepSummary, lastTime, localizeCollapsedSummary, projectTrajectory, secondsText, spanTone, tagOf, tokensText } from "./runs";
+import { collapsedStepSummary, lastTime, localizeCollapsedSummary, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import { SubagentProgress } from "./SubagentProgress";
 import { Markable } from "./trajectory/Markable";
 import {
@@ -112,7 +112,7 @@ export function Trajectory(props: {
     const last = props.steps.at(-1)?.time ?? props.now;
     return props.working === true && props.now > last ? props.now : last;
   });
-  const activeProj = createMemo(() => props.trajectory ?? projectTrajectory(props.steps, end()));
+  const activeProj = createMemo(() => props.trajectory ?? EMPTY_TRAJECTORY);
   const shown = createMemo(() => activeProj()?.shown ?? []);
   const errorCount = createMemo(() => shown().filter(isErrorStep).length);
   const hasActiveFilter = createMemo(() => query().trim().length > 0 || stepFilter() !== "all");

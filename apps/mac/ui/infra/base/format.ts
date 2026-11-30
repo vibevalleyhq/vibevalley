@@ -66,3 +66,10 @@ export function roughSpanText(ms: number) {
   if (m < 60 * 24) return t("web.base.time.round.hours", { h: Math.floor(m / 60) });
   return t("web.base.time.round.days", { d: Math.floor(m / 60 / 24) });
 }
+
+/** Formats a token count compactly (e.g. `62.4k`, `1M`). */
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/u, "")}k`;
+  return String(Math.round(n));
+}

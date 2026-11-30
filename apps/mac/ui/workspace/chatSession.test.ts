@@ -3,18 +3,16 @@ import { expect, test } from "nsh/test";
 
 import type { RuntimeInfo, SessionEvent, SessionWatchEvent } from "@vibevalley/protocol";
 import { sessionId } from "@vibevalley/protocol/schema";
+import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { setCoreBridgeForTest } from "../infra/rich";
 import { link, setLink } from "../infra/transport";
 import {
   clampThoughtLevel,
-  computeTelemetry,
   defaultThoughtLevelFor,
-  extractToolTarget,
   fetchWorkspaceRuntimes,
   formatDurationMs,
   formatTokens,
-  formatToolDetails,
   parseBoardTokens,
   preferredModelFor,
   setWorkspaceConfig,
@@ -46,19 +44,7 @@ test("thin chatSession bindings forward to Rust VvCore bridge cleanly", () => {
     parseBoardTokens: () => JSON.stringify([{ kind: "mention", value: "@verifier" }]),
   });
   try {
-    expect(extractToolTarget(step(1, "tool/call", { action: "edit_file", input: JSON.stringify({ path: "src/lib.rs", line: 42 }) }))).toEqual({
-      path: "src/lib.rs",
-      line: 42,
-      canDiff: true,
-    });
     expect(parseBoardTokens("@verifier")).toEqual([{ kind: "mention", value: "@verifier" }]);
-    expect(
-      formatToolDetails(step(2, "tool/call", { action: "run_command", input: JSON.stringify({ command: "cargo test" }), output: "line1\nline2" })),
-    ).toEqual({ headline: "$ cargo test", formattedInput: "$ cargo test", outputLines: 2 });
-    expect(
-      computeTelemetry([step(3, "llm/usage", { tokens: { input: 76_000, cacheRead: 62_400, output: 6_800, reasoning: 2_100, contextWindow: 200_000 } })])
-        .contextPct,
-    ).toBe(38);
   } finally {
     restore();
   }
@@ -268,7 +254,13 @@ test("regression: setWorkspaceConfig reports a refusal's reason, and watchWorksp
 
     const received: unknown[] = [];
     const stop = watchWorkspaceSession("sess-bad", (ev) => received.push(ev));
-    const event: SessionWatchEvent = { kind: "event", session: sessionId("sess-bad"), event: step(1, "assistant/message", { text: "hello" }) };
+    const hello = step(1, "assistant/message", { text: "hello" });
+    const event: SessionWatchEvent = {
+      kind: "event",
+      session: sessionId("sess-bad"),
+      event: hello,
+      delta: { visible: { from: 0, steps: [hello] }, feed: { from: 0, items: [] }, tools: { from: 0, entries: [] }, telemetry: EMPTY_CHAT.telemetry },
+    };
     pushWatchFrame?.(event);
     stop();
     // The bridge is trusted: the frame arrives as the same object, not re-decoded or copied.

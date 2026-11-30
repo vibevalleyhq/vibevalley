@@ -1,0 +1,404 @@
+//! One `session.watch` watcher's chat view, folded event by event. The server sends the snapshot once
+//! ([`ChatWatch::projection`]) and then one [`ChatProjectionDelta`] per event; a client applies each delta's splices
+//! and holds exactly [`project_chat_session`] of the same events, so no client folds events itself.
+
+use std::collections::HashMap;
+
+use vibevalley_protocol::{
+    ChatFeedSplice, ChatProjectionDelta, ChatSessionProjection, ChatStepSplice, ChatToolSplice, EventTokens, SessionEvent, SessionEventType,
+};
+
+use crate::trajectory::{chat_tool_entry, compute_telemetry, group_chat_steps_from, is_chat_hidden, latest_session_todos, project_chat_session};
+
+/// The events of one watched session and the chat projection over them, kept so each new event costs only the tail it
+/// changes: the feed is regrouped from the item before the first changed step, tool entries from that step on.
+pub struct ChatWatch {
+    /// Merged by `(seq, revision)`, ascending by seq, at most `limit`.
+    events: Vec<SessionEvent>,
+    limit: usize,
+    default_window: i64,
+    /// `tool/result` events by the seq of the call they answer.
+    results: HashMap<i64, SessionEvent>,
+    projection: ChatSessionProjection,
+    /// The visible index each feed item starts at.
+    item_starts: Vec<usize>,
+}
+
+/// Where a merged event left the log.
+enum Merged {
+    /// Older than or equal to what is kept: nothing changed.
+    Stale,
+    Appended,
+    Replaced,
+    /// Inserted out of order or capped from the front: everything is rebuilt.
+    Reshaped,
+}
+
+impl ChatWatch {
+    pub fn new(events: Vec<SessionEvent>, latest_tokens: Option<&EventTokens>, limit: usize, default_window: i64) -> Self {
+        let mut watch = Self {
+            events,
+            limit,
+            default_window,
+            results: HashMap::new(),
+            projection: ChatSessionProjection::default(),
+            item_starts: Vec::new(),
+        };
+        watch.rebuild(latest_tokens);
+        watch
+    }
+
+    pub fn projection(&self) -> &ChatSessionProjection {
+        &self.projection
+    }
+
+    pub fn events(&self) -> &[SessionEvent] {
+        &self.events
+    }
+
+    /// Folds `event` in and says how the projection changed. `latest_tokens` is the session's snapshot tokens, which
+    /// telemetry falls back on.
+    pub fn apply(&mut self, event: &SessionEvent, latest_tokens: Option<&EventTokens>) -> ChatProjectionDelta {
+        let dirty = match self.merge(event) {
+            Merged::Stale => None,
+            Merged::Reshaped => {
+                self.rebuild(latest_tokens);
+                Some(0)
+            }
+            Merged::Appended | Merged::Replaced => self.restep(event),
+        };
+        let visible_len = self.projection.visible_steps.len();
+        let dirty = dirty.unwrap_or(visible_len);
+        let feed_from = self.refeed(dirty);
+        let tools_from = self.retool(dirty);
+        self.projection.latest_todos = latest_session_todos(&self.projection.visible_steps);
+        self.projection.telemetry = compute_telemetry(&self.events, latest_tokens, self.default_window);
+        ChatProjectionDelta {
+            visible: ChatStepSplice {
+                from: dirty as u32,
+                steps: self.projection.visible_steps[dirty..].to_vec(),
+            },
+            feed: ChatFeedSplice {
+                from: feed_from as u32,
+                items: self.projection.feed_items[feed_from..].to_vec(),
+            },
+            tools: ChatToolSplice {
+                from: tools_from as u32,
+                entries: self.projection.tool_entries[tools_from..].to_vec(),
+            },
+            latest_todos: self.projection.latest_todos.clone(),
+            telemetry: self.projection.telemetry.clone(),
+        }
+    }
+
+    fn rebuild(&mut self, latest_tokens: Option<&EventTokens>) {
+        self.results = self
+            .events
+            .iter()
+            .filter_map(|e| {
+                (e.r#type == SessionEventType::ToolResult)
+                    .then_some(e.call.map(|call| (call, e.clone())))
+                    .flatten()
+            })
+            .collect();
+        self.projection = project_chat_session(&self.events, latest_tokens, self.default_window);
+        self.item_starts = item_starts_of(&self.projection);
+    }
+
+    fn merge(&mut self, event: &SessionEvent) -> Merged {
+        match self.events.last() {
+            None => {
+                self.events.push(event.clone());
+                Merged::Appended
+            }
+            Some(last) if event.seq > last.seq => {
+                self.events.push(event.clone());
+                if self.events.len() > self.limit {
+                    self.events.drain(0..self.events.len() - self.limit);
+                    return Merged::Reshaped;
+                }
+                Merged::Appended
+            }
+            Some(_) => match self.events.binary_search_by_key(&event.seq, |e| e.seq) {
+                Ok(at) if event.revision < self.events[at].revision => Merged::Stale,
+                Ok(at) if self.events[at].r#type != event.r#type => {
+                    self.events[at] = event.clone();
+                    Merged::Reshaped
+                }
+                Ok(at) => {
+                    self.events[at] = event.clone();
+                    Merged::Replaced
+                }
+                Err(at) => {
+                    self.events.insert(at, event.clone());
+                    if self.events.len() > self.limit {
+                        self.events.drain(0..self.events.len() - self.limit);
+                    }
+                    Merged::Reshaped
+                }
+            },
+        }
+    }
+
+    /// Updates the visible steps for an appended or replaced `event`; returns the first visible index that changed.
+    fn restep(&mut self, event: &SessionEvent) -> Option<usize> {
+        if event.r#type == SessionEventType::ToolResult {
+            let call = event.call?;
+            // The log keeps every result; the chat shows the one latest in the log, as `project_chat_session` does.
+            if self.results.get(&call).is_some_and(|kept| kept.seq > event.seq) {
+                return None;
+            }
+            self.results.insert(call, event.clone());
+            let at = self.visible_index(call)?;
+            self.projection.visible_steps[at] = self.shown(call)?;
+            return Some(at);
+        }
+        if is_chat_hidden(event.r#type) {
+            return None;
+        }
+        let step = self.shown(event.seq)?;
+        match self.visible_index(event.seq) {
+            Some(at) => {
+                self.projection.visible_steps[at] = step;
+                Some(at)
+            }
+            None => {
+                self.projection.visible_steps.push(step);
+                Some(self.projection.visible_steps.len() - 1)
+            }
+        }
+    }
+
+    /// The kept event `seq` as the chat shows it: a call carries its result's output and outcome.
+    fn shown(&self, seq: i64) -> Option<SessionEvent> {
+        let at = self.events.binary_search_by_key(&seq, |e| e.seq).ok()?;
+        let mut step = self.events[at].clone();
+        if step.r#type == SessionEventType::ToolCall
+            && let Some(result) = self.results.get(&seq)
+        {
+            if result.output.is_some() {
+                step.output = result.output.clone();
+            }
+            if result.ok.is_some() {
+                step.ok = result.ok;
+            }
+        }
+        Some(step)
+    }
+
+    fn visible_index(&self, seq: i64) -> Option<usize> {
+        self.projection.visible_steps.binary_search_by_key(&seq, |s| s.seq).ok()
+    }
+
+    /// Regroups the feed from the item holding the step before `dirty` (its duration and `trailing` read the next step);
+    /// returns the first feed index that changed.
+    fn refeed(&mut self, dirty: usize) -> usize {
+        let steps = &self.projection.visible_steps;
+        if dirty == steps.len() {
+            return self.projection.feed_items.len();
+        }
+        let item = match dirty.checked_sub(1) {
+            Some(before) => self.item_starts.partition_point(|&start| start <= before).saturating_sub(1),
+            None => 0,
+        };
+        let start = self.item_starts.get(item).copied().unwrap_or(0);
+        let (items, starts) = group_chat_steps_from(steps, start);
+        self.projection.feed_items.truncate(item);
+        self.projection.feed_items.extend(items);
+        self.item_starts.truncate(item);
+        self.item_starts.extend(starts);
+        item
+    }
+
+    /// Re-projects tool entries for the visible tool calls from `dirty` on; returns the first entry index that changed.
+    fn retool(&mut self, dirty: usize) -> usize {
+        let steps = &self.projection.visible_steps;
+        let from = steps[..dirty.min(steps.len())]
+            .iter()
+            .filter(|s| s.r#type == SessionEventType::ToolCall)
+            .count();
+        let entries: Vec<_> = steps[dirty.min(steps.len())..]
+            .iter()
+            .filter(|s| s.r#type == SessionEventType::ToolCall)
+            .map(chat_tool_entry)
+            .collect();
+        self.projection.tool_entries.truncate(from);
+        self.projection.tool_entries.extend(entries);
+        from
+    }
+}
+
+fn item_starts_of(projection: &ChatSessionProjection) -> Vec<usize> {
+    group_chat_steps_from(&projection.visible_steps, 0).1
+}
+
+/// A client's half of the fold: the projection a delta leaves. Clients do the same splices (`applyChatDelta`).
+pub fn apply_chat_delta(projection: &mut ChatSessionProjection, delta: ChatProjectionDelta) {
+    projection.visible_steps.truncate(delta.visible.from as usize);
+    projection.visible_steps.extend(delta.visible.steps);
+    projection.feed_items.truncate(delta.feed.from as usize);
+    projection.feed_items.extend(delta.feed.items);
+    projection.tool_entries.truncate(delta.tools.from as usize);
+    projection.tool_entries.extend(delta.tools.entries);
+    projection.latest_todos = delta.latest_todos;
+    projection.telemetry = delta.telemetry;
+}
+
+#[cfg(test)]
+mod tests {
+    use vibevalley_protocol::{EventTokens, SessionEvent, SessionEventType};
+
+    use super::*;
+    use crate::trajectory::merge_steps;
+
+    fn event(seq: i64, revision: i64, r#type: SessionEventType) -> SessionEvent {
+        SessionEvent {
+            seq,
+            revision,
+            time: 1_700_000_000_000 + seq * 1_000,
+            r#type,
+            run: None,
+            call: None,
+            under: None,
+            thread_id: None,
+            text: format!("{seq}.{revision}"),
+            action: None,
+            action_text: None,
+            tool: None,
+            input: None,
+            output: None,
+            ok: None,
+            tokens: None,
+            connection: None,
+            permission: None,
+            interaction: None,
+            interaction_resolution: None,
+        }
+    }
+
+    /// A small deterministic generator, so a failing sequence replays.
+    struct Lcg(u64);
+    impl Lcg {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    const TYPES: [SessionEventType; 9] = [
+        SessionEventType::UserMessage,
+        SessionEventType::AssistantMessage,
+        SessionEventType::AssistantThinking,
+        SessionEventType::ToolCall,
+        SessionEventType::ToolResult,
+        SessionEventType::RunStart,
+        SessionEventType::RunEnd,
+        SessionEventType::MemoryRecalled,
+        SessionEventType::PermissionRequest,
+    ];
+
+    /// One arriving event: mostly new ones, some later revisions of kept ones, some late arrivals out of order.
+    fn arriving(rng: &mut Lcg, next_seq: &mut i64, kept: &[SessionEvent]) -> SessionEvent {
+        let roll = rng.below(10);
+        if roll < 2 && !kept.is_empty() {
+            let old = &kept[rng.below(kept.len() as u64) as usize];
+            let mut again = old.clone();
+            again.revision += 1;
+            again.text = format!("{}.{}", again.seq, again.revision);
+            if again.r#type == SessionEventType::ToolCall {
+                again.input = Some(format!("{{\"command\":\"echo {}\"}}", again.revision));
+            }
+            return again;
+        }
+        let seq = if roll == 2 && *next_seq > 3 {
+            *next_seq - 2 - rng.below(2) as i64
+        } else {
+            *next_seq
+        };
+        if seq == *next_seq {
+            *next_seq += 1;
+        }
+        let r#type = TYPES[rng.below(TYPES.len() as u64) as usize];
+        let mut e = event(seq, 1, r#type);
+        if r#type == SessionEventType::ToolResult {
+            e.call = kept.iter().rev().find(|k| k.r#type == SessionEventType::ToolCall).map(|k| k.seq);
+            e.output = Some(format!("out {seq}"));
+            e.ok = Some(rng.below(2) == 0);
+        }
+        if rng.below(4) == 0 {
+            e.tokens = Some(EventTokens {
+                input: 100 + seq,
+                output: 10,
+                cache_read: 50,
+                ..EventTokens::default()
+            });
+        }
+        e
+    }
+
+    #[test]
+    fn the_fold_of_deltas_is_the_projection_of_the_same_events() {
+        for seed in 0..200_u64 {
+            let mut rng = Lcg(seed);
+            let limit = 8 + rng.below(30) as usize;
+            let mut next_seq = 1_i64;
+            let mut kept: Vec<SessionEvent> = Vec::new();
+            for _ in 0..rng.below(12) {
+                let e = arriving(&mut rng, &mut next_seq, &kept);
+                kept = merge_steps(kept, std::slice::from_ref(&e), Some(limit), true);
+            }
+            let mut watch = ChatWatch::new(kept.clone(), None, limit, 200_000);
+            let mut client = watch.projection().clone();
+            for step in 0..60 {
+                let e = arriving(&mut rng, &mut next_seq, &kept);
+                kept = merge_steps(kept, std::slice::from_ref(&e), Some(limit), true);
+                let delta = watch.apply(&e, None);
+                apply_chat_delta(&mut client, delta);
+                assert_eq!(watch.events(), kept.as_slice(), "seed {seed} step {step}: the kept events");
+                let truth = project_chat_session(&kept, None, 200_000);
+                assert_eq!(watch.projection(), &truth, "seed {seed} step {step}: the server's projection");
+                assert_eq!(client, truth, "seed {seed} step {step}: the client's fold");
+            }
+        }
+    }
+
+    #[test]
+    fn an_appended_step_sends_only_the_tail() {
+        let events: Vec<_> = (1..=50).map(|seq| event(seq, 1, SessionEventType::AssistantMessage)).collect();
+        let mut watch = ChatWatch::new(events, None, 240, 200_000);
+        let delta = watch.apply(&event(51, 1, SessionEventType::AssistantMessage), None);
+        assert_eq!((delta.visible.from, delta.visible.steps.len()), (50, 1));
+        // The step before gains its duration and stops trailing, so the feed resends it with the new one.
+        assert_eq!((delta.feed.from, delta.feed.items.len()), (49, 2));
+        assert_eq!((delta.tools.from, delta.tools.entries.len()), (0, 0));
+    }
+
+    /// The fold clients do, pinned for TypeScript: `packages/protocol/src/store/store.test.ts` applies these deltas to
+    /// the snapshot and must reach `final`. `VIBEVALLEY_WRITE_GOLDENS=1` rewrites the file after a deliberate change.
+    #[test]
+    fn the_shared_golden_folds_to_the_same_projection() {
+        let path = format!("{}/../protocol/golden/chat_watch.json", env!("CARGO_MANIFEST_DIR"));
+        let mut rng = Lcg(7);
+        let mut next_seq = 1_i64;
+        let mut kept: Vec<SessionEvent> = Vec::new();
+        for _ in 0..6 {
+            let e = arriving(&mut rng, &mut next_seq, &kept);
+            kept = merge_steps(kept, std::slice::from_ref(&e), Some(240), true);
+        }
+        let mut watch = ChatWatch::new(kept.clone(), None, 240, 200_000);
+        let snapshot = watch.projection().clone();
+        let mut deltas = Vec::new();
+        for _ in 0..40 {
+            let e = arriving(&mut rng, &mut next_seq, &kept);
+            kept = merge_steps(kept, std::slice::from_ref(&e), Some(240), true);
+            deltas.push(watch.apply(&e, None));
+        }
+        let golden = serde_json::json!({ "snapshot": snapshot, "deltas": deltas, "final": watch.projection() });
+        if std::env::var_os("VIBEVALLEY_WRITE_GOLDENS").is_some() {
+            std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&golden).expect("golden json"))).expect("write golden");
+        }
+        // Compared as JSON values: the formatter may lay the file out its own way.
+        let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap_or_default();
+        assert_eq!(kept, golden, "{path} is stale: rerun with VIBEVALLEY_WRITE_GOLDENS=1");
+    }
+}

@@ -21,6 +21,7 @@ import {
   TOKEN_ACCOUNT_KEY,
   type SecureTokenStore,
 } from "./src/infra/storage";
+import { chatOf } from "./src/test/watch";
 
 const BASE = "http://127.0.0.1:8890";
 const TOKEN = "vv_dev_mobile_test_token";
@@ -346,7 +347,7 @@ const sampleSessionWatchEvents = [
     data: {
       kind: "history",
       session: "sess-1",
-      events: [
+      projection: chatOf([
         {
           seq: 1,
           revision: 1,
@@ -356,7 +357,7 @@ const sampleSessionWatchEvents = [
           text: "Running test suite",
           output: "all 42 tests ok",
         },
-      ],
+      ]),
     },
   },
 ];

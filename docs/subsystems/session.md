@@ -77,6 +77,7 @@
 ## 为什么这样
 
 - **用 oar 驱动农机，不自己写各家协议的循环**：Claude Code、Codex、ACP 各有各的协议，oar 收成一个会话接口（事件、插话、关闭）。Antigravity 仅支持 `agy >= 1.5.0` 并收在 `oar/acp/` 枚举分支里，避免旧版 PyInstaller 与客户端白名单包袱，任务会话、私聊与工作区直连共享同一实现。
+- **对话视图只在 Rust 折叠一次**：`session.watch` 先发 `History`（服务端对这段事件的 `ChatSessionProjection` 快照），之后每个轨迹事件发一个 `Event { event, delta }`；`delta`（`ChatProjectionDelta`）是可见步骤、信息流条目与工具条目三张表各自"从 `from` 起换成这些"的拼接，外加待办与遥测。服务端的 `ChatWatch`（[chat_watch.rs](crates/core/src/chat_watch.rs)）只从第一处变动的条目重组，不再每个事件全量重投影；桌面与移动端用同一个 `applySessionWatchEvent`（`@vibevalley/protocol/store`）摆放拼接，页面不折叠事件。随机事件序列的属性测试与共享金样 `crates/protocol/golden/chat_watch.json`（Rust 写、TS 读）守住"快照加逐个增量 = 同一批事件的整体投影"。轨迹页同理：实时事件只触发合批重读 `session.event.list`，`trajectory` 一律由服务端投影。
 - **工作区直连对话、私聊与工单统一复用领域无关 `AgentSession`**：不按场景拆平行进程管理器，也不用 `AgentRole::Worker` 伪装直连会话；所有会话共享 `Sessions`、`session_mailbox`、`session_event` 与 `session.watch`，通过 `controller`、`policy` 与 `bindings` 严格隔离上层消费者。
 - **不做命令级权限确认，靠工作目录与回环监听划边界**：逐条批准会让帮工停在命令上等人，与无人值守冲突。
 - **外部执行中断**。服务重启时，未结算的外部帮工轮次记为 `interrupted`。账本在同一笔事务中写入轮次的工作目录核对标记和会话的 `lastRun.needsReconciliation`。总览读取会话摘要。历史记录从 `issue.run.list` 读取该轮的 `needsReconciliation`。用户可核对工作目录和 Git 提交。重送同一条回复沿用原轮次。用户主动叫停的轮次保留普通中断状态。
