@@ -22,20 +22,12 @@ import { type Quota, quotaLevel, quotaOf, windowLabel } from "./quota";
 export { InventoryCard, mcpEntryDescription, mcpHostOf } from "./RuntimeInventoryCard";
 export { RuntimeRunStatsCard } from "./RuntimeRunStatsCard";
 
-const staminaTone = {
-  plenty: "bg-accent",
-  low: "bg-wheat",
-  gold: "bg-wheat",
-  empty: "bg-berry",
-  unknown: "bg-idle",
-};
-
-const quotaPillTone = {
-  plenty: { box: "bg-ok-soft", text: "text-ok-ink" },
-  low: { box: "bg-warn-soft", text: "text-warn-ink" },
-  gold: { box: "bg-warn-soft", text: "text-warn-ink" },
-  empty: { box: "bg-bad-soft", text: "text-berry" },
-  unknown: { box: "bg-hover", text: "text-muted" },
+const quotaTone = {
+  plenty: { bar: "bg-accent", box: "bg-ok-soft", text: "text-ok-ink" },
+  low: { bar: "bg-wheat", box: "bg-warn-soft", text: "text-warn-ink" },
+  gold: { bar: "bg-wheat", box: "bg-warn-soft", text: "text-warn-ink" },
+  empty: { bar: "bg-berry", box: "bg-bad-soft", text: "text-berry" },
+  unknown: { bar: "bg-idle", box: "bg-hover", text: "text-muted" },
 };
 
 export const capabilityLabel: Record<RuntimeCapability, string> = {
@@ -63,7 +55,7 @@ function Stamina(props: { quota: Quota; cells?: number; height: number }) {
       style={{ height: props.height }}
     >
       <Each of={Array.from({ length: cells() }, (_, i) => i)} key={(i) => i}>
-        {(i) => <View class={`flex-1 rounded-full ${i() < lit() ? staminaTone[props.quota.level] : "bg-side"}`} />}
+        {(i) => <View class={`flex-1 rounded-full ${i() < lit() ? quotaTone[props.quota.level].bar : "bg-side"}`} />}
       </Each>
     </View>
   );
@@ -134,8 +126,8 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                       <If when={u().subscription}>
                         <View class={`flex-row items-center justify-between gap-4 px-4 py-3 ${u().windows.length > 0 ? "border-b border-line" : ""}`}>
                           <Text class="text-xs font-medium text-muted">{t("web.runtime.subscription", { tier: u().subscription ?? "" })}</Text>
-                          <View class={`rounded-full px-2 py-0.5 ${quotaPillTone[quota().level].box}`}>
-                            <Text class={`text-2xs font-medium tabular-nums ${quotaPillTone[quota().level].text}`}>{quota().short || "—"}</Text>
+                          <View class={`rounded-full px-2 py-0.5 ${quotaTone[quota().level].box}`}>
+                            <Text class={`text-2xs font-medium tabular-nums ${quotaTone[quota().level].text}`}>{quota().short || "—"}</Text>
                           </View>
                         </View>
                       </If>
