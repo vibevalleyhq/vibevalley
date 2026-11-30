@@ -11,7 +11,7 @@ import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { computeTimelineDrag, timelineScaleSpec } from "../model/schedule";
-import { computeViewportWindow, createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
+import { computeViewportWindow, createFrameQueue, createScrollThrottle, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
 
 const addUtcDays = (dayMs: number, days: number) => dayMs + days * DAY_MS;
 const utcDayStart = (ms: number) => ms - (ms % DAY_MS);
@@ -623,4 +623,119 @@ test("computeViewportWindow slices visible timeline ticks/rows with overscan and
   expect(computeViewportWindow(0, 280, 28, 120, 4)).toEqual({ start: 0, end: 14 });
   expect(computeViewportWindow(280, 280, 28, 120, 4)).toEqual({ start: 6, end: 24 });
   expect(computeViewportWindow(3200, 280, 28, 120, 4)).toEqual({ start: 110, end: 120 });
+});
+
+test("IssueTimeline scroll throttle caps 120Hz bursts, delivers trailing offset, and cancels timers on cleanup", () => {
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancel = globalThis.cancelAnimationFrame;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+
+  let clock = 1_000;
+  let nextRaf = 1;
+  let nextTimer = 1;
+  const rafs = new Map<number, (time: number) => void>();
+  const timers = new Map<number, { fn: () => void; at: number }>();
+  const clearedTimers: number[] = [];
+
+  globalThis.requestAnimationFrame = (cb: (time: number) => void) => {
+    const id = nextRaf++;
+    rafs.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id: number | undefined) => {
+    if (id !== undefined) rafs.delete(id);
+  };
+  globalThis.setTimeout = (fn: () => void, ms = 0) => {
+    const id = nextTimer++;
+    timers.set(id, { fn, at: clock + ms });
+    return id;
+  };
+  globalThis.clearTimeout = (id: number | undefined) => {
+    if (id !== undefined && timers.delete(id)) clearedTimers.push(id);
+  };
+
+  const drainRafs = () => {
+    for (const [id, cb] of [...rafs.entries()]) {
+      rafs.delete(id);
+      cb(clock);
+    }
+  };
+  const advanceTo = (target: number) => {
+    clock = target;
+    for (const [id, entry] of [...timers.entries()]) {
+      if (entry.at <= clock) {
+        timers.delete(id);
+        entry.fn();
+      }
+    }
+    drainRafs();
+  };
+
+  try {
+    const mounted = signal(true);
+    const flushed: number[] = [];
+    let throttle: ReturnType<typeof createScrollThrottle> | undefined;
+
+    effect(() => {
+      if (!mounted()) return;
+      const frames = createFrameQueue();
+      throttle = createScrollThrottle(
+        frames,
+        (v) => flushed.push(v),
+        32,
+        () => clock,
+      );
+    });
+
+    // Leading event flushes on first frame.
+    throttle!.push(10);
+    expect(rafs.size).toBe(1);
+    drainRafs();
+    expect(flushed).toEqual([10]);
+
+    // Rapid 120Hz scroll burst (8ms steps over 24ms) arms only one trailing timer.
+    clock = 1_008;
+    throttle!.push(20);
+    clock = 1_016;
+    throttle!.push(30);
+    clock = 1_024;
+    throttle!.push(45);
+    expect(rafs.size).toBe(0);
+    expect(timers.size).toBe(1);
+    expect(flushed).toEqual([10]);
+
+    // Trailing timer fires at 1_032 and delivers the latest offset (45).
+    advanceTo(1_032);
+    expect(flushed).toEqual([10, 45]);
+    expect(timers.size).toBe(0);
+
+    // Programmatic reset drops pending scroll updates.
+    clock = 1_040;
+    throttle!.push(80);
+    expect(timers.size).toBe(1);
+    throttle!.reset();
+    expect(timers.size).toBe(0);
+    advanceTo(1_080);
+    expect(flushed).toEqual([10, 45]);
+
+    // Unmount cancels any pending timer and rAF with zero post-cleanup flushes.
+    throttle!.push(120);
+    drainRafs();
+    expect(flushed).toEqual([10, 45, 120]);
+    clock = 1_088;
+    throttle!.push(200);
+    expect(timers.size).toBe(1);
+    mounted.set(false);
+    expect(timers.size).toBe(0);
+    expect(rafs.size).toBe(0);
+    expect(clearedTimers.length).toBeGreaterThan(0);
+    advanceTo(1_200);
+    expect(flushed).toEqual([10, 45, 120]);
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancel;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  }
 });

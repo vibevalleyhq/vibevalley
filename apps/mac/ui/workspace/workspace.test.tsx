@@ -2602,3 +2602,41 @@ test("ChatPane keeps an approved plan in the history, shows MCP calls by server 
   expect(app.texts()).toContain(t("web.shell.chat.hookBlocked", { hook: "PreToolUse:Bash" }));
   expect(app.texts()).toContain(t("web.shell.chat.turnCost", { cost: "$0.0123" }));
 });
+
+test("ChatFeed virtualizes long chat histories with List and opens at the trailing end", async () => {
+  const host = workspaceHost({ view: "workspace-chat", tabId: 88, runtime: "claude", sessionId: "sess-long-feed", cwd: "/work/vibevalley" });
+  const app = await open("../ShellApp.story.tsx", { width: 820, height: 600, colorScheme: "light", platform: "macos", host: host.options });
+  await host.pump(app);
+
+  const total = 120;
+  const steps = Array.from({ length: total }, (_, idx) => {
+    const seq = idx + 1;
+    return {
+      seq,
+      revision: 1,
+      time: 1_700_000_000_000 + seq * 1_000,
+      type: seq % 2 === 1 ? ("user/message" as const) : ("assistant/message" as const),
+      text: `Message line #${seq}`,
+    };
+  });
+
+  await host.emitSub(app, "session.watch", {
+    kind: "history",
+    session: "sess-long-feed",
+    projection: {
+      ...EMPTY_CHAT,
+      visibleSteps: steps,
+      feedItems: steps.map((step, i) => ({ kind: "step" as const, key: `s:${step.seq}`, step, trailing: i === steps.length - 1 })),
+    },
+  });
+  await host.pump(app);
+
+  let mounted = 0;
+  for (let seq = 1; seq <= total; seq++) {
+    if (app.count(`id:chat-step-${seq}`) > 0) mounted++;
+  }
+  expect(mounted).toBeGreaterThan(0);
+  expect(mounted).toBeLessThan(60);
+  expect(app.count(`id:chat-step-${total}`)).toBe(1);
+  expect(app.count("id:chat-step-1")).toBe(0);
+});

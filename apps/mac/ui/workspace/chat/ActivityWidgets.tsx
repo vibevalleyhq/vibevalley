@@ -1,4 +1,4 @@
-import { Clipboard, computed, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -123,14 +123,40 @@ export function ChatMarkdown(props: {
   );
 }
 
+/** Resets cell-local UI state when a recycled `<List>` row binds to another item. */
+function onKeyChange(key: () => string | number, reset: () => void) {
+  let prev = untracked(key);
+  effect(() => {
+    const next = key();
+    if (!Object.is(next, prev)) {
+      prev = next;
+      untracked(reset);
+    }
+  });
+}
+
 function CopyTextButton(props: { text: string }) {
   const copied = signal(false);
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearReset = () => {
+    if (resetTimer !== undefined) {
+      clearTimeout(resetTimer);
+      resetTimer = undefined;
+    }
+  };
+  cleanup(clearReset);
+  onKeyChange(
+    () => props.text,
+    () => {
+      clearReset();
+      copied.set(false);
+    },
+  );
   const copy = () => {
     void Clipboard.writeText(props.text).then(
       () => {
         copied.set(true);
-        if (resetTimer !== undefined) clearTimeout(resetTimer);
+        clearReset();
         resetTimer = setTimeout(() => {
           resetTimer = undefined;
           copied.set(false);
@@ -281,6 +307,10 @@ export function TodoProgressPanel(props: { readonly checklist: TodoChecklist; re
 
 export function ThinkingBlock(props: { step: SessionEvent; durationMs?: number | undefined; running?: boolean | undefined; embedded?: boolean | undefined }) {
   const open = signal(false);
+  onKeyChange(
+    () => props.step.seq,
+    () => open.set(false),
+  );
   const preview = computed(() => thinkingPreview(props.step.text));
   const embedded = () => props.embedded === true;
   return (
@@ -347,6 +377,10 @@ export function ToolCallCard(props: {
   projected?: ChatToolStepProjection | undefined;
 }) {
   const toggled = signal<boolean>();
+  onKeyChange(
+    () => props.step.seq,
+    () => toggled.set(undefined),
+  );
   // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
   const target = computed(() => props.projected?.target);
   const details = computed(
@@ -613,6 +647,10 @@ export function ActivityGroup(props: {
   toolEntries?: ReadonlyMap<number, ChatToolStepProjection> | undefined;
 }) {
   const toggled = signal<boolean>();
+  onKeyChange(
+    () => props.item.key,
+    () => toggled.set(undefined),
+  );
   const autoOpen = computed(() => props.item.summary.runningCount > 0 || props.item.summary.failedCount > 0 || (props.item.trailing && props.working));
   const open = computed(() => toggled() ?? autoOpen());
   const running = () => props.item.summary.runningCount > 0 || (props.item.trailing && props.working);
@@ -749,6 +787,10 @@ export function SubagentGroup(props: {
   toolEntries?: ReadonlyMap<number, ChatToolStepProjection> | undefined;
 }) {
   const toggled = signal<boolean>();
+  onKeyChange(
+    () => props.item.key,
+    () => toggled.set(undefined),
+  );
   const open = computed(() => toggled() ?? props.item.task.ok === false);
   const brief = computed(() => {
     const p = props.toolEntries?.get(props.item.task.seq)?.preview;
