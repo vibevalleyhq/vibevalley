@@ -1837,6 +1837,10 @@
  "CollabSlice": [
   {
    "seq": 1,
+   "channelSummary": {
+    "unreadTotal": 0,
+    "unreadUnder": {}
+   },
    "connectors": []
   },
   {
@@ -1844,6 +1848,10 @@
    "chat": {
     "channels": [],
     "userMentions": []
+   },
+   "channelSummary": {
+    "unreadTotal": 0,
+    "unreadUnder": {}
    },
    "connectors": []
   }
@@ -1865,12 +1873,20 @@
  "OpsSlice": [
   {
    "seq": 1,
-   "crons": []
+   "crons": [],
+   "mediaSummary": {
+    "activeCount": 0,
+    "activeIds": []
+   }
   },
   {
    "seq": 2,
    "crons": [],
-   "media": []
+   "media": [],
+   "mediaSummary": {
+    "activeCount": 0,
+    "activeIds": []
+   }
   }
  ],
  "SliceBundle": [
@@ -1887,6 +1903,10 @@
    },
    "collab": {
     "seq": 1,
+    "channelSummary": {
+     "unreadTotal": 0,
+     "unreadUnder": {}
+    },
     "connectors": []
    },
    "inbox": {
@@ -1897,7 +1917,11 @@
    },
    "ops": {
     "seq": 1,
-    "crons": []
+    "crons": [],
+    "mediaSummary": {
+     "activeCount": 0,
+     "activeIds": []
+    }
    },
    "farm": {
     "seq": 1,

@@ -1,5 +1,6 @@
 import type { ChannelEvent, ChatMessage } from "@vibevalley/protocol";
 import { omitUndefined } from "@vibevalley/protocol/rules";
+import { mergeChannelMessages } from "@vibevalley/protocol/store";
 
 import { api, reasonOf } from "./api";
 import { followChannel } from "./gateway";
@@ -19,15 +20,6 @@ export interface Followed {
 }
 
 const empty: Followed = { messages: [], complete: false, ready: false };
-
-function merged(was: readonly ChatMessage[], more: readonly ChatMessage[]): ChatMessage[] {
-  const by = new Map(was.map((m) => [m.number, m]));
-  for (const m of more) {
-    const had = by.get(m.number);
-    if (!had || m.revision > had.revision) by.set(m.number, m);
-  }
-  return [...by.values()].toSorted((a, b) => a.number - b.number);
-}
 
 /** Where a channel's follower goes on from: the newest change it has. */
 const revisionOf = (messages: readonly ChatMessage[]) => messages.reduce((n, m) => Math.max(n, m.revision), 0);
@@ -107,7 +99,7 @@ function onEvent(id: string, e: Entry, ev: ChannelEvent) {
       // A change to a message older than the pages read is read with them when they are.
       const first = e.followed.messages[0]?.number;
       if (!e.followed.complete && first !== undefined && ev.message.number < first) return;
-      return set(e, { ...e.followed, messages: merged(e.followed.messages, [ev.message]) });
+      return set(e, { ...e.followed, messages: mergeChannelMessages(e.followed.messages, [ev.message]) });
     }
     case "Reset":
       // Too far behind to catch up: the newest page again, and on from there.
@@ -129,7 +121,7 @@ async function start(id: string, e: Entry) {
       set(e, { ...e.followed, error: page.error });
       return again(id, e);
     }
-    set(e, { messages: merged(e.followed.messages, page.got), complete: page.got.length < chatPage, ready: true });
+    set(e, { messages: mergeChannelMessages(e.followed.messages, page.got), complete: page.got.length < chatPage, ready: true });
   }
   e.stop = followChannel(
     id,
@@ -165,7 +157,7 @@ export const followed = {
     );
     if ("error" in page) return set(e, { ...e.followed, error: page.error });
     const { error: _, ...was } = e.followed;
-    set(e, { ...was, messages: merged(e.followed.messages, page.got), complete: page.got.length < chatPage });
+    set(e, { ...was, messages: mergeChannelMessages(e.followed.messages, page.got), complete: page.got.length < chatPage });
   },
   /** A message by its place, from a channel followed or read once for it: a thread's root. */
   message(channel: string, number: number, listener: () => void): ChatMessage | undefined {

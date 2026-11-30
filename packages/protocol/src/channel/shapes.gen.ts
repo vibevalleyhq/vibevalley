@@ -48,7 +48,7 @@ default: boolean, peer?: string,
  */
 orchestrator?: string, members?: Array<string>, parent?: string, category: string,
 /**
- * Sidebar sort order (ascending); omitted sorts after placed channels.
+ * Where the user placed it in the sidebar (ascending); unplaced ones follow by latest activity.
  */
 position?: number, archived?: number, notify: Notify, root?: MessageId, rootNumber?: number, name?: string, description: string, repo?: string, subjectKind: SubjectKind | null, subjectId?: string, lastNumber?: number, replies: number, read?: number,
 /**

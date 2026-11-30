@@ -1732,7 +1732,7 @@ mod tests {
                 }
             }
 
-            let channel_summary = bundle.collab.channel_summary.as_ref().expect("channel_summary populated");
+            let channel_summary = &bundle.collab.channel_summary;
             if channel_summary.unread_total >= 999 {
                 saw_999_unread = true;
             }
@@ -1781,10 +1781,10 @@ mod tests {
 
         // Verify Edge-specific summaries deterministically.
         let edge = preset(Density::Edge);
-        let media = edge.ops.media_summary.as_ref().expect("edge media_summary");
+        let media = &edge.ops.media_summary;
         assert_eq!(media.active_count, 3);
         assert_eq!(media.active_ids, vec!["job-edge-queued", "job-edge-generating", "job-edge-downloading"]);
-        let chat = edge.collab.channel_summary.as_ref().expect("edge channel_summary");
+        let chat = &edge.collab.channel_summary;
         assert_eq!(chat.unread_total, 1287);
         assert_eq!(chat.unread_under.get("general"), Some(&1285));
         assert_eq!(chat.unread_under.get("t-edge-burst"), Some(&37));

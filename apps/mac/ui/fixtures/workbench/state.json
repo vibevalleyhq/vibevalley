@@ -435,6 +435,16 @@
       ],
       "userMentions": []
     },
+    "channelSummary": {
+      "unreadTotal": 5,
+      "unreadUnder": {
+        "general": 3,
+        "design": 2,
+        "release": 0,
+        "t-login": 0,
+        "d-xiaolin": 0
+      }
+    },
     "connectors": [
       {
         "id": "weixin",
@@ -734,7 +744,11 @@
         "createdAt": 1795835695812,
         "updatedAt": 1795835715812
       }
-    ]
+    ],
+    "mediaSummary": {
+      "activeCount": 1,
+      "activeIds": ["job-image-waiting"]
+    }
   },
   "farm": {
     "seq": 1,

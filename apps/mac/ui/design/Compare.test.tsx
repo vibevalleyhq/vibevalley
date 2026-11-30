@@ -98,7 +98,7 @@ test("Markdown renders Compare inline with side-by-side, slider, lightbox, annot
           channels: [makeTestChannel(channelId)],
           userMentions: [],
         },
-        channelSummary: undefined,
+        channelSummary: { unreadTotal: 0, unreadUnder: {} },
       },
     };
 
@@ -227,7 +227,7 @@ test("Composer CompareUploadDialog picks and uploads two images and inserts comp
           channels: [makeTestChannel(channelId)],
           userMentions: [],
         },
-        channelSummary: undefined,
+        channelSummary: { unreadTotal: 0, unreadUnder: {} },
       },
     };
 

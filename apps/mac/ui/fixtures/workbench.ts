@@ -64,6 +64,7 @@ export const state: SliceBundle = {
   collab: {
     seq: 1,
     chat: chatState,
+    channelSummary: { unreadTotal: 5, unreadUnder: { general: 3, design: 2, release: 0, "t-login": 0, "d-xiaolin": 0 } },
     connectors,
   },
   inbox: {
@@ -76,6 +77,7 @@ export const state: SliceBundle = {
     seq: 1,
     crons,
     media: mediaJobs,
+    mediaSummary: { activeCount: 1, activeIds: ["job-image-waiting"] },
   },
   farm: {
     seq: 1,

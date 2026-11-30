@@ -13,7 +13,7 @@ use vibevalley_protocol::{
     SessionSubagents, SessionTelemetry, SessionsSlice, Spent, ToolConnection, UserMention,
 };
 
-use crate::channel::trim_and_sort_channels;
+use crate::channel::{sort_channels_for_sidebar, trim_channels};
 use crate::core::{channel_summary, cron_view, media_summary, session_view};
 use crate::game::farm_view;
 use crate::inbox::inbox_items;
@@ -379,7 +379,8 @@ pub fn project_sessions(input: &SessionInput, live: &LiveSnapshot, seq: i64) -> 
 pub fn project_collab(input: &CollabInput, seq: i64) -> CollabSlice {
     let chat = input.chat.as_ref().map(|c| {
         let mut channels = c.channels.clone();
-        trim_and_sort_channels(&mut channels);
+        trim_channels(&mut channels);
+        sort_channels_for_sidebar(&mut channels);
         Chat {
             channels,
             user_mentions: c.user_mentions.clone(),
@@ -389,7 +390,7 @@ pub fn project_collab(input: &CollabInput, seq: i64) -> CollabSlice {
     CollabSlice {
         seq,
         chat,
-        channel_summary: Some(summary),
+        channel_summary: summary,
         connectors: input.connectors.clone(),
     }
 }
@@ -413,7 +414,7 @@ pub fn project_ops(input: &OpsInput, seq: i64) -> OpsSlice {
         seq,
         crons: input.crons.iter().map(cron_view).collect(),
         media: input.media.clone(),
-        media_summary: Some(media_summary(input.media.as_deref())),
+        media_summary: media_summary(input.media.as_deref()),
     }
 }
 

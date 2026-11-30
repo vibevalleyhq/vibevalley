@@ -128,7 +128,7 @@
 | `followed` | `channelFollow.ts` | Shared live message store for followed channels and single thread roots. |
 | `useFollowed` | `channelFollow.ts` | A channel's messages while it is shown; empty with none. |
 | `useMessage` | `channelFollow.ts` | A message by its place (a thread's parent) while it is shown. |
-| `topsOf` | `channelMeta.ts` |  |
+| `topsOf` | `channelMeta.ts` | The open named channels, in the sidebar order the collab slice sends them in. |
 | `fixtureTransport` | `fixtures.ts` | A link served from memory, as the bridge would serve it. `subscriptions`: the events each subscription (by name) |
 | `useForm` | `form.ts` |  |
 | `createForm` | `form/form.ts` |  |

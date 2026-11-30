@@ -10,9 +10,9 @@ const probeBundle: SliceBundle = {
   seq: 2,
   board: { seq: 2, issues: [] },
   sessions: { seq: 2, sessions: [], machines: [] },
-  collab: { seq: 2, connectors: [] },
+  collab: { seq: 2, channelSummary: { unreadTotal: 0, unreadUnder: {} }, connectors: [] },
   inbox: { seq: 2, items: [], call: "idle", callReason: "" },
-  ops: { seq: 2, crons: [] },
+  ops: { seq: 2, crons: [], mediaSummary: { activeCount: 0, activeIds: [] } },
   farm: { seq: 2, view: { level: { level: 1, xp: 0, need: 10 }, plots: {}, plays: {} }, effects: [] },
 };
 
