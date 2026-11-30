@@ -1,6 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import {
-  BASE_DATE_RANGE_SEPARATORS,
+  type BaseDateBounds,
+  type BaseRatingRange,
   type BaseTimelineSpan,
   type BaseTimelineTick,
   type BaseCellValue,
@@ -13,6 +14,7 @@ import {
 } from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
+import { coreBridge } from "../../../infra/rich";
 
 interface OptionToneLook {
   readonly bgClass: string;
@@ -150,28 +152,9 @@ export function columnWidthPx(col: BaseColumn): number {
 
 const ISO_DAY_EXACT_RE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
-interface ParsedDateCell {
-  readonly isRange: boolean;
-  readonly start: string | undefined;
-  readonly end: string | undefined;
-}
-
-function extractIsoDay(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim().split("T")[0] ?? "";
-  return ISO_DAY_EXACT_RE.test(trimmed) ? trimmed : undefined;
-}
-
-/** Splits a text date range at the first of the server's separators it holds (`BASE_DATE_RANGE_SEPARATORS`). */
-export function parseDateRangeCell(raw: string): ParsedDateCell {
-  const trimmed = raw.trim();
-  if (!trimmed) return { isRange: false, start: undefined, end: undefined };
-  for (const sep of BASE_DATE_RANGE_SEPARATORS) {
-    const at = trimmed.indexOf(sep);
-    if (at < 0) continue;
-    return { isRange: true, start: extractIsoDay(trimmed.slice(0, at)), end: extractIsoDay(trimmed.slice(at + sep.length)) };
-  }
-  return { isRange: false, start: extractIsoDay(trimmed), end: undefined };
+/** A date cell's days as the server reads them on save (Rust `date_bounds`). */
+export function parseDateRangeCell(raw: string): BaseDateBounds {
+  return coreBridge()?.baseDateBounds?.(raw) ?? { isRange: false };
 }
 
 function shortIsoDay(iso: string, includeYear: boolean): string {
@@ -202,66 +185,14 @@ export function formatCompactDateCell(raw: string): string {
   return parsed.start ?? trimmed;
 }
 
-export function cleanWikilinkText(raw: string, notesById?: ReadonlyMap<string, Note>): string {
-  return raw
-    .replace(/!?\[\[note:([^|\]]+)\|([^\]]+)\]\]/gu, (_, _id: string, label: string) => label.trim())
-    .replace(/!?\[\[note:([^\]]+)\]\]/gu, (_, id: string) => notesById?.get(id.trim())?.title ?? "")
-    .replace(/!?\[\[issue:([^|\]]+)\|([^\]]+)\]\]/gu, (_, _id: string, label: string) => label.trim())
-    .replace(/!?\[\[issue:([^\]]+)\]\]/gu, (_, id: string) => `#${id.trim()}`)
-    .replace(/\s{2,}/gu, " ")
-    .trim();
-}
-
+/** A cell as display text (Rust `cell_as_text`). */
 export function baseCellAsText(cell: BaseCellValue | undefined): string {
-  if (!cell) return "";
-  switch (cell._tag) {
-    case "text":
-      return cell.value;
-    case "number":
-      return formatBaseNumber(cell.value);
-    case "bool":
-      return cell.value ? "true" : "false";
-    case "strings":
-      return cell.items.join(", ");
-    case "progress":
-      return cell.total !== undefined && cell.total > 0
-        ? `${formatBaseNumber(cell.current)} / ${formatBaseNumber(cell.total)}`
-        : `${formatBaseNumber(cell.current)}%`;
-    case "dateRange":
-      // As `cell_as_text`: a range ending the day it starts is that one day.
-      return cell.end && cell.end !== cell.start ? `${cell.start} -> ${cell.end}` : cell.start;
-    case "issueRef":
-      return cell.issueId;
-    case "noteRef":
-      return cell.noteId;
-    case "agentRef":
-      return cell.agentId;
-    case "agentRun":
-      return cell.summary ?? cell.status;
-  }
+  return coreBridge()?.baseCellText?.(cell) ?? "";
 }
 
+/** A cell as a number (Rust `cell_as_number`); a cell that holds none is 0. */
 export function baseCellAsNumber(cell: BaseCellValue | undefined): number {
-  if (!cell) return 0;
-  switch (cell._tag) {
-    case "number":
-      return cell.value;
-    case "progress":
-      return cell.total !== undefined && cell.total > 0 ? (cell.current / cell.total) * 100 : cell.current;
-    case "text": {
-      const parsed = Number(cell.value.trim());
-      return Number.isFinite(parsed) ? parsed : 0;
-    }
-    case "bool":
-      return cell.value ? 1 : 0;
-    case "strings":
-    case "dateRange":
-    case "issueRef":
-    case "noteRef":
-    case "agentRef":
-    case "agentRun":
-      return 0;
-  }
+  return coreBridge()?.baseCellNumber?.(cell) ?? 0;
 }
 
 /** Whether a checkbox cell is ticked: only a bool cell is, as checkbox columns hold nothing else (formulas return bool cells too). */
@@ -269,65 +200,14 @@ export function baseCellAsBool(cell: BaseCellValue | undefined): boolean {
   return cell?._tag === "bool" && cell.value;
 }
 
-/**
- * A rating column's stars. The server sends rating columns with `ratingMax` and `min` resolved (`rating_range`); the
- * fallback only covers a column the page has not had back from it yet.
- */
-export function ratingRangeOf(col: BaseColumn): { readonly min: number; readonly max: number } {
-  return { min: col.constraints?.min ?? 0, max: Math.max(1, col.constraints?.ratingMax ?? 5) };
+/** A rating column's stars as the server accepts them (Rust `rating_range`). */
+export function ratingRangeOf(col: BaseColumn): BaseRatingRange {
+  return coreBridge()?.baseRatingRange?.(col.constraints) ?? { min: 0, max: 0 };
 }
 
-export function baseCellAsStrings(cell: BaseCellValue | undefined): string[] {
-  if (!cell) return [];
-  switch (cell._tag) {
-    case "strings":
-      return [...cell.items];
-    case "text": {
-      const trimmed = cell.value.trim();
-      if (trimmed === "") return [];
-      if (/^data:/iu.test(trimmed)) return [trimmed];
-      return trimmed
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    }
-    case "number":
-    case "bool":
-    case "progress":
-    case "dateRange":
-    case "issueRef":
-    case "noteRef":
-    case "agentRef":
-    case "agentRun":
-      return [];
-  }
-}
-
-/** Extracts media URIs/paths from a `media` cell without splitting `data:` URIs at their payload comma. */
-export function baseCellAsMediaItems(cell: BaseCellValue | undefined): string[] {
-  if (!cell) return [];
-  switch (cell._tag) {
-    case "strings":
-      return cell.items.map((s) => s.trim()).filter(Boolean);
-    case "text": {
-      const trimmed = cell.value.trim();
-      if (trimmed === "") return [];
-      if (/^data:/iu.test(trimmed)) return [trimmed];
-      return trimmed
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    }
-    case "number":
-    case "bool":
-    case "progress":
-    case "dateRange":
-    case "issueRef":
-    case "noteRef":
-    case "agentRef":
-    case "agentRun":
-      return [];
-  }
+/** The values a multi-select or media cell holds (Rust `cell_items`); a `data:` URI stays whole. */
+export function baseCellItems(cell: BaseCellValue | undefined): string[] {
+  return coreBridge()?.baseCellItems?.(cell) ?? [];
 }
 
 export function findSelectOption(col: BaseColumn, value: string): BaseSelectOption | undefined {
@@ -336,14 +216,13 @@ export function findSelectOption(col: BaseColumn, value: string): BaseSelectOpti
 
 /** The row's name: its cell in the title column the server chose (`BaseViewSnapshot.primaryColumnId`), else its id. */
 export function rowTitleOf(row: BaseRow, titleColumnId: string | undefined): string {
-  const val = titleColumnId === undefined ? "" : baseCellAsText(row.cells[titleColumnId]).trim();
-  return val || row.id;
+  return coreBridge()?.baseRowTitle?.(row, titleColumnId) ?? row.id;
 }
 
 export function firstMediaOfRow(row: BaseRow, columns: readonly BaseColumn[], notesById: ReadonlyMap<string, Note>): string | undefined {
   for (const col of columns) {
     if (col.kind !== "media") continue;
-    const first = baseCellAsMediaItems(row.cells[col.id])[0];
+    const first = baseCellItems(row.cells[col.id])[0];
     if (first) return first;
   }
   if (String(row.noteId) !== "") {

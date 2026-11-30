@@ -3,18 +3,18 @@ import { describe, expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { LOCAL_USER_PARTICIPANT, type BaseViewSnapshot, type DocBlock, type Issue, type Note } from "@vibevalley/protocol";
-import { issueId, noteId as toNoteId } from "@vibevalley/protocol/schema";
+import { LOCAL_USER_PARTICIPANT, type BaseViewSnapshot, type DocBlock, type Note } from "@vibevalley/protocol";
+import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { responses as noteResponses } from "../../../fixtures/notes";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
+import { setCoreBridgeForTest } from "../../../infra/rich";
 import {
   addTableColumn,
   addTableRow,
   appendChildToToggle,
   applyWikilinkReplacement,
-  blocksToMarkdown,
   buildChartSpecJson,
   buildVisualReviewBaseDocument,
   computeDocMutationOps,
@@ -34,7 +34,6 @@ import {
   duplicateSelectedBlocks,
   estimateInlineRichTextOffset,
   extractTocEntries,
-  filterIssuesForList,
   filterSlashCommands,
   formatWikilinkToken,
   hasInlineRichTokens,
@@ -369,55 +368,6 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     expect(parsedChart.type).toBe("bar");
     expect(parsedChart.width).toBe(500);
     expect(parsedChart.categories).toEqual(["Mon", "Tue", "Wed"]);
-
-    const fakeIssues: Issue[] = [
-      {
-        id: issueId("i1"),
-        number: 1,
-        bodyNoteId: "note_i1" as Issue["bodyNoteId"],
-        title: "One",
-        description: "",
-        repo: "r1",
-        mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
-        status: "todo",
-        moves: [],
-        priority: "medium",
-        deliver: "change",
-        criteria: [],
-        checks: [],
-        questions: [],
-        findings: [],
-        assignments: [],
-        blockedBy: [],
-        tags: ["ui"],
-        createdAt: 0,
-        stage: { state: "draft", acts: [] },
-      },
-      {
-        id: issueId("i2"),
-        number: 2,
-        bodyNoteId: "note_i2" as Issue["bodyNoteId"],
-        title: "Two",
-        description: "",
-        repo: "r2",
-        mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
-        status: "done",
-        moves: [],
-        priority: "low",
-        deliver: "change",
-        criteria: [],
-        checks: [],
-        questions: [],
-        findings: [],
-        assignments: [],
-        blockedBy: [],
-        tags: ["rust"],
-        createdAt: 0,
-        stage: { state: "done", acts: [] },
-      },
-    ];
-    expect(filterIssuesForList(fakeIssues, { repo: "r1", tag: "ui" }).map((i) => i.number)).toEqual([1]);
-    expect(filterIssuesForList(fakeIssues, { status: "done" }).map((i) => i.number)).toEqual([2]);
   });
 });
 
@@ -688,7 +638,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
     fake.respond("note.base.view", () => snapshot);
 
-    const app = await open("../../../app/main.tsx", {
+    const app = await open("../notesApp.story.tsx", {
       width: 1280,
       height: 920,
       colorScheme: "light",
@@ -727,12 +677,20 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
         .slice(0, 2)
         .every((b) => b.type === "todo"),
     ).toBe(true);
-    expect(blocksToMarkdown(doc)).toBe("First\n\nSecond\n\nThird");
 
     const pasted = "## Heading\n\n- Item A\n- Item B\n\n```ts\nconst x = 1;\n```";
     expect(shouldAutoSplitPasteMarkdown(pasted)).toBe(true);
+    const restore = setCoreBridgeForTest({
+      markdownToBlocks: () => [
+        { id: "b1", type: "heading", level: 2, text: "Heading" },
+        { id: "b2", type: "list", ordered: false, items: ["Item A", "Item B"] },
+        { id: "b3", type: "code", language: "ts", code: "const x = 1;" },
+      ],
+    });
     const parsed = parseMarkdownToBlocks(pasted);
+    restore();
     expect(parsed.map((b) => b.type)).toEqual(["heading", "list", "code"]);
+    expect(parsed.some((b) => doc.some((d) => d.id === b.id))).toBe(false);
     const afterPaste = replaceBlockWithManyById(doc, "b2", parsed, { beforeText: "Pre", afterText: "Post" });
     expect(afterPaste.blocks.length).toBe(7);
 
@@ -844,28 +802,6 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 64, 52, DEFAULT_TABLE_ROW_HEIGHT]);
     tbl = removeTableRow(tbl, 1);
     expect(tbl.rowHeights).toEqual([36, DEFAULT_TABLE_ROW_HEIGHT, 52, DEFAULT_TABLE_ROW_HEIGHT]);
-
-    const md = [
-      "| **Step** | `Pipe \\| Code` | **Details** |",
-      "| :--- | :---: | ---: |",
-      "| **1. Smoke** | `a | b` | **退出码 `0`**：[docs](https://vibevalley.dev) & *italic* & ~~old~~ |",
-    ].join("\n");
-    const parsed = parseMarkdownToBlocks(md);
-    expect(parsed).toHaveLength(1);
-    const parsedTable = parsed[0];
-    expect(parsedTable?.type).toBe("table");
-    if (parsedTable?.type === "table") {
-      expect(parsedTable.headers).toEqual(["**Step**", "`Pipe | Code`", "**Details**"]);
-      expect(parsedTable.alignments).toEqual(["left", "center", "right"]);
-      expect(parsedTable.rows[0]).toEqual(["**1. Smoke**", "`a | b`", "**退出码 `0`**：[docs](https://vibevalley.dev) & *italic* & ~~old~~"]);
-      const roundTripped = parseMarkdownToBlocks(blocksToMarkdown([parsedTable]));
-      expect(roundTripped[0]).toMatchObject({
-        type: "table",
-        headers: parsedTable.headers,
-        rows: parsedTable.rows,
-        alignments: parsedTable.alignments,
-      });
-    }
   });
 
   test("UI: TableBlockView fills container width, persists column/row drag resize, adds via hover edge, and renders backtick + Markdown cells", async () => {

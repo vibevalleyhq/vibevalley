@@ -2,14 +2,13 @@ import "../../../infra/polyfill";
 import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
-import { type DocBlock, type Channel, type ChatMessage, type Issue, LOCAL_USER_PARTICIPANT, type Note, type NoteType } from "@vibevalley/protocol";
+import { type Channel, type ChatMessage, type Issue, LOCAL_USER_PARTICIPANT, type Note, type NoteType } from "@vibevalley/protocol";
 import "@vibevalley/i18n/catalogs";
 import { issueId, messageId, noteId } from "@vibevalley/protocol/schema";
 
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
-import { setCoreBridgeForTest } from "../../../infra/rich";
-import { buildPromotedIssueDraft, buildPromotedNoteContent, buildPromotedNoteDraft, messageSourcePath } from "../model/promote";
+import { buildPromotedIssueDraft, buildPromotedNoteDraft, messageSourcePath } from "../model/promote";
 
 const sampleNote: Note = {
   id: noteId("note-saved-msg"),
@@ -96,38 +95,6 @@ test("promote helpers carry /chat/<channel>?m=<seq> back-links, body, attachment
   expect(noteDraft.content).toContain("![flow.png](/api/v1/attachment/att-img)");
   expect(noteDraft.content).toContain("[spec.pdf](/api/v1/attachment/att-pdf)");
   expect(noteDraft.content).toContain("/chat/design?m=42");
-
-  const restore = setCoreBridgeForTest({
-    markdownToBlocks: (md) => {
-      const blocks = md
-        .split(/\n\n+/u)
-        .filter((s) => s.trim().length > 0)
-        .map((chunk, i): DocBlock =>
-          chunk.trim().startsWith(">")
-            ? { id: `b${i + 1}`, type: "quote", text: chunk.trim().replace(/^>\s?/u, "") }
-            : { id: `b${i + 1}`, type: "prose", text: chunk.trim() },
-        );
-      return blocks;
-    },
-  });
-  let docJson: { version: number; blocks: { type: string; text?: string }[] };
-  try {
-    docJson = JSON.parse(buildPromotedNoteContent({ title: noteDraft.title, noteType: "doc", content: noteDraft.content })) as {
-      version: number;
-      blocks: { type: string; text?: string }[];
-    };
-  } finally {
-    restore();
-  }
-  expect(docJson.version).toBe(1);
-  expect(docJson.blocks.some((b) => b.type === "prose" && (b.text ?? "").includes("Fix login redirect loop"))).toBe(true);
-  expect(docJson.blocks.some((b) => b.type === "quote" && (b.text ?? "").includes("/chat/design?m=42"))).toBe(true);
-
-  const baseJson = JSON.parse(buildPromotedNoteContent({ title: noteDraft.title, noteType: "base", content: noteDraft.content })) as {
-    sheets: { name: string; rows: unknown[] }[];
-  };
-  expect(baseJson.sheets[0]?.name).toBe("Fix login redirect loop");
-  expect(baseJson.sheets[0]?.rows).toHaveLength(1);
 });
 
 test("MessageTools overflow promotes a channel message to NewIssue with body, attachments, and back-link", async () => {
@@ -207,9 +174,9 @@ test("MessageTools overflow saves a channel message as a note with channel sourc
   const fake = fakeHost(scenarios.typical, { route: "/chat", locale: "en" });
   respondNoteDefaults(fake);
 
-  const createdNotes: { title?: string; noteType?: NoteType; channel?: string; content?: string }[] = [];
+  const createdNotes: { title?: string; noteType?: NoteType; channel?: string; markdown?: string }[] = [];
   fake.respond("note.create", (payload: unknown) => {
-    const p = payload as { title?: string; noteType?: NoteType; channel?: string; content?: string };
+    const p = payload as { title?: string; noteType?: NoteType; channel?: string; markdown?: string };
     createdNotes.push(p);
     return {
       ...sampleNote,
@@ -247,7 +214,7 @@ test("MessageTools overflow saves a channel message as a note with channel sourc
     noteType: "doc",
     channel: "general",
   });
-  expect(createdNotes[0]?.content ?? "").toContain("/chat/general?m=7");
+  expect(createdNotes[0]?.markdown ?? "").toContain("/chat/general?m=7");
   await fake.pumpUntil(app, () => app.count("id:note-header") === 1);
 });
 
