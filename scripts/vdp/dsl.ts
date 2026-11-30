@@ -9,11 +9,7 @@ export {
   summarizePerf,
   VdpScenarioContext,
   writeScenarioArtifacts,
-  type ScenarioPerfSummary,
-  type VdpLongTaskSample,
-  type VdpPerfReport,
   type VdpRpcTransport,
   type VdpScenario,
   type VdpUiBounds,
-  type VdpViewCommitSample,
 } from "@vibevalley/vdp";

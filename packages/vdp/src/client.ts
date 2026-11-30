@@ -187,7 +187,7 @@ const UiWaitForResultSchema: z.ZodType<VdpUiWaitForResult> = z
     ...(val.node !== undefined ? { node: val.node } : {}),
   }));
 
-export const VdpViewCommitSampleSchema: z.ZodType<VdpViewCommitSample> = z.object({
+const VdpViewCommitSampleSchema: z.ZodType<VdpViewCommitSample> = z.object({
   seq: z.number().int().nonnegative(),
   route: z.string(),
   fromRoute: z.string(),
@@ -196,14 +196,14 @@ export const VdpViewCommitSampleSchema: z.ZodType<VdpViewCommitSample> = z.objec
   firstFrameMs: optNum,
 });
 
-export const VdpLongTaskSampleSchema: z.ZodType<VdpLongTaskSample> = z.object({
+const VdpLongTaskSampleSchema: z.ZodType<VdpLongTaskSample> = z.object({
   seq: z.number().int().nonnegative(),
   route: z.string(),
   at: z.number(),
   durationMs: z.number().nonnegative(),
 });
 
-export const VdpPerfReportSchema: z.ZodType<VdpPerfReport> = z.object({
+const VdpPerfReportSchema: z.ZodType<VdpPerfReport> = z.object({
   seq: z.number().int().nonnegative(),
   heartbeatMs: z.number().positive(),
   longTaskThresholdMs: z.number().positive(),

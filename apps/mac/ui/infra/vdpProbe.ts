@@ -154,9 +154,9 @@ export interface VdpPerfTracker {
   dispose(): void;
 }
 
-export const VDP_PERF_HEARTBEAT_MS = 16;
-export const VDP_LONG_TASK_THRESHOLD_MS = 50;
-export const VDP_PERF_CAPACITY = 128;
+const VDP_PERF_HEARTBEAT_MS = 16;
+const VDP_LONG_TASK_THRESHOLD_MS = 50;
+const VDP_PERF_CAPACITY = 128;
 /** A route switch whose first frame does not come within this is kept without `firstFrameMs` (window hidden, display asleep). */
 const FIRST_FRAME_GUARD_MS = 1_000;
 

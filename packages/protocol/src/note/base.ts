@@ -1,6 +1,6 @@
 import type { BaseCellValue, BaseColumn, BaseGroupSnapshot, BaseRow, BaseSummaryConfig, BaseSummaryResult } from "./shapes.gen";
 
-export const BASE_TIMELINE_DAY_MS = 86_400_000;
+const BASE_TIMELINE_DAY_MS = 86_400_000;
 const BASE_TIMELINE_FALLBACK_START_MS = Date.UTC(2026, 0, 1);
 
 export type BaseTimelineScale = "week" | "month";
@@ -35,7 +35,7 @@ function formatJsNumber(n: number): string {
 }
 
 /** Canonical cell-to-text formatting matching `crates/core/src/note/base.rs::cell_as_text`. */
-export function baseCellAsText(cell: BaseCellValue | undefined): string {
+function baseCellAsText(cell: BaseCellValue | undefined): string {
   if (!cell) return "";
   switch (cell._tag) {
     case "text":
@@ -64,7 +64,7 @@ export function baseCellAsText(cell: BaseCellValue | undefined): string {
 }
 
 /** Canonical numeric extraction matching `crates/core/src/note/base.rs::cell_as_number`. */
-export function baseCellAsNumber(cell: BaseCellValue | undefined): number | undefined {
+function baseCellAsNumber(cell: BaseCellValue | undefined): number | undefined {
   if (!cell) return undefined;
   switch (cell._tag) {
     case "number":
@@ -90,7 +90,7 @@ export function baseCellAsNumber(cell: BaseCellValue | undefined): number | unde
 }
 
 /** Canonical emptiness predicate matching `crates/core/src/note/base.rs::cell_is_empty`. */
-export function baseCellIsEmpty(cell: BaseCellValue | undefined): boolean {
+function baseCellIsEmpty(cell: BaseCellValue | undefined): boolean {
   if (!cell) return true;
   switch (cell._tag) {
     case "text":
@@ -229,7 +229,7 @@ export function computeBaseSummaries(rows: readonly BaseRow[], summaries: readon
 }
 
 /** Parses a leading `YYYY-MM-DD` date string into UTC midnight milliseconds. */
-export function parseIsoDayMs(raw: string): number | undefined {
+function parseIsoDayMs(raw: string): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})/u.exec(raw.trim());
   if (!m) return undefined;
   const year = Number(m[1]);

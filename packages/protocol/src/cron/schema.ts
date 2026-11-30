@@ -62,6 +62,4 @@ export const CronRequest = z.object({
   tz: z.exactOptional(z.string()),
 }) satisfies Codec<T.CronRequest>;
 
-export const CronUpdate = z.object({
-  enabled: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.CronUpdate>;
+export { CronUpdate } from "./schema.gen";
