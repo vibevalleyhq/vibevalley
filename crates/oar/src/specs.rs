@@ -7,6 +7,8 @@ pub struct RuntimeSpec {
     pub display_name: &'static str,
     pub binary: Option<&'static str>,
     pub in_process: bool,
+    /// Takes a manual `ControlAction::Compact`.
+    pub manual_compaction: bool,
     pub capabilities: Capabilities,
     pub refused_options: &'static [RefusableOption],
 }
@@ -39,6 +41,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Claude Code",
         binary: Some("claude"),
         in_process: false,
+        manual_compaction: true,
         capabilities: Capabilities {
             resume: true,
             steer: true,
@@ -56,6 +59,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Codex",
         binary: Some("codex"),
         in_process: false,
+        manual_compaction: true,
         capabilities: Capabilities {
             resume: true,
             steer: true,
@@ -79,6 +83,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "OpenCode (ACP)",
         binary: Some("opencode"),
         in_process: false,
+        manual_compaction: false,
         capabilities: Capabilities {
             resume: true,
             steer: true,
@@ -96,6 +101,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Qwen Code",
         binary: Some("qwen"),
         in_process: false,
+        manual_compaction: false,
         capabilities: Capabilities {
             resume: true,
             steer: false,
@@ -119,6 +125,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Qoder CLI",
         binary: Some("qoder"),
         in_process: false,
+        manual_compaction: true,
         capabilities: Capabilities {
             resume: true,
             steer: false,
@@ -143,6 +150,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "CodeBuddy CLI",
         binary: Some("codebuddy"),
         in_process: false,
+        manual_compaction: false,
         capabilities: Capabilities {
             resume: true,
             steer: false,
@@ -160,6 +168,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "VibeValley",
         binary: None,
         in_process: true,
+        manual_compaction: true,
         capabilities: Capabilities {
             resume: true,
             steer: true,
@@ -177,6 +186,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Grok CLI",
         binary: Some("grok"),
         in_process: false,
+        manual_compaction: false,
         capabilities: Capabilities {
             resume: true,
             steer: true,
@@ -194,6 +204,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Kimi CLI",
         binary: Some("kimi"),
         in_process: false,
+        manual_compaction: false,
         capabilities: Capabilities {
             resume: true,
             steer: false,
@@ -211,6 +222,7 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         display_name: "Antigravity CLI",
         binary: Some("agy"),
         in_process: false,
+        manual_compaction: false,
         capabilities: Capabilities {
             resume: true,
             steer: true,
@@ -232,6 +244,11 @@ pub const BUILTIN_RUNTIME_SPECS: &[RuntimeSpec] = &[
         ],
     },
 ];
+
+/// Whether the runtime `id` (exactly, without an `acp:` prefix) takes a manual compaction.
+pub fn runtime_takes_manual_compaction(id: &str) -> bool {
+    BUILTIN_RUNTIME_SPECS.iter().any(|spec| spec.id == id && spec.manual_compaction)
+}
 
 pub fn runtime_spec(id: &str) -> Option<&'static RuntimeSpec> {
     let bare = id.strip_prefix("acp:").unwrap_or(id);

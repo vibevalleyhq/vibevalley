@@ -1,4 +1,5 @@
-import type { Issue, IssueRelation, IssueStatus } from "@vibevalley/protocol";
+import { t } from "@vibevalley/i18n";
+import { ISSUE_CLOSED_STATUSES, type Issue, type IssueRelation, type IssueStatus } from "@vibevalley/protocol";
 import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
 
 /**
@@ -22,6 +23,14 @@ export function tagSuggestions(issues: readonly Pick<Issue, "tags" | "createdAt"
     .slice(0, limit)
     .map(([tag]) => tag);
 }
+
+type ClosedIssueStatus = (typeof ISSUE_CLOSED_STATUSES)[number];
+
+/** The closed status `status` is, or undefined while the issue is open (by the generated `ISSUE_CLOSED_STATUSES`). */
+export const closedStatusOf = (status: IssueStatus): ClosedIssueStatus | undefined => ISSUE_CLOSED_STATUSES.find((closed) => closed === status);
+
+/** What a closed issue's detail says above its read-only fields. */
+export const readOnlyNote = (status: ClosedIssueStatus): string => t(`web.issue.todo.readOnly.${status}`);
 
 /** Deduplicated trimmed tag list preserving insertion order. */
 export function normalizeTagList(tags: readonly string[]): string[] {

@@ -90,9 +90,10 @@ function DashboardOverview() {
 
   const workingSessions = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => !isFreeUserSession(s) && s.phase._tag === "working"));
   const waitingCount = computed(() => waitingOnUser(inbox()?.items ?? []));
-  const openIssueCount = computed(() => (board()?.issues ?? []).filter((i) => i.status === "todo" || i.status === "in_progress").length);
-  const reviewIssueCount = computed(() => (board()?.issues ?? []).filter((i) => i.status === "in_review").length);
-  const todoIssueCount = computed(() => (board()?.issues ?? []).filter((i) => i.status === "todo").length);
+  const laneCounts = computed(() => board()?.boardSummary?.laneCounts);
+  const openIssueCount = computed(() => (laneCounts()?.todo ?? 0) + (laneCounts()?.inProgress ?? 0));
+  const reviewIssueCount = computed(() => laneCounts()?.inReview ?? 0);
+  const todoIssueCount = computed(() => laneCounts()?.todo ?? 0);
   const hasPending = computed(() => waitingCount() > 0 || reviewIssueCount() > 0 || todoIssueCount() > 0);
 
   const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));

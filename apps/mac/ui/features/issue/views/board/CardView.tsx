@@ -122,7 +122,12 @@ export function CardSurface(props: {
   const hasWho = computed(() => hasFace() || showOwner());
   const showsStatus = computed(() => ownStatus(props.card.lane, look().status));
   const unassignedTodo = computed(
-    () => fields().agent && props.card.kind === "todo" && props.card.lane === "todo" && props.card.issue.status !== "backlog" && !cardAgent(props.card),
+    () =>
+      fields().agent &&
+      props.card.kind === "todo" &&
+      props.card.lane === "todo" &&
+      !ownStatus(props.card.lane, props.card.issue.status) &&
+      !cardAgent(props.card),
   );
   const parentIssue = computed(() => {
     const parentId = props.card.issue.parent;

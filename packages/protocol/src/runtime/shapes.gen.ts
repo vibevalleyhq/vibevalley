@@ -6,7 +6,7 @@ export type RuntimeQuota = { left?: number, text: string, };
 
 export type RuntimePreset = { id: string, label: string, blurb: string, look: Look, };
 
-export const RuntimeCapabilityValues = ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools"] as const;
+export const RuntimeCapabilityValues = ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools", "compact", "codeMode"] as const;
 export type RuntimeCapability = (typeof RuntimeCapabilityValues)[number];
 
 /**

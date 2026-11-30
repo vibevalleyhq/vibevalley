@@ -41,7 +41,7 @@ pub use mcp_install::{
     upsert_host_mcp_server, upsert_host_mcp_server_in,
 };
 pub use registry::{Registry, default_runtimes, read_record, set_binary};
-pub use specs::{BUILTIN_RUNTIME_SPECS, RuntimeSpec, runtime_refused_options, runtime_spec};
+pub use specs::{BUILTIN_RUNTIME_SPECS, RuntimeSpec, runtime_refused_options, runtime_spec, runtime_takes_manual_compaction};
 pub use traits::{Runtime, Session, find_runtime};
 pub use types::{
     AccountUsage, AgentError, Capabilities, ChildToolCall, ChildTranscriptStep, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind,

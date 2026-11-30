@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
 import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
-import { closedText, plainText, sessionProfile, isClosedIssueStatus } from "@vibevalley/protocol/rules";
+import { closedText, plainText, sessionProfile } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { OpenTerminal } from "../../../design/domain/OpenTerminal";
@@ -33,7 +33,7 @@ import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
 import { changesLine } from "../model/changes";
 import { useIssues, useIssueTimeline } from "../model/history";
-import { blockerIssuesOf, relationIssuesOf } from "../model/meta";
+import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
 import { issueMove, movedIssue } from "../model/moves";
 import { issueState } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
@@ -575,13 +575,13 @@ export function IssueDetail(props: {
   });
   const side = (
     <>
-      <If when={isClosedIssueStatus(live().status)}>
-        <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
-          <Icon name="lock" size={12} tone="muted" />
-          <Text class="min-w-0 flex-1 truncate text-xs text-muted">
-            {live().status === "canceled" ? t("web.issue.todo.closedCanceled") : t("web.issue.todo.closedDone")}
-          </Text>
-        </View>
+      <If when={closedStatusOf(live().status)}>
+        {(closedStatus) => (
+          <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
+            <Icon name="lock" size={12} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-xs text-muted">{readOnlyNote(closedStatus())}</Text>
+          </View>
+        )}
       </If>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.detail.status")} icon={<StatusMark status={live().status} size={13} />} inset>

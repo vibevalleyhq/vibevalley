@@ -981,7 +981,7 @@ impl<D: Driver> CoreSession<D> {
                     Err(rejected("not_found", "input is not queued"))
                 }
             }
-            A::Compact if !matches!(self.runtime_id(), "claude" | "codex" | "qoder" | "vibevalley") => Err(AgentError::Unsupported {
+            A::Compact if !crate::specs::runtime_takes_manual_compaction(self.runtime_id()) => Err(AgentError::Unsupported {
                 option: "compact".into(),
                 reason: "no manual compaction".into(),
             }),

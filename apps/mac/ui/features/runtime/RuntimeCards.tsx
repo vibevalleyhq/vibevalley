@@ -38,6 +38,8 @@ export const capabilityLabel: Record<RuntimeCapability, string> = {
   skills: t("web.runtime.capability.skills"),
   mcpServers: t("web.runtime.capability.mcpServers"),
   tools: t("web.runtime.capability.tools"),
+  compact: t("web.runtime.capability.compact"),
+  codeMode: t("web.runtime.capability.codeMode"),
 };
 
 /** Quota progress bar rendered as crisp segmented cells matching Linear's usage meters. */

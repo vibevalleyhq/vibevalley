@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use vibevalley_i18n::{list, t};
 use vibevalley_protocol::{
-    AccountUsage, Agent, AgentProblem, AgentProblemLevel, Installation, ModelEntry, PersonaMode, RuntimeInfo, RuntimePreset, RuntimeQuota, RuntimeSettings,
-    RuntimeSupport, SessionOption,
+    AccountUsage, Agent, AgentProblem, AgentProblemLevel, Installation, ModelEntry, PersonaMode, RuntimeCapability, RuntimeInfo, RuntimePreset, RuntimeQuota,
+    RuntimeSettings, RuntimeSupport, SessionOption,
 };
-use vibevalley_runtime::oar::{BUILTIN_RUNTIME_SPECS, RefusableOption, runtime_refused_options, runtime_spec};
+use vibevalley_runtime::oar::{BUILTIN_RUNTIME_SPECS, RefusableOption, runtime_refused_options, runtime_spec, runtime_takes_manual_compaction};
 
 use super::text::runtime_presets;
 pub use super::text::{runtime_label, yuan};
@@ -73,10 +73,17 @@ pub fn support_of(runtime: &str) -> RuntimeSupport {
                 .unwrap_or_else(|| format!("{} does not support {}", spec.display_name, key.as_str()));
             refused.insert(key, reason);
         }
+        let mut capabilities = preset.map(|p| p.capabilities.clone()).unwrap_or_default();
+        if runtime_takes_manual_compaction(spec.id) {
+            capabilities.push(RuntimeCapability::Compact);
+        }
+        if spec.id == vibevalley_runtime::agent::runtime::ID {
+            capabilities.push(RuntimeCapability::CodeMode);
+        }
         return RuntimeSupport {
             steer: spec.capabilities.steer,
             refused,
-            capabilities: preset.map(|p| p.capabilities.clone()).unwrap_or_default(),
+            capabilities,
             in_process: spec.in_process,
             in_session_config: spec.capabilities.config_options,
         };
@@ -524,6 +531,18 @@ mod tests {
                 let s = support_of(spec.id);
                 assert_eq!(s.steer, spec.capabilities.steer, "{} steer ({locale})", spec.id);
                 assert_eq!(s.in_process, spec.in_process, "{} in_process ({locale})", spec.id);
+                assert_eq!(
+                    s.capabilities.contains(&RuntimeCapability::Compact),
+                    spec.manual_compaction,
+                    "{} compact ({locale})",
+                    spec.id
+                );
+                assert_eq!(
+                    s.capabilities.contains(&RuntimeCapability::CodeMode),
+                    spec.id == vibevalley_runtime::agent::runtime::ID,
+                    "{} codeMode ({locale})",
+                    spec.id
+                );
                 assert_eq!(
                     s.in_session_config, spec.capabilities.config_options,
                     "{} in_session_config ({locale})",
