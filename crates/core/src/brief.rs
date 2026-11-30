@@ -191,6 +191,83 @@ pub fn milestones_of(issue: &Issue, runs: &[Run], name_of: impl Fn(&str) -> Opti
     }
 }
 
+/// Minimum number of consecutive quiet milestones on the same day before collapsing into a fold row.
+pub const QUIET_MILESTONE_FOLD_MIN: usize = 3;
+
+/// Routine progress milestones render as one quiet line and fold when consecutive.
+pub fn is_quiet_milestone_kind(kind: MilestoneKind) -> bool {
+    match kind {
+        MilestoneKind::Opened | MilestoneKind::Refined | MilestoneKind::Started | MilestoneKind::Accepted | MilestoneKind::Closed | MilestoneKind::Stopped => {
+            true
+        }
+        MilestoneKind::Reported | MilestoneKind::Asked | MilestoneKind::Failed | MilestoneKind::Rejected => false,
+    }
+}
+
+/// Whether one activity entry qualifies as a foldable quiet milestone.
+pub fn is_quiet_activity_entry(entry: &ActivityFoldEntry) -> bool {
+    !entry.is_message && entry.milestone_kind.is_some_and(is_quiet_milestone_kind) && !entry.has_said && !entry.attach_run_steps
+}
+
+/// Groups merged issue activity entries by `day_key`, filters to messages when `comments_only` is set, and collapses
+/// runs of `QUIET_MILESTONE_FOLD_MIN` (3+) consecutive quiet milestones unless their fold key is in `expanded`.
+pub fn fold_activity(entries: &[ActivityFoldEntry], comments_only: bool, expanded: &[String]) -> Vec<ActivityFoldRow> {
+    let mut rows: Vec<ActivityFoldRow> = Vec::new();
+    let mut day: Option<&str> = None;
+    let mut run: Vec<(u32, &ActivityFoldEntry)> = Vec::new();
+
+    let flush = |run: &mut Vec<(u32, &ActivityFoldEntry)>, rows: &mut Vec<ActivityFoldRow>| {
+        if run.is_empty() {
+            return;
+        }
+        let fold_key = format!("fold:{}", run[0].1.key);
+        if run.len() >= QUIET_MILESTONE_FOLD_MIN && !expanded.iter().any(|k| k == &fold_key) {
+            rows.push(ActivityFoldRow::Fold {
+                key: fold_key,
+                indices: run.iter().map(|(idx, _)| *idx).collect(),
+            });
+        } else {
+            for (idx, entry) in run.iter() {
+                rows.push(ActivityFoldRow::Item {
+                    key: entry.key.clone(),
+                    index: *idx,
+                    quiet: true,
+                });
+            }
+        }
+        run.clear();
+    };
+
+    for (raw_idx, entry) in entries.iter().enumerate() {
+        if comments_only && !entry.is_message {
+            continue;
+        }
+        let Ok(index) = u32::try_from(raw_idx) else {
+            break;
+        };
+        if day != Some(entry.day_key.as_str()) {
+            flush(&mut run, &mut rows);
+            day = Some(entry.day_key.as_str());
+            rows.push(ActivityFoldRow::Day {
+                key: format!("day:{}", entry.day_key),
+                at: entry.at,
+            });
+        }
+        if is_quiet_activity_entry(entry) {
+            run.push((index, entry));
+            continue;
+        }
+        flush(&mut run, &mut rows);
+        rows.push(ActivityFoldRow::Item {
+            key: entry.key.clone(),
+            index,
+            quiet: false,
+        });
+    }
+    flush(&mut run, &mut rows);
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +415,131 @@ mod tests {
         assert_eq!(tl.milestones[2].said, None);
         assert_eq!(tl.milestones[2].run.as_deref(), Some("r1"));
         assert!(tl.milestones[2].text.contains("Which port?"));
+    }
+
+    fn make_fold_milestone(key: &str, at: i64, day_key: &str, kind: MilestoneKind, has_said: bool, attach_run_steps: bool) -> ActivityFoldEntry {
+        ActivityFoldEntry {
+            key: key.to_owned(),
+            at,
+            day_key: day_key.to_owned(),
+            is_message: false,
+            milestone_kind: Some(kind),
+            has_said,
+            attach_run_steps,
+        }
+    }
+
+    fn make_fold_message(key: &str, at: i64, day_key: &str) -> ActivityFoldEntry {
+        ActivityFoldEntry {
+            key: key.to_owned(),
+            at,
+            day_key: day_key.to_owned(),
+            is_message: true,
+            milestone_kind: None,
+            has_said: false,
+            attach_run_steps: false,
+        }
+    }
+
+    #[test]
+    fn fold_activity_adds_day_headers_folds_quiet_runs_and_filters_comments() {
+        let entries = vec![
+            make_fold_milestone("ms:opened:0", 1_000, "2026-11-26", MilestoneKind::Opened, false, false),
+            make_fold_milestone("ms:started:0", 2_000, "2026-11-26", MilestoneKind::Started, false, false),
+            make_fold_milestone("ms:accepted:0", 3_000, "2026-11-26", MilestoneKind::Accepted, false, false),
+            make_fold_milestone("ms:asked:0", 4_000, "2026-11-26", MilestoneKind::Asked, false, false),
+            make_fold_milestone("ms:closed:0", 100_000, "2026-11-27", MilestoneKind::Closed, false, false),
+            make_fold_message("msg:m1", 101_000, "2026-11-27"),
+        ];
+
+        let rows = fold_activity(&entries, false, &[]);
+        assert_eq!(
+            rows,
+            vec![
+                ActivityFoldRow::Day {
+                    key: "day:2026-11-26".to_owned(),
+                    at: 1_000,
+                },
+                ActivityFoldRow::Fold {
+                    key: "fold:ms:opened:0".to_owned(),
+                    indices: vec![0, 1, 2],
+                },
+                ActivityFoldRow::Item {
+                    key: "ms:asked:0".to_owned(),
+                    index: 3,
+                    quiet: false,
+                },
+                ActivityFoldRow::Day {
+                    key: "day:2026-11-27".to_owned(),
+                    at: 100_000,
+                },
+                ActivityFoldRow::Item {
+                    key: "ms:closed:0".to_owned(),
+                    index: 4,
+                    quiet: true,
+                },
+                ActivityFoldRow::Item {
+                    key: "msg:m1".to_owned(),
+                    index: 5,
+                    quiet: false,
+                },
+            ]
+        );
+
+        let expanded = fold_activity(&entries, false, &["fold:ms:opened:0".to_owned()]);
+        let quiet_count = expanded.iter().filter(|r| matches!(r, ActivityFoldRow::Item { quiet: true, .. })).count();
+        assert_eq!(quiet_count, 4);
+
+        let comments = fold_activity(&entries, true, &[]);
+        assert_eq!(
+            comments,
+            vec![
+                ActivityFoldRow::Day {
+                    key: "day:2026-11-27".to_owned(),
+                    at: 101_000,
+                },
+                ActivityFoldRow::Item {
+                    key: "msg:m1".to_owned(),
+                    index: 5,
+                    quiet: false,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn fold_activity_respects_quiet_thresholds_said_run_steps_and_day_breaks() {
+        for kind in [
+            MilestoneKind::Opened,
+            MilestoneKind::Refined,
+            MilestoneKind::Started,
+            MilestoneKind::Accepted,
+            MilestoneKind::Closed,
+            MilestoneKind::Stopped,
+        ] {
+            assert!(is_quiet_milestone_kind(kind), "{kind:?} should be quiet");
+        }
+        for kind in [MilestoneKind::Reported, MilestoneKind::Asked, MilestoneKind::Failed, MilestoneKind::Rejected] {
+            assert!(!is_quiet_milestone_kind(kind), "{kind:?} should not be quiet");
+        }
+
+        // Two quiet milestones do not fold; a quiet kind with `has_said` or `attach_run_steps` breaks the run.
+        let entries = vec![
+            make_fold_milestone("ms:1", 10, "2026-11-26", MilestoneKind::Opened, false, false),
+            make_fold_milestone("ms:2", 20, "2026-11-26", MilestoneKind::Refined, false, false),
+            make_fold_milestone("ms:3", 30, "2026-11-26", MilestoneKind::Started, true, false),
+            make_fold_milestone("ms:4", 40, "2026-11-26", MilestoneKind::Stopped, false, true),
+            make_fold_milestone("ms:5", 50, "2026-11-26", MilestoneKind::Accepted, false, false),
+            make_fold_milestone("ms:6", 60, "2026-11-27", MilestoneKind::Closed, false, false),
+            make_fold_milestone("ms:7", 70, "2026-11-27", MilestoneKind::Stopped, false, false),
+        ];
+        let rows = fold_activity(&entries, false, &[]);
+        assert!(rows.iter().all(|r| !matches!(r, ActivityFoldRow::Fold { .. })));
+        assert!(matches!(rows[1], ActivityFoldRow::Item { index: 0, quiet: true, .. }));
+        assert!(matches!(rows[2], ActivityFoldRow::Item { index: 1, quiet: true, .. }));
+        assert!(matches!(rows[3], ActivityFoldRow::Item { index: 2, quiet: false, .. }));
+        assert!(matches!(rows[4], ActivityFoldRow::Item { index: 3, quiet: false, .. }));
+        assert!(matches!(rows[5], ActivityFoldRow::Item { index: 4, quiet: true, .. }));
+        assert!(matches!(rows[6], ActivityFoldRow::Day { at: 60, .. }));
     }
 }

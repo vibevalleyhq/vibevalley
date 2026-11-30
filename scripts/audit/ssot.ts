@@ -215,10 +215,21 @@ export const RULES: readonly Rule[] = [
     scan: () => rustMirrorsIn([...appCode(), ...handProtocol()], rustRuleNames()),
   },
   {
+    id: "wikilink-regex",
+    holds: "no TS module matches [[...]] wikilinks with a regex (except richInlineCodec.ts, the single editor tokenizer)",
+    fix: "call wikilinkSegments(text) from infra/rich (or getDesignCoreBridge()?.wikilinkSegments in design/)",
+    budget: 0,
+    scan: () =>
+      grep(
+        appCode().filter((f) => f.path !== "apps/mac/ui/features/note/doc/richInlineCodec.ts"),
+        /\/[^/\n]*\\\[\\\[[^/\n]*\\\]\\\][^/\n]*\//u,
+      ),
+  },
+  {
     id: "domain-module-lines",
     holds: "hand-written domain modules (features/*/model, packages/protocol/rules) only shrink (ratchet, lines)",
     fix: "move the rule to crates/core and send its result; keep only view state and wording in the page",
-    budget: 4472,
+    budget: 4341,
     scan: () =>
       domainModules().flatMap((f) =>
         f.text

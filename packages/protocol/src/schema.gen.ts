@@ -3261,6 +3261,29 @@ export const IssueTimeline = z.object({
   milestones: z.array(Milestone),
   spent: z.exactOptional(Spent),
 }) satisfies Codec<T.IssueTimeline>;
+export const ActivityFoldEntry = z.object({
+  key: z.string(),
+  at: z.number(),
+  dayKey: z.string(),
+  isMessage: z.boolean(),
+  milestoneKind: z.exactOptional(MilestoneKind),
+  hasSaid: z.boolean(),
+  attachRunSteps: z.boolean(),
+}) satisfies Codec<T.ActivityFoldEntry>;
+export const ActivityFoldRow = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("day"),
+  key: z.string(),
+  at: z.number(),
+}), z.object({
+  kind: z.literal("item"),
+  key: z.string(),
+  index: z.number(),
+  quiet: z.boolean(),
+}), z.object({
+  kind: z.literal("fold"),
+  key: z.string(),
+  indices: z.array(z.number()),
+})]) satisfies Codec<T.ActivityFoldRow>;
 export const IssueReportMemoryScope = z.enum(T.IssueReportMemoryScopeValues) satisfies Codec<T.IssueReportMemoryScope>;
 export const IssueReportMemory = z.object({
   text: z.string(),

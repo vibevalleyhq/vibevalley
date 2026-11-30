@@ -7,7 +7,7 @@ export { collectBlockIds, findBlockById };
 import type { IconName } from "../../../design/icons";
 import { matches } from "../../../infra/base/search";
 import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "../../../infra/docBlocks";
-import { coreBridge } from "../../../infra/rich";
+import { coreBridge, wikilinkSegments } from "../../../infra/rich";
 import { isValidHashIssueBoundary } from "./richInlineCodec";
 
 export type BlockType = DocBlock["type"];
@@ -838,7 +838,7 @@ interface InlineStyleRun {
   readonly value: string;
 }
 
-const INLINE_TOKEN_RE = /(!?\[\[(?:(note|issue):([^\]|]+?)|#(\d+))(?:\|([^\]]*))?\]\])|((?:^|[\s([,:;/，。、；：！？（【「『《])#(\d+)(?![a-zA-Z0-9_]))/gu;
+const INLINE_HASH_ISSUE_RE = /(?:^|[\s([,:;/，。、；：！？（【「『《])#(\d+)(?![a-zA-Z0-9_])/gu;
 const INLINE_MARKDOWN_RE = /(\*\*([^*\n]+?)\*\*)|(`([^`\n]+?)`)|(~~([^~\n]+?)~~)|(\*([^*\n]+?)\*)/gu;
 
 export function hasInlineRichTokens(text: string): boolean {
@@ -876,50 +876,60 @@ export function parseInlineMarkdownRuns(text: string): readonly InlineStyleRun[]
   return out;
 }
 
+function appendInlineTextSegment(out: InlineSegment[], value: string): void {
+  if (!value) return;
+  const prev = out.at(-1);
+  if (prev?.kind === "text") {
+    out[out.length - 1] = { kind: "text", value: `${prev.value}${value}` };
+    return;
+  }
+  out.push({ kind: "text", value });
+}
+
+function appendHashIssueSegments(out: InlineSegment[], fullText: string, chunk: string, baseOffset: number): void {
+  let cursor = 0;
+  INLINE_HASH_ISSUE_RE.lastIndex = 0;
+  for (;;) {
+    const m = INLINE_HASH_ISSUE_RE.exec(chunk);
+    if (!m) break;
+    const digits = m[1];
+    if (digits === undefined) continue;
+    const hashPos = m[0].lastIndexOf("#");
+    const tokenStart = m.index + hashPos;
+    if (!isValidHashIssueBoundary(fullText.slice(0, baseOffset + tokenStart), true)) {
+      continue;
+    }
+    if (tokenStart > cursor) {
+      appendInlineTextSegment(out, chunk.slice(cursor, tokenStart));
+    }
+    out.push({ kind: "issueNumber", number: Number.parseInt(digits, 10) });
+    cursor = tokenStart + 1 + digits.length;
+  }
+  if (cursor < chunk.length) {
+    appendInlineTextSegment(out, chunk.slice(cursor));
+  }
+}
+
 export function parseInlineLinkSegments(text: string): readonly InlineSegment[] {
   if (!text) return [];
   const out: InlineSegment[] = [];
-  let cursor = 0;
-  INLINE_TOKEN_RE.lastIndex = 0;
-  for (;;) {
-    const m = INLINE_TOKEN_RE.exec(text);
-    if (!m) break;
-    if (m[1] !== undefined) {
-      if (m.index > cursor) {
-        out.push({ kind: "text", value: text.slice(cursor, m.index) });
-      }
-      const embed = m[1].startsWith("!");
-      const alias = m[5]?.trim() ?? "";
-      if (m[4] !== undefined) {
-        out.push({ kind: "issueNumber", number: Number.parseInt(m[4], 10) });
-      } else {
-        const kind = m[2] === "note" ? "note" : "issue";
-        const rawId = (m[3] ?? "").trim();
-        const id = kind === "issue" ? rawId.replace(/^#/u, "") : rawId;
-        out.push({
-          kind,
-          id,
-          label: alias || (kind === "issue" ? `#${id}` : id),
-          embed,
-        });
-      }
-      cursor = m.index + m[1].length;
-    } else if (m[6] !== undefined && m[7] !== undefined) {
-      const hashPos = m[6].lastIndexOf("#");
-      const tokenStart = m.index + hashPos;
-      if (!isValidHashIssueBoundary(text.slice(0, tokenStart), true)) {
-        continue;
-      }
-      if (tokenStart > cursor) {
-        out.push({ kind: "text", value: text.slice(cursor, tokenStart) });
-      }
-      const num = Number.parseInt(m[7], 10);
-      out.push({ kind: "issueNumber", number: num });
-      cursor = tokenStart + 1 + m[7].length;
+  let offset = 0;
+  for (const seg of wikilinkSegments(text)) {
+    if (seg.kind === "text") {
+      appendHashIssueSegments(out, text, seg.text, offset);
+      offset += seg.text.length;
+      continue;
     }
-  }
-  if (cursor < text.length) {
-    out.push({ kind: "text", value: text.slice(cursor) });
+    offset += seg.raw.length;
+    if (seg.link?.kind === "note") {
+      out.push({ kind: "note", id: seg.link.id, label: seg.alias || seg.link.id, embed: seg.embed });
+    } else if (seg.link?.kind === "issue") {
+      out.push({ kind: "issue", id: seg.link.id, label: seg.alias || `#${seg.link.id}`, embed: seg.embed });
+    } else if (/^#\d+$/u.test(seg.target)) {
+      out.push({ kind: "issueNumber", number: Number.parseInt(seg.target.slice(1), 10) });
+    } else {
+      appendInlineTextSegment(out, seg.raw);
+    }
   }
   return out;
 }
@@ -2187,8 +2197,6 @@ export function estimateInlineRichTextOffset(
   }
 
   const atoms: VisualAtom[] = [];
-  let cursor = 0;
-  INLINE_TOKEN_RE.lastIndex = 0;
   const pushPlainRange = (start: number, end: number) => {
     for (let i = start; i < end; i++) {
       const ch = text[i] ?? " ";
@@ -2200,35 +2208,46 @@ export function estimateInlineRichTextOffset(
     }
   };
 
-  for (;;) {
-    const m = INLINE_TOKEN_RE.exec(text);
-    if (!m) break;
-    if (m[1] !== undefined) {
-      if (m.index > cursor) pushPlainRange(cursor, m.index);
-      const kind = m[2] === "note" ? "note" : "issue";
-      const rawId = (m[3] ?? "").trim();
-      const alias = m[4]?.trim() ?? "";
-      const displayLabel = alias || (kind === "note" ? (notesById?.get(rawId) ?? rawId) : rawId);
+  let offset = 0;
+  for (const seg of wikilinkSegments(text)) {
+    if (seg.kind === "text") {
+      let cursor = 0;
+      INLINE_HASH_ISSUE_RE.lastIndex = 0;
+      for (;;) {
+        const m = INLINE_HASH_ISSUE_RE.exec(seg.text);
+        if (!m) break;
+        const digits = m[1];
+        if (digits === undefined) continue;
+        const hashOffset = m[0].lastIndexOf("#");
+        const tokenStart = m.index + hashOffset;
+        if (!isValidHashIssueBoundary(text.slice(0, offset + tokenStart), true)) {
+          continue;
+        }
+        if (tokenStart > cursor) pushPlainRange(offset + cursor, offset + tokenStart);
+        const tokenEnd = tokenStart + 1 + digits.length;
+        const pillWidth = 22 + (digits.length + 1) * 7.2;
+        atoms.push({ rawStart: offset + tokenStart, rawEnd: offset + tokenEnd, widthPx: pillWidth, isNewline: false });
+        cursor = tokenEnd;
+      }
+      if (cursor < seg.text.length) pushPlainRange(offset + cursor, offset + seg.text.length);
+      offset += seg.text.length;
+      continue;
+    }
+    const rawStart = offset;
+    const rawEnd = offset + seg.raw.length;
+    offset = rawEnd;
+    if (seg.link?.kind === "note" || seg.link?.kind === "issue") {
+      const displayLabel = seg.alias || (seg.link.kind === "note" ? (notesById?.get(seg.link.id) ?? seg.link.id) : `#${seg.link.id}`);
       let pillTextWidth = 24;
       for (const ch of displayLabel) pillTextWidth += estimateCharAdvancePx(ch) * 0.88;
-      atoms.push({
-        rawStart: m.index,
-        rawEnd: m.index + m[1].length,
-        widthPx: pillTextWidth,
-        isNewline: false,
-      });
-      cursor = m.index + m[1].length;
-    } else if (m[5] !== undefined && m[6] !== undefined) {
-      const hashOffset = m[5].lastIndexOf("#");
-      const tokenStart = m.index + hashOffset;
-      if (tokenStart > cursor) pushPlainRange(cursor, tokenStart);
-      const tokenEnd = m.index + m[5].length;
-      const pillWidth = 22 + (m[6].length + 1) * 7.2;
-      atoms.push({ rawStart: tokenStart, rawEnd: tokenEnd, widthPx: pillWidth, isNewline: false });
-      cursor = tokenEnd;
+      atoms.push({ rawStart, rawEnd, widthPx: pillTextWidth, isNewline: false });
+    } else if (/^#\d+$/u.test(seg.target)) {
+      const pillWidth = 22 + seg.target.length * 7.2;
+      atoms.push({ rawStart, rawEnd, widthPx: pillWidth, isNewline: false });
+    } else {
+      pushPlainRange(rawStart, rawEnd);
     }
   }
-  if (cursor < text.length) pushPlainRange(cursor, text.length);
 
   const lines: VisualAtom[][] = [[]];
   let lineWidth = 0;

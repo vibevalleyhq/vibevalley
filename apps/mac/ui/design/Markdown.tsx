@@ -19,6 +19,7 @@ import { fileKind, kindIcon } from "./domain/AttachmentTile";
 import {
   fileUrl,
   followDesignHref,
+  getDesignCoreBridge,
   useDesignHost,
   type DesignCodeCopyEvent,
   type DesignDiagramPressEvent,
@@ -425,63 +426,20 @@ const fallbackHeadings = (size: "base" | "sm" | "doc") => {
   }
 };
 
-const NOTE_WIKI_RE = /\[\[note:([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/gu;
-
-function rewriteInlineNoteLinksOutsideCode(line: string): string {
-  let out = "";
-  let pos = 0;
-  let chunkStart = 0;
-  while (pos < line.length) {
-    if (line[pos] === "`" && !isEscaped(line, pos)) {
-      const codeEnd = findInlineCodeEnd(line, pos);
-      if (codeEnd) {
-        out += line.slice(chunkStart, pos).replace(NOTE_WIKI_RE, (_m, idRaw: string, aliasRaw?: string) => {
-          const id = idRaw.trim();
-          if (!id) return _m;
-          const label = aliasRaw?.trim() || id;
-          return `[${label}](/notes/${encodeURIComponent(id)})`;
-        });
-        out += line.slice(pos, codeEnd.end);
-        pos = codeEnd.end;
-        chunkStart = pos;
-        continue;
-      }
-    }
-    pos += 1;
-  }
-  out += line.slice(chunkStart).replace(NOTE_WIKI_RE, (_m, idRaw: string, aliasRaw?: string) => {
-    const id = idRaw.trim();
-    if (!id) return _m;
-    const label = aliasRaw?.trim() || id;
-    return `[${label}](/notes/${encodeURIComponent(id)})`;
-  });
-  return out;
-}
-
 function rewriteMarkdownNoteLinksForFallback(source: string): string {
   if (!source.includes("[[note:")) return source;
-  const lines = source.split("\n");
-  let fenceChar = "";
-  let fenceLen = 0;
-  return lines
-    .map((line) => {
-      if (fenceChar !== "") {
-        if (isClosingFence(line, fenceChar, fenceLen)) {
-          fenceChar = "";
-          fenceLen = 0;
-        }
-        return line;
+  const segs = getDesignCoreBridge()?.wikilinkSegments?.(source);
+  if (!segs) return source;
+  return segs
+    .map((seg) => {
+      if (seg.kind === "text") return seg.text;
+      if (!seg.embed && seg.link?.kind === "note") {
+        const label = seg.alias || seg.link.id;
+        return `[${label}](/notes/${encodeURIComponent(seg.link.id)})`;
       }
-      const open = FENCE_OPEN_RE.exec(line);
-      if (open) {
-        const marker = open[1] ?? "";
-        fenceChar = marker[0] ?? "";
-        fenceLen = marker.length;
-        return line;
-      }
-      return rewriteInlineNoteLinksOutsideCode(line);
+      return seg.raw;
     })
-    .join("\n");
+    .join("");
 }
 
 export interface MarkdownProps {

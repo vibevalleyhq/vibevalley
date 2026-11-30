@@ -9,6 +9,7 @@ import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { responses as noteResponses } from "../../../fixtures/notes";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
+import { installWikilinkBridgeStub } from "../../../fixtures/wikilinks";
 import { setCoreBridgeForTest } from "../../../infra/rich";
 import {
   addTableColumn,
@@ -77,6 +78,8 @@ import {
 import { groupInlineDisplayRuns } from "./InlineRichText";
 import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
 import { caretOffsetAtPoint, richInlineReadSegments } from "./RichInlineRead";
+
+installWikilinkBridgeStub();
 
 const ALL_24_BLOCK_TYPES: readonly DocBlock["type"][] = [
   "prose",

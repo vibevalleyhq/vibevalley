@@ -7,6 +7,7 @@ import { Icon } from "../../design/Icon";
 import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { fileUrl } from "../../infra/attachmentFile";
+import { wikilinkSegments } from "../../infra/rich";
 import { noteIcon } from "../note";
 
 type PreviewByTag<Tag extends NotePreviewData["_tag"]> = Extract<NotePreviewData, { readonly _tag: Tag }>;
@@ -35,16 +36,23 @@ function resolveNoteLabel(rawId: string, ctx?: PreviewTextContext): string {
   return trimmed;
 }
 
+function replaceWikilinksForPreview(raw: string, ctx?: PreviewTextContext): string {
+  if (!raw.includes("[[")) return raw;
+  return wikilinkSegments(raw)
+    .map((seg) => {
+      if (seg.kind === "text") return seg.text;
+      if (seg.alias !== undefined && seg.alias !== "") return seg.alias;
+      if (seg.link?.kind === "note") return resolveNoteLabel(seg.link.id, ctx);
+      if (seg.link?.kind === "issue") return resolveIssueLabel(seg.link.id, ctx);
+      return seg.target;
+    })
+    .join("");
+}
+
 /** Strips raw Markdown syntax and resolves/cleans wikilinks for card preview snippets. */
 export function cleanPreviewText(raw: string, ctx?: PreviewTextContext): string {
   if (!raw || DATA_URI_RE.test(raw)) return "";
-  return raw
-    .replace(/!?\[\[note:([^|\]]+)\|([^\]]+)\]\]/gu, (_, _id: string, label: string) => label.trim())
-    .replace(/!?\[\[note:([^\]]+)\]\]/gu, (_, id: string) => resolveNoteLabel(id, ctx))
-    .replace(/!?\[\[issue:([^|\]]+)\|([^\]]+)\]\]/gu, (_, _id: string, label: string) => label.trim())
-    .replace(/!?\[\[issue:([^\]]+)\]\]/gu, (_, id: string) => resolveIssueLabel(id, ctx))
-    .replace(/!?\[\[([^|\]]+)\|([^\]]+)\]\]/gu, (_, _target: string, label: string) => label.trim())
-    .replace(/!?\[\[([^\]]+)\]\]/gu, (_, target: string) => target.trim())
+  return replaceWikilinksForPreview(raw, ctx)
     .replace(/!\[([^\]]*)\]\([^)]*\)/gu, (_, alt: string) => alt.trim())
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, (_, label: string) => label.trim())
     .replace(/^\s{0,3}#{1,6}\s+/gmu, "")

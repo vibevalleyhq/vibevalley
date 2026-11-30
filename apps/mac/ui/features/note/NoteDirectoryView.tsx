@@ -15,6 +15,7 @@ import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
 import { useQueryClient } from "../../infra/query";
+import { wikilinkSegments } from "../../infra/rich";
 import { buildSandboxedHtml, useNoteDirectory } from "./views/noteFiles";
 
 interface NoteDirectoryViewProps {
@@ -24,17 +25,16 @@ interface NoteDirectoryViewProps {
   readonly onChanged?: (() => void) | undefined;
 }
 
-const NOTE_LINK_RE = /\[\[note:([a-zA-Z0-9_-]+)(?:\|([^\]]+))?\]\]/gu;
-
 function extractNoteRefs(raw: string): { readonly id: NoteId; readonly label: string }[] {
+  if (!raw.includes("[[note:")) return [];
   const out: { id: NoteId; label: string }[] = [];
   const seen = new Set<string>();
-  NOTE_LINK_RE.lastIndex = 0;
-  for (const m of raw.matchAll(NOTE_LINK_RE)) {
-    const id = m[1];
+  for (const seg of wikilinkSegments(raw)) {
+    if (seg.kind !== "wiki" || seg.embed || seg.link?.kind !== "note") continue;
+    const id = seg.link.id;
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    out.push({ id: toNoteId(id), label: m[2]?.trim() || id });
+    out.push({ id: toNoteId(id), label: seg.alias || id });
   }
   return out;
 }

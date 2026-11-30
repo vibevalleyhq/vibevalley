@@ -1,4 +1,48 @@
 {
+  "**Concise** spec referencing [[issue:i5]] and `tokens`.": [
+    {
+      "kind": "text",
+      "text": "**Concise** spec referencing "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "i5",
+        "kind": "issue",
+        "relation": "link"
+      },
+      "raw": "[[issue:i5]]",
+      "target": "issue:i5"
+    },
+    {
+      "kind": "text",
+      "text": " and `tokens`."
+    }
+  ],
+  "Check [[note:note-ref-2|Design Guild Notes]] ": [
+    {
+      "kind": "text",
+      "text": "Check "
+    },
+    {
+      "alias": "Design Guild Notes",
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note-ref-2",
+        "kind": "note",
+        "relation": "link",
+        "title": "Design Guild Notes"
+      },
+      "raw": "[[note:note-ref-2|Design Guild Notes]]",
+      "target": "note:note-ref-2"
+    },
+    {
+      "kind": "text",
+      "text": " "
+    }
+  ],
   "Code `[[note:a]]` stays, ![[note:b|Pic]] embeds, [[x|y]] and [[bare]].\n```\n[[note:in-fence]]\n```\n": [
     {
       "kind": "text",
@@ -43,6 +87,46 @@
       "text": ".\n```\n[[note:in-fence]]\n```\n"
     }
   ],
+  "Open [[note:n1|Spec]], ![[issue:i2|Bug]], and #42 at https://x.dev/#99.": [
+    {
+      "kind": "text",
+      "text": "Open "
+    },
+    {
+      "alias": "Spec",
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "n1",
+        "kind": "note",
+        "relation": "link",
+        "title": "Spec"
+      },
+      "raw": "[[note:n1|Spec]]",
+      "target": "note:n1"
+    },
+    {
+      "kind": "text",
+      "text": ", "
+    },
+    {
+      "alias": "Bug",
+      "embed": true,
+      "kind": "wiki",
+      "link": {
+        "id": "i2",
+        "kind": "issue",
+        "relation": "embed",
+        "title": "Bug"
+      },
+      "raw": "![[issue:i2|Bug]]",
+      "target": "issue:i2"
+    },
+    {
+      "kind": "text",
+      "text": ", and #42 at https://x.dev/#99."
+    }
+  ],
   "Plain text with no links.": [
     {
       "kind": "text",
@@ -68,6 +152,52 @@
     {
       "kind": "text",
       "text": " before implementing"
+    }
+  ],
+  "See [[note:note-ref-2|Design Guild Notes]] and #42 for details.": [
+    {
+      "kind": "text",
+      "text": "See "
+    },
+    {
+      "alias": "Design Guild Notes",
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note-ref-2",
+        "kind": "note",
+        "relation": "link",
+        "title": "Design Guild Notes"
+      },
+      "raw": "[[note:note-ref-2|Design Guild Notes]]",
+      "target": "note:note-ref-2"
+    },
+    {
+      "kind": "text",
+      "text": " and #42 for details."
+    }
+  ],
+  "See [[note:note_long_uuid_1234567890|Spec]] end": [
+    {
+      "kind": "text",
+      "text": "See "
+    },
+    {
+      "alias": "Spec",
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note_long_uuid_1234567890",
+        "kind": "note",
+        "relation": "link",
+        "title": "Spec"
+      },
+      "raw": "[[note:note_long_uuid_1234567890|Spec]]",
+      "target": "note:note_long_uuid_1234567890"
+    },
+    {
+      "kind": "text",
+      "text": " end"
     }
   ],
   "See [[note:note_xyz|Design Doc]], [[note:note_abc]], [[note:note_missing]], [[issue:i5]], and [[issue:iss_9]]": [
@@ -168,6 +298,29 @@
     {
       "kind": "text",
       "text": " notes."
+    }
+  ],
+  "请看 [[note:n1|规范]]，以及 #42。": [
+    {
+      "kind": "text",
+      "text": "请看 "
+    },
+    {
+      "alias": "规范",
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "n1",
+        "kind": "note",
+        "relation": "link",
+        "title": "规范"
+      },
+      "raw": "[[note:n1|规范]]",
+      "target": "note:n1"
+    },
+    {
+      "kind": "text",
+      "text": "，以及 #42。"
     }
   ]
 }

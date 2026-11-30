@@ -9,8 +9,11 @@ import { noteId } from "@vibevalley/protocol/schema";
 import { withBoardIssues } from "../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
+import { installWikilinkBridgeStub } from "../../fixtures/wikilinks";
 import { cleanPreviewText } from "./NotePreview";
 import { noteMetaLine } from "./Tiles";
+
+installWikilinkBridgeStub();
 
 function makeNote(over: {
   readonly id: string;

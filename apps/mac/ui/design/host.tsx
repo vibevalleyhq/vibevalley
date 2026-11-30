@@ -13,6 +13,7 @@ import type {
   QrMatrix,
   RuntimeInfo,
   SettingsStatus,
+  WikiSegment,
 } from "@vibevalley/protocol";
 
 import { installScrollbarTheme } from "./scrollbar";
@@ -173,6 +174,7 @@ export interface DesignCoreBridge {
   readonly parseCompareSpec?: (raw: string) => CompareSpec | null;
   readonly splitCompareBlocks?: (text: string) => CompareMarkdownSegment[];
   readonly formatCompareBlock?: (spec: CompareSpec) => string;
+  readonly wikilinkSegments?: (text: string) => WikiSegment[];
 }
 
 type DesignRichModule = DesignRichNative & DesignCoreBridge;

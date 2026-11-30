@@ -271,6 +271,22 @@ run?: string, };
 
 export type IssueTimeline = { milestones: Array<Milestone>, spent?: Spent, };
 
+/**
+ * Lightweight descriptor of one entry in a merged issue activity stream, passed to Rust's milestone folder
+ * (`vibevalley_core::brief::fold_activity`) so heavy message/run payloads never cross the native bridge.
+ */
+export type ActivityFoldEntry = { key: string, at: number,
+/**
+ * Calendar day bucket (e.g. local `YYYY-M-D`) used to insert day headers and break folds across days.
+ */
+dayKey: string, isMessage: boolean, milestoneKind?: MilestoneKind, hasSaid: boolean, attachRunSteps: boolean, };
+
+/**
+ * One display row emitted by Rust's issue activity folder (`vibevalley_core::brief::fold_activity`).
+ * Indices refer back to the input `ActivityFoldEntry` slice.
+ */
+export type ActivityFoldRow = { "kind": "day", key: string, at: number, } | { "kind": "item", key: string, index: number, quiet: boolean, } | { "kind": "fold", key: string, indices: Array<number>, };
+
 export const DeliverableValues = ["change", "branch", "answer", "pull_request"] as const;
 export type Deliverable = (typeof DeliverableValues)[number];
 

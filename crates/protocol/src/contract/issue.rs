@@ -865,6 +865,40 @@ pub struct IssueTimeline {
     pub spent: Option<Spent>,
 }
 
+/// Lightweight descriptor of one entry in a merged issue activity stream, passed to Rust's milestone folder
+/// (`vibevalley_core::brief::fold_activity`) so heavy message/run payloads never cross the native bridge.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityFoldEntry {
+    pub key: String,
+    pub at: i64,
+    /// Calendar day bucket (e.g. local `YYYY-M-D`) used to insert day headers and break folds across days.
+    pub day_key: String,
+    pub is_message: bool,
+    pub milestone_kind: Option<MilestoneKind>,
+    pub has_said: bool,
+    pub attach_run_steps: bool,
+}
+
+/// One display row emitted by Rust's issue activity folder (`vibevalley_core::brief::fold_activity`).
+/// Indices refer back to the input `ActivityFoldEntry` slice.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ActivityFoldRow {
+    #[serde(rename_all = "camelCase")]
+    Day { key: String, at: i64 },
+    #[serde(rename_all = "camelCase")]
+    Item { key: String, index: u32, quiet: bool },
+    #[serde(rename_all = "camelCase")]
+    Fold { key: String, indices: Vec<u32> },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum Deliverable {
@@ -2172,6 +2206,8 @@ crate::typescript::module! {
     MilestoneKind,
     Milestone,
     IssueTimeline,
+    ActivityFoldEntry,
+    ActivityFoldRow,
     Deliverable,
     Execution,
     Assignment,

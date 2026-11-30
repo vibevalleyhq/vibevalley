@@ -242,6 +242,12 @@ mod tests {
         "See [[note:note-arch-93]] before implementing",
         "Plain text with no links.",
         "Code `[[note:a]]` stays, ![[note:b|Pic]] embeds, [[x|y]] and [[bare]].\n```\n[[note:in-fence]]\n```\n",
+        "**Concise** spec referencing [[issue:i5]] and `tokens`.",
+        "Open [[note:n1|Spec]], ![[issue:i2|Bug]], and #42 at https://x.dev/#99.",
+        "请看 [[note:n1|规范]]，以及 #42。",
+        "See [[note:note_long_uuid_1234567890|Spec]] end",
+        "See [[note:note-ref-2|Design Guild Notes]] and #42 for details.",
+        "Check [[note:note-ref-2|Design Guild Notes]] ",
     ];
 
     fn joined(segments: &[WikiSegment]) -> String {
@@ -284,7 +290,7 @@ mod tests {
     /// Pinned for the pages' headless tests, which cannot call Rust: `VIBEVALLEY_WRITE_GOLDENS=1` rewrites it.
     #[test]
     fn the_shared_wikilink_golden_is_current() {
-        let path = format!("{}/../protocol/golden/wikilinks.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../apps/mac/ui/fixtures/wikilinks.golden.json", env!("CARGO_MANIFEST_DIR"));
         let golden: serde_json::Map<String, serde_json::Value> = SHARED_INPUTS
             .iter()
             .map(|input| {

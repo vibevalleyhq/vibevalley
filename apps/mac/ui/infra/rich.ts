@@ -4,6 +4,7 @@
 import { nativeModule } from "nsh";
 
 import { setTranslator } from "@vibevalley/i18n";
+import type { WikiSegment } from "@vibevalley/protocol";
 
 import type { VvCoreModule, VvGenUiActionEvent, VvI18nModule, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
 
@@ -49,6 +50,13 @@ export function plainText(markdown: string): string {
 /** The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. */
 export function githubRepositoryName(input: string): string | undefined {
   return coreBridge()?.githubRepositoryName?.(input) ?? undefined;
+}
+
+/** Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. */
+export function wikilinkSegments(text: string): readonly WikiSegment[] {
+  if (!text) return [];
+  if (!text.includes("[[")) return [{ kind: "text", text }];
+  return coreBridge()?.wikilinkSegments?.(text) ?? [{ kind: "text", text }];
 }
 
 /** Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. */

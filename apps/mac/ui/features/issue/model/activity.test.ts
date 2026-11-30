@@ -1,8 +1,9 @@
 import "../../../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { ChatMessage, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, ChatMessage, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
 
+import { setCoreBridgeForTest } from "../../../infra/rich";
 import { arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "./activity";
 
 function makeMessage(overrides: Partial<Omit<ChatMessage, "id">> & { id: string; at: number; number: number; text: string }): ChatMessage {
@@ -113,7 +114,7 @@ test("remainingMessageAttachments deduplicates inline markdown attachment images
   expect(remainingMessageAttachments({ text: "![img](/api/v1/attachment/att-1)", attachments: [att1] })).toBeUndefined();
 });
 
-test("arrangeActivity adds day headers, folds 3+ quiet milestones, and filters to comments", () => {
+test("arrangeActivity delegates milestone folding to Rust VvCore bridge and falls back cleanly when headless", () => {
   const day1 = new Date(2026, 10, 26, 9, 0).getTime();
   const day2 = new Date(2026, 10, 27, 9, 0).getTime();
   const ms = (at: number, kind: Milestone["kind"], text: string = kind): Milestone => ({ at, kind, text });
@@ -122,18 +123,63 @@ test("arrangeActivity adds day headers, folds 3+ quiet milestones, and filters t
     [makeMessage({ id: "m1", at: day2 + 60_000, number: 1, text: "ship it" })],
   );
 
-  const rows = arrangeActivity(items, { filter: "all", expanded: new Set() });
-  expect(rows.map((r) => r.kind)).toEqual(["day", "fold", "item", "day", "item", "item"]);
-  const fold = rows[1];
-  expect(fold?.kind === "fold" ? fold.items.length : -1).toBe(3);
-  const asked = rows[2];
-  expect(asked?.kind === "item" ? asked.quiet : true).toBe(false);
-  const closed = rows[4];
-  expect(closed?.kind === "item" ? closed.quiet : false).toBe(true);
+  // Without VvCore (headless nsh test), entries still group by day and filter to comments.
+  const fallbackRows = arrangeActivity(items, { filter: "all", expanded: new Set() });
+  expect(fallbackRows.map((r) => r.kind)).toEqual(["day", "item", "item", "item", "item", "day", "item", "item"]);
+  expect(arrangeActivity(items, { filter: "comments", expanded: new Set() }).map((r) => r.kind)).toEqual(["day", "item"]);
 
-  const expanded = arrangeActivity(items, { filter: "all", expanded: new Set([fold?.key ?? ""]) });
-  expect(expanded.filter((r) => r.kind === "item" && r.quiet).length).toBe(4);
+  // With VvCore.foldActivity installed, arrangeActivity forwards lightweight descriptors and rebuilds ActivityRow[].
+  const calls: { entries: ActivityFoldEntry[]; commentsOnly: boolean; expanded: string[] }[] = [];
+  const restore = setCoreBridgeForTest({
+    foldActivity: (entries, commentsOnly, expanded): ActivityFoldRow[] => {
+      calls.push({ entries, commentsOnly, expanded });
+      if (commentsOnly) {
+        return [
+          { kind: "day", key: "day:2026-11-27", at: day2 + 60_000 },
+          { kind: "item", key: items[5].key, index: 5, quiet: false },
+        ];
+      }
+      const foldKey = `fold:${entries[0].key}`;
+      const day1Rows: ActivityFoldRow[] = expanded.includes(foldKey)
+        ? [0, 1, 2].map((index) => ({ kind: "item", key: entries[index].key, index, quiet: true }))
+        : [{ kind: "fold", key: foldKey, indices: [0, 1, 2] }];
+      return [
+        { kind: "day", key: "day:2026-11-26", at: day1 },
+        ...day1Rows,
+        { kind: "item", key: entries[3].key, index: 3, quiet: false },
+        { kind: "day", key: "day:2026-11-27", at: day2 },
+        { kind: "item", key: entries[4].key, index: 4, quiet: true },
+        { kind: "item", key: entries[5].key, index: 5, quiet: false },
+      ];
+    },
+  });
+  try {
+    const rows = arrangeActivity(items, { filter: "all", expanded: new Set() });
+    expect(rows.map((r) => r.kind)).toEqual(["day", "fold", "item", "day", "item", "item"]);
+    expect(calls[0]?.commentsOnly).toBe(false);
+    expect(calls[0]?.entries.map((e) => [e.isMessage, e.milestoneKind, e.dayKey])).toEqual([
+      [false, "opened", "2026-11-26"],
+      [false, "started", "2026-11-26"],
+      [false, "accepted", "2026-11-26"],
+      [false, "asked", "2026-11-26"],
+      [false, "closed", "2026-11-27"],
+      [true, undefined, "2026-11-27"],
+    ]);
+    const fold = rows[1];
+    expect(fold?.kind === "fold" ? fold.items.length : -1).toBe(3);
+    const asked = rows[2];
+    expect(asked?.kind === "item" ? asked.quiet : true).toBe(false);
+    const closed = rows[4];
+    expect(closed?.kind === "item" ? closed.quiet : false).toBe(true);
 
-  const comments = arrangeActivity(items, { filter: "comments", expanded: new Set() });
-  expect(comments.map((r) => r.kind)).toEqual(["day", "item"]);
+    const expanded = arrangeActivity(items, { filter: "all", expanded: new Set([fold?.key ?? ""]) });
+    expect(expanded.filter((r) => r.kind === "item" && r.quiet).length).toBe(4);
+    expect(calls[1]?.expanded).toEqual([fold?.key ?? ""]);
+
+    const comments = arrangeActivity(items, { filter: "comments", expanded: new Set() });
+    expect(comments.map((r) => r.kind)).toEqual(["day", "item"]);
+    expect(calls[2]?.commentsOnly).toBe(true);
+  } finally {
+    restore();
+  }
 });

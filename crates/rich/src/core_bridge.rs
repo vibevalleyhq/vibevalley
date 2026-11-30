@@ -3,12 +3,12 @@
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
 use nsh_core::prelude::module;
-use vibevalley_core::{compare, note, repo, rules, tool_preview, trajectory};
+use vibevalley_core::{brief, compare, note, repo, rules, tool_preview, trajectory};
 
 use crate::issue_chip;
 use vibevalley_protocol::{
-    BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue,
-    IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview, WikiSegment,
+    ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment,
+    CompareSpec, DocBlock, Issue, IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview, WikiSegment,
 };
 
 use crate::wire::Wire;
@@ -142,5 +142,11 @@ impl VvCore {
     /// The number a new annotation among `annotations` takes.
     pub fn next_annotation_number(annotations: Wire<Vec<MediaAnnotation>>) -> u32 {
         note::annotation::next_annotation_number(&annotations.0)
+    }
+
+    /// Groups merged issue activity entries by calendar day and folds runs of 3+ quiet milestones
+    /// (`vibevalley_core::brief::fold_activity`).
+    pub fn fold_activity(entries: Wire<Vec<ActivityFoldEntry>>, comments_only: bool, expanded: Vec<String>) -> Wire<Vec<ActivityFoldRow>> {
+        Wire(brief::fold_activity(&entries.0, comments_only, &expanded))
     }
 }
