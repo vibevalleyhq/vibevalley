@@ -64,7 +64,6 @@ fn scenario(name: &str) {
     let want_state = &want_frame["state"];
     let got_bundle = serde_json::to_value(&bundle).unwrap();
 
-
     diff("seq", &want_frame["seq"], &got_bundle["seq"], &mut problems);
     diff("board.issues", &want_state["issues"], &got_bundle["board"]["issues"], &mut problems);
     diff(
