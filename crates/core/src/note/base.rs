@@ -2075,6 +2075,19 @@ mod tests {
     use vibevalley_protocol::BaseColumnConstraints;
 
     #[test]
+    fn regression_cell_items_keep_data_image_uris_whole_without_splitting_at_payload_commas() {
+        let data_uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";
+        assert_eq!(cell_items(&text_cell(data_uri)), [data_uri]);
+        assert_eq!(cell_items(&text_cell("asset/a.png, asset/b.png")), ["asset/a.png", "asset/b.png"]);
+        assert_eq!(
+            cell_items(&BaseCellValue::Strings {
+                items: vec![data_uri.to_owned(), String::new()]
+            }),
+            [data_uri]
+        );
+    }
+
+    #[test]
     fn cell_coercions_read_items_date_bounds_and_row_titles() {
         let data_uri = "data:image/png;base64,AAA,BBB";
         assert_eq!(cell_items(&text_cell(data_uri)), [data_uri]);
