@@ -43,10 +43,10 @@ function Bar(props: { share: number; color: string }) {
   );
 }
 
-/** Papertrails-harmonious muted palette for language bars and swatches (zero electric blue, light/dark adaptive). */
+/** Papertrails-harmonious muted palette for language bars and swatches (zero blue, light/dark adaptive). */
 const languagePalette: readonly (() => string)[] = [
   () => mix("leaf", 0.8),
-  () => mix("water", 0.68),
+  () => mix("leaf-700", 0.78),
   () => mix("wheat", 0.82),
   () => mix("berry", 0.68),
   () => mix("bark-400", 0.82),

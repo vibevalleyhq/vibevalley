@@ -186,7 +186,7 @@ test("typical scenario verifies multi-stage BDD transitions and virtual-clock po
     durationMs: 0,
   };
 
-  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.length);
+  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.filter((i) => i.status !== "done" && i.status !== "canceled").length);
   await app.press("id:issue-view-list");
   expect(app.count("id:issues-page")).toBe(1);
   await app.press("id:issue-view-board");
@@ -419,7 +419,7 @@ test("extreme scenario verifies long CJK/EN strings, conflict files, failed chec
     durationMs: 0,
   };
 
-  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.length);
+  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.filter((i) => i.status !== "done" && i.status !== "canceled").length);
   row.stepsPassed++;
 
   await visit(app, fake, "/issues/i-ext-conflict", row, () => {
@@ -471,7 +471,7 @@ test("edge scenario verifies boardSummary, mediaSummary (all 8 MediaPhase), all 
   expect(boardSummary?.laneCounts).toEqual({ backlog: 2, todo: 1, inProgress: 8, inReview: 4, done: 7, canceled: 2 });
   expect(boardSummary?.runningSlots).toBe(2);
   expect(boardSummary?.maxRunning).toBe(6);
-  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.length);
+  expect(app.count("id:issue-card")).toBe(fixture.state.board.issues.filter((i) => i.status !== "done" && i.status !== "canceled").length);
   expect(app.shows("id:lane-backlog >> text:2")).toBe(true);
   expect(app.shows("id:lane-todo >> text:1")).toBe(true);
   expect(app.shows("id:lane-in_progress >> text:8")).toBe(true);

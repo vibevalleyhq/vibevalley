@@ -76,7 +76,8 @@ export type ViolationRule =
   | "hover-reveal-needs-focus"
   | "color-transition"
   | "unmanaged-motion"
-  | "glyph-icon-substitute";
+  | "glyph-icon-substitute"
+  | "non-semantic-blue";
 
 export interface Finding {
   readonly file: string;
@@ -786,6 +787,37 @@ export function scanUiTokens(relFile: string, source: string): Finding[] {
           rule: "unmanaged-motion",
           snippet: `${attrName}="${literal}"`,
           fix: UNMANAGED_MOTION_FIX,
+        });
+      }
+    }
+
+    if (node.type === "CallExpression" && isAstNode(node.callee) && node.callee.type === "Identifier" && node.callee.name === "mix") {
+      const firstArg = Array.isArray(node.arguments) ? node.arguments[0] : undefined;
+      if (isAstNode(firstArg) && firstArg.type === "Literal" && firstArg.value === "water") {
+        const inPalette = ancestors.some(
+          (a) =>
+            a.type === "VariableDeclarator" && isAstNode(a.id) && a.id.type === "Identifier" && typeof a.id.name === "string" && /palette/iu.test(a.id.name),
+        );
+        if (inPalette || normalized.startsWith("apps/mac/ui/features/repo/")) {
+          rawFindings.push({
+            file: normalized,
+            line,
+            rule: "non-semantic-blue",
+            snippet: 'mix("water", ...)',
+            fix: "`water` (blue) is reserved strictly for in-progress/running states; use a neutral or non-blue token in palettes and repo charts",
+          });
+        }
+      }
+    }
+
+    if (node.type === "Property" && isAstNode(node.key) && node.key.type === "Identifier" && (node.key.name === "medium" || node.key.name === "low")) {
+      if (isAstNode(node.value) && node.value.type === "Literal" && node.value.value === "water") {
+        rawFindings.push({
+          file: normalized,
+          line,
+          rule: "non-semantic-blue",
+          snippet: `${node.key.name}: "water"`,
+          fix: "`water` (blue) is reserved strictly for in-progress/running states; use `muted` or `faint` for medium/low priority",
         });
       }
     }

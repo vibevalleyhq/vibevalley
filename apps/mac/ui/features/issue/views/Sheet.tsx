@@ -524,10 +524,16 @@ export function IssueNumberPill(props: { number: number }) {
       accessibilityLabel={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
       tooltip={<Bubble text={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")} />}
       onPress={copy}
-      class="h-6 shrink-0 flex-row items-center gap-1 rounded-md border border-line bg-side px-2 hover:border-line-strong hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus"
+      class="group relative h-7 shrink-0 flex-row items-center rounded-md pr-5 pl-1.5 hover:bg-hover active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus"
     >
-      <Text class={`text-xs tabular-nums ${copied() ? "text-leaf" : "text-muted"}`}>{`#${props.number}`}</Text>
-      <Icon name={copied() ? "check" : "copy"} size={12} tone={copied() ? "leaf" : "muted"} />
+      <Text class={`text-sm font-medium tabular-nums ${copied() ? "text-leaf" : "text-ink"}`}>{`#${props.number}`}</Text>
+      <View
+        class={`pointer-events-none absolute top-0 right-1 bottom-0 items-center justify-center ${
+          copied() ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+        }`}
+      >
+        <Icon name={copied() ? "check" : "copy"} size={12} tone={copied() ? "leaf" : "muted"} />
+      </View>
     </View>
   );
 }
@@ -539,16 +545,16 @@ export function IssueParentCrumbView() {
       {(crumb) => {
         const full = () => (crumb().number !== undefined ? `#${crumb().number} ${crumb().title ?? ""}`.trim() : t("web.issue.family.parent"));
         return (
-          <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="shrink-0 flex-row items-center gap-2">
+          <View accessibilityLabel={t("web.issue.detail.trail")} testID="issue-trail" class="min-w-0 shrink flex-row items-center gap-1.5">
             <View
               role="button"
               testID="parent-issue"
               accessibilityLabel={full()}
               tooltip={<Bubble text={full()} />}
               onPress={() => crumb().open(crumb().id)}
-              class="h-6 shrink-0 flex-row items-center rounded-md px-1.5 hover:bg-hover"
+              class="h-7 min-w-0 max-w-52 shrink flex-row items-center rounded-md px-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             >
-              <Text class="text-sm font-medium text-muted tabular-nums">{crumb().number !== undefined ? `#${crumb().number}` : full()}</Text>
+              <Text class="min-w-0 truncate text-sm font-medium text-muted tabular-nums">{full()}</Text>
             </View>
             <Icon name="next" size={10} tone="faint" />
           </View>

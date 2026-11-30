@@ -7,6 +7,7 @@ import { issueId } from "@vibevalley/protocol/schema";
 import { sampleHistory } from "../../../fixtures/board";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { Registry } from "../../../infra/state/atom";
+import { buildWeekScheduleLanes } from "../views/calendarLayout";
 import { buildCards } from "./cards";
 import { boardLook, defaultFields, defaultLook, formatCompactDateLabel, isLookCustomized, resetBoardLook, toggleBoardField } from "./display";
 import { buildMonthGrid, buildScheduleForCards, groupScheduledByDay, shiftIssueDates, shiftMonth } from "./schedule";
@@ -215,4 +216,74 @@ test("boardLook upgrades legacy/partial JSON cleanly and DisplayMenu helpers tog
   expect(formatCompactDateLabel({ startAt: Date.UTC(2026, 10, 5), dueAt: Date.UTC(2026, 10, 26) })).toBe("11-26");
   expect(formatCompactDateLabel({ startAt: Date.UTC(2026, 10, 5) })).toBe("11-05");
   expect(formatCompactDateLabel({})).toBeUndefined();
+});
+
+test("buildWeekScheduleLanes renders each multi-day issue once as a spanning bar and packs non-overlapping bars into the same lane", () => {
+  const today = Date.UTC(2026, 10, 18); // Wed Nov 18, 2026 (week: Nov 16 Mon .. Nov 22 Sun)
+  const mon = Date.UTC(2026, 10, 16);
+  const tue = Date.UTC(2026, 10, 17);
+  const thu = Date.UTC(2026, 10, 19);
+  const fri = Date.UTC(2026, 10, 20);
+  const nextTue = Date.UTC(2026, 10, 24);
+
+  const i1 = issueStub({ id: "i-1", number: 1, title: "Tue-Thu", startAt: tue, dueAt: thu });
+  const i2 = issueStub({ id: "i-2", number: 2, title: "Fri-NextTue", startAt: fri, dueAt: nextTue });
+  const i3 = issueStub({ id: "i-3", number: 3, title: "Mon-Fri", startAt: mon, dueAt: fri });
+
+  const spanOf = (startMs: number, endMs: number): IssueScheduleSpan => ({
+    startMs,
+    endMs,
+    durationDays: Math.round((endMs - startMs) / DAY_MS) + 1,
+    hasExplicitStart: true,
+    hasExplicitDue: true,
+    rolledUp: false,
+    overdue: false,
+  });
+
+  const summary: BoardSummary = {
+    laneCounts: { backlog: 1, todo: 2, inProgress: 0, inReview: 0, done: 0, canceled: 0 },
+    runningSlots: 0,
+    maxRunning: 3,
+    tags: [],
+    byIssue: {
+      [i1.id]: { lane: "todo", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: spanOf(tue, thu) },
+      [i2.id]: { lane: "todo", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: spanOf(fri, nextTue) },
+      [i3.id]: { lane: "backlog", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: spanOf(mon, fri) },
+    },
+    schedule: {
+      todayDayMs: today,
+      scheduled: [
+        { issueId: i3.id, span: spanOf(mon, fri), depth: 0, isParent: false, childCount: 0 },
+        { issueId: i1.id, span: spanOf(tue, thu), depth: 0, isParent: false, childCount: 0 },
+        { issueId: i2.id, span: spanOf(fri, nextTue), depth: 0, isParent: false, childCount: 0 },
+      ],
+      unscheduledIds: [],
+    },
+  };
+
+  const cards = buildCards(sampleHistory([i1, i2, i3], [], summary.byIssue), undefined);
+  const gridSchedule = buildScheduleForCards(cards, "month", summary.schedule);
+  const monthGrid = buildMonthGrid(2026, 11, today);
+  const targetWeek = monthGrid.weeks.find((w) => w.some((c) => c.dateKey === "2026-11-18"))!;
+  const lanes = buildWeekScheduleLanes(targetWeek, gridSchedule.rows);
+
+  // i3 (Mon-Fri, cols 0..4) and i2 (Fri-Sun, cols 4..6) overlap on Fri, so i2 packs into lane 1 with i1?
+  // Wait: i3 is cols 0..4, i1 is cols 1..3 (overlaps i3), i2 is cols 4..6 (overlaps i3 on col 4, does NOT overlap i1!).
+  // So lane 0 = [i3 (0..4), gap(2)]; lane 1 = [gap(1), i1 (1..3), i2 (4..6)].
+  expect(lanes.length).toBe(2);
+  const allBars = lanes.flatMap((l) => l.slots.filter((s) => s.kind === "bar").map((s) => s.bar));
+  expect(allBars.length).toBe(3);
+  const bar3 = allBars.find((b) => b.row.issue.id === i3.id)!;
+  expect(bar3.startCol).toBe(0);
+  expect(bar3.endCol).toBe(4);
+  expect(bar3.spanCols).toBe(5);
+  expect(bar3.continuesLeft).toBe(false);
+  expect(bar3.continuesRight).toBe(false);
+
+  const bar2 = allBars.find((b) => b.row.issue.id === i2.id)!;
+  expect(bar2.startCol).toBe(4);
+  expect(bar2.endCol).toBe(6);
+  expect(bar2.spanCols).toBe(3);
+  expect(bar2.continuesLeft).toBe(false);
+  expect(bar2.continuesRight).toBe(true);
 });

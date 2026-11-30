@@ -20,7 +20,7 @@ import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
 import { api, background, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { shortMomentText } from "../../../infra/base/format";
+import { dateClockText, shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
@@ -798,10 +798,10 @@ export function IssueDetail(props: {
         />
       </Property>
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{shortMomentText(props.issue.createdAt, now())}</Text>
+        <Text class="text-sm text-ink tabular-nums">{dateClockText(props.issue.createdAt, now())}</Text>
       </Property>
       <Property label={t("web.issue.detail.started")} icon={<Icon name="play" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{shortMomentText((props.sessions[0] ?? head()).hiredAt, now())}</Text>
+        <Text class="text-sm text-ink tabular-nums">{dateClockText((props.sessions[0] ?? head()).hiredAt, now())}</Text>
       </Property>
       <If when={s().ask && s().stage.since}>
         {(at) => (

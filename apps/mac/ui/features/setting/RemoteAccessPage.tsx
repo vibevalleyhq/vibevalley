@@ -544,7 +544,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                   <View testID="remote-lan-badge">
                     <Tag
                       icon={s().lanIp !== undefined ? "check" : "wait"}
-                      tone={s().lanIp !== undefined ? (lanActive() ? "ok" : "info") : "neutral"}
+                      tone={s().lanIp !== undefined ? "ok" : "neutral"}
                       label={s().lanIp !== undefined ? (lanActive() ? t("web.remote.lan.active") : t("web.remote.lan.ready")) : t("web.remote.lan.unavailable")}
                     />
                   </View>

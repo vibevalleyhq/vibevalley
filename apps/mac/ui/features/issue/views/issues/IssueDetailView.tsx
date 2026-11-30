@@ -157,16 +157,9 @@ export function IssueView(props: {
             <Icon name="back" size={14} tone="muted" />
             <Text class="text-sm font-medium text-muted">{props.backLabel}</Text>
           </View>
+          <Icon name="next" size={10} tone="faint" />
           <IssueParentCrumbView />
           <If when={props.issueNumber !== undefined}>{() => <IssueNumberPill number={props.issueNumber!} />}</If>
-          <If when={props.repo}>
-            {(r) => (
-              <View class="h-6 min-w-0 shrink flex-row items-center gap-1 rounded-md border border-line bg-side px-2">
-                <Icon name="folder" size={12} tone="muted" />
-                <Text class="min-w-0 truncate text-xs font-medium text-muted">{r()}</Text>
-              </View>
-            )}
-          </If>
         </PageHeader>
         <View class="min-h-0 flex-1">{props.children}</View>
       </View>

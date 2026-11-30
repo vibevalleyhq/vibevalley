@@ -14,7 +14,7 @@ import { toast } from "../../../design/toasts";
 import { tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
-import { shortMomentText } from "../../../infra/base/format";
+import { dateClockText } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
 import { ready, useQueryClient } from "../../../infra/query";
 import { createMemo } from "../../../infra/solid";
@@ -332,20 +332,35 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           </View>
 
           <If when={availableStatuses().length > 1}>
-            <View testID="family-status-filters" class="mb-2.5 flex-row flex-wrap items-center gap-1">
-              <Button size="compact" tone={statusFilter() === "all" ? "primary" : "quiet"} testID="family-filter-all" onPress={() => statusFilter.set("all")}>
-                {t("web.issue.family.filterAll")}
-              </Button>
+            <View
+              testID="family-status-filters"
+              role="tablist"
+              class="mb-2.5 flex-row flex-wrap items-center gap-0.5 self-start rounded-md border border-line bg-side p-0.5"
+            >
+              <View
+                role="tab"
+                testID="family-filter-all"
+                accessibilityState={{ selected: statusFilter() === "all" }}
+                onPress={() => statusFilter.set("all")}
+                class={`h-6 items-center justify-center rounded-sm px-2 focus-visible:outline-2 focus-visible:outline-focus ${
+                  statusFilter() === "all" ? "bg-elevated shadow-raise" : "hover:bg-hover"
+                }`}
+              >
+                <Text class={`text-xs font-medium ${statusFilter() === "all" ? "text-ink" : "text-muted"}`}>{t("web.issue.family.filterAll")}</Text>
+              </View>
               <Each of={availableStatuses()} key={(st) => st}>
                 {(st) => (
-                  <Button
-                    size="compact"
-                    tone={statusFilter() === st() ? "primary" : "quiet"}
+                  <View
+                    role="tab"
                     testID={`family-filter-${st()}`}
+                    accessibilityState={{ selected: statusFilter() === st() }}
                     onPress={() => statusFilter.set(st())}
+                    class={`h-6 items-center justify-center rounded-sm px-2 focus-visible:outline-2 focus-visible:outline-focus ${
+                      statusFilter() === st() ? "bg-elevated shadow-raise" : "hover:bg-hover"
+                    }`}
                   >
-                    {t(`shared.status.${st()}`)}
-                  </Button>
+                    <Text class={`text-xs font-medium ${statusFilter() === st() ? "text-ink" : "text-muted"}`}>{t(`shared.status.${st()}`)}</Text>
+                  </View>
                 )}
               </Each>
             </View>
@@ -549,12 +564,12 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         />
       </Property>
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{shortMomentText(props.issue.createdAt)}</Text>
+        <Text class="text-sm text-ink tabular-nums">{dateClockText(props.issue.createdAt)}</Text>
       </Property>
       <If when={props.issue.closedAt}>
         {(at) => (
           <Property label={t("web.issue.detail.closedAt")} icon={<Icon name="clock" size={13} tone="muted" />}>
-            <Text class="text-sm text-ink tabular-nums">{shortMomentText(at())}</Text>
+            <Text class="text-sm text-ink tabular-nums">{dateClockText(at())}</Text>
           </Property>
         )}
       </If>

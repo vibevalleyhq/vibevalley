@@ -111,7 +111,7 @@ function barToneOf(row: ScheduledCardRow): Tone {
   if (spec.tone === "wheat" || spec.tone === "water") return spec.tone;
   if (row.issue.priority === "urgent") return "berry";
   if (row.issue.priority === "high") return "wheat";
-  return "water";
+  return "muted";
 }
 
 function barFillColor(tName: Tone): string {

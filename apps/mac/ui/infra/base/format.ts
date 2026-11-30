@@ -47,6 +47,15 @@ export function shortMomentText(at: number, now = Date.now()) {
   return `${date} ${clock}`;
 }
 
+/** A date + clock timestamp that always includes month/day (M/D HH:MM this year, YYYY/M/D HH:MM otherwise). */
+export function dateClockText(at: number, now = Date.now()) {
+  const d = new Date(Math.round(at));
+  const ref = new Date(Math.round(now));
+  const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const date = d.getFullYear() === ref.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  return `${date} ${clock}`;
+}
+
 // The server says money the same way (protocol.Yuan, SpentText) in what it writes to the chat.
 export const yuan = (cny: number) => (cny > 0 && cny < 0.01 ? t("web.base.money.underCent") : `¥${cny.toFixed(2)}`);
 

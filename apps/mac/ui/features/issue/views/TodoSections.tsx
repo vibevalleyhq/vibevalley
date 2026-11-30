@@ -216,7 +216,7 @@ export function TodoCriteriaSection(props: {
                     const isEditingProof = () => editingCell()?.index === i() && editingCell()?.field === "proof";
                     return (
                       <View
-                        class={`flex-row items-stretch ${i() < props.criteria.length - 1 ? "border-b" : ""}`}
+                        class={`group relative flex-row items-stretch ${i() < props.criteria.length - 1 ? "border-b" : ""}`}
                         style={i() < props.criteria.length - 1 ? { borderColor: mix("line", 0.55) } : undefined}
                       >
                         <View
@@ -269,7 +269,7 @@ export function TodoCriteriaSection(props: {
                         <View class="w-24 shrink-0 justify-center border-r border-line px-2.5 py-2" style={{ borderColor: mix("line", 0.55) }}>
                           <Tag tone={statusMeta().tone} icon={statusMeta().icon} label={statusMeta().label} />
                         </View>
-                        <View class="w-40 shrink-0 justify-center px-3 py-2">
+                        <View class={`w-40 shrink-0 justify-center py-2 ${props.editable ? "pr-8 pl-3" : "px-3"}`}>
                           <If
                             when={isEditingProof()}
                             else={
@@ -305,7 +305,7 @@ export function TodoCriteriaSection(props: {
                           </If>
                         </View>
                         <If when={props.editable}>
-                          <View class="w-8 shrink-0 items-center justify-center">
+                          <View class="absolute top-0 right-1 bottom-0 w-7 items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
                             <IconButton
                               icon="cross"
                               size={12}

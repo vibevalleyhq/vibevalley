@@ -369,15 +369,12 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   const monHead = app.layout("text:周一");
   const firstDayNum = app.layout("id:calendar-day-num-2026-10-26");
   expect(monHead && firstDayNum ? Math.abs(monHead.x - firstDayNum.x) <= 1 : false).toBe(true);
-  const todayPill = app.layout("id:calendar-day-2026-11-20 >> id:calendar-pill >> nth=0");
-  const nextDayPill = app.layout("id:calendar-day-2026-11-21 >> id:calendar-pill >> nth=0");
-  expect(todayPill && nextDayPill ? todayPill.y === nextDayPill.y : false).toBe(true);
 
-  // Nov 21 (today + 1d) has 5 active scheduled rows (> 3), so overflow toggle renders and expands on press.
-  expect(app.count("id:calendar-day-2026-11-21 >> id:calendar-pill")).toBe(3);
-  expect(app.count("id:calendar-day-2026-11-21 >> id:calendar-day-more")).toBe(1);
-  await app.press("id:calendar-day-2026-11-21 >> id:calendar-day-more");
-  await fake.pumpUntil(app, () => app.count("id:calendar-day-2026-11-21 >> id:calendar-pill") === 5);
+  // Each multi-day issue renders ONCE as a spanning bar in week 3 (capped at 4 lanes initially, expanding to all 5).
+  expect(app.count("id:calendar-week-3 >> id:calendar-pill")).toBe(4);
+  expect(app.count("id:calendar-week-3 >> id:calendar-week-more")).toBe(1);
+  await app.press("id:calendar-week-3 >> id:calendar-week-more");
+  await fake.pumpUntil(app, () => app.count("id:calendar-week-3 >> id:calendar-pill") === 5);
 
   // Month navigation next -> 2026 年 12 月, today -> 2026 年 11 月.
   await app.press("id:calendar-next");
@@ -386,7 +383,7 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   await fake.pumpUntil(app, () => app.texts().includes("2026 年 11 月"));
 
   // Clicking a calendar pill opens Quick-Peek modal.
-  await app.press("id:calendar-day-2026-11-20 >> id:calendar-pill >> nth=0");
+  await app.press("id:calendar-week-3 >> id:calendar-pill >> nth=0");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1);
   await app.press("id:issue-peek-close");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 0);
@@ -591,9 +588,9 @@ test("regression: IssueCalendar keeps all 6 week rows completely accessible with
     expect(week6!.y + week6!.height).toBeLessThanOrEqual(vp.height);
     expect(dec6!.y + dec6!.height).toBeLessThanOrEqual(scrollBox!.y + scrollBox!.height + 1);
 
-    // Expanding a busy day cell grows the week row, and scrolling calendar-grid-scroll reaches week 6 cleanly.
-    await app.press("id:calendar-day-2026-11-20 >> id:calendar-day-more");
-    await fake.pumpUntil(app, () => app.count("id:calendar-day-2026-11-20 >> id:calendar-pill") === 8);
+    // Expanding a busy week grows the week row, and scrolling calendar-grid-scroll reaches week 6 cleanly.
+    await app.press("id:calendar-week-3 >> id:calendar-week-more");
+    await fake.pumpUntil(app, () => app.count("id:calendar-week-3 >> id:calendar-pill") === 8);
     await app.scroll("id:calendar-grid-scroll", 400);
     const week6AfterExpand = app.layout("id:calendar-week-5");
     const dec6AfterExpand = app.layout("id:calendar-day-2026-12-06");
