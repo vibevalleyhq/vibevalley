@@ -2261,7 +2261,8 @@
       },
       {
         "seq": 3,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "先检查鉴权中间件和登录跳转。"
       },
       {
         "seq": 4,
@@ -2270,7 +2271,8 @@
       },
       {
         "seq": 6,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "已修复过期跳转并补充回归测试。"
       },
       {
         "seq": 7,
@@ -2279,7 +2281,8 @@
       },
       {
         "seq": 8,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 8 步：校验状态与界面性能指标"
       },
       {
         "seq": 9,
@@ -2288,7 +2291,8 @@
       },
       {
         "seq": 10,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 10 步：校验状态与界面性能指标"
       },
       {
         "seq": 11,
@@ -2297,7 +2301,8 @@
       },
       {
         "seq": 12,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 12 步：校验状态与界面性能指标"
       },
       {
         "seq": 13,
@@ -2306,7 +2311,8 @@
       },
       {
         "seq": 14,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 14 步：校验状态与界面性能指标"
       },
       {
         "seq": 15,
@@ -2315,7 +2321,8 @@
       },
       {
         "seq": 16,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 16 步：校验状态与界面性能指标"
       },
       {
         "seq": 17,
@@ -2324,7 +2331,8 @@
       },
       {
         "seq": 18,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 18 步：校验状态与界面性能指标"
       },
       {
         "seq": 19,
@@ -2333,7 +2341,8 @@
       },
       {
         "seq": 20,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 20 步：校验状态与界面性能指标"
       },
       {
         "seq": 21,
@@ -2342,7 +2351,8 @@
       },
       {
         "seq": 22,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 22 步：校验状态与界面性能指标"
       },
       {
         "seq": 23,
@@ -2351,7 +2361,8 @@
       },
       {
         "seq": 24,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 24 步：校验状态与界面性能指标"
       },
       {
         "seq": 25,
@@ -2360,7 +2371,8 @@
       },
       {
         "seq": 26,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 26 步：校验状态与界面性能指标"
       },
       {
         "seq": 27,
@@ -2369,7 +2381,8 @@
       },
       {
         "seq": 28,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 28 步：校验状态与界面性能指标"
       },
       {
         "seq": 29,
@@ -2378,7 +2391,8 @@
       },
       {
         "seq": 30,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 30 步：校验状态与界面性能指标"
       },
       {
         "seq": 31,
@@ -2387,7 +2401,8 @@
       },
       {
         "seq": 32,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 32 步：校验状态与界面性能指标"
       },
       {
         "seq": 33,
@@ -2396,7 +2411,8 @@
       },
       {
         "seq": 34,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 34 步：校验状态与界面性能指标"
       },
       {
         "seq": 35,
@@ -2405,7 +2421,8 @@
       },
       {
         "seq": 36,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 36 步：校验状态与界面性能指标"
       },
       {
         "seq": 37,
@@ -2414,7 +2431,8 @@
       },
       {
         "seq": 38,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 38 步：校验状态与界面性能指标"
       },
       {
         "seq": 39,
@@ -2423,7 +2441,8 @@
       },
       {
         "seq": 40,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 40 步：校验状态与界面性能指标"
       },
       {
         "seq": 41,
@@ -2432,7 +2451,8 @@
       },
       {
         "seq": 42,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 42 步：校验状态与界面性能指标"
       },
       {
         "seq": 43,
@@ -2441,7 +2461,8 @@
       },
       {
         "seq": 44,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 44 步：校验状态与界面性能指标"
       },
       {
         "seq": 45,
@@ -2450,7 +2471,8 @@
       },
       {
         "seq": 46,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 46 步：校验状态与界面性能指标"
       },
       {
         "seq": 47,
@@ -2459,7 +2481,8 @@
       },
       {
         "seq": 48,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 48 步：校验状态与界面性能指标"
       },
       {
         "seq": 49,
@@ -2468,7 +2491,8 @@
       },
       {
         "seq": 50,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 50 步：校验状态与界面性能指标"
       },
       {
         "seq": 51,
@@ -2477,7 +2501,8 @@
       },
       {
         "seq": 52,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 52 步：校验状态与界面性能指标"
       },
       {
         "seq": 53,
@@ -2486,7 +2511,8 @@
       },
       {
         "seq": 54,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 54 步：校验状态与界面性能指标"
       },
       {
         "seq": 55,
@@ -2495,7 +2521,8 @@
       },
       {
         "seq": 56,
-        "durationMs": 2000
+        "durationMs": 2000,
+        "collapsedSummary": "第 56 步：校验状态与界面性能指标"
       },
       {
         "seq": 57,
@@ -2504,7 +2531,8 @@
       },
       {
         "seq": 58,
-        "durationMs": 0
+        "durationMs": 0,
+        "collapsedSummary": "第 58 步：校验状态与界面性能指标"
       },
       {
         "seq": 60,
