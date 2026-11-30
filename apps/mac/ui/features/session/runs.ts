@@ -131,6 +131,10 @@ export function spanLabel(step: SessionEvent) {
       return t("web.shell.chat.statusWaiting");
     case "interaction/resolved":
       return t("web.shell.chat.interactionAnswered");
+    case "context/compacted":
+      return t("web.shell.chat.compacted");
+    case "hook/notice":
+      return t("web.shell.chat.hookNotice");
     case "run/start":
     case "run/end":
     case "tool/result":
@@ -164,7 +168,10 @@ export function spanTone(step: SessionEvent): string {
     case "run/start":
     case "run/end":
     case "tool/result":
+    case "context/compacted":
       return "cream-200";
+    case "hook/notice":
+      return "wheat-hover";
     case "tool/call":
       if (step.ok === false) return "berry";
       switch (step.action ?? "other") {
@@ -261,6 +268,10 @@ export function tagOf(step: SessionEvent, asked?: string, issue = false): string
       return t("web.shell.chat.statusWaiting");
     case "interaction/resolved":
       return t("web.shell.chat.interactionAnswered");
+    case "context/compacted":
+      return t("web.shell.chat.compacted");
+    case "hook/notice":
+      return t("web.shell.chat.hookNotice");
     case "tool/call":
       if (farmToolText(step.text) !== undefined) return t("web.session.runs.span.farm");
       return step.tool ? toolName(step.tool) : spanLabel(step);

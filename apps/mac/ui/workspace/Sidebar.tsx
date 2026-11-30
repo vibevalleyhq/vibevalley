@@ -220,7 +220,7 @@ export function Sidebar() {
         when={detailRepo()}
         else={
           <>
-            <View desktop={{ windowDrag: true }} class="h-9 flex-row items-center justify-between gap-1.5 border-b border-line px-2">
+            <View desktop={{ windowDrag: true }} class="h-11 flex-row items-center justify-between gap-1.5 border-b border-line px-2">
               <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                 {/* Uses the supported `palette_select` host action (`sidebar.toggle` -> `Shell::toggle_sidebar`). */}
                 <SidebarHeaderButton

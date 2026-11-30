@@ -6,13 +6,13 @@ import type { RepoActivity as RepoActivityData, RepoLanguages as RepoLanguagesDa
 
 import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
-import { middleEllipsis } from "../design/textOverflow";
+import { homeRelativePath, middleEllipsis } from "../design/textOverflow";
 import { Bubble } from "../design/Tip";
 import { mix } from "../design/tone";
 import { api, background } from "../infra/api";
 import { act } from "../infra/bridge";
 import { languageShares, number as formatNumber, percent as formatPercent } from "../infra/repos";
-import { formatDisplayPath, ShellIconButton } from "./chrome";
+import { ShellIconButton } from "./chrome";
 
 export interface RepoDetailWorktree {
   readonly id: string;
@@ -112,7 +112,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
 
   return (
     <View testID="workspace-repo-detail" class="flex-1 bg-side">
-      <View desktop={{ windowDrag: true }} class="h-9 flex-row items-center justify-between gap-1.5 border-b border-line pr-2 pl-2">
+      <View desktop={{ windowDrag: true }} class="h-11 flex-row items-center justify-between gap-1.5 border-b border-line pr-2 pl-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1">
           <Button
             testID="repo-detail-back"
@@ -164,7 +164,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
           <View class="flex-row items-center gap-1 rounded-md border border-line bg-page px-2 py-1">
             <View class="min-w-0 flex-1" tooltip={<Bubble text={props.repo.path} />}>
               <Text testID="repo-detail-path" class="line-clamp-1 font-mono text-2xs text-muted" style={middleEllipsis}>
-                {formatDisplayPath(props.repo.path)}
+                {homeRelativePath(props.repo.path)}
               </Text>
             </View>
             <Button

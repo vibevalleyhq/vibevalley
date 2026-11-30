@@ -118,7 +118,10 @@ impl<'a> Run<'a> {
             .await
             .is_none_or(|events| !events.iter().any(|e| e.r#type == SessionEventType::UserMessage))
         {
-            self.step(Step::Asked { text: text.into() });
+            self.step(Step::Asked {
+                text: text.into(),
+                attachments: vec![],
+            });
         }
     }
 

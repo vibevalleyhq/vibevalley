@@ -59,8 +59,8 @@
 
 | 组件 | 源文件 | 职责与外观 |
 | --- | --- | --- |
-| `Tag` | `apps/mac/ui/design/Tag.tsx` | `TagTone` 五态语义胶囊标签：`ok`（`bg-ok-soft` + `text-ok-ink`）、`bad`（`bg-bad-soft` + `text-berry`）、`wait`（`bg-warn-soft` + `text-warn-ink`）、`info`（`mix("water", 0.14)` 底色 + `text-water`）与 `neutral`（`bg-hover` + `text-muted`），字体固定为 `text-xs` |
-| `CountPill` | `apps/mac/ui/design/Tag.tsx` | 等宽 `tabular-nums` 计数/比例胶囊（`neutral` / `bad` 两态，支持 `active`、`quiet` 无底模式与 `hoverBright`） |
+| `Tag` | `apps/mac/ui/design/Tag.tsx` | `TagTone` 五态语义胶囊标签：`ok`（`bg-ok-soft` + `text-ok-ink`）、`bad`（`bg-bad-soft` + `text-berry`）、`wait`（`bg-warn-soft` + `text-warn-ink`）、`info`（`mix("water", 0.14)` 底色 + `text-water`，只用于进行中）与 `neutral`（`bg-hover` + `text-muted`），字体固定为 `text-xs` |
+| `CountPill` | `apps/mac/ui/design/Tag.tsx` | 正文字体 `tabular-nums` 计数/比例胶囊（`neutral` / `bad` 两态，支持 `active`、`quiet` 无底模式与 `hoverBright`） |
 | `Dot` | `apps/mac/ui/design/Tag.tsx` | 实体状态圆点（支持 `ring` 外环选项与自定义直径，用于运行状态指示、未读灯与连接态圆点） |
 | `Banner` | `apps/mac/ui/design/layout.tsx` | 四态（`bad` / `warn` / `ok` / `info`）就地提示条：带 `mix(..., 0.25)` 柔边（`info` 走 `border-line`），支持 `size="sm" \| "md"` 与工具条下的贴边 `edge` 样式，兼容文本与富子节点 |
 | `Kbd` | `apps/mac/ui/design/layout.tsx` | 键帽提示胶囊：`sm` 用于行内与底栏提示（`bg-hover`），`md` 带 `shadow-raise` 用于快捷键速查与演示控制条 |
@@ -68,7 +68,7 @@
 | `PhaseGlyph` / `ThinkingDots` | `apps/mac/ui/features/channel/views/presence.tsx` | 帮工正在思考/运行时的动画点阵与阶段状态小图标 |
 | `ToastHost` | `apps/mac/ui/design/ToastHost.tsx` | 全局悬浮反馈堆栈（`z-40`），承载由 `apps/mac/ui/design/toasts.ts` 发出的短时提示与带故障 `UiFault` 详情的报错横幅 |
 | `Empty` / `Quiet` | `apps/mac/ui/design/layout.tsx` | `Empty` 用于整页或空数据列表（`48px` 大图标 + 空原因 + 下一步动作），也支持 `compact` inline 空搜索框变体（`24px` 图标 + `rounded-lg border border-line bg-side px-6 py-8`）；`Quiet` 为轻量无框占位文案 |
-| `PageBody` / `Card` / `ListCard` / `ListRow` / `Split` / `SidebarSection` / `ActiveBar` | `apps/mac/ui/design/layout.tsx` | `PageBody` 统一管理内容阅读宽度（`prose` `max-w-3xl` / `manage` `max-w-5xl` / `wide` `w-full`）与 `gap-5` 节奏；`Split` / `ListCard` / `ListRow` 组织列表布局；`SidebarSection` 统一侧栏折叠组（`h-7`、`10px` 旋转箭头、`CountPill`、`collapsedBadge` 与右侧动作）；`ActiveBar` 绘制 `2px` 绝对定位选中竖条 |
+| `PageBody` / `Card` / `ListCard` / `ListRow` / `Split` / `SidebarSection` / `ActiveBar` | `apps/mac/ui/design/layout.tsx` | `PageHeader` 是一级页唯一的顶栏（`44pt` 加底线，`right` 右槽垂直居中，给 `width` 时对齐阅读栏）；`PageBody` 与 `pageColumn` 管两种页面宽度：阅读型居中限宽（`prose` `max-w-3xl` / `manage` `max-w-5xl`）与全宽工作区（`wide` `w-full`），配 `gap-5` 节奏；`Split` / `ListCard` / `ListRow` 组织列表布局；`SidebarSection` 统一侧栏折叠组（`h-7`、`10px` 旋转箭头、`CountPill`、`collapsedBadge` 与右侧动作）；`ActiveBar` 绘制 `2px` 绝对定位选中竖条 |
 | `Bubble` / `Tip` / `Hint` | `apps/mac/ui/design/Tip.tsx` | `Bubble` 供 `tooltip` 挂载微气泡；`Hint` 为问号图标悬浮解释 |
 
 ## 2.4 对话框、菜单与分栏

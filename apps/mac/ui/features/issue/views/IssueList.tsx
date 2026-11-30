@@ -466,7 +466,7 @@ function Row(props: {
               )}
             </If>
             <If when={showAgent()}>
-              <CardFace card={props.card} size={18} showIdentity showName={false} />
+              <CardFace card={props.card} size={18} showIdentity showName={false} modeCorner />
             </If>
           </View>
         </If>

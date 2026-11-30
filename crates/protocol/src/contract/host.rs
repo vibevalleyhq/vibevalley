@@ -1696,6 +1696,9 @@ pub enum HostOp {
     CliInstall,
     #[serde(rename = "host.cliRemove")]
     CliRemove,
+    /// Installs over a file another installation left at the link (after the user confirms).
+    #[serde(rename = "host.cliReplace")]
+    CliReplace,
     #[serde(rename = "host.font")]
     Font(HostFontPayload),
     #[serde(rename = "host.notify")]
@@ -1793,6 +1796,7 @@ impl HostOp {
             HostOp::CliState => "host.cliState",
             HostOp::CliInstall => "host.cliInstall",
             HostOp::CliRemove => "host.cliRemove",
+            HostOp::CliReplace => "host.cliReplace",
             HostOp::Font(_) => "host.font",
             HostOp::Notify(_) => "host.notify",
             HostOp::Tray(_) => "host.tray",
@@ -1853,6 +1857,7 @@ impl HostOp {
             "host.cliState" => expect_empty(&payload).map(|()| HostOp::CliState),
             "host.cliInstall" => expect_empty(&payload).map(|()| HostOp::CliInstall),
             "host.cliRemove" => expect_empty(&payload).map(|()| HostOp::CliRemove),
+            "host.cliReplace" => expect_empty(&payload).map(|()| HostOp::CliReplace),
             "host.font" => serde_json::from_value(optional_object(payload))
                 .map(HostOp::Font)
                 .map_err(|e| format!("font: {e}")),
@@ -2059,6 +2064,7 @@ mod tests {
             ("host.cliState", json!(null), HostOp::CliState),
             ("host.cliInstall", json!({}), HostOp::CliInstall),
             ("host.cliRemove", json!({}), HostOp::CliRemove),
+            ("host.cliReplace", json!({}), HostOp::CliReplace),
             (
                 "host.font",
                 json!({ "monoFont": "Menlo", "terminalFontSize": 13.5, "uiFontSize": 14.0 }),

@@ -12,48 +12,53 @@ import { CountPill } from "./Tag";
 import { Bubble, Hint } from "./Tip";
 import { mix } from "./tone";
 
-type PageWidth = "prose" | "manage" | "wide";
+/** `prose` and `manage` are reading pages, centred and capped; `wide` is a work surface (board, table, canvas, terminal) that fills the pane. */
+export type PageWidth = "prose" | "manage" | "wide";
 
-const pageWidths: Record<PageWidth, string> = {
-  prose: "w-full max-w-3xl",
-  manage: "w-full max-w-5xl",
+/** The reading column, for a `Scroll`'s `contentClass` too: pair it with `px-6` so a `PageHeader` of the same width lines up with it. */
+export const pageColumn: Record<PageWidth, string> = {
+  prose: "mx-auto w-full max-w-3xl",
+  manage: "mx-auto w-full max-w-5xl",
   wide: "w-full",
 };
 
 export function PageBody(props: { width?: PageWidth | undefined; class?: string | undefined; testid?: string | undefined; children: JSX.Element }) {
   const width = () => props.width ?? "manage";
   return (
-    <View testID={props.testid} class={`gap-5 ${pageWidths[width()]} ${props.class ?? ""}`}>
+    <View testID={props.testid} class={`gap-5 ${pageColumn[width()]} ${props.class ?? ""}`}>
       {props.children}
     </View>
   );
 }
 
-/** 44pt and a hairline, so the bar's bottom edge stays put when pages switch; `right` holds page-level controls. */
+/**
+ * 44pt and a hairline, so the bar's bottom edge stays put when pages switch; `right` holds page-level controls.
+ * Given a reading `width`, its title and controls sit on the page's column (`pageColumn` plus `px-6`) instead of the window's edges.
+ */
 export function PageHeader(props: {
   title?: JSX.Element | undefined;
   right?: JSX.Element | undefined;
+  width?: PageWidth | undefined;
   testid?: string | undefined;
   class?: string | undefined;
   children?: JSX.Element | undefined;
 }) {
+  const column = () => (props.width === undefined || props.width === "wide" ? "w-full px-4" : `${pageColumn[props.width]} px-6`);
   return (
-    <View
-      testID={props.testid}
-      desktop={{ windowDrag: true }}
-      class={`h-11 shrink-0 flex-row items-center gap-2 border-b border-line px-4 ${props.class ?? ""}`}
-    >
-      <View class="min-w-0 flex-1 flex-row items-center gap-2 overflow-hidden">
-        <If when={typeof props.title === "string"} else={props.title}>
-          <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
-            {props.title}
-          </Text>
+    <View testID={props.testid} desktop={{ windowDrag: true }} class={`h-11 shrink-0 border-b border-line ${props.class ?? ""}`}>
+      <View class={`h-full flex-row items-center gap-2 ${column()}`}>
+        <View class="min-w-0 flex-1 flex-row items-center gap-2 overflow-hidden">
+          <If when={typeof props.title === "string"} else={props.title}>
+            <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
+              {props.title}
+            </Text>
+          </If>
+          {props.children}
+        </View>
+        <If when={props.right}>
+          <View class="shrink-0 flex-row items-center gap-1.5">{props.right}</View>
         </If>
-        {props.children}
       </View>
-      <If when={props.right}>
-        <View class="shrink-0 flex-row items-center gap-1.5">{props.right}</View>
-      </If>
     </View>
   );
 }

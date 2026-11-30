@@ -358,3 +358,25 @@ test("An empty channel shows no row time, a chat tile avatar, and starters that 
   await fake.pumpUntil(app, () => app.value("id:composer-input") === t("web.channel.starterFix"));
   expect(app.value("id:composer-input")).toBe(t("web.channel.starterFix"));
 });
+
+test("@ offers teammates with no session here and # offers issues and notes, inserting a reference", async () => {
+  setLocale("zh");
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  const { app, fake } = await mountChat("typical", undefined, {
+    state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } },
+  });
+  await fake.pumpUntil(app, () => app.count("id:composer-input") === 1);
+  const issue = scenarios.typical.state.board.issues[0];
+
+  await app.type("id:composer-input", "@agent");
+  await fake.pumpUntil(app, () => app.count("id:mentions") === 1);
+  const teammates = app.texts().filter((s) => s.startsWith("@agent:"));
+  expect(teammates.length).toBeGreaterThan(0);
+
+  await app.press(`id:mention-${teammates[0]}`);
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === `${teammates[0]} `);
+  await app.type("id:composer-input", `#${issue.number}`);
+  await fake.pumpUntil(app, () => app.count(`id:mention-#${issue.number}`) === 1);
+  await app.press(`id:mention-#${issue.number}`);
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === `${teammates[0]} #${issue.number} `);
+});

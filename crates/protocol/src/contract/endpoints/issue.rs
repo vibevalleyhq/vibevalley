@@ -12,6 +12,16 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         result: Some("Option<String>"),
     },
     Endpoint {
+        op: "issue.github.list",
+        doc: "The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty.",
+        module: "issue",
+        about: &["id"],
+        can: &[Caller::User, Caller::Remote],
+        dry_run: None,
+        input: Some("IssueGithubListInput"),
+        result: Some("Vec<GitHubRef>"),
+    },
+    Endpoint {
         op: "issue.comment.create",
         doc: "To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it.",
         module: "issue",
@@ -242,6 +252,13 @@ pub mod ops {
         const NAME: &'static str = "issue.conversation.get";
         type Input = t::IssueConversationGetInput;
         type Result = Option<String>;
+    }
+    /// The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty.
+    pub struct IssueGithubList;
+    impl Op for IssueGithubList {
+        const NAME: &'static str = "issue.github.list";
+        type Input = t::IssueGithubListInput;
+        type Result = Vec<t::GitHubRef>;
     }
     /// To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it.
     pub struct IssueCommentCreate;

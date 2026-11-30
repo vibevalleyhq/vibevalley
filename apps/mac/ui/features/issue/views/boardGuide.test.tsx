@@ -3,9 +3,10 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Issue, IssueId, RuntimeInfo, SliceBundle } from "@vibevalley/protocol";
+import type { Agent, Issue, IssueId, RuntimeInfo, SliceBundle } from "@vibevalley/protocol";
 
 import { TOOLTIP_DELAY_MS } from "../../../design/Tip";
+import { responses as agentResponses } from "../../../fixtures/agents";
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
@@ -495,6 +496,33 @@ test("board cards keep progress and topic marks on two fixed rows, show no urgen
 
   expect(app.count("id:lane-new-backlog")).toBe(1);
   expect(app.count("id:issue-new-backlog")).toBe(1);
+  expect(app.count("id:lane-new-in_progress")).toBe(1);
+  expect(app.count("id:lane-new-in_review")).toBe(1);
+  expect(app.count("id:lane-new-done")).toBe(0);
+  expect(app.count("id:lane-new-canceled")).toBe(0);
+});
+
+test("a lane header's add makes the new issue in that lane's status", async () => {
+  setLocale("zh");
+  const made = makeTodoIssue("i-lane-new", "Lane add");
+  const { app, fake } = await mountBoard(
+    "typical",
+    (f) => {
+      f.respond("issue.create", { ...made, status: "backlog" });
+      f.respond("issue.refine", { ...made, status: "backlog" });
+      f.respond("issue.status.update", { ...made, status: "in_review" });
+    },
+    { width: 1920, height: 900 },
+  );
+  await fake.pumpUntil(app, () => app.count("id:issue-new-in_review") === 1);
+  await app.press("id:issue-new-in_review");
+  await fake.pumpUntil(app, () => app.count("id:issue-new-text") === 1);
+  // The lane's status is preset and shown in the dialog.
+  expect(app.shows(`id:issue-new-dialog >> text:${t("shared.status.in_review")}`)).toBe(true);
+  await app.type("id:issue-new-text", "Lane add");
+  await app.press("id:issue-new-keep");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.status.update"));
+  expect(fake.calls.findLast((c) => c.op === "issue.status.update")?.payload).toMatchObject({ id: "i-lane-new", status: "in_review" });
 });
 
 test("list rows line their repo and owner cells up in fixed columns", async () => {
@@ -512,4 +540,56 @@ test("list rows line their repo and owner cells up in fixed columns", async () =
       expect(box.width).toBe(first.width);
     }
   }
+});
+
+test("the new-issue tag picker suggests the workspace's tags as the server ranks them", async () => {
+  setLocale("en");
+  const base = scenarios.typical.state;
+  const state: SliceBundle = { ...base, board: { ...base.board, boardSummary: { ...base.board.boardSummary, tags: ["Postgres", "HR", "Onboarding"] } } };
+  const { app, fake } = await mountBoard("typical", undefined, { state, width: 1440, height: 900 });
+  await fake.pumpUntil(app, () => app.count("id:issue-toolbar-new") === 1);
+  await app.press("id:issue-toolbar-new");
+  await fake.pumpUntil(app, () => app.count("id:tag-preset-Postgres") === 1);
+  expect(app.count("id:tag-preset-HR")).toBe(1);
+  expect(app.count("id:tag-preset-Onboarding")).toBe(1);
+  await app.type("id:issue-new-tags-input", "board");
+  await fake.pumpUntil(app, () => app.count("id:tag-preset-Postgres") === 0);
+  expect(app.count("id:tag-preset-Onboarding")).toBe(1);
+  expect(app.count("id:tag-create")).toBe(1);
+});
+
+test("a list row marks an externally connected helper with a corner badge and names the mode on hover", async () => {
+  setLocale("en");
+  const { app, fake } = await mountBoard(
+    "typical",
+    (f) =>
+      f.respond(
+        "agent.list",
+        (agentResponses["agent.list"] as Agent[]).map((a) => (a.id === "laozhou" ? { ...a, mode: "external" as const } : a)),
+      ),
+    { width: 1600, height: 900 },
+  );
+  await app.press("id:issue-view-list");
+  await fake.pumpUntil(app, () => app.count("id:row-who-cell >> id:agent-mode-corner") > 0);
+  expect(app.count("id:row-who-cell >> id:agent-mode-corner")).toBeLessThan(app.count("id:row-who-cell"));
+});
+
+test("the owner filter keeps only my issues from the palette's link and from the filter menu", async () => {
+  setLocale("en");
+  const base = scenarios.typical.state;
+  const mine = new Set(["i21", "i18"]);
+  const issues = base.board.issues.map((i) => (mine.has(i.id) ? { ...i, owner: { kind: "user" as const, id: "self" } } : i));
+  const state: SliceBundle = { ...base, board: { ...base.board, issues } };
+  const { app, fake } = await mountBoard("typical", undefined, { state, width: 1920, height: 900 });
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === issues.length);
+
+  // The palette's "Only mine" is a link with `owner=me`.
+  await app.host.send("route", "/issues?owner=me");
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === mine.size);
+
+  // Clearing it in the filter menu brings everyone back.
+  await app.press("id:issue-filter-popover");
+  await fake.pumpUntil(app, () => app.count("id:filter-popover-clear") === 1);
+  await app.press("id:filter-popover-clear");
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === issues.length);
 });

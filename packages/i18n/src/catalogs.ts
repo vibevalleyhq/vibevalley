@@ -902,6 +902,8 @@ export const catalogs = {
         orchestratorNote: "派活、拆计划、问进度",
         everyone: "所有人",
         everyoneNote: "叫醒在场的每个执行会话",
+        teammateNote: "{code} · 不在此频道",
+        noteRef: "笔记",
       },
       threadWidth: "话题的宽窄（拖动，双击回默认）",
       commands: {
@@ -1353,6 +1355,8 @@ export const catalogs = {
         pick: "选择负责人",
         search: "搜索人员或队友…",
         self: "我（本人）",
+        mine: "我负责的",
+        anyone: "任何人",
         selfNamed: "{name}（本人）",
         unassigned: "未指定负责人",
         clear: "清除负责人",
@@ -1585,6 +1589,7 @@ export const catalogs = {
         conflict: "合入 {base} 会冲突：{files}",
         deleteIssue: "删除工单",
         discardIssue: "废弃工单",
+        discardQuestion: "废弃 #{n}？",
         properties: "属性",
         status: "状态",
         priority: "优先级",
@@ -1665,7 +1670,6 @@ export const catalogs = {
         view: { board: "看板", list: "列表", timeline: "甘特图", calendar: "日历" },
         grouping: { status: "状态", repo: "仓库", agent: "角色", none: "不分组" },
         ordering: { manual: "默认", priority: "优先级", updated: "最近更新", created: "创建时间" },
-        lane: { backlog: "需求池", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
         newIssue: "新工单",
       },
       trigger: {
@@ -1678,6 +1682,15 @@ export const catalogs = {
         runtime: "环境自己",
       },
       run: { working: "正在干", heard: "中途听到 {n} 句" },
+      github: {
+        group: "GitHub 关联",
+        kinds: { pull_request: "拉取请求", issue: "议题" },
+        states: { draft: "草稿", open: "打开", merged: "已合并", completed: "已完成", closed: "已关闭" },
+        ref: "{repo} #{n}",
+        branches: "{head} → {base}",
+        checksLabel: "CI：{passed} 通过，{failed} 失败，{pending} 进行中",
+        open: "在 GitHub 打开 {ref}",
+      },
       receipt: {
         title: "交付回执",
         hint: "可选附上交付凭证（PR、提交、笔记或结论）。",
@@ -1754,12 +1767,22 @@ export const catalogs = {
         justNow: "刚刚",
         reviewAfterFailedCheck: "核对修复后，再次完成工单以重跑检查",
       },
+      shortcuts: {
+        title: "键盘快捷键",
+        new: "新建工单",
+        next: "选中下一张",
+        previous: "选中上一张",
+        peek: "预览选中的工单",
+        open: "打开选中的工单",
+        status: "在详情里改状态",
+        palette: "命令面板",
+        help: "显示快捷键",
+      },
       new: {
         title: "新工单",
         card: "新工单",
         words: "要做什么",
         placeholder: "要做什么？一句话就行，执行会话会照它起草",
-        statusHint: "新工单先放进需求池，理清后再移到待办",
         discardAgain: "草稿还在。再按一次 Esc 放弃",
         editsKept: "刚才的内容已提交，修改后的草稿已保留。",
         machine: "执行机器",
@@ -1826,7 +1849,7 @@ export const catalogs = {
       deps: { blockedBy: "阻塞于", pick: "选择前置工单…", none: "无前置阻塞", clear: "清除前置依赖", blockedByChip: "被 #{n} 阻塞" },
       relations: {
         title: "非阻塞关联",
-        pick: "添加关联或重复工单…",
+        pick: "添加…",
         none: "暂无关联工单",
         clear: "清除关联",
         related: "相关",
@@ -2832,6 +2855,7 @@ export const catalogs = {
         empty: "暂无数据行",
         rowsCount: "{n} 行",
         uncategorized: "未分类",
+        addSummary: "添加汇总",
         summary: {
           count: "计数",
           countEmpty: "空值数",
@@ -4159,6 +4183,9 @@ export const catalogs = {
         cliReady: "在终端里用 {command}；本机的 agent 也能用它读写这个 VibeValley",
         cliNotOnPath: '已经装到 {link}，但 ~/.local/bin 不在 PATH 里：在 ~/.zshrc 里加一行 export PATH="$HOME/.local/bin:$PATH"',
         cliTaken: "{link} 已经有别的文件，没有换掉：先挪开它再装",
+        cliReplace: "覆盖安装",
+        cliReplaceQuestion: "覆盖已有的命令？",
+        cliReplaceConsequence: "{link} 现在的文件会被删掉，换成指向本应用的命令",
         cliInstall: "安装",
         cliRemove: "移除",
       },
@@ -4348,6 +4375,12 @@ export const catalogs = {
         toolInput: "输入",
         toolOutput: "输出",
         toolLines: "{n} 行",
+        toolExit: "退出 {code}",
+        toolShell: "后台进程 {id}",
+        toolHiddenLines: "前面还有 {n} 行",
+        toolDiffWorkingTree: "查看工作区 Diff",
+        subagentPrompt: "任务",
+        subagentResult: "结果",
         copy: "复制",
         copied: "已复制",
         interactionBadge: "需要你确认 · 不会自动批准",
@@ -4386,6 +4419,43 @@ export const catalogs = {
         attachFile: "添加文件",
         removeFile: "移除 {name}",
         chooseModel: "切换环境与模型",
+        permissionMode: "权限模式",
+        modeBypass: "全自动",
+        modeBypassHint: "不询问，直接改文件、跑命令",
+        modeAsk: "先问我",
+        modeAskHint: "改文件、跑命令前先问你",
+        modePlan: "计划模式",
+        modePlanHint: "只读，先拿出计划，你批准后才动手",
+        modeFailed: "没能切换权限模式：{why}",
+        planBadge: "计划",
+        planApprove: "批准并开始",
+        planKeep: "继续修改",
+        planKeepPlaceholder: "想改哪里（可不填）",
+        interactionMulti: "可多选",
+        compacted: "上下文已压缩",
+        compactedManual: "手动",
+        compactedAuto: "自动",
+        compactedLeft: "剩 {tokens}",
+        compactFailed: "没能压缩：{why}",
+        slashTitle: "命令",
+        slashCompact: "压缩上下文，腾出空间",
+        slashClear: "开始新对话",
+        slashModel: "换模型",
+        slashPlan: "切到计划模式",
+        slashEmpty: "没有匹配的命令",
+        hookNotice: "钩子",
+        hookBlocked: "钩子 {hook} 拦下了这一步",
+        hookFailed: "钩子 {hook} 出错",
+        planApproved: "计划已批准",
+        planKept: "计划继续修改",
+        planWaiting: "计划等你批准",
+        planFeedback: "你的意见：{words}",
+        telemetryCost: "花费",
+        telemetryCostValue: "本会话 {total} · 最近一轮 {last}",
+        turnCost: "本轮 {cost}",
+        pasteFailed: "图片没贴上：{why}",
+        webExcerpt: "返回内容",
+        pastedImage: "粘贴的图片",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -5426,6 +5496,8 @@ export const catalogs = {
         orchestratorNote: "sends work, splits plans, answers how it goes",
         everyone: "Everyone",
         everyoneNote: "wakes every helper here",
+        teammateNote: "{code} · not in this channel",
+        noteRef: "Note",
       },
       threadWidth: "Thread width (drag; double-click for the default)",
       commands: {
@@ -5935,6 +6007,8 @@ export const catalogs = {
         pick: "Set assignee",
         search: "Search people or teammates…",
         self: "Me (Self)",
+        mine: "Mine",
+        anyone: "Anyone",
         selfNamed: "{name} (Me)",
         unassigned: "Unassigned",
         clear: "Clear assignee",
@@ -6177,6 +6251,7 @@ export const catalogs = {
         conflict: "Merging into {base} would conflict: {files}",
         deleteIssue: "Delete issue",
         discardIssue: "Discard issue",
+        discardQuestion: "Discard #{n}?",
         properties: "Properties",
         status: "Status",
         priority: "Priority",
@@ -6257,7 +6332,6 @@ export const catalogs = {
         view: { board: "Board", list: "List", timeline: "Timeline", calendar: "Calendar" },
         grouping: { status: "Status", repo: "Repo", agent: "Helper", none: "No grouping" },
         ordering: { manual: "Default", priority: "Priority", updated: "Last updated", created: "Created" },
-        lane: { backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", canceled: "Canceled" },
         newIssue: "New ticket",
       },
       trigger: {
@@ -6270,6 +6344,15 @@ export const catalogs = {
         runtime: "the environment itself",
       },
       run: { working: "working", heard: "{n, plural, one {heard # word on the way} other {heard # words on the way}}" },
+      github: {
+        group: "GitHub",
+        kinds: { pull_request: "Pull request", issue: "Issue" },
+        states: { draft: "Draft", open: "Open", merged: "Merged", completed: "Completed", closed: "Closed" },
+        ref: "{repo} #{n}",
+        branches: "{head} → {base}",
+        checksLabel: "CI: {passed} passed, {failed} failed, {pending} pending",
+        open: "Open {ref} on GitHub",
+      },
       receipt: {
         title: "Delivery receipt",
         hint: "Record proof of delivery (PR, commit, note, or answer).",
@@ -6346,12 +6429,22 @@ export const catalogs = {
         justNow: "just now",
         reviewAfterFailedCheck: "Review the fix, then complete the issue to rerun the check",
       },
+      shortcuts: {
+        title: "Keyboard shortcuts",
+        new: "New issue",
+        next: "Select next",
+        previous: "Select previous",
+        peek: "Peek at the selected issue",
+        open: "Open the selected issue",
+        status: "Change status in the detail",
+        palette: "Command palette",
+        help: "Show shortcuts",
+      },
       new: {
         title: "New issue",
         card: "New issue",
         words: "What to do",
         placeholder: "What needs doing? A sentence is enough; it is drafted from your words",
-        statusHint: "New issues start in the backlog; move one to To do when it is ready",
         discardAgain: "Draft kept. Press Esc again to discard",
         editsKept: "The previous version was submitted. Your edits are still in the draft.",
         machine: "Execution machine",
@@ -6418,7 +6511,7 @@ export const catalogs = {
       deps: { blockedBy: "Blocked by", pick: "Add blockers…", none: "No blockers", clear: "Clear blockers", blockedByChip: "Blocked by #{n}" },
       relations: {
         title: "Relations",
-        pick: "Link related or duplicate…",
+        pick: "Add…",
         none: "No relations",
         clear: "Clear relations",
         related: "Related",
@@ -7460,6 +7553,7 @@ export const catalogs = {
         empty: "No rows yet",
         rowsCount: "{n} rows",
         uncategorized: "Uncategorized",
+        addSummary: "Add summary",
         summary: {
           count: "Count",
           countEmpty: "Empty",
@@ -8829,6 +8923,9 @@ export const catalogs = {
         cliReady: "Use {command} in a terminal; agents on this Mac can read and write this farm with it",
         cliNotOnPath: 'Installed at {link}, but ~/.local/bin is not on your PATH: add export PATH="$HOME/.local/bin:$PATH" to ~/.zshrc',
         cliTaken: "{link} is another program's file and was not replaced: move it away, then install",
+        cliReplace: "Overwrite install",
+        cliReplaceQuestion: "Overwrite the existing command?",
+        cliReplaceConsequence: "The file at {link} is deleted and replaced with a link to this app",
         cliInstall: "Install",
         cliRemove: "Remove",
       },
@@ -9018,6 +9115,12 @@ export const catalogs = {
         toolInput: "Input",
         toolOutput: "Output",
         toolLines: "{n} lines",
+        toolExit: "exit {code}",
+        toolShell: "shell {id}",
+        toolHiddenLines: "{n} earlier lines",
+        toolDiffWorkingTree: "View working-tree diff",
+        subagentPrompt: "Prompt",
+        subagentResult: "Result",
         copy: "Copy",
         copied: "Copied",
         interactionBadge: "Needs your confirmation · never auto-approved",
@@ -9056,6 +9159,43 @@ export const catalogs = {
         attachFile: "Attach file",
         removeFile: "Remove {name}",
         chooseModel: "Switch environment & model",
+        permissionMode: "Permission mode",
+        modeBypass: "Auto",
+        modeBypassHint: "Edits files and runs commands without asking",
+        modeAsk: "Ask first",
+        modeAskHint: "Asks before editing files or running commands",
+        modePlan: "Plan",
+        modePlanHint: "Read-only; proposes a plan and acts once you approve it",
+        modeFailed: "Could not switch the permission mode: {why}",
+        planBadge: "Plan",
+        planApprove: "Approve and start",
+        planKeep: "Keep planning",
+        planKeepPlaceholder: "What should change (optional)",
+        interactionMulti: "Pick any",
+        compacted: "Context compacted",
+        compactedManual: "manual",
+        compactedAuto: "auto",
+        compactedLeft: "{tokens} left",
+        compactFailed: "Could not compact: {why}",
+        slashTitle: "Commands",
+        slashCompact: "Summarize the conversation to free context",
+        slashClear: "Start a new conversation",
+        slashModel: "Switch model",
+        slashPlan: "Switch to plan mode",
+        slashEmpty: "No matching command",
+        hookNotice: "Hook",
+        hookBlocked: "Hook {hook} blocked this step",
+        hookFailed: "Hook {hook} failed",
+        planApproved: "Plan approved",
+        planKept: "Kept planning",
+        planWaiting: "Plan awaiting approval",
+        planFeedback: "Your words: {words}",
+        telemetryCost: "Cost",
+        telemetryCostValue: "Session {total} · last turn {last}",
+        turnCost: "This turn {cost}",
+        pasteFailed: "Could not paste the image: {why}",
+        webExcerpt: "What came back",
+        pastedImage: "Pasted image",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -10089,8 +10229,10 @@ export interface Messages {
   "web.channel.names.mention.everyone": undefined;
   "web.channel.names.mention.orchestrator": undefined;
   "web.channel.names.mention.user": undefined;
+  "web.channel.names.noteRef": undefined;
   "web.channel.names.orchestratorNote": undefined;
   "web.channel.names.talkThread": { readonly who: string | number };
+  "web.channel.names.teammateNote": { readonly code: string | number };
   "web.channel.names.thread": undefined;
   "web.channel.newChannel": undefined;
   "web.channel.newChat": undefined;
@@ -10624,12 +10766,6 @@ export interface Messages {
   "web.issue.boardLabels.grouping.none": undefined;
   "web.issue.boardLabels.grouping.repo": undefined;
   "web.issue.boardLabels.grouping.status": undefined;
-  "web.issue.boardLabels.lane.backlog": undefined;
-  "web.issue.boardLabels.lane.canceled": undefined;
-  "web.issue.boardLabels.lane.done": undefined;
-  "web.issue.boardLabels.lane.in_progress": undefined;
-  "web.issue.boardLabels.lane.in_review": undefined;
-  "web.issue.boardLabels.lane.todo": undefined;
   "web.issue.boardLabels.newIssue": undefined;
   "web.issue.boardLabels.ordering.created": undefined;
   "web.issue.boardLabels.ordering.manual": undefined;
@@ -10723,6 +10859,7 @@ export interface Messages {
   "web.issue.detail.deleteIssue": undefined;
   "web.issue.detail.deliver": undefined;
   "web.issue.detail.discardIssue": undefined;
+  "web.issue.detail.discardQuestion": { readonly n: string | number };
   "web.issue.detail.evidence": undefined;
   "web.issue.detail.fileCount": { readonly n: string | number };
   "web.issue.detail.from": undefined;
@@ -10839,6 +10976,18 @@ export interface Messages {
   "web.issue.family.openInFull": undefined;
   "web.issue.family.parent": undefined;
   "web.issue.family.subProgress": { readonly done: string | number; readonly total: string | number };
+  "web.issue.github.branches": { readonly base: string | number; readonly head: string | number };
+  "web.issue.github.checksLabel": { readonly failed: string | number; readonly passed: string | number; readonly pending: string | number };
+  "web.issue.github.group": undefined;
+  "web.issue.github.kinds.issue": undefined;
+  "web.issue.github.kinds.pull_request": undefined;
+  "web.issue.github.open": { readonly ref: string | number };
+  "web.issue.github.ref": { readonly n: string | number; readonly repo: string | number };
+  "web.issue.github.states.closed": undefined;
+  "web.issue.github.states.completed": undefined;
+  "web.issue.github.states.draft": undefined;
+  "web.issue.github.states.merged": undefined;
+  "web.issue.github.states.open": undefined;
   "web.issue.groupBy.agent": undefined;
   "web.issue.groupBy.label": undefined;
   "web.issue.groupBy.noParent": undefined;
@@ -10920,14 +11069,15 @@ export interface Messages {
   "web.issue.new.missingRepo": undefined;
   "web.issue.new.missingRuntime": undefined;
   "web.issue.new.placeholder": undefined;
-  "web.issue.new.statusHint": undefined;
   "web.issue.new.title": undefined;
   "web.issue.new.words": undefined;
   "web.issue.noHelper": undefined;
   "web.issue.orchestrator": undefined;
+  "web.issue.owner.anyone": undefined;
   "web.issue.owner.clear": undefined;
   "web.issue.owner.expertsGroup": undefined;
   "web.issue.owner.label": undefined;
+  "web.issue.owner.mine": undefined;
   "web.issue.owner.peopleGroup": undefined;
   "web.issue.owner.pick": undefined;
   "web.issue.owner.search": undefined;
@@ -11009,6 +11159,15 @@ export interface Messages {
   "web.issue.scope.label": undefined;
   "web.issue.sheet.less": undefined;
   "web.issue.sheet.more": undefined;
+  "web.issue.shortcuts.help": undefined;
+  "web.issue.shortcuts.new": undefined;
+  "web.issue.shortcuts.next": undefined;
+  "web.issue.shortcuts.open": undefined;
+  "web.issue.shortcuts.palette": undefined;
+  "web.issue.shortcuts.peek": undefined;
+  "web.issue.shortcuts.previous": undefined;
+  "web.issue.shortcuts.status": undefined;
+  "web.issue.shortcuts.title": undefined;
   "web.issue.tags.add": undefined;
   "web.issue.tags.allTags": undefined;
   "web.issue.tags.byTag": undefined;
@@ -11958,6 +12117,7 @@ export interface Messages {
   "web.note.base.addRow": undefined;
   "web.note.base.addRowInline": undefined;
   "web.note.base.addSortRule": undefined;
+  "web.note.base.addSummary": undefined;
   "web.note.base.addView": undefined;
   "web.note.base.agentPrompt": undefined;
   "web.note.base.agentRanToast": { readonly n: string | number };
@@ -13216,6 +13376,9 @@ export interface Messages {
   "web.setting.about.cliNotOnPath": { readonly link: string | number };
   "web.setting.about.cliReady": { readonly command: string | number };
   "web.setting.about.cliRemove": undefined;
+  "web.setting.about.cliReplace": undefined;
+  "web.setting.about.cliReplaceConsequence": { readonly link: string | number };
+  "web.setting.about.cliReplaceQuestion": undefined;
   "web.setting.about.cliTaken": { readonly link: string | number };
   "web.setting.about.copied": undefined;
   "web.setting.about.copy": undefined;
@@ -13501,39 +13664,76 @@ export interface Messages {
   "web.shell.chat.activityThinking": { readonly n: string | number };
   "web.shell.chat.attachFile": undefined;
   "web.shell.chat.chooseModel": undefined;
+  "web.shell.chat.compactFailed": { readonly why: string | number };
+  "web.shell.chat.compacted": undefined;
+  "web.shell.chat.compactedAuto": undefined;
+  "web.shell.chat.compactedLeft": { readonly tokens: string | number };
+  "web.shell.chat.compactedManual": undefined;
   "web.shell.chat.composerPlaceholder": { readonly runtime: string | number };
   "web.shell.chat.configFailed": { readonly why: string | number };
   "web.shell.chat.copied": undefined;
   "web.shell.chat.copy": undefined;
   "web.shell.chat.emptyHint": undefined;
   "web.shell.chat.emptyTitle": undefined;
+  "web.shell.chat.hookBlocked": { readonly hook: string | number };
+  "web.shell.chat.hookFailed": { readonly hook: string | number };
+  "web.shell.chat.hookNotice": undefined;
   "web.shell.chat.interactionAnswered": undefined;
   "web.shell.chat.interactionBadge": undefined;
   "web.shell.chat.interactionConfirm": undefined;
   "web.shell.chat.interactionCustomPlaceholder": undefined;
   "web.shell.chat.interactionDecline": undefined;
   "web.shell.chat.interactionDeclined": undefined;
+  "web.shell.chat.interactionMulti": undefined;
+  "web.shell.chat.modeAsk": undefined;
+  "web.shell.chat.modeAskHint": undefined;
+  "web.shell.chat.modeBypass": undefined;
+  "web.shell.chat.modeBypassHint": undefined;
+  "web.shell.chat.modeFailed": { readonly why: string | number };
+  "web.shell.chat.modePlan": undefined;
+  "web.shell.chat.modePlanHint": undefined;
   "web.shell.chat.model": undefined;
+  "web.shell.chat.pasteFailed": { readonly why: string | number };
+  "web.shell.chat.pastedImage": undefined;
   "web.shell.chat.permissionAllowOnce": undefined;
   "web.shell.chat.permissionAllowSession": undefined;
   "web.shell.chat.permissionBadge": undefined;
   "web.shell.chat.permissionDeny": undefined;
+  "web.shell.chat.permissionMode": undefined;
+  "web.shell.chat.planApprove": undefined;
+  "web.shell.chat.planApproved": undefined;
+  "web.shell.chat.planBadge": undefined;
+  "web.shell.chat.planFeedback": { readonly words: string | number };
+  "web.shell.chat.planKeep": undefined;
+  "web.shell.chat.planKeepPlaceholder": undefined;
+  "web.shell.chat.planKept": undefined;
+  "web.shell.chat.planWaiting": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
   "web.shell.chat.respondFailed": { readonly why: string | number };
   "web.shell.chat.runtime": undefined;
   "web.shell.chat.send": undefined;
   "web.shell.chat.sendFailed": { readonly why: string | number };
+  "web.shell.chat.slashClear": undefined;
+  "web.shell.chat.slashCompact": undefined;
+  "web.shell.chat.slashEmpty": undefined;
+  "web.shell.chat.slashModel": undefined;
+  "web.shell.chat.slashPlan": undefined;
+  "web.shell.chat.slashTitle": undefined;
   "web.shell.chat.statusWaiting": undefined;
   "web.shell.chat.steer": undefined;
   "web.shell.chat.steerPlaceholder": undefined;
   "web.shell.chat.steerTag": undefined;
   "web.shell.chat.stop": undefined;
   "web.shell.chat.stopFailed": { readonly why: string | number };
+  "web.shell.chat.subagentPrompt": undefined;
+  "web.shell.chat.subagentResult": undefined;
   "web.shell.chat.telemetryCache": { readonly pct: string | number };
   "web.shell.chat.telemetryCacheTitle": undefined;
   "web.shell.chat.telemetryCached": undefined;
   "web.shell.chat.telemetryContext": { readonly pct: string | number };
   "web.shell.chat.telemetryContextTitle": undefined;
+  "web.shell.chat.telemetryCost": undefined;
+  "web.shell.chat.telemetryCostValue": { readonly last: string | number; readonly total: string | number };
   "web.shell.chat.telemetryDetails": undefined;
   "web.shell.chat.telemetryHide": undefined;
   "web.shell.chat.telemetryOutput": undefined;
@@ -13552,7 +13752,10 @@ export interface Messages {
   "web.shell.chat.title": undefined;
   "web.shell.chat.todoTitle": undefined;
   "web.shell.chat.todoToolLabel": undefined;
+  "web.shell.chat.toolDiffWorkingTree": undefined;
+  "web.shell.chat.toolExit": { readonly code: string | number };
   "web.shell.chat.toolFailed": undefined;
+  "web.shell.chat.toolHiddenLines": { readonly n: string | number };
   "web.shell.chat.toolInput": undefined;
   "web.shell.chat.toolLines": { readonly n: string | number };
   "web.shell.chat.toolNoOutput": undefined;
@@ -13562,6 +13765,9 @@ export interface Messages {
   "web.shell.chat.toolOutput": undefined;
   "web.shell.chat.toolPending": undefined;
   "web.shell.chat.toolRunning": undefined;
+  "web.shell.chat.toolShell": { readonly id: string | number };
+  "web.shell.chat.turnCost": { readonly cost: string | number };
+  "web.shell.chat.webExcerpt": undefined;
   "web.shell.fileTree.collapseAllDirs": undefined;
   "web.shell.fileTree.copyAbsPath": undefined;
   "web.shell.fileTree.copyRelPath": undefined;

@@ -526,9 +526,10 @@ impl RemoteServer {
     }
 }
 
+// reqwest needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
 impl Server for RemoteServer {
     fn call_with_async(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        Box::pin(async move { self.call_http(&op, payload).await })
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_http(&op, payload).await }))
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -543,7 +544,7 @@ impl Server for RemoteServer {
     }
 
     fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        Box::pin(async move { self.slice_snapshot_json_http(slice).await })
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.slice_snapshot_json_http(slice).await }))
     }
 
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
@@ -664,7 +665,7 @@ impl Server for RemoteServer {
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        Box::pin(async move { self.subscribe_http(&name, payload).await })
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_http(&name, payload).await }))
     }
 
     fn unsubscribe(&self, id: u64) {
@@ -953,6 +954,50 @@ mod tests {
         assert_eq!((method.as_str(), path.as_str()), ("POST", "/api/v1/server/health/get"));
         assert_eq!(auth.as_deref(), Some("Bearer vv_dev_header_check_token_42"));
         assert_eq!(client.as_deref(), Some("remote"));
+    }
+
+    /// Polls `future` on a plain thread with no Tokio context, the way a GPUI executor does.
+    fn poll_outside_tokio<F: std::future::Future + Send + 'static>(future: F) -> F::Output
+    where
+        F::Output: Send + 'static,
+    {
+        struct Unpark(std::thread::Thread);
+        impl std::task::Wake for Unpark {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        std::thread::spawn(move || {
+            assert!(tokio::runtime::Handle::try_current().is_err());
+            let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
+            let mut cx = std::task::Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                if let std::task::Poll::Ready(out) = future.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::park_timeout(Duration::from_millis(50));
+            }
+        })
+        .join()
+        .expect("polling outside Tokio must not panic")
+    }
+
+    #[test]
+    fn regression_remote_server_http_entries_run_when_polled_outside_tokio() {
+        let app = Router::new().route(
+            "/api/v1/{*rest}",
+            axum::routing::post(|| async {
+                (
+                    [(header::CONTENT_TYPE, "application/json")],
+                    r#"{"bizCode":0,"message":"ok","data":{"ok":true,"version":"1"}}"#,
+                )
+            }),
+        );
+        let (addr, _guard) = spawn_mock(app);
+        let remote = Arc::new(RemoteServer::new(format!("http://{addr}"), Secret::new("vv_dev_outside_tokio"), None).unwrap());
+        let env = poll_outside_tokio(Arc::clone(&remote).call_with_async(CallerContext::local(), "server.health.get".into(), Value::Null));
+        assert_eq!(env.biz_code, 0, "{env:?}");
     }
 
     #[test]

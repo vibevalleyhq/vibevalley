@@ -120,6 +120,8 @@ fn status_fold_transitions_to_waiting_reply_on_interaction() {
                 question: "Pick one".into(),
                 options: vec![],
                 allow_custom: true,
+                header: None,
+                multi_select: false,
             },
         )),
         SessionStatus::WaitingReply
@@ -758,6 +760,7 @@ async fn antigravity_interaction_never_auto_approved_in_bypass_and_normalizes_to
         question,
         options,
         allow_custom,
+        ..
     } = &before.last().unwrap().kind
     else {
         unreachable!()

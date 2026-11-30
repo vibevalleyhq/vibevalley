@@ -315,6 +315,7 @@ export function DashboardPage(props: { tab?: DashboardTab | undefined; approvals
       <PageHeader
         testid="dashboard-header"
         title={t("web.base.dashboard.title")}
+        width="manage"
         right={
           <Segmented
             label={t("web.base.dashboard.tabsLabel")}

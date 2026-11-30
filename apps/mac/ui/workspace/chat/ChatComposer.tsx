@@ -1,17 +1,54 @@
-import { computed, Text, View } from "nsh";
+import { computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Input, Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
+import type { IconName } from "../../design/icons";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
-import type { ChatPhase, ComposerFile, RuntimeModelOption, SessionSwarmState, ThoughtLevel, WorkspaceRuntimeOption } from "../chatSession";
+import type {
+  ChatPhase,
+  ComposerFile,
+  RuntimeModelOption,
+  SessionPermissionMode,
+  SessionSlashCommand,
+  SessionSwarmState,
+  ThoughtLevel,
+  WorkspaceRuntimeOption,
+} from "../chatSession";
 import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
+import { AttachmentThumbs } from "./AttachmentThumbs";
+import { type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
+import { SlashMenu } from "./SlashMenu";
 import { TelemetryPopover } from "./TelemetryPopover";
+
+/** The modes the composer offers; the others (`acceptEdits`, `readOnly`) are set elsewhere. */
+type ChatMode = "bypass" | "ask" | "plan";
+
+const CHAT_MODES: readonly ChatMode[] = ["bypass", "ask", "plan"];
+
+const modeWords: Record<ChatMode, { label: () => string; hint: () => string; icon: IconName }> = {
+  bypass: { label: () => t("web.shell.chat.modeBypass"), hint: () => t("web.shell.chat.modeBypassHint"), icon: "bolt" },
+  ask: { label: () => t("web.shell.chat.modeAsk"), hint: () => t("web.shell.chat.modeAskHint"), icon: "lock" },
+  plan: { label: () => t("web.shell.chat.modePlan"), hint: () => t("web.shell.chat.modePlanHint"), icon: "log" },
+};
+
+function chatModeOf(mode: SessionPermissionMode): ChatMode {
+  switch (mode) {
+    case "bypass":
+      return "bypass";
+    case "plan":
+    case "readOnly":
+      return "plan";
+    case "ask":
+    case "acceptEdits":
+      return "ask";
+  }
+}
 
 export function ChatComposer(props: {
   readonly errorText: string | undefined;
@@ -23,6 +60,8 @@ export function ChatComposer(props: {
   readonly attachedFiles: readonly ComposerFile[];
   readonly onRemoveAttachment: (path: string) => void;
   readonly onPickAttachment: () => void;
+  /** Files pasted into the box (images are kept and sent along). */
+  readonly onPasteFiles: (files: readonly File[]) => void;
   readonly draft: string;
   readonly onDraftChange: (value: string) => void;
   readonly canSend: boolean;
@@ -47,7 +86,64 @@ export function ChatComposer(props: {
   readonly telemetry: ChatTelemetry;
   readonly telemetryOpen: boolean;
   readonly onTelemetryOpenChange: (open: boolean) => void;
+  readonly permissionMode: SessionPermissionMode;
+  readonly onSelectPermissionMode: (mode: SessionPermissionMode) => void;
+  readonly commands: readonly SessionSlashCommand[];
+  readonly onSlashAction: (action: SlashAction) => void;
 }) {
+  const modelMenuOpen = signal(false);
+  const chatMode = computed(() => chatModeOf(props.permissionMode));
+  const slashText = computed(() => slashQuery(props.draft));
+  const slashOptions = computed((): readonly SlashItem[] => {
+    const query = slashText();
+    return query === undefined ? [] : slashItems(props.commands, query);
+  });
+  const slashOpen = computed(() => props.composerFocused && slashText() !== undefined);
+  const slashActive = signal(0);
+  effect(() => {
+    slashText();
+    slashActive.set(0);
+  });
+  const pickSlash = (item: SlashItem) => {
+    if (item.action === undefined) {
+      props.onDraftChange(`/${item.name} `);
+      return;
+    }
+    props.onDraftChange("");
+    if (item.action === "model") modelMenuOpen.set(true);
+    else props.onSlashAction(item.action);
+  };
+  const moveSlash = (step: number) => {
+    const count = untracked(slashOptions).length;
+    if (count === 0) return;
+    slashActive.set((untracked(slashActive) + step + count) % count);
+  };
+  effect(() => {
+    if (!slashOpen()) return;
+    return keymap.bind(
+      {
+        up: () => moveSlash(-1),
+        down: () => moveSlash(1),
+        tab: () => {
+          const item = untracked(slashOptions).at(untracked(slashActive));
+          if (item !== undefined) pickSlash(item);
+        },
+        escape: () => props.onDraftChange(""),
+      },
+      { when: "always" },
+    );
+  });
+  /** Enter picks the highlighted command while the menu is open, else sends. */
+  const submit = () => {
+    if (untracked(slashOpen)) {
+      const item = untracked(slashOptions).at(untracked(slashActive));
+      if (item !== undefined) {
+        pickSlash(item);
+        return;
+      }
+    }
+    props.onSend();
+  };
   const runtimeOptions = computed((): readonly { value: string; label: string; disabled?: boolean }[] =>
     props.runtimes.map((r) => ({ value: r.id, label: r.name, disabled: !r.available })),
   );
@@ -70,6 +166,9 @@ export function ChatComposer(props: {
       <If when={props.latestTodos}>{(todo) => <TodoProgressPanel checklist={todo()} working={props.effectivePhase === "working"} />}</If>
 
       <View testID="chat-composer-card" class={`rounded-xl border bg-page ${props.composerFocused ? "border-focus" : "border-line"}`}>
+        <If when={slashOpen()}>
+          <SlashMenu items={slashOptions()} active={slashActive()} onPick={pickSlash} />
+        </If>
         <If when={props.attachedFiles.length > 0}>
           <View testID="chat-composer-attachments" class="flex-row flex-wrap items-center gap-1.5 border-b border-line px-3 pt-2.5 pb-2">
             <Each of={props.attachedFiles} key={(f) => f.path}>
@@ -79,9 +178,16 @@ export function ChatComposer(props: {
                   tooltip={<Bubble text={file().path} />}
                   class="h-6 max-w-44 flex-row items-center gap-1.5 rounded-md border border-line bg-side pr-1 pl-2"
                 >
-                  <View class="shrink-0">
-                    <Icon name={file().mime.startsWith("image/") ? "media" : "file"} size={12} tone="muted" />
-                  </View>
+                  <If
+                    when={file().attachmentId}
+                    else={
+                      <View class="shrink-0">
+                        <Icon name={file().mime.startsWith("image/") ? "media" : "file"} size={12} tone="muted" />
+                      </View>
+                    }
+                  >
+                    {(id) => <AttachmentThumbs ids={[id()]} size={18} />}
+                  </If>
                   <Text class="min-w-0 shrink truncate font-mono text-2xs text-ink">{file().name}</Text>
                   <View
                     role="button"
@@ -112,7 +218,8 @@ export function ChatComposer(props: {
           }
           value={props.draft}
           onChange={(e) => props.onDraftChange(e.value)}
-          onSubmit={props.onSend}
+          onSubmit={submit}
+          onPaste={(e) => props.onPasteFiles(e.files ?? [])}
           onFocus={() => props.onComposerFocusChange(true)}
           onBlur={() => props.onComposerFocusChange(false)}
           class="max-h-36 min-h-12 w-full px-3 pt-2.5 pb-1 text-sm text-ink placeholder:text-faint"
@@ -132,6 +239,8 @@ export function ChatComposer(props: {
             </View>
 
             <Menu
+              open={modelMenuOpen()}
+              onOpenChange={(e) => modelMenuOpen.set(e.open)}
               placement="top"
               align="start"
               offset={6}
@@ -223,6 +332,47 @@ export function ChatComposer(props: {
                 </Each>
               </Menu>
             </If>
+
+            <Menu
+              placement="top"
+              align="start"
+              offset={6}
+              popupClass={composerMenuClass}
+              popupStartingClass={popupTransition("opacity-0")}
+              popupEndingClass={popupTransition("opacity-0")}
+              trigger={
+                <View
+                  testID="chat-permission-mode"
+                  accessibilityLabel={t("web.shell.chat.permissionMode")}
+                  tooltip={<Bubble text={modeWords[chatMode()].hint()} />}
+                  class="h-7 shrink-0 flex-row items-center gap-1 rounded-md px-2 hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <Icon name={modeWords[chatMode()].icon} size={12} tone="faint" />
+                  <Text class="text-xs font-medium text-muted">{modeWords[chatMode()].label()}</Text>
+                  <View class="shrink-0" style={{ transform: [{ rotate: "90deg" }] }}>
+                    <Icon name="expand" size={9} tone="faint" />
+                  </View>
+                </View>
+              }
+            >
+              <Each of={CHAT_MODES} key={(mode) => mode}>
+                {(mode) => (
+                  <MenuItem
+                    testID={`chat-permission-mode-${mode()}`}
+                    onSelect={() => props.onSelectPermissionMode(mode())}
+                    class="flex-row items-start gap-2 rounded-md px-2 py-1.5 hover:bg-hover focus:bg-hover"
+                  >
+                    <View class="min-w-0 flex-1 gap-0.5">
+                      <Text class="text-xs text-ink">{modeWords[mode()].label()}</Text>
+                      <Text class="text-2xs text-muted">{modeWords[mode()].hint()}</Text>
+                    </View>
+                    <If when={chatMode() === mode()}>
+                      <Icon name="check" size={12} tone="accent" />
+                    </If>
+                  </MenuItem>
+                )}
+              </Each>
+            </Menu>
           </View>
 
           <View class="shrink-0 flex-row items-center gap-1">

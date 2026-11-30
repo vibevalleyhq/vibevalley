@@ -30,7 +30,7 @@ import { api, reasonOf } from "../../infra/api";
 import { Keyed, variant } from "../../infra/base/dom";
 import { momentText, wallClockText } from "../../infra/base/format";
 import { useSessionsSlice } from "../../infra/frame";
-import { ready, runtimesQuery, useQueryClient, useRuntimes } from "../../infra/query";
+import { ready, runtimesQuery, useQueryClient, useRuntimes, useSettings } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
@@ -79,12 +79,12 @@ const statusOf = (entry: MachineRuntimeEntry): string => {
   }
 };
 
-const compactStatusOf = (entry: MachineRuntimeEntry): string => {
+/** A list row's right column says only the version (the built-in engine's is the app's); its dot says the status. */
+const versionOf = (entry: MachineRuntimeEntry, appVersion: string | undefined): string => {
   const r = entry.info;
-  if (r?.installation.status === "available" && r.settings.enabled && r.installation.version) {
-    return compactVersion(r.installation.version);
-  }
-  return statusOf(entry);
+  if (!r) return appVersion ? compactVersion(appVersion) : "";
+  const i = r.installation;
+  return i.status === "available" && i.version ? compactVersion(i.version) : "";
 };
 
 type HeroStatus = { readonly label: string; readonly box: string; readonly text: string; readonly dot: DotTone };
@@ -438,6 +438,8 @@ function RuntimesSidebar(props: {
   onCollapse: () => void;
   onRefreshAll: () => void;
 }) {
+  const settings = useSettings();
+  const appVersion = () => ready(settings, undefined)?.version;
   return (
     <View testID="runtimes-sidebar" accessibilityLabel={t("web.base.place.runtimes.label")} class="h-full w-64 shrink-0 border-r border-line bg-side">
       <View testID="runtimes-sidebar-head" desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center gap-1.5 border-b border-line px-3">
@@ -519,7 +521,7 @@ function RuntimesSidebar(props: {
                               {entry().label}
                             </Text>
                             <View class="min-w-0 shrink-0 flex-row items-center justify-end gap-1.5">
-                              <Text class="max-w-16 truncate text-2xs tabular-nums text-faint">{compactStatusOf(entry())}</Text>
+                              <Text class="max-w-16 truncate text-2xs tabular-nums text-faint">{versionOf(entry(), appVersion())}</Text>
                               <View class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(entry())}`} />
                             </View>
                           </A>
@@ -586,7 +588,7 @@ function RuntimeWorkspace(props: {
   };
 
   return (
-    <View testID="runtime-detail" class="w-full max-w-195 gap-6">
+    <View testID="runtime-detail" class="mx-auto w-full max-w-195 gap-6">
       {/* Linear hero header */}
       <View class="flex-row items-start justify-between gap-4">
         <View class="min-w-0 flex-1 flex-row items-start gap-3.5">

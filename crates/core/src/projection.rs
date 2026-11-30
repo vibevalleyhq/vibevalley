@@ -885,6 +885,7 @@ mod tests {
             permission: None,
             interaction: None,
             interaction_resolution: None,
+            attachments: None,
         };
 
         assert_eq!(fold_session_telemetry(&[base_event(1, SessionEventType::UserMessage)]), None);
@@ -898,6 +899,7 @@ mod tests {
             reasoning: Some(300),
             context_used: Some(14_000),
             context_window: Some(200_000),
+            cost_micros: None,
         });
         let retry = base_event(3, SessionEventType::LlmRetry);
         let err = base_event(4, SessionEventType::RunError);
@@ -910,6 +912,7 @@ mod tests {
             reasoning: Some(200),
             context_used: Some(32_000),
             context_window: Some(200_000),
+            cost_micros: None,
         });
 
         let got = fold_session_telemetry(&[u1, retry, err, u2]).expect("telemetry");

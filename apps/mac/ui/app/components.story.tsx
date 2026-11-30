@@ -20,6 +20,7 @@ import { KeyField } from "../design/KeyField";
 import { ListCard, ListRow, PageBody, Toggle } from "../design/layout";
 import { Markdown } from "../design/Markdown";
 import { MoreMenu } from "../design/MoreMenu";
+import { PathText } from "../design/PathText";
 import { Segmented } from "../design/Segmented";
 import { labelWithKeys } from "../design/shortcuts";
 import { openShortcutSheet, ShortcutSheet } from "../design/ShortcutSheet";
@@ -277,6 +278,10 @@ function ComponentBench() {
             <ListRow to="/row-b" item="row-b" title="普通条目" line="透明边框保持对齐" />
           </ListCard>
         </PageBody>
+
+        <View class="w-48">
+          <PathText testid="comp-path" path="/Users/someone/projects/vibevalley/crates/server" />
+        </View>
 
         <View class="gap-2">
           <Field label="名称输入" hint="用于验证受控输入">

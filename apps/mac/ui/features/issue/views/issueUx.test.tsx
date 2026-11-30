@@ -3,7 +3,17 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Agent, DocView, Issue, IssueId, Note, Session, SessionId, SliceBundle } from "@vibevalley/protocol";
+import {
+  DEFAULT_ORCHESTRATOR,
+  type Agent,
+  type DocView,
+  type Issue,
+  type IssueId,
+  type Note,
+  type Session,
+  type SessionId,
+  type SliceBundle,
+} from "@vibevalley/protocol";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { sampleBoardSlice } from "../../../fixtures/board";
@@ -297,6 +307,7 @@ test("Board uses professional PM lane labels without concurrency badge, renders 
         laneCounts: { backlog: 2, todo: 0, inProgress: 0, inReview: 0, done: 0, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: {
           [compareIssue.id]: {
             lane: "backlog",
@@ -663,7 +674,8 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
   await app.press("text:+3d");
   await fake.pumpUntil(app, () => app.count("id:issue-new-dates") === 1);
 
-  expect(app.shows(`id:issue-new-status >> text:${t("shared.status.backlog")}`)).toBe(true);
+  // Opened from the todo lane, so the lane's status is preset.
+  expect(app.shows(`id:issue-new-status >> text:${t("shared.status.todo")}`)).toBe(true);
   await app.press("id:issue-new-priority-trigger");
   await fake.pumpUntil(app, () => app.count(`text:${t("shared.priority.high")}`) >= 1);
   await app.press(`text:${t("shared.priority.high")}`);
@@ -683,13 +695,13 @@ test("Issue DB-backed pickers (NewIssue repo/helper and ParentPicker) filter via
   });
   expect((createdCall?.payload as { startAt?: number } | undefined)?.startAt).toBeGreaterThan(0);
 
-  // TodoDetail: ParentPicker is searchable while status/priority/deliver remain non-searchable enum dropdowns.
+  // TodoDetail: ParentPicker and status (typed to filter, keyboard-first) are searchable; priority/deliver stay plain enum dropdowns.
   await app.host.send("route", `/issues/${targetIssue.id}`);
   await fake.pumpUntil(app, () => app.count("id:issue-parent-picker") === 1);
 
   await app.press("id:todo-status-trigger");
   await fake.pump(app);
-  expect(app.count("id:todo-status-search")).toBe(0);
+  expect(app.count("id:todo-status-search")).toBe(1);
   await app.keyboard.press("escape");
 
   await app.press("id:issue-priority-trigger");
@@ -1055,6 +1067,7 @@ test("BlockedByPicker edits blockedBy with cycle-safe options and clickable Bloc
         laneCounts: { backlog: 1, todo: 1, inProgress: 1, inReview: 0, done: 0, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: {
           [blockerA.id]: { lane: "todo", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: spanA },
           [blockedB.id]: { lane: "backlog", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: spanB },
@@ -1414,6 +1427,7 @@ test("Unified DisplayMenu toggles density, field visibility, persistence, and re
         laneCounts: { backlog: 0, todo: 1, inProgress: 0, inReview: 0, done: 1, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: {
           [cardIssue.id]: {
             lane: "todo",
@@ -1771,4 +1785,42 @@ test("IssueDetail keeps close in the top bar's more menu, shows the parent in th
   const crumb = child.app.layout("id:parent-issue")!;
   const number = child.app.layout("id:issue-copy-id")!;
   expect(crumb.x + crumb.width).toBeLessThanOrEqual(number.x);
+});
+
+test("orchestrator detail shows its status once and puts discarding in the more menu behind a confirm", async () => {
+  setLocale("zh");
+  const orch = makeIssueFixture({
+    id: "i-orch",
+    number: 77,
+    title: "Morning digest",
+    status: "in_review",
+    assignments: [{ id: "assign-orch", issue: "i-orch" as IssueId, agent: DEFAULT_ORCHESTRATOR, assignedAt: SCENARIO_NOW - 60_000, executions: [] }],
+    stage: {
+      state: "reviewing",
+      acts: [
+        { act: "complete", does: "move", status: "done", words: "none" },
+        { act: "close", does: "move", status: "canceled", words: "none" },
+      ],
+      lead: "complete",
+    },
+  });
+  const state: SliceBundle = { ...scenarios.typical.state, board: sampleBoardSlice([orch], 9) };
+  const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: "/issues/i-orch", locale: "zh" });
+  const app = await open("../../../app/main.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:issue-orchestrator") === 1);
+  expect(app.count("id:issue-inspector >> id:readonly-value")).toBeGreaterThan(0);
+  expect(app.shows(`id:issue-inspector >> text:${t("shared.act.close")}`)).toBe(false);
+
+  await app.press("id:issue-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:issue-discard") === 1);
+  await app.press("id:issue-discard");
+  await fake.pumpUntil(app, () => app.shows(`text:${t("web.issue.detail.discardQuestion", { n: 77 })}`));
+  expect(fake.calls.some((c) => c.op === "issue.status.update")).toBe(false);
 });

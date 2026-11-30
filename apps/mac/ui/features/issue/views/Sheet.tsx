@@ -1,4 +1,4 @@
-import { Clipboard, context, effect, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { Clipboard, context, effect, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -9,7 +9,6 @@ import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { motionClass, popupTransition } from "../../../design/motion";
-import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
@@ -381,30 +380,6 @@ export function SheetLabel(props: { first?: boolean; divider?: boolean; children
   );
 }
 
-const stagePillStyles: Record<Tone, { bgClass: string; bgStyle?: () => string; textClass: string }> = {
-  leaf: { bgClass: "bg-ok-soft", textClass: "text-ok-ink" },
-  berry: { bgClass: "bg-bad-soft", textClass: "text-berry" },
-  wheat: { bgClass: "bg-warn-soft", textClass: "text-warn-ink" },
-  water: { bgClass: "", bgStyle: () => mix("water", 0.14), textClass: "text-water" },
-  muted: { bgClass: "bg-hover", textClass: "text-muted" },
-  faint: { bgClass: "bg-hover", textClass: "text-muted" },
-};
-
-/** Semantic stage badge: colored dot + stage label inside a soft rounded pill. */
-export function StagePill(props: { tone: Tone; label: string }) {
-  const look = () => stagePillStyles[props.tone];
-  const bgStyle = () => {
-    const bg = look().bgStyle;
-    return bg ? { backgroundColor: bg() } : undefined;
-  };
-  return (
-    <View class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-2.5 py-0.5 ${look().bgClass}`} style={bgStyle()}>
-      <Dot tone={props.tone} size={7} ring={false} />
-      <Text class={`text-xs font-semibold ${look().textClass}`}>{props.label}</Text>
-    </View>
-  );
-}
-
 /** A tinted box: the status, a conflict, nothing to merge. */
 export function Note(props: { tone?: Tone | undefined; children: JSX.Element; class?: string | undefined }) {
   return (
@@ -431,10 +406,44 @@ export function Pick<V extends string>(props: {
   emptyText?: string | undefined;
   /** The same mark the board shows for the value. */
   optionMark?: ((value: V) => JSX.Element) | undefined;
+  /** While open, 1–9 choose the option at that place. */
+  numberKeys?: boolean | undefined;
+  /** A key that opens it from anywhere on the page while nothing is being typed (`s` for status). */
+  openKey?: string | undefined;
 }) {
   const shown = () => props.options.find((o) => o.value === props.value)?.label ?? props.placeholder ?? "";
   const known = (v: string): v is V => props.options.some((o) => o.value === v);
   const markOf = (v: string) => (known(v) ? props.optionMark?.(v) : undefined);
+  // Open as the select reports it; `forced` holds it open only after the key opened it, so presses stay the select's own.
+  const open = signal(false);
+  const forced = signal(false);
+  const numberOf = (v: string) => {
+    const at = props.options.findIndex((o) => o.value === v);
+    return at >= 0 && at < 9 ? at + 1 : undefined;
+  };
+  effect(() => {
+    const key = props.openKey;
+    if (key === undefined || props.disabled === true) return;
+    // Over the focused view: after Escape the focus is back on the select's trigger, whose own typeahead would eat the key.
+    return keymap.bind(key, () => forced.set(true), { when: "notEditing", overFocused: true });
+  });
+  effect(() => {
+    if (!(open() || forced()) || props.numberKeys !== true) return;
+    const count = Math.min(
+      9,
+      untracked(() => props.options.length),
+    );
+    const bindings: Record<string, () => void> = {};
+    for (let n = 1; n <= count; n++) {
+      bindings[String(n)] = () => {
+        const option = untracked(() => props.options[n - 1]);
+        open.set(false);
+        forced.set(false);
+        if (option !== undefined && option.value !== untracked(() => props.value)) props.onChange(option.value);
+      };
+    }
+    return keymap.bind(bindings, { when: "always", overFocused: true });
+  });
   return (
     <If
       when={props.disabled === true}
@@ -452,6 +461,11 @@ export function Pick<V extends string>(props: {
           searchable={props.searchable}
           searchPlaceholder={props.searchPlaceholder}
           emptyText={props.emptyText}
+          open={forced() ? true : undefined}
+          onOpenChange={(next) => {
+            open.set(next);
+            if (!next) forced.set(false);
+          }}
           renderOption={
             props.optionMark === undefined
               ? undefined
@@ -459,6 +473,9 @@ export function Pick<V extends string>(props: {
                   <View class="min-w-0 flex-1 flex-row items-center gap-2">
                     <View class="w-4 shrink-0 items-center justify-center">{markOf(entry.value)}</View>
                     <Text class="min-w-0 flex-1 truncate text-sm text-ink group-selected:font-medium">{entry.title}</Text>
+                    <If when={props.numberKeys === true ? numberOf(entry.value) : undefined}>
+                      {(n) => <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(n())}</Text>}
+                    </If>
                   </View>
                 )
           }

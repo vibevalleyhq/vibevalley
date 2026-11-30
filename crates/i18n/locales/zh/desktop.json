@@ -3,6 +3,16 @@
   "quit": "退出",
   "waiting": "{n} 等你",
   "working": "{n} 在干",
+  "palette": {
+    "context": {
+      "group": "此页",
+      "newIssue": "新建工单",
+      "listView": "切到列表视图",
+      "boardView": "切到看板视图",
+      "review": "只看待验收",
+      "mine": "只看我负责的"
+    }
+  },
   "menu": {
     "about": "关于 {app}",
     "settings": "设置…",

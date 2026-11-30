@@ -19,7 +19,10 @@
     "notWorkspace": "Session is not a project chat",
     "emptyMessage": "Message cannot be empty",
     "notLive": "Session is not currently live",
-    "interactionDecisionRequired": "Choose an option, enter custom text, or cancel"
+    "interactionDecisionRequired": "Choose an option, enter custom text, or cancel",
+    "planProposed": "Proposed a plan for your approval",
+    "configRefused": "The environment did not switch: {why}",
+    "configBusy": "This environment restarts to change its configuration; change it after this turn ends"
   },
   "compact": {
     "empty": "Session has not started a durable conversation yet",

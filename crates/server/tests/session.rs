@@ -122,7 +122,7 @@ fn a_log_is_kept_read_back_and_only_grows() {
     let tr = Trajectory::open(ctx.clone());
     tr.with_log("w1", |j| {
         j.run_started("r7");
-        j.asked("加分页", &[]);
+        j.asked("加分页", vec![], &[]);
         bash(j, "c1", "ls", Some("{}"), &[]);
         j.tool_ended("c1", "a\nb", true, &[]);
         j.run_ended("r7", vibevalley_protocol::Outcome::Completed);
@@ -304,6 +304,7 @@ fn session_telemetry_rolls_up_without_migrations() {
                     reasoning: Some(100),
                     context_used: Some(42_000),
                     context_window: Some(128_000),
+                    cost_micros: None,
                 },
                 &[],
             );

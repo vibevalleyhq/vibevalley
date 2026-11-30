@@ -777,7 +777,8 @@ fn teammate_codes_external_registration_and_non_dispatch() {
     );
     let owned_issue: vibevalley_protocol::Issue = serde_json::from_value(owned.data.expect("owner issue ok")).unwrap();
     assert_eq!(owned_issue.owner, Some(ActorRef::Agent { id: "antigravity-ide".into() }));
-    let move_err = router.call_as(
+    // regression: todo is a plain lane move for an issue an external teammate owns; nothing is dispatched.
+    let moved = router.call_as(
         Caller::User,
         "issue.status.update",
         serde_json::to_value(IssueStatusUpdateInput {
@@ -792,7 +793,10 @@ fn teammate_codes_external_registration_and_non_dispatch() {
         })
         .unwrap(),
     );
-    assert_eq!(move_err.biz_code, BizCode::IssueRefused.code());
+    assert_eq!(moved.biz_code, 0, "{}", moved.message);
+    let moved: vibevalley_protocol::Issue = serde_json::from_value(moved.data.expect("moved issue")).unwrap();
+    assert_eq!(moved.status, vibevalley_protocol::IssueStatus::Todo);
+    assert!(!moved.was_sent(), "an external owner's issue is not dispatched");
 
     let created_note = router.call_as(
         Caller::User,

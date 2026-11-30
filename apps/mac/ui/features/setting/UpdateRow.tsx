@@ -4,6 +4,7 @@ import { t } from "@vibevalley/i18n";
 import type { HostCommandLineState, UpdateState } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { ConfirmButton } from "../../design/ConfirmButton";
 import { SettingRow } from "../../design/domain/settings";
 import { Icon } from "../../design/Icon";
 import { OutLink } from "../../design/IconButton";
@@ -340,10 +341,21 @@ export function useCommandLine() {
       (s) => setState(() => s),
       (e: unknown) => toast(reasonOf(e), "bad"),
     );
-  return { state, install: () => act(() => cli?.install()), remove: () => act(() => cli?.remove()) };
+  return {
+    state,
+    install: () => act(() => cli?.install()),
+    remove: () => act(() => cli?.remove()),
+    replace: () => act(() => cli?.replace()),
+  };
 }
 
-export function CommandLineRow(props: { state: Accessor<HostCommandLineState | undefined>; onInstall: () => void; onRemove: () => void; last?: boolean }) {
+export function CommandLineRow(props: {
+  state: Accessor<HostCommandLineState | undefined>;
+  onInstall: () => void;
+  onRemove: () => void;
+  onReplace: () => void;
+  last?: boolean;
+}) {
   const reveal = currentHost().reveal;
   const hint = (s: HostCommandLineState) =>
     s.taken
@@ -377,6 +389,15 @@ export function CommandLineRow(props: { state: Accessor<HostCommandLineState | u
                     </Button>
                   )}
                 </If>
+                <ConfirmButton
+                  tone="danger"
+                  label={t("web.setting.about.cliReplace")}
+                  question={t("web.setting.about.cliReplaceQuestion")}
+                  consequences={[t("web.setting.about.cliReplaceConsequence", { link: s().link })]}
+                  confirm={t("web.setting.about.cliReplace")}
+                  testid="cli-replace"
+                  onConfirm={props.onReplace}
+                />
               </>
             </If>
           }

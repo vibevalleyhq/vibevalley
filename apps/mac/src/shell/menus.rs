@@ -157,6 +157,31 @@ pub fn bind_keys(cx: &mut gpui::App) {
     update_menus(cx);
 }
 
+/// The page the workbench shows (`route`) adds what can be done on it, as routes, first in the palette.
+pub(super) fn context_palette_commands(route: Option<&str>) -> Vec<HostPaletteItem> {
+    let path = route.unwrap_or("").split(['?', '#']).next().unwrap_or("");
+    if path != "/issues" {
+        return Vec::new();
+    }
+    let group = vibevalley_i18n::t("desktop.palette.context.group", &[]);
+    let cmd = |target: &str, key: &str, shortcut: Option<&str>| {
+        HostPaletteItem::Command(HostPaletteCommand {
+            id: format!("route:{target}"),
+            label: vibevalley_i18n::t(key, &[]),
+            detail: Some(target.to_string()),
+            group: group.clone(),
+            shortcut: shortcut.map(str::to_string),
+        })
+    };
+    vec![
+        cmd("/issues/new", "desktop.palette.context.newIssue", Some("c")),
+        cmd("/issues?view=list", "desktop.palette.context.listView", None),
+        cmd("/issues?view=board", "desktop.palette.context.boardView", None),
+        cmd("/issues?scope=review", "desktop.palette.context.review", None),
+        cmd("/issues?owner=me", "desktop.palette.context.mine", None),
+    ]
+}
+
 pub(super) fn shell_palette_commands() -> Vec<HostPaletteItem> {
     let cmd = |id: &str, label: &str, detail: &str, group: &str, shortcut: Option<&str>| {
         HostPaletteItem::Command(HostPaletteCommand {

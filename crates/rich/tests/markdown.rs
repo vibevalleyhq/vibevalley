@@ -88,7 +88,7 @@ fn markdown_options_and_extensions_preserve_incremental_streaming() {
 
 #[test]
 fn inline_patterns_match_issues_and_mentions_while_skipping_code_and_links() {
-    let md = "Fix #12, (#34) and #56 #78 with @alice and (@bob_2).\n\n\
+    let md = "Fix #12, (#34) and #56 #78 with @alice and (@bob_2), @agent:laozhou.\n\n\
               Ignore foo#99, #12abc, email@example.com, `#404 @ghost`, and [link #500](https://example.com/#600).\n\n\
               ```rust\nlet x = \"#700 @nobody\";\n```";
 
@@ -107,7 +107,7 @@ fn inline_patterns_match_issues_and_mentions_while_skipping_code_and_links() {
         .filter(|n| CustomNodeKind::parse(&n.name) == Some(CustomNodeKind::Mention))
         .filter_map(|n| n.attributes.get("2").map(String::as_str))
         .collect();
-    assert_eq!(mentions, vec!["alice", "bob_2"]);
+    assert_eq!(mentions, vec!["alice", "bob_2", "agent:laozhou"]);
 
     // Mentions disabled -> zero mention custom nodes.
     let doc_no_mentions = parse_vv_markdown(md, false, false);

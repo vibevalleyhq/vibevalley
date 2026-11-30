@@ -25,9 +25,33 @@ use super::until;
 #[derive(Debug, Clone)]
 enum MockTurn {
     EchoUsage(Usage),
-    NeedPermission { request_id: String },
-    BypassPermAndInteraction { perm_id: String, interaction_id: String },
+    NeedPermission {
+        request_id: String,
+    },
+    BypassPermAndInteraction {
+        perm_id: String,
+        interaction_id: String,
+    },
     HoldUntilAbort,
+    /// Plan mode: proposes a plan; approval switches the mode back and ends the turn.
+    ProposePlan {
+        request_id: String,
+    },
+    /// A multi-select question, answered with several options.
+    AskToppings {
+        request_id: String,
+    },
+    /// Reads an image (its result carries it), a hook blocks a command, and the turn reports its cost.
+    ImageHookCost,
+}
+
+/// How the mock answers `set_config`.
+#[derive(Debug, Clone, Default)]
+enum ConfigReply {
+    #[default]
+    Applied,
+    Unsupported,
+    Refused(String),
 }
 
 #[derive(Default)]
@@ -43,6 +67,8 @@ struct MockLog {
 
 struct MockRuntime {
     id: String,
+    commands: Vec<vibevalley_runtime::oar::SlashCommand>,
+    config_reply: Arc<Mutex<ConfigReply>>,
     turns: Arc<Mutex<VecDeque<MockTurn>>>,
     log: Arc<Mutex<MockLog>>,
     title: Arc<Mutex<Option<String>>>,
@@ -52,9 +78,15 @@ struct MockRuntime {
 
 impl MockRuntime {
     fn new(id: &str, turns: Vec<MockTurn>) -> (Arc<Self>, Arc<Mutex<MockLog>>) {
+        Self::with_commands(id, turns, vec![])
+    }
+
+    fn with_commands(id: &str, turns: Vec<MockTurn>, commands: Vec<vibevalley_runtime::oar::SlashCommand>) -> (Arc<Self>, Arc<Mutex<MockLog>>) {
         let log = Arc::new(Mutex::new(MockLog::default()));
         let rt = Arc::new(Self {
             id: id.into(),
+            commands,
+            config_reply: Arc::new(Mutex::new(ConfigReply::default())),
             turns: Arc::new(Mutex::new(turns.into())),
             log: log.clone(),
             title: Arc::new(Mutex::new(None)),
@@ -128,6 +160,7 @@ impl Runtime for MockRuntime {
                 history: Mutex::new(vec![]),
                 subs: Mutex::new(vec![]),
                 turns: self.turns.clone(),
+                config_reply: self.config_reply.clone(),
                 log: self.log.clone(),
                 perm_waiter: Mutex::new(None),
                 inter_waiter: Mutex::new(None),
@@ -141,6 +174,11 @@ impl Runtime for MockRuntime {
                 session_id: vendor_id,
                 model: opts.model,
             });
+            if !self.commands.is_empty() {
+                sess.emit(EventKind::CommandsAvailable {
+                    commands: self.commands.clone(),
+                });
+            }
             Ok(sess as Arc<dyn Session>)
         })
     }
@@ -153,6 +191,7 @@ struct MockSession {
     history: Mutex<Vec<Event>>,
     subs: Mutex<Vec<tokio::sync::mpsc::Sender<Event>>>,
     turns: Arc<Mutex<VecDeque<MockTurn>>>,
+    config_reply: Arc<Mutex<ConfigReply>>,
     log: Arc<Mutex<MockLog>>,
     perm_waiter: Mutex<Option<(String, tokio::sync::oneshot::Sender<PermissionDecision>)>>,
     inter_waiter: Mutex<Option<(String, tokio::sync::oneshot::Sender<InteractionDecision>)>>,
@@ -377,6 +416,8 @@ impl Session for MockSession {
                                         },
                                     ],
                                     allow_custom: true,
+                                    header: None,
+                                    multi_select: false,
                                 },
                             );
                             if let Ok(Ok(i_dec)) = tokio::time::timeout(Duration::from_secs(10), irx).await {
@@ -397,6 +438,121 @@ impl Session for MockSession {
                                 );
                             }
                         }
+                    });
+                }
+                MockTurn::ProposePlan { request_id } => {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    *self.perm_waiter.lock().unwrap() = Some((request_id.clone(), tx));
+                    self.emit(EventKind::PlanProposed {
+                        request_id: request_id.clone(),
+                        plan: "# Plan\n\n1. Write hello.txt".into(),
+                    });
+                    let subs = self.subs.lock().unwrap().clone();
+                    tokio::spawn(async move {
+                        if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
+                            let approved = !matches!(decision, PermissionDecision::Deny { .. });
+                            let mut kinds = vec![EventKind::PermissionResolved { request_id, decision }];
+                            if approved {
+                                kinds.push(EventKind::PermissionModeChanged { mode: PermissionMode::Bypass });
+                            }
+                            kinds.push(EventKind::TurnFinished {
+                                reason: StopReason::Completed,
+                                usage: Usage::default(),
+                            });
+                            for (idx, kind) in kinds.into_iter().enumerate() {
+                                let ev = Event {
+                                    seq: 400 + idx as u64,
+                                    agent_path: vec![],
+                                    at_ms: 1_700_000_000_000,
+                                    kind,
+                                };
+                                for s in &subs {
+                                    let _ = s.try_send(ev.clone());
+                                }
+                            }
+                        }
+                    });
+                }
+                MockTurn::AskToppings { request_id } => {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    *self.inter_waiter.lock().unwrap() = Some((request_id.clone(), tx));
+                    let option = |id: &str, label: &str| InteractionOption {
+                        id: id.into(),
+                        label: label.into(),
+                        description: None,
+                        kind: None,
+                        warning: None,
+                    };
+                    self.emit(EventKind::InteractionRequested {
+                        request_id: request_id.clone(),
+                        question: "Which toppings do you want?".into(),
+                        options: vec![option("o0", "Cheese"), option("o1", "Olives"), option("o2", "Ham")],
+                        allow_custom: true,
+                        header: Some("Toppings".into()),
+                        multi_select: true,
+                    });
+                    let subs = self.subs.lock().unwrap().clone();
+                    tokio::spawn(async move {
+                        if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
+                            for (idx, kind) in [
+                                EventKind::InteractionResolved { request_id, decision },
+                                EventKind::ContextCompacted {
+                                    trigger: "auto".into(),
+                                    tokens_before: Some(30_000),
+                                    tokens_after: Some(12_000),
+                                },
+                                EventKind::TurnFinished {
+                                    reason: StopReason::Completed,
+                                    usage: Usage::default(),
+                                },
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                let ev = Event {
+                                    seq: 500 + idx as u64,
+                                    agent_path: vec![],
+                                    at_ms: 1_700_000_000_000,
+                                    kind,
+                                };
+                                for s in &subs {
+                                    let _ = s.try_send(ev.clone());
+                                }
+                            }
+                        }
+                    });
+                }
+                MockTurn::ImageHookCost => {
+                    self.emit(EventKind::ToolCallStarted {
+                        id: "read-1".into(),
+                        name: "Read".into(),
+                        input: json!({ "file_path": "dot.png" }),
+                    });
+                    self.emit(EventKind::ToolCallFinished {
+                        id: "read-1".into(),
+                        ok: true,
+                        output: "[image]".into(),
+                    });
+                    self.emit(EventKind::ToolImages {
+                        id: "read-1".into(),
+                        images: vec![vibevalley_runtime::oar::ImageData {
+                            media_type: "image/png".into(),
+                            data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4o6GBFTEMLQkAe3tLAfuiUfAAAAAASUVORK5CYII=".into(),
+                        }],
+                    });
+                    self.emit(EventKind::HookNotice {
+                        hook: "PreToolUse:Bash".into(),
+                        blocked: true,
+                        message: "no shell today".into(),
+                    });
+                    self.emit(EventKind::TurnFinished {
+                        reason: StopReason::Completed,
+                        usage: Usage {
+                            input_tokens: Some(100),
+                            output_tokens: Some(10),
+                            cost_usd: Some(0.0123),
+                            ..Usage::default()
+                        },
                     });
                 }
                 MockTurn::HoldUntilAbort => {
@@ -482,7 +638,14 @@ impl Session for MockSession {
                 .unwrap()
                 .configs
                 .push((model.map(String::from), effort.map(String::from), permission_mode));
-            Ok(())
+            match self.config_reply.lock().unwrap().clone() {
+                ConfigReply::Applied => Ok(()),
+                ConfigReply::Unsupported => Err(vibevalley_runtime::oar::AgentError::Unsupported {
+                    option: "set_config".into(),
+                    reason: "takes it at launch".into(),
+                }),
+                ConfigReply::Refused(why) => Err(vibevalley_runtime::oar::AgentError::Rejected(format!("set_model_failed: {why}"))),
+            }
         })
     }
 
@@ -792,6 +955,192 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     assert_eq!(log2.lock().unwrap().opened[0].permission_mode, PermissionMode::Bypass);
     reopened.router().unsubscribe(sub3);
     vibevalley_runtime::rt::block_on(reopened.close());
+}
+
+#[test]
+fn workspace_plan_mode_multi_select_questions_commands_compaction_and_config_errors_reach_the_chat() {
+    vibevalley_i18n::set_locale("en");
+    let home = tempfile::tempdir().unwrap();
+    let repo_dir = home.path().join("repo");
+    std::fs::create_dir_all(&repo_dir).unwrap();
+    let cwd = repo_dir.to_string_lossy().into_owned();
+    let (rt, log) = MockRuntime::with_commands(
+        "antigravity",
+        vec![
+            MockTurn::ProposePlan { request_id: "plan-1".into() },
+            MockTurn::ProposePlan { request_id: "plan-2".into() },
+            MockTurn::AskToppings { request_id: "ask-1#0".into() },
+        ],
+        vec![vibevalley_runtime::oar::SlashCommand {
+            name: "deploy-check".into(),
+            description: "Run the deploy checklist".into(),
+            argument_hint: "<env>".into(),
+        }],
+    );
+    let config_reply = rt.config_reply.clone();
+    let server = start_with(home.path(), rt);
+    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+
+    let opened = call(
+        "session.openWorkspace",
+        json!({ "runtime": "antigravity", "cwd": cwd, "permissionMode": "plan" }),
+    );
+    assert_eq!(opened.biz_code, 0, "{}", opened.message);
+    let sid = opened.data.unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(log.lock().unwrap().opened[0].permission_mode, PermissionMode::Plan);
+    let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+
+    // The session's commands reach the chat for its `/` menu.
+    let with_commands = recv_until(&mut rx, "state with the session's commands", |v| {
+        v["kind"] == "state" && v["commands"].as_array().is_some_and(|c| !c.is_empty())
+    });
+    assert_eq!(
+        with_commands["commands"][0],
+        json!({ "name": "deploy-check", "description": "Run the deploy checklist", "argumentHint": "<env>" })
+    );
+    assert_eq!(with_commands["permissionMode"], "plan");
+
+    // A plan waits as a plan card; "keep planning" sends the words back.
+    assert_eq!(call("session.send", json!({ "id": sid, "text": "add hello.txt" })).biz_code, 0);
+    let planned = recv_until(&mut rx, "pending plan", |v| {
+        v["kind"] == "state" && v["pendingPermissions"].as_array().is_some_and(|a| a.iter().any(|p| p["requestId"] == "plan-1"))
+    });
+    assert_eq!(planned["pendingPermissions"][0]["plan"], "# Plan\n\n1. Write hello.txt");
+    assert_eq!(planned["pendingPermissions"][0]["tool"], "ExitPlanMode");
+    let kept = call(
+        "session.respondPermission",
+        json!({ "id": sid, "requestId": "plan-1", "decision": "deny", "message": "also add bye.txt" }),
+    );
+    assert_eq!(kept.biz_code, 0, "{}", kept.message);
+    recv_until(&mut rx, "turn 1 done", |v| v["kind"] == "state" && v["session"]["runs"] == 1);
+    assert_eq!(
+        log.lock().unwrap().permissions.last(),
+        Some(&(
+            "plan-1".into(),
+            PermissionDecision::Deny {
+                message: Some("also add bye.txt".into())
+            }
+        ))
+    );
+
+    // Even in bypass a plan is never approved for the user; approving it reports the mode it returns to.
+    assert_eq!(call("session.setConfig", json!({ "id": sid, "permissionMode": "bypass" })).biz_code, 0);
+    assert_eq!(log.lock().unwrap().configs.last(), Some(&(None, None, Some(PermissionMode::Bypass))));
+    assert_eq!(call("session.send", json!({ "id": sid, "text": "again" })).biz_code, 0);
+    recv_until(&mut rx, "second plan pending", |v| {
+        v["kind"] == "state" && v["pendingPermissions"].as_array().is_some_and(|a| a.iter().any(|p| p["requestId"] == "plan-2"))
+    });
+    assert!(!log.lock().unwrap().permissions.iter().any(|(id, _)| id == "plan-2"));
+    assert_eq!(
+        call(
+            "session.respondPermission",
+            json!({ "id": sid, "requestId": "plan-2", "decision": "allowOnce" })
+        )
+        .biz_code,
+        0
+    );
+    recv_until(&mut rx, "approved plan leaves plan mode", |v| {
+        v["kind"] == "state" && v["permissionMode"] == "bypass" && v["session"]["runs"] == 2
+    });
+
+    // A multi-select question answered with several options; the feed shows their labels, then the compaction marker.
+    assert_eq!(call("session.send", json!({ "id": sid, "text": "pizza" })).biz_code, 0);
+    let asked = recv_until(&mut rx, "multi-select question", |v| {
+        v["kind"] == "state" && v["pendingInteractions"].as_array().is_some_and(|a| !a.is_empty())
+    });
+    assert_eq!(asked["pendingInteractions"][0]["multiSelect"], true);
+    assert_eq!(asked["pendingInteractions"][0]["header"], "Toppings");
+    let answered = call(
+        "session.respondInteraction",
+        json!({ "id": sid, "requestId": "ask-1#0", "optionIds": ["o0", "o2"] }),
+    );
+    assert_eq!(answered.biz_code, 0, "{}", answered.message);
+    let resolved = recv_until(&mut rx, "resolution in the feed", |v| {
+        v["kind"] == "event" && v["event"]["type"] == "interaction/resolved"
+    });
+    assert_eq!(resolved["event"]["interactionResolution"]["choice"], "Cheese, Ham");
+    let compacted = recv_until(&mut rx, "compaction marker", |v| {
+        v["kind"] == "event" && v["event"]["type"] == "context/compacted"
+    });
+    assert_eq!(compacted["event"]["text"], "auto");
+    assert_eq!(compacted["event"]["tokens"]["contextUsed"], 12_000);
+    assert_eq!(
+        log.lock().unwrap().interactions.last(),
+        Some(&(
+            "ask-1#0".into(),
+            InteractionDecision::SelectMany {
+                option_ids: vec!["o0".into(), "o2".into()]
+            }
+        ))
+    );
+    recv_until(&mut rx, "turn 3 done", |v| v["kind"] == "state" && v["session"]["runs"] == 3);
+
+    // A refused switch is the user's to see.
+    *config_reply.lock().unwrap() = ConfigReply::Refused("Model 'nope' not found".into());
+    let refused = call("session.setConfig", json!({ "id": sid, "model": "nope" }));
+    assert_eq!(refused.biz_code, BizCode::RuntimeRefused.code());
+    assert!(refused.message.contains("Model 'nope' not found"), "{}", refused.message);
+
+    // A runtime that takes its configuration at launch is restarted on the same conversation.
+    *config_reply.lock().unwrap() = ConfigReply::Unsupported;
+    let opened_before = log.lock().unwrap().opened.len();
+    let relaunched = call("session.setConfig", json!({ "id": sid, "model": "gemini-pro-orchestrator-neon" }));
+    assert_eq!(relaunched.biz_code, 0, "{}", relaunched.message);
+    {
+        let l = log.lock().unwrap();
+        assert_eq!(l.opened.len(), opened_before + 1);
+        let last = l.opened.last().unwrap();
+        assert_eq!(last.model.as_deref(), Some("gemini-pro-orchestrator-neon"));
+        assert_eq!(last.resume.as_deref(), Some("agy-vendor-1"));
+    }
+    server.router().unsubscribe(sub);
+}
+
+#[test]
+fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_chat() {
+    vibevalley_i18n::set_locale("en");
+    let home = tempfile::tempdir().unwrap();
+    let repo_dir = home.path().join("repo");
+    std::fs::create_dir_all(&repo_dir).unwrap();
+    let cwd = repo_dir.to_string_lossy().into_owned();
+    let (rt, log) = MockRuntime::new("antigravity", vec![MockTurn::ImageHookCost]);
+    let server = start_with(home.path(), rt);
+    let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
+    let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd }));
+    assert_eq!(opened.biz_code, 0, "{}", opened.message);
+    let sid = opened.data.unwrap()["id"].as_str().unwrap().to_string();
+    let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+
+    let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfake");
+    let pasted = call("attachment.create", json!({ "name": "paste.png", "type": "image/png", "data": png }))
+        .data
+        .unwrap();
+    let pasted_id = pasted["id"].as_str().unwrap().to_string();
+    let sent = call("session.send", json!({ "id": sid, "text": "what is this?", "attachments": [pasted_id] }));
+    assert_eq!(sent.biz_code, 0, "{}", sent.message);
+    assert!(matches!(log.lock().unwrap().prompts[0][1], ContentBlock::Image { .. }));
+
+    // The message carries the pasted image; the tool's image is kept and put on its result.
+    let asked = recv_until(&mut rx, "user message with its image", |v| {
+        v["kind"] == "event" && v["event"]["type"] == "user/message"
+    });
+    assert_eq!(asked["event"]["attachments"], json!([pasted_id]));
+    let result = recv_until(&mut rx, "tool result with its image", |v| {
+        v["kind"] == "event" && v["event"]["type"] == "tool/result" && v["event"]["attachments"].is_array()
+    });
+    let kept = result["event"]["attachments"][0].as_str().unwrap();
+    assert_ne!(kept, pasted_id);
+    let hook = recv_until(&mut rx, "hook notice", |v| v["kind"] == "event" && v["event"]["type"] == "hook/notice");
+    assert_eq!(hook["event"]["tool"], "PreToolUse:Bash");
+    assert_eq!(hook["event"]["text"], "no shell today");
+    assert_eq!(hook["event"]["ok"], false);
+    let usage = recv_until(&mut rx, "turn usage with its cost", |v| {
+        v["kind"] == "event" && v["event"]["type"] == "llm/usage"
+    });
+    assert_eq!(usage["event"]["tokens"]["costMicros"], 12_300);
+    assert_eq!(usage["delta"]["telemetry"]["costMicros"], 12_300);
+    assert_eq!(usage["delta"]["telemetry"]["lastTurnCostMicros"], 12_300);
+    server.router().unsubscribe(sub);
 }
 
 #[test]

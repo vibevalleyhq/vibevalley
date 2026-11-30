@@ -115,6 +115,7 @@ host_endpoints! {
     CliState "host.cliState" () -> (HostCommandLineState);
     CliInstall "host.cliInstall" () -> (HostCommandLineState);
     CliRemove "host.cliRemove" () -> (HostCommandLineState);
+    CliReplace "host.cliReplace" () -> (HostCommandLineState);
     Font "host.font" (HostFontPayload) -> (HostFontSettings);
     Notify "host.notify" (HostNotifyPayload) -> ();
     Tray "host.tray" (HostTrayPayload) -> ();

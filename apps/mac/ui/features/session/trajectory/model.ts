@@ -92,7 +92,10 @@ export function tagToneOf(step: SessionEvent): TagTone {
     case "run/start":
     case "run/end":
     case "tool/result":
+    case "context/compacted":
       return { bgClass: "bg-hover", text: "text-muted" };
+    case "hook/notice":
+      return { bgClass: "bg-warn-soft", text: "text-warn-ink" };
   }
 }
 

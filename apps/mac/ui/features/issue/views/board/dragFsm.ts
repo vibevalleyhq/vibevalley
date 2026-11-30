@@ -6,6 +6,8 @@ import { type BoardCard, cardMove, type Lane } from "../../model/cards";
 import type { BoardDensity, GroupBy, HierarchyMode, IssueFieldVisibility, Ordering } from "../../model/display";
 
 export const isOrderLane = (lane: Lane) => lane === "backlog" || lane === "todo";
+/** Lanes a new issue may start in from the lane header; closed lanes take only finished work. */
+export const isNewLane = (lane: Lane) => !isClosedIssueStatus(lane);
 
 export interface BoardProps {
   cards: BoardCard[];
@@ -27,8 +29,8 @@ export interface BoardProps {
   onRetry: (card: BoardCard) => void;
   onPutBack: (card: BoardCard) => void;
   onPlace: (card: BoardCard, before: string | undefined) => void;
-  /** The todo lane's placeholder card. */
-  onNew: () => void;
+  /** A new issue, landing in `lane` when started from that lane. */
+  onNew: (lane?: Lane) => void;
   onClearFilter?: (() => void) | undefined;
 }
 

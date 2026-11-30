@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { NOTE_TYPES } from "@vibevalley/protocol";
 
-import { glyphLabelProblems, noteTypeParityProblems, ZH_ASCII_ALLOWLIST, zhUntranslatedProblems } from "./i18n.ts";
+import { glyphLabelProblems, issueStatusNameProblems, noteTypeParityProblems, ZH_ASCII_ALLOWLIST, zhUntranslatedProblems } from "./i18n.ts";
 
 describe("i18n glyph label anti-regression check", () => {
   it("flags leading and trailing glyph icon substitutes in web.* catalogs", () => {
@@ -82,5 +82,15 @@ describe("i18n zh non-acronym ASCII and NoteType parity guards", () => {
     const problems = noteTypeParityProblems("zh", partial);
     expect(problems).toHaveLength(2);
     expect(problems.some((p) => p.includes("web.note.types.media"))).toBe(true);
+  });
+
+  it("flags a status-keyed copy of the status names but not per-status prose", () => {
+    const shared = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"].map((s) => [`shared.status.${s}`, `name ${s}`] as const);
+    const copy = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"].map(
+      (s) => [`web.x.lane.${s}`, s === "in_progress" ? "doing" : `name ${s}`] as const,
+    );
+    const prose = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"].map((s) => [`web.x.empty.${s}`, `Nothing ${s} yet.`] as const);
+    const problems = issueStatusNameProblems("en", new Map([...shared, ...copy, ...prose]));
+    expect(problems).toEqual(["en: web.x.lane.* restates every issue status; read shared.status.<status> instead"]);
   });
 });

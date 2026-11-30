@@ -20,7 +20,7 @@ pub use annotation::{
     extract_annotation_links, extract_media_doc_annotations, find_first_base_embed, mutate_doc_annotation_by_id, normalize_annotation, normalize_point,
     normalize_rect, summarize_annotations, upsert_annotation_in_list, upsert_doc_block_annotation, upsert_media_doc_annotation,
 };
-pub use links::{dedup_links, extract_markdown_links};
+pub use links::{dedup_links, extract_markdown_links, wikilink_segments};
 pub use manifest::{
     MANIFEST_SCHEMA_VERSION, NoteManifest, NoteTypeSpec, TITLE_MAX_LEN, all_type_specs, default_manifest, format_directory_summary, parse_manifest,
     serialize_manifest, title_problem, type_spec, validate_manifest,

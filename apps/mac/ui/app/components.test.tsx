@@ -99,6 +99,7 @@ test("all workbench controls, overlays, rich blocks, virtual-clock hooks, and do
   expect(app.texts()).toContain("同步中");
   expect(app.texts()).toContain("已归档");
   expect(app.count("id:comp-page-body")).toBe(1);
+  expect(app.texts()).toContain("~/projects/vibevalley/crates/server");
   expect(app.count("id:list-row-row-a")).toBe(1);
   expect(app.count("id:list-row-row-b")).toBe(1);
 

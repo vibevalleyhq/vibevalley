@@ -409,6 +409,11 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(app.count("id:doc-issue-card-b_issue_card")).toBe(1);
     expect(app.count("id:doc-issue-list-b_issue_list")).toBe(1);
 
+    // Beside the outline rail the in-doc TOC starts folded; opening it shows its entries.
+    if (app.count("id:doc-outline-rail") > 0) {
+      expect(app.count("id:doc-toc-entry-b_h1")).toBe(0);
+      await app.press("id:doc-toc-fold-b_toc");
+    }
     // TOC respects maxLevel=2 (shows Overview, hides H3 Deep Subsection until switched to H3).
     expect(app.count("id:doc-toc-entry-b_h1")).toBe(1);
     expect(app.count("id:doc-toc-entry-b_h3")).toBe(0);

@@ -412,6 +412,24 @@ export type EntityRef = { "kind": "channel", id: string, } | { "kind": "message"
 
 export type NoteLinkRef = { kind: EntityKind, id: string, relation: RelationKind, title?: string, };
 
+/**
+ * A piece of Markdown text cut at its wikilinks (`[[…]]`, `![[…]]`) by the one Rust parser; fenced and inline code
+ * stay text. Pages compose what they show from these instead of matching wikilinks themselves.
+ */
+export type WikiSegment = { "kind": "text", text: string, } | { "kind": "wiki",
+/**
+ * The link as written, `[[` to `]]`.
+ */
+raw: string,
+/**
+ * What is inside, before any `|`.
+ */
+target: string, alias?: string, embed: boolean,
+/**
+ * The entity a `note:` / `issue:` / `channel:` / `project:` target names; none for a bare target.
+ */
+link?: NoteLinkRef, };
+
 export type NoteTreeMoveRequest = { id: NoteId, parentId?: NoteId, sortOrder: number, };
 
 export type EntityLink = { id: string, sourceKind: EntityKind, sourceId: string, kind: RelationKind, targetKind: EntityKind, targetId: string, origin: LinkOrigin, reason?: string, createdBy: string, title?: string, noteType?: NoteType, createdAt: number, };

@@ -8,17 +8,20 @@ import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
 import { Button } from "../../../../design/Button";
 import { SearchField, Select } from "../../../../design/Field";
 import { Icon } from "../../../../design/Icon";
+import { IconButton } from "../../../../design/IconButton";
 import { PageHeader } from "../../../../design/layout";
 import { motionClass } from "../../../../design/motion";
 import { Segmented } from "../../../../design/Segmented";
 import { CountPill } from "../../../../design/Tag";
 import { Bubble } from "../../../../design/Tip";
+import { useBoardSlice } from "../../../../infra/frame";
 import { createMemo } from "../../../../infra/solid";
 import { type BoardCard, type BoardFilter, cardAgent, cardRepo, filterAny, noFilter } from "../../model/cards";
-import { type BoardLook, boardViews, viewLabel } from "../../model/display";
+import { type BoardLook, boardViews, encodeActorRef, viewLabel } from "../../model/display";
 import { useNameOf } from "../../model/history";
-import { tagSuggestions } from "../../model/meta";
+import { isSelfOwner, OWNER_ME } from "../../model/meta";
 import { DisplayMenu } from "../DisplayMenu";
+import { useOwnerLabel } from "../IssueMetaControls";
 
 export function IssuesToolbar(props: {
   filter: BoardFilter;
@@ -30,13 +33,16 @@ export function IssuesToolbar(props: {
   refreshing: boolean;
   onRefresh: () => void;
   onNew: () => void;
+  onShortcuts: () => void;
 }) {
   const nameOf = useNameOf();
   const repos = createMemo(() => [...new Set(props.cards.map(cardRepo).filter((p): p is string => !!p))].toSorted());
   const agents = createMemo(() =>
     [...new Set(props.cards.map(cardAgent).filter((a): a is string => !!a))].toSorted((a, b) => nameOf()(a).localeCompare(nameOf()(b))),
   );
-  const tags = createMemo(() => tagSuggestions(props.cards.map((c) => c.issue)));
+  const board = useBoardSlice();
+  // The server ranks the workspace's tags (`BoardSummary.tags`).
+  const tags = createMemo(() => board()?.boardSummary.tags ?? []);
   const repoOptions = createMemo(() => repos().map((p) => ({ value: p, label: p })));
   const agentOptions = createMemo(() => agents().map((a) => ({ value: a, label: nameOf()(a) })));
   const tagOptions = createMemo(() => [...new Set([...tags(), ...(props.filter.tag ? [props.filter.tag] : [])])].map((tag) => ({ value: tag, label: tag })));
@@ -57,8 +63,27 @@ export function IssuesToolbar(props: {
   const narrowToolbar = () => windowSize().width < 768;
   const wideScope = () => windowSize().width >= 1240;
   const facetFilterCount = createMemo(
-    () => Number(props.filter.repo !== "") + Number(props.filter.agent !== "") + Number(props.filter.tag !== "") + Number(props.filter.status !== ""),
+    () =>
+      Number(props.filter.repo !== "") +
+      Number(props.filter.agent !== "") +
+      Number(props.filter.tag !== "") +
+      Number(props.filter.status !== "") +
+      Number(props.filter.owner !== ""),
   );
+  const ownerLabel = useOwnerLabel();
+  // Me first, then the other owners the cards have.
+  const ownerOptions = createMemo(() => {
+    const others = new Map<string, string>();
+    for (const c of props.cards) {
+      const owner = c.issue.owner;
+      if (owner === undefined || isSelfOwner(owner)) continue;
+      others.set(encodeActorRef(owner), ownerLabel()(owner));
+    }
+    return [
+      { value: OWNER_ME, label: t("web.issue.owner.mine") },
+      ...[...others].map(([value, label]) => ({ value, label })).toSorted((a, b) => a.label.localeCompare(b.label)),
+    ];
+  });
   const popoverFilterCount = createMemo(() => facetFilterCount() + Number(!wideScope() && props.filter.scope !== "all"));
 
   const filterPopover = () => (
@@ -142,6 +167,19 @@ export function IssuesToolbar(props: {
           />
         </View>
         <View class="gap-1">
+          <Text class="text-xs font-medium text-muted">{t("web.issue.owner.label")}</Text>
+          <Select
+            size="control"
+            class="w-full"
+            label={t("web.issue.owner.label")}
+            testid="filter-owner"
+            value={props.filter.owner}
+            placeholder={t("web.issue.owner.anyone")}
+            options={ownerOptions()}
+            onChange={(owner) => props.onFilter({ ...props.filter, owner })}
+          />
+        </View>
+        <View class="gap-1">
           <Text class="text-xs font-medium text-muted">{t("web.issue.page.byStatus")}</Text>
           <Select
             size="control"
@@ -202,6 +240,10 @@ export function IssuesToolbar(props: {
     </View>
   );
 
+  const shortcutsButton = () => (
+    <IconButton testid="issue-shortcuts-open" icon="command" size={14} label={`${t("web.issue.shortcuts.title")} (?)`} onClick={props.onShortcuts} />
+  );
+
   const newButton = () => (
     <View class="shrink-0" tooltip={<Bubble text={`${t("web.issue.new.title")} (C)`} />}>
       <Button tone="primary" icon="add" testID="issue-toolbar-new" onPress={props.onNew}>
@@ -260,6 +302,7 @@ export function IssuesToolbar(props: {
             {viewSwitcher()}
             <DisplayMenu look={props.look} onChange={props.onLook} />
             {refreshButton()}
+            {shortcutsButton()}
             {newButton()}
           </>
         }

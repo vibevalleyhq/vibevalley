@@ -5,6 +5,7 @@ import { type Agent, DEFAULT_ORCHESTRATOR, ISSUE_STATUS_TONES, type IssueStatus,
 
 import { withDefaultWorkerAvatar, assignWorkerAvatars } from "../../../design/domain/avatar";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../../design/domain/Face";
+import { Icon } from "../../../design/Icon";
 import { Bubble } from "../../../design/Tip";
 import { mix, tone } from "../../../design/tone";
 import { useAgent } from "../../../infra/agents";
@@ -215,6 +216,8 @@ export function AgentFaceOf(props: {
   showIdentity?: boolean | undefined;
   showName?: boolean | undefined;
   showMode?: boolean | undefined;
+  /** An externally connected teammate gets a small plug on the face's corner; the tooltip names the mode. */
+  modeCorner?: boolean | undefined;
 }) {
   const found = useAgent(() => props.agent);
   const allAgents = useAgents();
@@ -227,10 +230,18 @@ export function AgentFaceOf(props: {
     return withDefaultWorkerAvatar(a, assigned.get(a.id));
   };
   const tooltipText = () => teammateTooltip(found(), props.agent, props.runtime);
+  const external = () => props.modeCorner === true && found()?.mode === "external";
   const face = () => (
-    <If when={found()?.role !== "orchestrator"} else={<OrchestratorFace size={size()} agent={props.agent} />}>
-      <AgentFace agentId={props.agent} name={found()?.name} runtime={props.runtime ?? found()?.runtime} look={resolvedLook()} size={size()} />
-    </If>
+    <View class="relative shrink-0">
+      <If when={found()?.role !== "orchestrator"} else={<OrchestratorFace size={size()} agent={props.agent} />}>
+        <AgentFace agentId={props.agent} name={found()?.name} runtime={props.runtime ?? found()?.runtime} look={resolvedLook()} size={size()} />
+      </If>
+      <If when={external()}>
+        <View testID="agent-mode-corner" class="absolute -right-1 -bottom-1 size-3 items-center justify-center rounded-full border border-line bg-elevated">
+          <Icon name="plug" size={8} tone="muted" />
+        </View>
+      </If>
+    </View>
   );
   return (
     <If
@@ -264,6 +275,7 @@ export function CardFace(props: {
   showIdentity?: boolean | undefined;
   showName?: boolean | undefined;
   showMode?: boolean | undefined;
+  modeCorner?: boolean | undefined;
 }) {
   const size = () => props.size ?? 18;
   return (
@@ -279,6 +291,7 @@ export function CardFace(props: {
               showIdentity={props.showIdentity}
               showName={props.showName}
               showMode={props.showMode}
+              modeCorner={props.modeCorner}
             />
           )}
         </If>

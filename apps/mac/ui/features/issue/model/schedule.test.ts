@@ -49,6 +49,7 @@ function summaryForSpan(issue: Issue, startMs: number, endMs: number, todayDayMs
     laneCounts: { backlog: 0, todo: 1, inProgress: 0, inReview: 0, done: 0, canceled: 0 },
     runningSlots: 0,
     maxRunning: 3,
+    tags: [],
     byIssue: {
       [issue.id]: {
         lane: "todo",

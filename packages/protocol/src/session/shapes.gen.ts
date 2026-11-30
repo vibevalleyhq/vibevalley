@@ -105,30 +105,52 @@ orchestrator?: boolean,
  */
 freeUser?: boolean, };
 
-export const SessionEventTypeValues = ["run/start", "user/message", "memory/recalled", "assistant/thinking", "assistant/message", "tool/call", "tool/result", "permission/request", "permission/resolved", "interaction/request", "interaction/resolved", "llm/retry", "llm/usage", "run/error", "run/end"] as const;
+export const SessionEventTypeValues = ["run/start", "user/message", "memory/recalled", "assistant/thinking", "assistant/message", "tool/call", "tool/result", "permission/request", "permission/resolved", "interaction/request", "interaction/resolved", "llm/retry", "llm/usage", "run/error", "run/end", "context/compacted", "hook/notice"] as const;
 export type SessionEventType = (typeof SessionEventTypeValues)[number];
 
 export const ToolActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other"] as const;
 export type ToolAction = (typeof ToolActionValues)[number];
 
-export type EventTokens = { input: number, cacheRead: number, output: number, cacheWrite?: number, reasoning?: number, contextUsed?: number, contextWindow?: number, };
+export type EventTokens = { input: number, cacheRead: number, output: number, cacheWrite?: number, reasoning?: number, contextUsed?: number, contextWindow?: number,
+/**
+ * What the turn cost, in millionths of a US dollar, when the runtime says.
+ */
+costMicros?: number, };
 
 /**
  * Aggregated token usage, context saturation, and retry/error counts for a session.
  */
 export type SessionTelemetry = { inputTokens: number, cacheReadTokens: number, outputTokens: number, cacheWriteTokens?: number, reasoningTokens?: number, contextUsed?: number, contextWindow?: number, llmRetries: number, runErrors: number, };
 
-export const SessionPermissionModeValues = ["ask", "acceptEdits", "bypass", "readOnly"] as const;
+export const SessionPermissionModeValues = ["ask", "acceptEdits", "bypass", "readOnly", "plan"] as const;
 export type SessionPermissionMode = (typeof SessionPermissionModeValues)[number];
 
 export const SessionPermissionDecisionValues = ["allowOnce", "allowAlways", "deny"] as const;
 export type SessionPermissionDecision = (typeof SessionPermissionDecisionValues)[number];
 
-export type SessionPermissionRequest = { requestId: string, tool: string, summary: string, input?: string, };
+export type SessionPermissionRequest = { requestId: string, tool: string, summary: string, input?: string,
+/**
+ * A proposed plan (Markdown): allowing approves it and leaves plan mode,
+ * denying with a message keeps planning. Never allowed automatically.
+ */
+plan?: string, };
 
 export type SessionInteractionOption = { id: string, label: string, description?: string, warning?: string, };
 
-export type SessionInteractionRequest = { requestId: string, question: string, options: Array<SessionInteractionOption>, allowCustom: boolean, };
+export type SessionInteractionRequest = { requestId: string, question: string, options: Array<SessionInteractionOption>, allowCustom: boolean,
+/**
+ * A short label for the question ("Color").
+ */
+header?: string,
+/**
+ * Answered with several `optionIds`.
+ */
+multiSelect?: boolean, };
+
+/**
+ * A command the session takes as `/name` (the runtime's built-ins, skills and custom commands).
+ */
+export type SessionSlashCommand = { name: string, description?: string, argumentHint?: string, };
 
 export type SessionInteractionResolution = { requestId: string, accepted: boolean, choice?: string, };
 
@@ -136,7 +158,11 @@ export type SessionEvent = { seq: number,
 /**
  * Increases when this step's streaming text or input changes; independent of transport delivery order.
  */
-revision: number, time: number, type: SessionEventType, run?: string, call?: number, under?: number, threadId?: string, text: string, action?: ToolAction, actionText?: string, tool?: string, input?: string, output?: string, ok?: boolean, tokens?: EventTokens, connection?: ToolConnection, permission?: SessionPermissionRequest, interaction?: SessionInteractionRequest, interactionResolution?: SessionInteractionResolution, };
+revision: number, time: number, type: SessionEventType, run?: string, call?: number, under?: number, threadId?: string, text: string, action?: ToolAction, actionText?: string, tool?: string, input?: string, output?: string, ok?: boolean, tokens?: EventTokens, connection?: ToolConnection, permission?: SessionPermissionRequest, interaction?: SessionInteractionRequest, interactionResolution?: SessionInteractionResolution,
+/**
+ * Attachment ids of the images a step carries: pasted into a message, or returned by a tool.
+ */
+attachments?: Array<string>, };
 
 export const RunTriggerKindValues = ["issue", "comment", "cron", "refine", "runtime"] as const;
 export type RunTriggerKind = (typeof RunTriggerKindValues)[number];
@@ -238,15 +264,84 @@ export type TodoChecklist = { seq: number, steps: Array<TodoStep>, doneCount: nu
 
 export type ActivitySummary = { totalSteps: number, thinkingCount: number, readCount: number, searchCount: number, editCount: number, commandCount: number, otherToolCount: number, totalTools: number, runningCount: number, failedCount: number, startedAt: number, durationMs: number, editedFiles: Array<ActivityEditedFile>, latestCommand?: ActivityCommandPreview, };
 
-export type ChatFeedItem = { "kind": "step", key: string, step: SessionEvent, durationMs?: number, trailing: boolean, } | { "kind": "activity", key: string, steps: Array<ActivityStep>, summary: ActivitySummary, trailing: boolean, };
+export type ChatFeedItem = { "kind": "step", key: string, step: SessionEvent, durationMs?: number, trailing: boolean, } | { "kind": "activity", key: string, steps: Array<ActivityStep>, summary: ActivitySummary, trailing: boolean, } | { "kind": "subagent", key: string, task: SessionEvent,
+/**
+ * From the call until the first step after the group.
+ */
+durationMs?: number, steps: Array<ActivityStep>, summary: ActivitySummary, trailing: boolean, };
 
 export type ToolTarget = { path: string, line?: number, canDiff: boolean, };
 
 export type ToolDetails = { headline: string, formattedInput: string, outputLines: number, };
 
-export type ChatToolStepProjection = { seq: number, target?: ToolTarget, details: ToolDetails, todo?: TodoChecklist, };
+/**
+ * An ANSI colour a command wrote, by its SGR number (30–37 and the bright 90–97).
+ */
+export const TerminalColorValues = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
+/**
+ * An ANSI colour a command wrote, by its SGR number (30–37 and the bright 90–97).
+ */
+export type TerminalColor = (typeof TerminalColorValues)[number];
 
-export type ChatTelemetry = { cachedRead: number, uncachedInput: number, totalInput: number, output: number, reasoning: number, contextUsed: number, contextWindow: number, contextPct: number, cacheHitPct: number, turns: number, toolCount: number, hasData: boolean, };
+/**
+ * A run of command output in one style; escape sequences are already read.
+ */
+export type TerminalSpan = { text: string, color?: TerminalColor, bold: boolean, dim: boolean, };
+
+/**
+ * One line of command output.
+ */
+export type TerminalLine = { spans: Array<TerminalSpan>, };
+
+/**
+ * One input field of a tool call as words, for calls the chat has no richer shape for.
+ */
+export type ToolField = { key: string, value: string, };
+
+/**
+ * What a tool call does, read from its input (and output): the chat's tool cards and permission cards show this
+ * instead of raw JSON.
+ */
+export type ToolPreview = { "kind": "edit", path: string, patch: string, added: number, removed: number,
+/**
+ * Rows a unified diff view needs for the patch (the longer side of each hunk plus its header).
+ */
+rows: number,
+/**
+ * The whole file was written (`Write`).
+ */
+created: boolean, } | { "kind": "command", command: string, cwd?: string, description?: string,
+/**
+ * Started in the background; `shell` is the id later calls read it by.
+ */
+background: boolean, shell?: string, exitCode?: number, output: Array<TerminalLine>,
+/**
+ * Earlier lines left out of `output`.
+ */
+hiddenLines: number, } | { "kind": "subagent", description?: string, prompt: string, agent?: string, } | { "kind": "read", path: string, line?: number, } | { "kind": "fields", fields: Array<ToolField>, } | { "kind": "plan", plan: string, outcome: PlanOutcome,
+/**
+ * What the user asked to change when they kept planning.
+ */
+feedback?: string, } | { "kind": "web", url?: string, query?: string, excerpt?: string, } | { "kind": "mcp", server: string, tool: string, fields: Array<ToolField>, };
+
+export const PlanOutcomeValues = ["waiting", "approved", "keptPlanning"] as const;
+export type PlanOutcome = (typeof PlanOutcomeValues)[number];
+
+export type ChatToolStepProjection = { seq: number, target?: ToolTarget, details: ToolDetails, todo?: TodoChecklist,
+/**
+ * Edits, commands and subagent calls in their own shape; other calls have none.
+ */
+preview?: ToolPreview, };
+
+export type ChatTelemetry = { cachedRead: number, uncachedInput: number, totalInput: number, output: number, reasoning: number, contextUsed: number, contextWindow: number, contextPct: number, cacheHitPct: number, turns: number, toolCount: number, hasData: boolean,
+/**
+ * The session's reported cost so far, in millionths of a US dollar (0 when no turn reported one).
+ */
+costMicros?: number,
+/**
+ * The last turn that reported a cost.
+ */
+lastTurnCostMicros?: number, };
 
 export const BoardTextTokenKindValues = ["text", "mention", "seq", "tag"] as const;
 export type BoardTextTokenKind = (typeof BoardTextTokenKindValues)[number];
@@ -296,7 +391,11 @@ export type SessionSendInput = { id: string, text: string, attachments?: Array<s
 
 export type SessionRespondPermissionInput = { id: string, requestId: string, decision: SessionPermissionDecision, message?: string, };
 
-export type SessionRespondInteractionInput = { id: string, requestId: string, optionId?: string, text?: string, cancelled?: boolean, };
+export type SessionRespondInteractionInput = { id: string, requestId: string, optionId?: string,
+/**
+ * The options picked on a `multiSelect` question.
+ */
+optionIds?: Array<string>, text?: string, cancelled?: boolean, };
 
 export type SessionSetConfigInput = { id: string, model?: string, effort?: string, permissionMode?: SessionPermissionMode, };
 
@@ -360,4 +459,8 @@ export type SessionApprovalResolveInput = { id: string, taskId: string, toolCall
 
 export type SessionWatchPayload = { id: string, afterSeq?: number, };
 
-export type SessionWatchEvent = { "kind": "state", session: Session, title?: string, model?: string, effort?: string, permissionMode: SessionPermissionMode, pendingPermissions: Array<SessionPermissionRequest>, pendingInteractions: Array<SessionInteractionRequest>, tokens?: EventTokens, swarm?: SessionSwarmState, } | { "kind": "history", session: SessionId, projection: ChatSessionProjection, } | { "kind": "event", session: SessionId, event: SessionEvent, delta: ChatProjectionDelta, } | { "kind": "missing", session: SessionId, };
+export type SessionWatchEvent = { "kind": "state", session: Session, title?: string, model?: string, effort?: string, permissionMode: SessionPermissionMode, pendingPermissions: Array<SessionPermissionRequest>, pendingInteractions: Array<SessionInteractionRequest>, tokens?: EventTokens, swarm?: SessionSwarmState,
+/**
+ * The slash commands the live runtime takes; empty when it lists none.
+ */
+commands?: Array<SessionSlashCommand>, } | { "kind": "history", session: SessionId, projection: ChatSessionProjection, } | { "kind": "event", session: SessionId, event: SessionEvent, delta: ChatProjectionDelta, } | { "kind": "missing", session: SessionId, };

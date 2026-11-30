@@ -59,3 +59,17 @@ test("PageHeader is one 44pt bar with its right-slot control centred on it; a lo
   expect(tag.width).toBeGreaterThan(0);
   expect(tag.x + tag.width).toBeLessThanOrEqual(box.x + box.width);
 });
+
+test("A reading PageHeader's controls end on its page column's right edge", async () => {
+  const app = await open("./layout.story.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+  });
+  const right = app.layout("id:page-header-column-right")!;
+  const body = app.layout("id:page-column-body")!;
+  expect(body.x).toBeGreaterThan(0);
+  expect(Math.abs(right.x + right.width - (body.x + body.width))).toBeLessThanOrEqual(1);
+});

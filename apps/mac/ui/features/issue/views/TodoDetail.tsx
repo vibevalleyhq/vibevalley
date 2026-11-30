@@ -486,6 +486,9 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
         <Pick
           label={t("web.issue.todo.status")}
           testid="todo-status"
+          searchable
+          numberKeys
+          openKey="s"
           value={liveStatus()}
           disabled={busy() || statusOptions().length <= 1}
           onChange={(v) => changeStatus(v)}
@@ -558,7 +561,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                       repoActionCreate.set(false);
                       repoActions.set(true);
                     }}
-                    class="size-6 shrink-0 items-center justify-center rounded-sm hover:bg-hover"
+                    class="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover"
                   >
                     <Icon name="add" size={12} tone="muted" />
                   </View>

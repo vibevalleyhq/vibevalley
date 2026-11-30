@@ -53,7 +53,7 @@ export function InspectorPane() {
 
   return (
     <View testID="workspace-inspector" class="flex-1 bg-side">
-      <View role="tablist" desktop={{ windowDrag: true }} class="h-9 flex-row items-center gap-0.5 border-b border-line px-2">
+      <View role="tablist" desktop={{ windowDrag: true }} class="h-11 flex-row items-center gap-0.5 border-b border-line px-2">
         <Each of={inspectorTabs} key={(item) => item.id}>
           {(item) => {
             const isCur = () => currentView() === item().id;

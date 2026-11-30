@@ -134,6 +134,7 @@ export interface DesignRichNative {
       size?: "base" | "sm" | "doc";
       baseDir?: string | null;
       mentions?: boolean;
+      issueRevision?: number;
       streaming?: boolean;
       selectable?: boolean;
       links?: TextViewLinks;

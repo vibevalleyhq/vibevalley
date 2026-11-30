@@ -114,6 +114,7 @@ endpoint_ids! {
     SessionApprovalResolve => "session.approval.resolve",
     // issue
     IssueConversationGet => "issue.conversation.get",
+    IssueGithubList => "issue.github.list",
     IssueCommentCreate => "issue.comment.create",
     IssueDiffGet => "issue.diff.get",
     IssueHistoryList => "issue.history.list",

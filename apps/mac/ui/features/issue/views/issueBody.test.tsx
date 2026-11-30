@@ -201,3 +201,61 @@ test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActiv
   expect(dag).toContain("n_88 --> n_89");
   expect(dag).toContain("n_89 -.->|blocks| n_90");
 });
+
+test("issue body table spans its frame with centered headers, and bullet and task lists start their text on one edge", async () => {
+  setLocale("zh");
+  const baseTodo =
+    scenarios.typical.state.board.issues.find((i) => i.status === "backlog") ?? scenarios.typical.state.board.issues.find((i) => i.status === "todo");
+  if (!baseTodo) throw new Error("typical scenario must include a backlog or todo issue");
+  const bodyNote = makeDocNote("note-body-table", baseTodo.title);
+  const todo: Issue = { ...baseTodo, status: "backlog", bodyNoteId: bodyNote.id, stage: { state: "draft", acts: [] } };
+  const docView: DocView = {
+    ...makeDocView(bodyNote.id),
+    blocks: [
+      {
+        id: "t1",
+        type: "table",
+        headers: ["**组件模块**", "`核心策略`", "预期收益"],
+        rows: [["`oauth2::RefreshLock`", "`KeyLock<TenantId>` 并发合并", "消除双端同时刷新引发令牌作废"]],
+      },
+      { id: "l1", type: "list", ordered: false, items: ["紧邻列表项保持紧凑排版节奏"] },
+      { id: "c1", type: "todo", checked: false, text: "与控制台联调 429 横幅" },
+    ],
+  };
+  const state = {
+    ...scenarios.typical.state,
+    board: withBoardIssues(
+      scenarios.typical.state.board,
+      scenarios.typical.state.board.issues.map((i) => (i.id === todo.id ? todo : i)),
+    ),
+  };
+  const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${todo.id}`, locale: "zh" });
+  fake.respond("note.get", () => bodyNote);
+  fake.respond("note.doc.view", () => docView);
+  fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+  fake.respond("note.suggestion.list", () => []);
+
+  const app = await open("../../../app/main.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:doc-table-t1") === 1 && app.count("id:doc-todo-c1") === 1);
+
+  const table = app.layout("id:doc-table-t1")!;
+  const headers = [0, 1, 2].map((i) => app.layout(`id:doc-table-header-t1-${i}`)!);
+  const lastHeader = headers[2];
+  // The last column reaches the frame's right edge (cell padding aside), so the header fill is not cut short.
+  expect(table.x + table.width - (lastHeader.x + lastHeader.width)).toBeLessThanOrEqual(16);
+  const centers = headers.map((h) => h.y + h.height / 2);
+  expect(Math.abs(centers[1] - centers[0])).toBeLessThanOrEqual(1);
+  expect(Math.abs(centers[2] - centers[0])).toBeLessThanOrEqual(1);
+
+  const listText = app.layout("id:doc-list-item-l1-0")!;
+  const todoText = app.layout("id:doc-block-input-c1")!;
+  expect(Math.abs(listText.x - todoText.x)).toBeLessThanOrEqual(1);
+});

@@ -14,7 +14,7 @@ test("regression: i18nBoot runs before static UI module imports so module-level 
   const enIssues = t("web.base.place.issues.label");
   const enContent = t("web.base.place.content.label");
   const enSettings = t("web.base.place.settings.label");
-  const enTodo = t("web.issue.boardLabels.lane.todo");
+  const enTodo = t("shared.status.todo");
   const enGeneral = t("web.setting.nav.general");
   expect(enIssues).not.toBe(zhIssues);
   expect(enIssues).not.toContain("web.");

@@ -953,6 +953,10 @@ impl OarExtension {
                         let decision = decide_headless_permission(cp.permission_mode, &tool, &input);
                         let _ = session.respond_permission(&request_id, decision).await;
                     }
+                    EventKind::PlanProposed { request_id, .. } => {
+                        let decision = decide_headless_permission(cp.permission_mode, "ExitPlanMode", &serde_json::Value::Null);
+                        let _ = session.respond_permission(&request_id, decision).await;
+                    }
                     EventKind::Error { message } => {
                         last_error = Some(message);
                     }
@@ -1036,6 +1040,11 @@ impl OarExtension {
                     | EventKind::PermissionResolved { .. }
                     | EventKind::InteractionRequested { .. }
                     | EventKind::InteractionResolved { .. }
+                    | EventKind::PermissionModeChanged { .. }
+                    | EventKind::CommandsAvailable { .. }
+                    | EventKind::ContextCompacted { .. }
+                    | EventKind::ToolImages { .. }
+                    | EventKind::HookNotice { .. }
                     | EventKind::Question { .. } => {}
                 },
             }

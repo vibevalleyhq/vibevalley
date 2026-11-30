@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueRef, MediaAnnotation, MediaAnnotationRect } from "@vibevalley/protocol";
+import type { BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueRef, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** Text scale preset for `VvMarkdown`, matching VibeValley's `Markdown.tsx` and `MarkdownPane.tsx`. */
 export type VvMarkdownSize = "base" | "sm" | "doc";
@@ -181,6 +181,8 @@ export interface VvMarkdownProps extends ComponentHostProps {
   streaming?: boolean;
   /** Allow text selection across rendered blocks (default true). */
   selectable?: boolean;
+  /** The `VvCore.setIssueDirectory` revision `#12` chips are drawn from; chips redraw when it changes. */
+  issueRevision?: number;
   /** How link presses behave (`"report"` default, or `"open"`). */
   links?: TextViewLinks;
   /** Optional Tailwind class overrides per `TextView` part. */
@@ -406,6 +408,18 @@ export interface VvCoreModule {
   plainText: (markdown: string) => string;
   /** The repository name of a GitHub home URL the user typed; none for anything else (`vibevalley_core::repo::github_repository`). */
   githubRepositoryName: (input: string) => string | null;
+  /**
+   * What a permission request for `tool` with JSON `input` asks to do: a command line, the patch, the path, or
+   * key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more.
+   */
+  permissionPreview: (tool: string, input?: string | null) => ToolPreview | null;
+  /**
+   * Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a
+   * `VvMarkdown` takes as `issueRevision` so its chips redraw.
+   */
+  setIssueDirectory: (issues: Issue[]) => number;
+  /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_core::note::links::wikilink_segments`). */
+  wikilinkSegments: (text: string) => WikiSegment[];
   /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
   /** Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`. */

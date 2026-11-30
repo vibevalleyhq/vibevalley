@@ -12,7 +12,7 @@ import { ShortcutSheet } from "../design/ShortcutSheet";
 import { Bubble } from "../design/Tip";
 import { toast } from "../design/toasts";
 import { mix } from "../design/tone";
-import { QuickSwitcher, switcher } from "../features/channel";
+import { QuickSwitcher, switcher, useIssueChipDirectory } from "../features/channel";
 import { waitingOnUser } from "../features/inbox";
 import { UpdateDialog } from "../features/setting";
 import { api, background, reasonOf } from "../infra/api";
@@ -220,7 +220,7 @@ function RailUpdateControl(props: { small: boolean; working: number }) {
               <View class="flex-row items-center justify-center gap-1">
                 <Icon name="update" size={14} tone="accent" />
                 <If when={!props.small}>
-                  <Text class="font-mono text-2xs font-medium text-muted tabular-nums">{`${percent()}%`}</Text>
+                  <Text class="font-sans text-2xs font-medium text-muted tabular-nums">{`${percent()}%`}</Text>
                 </If>
               </View>
               <View testID="rail-update-progress" class="h-1 w-full overflow-hidden rounded-full bg-hover">
@@ -407,6 +407,8 @@ function Desk(props: { place?: Place | undefined }) {
 }
 
 export function Shell(props: { children: JSX.Element }) {
+  // `#12` chips in any Markdown (channel, issue, note) read the board's issues through Rust.
+  useIssueChipDirectory();
   const matches = useMatches();
   const location = useLocation();
   const meta = () => matches().at(-1)?.meta;

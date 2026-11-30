@@ -1089,7 +1089,8 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   expect(host.acts.some((a) => a.type === "update_chat_tab")).toBe(false);
   expect(app.count("id:chat-header")).toBe(0);
   expect(app.count("id:chat-header-title")).toBe(0);
-  expect(app.count("id:chat-permission-mode")).toBe(0);
+  // The permission mode is switched in the composer, not shown in a header.
+  expect(app.count("id:chat-permission-mode")).toBe(1);
   expect(app.count("id:chat-cwd-chip")).toBe(0);
 
   // Completed thinking + edit cluster starts folded with an edited-file shortcut strip, then expands on demand.
@@ -2382,4 +2383,222 @@ test("regression: Sidebar renders active session worktree and issue label while 
 
   expect(app.count("id:workspace-repo-detail")).toBe(0);
   expect(app.texts()).toContain("#42 Keep sidebar sessions live");
+});
+
+test("ChatPane drives Claude Code: permission mode switch, plan card, multi-select question, slash menu, and compaction marker", async () => {
+  const session = {
+    id: "sess-cc-1",
+    controller: "user" as const,
+    name: "Claude Code",
+    runtime: "claude",
+    brief: "",
+    cwd: "/work/vibevalley",
+    policy: { kind: "directCwd" as const, repo: "vibevalley", permissionMode: "plan" as const },
+    bindings: [],
+    hiredAt: 1_700_000_000_000,
+    runs: 1,
+    phase: { _tag: "working" as const, since: 1_700_000_000_000, doing: { action: "thinking" as const, label: "" } },
+  };
+  const workspace = { id: "sess-cc-1", session, model: "sonnet", permissionMode: "plan" as const };
+  const host = workspaceHost(
+    { view: "workspace-chat", tabId: 70, runtime: "claude", cwd: "/work/vibevalley", repo: "vibevalley" },
+    {
+      "runtime.list": [],
+      "session.openWorkspace": workspace,
+      "session.send": session,
+      "session.setConfig": { ...workspace, permissionMode: "bypass" },
+      "session.respondPermission": null,
+      "session.respondInteraction": null,
+      "session.compact": { id: "sess-cc-1", compacted: true },
+    },
+  );
+  const app = await open("../ShellApp.story.tsx", { width: 820, height: 900, colorScheme: "light", platform: "macos", host: host.options });
+  await host.pump(app);
+
+  // Before a session the mode is what it opens with.
+  await app.press("id:chat-permission-mode");
+  await app.press("id:chat-permission-mode-plan");
+  await app.type("id:chat-composer-input", "Add hello.txt");
+  await app.press("id:chat-send");
+  await host.pump(app);
+  const opened = host.calls.find((c) => c.op === "session.openWorkspace");
+  expect((opened?.payload as Record<string, unknown> | undefined)?.permissionMode).toBe("plan");
+
+  await host.emitSub(app, "session.watch", {
+    kind: "state",
+    session,
+    model: "sonnet",
+    permissionMode: "plan",
+    pendingPermissions: [{ requestId: "plan-1", tool: "ExitPlanMode", summary: "Proposed a plan for your approval", plan: "# Plan\n\n1. Write hello.txt" }],
+    pendingInteractions: [
+      {
+        requestId: "ask-1#1",
+        question: "Which toppings do you want?",
+        header: "Toppings",
+        multiSelect: true,
+        allowCustom: true,
+        options: [
+          { id: "o0", label: "Cheese" },
+          { id: "o1", label: "Olives" },
+          { id: "o2", label: "Ham" },
+        ],
+      },
+    ],
+    commands: [{ name: "deploy-check", description: "Run the deploy checklist", argumentHint: "<env>" }],
+  });
+
+  // The plan is a card of its own, not a raw permission request; "keep planning" carries the words back.
+  expect(app.count("id:chat-plan-plan-1")).toBe(1);
+  expect(app.count("id:chat-permission-plan-1")).toBe(0);
+  expect(app.texts()).toContain(t("web.shell.chat.planApprove"));
+  host.clearCalls();
+  await app.type("id:chat-plan-words-plan-1", "also add bye.txt");
+  await app.press("id:chat-plan-keep-plan-1");
+  await host.pump(app);
+  expect(host.calls).toContainEqual({
+    op: "session.respondPermission",
+    payload: { id: "sess-cc-1", requestId: "plan-1", decision: "deny", message: "also add bye.txt" },
+  });
+
+  // A multi-select question takes several options, sent in the question's order.
+  expect(app.texts()).toContain("Toppings");
+  expect(app.texts()).toContain(t("web.shell.chat.interactionMulti"));
+  host.clearCalls();
+  await app.press("id:chat-interaction-option-o2");
+  await app.press("id:chat-interaction-option-o0");
+  await app.press("id:chat-interaction-confirm-ask-1#1");
+  await host.pump(app);
+  expect(host.calls).toContainEqual({
+    op: "session.respondInteraction",
+    payload: { id: "sess-cc-1", requestId: "ask-1#1", optionIds: ["o0", "o2"] },
+  });
+
+  // `/` opens the commands: the chat's own and the session's; a session command is typed in, /compact runs here.
+  await app.type("id:chat-composer-input", "/");
+  await host.pump(app);
+  expect(app.count("id:chat-slash-menu")).toBe(1);
+  expect(app.count("id:chat-slash-compact")).toBe(1);
+  expect(app.count("id:chat-slash-deploy-check")).toBe(1);
+  await app.type("id:chat-composer-input", "dep");
+  expect(app.count("id:chat-slash-compact")).toBe(0);
+  await app.press("id:chat-slash-deploy-check");
+  expect(app.value("id:chat-composer-input")).toBe("/deploy-check ");
+  expect(app.count("id:chat-slash-menu")).toBe(0);
+  await app.clear("id:chat-composer-input");
+  await app.type("id:chat-composer-input", "/comp");
+  host.clearCalls();
+  await app.press("id:chat-slash-compact");
+  await host.pump(app);
+  expect(host.calls).toContainEqual({ op: "session.compact", payload: { id: "sess-cc-1" } });
+  expect(app.value("id:chat-composer-input")).toBe("");
+
+  // The server's compaction step is a quiet marker in the feed.
+  const compacted = {
+    seq: 9,
+    revision: 1,
+    time: 1_700_000_009_000,
+    type: "context/compacted" as const,
+    text: "manual",
+    tokens: { input: 0, cacheRead: 0, output: 0, contextUsed: 13_352 },
+  };
+  await host.emitSub(app, "session.watch", {
+    kind: "event",
+    session: "sess-cc-1",
+    event: compacted,
+    delta: wholeDelta({ ...EMPTY_CHAT, visibleSteps: [compacted], feedItems: [{ kind: "step", key: "s:9", step: compacted, trailing: true }] }),
+  });
+  expect(app.count("id:chat-compacted-9")).toBe(1);
+  expect(app.texts().some((line) => line.startsWith(t("web.shell.chat.compacted")))).toBe(true);
+
+  // With a session, switching the mode asks the server and shows what it answers.
+  host.clearCalls();
+  await app.press("id:chat-permission-mode");
+  await app.press("id:chat-permission-mode-bypass");
+  await host.pump(app);
+  expect(host.calls).toContainEqual({ op: "session.setConfig", payload: { id: "sess-cc-1", permissionMode: "bypass" } });
+  expect(app.texts()).toContain(t("web.shell.chat.modeBypass"));
+});
+
+test("ChatPane keeps an approved plan in the history, shows MCP calls by server and tool, images, blocking hooks, and the turn's cost", async () => {
+  const host = workspaceHost(
+    { view: "workspace-chat", tabId: 71, runtime: "claude", cwd: "/work/vibevalley", sessionId: "sess-cc-2" },
+    { "runtime.list": [], "attachment.file": { path: "/tmp/none.png", type: "image/png" } },
+  );
+  const app = await open("../ShellApp.story.tsx", { width: 820, height: 1200, colorScheme: "light", platform: "macos", host: host.options });
+  await host.pump(app);
+
+  const asked = { seq: 1, revision: 1, time: 1_700_000_001_000, type: "user/message" as const, text: "what is this?", attachments: ["att-paste"] };
+  const plan = {
+    seq: 2,
+    revision: 2,
+    time: 1_700_000_002_000,
+    type: "tool/call" as const,
+    tool: "ExitPlanMode",
+    actionText: "Other",
+    text: "ExitPlanMode",
+    input: JSON.stringify({ plan: "# Plan\n\n1. Write hello.txt" }),
+    ok: true,
+  };
+  const mcp = {
+    seq: 4,
+    revision: 2,
+    time: 1_700_000_004_000,
+    type: "tool/call" as const,
+    tool: "mcp__vibevalley__vv_issue_get",
+    action: "mcp" as const,
+    actionText: "MCP",
+    text: "vv_issue_get",
+    input: JSON.stringify({ id: "263" }),
+    ok: true,
+    output: "issue 263",
+  };
+  const hook = { seq: 6, revision: 1, time: 1_700_000_006_000, type: "hook/notice" as const, tool: "PreToolUse:Bash", text: "no shell today", ok: false };
+  const usage = {
+    seq: 7,
+    revision: 1,
+    time: 1_700_000_007_000,
+    type: "llm/usage" as const,
+    text: "",
+    tokens: { input: 100, cacheRead: 0, output: 10, costMicros: 12_300 },
+  };
+  const steps = [asked, plan, mcp, hook, usage];
+  await host.emitSub(app, "session.watch", {
+    kind: "history",
+    session: "sess-cc-2",
+    projection: {
+      ...EMPTY_CHAT,
+      visibleSteps: steps,
+      feedItems: steps.map((step, i) => ({ kind: "step" as const, key: `s:${step.seq}`, step, trailing: i === steps.length - 1 })),
+      toolEntries: [
+        {
+          seq: 2,
+          details: { headline: "ExitPlanMode", formattedInput: "", outputLines: 0 },
+          preview: { kind: "plan" as const, plan: "# Plan\n\n1. Write hello.txt", outcome: "approved" as const },
+        },
+        {
+          seq: 4,
+          details: { headline: "id: 263", formattedInput: "", outputLines: 1 },
+          preview: { kind: "mcp" as const, server: "vibevalley", tool: "vv_issue_get", fields: [{ key: "id", value: "263" }] },
+        },
+      ],
+      telemetry: { ...EMPTY_CHAT.telemetry, turns: 1, hasData: true, costMicros: 12_300, lastTurnCostMicros: 12_300 },
+    },
+  });
+
+  // The pasted image shows on the message.
+  expect(app.count("id:chat-thumb-att-paste")).toBe(1);
+  // The approved plan stays in the feed as a folded row that opens to the plan.
+  expect(app.texts()).toContain(t("web.shell.chat.planApproved"));
+  expect(app.count("id:chat-tool-plan")).toBe(0);
+  await app.press("id:chat-tool-toggle-2");
+  expect(app.count("id:chat-tool-plan")).toBe(1);
+  expect(app.texts()).toContain("Write hello.txt");
+  // An MCP call is named by its server and tool, its input as fields.
+  expect(app.texts()).toContain("vibevalley · vv_issue_get");
+  await app.press("id:chat-tool-toggle-4");
+  expect(app.count("id:chat-permission-fields")).toBe(1);
+  // A blocking hook is a quiet row; the turn's cost sits under it.
+  expect(app.count("id:chat-hook-6")).toBe(1);
+  expect(app.texts()).toContain(t("web.shell.chat.hookBlocked", { hook: "PreToolUse:Bash" }));
+  expect(app.texts()).toContain(t("web.shell.chat.turnCost", { cost: "$0.0123" }));
 });

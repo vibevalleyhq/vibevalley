@@ -169,6 +169,7 @@ export abstract class VibeValleyApiMethods {
     cliState: (options?: { signal?: AbortSignal }): Promise<T.HostCommandLineState> => this.call("host.cliState", undefined, options),
     cliInstall: (options?: { signal?: AbortSignal }): Promise<T.HostCommandLineState> => this.call("host.cliInstall", undefined, options),
     cliRemove: (options?: { signal?: AbortSignal }): Promise<T.HostCommandLineState> => this.call("host.cliRemove", undefined, options),
+    cliReplace: (options?: { signal?: AbortSignal }): Promise<T.HostCommandLineState> => this.call("host.cliReplace", undefined, options),
     font: (a: T.HostFontPayload, options?: { signal?: AbortSignal }): Promise<T.HostFontSettings> => this.call("host.font", a, options),
     notify: (a: T.HostNotifyPayload, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.notify", a, options),
     tray: (a: T.HostTrayPayload, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.tray", a, options),
@@ -254,6 +255,10 @@ export abstract class VibeValleyApiMethods {
     digest: {
       /** Three-part morning digest combining overnight progress, repo health, and confirmable backlog triage. */
       get: (a: T.IssueDigestGetInput, options?: { signal?: AbortSignal }): Promise<T.MorningDigest> => this.call("issue.digest.get", a, options),
+    },
+    github: {
+      /** The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty. */
+      list: (a: T.IssueGithubListInput, options?: { signal?: AbortSignal }): Promise<T.GitHubRef[]> => this.call("issue.github.list", a, options),
     },
     history: {
       /** One joined read of issues and their real sessions, including explicit missing records. */

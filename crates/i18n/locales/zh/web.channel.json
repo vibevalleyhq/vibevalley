@@ -272,7 +272,9 @@
     },
     "orchestratorNote": "派活、拆计划、问进度",
     "everyone": "所有人",
-    "everyoneNote": "叫醒在场的每个执行会话"
+    "everyoneNote": "叫醒在场的每个执行会话",
+    "teammateNote": "{code} · 不在此频道",
+    "noteRef": "笔记"
   },
   "threadWidth": "话题的宽窄（拖动，双击回默认）",
   "commands": {

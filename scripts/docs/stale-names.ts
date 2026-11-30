@@ -102,6 +102,8 @@ const RULES: readonly Rule[] = [
     name: "playbook or plan for a task",
     pattern: /[Pp]laybook|\b[a-z_]*[Pp]lan(s|ner|ners|ning|ned)?\b|\b[A-Z][A-Za-z]*Plan(?![te])[A-Za-z]*\b/u,
     says: "a task (Task, task.*, task_split …), split for breaking one into steps, step for one of its steps",
+    // Claude Code's plan mode and the plan it proposes (SessionPermissionMode "plan", SessionPermissionRequest.plan), generated from Rust.
+    except: /^packages\/protocol\/src\/(session\/shapes|schema)\.gen\.ts$/u,
   },
   {
     name: "a task graph under its old name",

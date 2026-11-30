@@ -146,7 +146,7 @@ export function ThinkingDots() {
 export function Count(props: { n: number }) {
   return (
     <View class="h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-accent px-1.5">
-      <Text class="font-mono text-2xs font-semibold text-page">{String(props.n)}</Text>
+      <Text class="font-sans text-2xs font-semibold text-page tabular-nums">{String(props.n)}</Text>
     </View>
   );
 }

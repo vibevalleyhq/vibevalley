@@ -102,7 +102,7 @@ impl StatusFold {
                 self.pending_permissions.clear();
                 self.pending_interactions.clear();
             }
-            EventKind::PermissionRequested { request_id, .. } => {
+            EventKind::PermissionRequested { request_id, .. } | EventKind::PlanProposed { request_id, .. } => {
                 self.pending_permissions.push((request_id.clone(), event.agent_path.clone()));
             }
             EventKind::PermissionResolved { request_id, .. } => {

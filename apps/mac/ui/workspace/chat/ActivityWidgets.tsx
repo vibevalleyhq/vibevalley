@@ -2,7 +2,7 @@ import { Clipboard, computed, Scroll, signal, Text, untracked, View } from "nsh"
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatToolStepProjection } from "@vibevalley/protocol";
+import type { ChatToolStepProjection, ToolPreview } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { CodeBlock } from "../../design/code/CodeBlock";
@@ -16,12 +16,13 @@ import { mix } from "../../design/tone";
 import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
-import { richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
+import { coreBridge, richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
 import {
   formatDurationMs,
   thinkingPreview,
   type ActivitySummary,
   type ChatFeedItem,
+  type InteractionAnswer,
   type SessionEvent,
   type SessionInteractionRequest,
   type SessionPermissionDecision,
@@ -31,6 +32,8 @@ import {
   type TodoStep,
 } from "../chatSession";
 import { ShellIconButton } from "../chrome";
+import { AttachmentThumbs } from "./AttachmentThumbs";
+import { EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
 
 function actionIconFor(action: SessionEvent["action"]): IconName {
   if (action !== undefined && action in actionIcon) return actionIcon[action];
@@ -323,6 +326,20 @@ export function ThinkingBlock(props: { step: SessionEvent; durationMs?: number |
   );
 }
 
+/** A proposed plan as it reads in the history, with the words the user sent back when they kept planning. */
+function PlanBody(props: { preview: Extract<ToolPreview, { kind: "plan" }> }) {
+  return (
+    <View testID="chat-tool-plan" class="gap-2">
+      <If when={props.preview.feedback}>
+        {(words) => <Text class="text-xs text-warn-ink select-text">{t("web.shell.chat.planFeedback", { words: words() })}</Text>}
+      </If>
+      <View class="px-1">
+        <ChatMarkdown text={props.preview.plan} />
+      </View>
+    </View>
+  );
+}
+
 export function ToolCallCard(props: {
   step: SessionEvent;
   durationMs?: number | undefined;
@@ -330,23 +347,64 @@ export function ToolCallCard(props: {
   projected?: ChatToolStepProjection | undefined;
 }) {
   const toggled = signal<boolean>();
-  const open = computed(() => toggled() ?? props.step.ok === false);
   // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
   const target = computed(() => props.projected?.target);
   const details = computed(
     () => props.projected?.details ?? { headline: props.step.tool ?? props.step.text, formattedInput: props.step.input ?? "", outputLines: 0 },
   );
   const todo = computed(() => props.projected?.todo);
+  const preview = computed(() => props.projected?.preview);
+  const edit = computed(() => {
+    const p = preview();
+    return p?.kind === "edit" ? p : undefined;
+  });
+  const command = computed(() => {
+    const p = preview();
+    return p?.kind === "command" ? p : undefined;
+  });
+  const plan = computed(() => {
+    const p = preview();
+    return p?.kind === "plan" ? p : undefined;
+  });
+  const web = computed(() => {
+    const p = preview();
+    return p?.kind === "web" ? p : undefined;
+  });
+  const mcp = computed(() => {
+    const p = preview();
+    return p?.kind === "mcp" ? p : undefined;
+  });
+  /** What the row is called: a plan by what became of it, an MCP call by its server and tool, else the action. */
+  const label = () => {
+    const p = plan();
+    if (p !== undefined) {
+      switch (p.outcome) {
+        case "approved":
+          return t("web.shell.chat.planApproved");
+        case "keptPlanning":
+          return t("web.shell.chat.planKept");
+        case "waiting":
+          return t("web.shell.chat.planWaiting");
+      }
+    }
+    const m = mcp();
+    if (m !== undefined) return `${m.server} · ${m.tool}`;
+    return todo() !== undefined ? t("web.shell.chat.todoToolLabel") : (props.step.actionText ?? props.step.tool ?? "");
+  };
   const embedded = () => props.embedded === true;
   const running = () => props.step.ok === undefined;
-  const failed = () => props.step.ok === false;
+  // A plan the user kept planning ended its call as an error; that is a decision, not a failure.
+  const failed = () => props.step.ok === false && plan() === undefined;
+  // One line until asked; a failure opens, and a running command opens once it prints, so its output streams in view.
+  const images = computed(() => props.step.attachments ?? []);
+  const open = computed(() => toggled() ?? (failed() || images().length > 0 || (running() && (command()?.output.length ?? 0) > 0)));
   const statusText = () => (running() ? t("web.shell.chat.toolRunning") : failed() ? t("web.shell.chat.toolFailed") : t("web.shell.chat.toolOk"));
   const iconTone = () => {
     if (failed()) return "berry";
     if (running()) return "water";
     const checklist = todo();
     if (checklist !== undefined && checklist.doneCount === checklist.totalCount) return "ok-ink";
-    return "muted";
+    return "faint";
   };
 
   return (
@@ -365,16 +423,31 @@ export function ToolCallCard(props: {
           >
             <Icon name="expand" size={10} tone="muted" />
           </View>
-          <Icon name={todo() !== undefined ? "ticked" : actionIconFor(props.step.action)} size={embedded() ? 12 : 14} tone={iconTone()} />
-          <Text class={`shrink-0 text-xs font-medium ${failed() ? "text-berry" : "text-ink"}`}>
-            {todo() !== undefined ? t("web.shell.chat.todoToolLabel") : (props.step.actionText ?? props.step.tool ?? "")}
+          <Icon
+            name={todo() !== undefined ? "ticked" : plan() !== undefined ? "log" : actionIconFor(props.step.action)}
+            size={embedded() ? 12 : 14}
+            tone={iconTone()}
+          />
+          <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
+          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : running() ? "text-muted" : "text-faint"}`}>
+            {details().headline}
           </Text>
-          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : "text-muted"}`}>{details().headline}</Text>
           <View class="shrink-0 flex-row items-center gap-1.5">
+            <If when={edit()}>{(e) => <LineCounts added={e().added} removed={e().removed} />}</If>
+            <If when={command()?.shell}>
+              {(id) => (
+                <View class="shrink-0 rounded-sm bg-hover px-1.5 py-px">
+                  <Text class="font-mono text-2xs text-muted">{t("web.shell.chat.toolShell", { id: id() })}</Text>
+                </View>
+              )}
+            </If>
+            <If when={!running() && command()?.exitCode !== undefined}>
+              <ExitChip code={command()?.exitCode ?? 0} />
+            </If>
             <If when={running()} else={<DurationPill durationMs={props.durationMs} />}>
               <LiveDurationPill startedAt={props.step.time} />
             </If>
-            <If when={running()} else={<Icon name={failed() ? "cross" : "check"} size={12} />}>
+            <If when={running()} else={<Icon name={failed() ? "cross" : "check"} size={12} tone={failed() ? "berry" : "faint"} />}>
               <Dot tone="water" size={6} ring={false} />
             </If>
             <Text class={`text-2xs ${failed() ? "text-berry" : running() ? "text-water" : "text-faint"}`}>{statusText()}</Text>
@@ -399,7 +472,7 @@ export function ToolCallCard(props: {
                 <ShellIconButton
                   compact
                   icon="diff"
-                  label={t("web.shell.chat.toolOpenDiff")}
+                  label={t("web.shell.chat.toolDiffWorkingTree")}
                   onPress={() => act({ type: "open_diff_adjacent", path: hit().path, staged: false })}
                 />
               </If>
@@ -412,40 +485,94 @@ export function ToolCallCard(props: {
           <If
             when={todo()}
             else={
-              <>
-                <If when={details().formattedInput.length > 0}>
-                  <View class="gap-1">
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
-                      <CopyTextButton text={details().formattedInput} />
-                    </View>
-                    <Scroll class="max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2">
-                      <Text class="font-mono text-xs text-code-ink select-text">{details().formattedInput}</Text>
-                    </Scroll>
-                  </View>
-                </If>
-                <If
-                  when={props.step.output}
-                  else={<Text class="text-xs text-faint">{running() ? t("web.shell.chat.toolPending") : t("web.shell.chat.toolNoOutput")}</Text>}
-                >
-                  {(out) => (
-                    <View class="gap-1">
-                      <View class="flex-row items-center justify-between gap-2">
-                        <View class="flex-row items-center gap-1.5">
-                          <Text class={`text-2xs font-semibold ${failed() ? "text-berry" : "text-muted"}`}>{t("web.shell.chat.toolOutput")}</Text>
-                          <If when={details().outputLines > 0}>
-                            <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.toolLines", { n: details().outputLines })}</Text>
+              <If
+                when={edit()}
+                else={
+                  <If
+                    when={command()}
+                    else={
+                      <If
+                        when={plan()}
+                        else={
+                          <If
+                            when={web()}
+                            else={
+                              <If
+                                when={mcp()}
+                                else={
+                                  <>
+                                    <If when={details().formattedInput.length > 0}>
+                                      <View class="gap-1">
+                                        <View class="flex-row items-center justify-between gap-2">
+                                          <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
+                                          <CopyTextButton text={details().formattedInput} />
+                                        </View>
+                                        <Scroll class="max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2">
+                                          <Text class="font-mono text-xs text-code-ink select-text">{details().formattedInput}</Text>
+                                        </Scroll>
+                                      </View>
+                                    </If>
+                                    <If
+                                      when={props.step.output}
+                                      else={
+                                        <Text class="text-xs text-faint">{running() ? t("web.shell.chat.toolPending") : t("web.shell.chat.toolNoOutput")}</Text>
+                                      }
+                                    >
+                                      {(out) => (
+                                        <View class="gap-1">
+                                          <View class="flex-row items-center justify-between gap-2">
+                                            <View class="flex-row items-center gap-1.5">
+                                              <Text class={`text-2xs font-semibold ${failed() ? "text-berry" : "text-muted"}`}>
+                                                {t("web.shell.chat.toolOutput")}
+                                              </Text>
+                                              <If when={details().outputLines > 0}>
+                                                <Text class="text-2xs text-faint tabular-nums">
+                                                  {t("web.shell.chat.toolLines", { n: details().outputLines })}
+                                                </Text>
+                                              </If>
+                                            </View>
+                                            <CopyTextButton text={out()} />
+                                          </View>
+                                          <Scroll
+                                            class={`max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`}
+                                          >
+                                            <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
+                                          </Scroll>
+                                        </View>
+                                      )}
+                                    </If>
+                                  </>
+                                }
+                              >
+                                {(m) => (
+                                  <>
+                                    <FieldRows fields={m().fields} />
+                                    <If when={props.step.output}>
+                                      {(out) => (
+                                        <Scroll class="max-h-48 rounded-md border border-line bg-side px-2.5 py-2">
+                                          <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
+                                        </Scroll>
+                                      )}
+                                    </If>
+                                  </>
+                                )}
+                              </If>
+                            }
+                          >
+                            {(w) => <WebBody preview={w()} />}
                           </If>
-                        </View>
-                        <CopyTextButton text={out()} />
-                      </View>
-                      <Scroll class={`max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`}>
-                        <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
-                      </Scroll>
-                    </View>
-                  )}
-                </If>
-              </>
+                        }
+                      >
+                        {(p) => <PlanBody preview={p()} />}
+                      </If>
+                    }
+                  >
+                    {(cmd) => <TerminalBlock preview={cmd()} failed={failed()} />}
+                  </If>
+                }
+              >
+                {(e) => <EditPatch preview={e()} />}
+              </If>
             }
           >
             {(checklist) => (
@@ -453,6 +580,9 @@ export function ToolCallCard(props: {
                 <TodoChecklistRows steps={checklist().steps} />
               </View>
             )}
+          </If>
+          <If when={images().length > 0}>
+            <AttachmentThumbs ids={images()} size={96} />
           </If>
         </View>
       </If>
@@ -612,23 +742,136 @@ export function ActivityGroup(props: {
   );
 }
 
-export function InteractionCard(props: {
-  interaction: SessionInteractionRequest;
-  busy: boolean;
-  onRespond: (decision: { kind: "select"; optionId: string } | { kind: "custom"; text: string } | { kind: "cancel" }) => void;
+/** A subagent call folded with every step it ran: one line until opened, then its brief, its steps and its result. */
+export function SubagentGroup(props: {
+  item: Extract<ChatFeedItem, { kind: "subagent" }>;
+  working: boolean;
+  toolEntries?: ReadonlyMap<number, ChatToolStepProjection> | undefined;
 }) {
-  const selectedId = signal<string>(untracked(() => props.interaction.options[0]?.id ?? ""));
+  const toggled = signal<boolean>();
+  const open = computed(() => toggled() ?? props.item.task.ok === false);
+  const brief = computed(() => {
+    const p = props.toolEntries?.get(props.item.task.seq)?.preview;
+    return p?.kind === "subagent" ? p : undefined;
+  });
+  const running = () => props.item.task.ok === undefined && props.working;
+  const failed = () => props.item.task.ok === false;
+  const title = computed(() => brief()?.description ?? props.item.task.actionText ?? props.item.task.tool ?? "");
+  return (
+    <View testID={`chat-subagent-${props.item.task.seq}`} class="overflow-hidden rounded-lg border border-line bg-side">
+      <View
+        role="button"
+        testID={`chat-subagent-toggle-${props.item.task.seq}`}
+        accessibilityState={{ expanded: open() }}
+        onPress={() => toggled.set(!open())}
+        class="min-h-8 flex-row items-center gap-1.5 px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <View
+          class={`size-3.5 shrink-0 items-center justify-center ${motionClass("transition-transform duration-120 ease-out")}`}
+          style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}
+        >
+          <Icon name="expand" size={10} tone="muted" />
+        </View>
+        <Icon name="agents" size={14} tone={failed() ? "berry" : running() ? "water" : "faint"} />
+        <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${failed() ? "text-berry" : running() ? "text-ink" : "text-muted"}`}>{title()}</Text>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <If when={brief()?.agent}>
+            {(agent) => (
+              <View class="rounded-sm bg-hover px-1.5 py-px">
+                <Text class="text-2xs text-muted">{agent()}</Text>
+              </View>
+            )}
+          </If>
+          <Text testID={`chat-subagent-count-${props.item.task.seq}`} class="text-2xs text-faint tabular-nums">
+            {t("web.shell.chat.activitySteps", { n: props.item.steps.length })}
+          </Text>
+          <If when={running()} else={<DurationPill durationMs={props.item.durationMs} />}>
+            <LiveDurationPill startedAt={props.item.task.time} />
+          </If>
+          <If when={running()} else={<Icon name={failed() ? "cross" : "check"} size={12} tone={failed() ? "berry" : "faint"} />}>
+            <Dot tone="water" size={6} ring={false} />
+          </If>
+        </View>
+      </View>
+      <If when={open()}>
+        <View testID={`chat-subagent-body-${props.item.task.seq}`} class="gap-2 border-t border-line bg-page py-2">
+          <If when={brief()?.prompt}>
+            {(prompt) => (
+              <View class="gap-1 px-3">
+                <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.subagentPrompt")}</Text>
+                <Scroll class="max-h-32">
+                  <Text class="text-xs leading-5 text-muted select-text">{prompt()}</Text>
+                </Scroll>
+              </View>
+            )}
+          </If>
+          <If when={props.item.steps.length > 0}>
+            <View testID={`chat-subagent-steps-${props.item.task.seq}`}>
+              <Each of={props.item.steps} key={(entry) => entry.step.seq}>
+                {(entry) => (
+                  <View testID={`chat-step-${entry().step.seq}`}>
+                    <If when={entry().step.type === "assistant/thinking"}>
+                      <ThinkingBlock step={entry().step} durationMs={entry().durationMs} embedded />
+                    </If>
+                    <If when={entry().step.type === "tool/call"}>
+                      <ToolCallCard step={entry().step} durationMs={entry().durationMs} embedded projected={props.toolEntries?.get(entry().step.seq)} />
+                    </If>
+                    <If when={entry().step.type === "memory/recalled"}>
+                      <MemoryRecalledRow step={entry().step} embedded />
+                    </If>
+                    <If when={entry().step.type === "assistant/message"}>
+                      <View class="py-0.5 pr-2.5 pl-4">
+                        <Text class="text-xs text-muted select-text">{entry().step.text}</Text>
+                      </View>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
+          <If when={props.item.task.output}>
+            {(result) => (
+              <View testID={`chat-subagent-result-${props.item.task.seq}`} class="gap-1 px-3">
+                <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.subagentResult")}</Text>
+                <ChatMarkdown text={result()} />
+              </View>
+            )}
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+export function InteractionCard(props: { interaction: SessionInteractionRequest; busy: boolean; onRespond: (decision: InteractionAnswer) => void }) {
+  const multi = () => props.interaction.multiSelect === true;
+  const picked = signal<ReadonlySet<string>>(
+    untracked(() => (props.interaction.multiSelect === true ? new Set() : new Set(props.interaction.options.slice(0, 1).map((o) => o.id)))),
+  );
   const custom = signal("");
-  const canConfirm = () => custom().trim().length > 0 || selectedId().length > 0;
+  const canConfirm = () => custom().trim().length > 0 || picked().size > 0;
+  const toggle = (id: string) => {
+    custom.set("");
+    if (!multi()) {
+      picked.set(new Set([id]));
+      return;
+    }
+    const next = new Set(picked());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    picked.set(next);
+  };
   const submit = () => {
     const trimmed = custom().trim();
     if (trimmed.length > 0) {
       props.onRespond({ kind: "custom", text: trimmed });
       return;
     }
-    if (selectedId().length > 0) {
-      props.onRespond({ kind: "select", optionId: selectedId() });
-    }
+    // In option order, as the question listed them.
+    const ids = props.interaction.options.map((o) => o.id).filter((id) => picked().has(id));
+    if (ids.length === 0) return;
+    if (multi()) props.onRespond({ kind: "selectMany", optionIds: ids });
+    else props.onRespond({ kind: "select", optionId: ids[0] ?? "" });
   };
 
   return (
@@ -640,25 +883,24 @@ export function InteractionCard(props: {
       <View class="flex-row flex-wrap items-center gap-2">
         <View class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-2">
           <Icon name="warn" size={12} tone="warn-ink" />
-          <Text class="text-2xs font-semibold text-warn-ink">{t("web.shell.chat.interactionBadge")}</Text>
+          <Text class="text-2xs font-semibold text-warn-ink">{props.interaction.header ?? t("web.shell.chat.interactionBadge")}</Text>
         </View>
-        <Text class="font-mono text-2xs text-faint">{props.interaction.requestId}</Text>
+        <If when={multi()}>
+          <Text class="text-2xs text-faint">{t("web.shell.chat.interactionMulti")}</Text>
+        </If>
       </View>
       <Text class="text-sm font-semibold text-ink">{props.interaction.question}</Text>
       <If when={props.interaction.options.length > 0}>
         <View class="gap-1.5">
           <Each of={props.interaction.options} key={(o) => o.id}>
             {(opt) => {
-              const chosen = () => custom().trim().length === 0 && selectedId() === opt().id;
+              const chosen = () => custom().trim().length === 0 && picked().has(opt().id);
               return (
                 <View
-                  role="button"
+                  role={multi() ? "checkbox" : "button"}
                   testID={`chat-interaction-option-${opt().id}`}
-                  accessibilityState={{ selected: chosen() }}
-                  onPress={() => {
-                    selectedId.set(opt().id);
-                    custom.set("");
-                  }}
+                  accessibilityState={multi() ? { checked: chosen() } : { selected: chosen() }}
+                  onPress={() => toggle(opt().id)}
                   class={`gap-0.5 rounded-md border px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-focus ${
                     chosen() ? "border-accent bg-ok-soft" : "border-line bg-page hover:bg-hover"
                   }`}
@@ -707,6 +949,8 @@ export function InteractionCard(props: {
 }
 
 export function PermissionCard(props: { permission: SessionPermissionRequest; busy: boolean; onRespond: (decision: SessionPermissionDecision) => void }) {
+  // Rust reads the input (`permission_preview`); the card never shows the raw JSON.
+  const preview = computed(() => coreBridge()?.permissionPreview?.(props.permission.tool, props.permission.input ?? null) ?? undefined);
   return (
     <View
       testID={`chat-permission-${props.permission.requestId}`}
@@ -723,13 +967,7 @@ export function PermissionCard(props: { permission: SessionPermissionRequest; bu
       <If when={props.permission.summary}>
         <Text class="text-sm text-ink">{props.permission.summary}</Text>
       </If>
-      <If when={props.permission.input}>
-        {(raw) => (
-          <Scroll class="max-h-28 rounded-md border border-line bg-code-bg px-2.5 py-1.5">
-            <Text class="font-mono text-xs text-code-ink select-text">{raw()}</Text>
-          </Scroll>
-        )}
-      </If>
+      <If when={preview()}>{(p) => <PermissionPreview preview={p()} />}</If>
       <View class="flex-row items-center justify-end gap-1.5">
         <Button
           tone="danger"

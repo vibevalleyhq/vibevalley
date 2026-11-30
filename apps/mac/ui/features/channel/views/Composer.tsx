@@ -2,7 +2,7 @@ import { cleanup, computed, effect, keymap, Picker, signal, Text, untracked, Vie
 import { Input, Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { type Channel, type HostAsrState as AsrSnapshot, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
+import { type Channel, type HostAsrState as AsrSnapshot, ISSUE_STATUS_TONES, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
 
 import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
@@ -443,11 +443,22 @@ export function Composer(props: {
                     <If
                       when={n().orchestrator}
                       else={
-                        <View class="h-5 w-5 shrink-0 items-center justify-center">
-                          <If when={n().args !== undefined}>
-                            <Icon name="command" size={14} tone="muted" />
-                          </If>
-                        </View>
+                        <If
+                          when={n().teammate}
+                          else={
+                            <View class="h-5 w-5 shrink-0 items-center justify-center">
+                              <If when={n().args !== undefined}>
+                                <Icon name="command" size={14} tone="muted" />
+                              </If>
+                              <If when={n().issueStatus}>{(status) => <Dot tone={ISSUE_STATUS_TONES[status()]} size={8} ring={false} />}</If>
+                              <If when={n().noteRef}>
+                                <Icon name="notes" size={14} tone="muted" />
+                              </If>
+                            </View>
+                          }
+                        >
+                          {(a) => <HelperFace agent={a().id} runtime={a().runtime} size={20} />}
+                        </If>
                       }
                     >
                       {(o) => <OrchestratorFace size={20} agent={o()} />}
@@ -456,12 +467,19 @@ export function Composer(props: {
                 >
                   {(s) => <HelperFace agent={s().profile ?? ""} runtime={s().runtime} size={20} />}
                 </If>
-                <Text class="font-mono text-xs text-ink">
-                  {n().token}
-                  {n().args !== undefined && n().args !== "" ? ` ${n().args}` : ""}
-                </Text>
-                <If when={n().session !== undefined || n().args !== undefined}>
-                  <Text class="text-sm text-ink">{n().name}</Text>
+                <If
+                  when={n().label}
+                  else={
+                    <Text class={n().issueStatus !== undefined ? "shrink-0 text-xs font-medium text-ink tabular-nums" : "shrink-0 font-mono text-xs text-ink"}>
+                      {n().token}
+                      {n().args !== undefined && n().args !== "" ? ` ${n().args}` : ""}
+                    </Text>
+                  }
+                >
+                  {(label) => <Text class="min-w-0 shrink truncate text-sm text-ink">{label()}</Text>}
+                </If>
+                <If when={n().session !== undefined || n().args !== undefined || n().teammate !== undefined || n().issueStatus !== undefined}>
+                  <Text class="min-w-0 shrink truncate text-sm text-ink">{n().name}</Text>
                 </If>
                 <If
                   when={n().orchestrator !== undefined ? props.unavailable : undefined}

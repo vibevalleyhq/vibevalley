@@ -1418,6 +1418,7 @@ export const BoardSummary = z.object({
   maxRunning: z.number(),
   byIssue: z.record(z.string(), BoardIssueSummary),
   schedule: BoardSchedule,
+  tags: z.array(z.string()),
 }) satisfies Codec<T.BoardSummary>;
 export const RepoHealthReason = z.enum(T.RepoHealthReasonValues) satisfies Codec<T.RepoHealthReason>;
 export const RepoHealthStatus = z.enum(T.RepoHealthStatusValues) satisfies Codec<T.RepoHealthStatus>;
@@ -1741,6 +1742,7 @@ export const EventTokens = z.object({
   reasoning: z.exactOptional(z.number()),
   contextUsed: z.exactOptional(z.number()),
   contextWindow: z.exactOptional(z.number()),
+  costMicros: z.exactOptional(z.number()),
 }) satisfies Codec<T.EventTokens>;
 export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
 export const SessionInteractionOption = z.object({
@@ -1754,6 +1756,8 @@ export const SessionInteractionRequest = z.object({
   question: z.string(),
   options: z.array(SessionInteractionOption),
   allowCustom: z.boolean(),
+  header: z.exactOptional(z.string()),
+  multiSelect: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.SessionInteractionRequest>;
 export const SessionInteractionResolution = z.object({
   requestId: z.string(),
@@ -1765,6 +1769,7 @@ export const SessionPermissionRequest = z.object({
   tool: z.string(),
   summary: z.string(),
   input: z.exactOptional(z.string()),
+  plan: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionPermissionRequest>;
 export const SessionEvent = z.object({
   seq: z.number(),
@@ -1787,6 +1792,7 @@ export const SessionEvent = z.object({
   permission: z.exactOptional(SessionPermissionRequest),
   interaction: z.exactOptional(SessionInteractionRequest),
   interactionResolution: z.exactOptional(SessionInteractionResolution),
+  attachments: z.exactOptional(z.array(z.string())),
 }) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
@@ -3089,6 +3095,8 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.cliRemove"),
 }), z.object({
+  op: z.literal("host.cliReplace"),
+}), z.object({
   op: z.literal("host.font"),
   payload: HostFontPayload,
 }), z.object({
@@ -3216,6 +3224,30 @@ export const IssueRef = z.object({
   id: z.string(),
   number: z.exactOptional(z.number()),
 }) satisfies Codec<T.IssueRef>;
+export const GitHubRefKind = z.enum(T.GitHubRefKindValues) satisfies Codec<T.GitHubRefKind>;
+export const GitHubRefState = z.enum(T.GitHubRefStateValues) satisfies Codec<T.GitHubRefState>;
+export const GitHubRefOrigin = z.enum(T.GitHubRefOriginValues) satisfies Codec<T.GitHubRefOrigin>;
+export const GitHubChecks = z.object({
+  passed: z.number(),
+  failed: z.number(),
+  pending: z.number(),
+}) satisfies Codec<T.GitHubChecks>;
+export const GitHubRef = z.object({
+  kind: GitHubRefKind,
+  origin: GitHubRefOrigin,
+  url: z.string(),
+  repo: z.string(),
+  number: z.number(),
+  title: z.exactOptional(z.string()),
+  state: z.exactOptional(GitHubRefState),
+  author: z.exactOptional(z.string()),
+  head: z.exactOptional(z.string()),
+  base: z.exactOptional(z.string()),
+  additions: z.exactOptional(z.number()),
+  deletions: z.exactOptional(z.number()),
+  checks: z.exactOptional(GitHubChecks),
+  labels: z.exactOptional(z.array(z.string())),
+}) satisfies Codec<T.GitHubRef>;
 export const MilestoneKind = z.enum(T.MilestoneKindValues) satisfies Codec<T.MilestoneKind>;
 export const Milestone = z.object({
   at: z.number(),
@@ -3411,6 +3443,9 @@ export const IssueWatch = z.discriminatedUnion("kind", [z.object({
 export const IssueConversationGetInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.IssueConversationGetInput>;
+export const IssueGithubListInput = z.object({
+  id: z.string(),
+}) satisfies Codec<T.IssueGithubListInput>;
 export const IssueCommentCreateInput = z.object({
   id: z.string(),
   text: z.string(),
@@ -4486,6 +4521,17 @@ export const NoteLinkRef = z.object({
   relation: RelationKind,
   title: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteLinkRef>;
+export const WikiSegment = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("text"),
+  text: z.string(),
+}), z.object({
+  kind: z.literal("wiki"),
+  raw: z.string(),
+  target: z.string(),
+  alias: z.exactOptional(z.string()),
+  embed: z.boolean(),
+  link: z.exactOptional(NoteLinkRef),
+})]) satisfies Codec<T.WikiSegment>;
 export const NoteTreeMoveRequest = z.object({
   id: NoteId,
   parentId: z.exactOptional(NoteId),
@@ -5721,6 +5767,11 @@ export const McpServerRemoveInput = z.object({
   name: z.string(),
 }) satisfies Codec<T.McpServerRemoveInput>;
 export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
+export const SessionSlashCommand = z.object({
+  name: z.string(),
+  description: z.exactOptional(z.string()),
+  argumentHint: z.exactOptional(z.string()),
+}) satisfies Codec<T.SessionSlashCommand>;
 export const RunTriggerKind = z.enum(T.RunTriggerKindValues) satisfies Codec<T.RunTriggerKind>;
 export const RunTrigger = z.object({
   kind: RunTriggerKind,
@@ -5866,6 +5917,14 @@ export const ChatFeedItem = z.discriminatedUnion("kind", [z.object({
   steps: z.array(ActivityStep),
   summary: ActivitySummary,
   trailing: z.boolean(),
+}), z.object({
+  kind: z.literal("subagent"),
+  key: z.string(),
+  task: SessionEvent,
+  durationMs: z.exactOptional(z.number()),
+  steps: z.array(ActivityStep),
+  summary: ActivitySummary,
+  trailing: z.boolean(),
 })]) satisfies Codec<T.ChatFeedItem>;
 export const ToolTarget = z.object({
   path: z.string(),
@@ -5877,11 +5936,73 @@ export const ToolDetails = z.object({
   formattedInput: z.string(),
   outputLines: z.number(),
 }) satisfies Codec<T.ToolDetails>;
+export const TerminalColor = z.enum(T.TerminalColorValues) satisfies Codec<T.TerminalColor>;
+export const TerminalSpan = z.object({
+  text: z.string(),
+  color: z.exactOptional(TerminalColor),
+  bold: z.boolean(),
+  dim: z.boolean(),
+}) satisfies Codec<T.TerminalSpan>;
+export const TerminalLine = z.object({
+  spans: z.array(TerminalSpan),
+}) satisfies Codec<T.TerminalLine>;
+export const ToolField = z.object({
+  key: z.string(),
+  value: z.string(),
+}) satisfies Codec<T.ToolField>;
+export const PlanOutcome = z.enum(T.PlanOutcomeValues) satisfies Codec<T.PlanOutcome>;
+export const ToolPreview = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("edit"),
+  path: z.string(),
+  patch: z.string(),
+  added: z.number(),
+  removed: z.number(),
+  rows: z.number(),
+  created: z.boolean(),
+}), z.object({
+  kind: z.literal("command"),
+  command: z.string(),
+  cwd: z.exactOptional(z.string()),
+  description: z.exactOptional(z.string()),
+  background: z.boolean(),
+  shell: z.exactOptional(z.string()),
+  exitCode: z.exactOptional(z.number()),
+  output: z.array(TerminalLine),
+  hiddenLines: z.number(),
+}), z.object({
+  kind: z.literal("subagent"),
+  description: z.exactOptional(z.string()),
+  prompt: z.string(),
+  agent: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("read"),
+  path: z.string(),
+  line: z.exactOptional(z.number()),
+}), z.object({
+  kind: z.literal("fields"),
+  fields: z.array(ToolField),
+}), z.object({
+  kind: z.literal("plan"),
+  plan: z.string(),
+  outcome: PlanOutcome,
+  feedback: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("web"),
+  url: z.exactOptional(z.string()),
+  query: z.exactOptional(z.string()),
+  excerpt: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("mcp"),
+  server: z.string(),
+  tool: z.string(),
+  fields: z.array(ToolField),
+})]) satisfies Codec<T.ToolPreview>;
 export const ChatToolStepProjection = z.object({
   seq: z.number(),
   target: z.exactOptional(ToolTarget),
   details: ToolDetails,
   todo: z.exactOptional(TodoChecklist),
+  preview: z.exactOptional(ToolPreview),
 }) satisfies Codec<T.ChatToolStepProjection>;
 export const ChatTelemetry = z.object({
   cachedRead: z.number(),
@@ -5896,6 +6017,8 @@ export const ChatTelemetry = z.object({
   turns: z.number(),
   toolCount: z.number(),
   hasData: z.boolean(),
+  costMicros: z.exactOptional(z.number()),
+  lastTurnCostMicros: z.exactOptional(z.number()),
 }) satisfies Codec<T.ChatTelemetry>;
 export const BoardTextTokenKind = z.enum(T.BoardTextTokenKindValues) satisfies Codec<T.BoardTextTokenKind>;
 export const BoardTextToken = z.object({
@@ -5981,6 +6104,7 @@ export const SessionRespondInteractionInput = z.object({
   id: z.string(),
   requestId: z.string(),
   optionId: z.exactOptional(z.string()),
+  optionIds: z.exactOptional(z.array(z.string())),
   text: z.exactOptional(z.string()),
   cancelled: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.SessionRespondInteractionInput>;
@@ -6128,6 +6252,7 @@ export const SessionWatchEvent = z.discriminatedUnion("kind", [z.object({
   pendingInteractions: z.array(SessionInteractionRequest),
   tokens: z.exactOptional(EventTokens),
   swarm: z.exactOptional(SessionSwarmState),
+  commands: z.exactOptional(z.array(SessionSlashCommand)),
 }), z.object({
   kind: z.literal("history"),
   session: SessionId,

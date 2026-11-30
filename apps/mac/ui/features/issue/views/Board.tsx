@@ -23,7 +23,7 @@ import {
   dragDropOutcome,
   dragTransition,
   initialDragState,
-  isOrderLane,
+  isNewLane,
 } from "./board/dragFsm";
 import { EmptyNote, LaneHeader, LaneView, OlderLink, SwimlaneCell } from "./board/LaneView";
 import { IssueGroupHeader, useGroupLabel } from "./IssueMetaControls";
@@ -206,9 +206,9 @@ export function IssueBoard(props: BoardProps) {
                       <LaneHeader
                         lane={l()}
                         count={laneCounts()[l()]}
-                        showNew={isOrderLane(l()) && (props.loading || props.cards.length > 0)}
+                        showNew={isNewLane(l())}
                         newButtonTestId={l() === "todo" ? "issue-new" : `issue-new-${l()}`}
-                        onNew={props.onNew}
+                        onNew={() => props.onNew(l())}
                       />
                     </View>
                   )}

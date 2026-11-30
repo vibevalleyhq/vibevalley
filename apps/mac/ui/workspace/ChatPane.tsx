@@ -10,11 +10,15 @@ import { readChatPaneParams } from "../infra/hostParams";
 import { formatGenUiAction } from "../infra/rich";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
+import type { SlashAction } from "./chat/slash";
 import {
   asThoughtLevel,
   clampThoughtLevel,
+  closeWorkspaceSession,
+  compactWorkspaceSession,
   defaultThoughtLevelFor,
   fetchWorkspaceRuntimes,
+  keepPastedImage,
   openWorkspaceSession,
   pickWorkspaceFile,
   preferredModelFor,
@@ -26,10 +30,13 @@ import {
   watchWorkspaceSession,
   type ChatPhase,
   type ComposerFile,
+  type InteractionAnswer,
   type SessionEvent,
   type SessionInteractionRequest,
   type SessionPermissionDecision,
+  type SessionPermissionMode,
   type SessionPermissionRequest,
+  type SessionSlashCommand,
   type SessionSwarmState,
   type ThoughtLevel,
   type WorkspaceRuntimeOption,
@@ -57,6 +64,9 @@ export function WorkspaceChatPane() {
   const runtime = signal<string>(initialRuntime);
   const model = signal<string>("");
   const thoughtLevel = signal<ThoughtLevel | undefined>(undefined);
+  /** The session's mode as the server reports it; before a session, the one it opens with. */
+  const permissionMode = signal<SessionPermissionMode>("bypass");
+  const commands = signal<readonly SessionSlashCommand[]>([]);
   const phase = signal<ChatPhase>(initialSessionId ? "starting" : "ready");
   /** The chat as the server folds it: its `history` snapshot with each event's delta placed in. */
   const chat = signal<ChatSessionProjection>(EMPTY_CHAT);
@@ -138,6 +148,8 @@ export function WorkspaceChatPane() {
           } else if (ev.effort === undefined || (info !== undefined && info.effortLevels.length === 0)) {
             thoughtLevel.set(undefined);
           }
+          permissionMode.set(ev.permissionMode);
+          commands.set(ev.commands ?? []);
           pendingPermissions.set(ev.pendingPermissions);
           pendingInteractions.set(ev.pendingInteractions);
           swarm.set(ev.swarm);
@@ -225,7 +237,7 @@ export function WorkspaceChatPane() {
       runtime: untracked(runtime),
       model: untracked(model) || undefined,
       ...(effort !== undefined ? { effort } : {}),
-      permissionMode: "bypass",
+      permissionMode: untracked(permissionMode),
     });
     if (!res.ok) {
       phase.set("error");
@@ -247,6 +259,15 @@ export function WorkspaceChatPane() {
       act({ type: "bind_chat_session", tab_id: tabId, session_id: ws.id, runtime: ws.session.runtime });
     }
     return ws.id;
+  };
+
+  /** Pasted images are kept as attachments right away; their tiles show in the composer until sent. */
+  const pasteFiles = async (files: readonly File[]) => {
+    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+      const res = await keepPastedImage(file);
+      if (res.ok) attachedFiles.set([...untracked(attachedFiles), res.file]);
+      else errorText.set(t("web.shell.chat.pasteFailed", { why: res.reason }));
+    }
   };
 
   const pickAttachment = async () => {
@@ -275,7 +296,11 @@ export function WorkspaceChatPane() {
       next.add(seq);
       steeredSeqs.set(next);
     }
-    localSteps.set([...untracked(localSteps), { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText }]);
+    const kept = files.flatMap((f) => (f.attachmentId !== undefined ? [f.attachmentId] : []));
+    localSteps.set([
+      ...untracked(localSteps),
+      { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText, ...(kept.length > 0 ? { attachments: kept } : {}) },
+    ]);
     phase.set(untracked(sessionId) ? "working" : "starting");
 
     const rollbackOptimistic = () => {
@@ -303,7 +328,8 @@ export function WorkspaceChatPane() {
       const res = await sendWorkspaceMessage(
         sid,
         text,
-        files.map((f) => ({ path: f.path })),
+        files.filter((f) => f.attachmentId === undefined).map((f) => ({ path: f.path })),
+        kept,
       );
       if (!res.ok) {
         rollbackOptimistic();
@@ -337,10 +363,7 @@ export function WorkspaceChatPane() {
     if (!res.ok) errorText.set(t("web.shell.chat.configFailed", { why: res.reason }));
   };
 
-  const answerInteraction = async (
-    requestId: string,
-    decision: { kind: "select"; optionId: string } | { kind: "custom"; text: string } | { kind: "cancel" },
-  ) => {
+  const answerInteraction = async (requestId: string, decision: InteractionAnswer) => {
     const sid = untracked(sessionId);
     if (!sid || untracked(responding)) return;
     responding.set(true);
@@ -357,12 +380,12 @@ export function WorkspaceChatPane() {
     }
   };
 
-  const answerPermission = async (requestId: string, decision: SessionPermissionDecision) => {
+  const answerPermission = async (requestId: string, decision: SessionPermissionDecision, message?: string) => {
     const sid = untracked(sessionId);
     if (!sid || untracked(responding)) return;
     responding.set(true);
     try {
-      const res = await respondWorkspacePermission(sid, requestId, decision);
+      const res = await respondWorkspacePermission(sid, requestId, decision, message);
       if (!res.ok) {
         errorText.set(t("web.shell.chat.respondFailed", { why: res.reason }));
       } else {
@@ -412,6 +435,57 @@ export function WorkspaceChatPane() {
     void applyConfig({ effort: next });
   };
 
+  /** Before a session the mode is what it opens with; after, the server's word (a refusal leaves it as it was). */
+  const selectPermissionMode = async (next: SessionPermissionMode) => {
+    const sid = untracked(sessionId);
+    if (!sid) {
+      permissionMode.set(next);
+      return;
+    }
+    const res = await setWorkspaceConfig(sid, { permissionMode: next });
+    if (res.ok) permissionMode.set(res.workspace.permissionMode);
+    else errorText.set(t("web.shell.chat.modeFailed", { why: res.reason }));
+  };
+
+  /** A fresh conversation in this tab: the old session stays in history, the tab binds to none until the next send. */
+  const startOver = () => {
+    const previous = untracked(sessionId);
+    if (previous) void closeWorkspaceSession(previous);
+    sessionId.set("");
+    chat.set(EMPTY_CHAT);
+    localSteps.set([]);
+    pendingPermissions.set([]);
+    pendingInteractions.set([]);
+    commands.set([]);
+    swarm.set(undefined);
+    swarmOpen.set(false);
+    phase.set("ready");
+    if (host.available() && tabId > 0) {
+      act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
+    }
+  };
+
+  const runSlash = async (action: SlashAction) => {
+    errorText.set(undefined);
+    switch (action) {
+      case "compact": {
+        const sid = untracked(sessionId);
+        if (!sid) return;
+        const res = await compactWorkspaceSession(sid);
+        if (!res.ok) errorText.set(t("web.shell.chat.compactFailed", { why: res.reason }));
+        return;
+      }
+      case "clear":
+        startOver();
+        return;
+      case "plan":
+        await selectPermissionMode("plan");
+        return;
+      case "model":
+        return;
+    }
+  };
+
   effect(() => {
     if (!swarmOpen()) return;
     return keymap.bind("escape", () => swarmOpen.set(false), { when: "always" });
@@ -434,7 +508,7 @@ export function WorkspaceChatPane() {
         responding={responding()}
         onDiagramPress={(ev) => richPreview.set({ kind: "mermaid", source: ev.source })}
         onGenUiAction={handleGenUiAction}
-        onRespondPermission={(requestId, decision) => void answerPermission(requestId, decision)}
+        onRespondPermission={(requestId, decision, message) => void answerPermission(requestId, decision, message)}
         onRespondInteraction={(requestId, decision) => void answerInteraction(requestId, decision)}
       />
 
@@ -448,6 +522,7 @@ export function WorkspaceChatPane() {
         attachedFiles={attachedFiles()}
         onRemoveAttachment={(path) => attachedFiles.set(attachedFiles().filter((item) => item.path !== path))}
         onPickAttachment={() => void pickAttachment()}
+        onPasteFiles={(files) => void pasteFiles(files)}
         draft={draft()}
         onDraftChange={(value) => draft.set(value)}
         canSend={canSend()}
@@ -472,6 +547,10 @@ export function WorkspaceChatPane() {
         telemetry={telemetry()}
         telemetryOpen={telemetryOpen()}
         onTelemetryOpenChange={(open) => telemetryOpen.set(open)}
+        permissionMode={permissionMode()}
+        onSelectPermissionMode={(mode) => void selectPermissionMode(mode)}
+        commands={commands()}
+        onSlashAction={(action) => void runSlash(action)}
       />
 
       <RichPreviewModal payload={richPreview()} onClose={() => richPreview.set(undefined)} />

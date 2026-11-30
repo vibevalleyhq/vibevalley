@@ -14,7 +14,7 @@ import {
   indexedBlockersOf,
   indexedChildrenOf,
   normalizeTagList,
-  tagSuggestions,
+  ownerMatches,
   parseIsoDateInput,
   parseStatusFilter,
   statusMatches,
@@ -96,21 +96,6 @@ test("parseStatusFilter and statusMatches handle single and multi-status deep-li
   expect(statusMatches("todo,in_progress", { status: "in_review" })).toBe(false);
 });
 
-test("tagSuggestions ranks tags in use by count, then by the newest issue, and narrows by a typed query", () => {
-  const issues = [
-    { tags: ["Postgres", "HR"], createdAt: 1 },
-    { tags: ["Postgres", " Onboarding "], createdAt: 3 },
-    { tags: ["HR"], createdAt: 2 },
-    { tags: ["Onboarding"], createdAt: 4 },
-    { tags: [""], createdAt: 5 },
-    { createdAt: 6 },
-  ];
-  expect(tagSuggestions(issues)).toEqual(["Onboarding", "Postgres", "HR"]);
-  expect(tagSuggestions(issues, "", 2)).toEqual(["Onboarding", "Postgres"]);
-  expect(tagSuggestions(issues, "post")).toEqual(["Postgres"]);
-  expect(tagSuggestions([])).toEqual([]);
-});
-
 test("buildIssueIndex matches childIssuesOf and blockerIssuesOf in O(1) lookup", () => {
   const parent = issueStub("p1", 1, "todo");
   const childB = issueStub("c2", 12, "in_progress", "p1");
@@ -128,4 +113,14 @@ test("buildIssueIndex matches childIssuesOf and blockerIssuesOf in O(1) lookup",
   expect(indexedChildrenOf(index, "b1")).toEqual([]);
   expect(indexedBlockersOf(index, "c2").map((i) => i.id)).toEqual(blockerIssuesOf(blocked, all).map((i) => i.id));
   expect(indexedBlockersOf(index, "p1")).toEqual([]);
+});
+
+test("ownerMatches reads me as the local user under either stored id, and other owners by their encoded ref", () => {
+  expect(ownerMatches("", undefined)).toBe(true);
+  expect(ownerMatches("me", { kind: "user", id: "self" })).toBe(true);
+  expect(ownerMatches("me", { kind: "user", id: "user" })).toBe(true);
+  expect(ownerMatches("me", { kind: "agent", id: "laozhou" })).toBe(false);
+  expect(ownerMatches("me", undefined)).toBe(false);
+  expect(ownerMatches("agent:laozhou", { kind: "agent", id: "laozhou" })).toBe(true);
+  expect(ownerMatches("agent:laozhou", { kind: "user", id: "laozhou" })).toBe(false);
 });

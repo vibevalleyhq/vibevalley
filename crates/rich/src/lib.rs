@@ -28,6 +28,7 @@ pub mod grammars;
 pub mod highlight;
 pub mod i18n;
 pub mod icon;
+pub mod issue_chip;
 pub mod markdown;
 mod markdown_base;
 mod markdown_ext;

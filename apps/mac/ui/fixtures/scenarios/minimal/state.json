@@ -109,7 +109,8 @@
         "todayDayMs": 0,
         "scheduled": [],
         "unscheduledIds": ["i1"]
-      }
+      },
+      "tags": []
     }
   },
   "sessions": {

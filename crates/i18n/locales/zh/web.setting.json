@@ -300,6 +300,9 @@
     "cliReady": "在终端里用 {command}；本机的 agent 也能用它读写这个 VibeValley",
     "cliNotOnPath": "已经装到 {link}，但 ~/.local/bin 不在 PATH 里：在 ~/.zshrc 里加一行 export PATH=\"$HOME/.local/bin:$PATH\"",
     "cliTaken": "{link} 已经有别的文件，没有换掉：先挪开它再装",
+    "cliReplace": "覆盖安装",
+    "cliReplaceQuestion": "覆盖已有的命令？",
+    "cliReplaceConsequence": "{link} 现在的文件会被删掉，换成指向本应用的命令",
     "cliInstall": "安装",
     "cliRemove": "移除"
   },

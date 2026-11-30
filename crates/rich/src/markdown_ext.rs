@@ -4,6 +4,10 @@ use nsh_base::text_view::{TextViewPart, TextViewParts};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
 
+use vibevalley_i18n::t;
+use vibevalley_protocol::IssueStatusTone;
+
+use crate::issue_chip;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette};
 
 /// Pattern for `[[note:id]]` or `[[note:id|Label]]` wiki links outside code and links.
@@ -60,8 +64,8 @@ impl VvMarkdownSize {
 
     pub const fn list_item_my_pt(self) -> f32 {
         match self {
-            Self::Base => 1.5,
-            Self::Sm => 1.0,
+            Self::Base => 0.5,
+            Self::Sm => 0.5,
             Self::Doc => 2.5,
         }
     }
@@ -223,7 +227,6 @@ const LINE_STRONG_LIGHT: Hsla = rgba(0x1c19_1724).to_hsla();
 const LINE_STRONG_DARK: Hsla = rgba(0xeceb_e829).to_hsla();
 const WARN_SOFT: AdaptiveColor = AdaptiveUi::pair(rgb(0xfbf0d9).to_hsla(), rgb(0x332917).to_hsla());
 const NOTE_SOFT: AdaptiveColor = AdaptiveUi::pair(rgba(0x2c6a_a312).to_hsla(), rgba(0x6aa6_dc1c).to_hsla());
-const NOTE_PILL_BG: AdaptiveColor = AdaptiveUi::pair(rgba(0x2c6a_a314).to_hsla(), rgba(0x6aa6_dc22).to_hsla());
 const IMPORTANT_SOFT: AdaptiveColor = AdaptiveUi::pair(rgba(0x7c5c_bd12).to_hsla(), rgba(0xb48e_f51c).to_hsla());
 const IMPORTANT_BORDER_LIGHT: Hsla = rgb(0x6e4eb2).to_hsla();
 const IMPORTANT_BORDER_DARK: Hsla = rgb(0xb48ef5).to_hsla();
@@ -243,23 +246,67 @@ pub(crate) fn parse_note_node_attrs(id_raw: Option<&str>, alias_raw: Option<&str
     Some((id.to_owned(), display))
 }
 
+/// An entity reference in text (`#12`, `[[note:...]]`): one neutral pill, so the same kind of thing looks the same everywhere.
+pub(crate) fn entity_pill(label: String, test_id: &'static str) -> Text {
+    text(label)
+        .test_id(test_id)
+        .role(AccessibilityRole::Link)
+        .rounded(px(4.0))
+        .bg(AdaptiveUi::HOVER)
+        .px(px(5.0))
+        .py(px(1.0))
+        .mx(px(1.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(AdaptiveUi::INK)
+        .tabular_nums()
+        .cursor_pointer()
+}
+
+fn status_color(tone: IssueStatusTone) -> AdaptiveColor {
+    match tone {
+        IssueStatusTone::Faint => AdaptiveUi::FAINT,
+        IssueStatusTone::Muted => AdaptiveUi::MUTED,
+        IssueStatusTone::Water => AdaptiveUi::WATER,
+        IssueStatusTone::Wheat => AdaptiveUi::WHEAT,
+        IssueStatusTone::Leaf => AdaptiveUi::LEAF,
+    }
+}
+
+/// An inline `#12`: with the issue in the directory (`issue_chip`), its status dot, number and short title, the full
+/// title and status on hover; without it, the bare number. Redraws when `revision` changes.
+pub(crate) fn render_issue_chip<Press>(number: u32, revision: Prop<u32>, on_press: Press) -> Text
+where
+    Press: Fn() + 'static,
+{
+    let found = move || {
+        let _ = revision.get();
+        issue_chip::chip(number)
+    };
+    let dot = text(move || if found().is_some() { "● " } else { "" })
+        .text_size(px(8.0))
+        .text_color(move || found().map_or(AdaptiveUi::FAINT, |c| status_color(c.status.spec().tone)));
+    let label = text(move || match found() {
+        Some(c) => format!("#{number} {}", c.short_title()),
+        None => format!("#{number}"),
+    });
+    let hint = text(move || match found() {
+        Some(c) => format!("#{number} {} · {}", c.title.trim(), t(&format!("shared.status.{}", c.status.as_str()), &[])),
+        None => format!("#{number}"),
+    });
+    entity_pill(String::new(), "vv-issue")
+        .child(dot)
+        .child(label)
+        .tooltip(hint.into_element())
+        .on_press(move |_: &PressEvent| on_press())
+}
+
 /// Renders an inline `[[note:...]]` link as a clickable pill emitting `/notes/<id>`.
 pub(crate) fn render_note_pill<Open>(id: String, label: String, on_open_url: Open) -> AnyElement
 where
     Open: Fn(SharedString, Modifiers) + Copy + 'static,
 {
     let url = SharedString::from(format!("/notes/{id}"));
-    text(label)
-        .test_id("vv-note")
-        .role(AccessibilityRole::Link)
-        .rounded(px(4.0))
-        .bg(NOTE_PILL_BG)
-        .px(px(5.0))
-        .py(px(1.0))
-        .mx(px(1.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(AdaptiveUi::WATER)
-        .cursor_pointer()
+    entity_pill(label, "vv-note")
         .on_press(move |ev: &PressEvent| {
             on_open_url(url.clone(), ev.modifiers);
         })
@@ -317,10 +364,11 @@ pub(crate) fn build_vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewPa
                 .mt(move || px(size.get().h6_mt_pt()))
                 .text_color(AdaptiveUi::MUTED)
         })
+        // Blue means "in progress" only; a link is body text, underlined (docs/design/01-philosophy-and-tokens.md).
         .part(TextViewPart::Link, |s| {
-            s.text_color(AdaptiveUi::WATER)
+            s.text_color(AdaptiveUi::INK)
                 .underline()
-                .text_decoration_color(move || UiPalette::for_mode(dark()).water.opacity(0.42))
+                .text_decoration_color(move || UiPalette::for_mode(dark()).ink.opacity(0.42))
         })
         .part(TextViewPart::Blockquote, move |s| {
             s.my(move || px(if size.get().is_doc() { 8.0 } else { 4.0 }))
@@ -379,9 +427,13 @@ pub(crate) fn build_vv_text_view_parts(size: Prop<VvMarkdownSize>) -> TextViewPa
         })
         .part(TextViewPart::List, move |s| {
             s.my(move || px(if size.get().is_doc() { 5.0 } else { 3.0 }))
-                .pl(move || px(if size.get().is_doc() { 6.0 } else { 16.0 }))
+                .pl(move || px(if size.get().is_doc() { 6.0 } else { 0.0 }))
         })
         .part(TextViewPart::ListItem, move |s| s.my(move || px(size.get().list_item_my_pt())))
+        // An item's text is a paragraph; outside a document its margins cancel, so chat lists sit about 1.2 lines apart.
+        .part(TextViewPart::ListItemContent, move |s| {
+            s.my(move || px(if size.get().is_doc() { 0.0 } else { -size.get().paragraph_my_pt() }))
+        })
         .part(TextViewPart::ListMarker, |s| s.text_color(AdaptiveUi::MUTED))
         .part(TextViewPart::Table, move |s| {
             s.my(move || px(if size.get().is_doc() { 10.0 } else { 7.0 }))

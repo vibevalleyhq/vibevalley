@@ -20,6 +20,8 @@
     "pick": "Set assignee",
     "search": "Search people or teammates…",
     "self": "Me (Self)",
+    "mine": "Mine",
+    "anyone": "Anyone",
     "selfNamed": "{name} (Me)",
     "unassigned": "Unassigned",
     "clear": "Clear assignee",
@@ -289,6 +291,7 @@
     "conflict": "Merging into {base} would conflict: {files}",
     "deleteIssue": "Delete issue",
     "discardIssue": "Discard issue",
+    "discardQuestion": "Discard #{n}?",
     "properties": "Properties",
     "status": "Status",
     "priority": "Priority",
@@ -394,14 +397,6 @@
       "updated": "Last updated",
       "created": "Created"
     },
-    "lane": {
-      "backlog": "Backlog",
-      "todo": "To do",
-      "in_progress": "In progress",
-      "in_review": "In review",
-      "done": "Done",
-      "canceled": "Canceled"
-    },
     "newIssue": "New ticket"
   },
   "trigger": {
@@ -416,6 +411,24 @@
   "run": {
     "working": "working",
     "heard": "{n, plural, one {heard # word on the way} other {heard # words on the way}}"
+  },
+  "github": {
+    "group": "GitHub",
+    "kinds": {
+      "pull_request": "Pull request",
+      "issue": "Issue"
+    },
+    "states": {
+      "draft": "Draft",
+      "open": "Open",
+      "merged": "Merged",
+      "completed": "Completed",
+      "closed": "Closed"
+    },
+    "ref": "{repo} #{n}",
+    "branches": "{head} → {base}",
+    "checksLabel": "CI: {passed} passed, {failed} failed, {pending} pending",
+    "open": "Open {ref} on GitHub"
   },
   "receipt": {
     "title": "Delivery receipt",
@@ -517,12 +530,22 @@
     "justNow": "just now",
     "reviewAfterFailedCheck": "Review the fix, then complete the issue to rerun the check"
   },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "new": "New issue",
+    "next": "Select next",
+    "previous": "Select previous",
+    "peek": "Peek at the selected issue",
+    "open": "Open the selected issue",
+    "status": "Change status in the detail",
+    "palette": "Command palette",
+    "help": "Show shortcuts"
+  },
   "new": {
     "title": "New issue",
     "card": "New issue",
     "words": "What to do",
     "placeholder": "What needs doing? A sentence is enough; it is drafted from your words",
-    "statusHint": "New issues start in the backlog; move one to To do when it is ready",
     "discardAgain": "Draft kept. Press Esc again to discard",
     "editsKept": "The previous version was submitted. Your edits are still in the draft.",
     "machine": "Execution machine",
@@ -611,7 +634,7 @@
   },
   "relations": {
     "title": "Relations",
-    "pick": "Link related or duplicate…",
+    "pick": "Add…",
     "none": "No relations",
     "clear": "Clear relations",
     "related": "Related",

@@ -8,7 +8,9 @@ use vibevalley_protocol::{
     ChatFeedSplice, ChatProjectionDelta, ChatSessionProjection, ChatStepSplice, ChatToolSplice, EventTokens, SessionEvent, SessionEventType,
 };
 
-use crate::trajectory::{chat_tool_entry, compute_telemetry, group_chat_steps_from, is_chat_hidden, latest_session_todos, project_chat_session};
+use crate::trajectory::{
+    chat_tool_entry, compute_telemetry, group_chat_steps_from, is_chat_hidden, latest_session_todos, project_chat_session, subagent_roots,
+};
 
 /// The events of one watched session and the chat projection over them, kept so each new event costs only the tail it
 /// changes: the feed is regrouped from the item before the first changed step, tool entries from that step on.
@@ -59,6 +61,10 @@ impl ChatWatch {
     /// Folds `event` in and says how the projection changed. `latest_tokens` is the session's snapshot tokens, which
     /// telemetry falls back on.
     pub fn apply(&mut self, event: &SessionEvent, latest_tokens: Option<&EventTokens>) -> ChatProjectionDelta {
+        // A step that leaves a subagent group changes that group's item, which comes before the step.
+        let held_by = self
+            .visible_index(event.seq)
+            .map(|at| self.item_holding(&subagent_roots(&self.projection.visible_steps), at));
         let dirty = match self.merge(event) {
             Merged::Stale => None,
             Merged::Reshaped => {
@@ -69,7 +75,7 @@ impl ChatWatch {
         };
         let visible_len = self.projection.visible_steps.len();
         let dirty = dirty.unwrap_or(visible_len);
-        let feed_from = self.refeed(dirty);
+        let feed_from = self.refeed(dirty, held_by);
         let tools_from = self.retool(dirty);
         self.projection.latest_todos = latest_session_todos(&self.projection.visible_steps);
         self.projection.telemetry = compute_telemetry(&self.events, latest_tokens, self.default_window);
@@ -121,7 +127,8 @@ impl ChatWatch {
             }
             Some(_) => match self.events.binary_search_by_key(&event.seq, |e| e.seq) {
                 Ok(at) if event.revision < self.events[at].revision => Merged::Stale,
-                Ok(at) if self.events[at].r#type != event.r#type => {
+                // A result moved to another call leaves the old call's output behind: regroup it all.
+                Ok(at) if self.events[at].r#type != event.r#type || self.events[at].call != event.call => {
                     self.events[at] = event.clone();
                     Merged::Reshaped
                 }
@@ -182,6 +189,9 @@ impl ChatWatch {
             if result.ok.is_some() {
                 step.ok = result.ok;
             }
+            if result.attachments.is_some() {
+                step.attachments = result.attachments.clone();
+            }
         }
         Some(step)
     }
@@ -192,15 +202,24 @@ impl ChatWatch {
 
     /// Regroups the feed from the item holding the step before `dirty` (its duration and `trailing` read the next step);
     /// returns the first feed index that changed.
-    fn refeed(&mut self, dirty: usize) -> usize {
+    fn refeed(&mut self, dirty: usize, held_by: Option<usize>) -> usize {
         let steps = &self.projection.visible_steps;
         if dirty == steps.len() {
             return self.projection.feed_items.len();
         }
-        let item = match dirty.checked_sub(1) {
-            Some(before) => self.item_starts.partition_point(|&start| start <= before).saturating_sub(1),
-            None => 0,
-        };
+        // A subagent's steps live in its call's item: regroup from the call of every subagent step that changed, and of
+        // the step before them (its item's `trailing` and durations read the next step).
+        let roots = subagent_roots(steps);
+        let mut item = dirty.checked_sub(1).map_or(0, |before| self.item_holding(&roots, before));
+        for idx in dirty..steps.len() {
+            if roots[idx].is_some() {
+                item = item.min(self.item_holding(&roots, idx));
+            }
+        }
+        if let Some(held) = held_by {
+            item = item.min(held);
+        }
+        let steps = &self.projection.visible_steps;
         let start = self.item_starts.get(item).copied().unwrap_or(0);
         let (items, starts) = group_chat_steps_from(steps, start);
         self.projection.feed_items.truncate(item);
@@ -208,6 +227,12 @@ impl ChatWatch {
         self.item_starts.truncate(item);
         self.item_starts.extend(starts);
         item
+    }
+
+    /// The feed item visible step `idx` sits in: its subagent call's, or the one starting at or before it.
+    fn item_holding(&self, roots: &[Option<usize>], idx: usize) -> usize {
+        let at = roots.get(idx).copied().flatten().unwrap_or(idx);
+        self.item_starts.partition_point(|&start| start <= at).saturating_sub(1)
     }
 
     /// Re-projects tool entries for the visible tool calls from `dirty` on; returns the first entry index that changed.
@@ -273,6 +298,7 @@ mod tests {
             permission: None,
             interaction: None,
             interaction_resolution: None,
+            attachments: None,
         }
     }
 
@@ -360,6 +386,69 @@ mod tests {
                 assert_eq!(client, truth, "seed {seed} step {step}: the client's fold");
             }
         }
+    }
+
+    /// [`arriving`], where some calls run subagents and some new steps run under an earlier one (nested too).
+    fn arriving_with_subagents(rng: &mut Lcg, next_seq: &mut i64, kept: &[SessionEvent]) -> SessionEvent {
+        let mut e = arriving(rng, next_seq, kept);
+        if e.revision > 1 {
+            return e;
+        }
+        if e.r#type == SessionEventType::ToolCall && rng.below(3) == 0 {
+            e.tool = Some("Task".into());
+        }
+        let calls: Vec<i64> = kept
+            .iter()
+            .filter(|k| k.tool.as_deref() == Some("Task") && k.seq < e.seq)
+            .map(|k| k.seq)
+            .collect();
+        if !calls.is_empty() && rng.below(2) == 0 {
+            e.under = Some(calls[rng.below(calls.len() as u64) as usize]);
+        }
+        e
+    }
+
+    #[test]
+    fn regression_the_fold_with_subagent_groups_is_the_projection() {
+        for seed in 0..1500_u64 {
+            let mut rng = Lcg(seed);
+            let limit = 8 + rng.below(30) as usize;
+            let mut next_seq = 1_i64;
+            let mut kept: Vec<SessionEvent> = Vec::new();
+            for _ in 0..rng.below(12) {
+                let e = arriving_with_subagents(&mut rng, &mut next_seq, &kept);
+                kept = merge_steps(kept, std::slice::from_ref(&e), Some(limit), true);
+            }
+            let mut watch = ChatWatch::new(kept.clone(), None, limit, 200_000);
+            let mut client = watch.projection().clone();
+            for step in 0..60 {
+                let e = arriving_with_subagents(&mut rng, &mut next_seq, &kept);
+                kept = merge_steps(kept, std::slice::from_ref(&e), Some(limit), true);
+                apply_chat_delta(&mut client, watch.apply(&e, None));
+                let truth = project_chat_session(&kept, None, 200_000);
+                assert_eq!(watch.projection(), &truth, "seed {seed} step {step}: the server's projection");
+                assert_eq!(client, truth, "seed {seed} step {step}: the client's fold");
+            }
+        }
+    }
+
+    #[test]
+    fn regression_a_result_moved_to_another_call_leaves_no_output_on_the_first() {
+        let call = |seq| event(seq, 1, SessionEventType::ToolCall);
+        let result = |seq, to| SessionEvent {
+            call: Some(to),
+            output: Some("out".into()),
+            ok: Some(true),
+            ..event(seq, 1, SessionEventType::ToolResult)
+        };
+        let mut watch = ChatWatch::new(vec![call(1), call(2), result(3, 1)], None, 240, 200_000);
+        let mut client = watch.projection().clone();
+        let moved = result(3, 2);
+        apply_chat_delta(&mut client, watch.apply(&moved, None));
+        let truth = project_chat_session(&[call(1), call(2), moved], None, 200_000);
+        assert_eq!(watch.projection(), &truth);
+        assert_eq!(client, truth);
+        assert_eq!(truth.visible_steps[0].output, None);
     }
 
     #[test]

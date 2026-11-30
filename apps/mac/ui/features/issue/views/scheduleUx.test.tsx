@@ -165,6 +165,7 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
         laneCounts: { backlog: 1, todo: 2, inProgress: 2, inReview: 0, done: 0, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: {
           [epicParent.id]: { lane: "in_progress", cardKind: "family", familyDone: 0, familyTotal: 1, schedule: epicSpan },
           [childScheduled.id]: { lane: "in_progress", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: childSpan },
@@ -534,6 +535,7 @@ test("regression: IssueCalendar keeps all 6 week rows completely accessible with
         laneCounts: { backlog: 0, todo: 1, inProgress: 8, inReview: 0, done: 0, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: Object.fromEntries([
           ...scheduled.map((issue) => [
             issue.id,

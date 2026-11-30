@@ -250,6 +250,7 @@
     "empty": "No rows yet",
     "rowsCount": "{n} rows",
     "uncategorized": "Uncategorized",
+    "addSummary": "Add summary",
     "summary": {
       "count": "Count",
       "countEmpty": "Empty",

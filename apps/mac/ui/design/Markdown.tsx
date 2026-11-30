@@ -371,7 +371,7 @@ export function extractInlineAttachmentIds(text: string): ReadonlySet<string> {
 }
 
 const fallbackClasses = {
-  link: "text-water underline",
+  link: "text-link underline",
   strong: "font-semibold text-ink",
   blockquote: "my-1 border-l-2 border-faint py-0.5 pl-3 text-muted",
   alert: "my-1.5 rounded-md border border-line bg-side px-3 py-1.5",
@@ -379,8 +379,8 @@ const fallbackClasses = {
   keyboard: "rounded-xs border border-line bg-side px-1 py-px font-mono text-2xs text-ink",
   heading: "mt-1 mb-0.5 font-semibold text-ink",
   paragraph: "my-1",
-  list: "my-0.5 pl-5",
-  listItem: "my-0.5 items-start",
+  list: "my-0.5",
+  listItem: "items-start",
   listMarker: "text-muted tabular-nums",
   listItemContent: "min-w-0 flex-1 gap-0",
   taskMarker: "mt-0.5 size-3.5 rounded-xs border border-faint bg-page",
@@ -601,6 +601,15 @@ function parseCompareJsonForFallback(raw: string): CompareSpec | undefined {
   return checked.success ? checked.data : undefined;
 }
 
+// The `VvCore.setIssueDirectory` revision every native Markdown draws its `#12` chips from: the app sets it when it hands
+// the board's issues to Rust, and the chips redraw.
+const issueChipRevision = signal(0);
+
+/** The revision `VvCore.setIssueDirectory` returned, for every Markdown's `#12` chips. */
+export function setMarkdownIssueRevision(revision: number): void {
+  if (revision !== untracked(issueChipRevision)) issueChipRevision.set(revision);
+}
+
 function MarkdownChunk(props: MarkdownChunkProps) {
   const native = useDesignHost().rich();
   if (native) {
@@ -611,6 +620,7 @@ function MarkdownChunk(props: MarkdownChunkProps) {
         size={props.size}
         baseDir={props.baseDir ?? null}
         mentions={props.mentions === true}
+        issueRevision={issueChipRevision()}
         streaming={props.streaming === true}
         selectable={props.selectable ?? true}
         class={props.class}

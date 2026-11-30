@@ -147,6 +147,7 @@ pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalle
         | HostOp::CliState
         | HostOp::CliInstall
         | HostOp::CliRemove
+        | HostOp::CliReplace
         | HostOp::Font(_)
         | HostOp::Notify(_)
         | HostOp::Tray(_)

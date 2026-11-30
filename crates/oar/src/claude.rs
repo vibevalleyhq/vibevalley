@@ -26,8 +26,8 @@ use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, reje
 use crate::process::{LineChild, LoginCheck, LoginStatus, Spawn, probe_installation_with, require_binary};
 use crate::provider::{ChildProcess, PendingCalls, PendingTable, format_exit_message, open_session_core, parse_stdout_json, ratio_from_percent};
 use crate::{
-    AccountUsage, AgentError, Capabilities, ContentBlock, EventKind, FileChangeKind, Installation, ModelInfo, PermissionDecision, PermissionMode, Result,
-    Runtime, Session, SessionOptions, StopReason, Usage, UsageWindow,
+    AccountUsage, AgentError, Capabilities, ContentBlock, EventKind, FileChangeKind, ImageData, Installation, InteractionDecision, InteractionOption,
+    ModelInfo, PermissionDecision, PermissionMode, Result, Runtime, Session, SessionOptions, SlashCommand, StopReason, Usage, UsageWindow,
 };
 
 const ID: &str = "claude";
@@ -70,6 +70,19 @@ fn permission_mode_flag(mode: PermissionMode) -> &'static str {
     }
 }
 
+/// The mode claude reports in `system/status`; its other modes (`auto`, `dontAsk`) have no counterpart.
+fn permission_mode_of(flag: &str) -> Option<PermissionMode> {
+    match flag {
+        "default" | "manual" => Some(PermissionMode::Ask),
+        "acceptEdits" => Some(PermissionMode::AcceptEdits),
+        "bypassPermissions" => Some(PermissionMode::Bypass),
+        "plan" => Some(PermissionMode::Plan),
+        _ => None,
+    }
+}
+
+const EXIT_PLAN_MODE: &str = "ExitPlanMode";
+
 /// `claude auth status` prints JSON with `loggedIn`.
 const LOGIN: LoginCheck = LoginCheck {
     args: &["auth", "status"],
@@ -107,6 +120,10 @@ pub(crate) fn launch_args(session_id: &str, opts: &SessionOptions) -> Vec<String
         "stdio",
         "--permission-mode",
         permission_mode_flag(opts.permission_mode),
+        // Without it claude refuses to switch into bypassPermissions later (`set_permission_mode`, an approved plan).
+        "--allow-dangerously-skip-permissions",
+        // Hooks that block or fail arrive as `system/hook_response` only with it.
+        "--include-hook-events",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -163,14 +180,65 @@ pub(crate) enum Out {
         summary: String,
         suggestions: Value,
     },
-    /// `AskUserQuestion`: surfaced as a `Question`, answered by the next prompt.
-    Question {
+    /// `AskUserQuestion`: one interaction per question; the tool is answered once all are.
+    Ask {
         request_id: String,
-        text: String,
+        agent_path: Vec<String>,
+        input: Value,
+        questions: Vec<AskQuestion>,
+    },
+    /// `ExitPlanMode`: the plan waits for approval like a permission request.
+    Plan {
+        request_id: String,
+        agent_path: Vec<String>,
+        input: Value,
+        plan: String,
     },
     PermissionCancelled {
         request_id: String,
     },
+}
+
+/// One question of an `AskUserQuestion` call. Its options are `o0`, `o1`, ... in order.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AskQuestion {
+    pub question: String,
+    pub header: Option<String>,
+    pub multi_select: bool,
+    pub options: Vec<InteractionOption>,
+}
+
+impl AskQuestion {
+    fn label_of(&self, option_id: &str) -> Option<&str> {
+        self.options.iter().find(|o| o.id == option_id).map(|o| o.label.as_str())
+    }
+
+    /// The answer as claude reads it: an option's label, several joined by `, `, or the typed text.
+    /// `Some(None)` is a declined question; `None` names an option the question does not have.
+    pub(crate) fn answer(&self, decision: &InteractionDecision) -> Option<Option<String>> {
+        match decision {
+            InteractionDecision::Cancel => Some(None),
+            InteractionDecision::Select { option_id } => Some(Some(self.label_of(option_id)?.to_string())),
+            InteractionDecision::SelectMany { option_ids } => {
+                let labels: Option<Vec<&str>> = option_ids.iter().map(|id| self.label_of(id)).collect();
+                Some(Some(labels?.join(", ")))
+            }
+            InteractionDecision::Custom { text } => Some(Some(text.clone())),
+        }
+    }
+}
+
+/// The tool input with `answers` added, keyed by each question's text (as claude reads them).
+pub(crate) fn answered_input(mut input: Value, questions: &[AskQuestion], answers: &[String]) -> Value {
+    let answers: serde_json::Map<String, Value> = questions
+        .iter()
+        .zip(answers)
+        .map(|(q, a)| (q.question.clone(), Value::String(a.clone())))
+        .collect();
+    if let Some(obj) = input.as_object_mut() {
+        obj.insert("answers".into(), Value::Object(answers));
+    }
+    input
 }
 
 struct ToolInfo {
@@ -253,8 +321,36 @@ enum WireMessage {
         #[serde(default)]
         request_id: Option<String>,
     },
+    System {
+        #[serde(default)]
+        subtype: Option<String>,
+        #[serde(default, rename = "permissionMode")]
+        permission_mode: Option<String>,
+        #[serde(default)]
+        compact_metadata: Option<WireCompactMetadata>,
+        #[serde(default)]
+        hook_name: Option<String>,
+        #[serde(default)]
+        outcome: Option<String>,
+        #[serde(default)]
+        exit_code: Option<i64>,
+        #[serde(default)]
+        stdout: Option<String>,
+        #[serde(default)]
+        stderr: Option<String>,
+    },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+struct WireCompactMetadata {
+    #[serde(default)]
+    trigger: Option<String>,
+    #[serde(default)]
+    pre_tokens: Option<u64>,
+    #[serde(default)]
+    post_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -368,8 +464,20 @@ enum WireToolResultBlock {
         kind: String,
         #[serde(default)]
         text: Option<String>,
+        #[serde(default)]
+        source: Option<WireImageSource>,
     },
     Raw(Value),
+}
+
+#[derive(Deserialize)]
+struct WireImageSource {
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
+    #[serde(default)]
+    media_type: Option<String>,
+    #[serde(default)]
+    data: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -451,7 +559,17 @@ struct WireAskQuestion {
     #[serde(default)]
     question: Option<String>,
     #[serde(default)]
+    header: Option<String>,
+    #[serde(default, rename = "multiSelect")]
+    multi_select: Option<bool>,
+    #[serde(default)]
     options: Option<Vec<WireAskQuestionOption>>,
+}
+
+#[derive(Default, Deserialize)]
+struct WireExitPlanModeInput {
+    #[serde(default)]
+    plan: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -472,37 +590,79 @@ struct WirePermissionInputDetail {
     url: Option<String>,
 }
 
-fn tool_result_text(content: Option<WireToolResultContent>) -> String {
+/// A tool result's text, and the base64 images it carried (each also marked `[image]` in the text).
+fn tool_result_parts(content: Option<WireToolResultContent>) -> (String, Vec<ImageData>) {
     match content {
-        Some(WireToolResultContent::Text(text)) => text,
-        Some(WireToolResultContent::Blocks(blocks)) => blocks
-            .into_iter()
-            .map(|block| match block {
-                WireToolResultBlock::Typed { kind, text } if kind == "text" => text.unwrap_or_default(),
-                WireToolResultBlock::Typed { kind, .. } => format!("[{kind}]"),
-                WireToolResultBlock::Raw(raw) => raw.to_string(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        Some(WireToolResultContent::Other(Value::Null)) | None => String::new(),
-        Some(WireToolResultContent::Other(other)) => other.to_string(),
+        Some(WireToolResultContent::Text(text)) => (text, Vec::new()),
+        Some(WireToolResultContent::Blocks(blocks)) => {
+            let mut images = Vec::new();
+            let text = blocks
+                .into_iter()
+                .map(|block| match block {
+                    WireToolResultBlock::Typed { kind, text, .. } if kind == "text" => text.unwrap_or_default(),
+                    WireToolResultBlock::Typed { kind, source, .. } => {
+                        if kind == "image"
+                            && let Some(WireImageSource {
+                                kind: Some(source_kind),
+                                media_type: Some(media_type),
+                                data: Some(data),
+                            }) = source
+                            && source_kind == "base64"
+                        {
+                            images.push(ImageData { media_type, data });
+                        }
+                        format!("[{kind}]")
+                    }
+                    WireToolResultBlock::Raw(raw) => raw.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            (text, images)
+        }
+        Some(WireToolResultContent::Other(Value::Null)) | None => (String::new(), Vec::new()),
+        Some(WireToolResultContent::Other(other)) => (other.to_string(), Vec::new()),
     }
 }
 
-fn question_text(input: &Value) -> String {
+fn ask_questions(input: &Value) -> Vec<AskQuestion> {
     let parsed = WireAskUserQuestionInput::deserialize(input).ok();
-    let mut lines = Vec::new();
-    for question in parsed.and_then(|p| p.questions).into_iter().flatten() {
-        lines.push(question.question.unwrap_or_default());
-        for option in question.options.into_iter().flatten() {
-            let label = option.label.unwrap_or_default();
-            match option.description.as_deref() {
-                Some(description) if !description.is_empty() => lines.push(format!("- {label}: {description}")),
-                _ => lines.push(format!("- {label}")),
-            }
-        }
-    }
-    if lines.is_empty() { input.to_string() } else { lines.join("\n") }
+    parsed
+        .and_then(|p| p.questions)
+        .into_iter()
+        .flatten()
+        .filter_map(|q| {
+            let question = q.question.filter(|t| !t.trim().is_empty())?;
+            let options = q
+                .options
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(i, o)| InteractionOption {
+                    id: format!("o{i}"),
+                    label: o.label.unwrap_or_default(),
+                    description: o.description.filter(|d| !d.is_empty()),
+                    kind: None,
+                    warning: None,
+                })
+                .collect();
+            Some(AskQuestion {
+                question,
+                header: q.header.filter(|h| !h.trim().is_empty()),
+                multi_select: q.multi_select == Some(true),
+                options,
+            })
+        })
+        .collect()
+}
+
+/// The interaction id of question `index` of the `AskUserQuestion` request `request_id`.
+fn ask_part_id(request_id: &str, index: usize) -> String {
+    format!("{request_id}#{index}")
+}
+
+fn ask_part_of(id: &str) -> Option<(&str, usize)> {
+    let (request_id, index) = id.rsplit_once('#')?;
+    Some((request_id, index.parse().ok()?))
 }
 
 fn permission_summary(display_name: Option<&str>, tool_name: Option<&str>, description: Option<&str>, input: &Value) -> String {
@@ -625,14 +785,11 @@ impl Projector {
                     };
                     let id = tool_use_id.unwrap_or_default();
                     let ok = is_error != Some(true);
-                    out.push(Out::Event(
-                        path.clone(),
-                        EventKind::ToolCallFinished {
-                            id: id.clone(),
-                            ok,
-                            output: tool_result_text(content),
-                        },
-                    ));
+                    let (output, images) = tool_result_parts(content);
+                    out.push(Out::Event(path.clone(), EventKind::ToolCallFinished { id: id.clone(), ok, output }));
+                    if !images.is_empty() {
+                        out.push(Out::Event(path.clone(), EventKind::ToolImages { id: id.clone(), images }));
+                    }
                     let Some(tool) = self.tools.get(&id) else { continue };
                     if !ok || !FILE_TOOLS.contains(&tool.name.as_str()) {
                         continue;
@@ -735,17 +892,28 @@ impl Projector {
                         permission_suggestions,
                     } = *req;
                     let tool = tool_name.unwrap_or_default();
+                    let agent_path = tool_use_id
+                        .as_deref()
+                        .and_then(|id| self.tools.get(id))
+                        .map(|t| t.agent_path.clone())
+                        .unwrap_or_default();
                     if tool == "AskUserQuestion" {
-                        out.push(Out::Question {
+                        let questions = ask_questions(&input);
+                        out.push(Out::Ask {
                             request_id,
-                            text: question_text(&input),
+                            agent_path,
+                            input,
+                            questions,
+                        });
+                    } else if tool == EXIT_PLAN_MODE {
+                        let plan = WireExitPlanModeInput::deserialize(&input).unwrap_or_default().plan.unwrap_or_default();
+                        out.push(Out::Plan {
+                            request_id,
+                            agent_path,
+                            input,
+                            plan,
                         });
                     } else {
-                        let agent_path = tool_use_id
-                            .as_deref()
-                            .and_then(|id| self.tools.get(id))
-                            .map(|t| t.agent_path.clone())
-                            .unwrap_or_default();
                         let summary = permission_summary(display_name.as_deref(), Some(tool.as_str()), description.as_deref(), &input);
                         out.push(Out::Permission {
                             request_id,
@@ -763,6 +931,51 @@ impl Projector {
                     request_id: request_id.unwrap_or_default(),
                 });
             }
+            WireMessage::System {
+                subtype,
+                permission_mode,
+                compact_metadata,
+                hook_name,
+                outcome,
+                exit_code,
+                stdout,
+                stderr,
+            } => match subtype.as_deref() {
+                // A hook that passed says nothing; one that blocked (exit 2) or failed is the user's to see.
+                Some("hook_response") if outcome.as_deref() != Some("success") || exit_code.is_some_and(|c| c != 0) => {
+                    let message = [stderr, stdout]
+                        .into_iter()
+                        .flatten()
+                        .map(|t| t.trim().to_string())
+                        .find(|t| !t.is_empty())
+                        .unwrap_or_default();
+                    out.push(Out::Event(
+                        Vec::new(),
+                        EventKind::HookNotice {
+                            hook: hook_name.unwrap_or_default(),
+                            blocked: exit_code == Some(2) || outcome.as_deref() == Some("blocked"),
+                            message,
+                        },
+                    ));
+                }
+                Some("status") => {
+                    if let Some(mode) = permission_mode.as_deref().and_then(permission_mode_of) {
+                        out.push(Out::Event(Vec::new(), EventKind::PermissionModeChanged { mode }));
+                    }
+                }
+                Some("compact_boundary") => {
+                    let meta = compact_metadata;
+                    out.push(Out::Event(
+                        Vec::new(),
+                        EventKind::ContextCompacted {
+                            trigger: meta.as_ref().and_then(|m| m.trigger.clone()).unwrap_or_else(|| "auto".into()),
+                            tokens_before: meta.as_ref().and_then(|m| m.pre_tokens),
+                            tokens_after: meta.as_ref().and_then(|m| m.post_tokens),
+                        },
+                    ));
+                }
+                _ => {}
+            },
             WireMessage::Other => {}
         }
         out
@@ -776,11 +989,43 @@ struct PendingPermission {
     agent_path: Vec<String>,
 }
 
+/// An `AskUserQuestion` call waiting for all of its questions to be answered.
+struct PendingAsk {
+    input: Value,
+    questions: Vec<AskQuestion>,
+    answers: Vec<Option<String>>,
+    agent_path: Vec<String>,
+}
+
+/// The permission mode now, and the one an approved plan returns to.
+struct Modes {
+    current: PermissionMode,
+    after_plan: PermissionMode,
+}
+
+impl Modes {
+    fn new(launched: PermissionMode) -> Self {
+        Self {
+            current: launched,
+            after_plan: if launched == PermissionMode::Plan { PermissionMode::Bypass } else { launched },
+        }
+    }
+
+    fn observe(&mut self, mode: PermissionMode) {
+        self.current = mode;
+        if mode != PermissionMode::Plan {
+            self.after_plan = mode;
+        }
+    }
+}
+
 struct Shared {
     core: Arc<SessionCore>,
     proc: ChildProcess,
     projector: Mutex<Projector>,
     pending: PendingTable<PendingPermission>,
+    asks: Mutex<HashMap<String, PendingAsk>>,
+    modes: Mutex<Modes>,
     control: PendingCalls<String, oneshot::Sender<std::result::Result<Value, String>>>,
     /// Steers written during the turn that just ended; one of them is the
     /// likely cause when claude starts another turn by itself.
@@ -811,6 +1056,16 @@ impl Shared {
         Ok(rx)
     }
 
+    /// Sends a control request and waits for its answer; claude's error comes back as `Rejected("<code>: ...")`.
+    async fn call(&self, code: &'static str, request: Value) -> Result<Value> {
+        let rx = self.control_request(request).await?;
+        match tokio::time::timeout(self.timeout, rx).await {
+            Ok(Ok(Ok(value))) => Ok(value),
+            Ok(Ok(Err(message))) => Err(rejected(code, message)),
+            Ok(Err(_)) | Err(_) => Err(rejected(code, "claude did not answer in time")),
+        }
+    }
+
     async fn answer(&self, request_id: &str, response: Value) -> Result<()> {
         self.child()?
             .write_json(&json!({
@@ -824,7 +1079,7 @@ impl Shared {
         let Some(message) = parse_stdout_json(self.core.runtime_id(), line) else {
             return;
         };
-        let mut questions_to_answer = Vec::new();
+        let mut declined_asks = Vec::new();
         {
             let meta = WireMeta::deserialize(&message).unwrap_or_default();
             if self.core.runtime_id() != ID
@@ -854,7 +1109,11 @@ impl Shared {
                         let finished = path.is_empty() && matches!(kind, EventKind::TurnFinished { .. });
                         if finished {
                             self.pending.clear();
+                            self.asks.lock().clear();
                             self.proc.on_turn_finished();
+                        }
+                        if let EventKind::PermissionModeChanged { mode } = &kind {
+                            self.modes.lock().observe(*mode);
                         }
                         self.core.emit(path, kind);
                     }
@@ -890,11 +1149,62 @@ impl Shared {
                             },
                         );
                     }
-                    Out::Question { request_id, text } => {
-                        self.core.emit_root(EventKind::Question { text });
-                        // The contract answers a question with the next prompt, so
-                        // the tool is declined and the turn left to end.
-                        questions_to_answer.push(request_id);
+                    Out::Ask {
+                        request_id,
+                        agent_path,
+                        input,
+                        questions,
+                    } => {
+                        if questions.is_empty() {
+                            declined_asks.push(request_id);
+                            continue;
+                        }
+                        let parts: Vec<_> = questions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, q)| {
+                                (
+                                    ask_part_id(&request_id, i),
+                                    EventKind::InteractionRequested {
+                                        request_id: ask_part_id(&request_id, i),
+                                        question: q.question.clone(),
+                                        options: q.options.clone(),
+                                        allow_custom: true,
+                                        header: q.header.clone(),
+                                        multi_select: q.multi_select,
+                                    },
+                                )
+                            })
+                            .collect();
+                        self.asks.lock().insert(
+                            request_id,
+                            PendingAsk {
+                                input,
+                                answers: vec![None; questions.len()],
+                                questions,
+                                agent_path: agent_path.clone(),
+                            },
+                        );
+                        for (_, kind) in parts {
+                            self.core.emit(agent_path.clone(), kind);
+                        }
+                    }
+                    Out::Plan {
+                        request_id,
+                        agent_path,
+                        input,
+                        plan,
+                    } => {
+                        self.pending.insert(
+                            request_id.clone(),
+                            PendingPermission {
+                                tool: EXIT_PLAN_MODE.into(),
+                                input,
+                                suggestions: Value::Null,
+                                agent_path: agent_path.clone(),
+                            },
+                        );
+                        self.core.emit(agent_path, EventKind::PlanProposed { request_id, plan });
                     }
                     Out::PermissionCancelled { request_id } => {
                         self.pending
@@ -903,15 +1213,9 @@ impl Shared {
                 }
             }
         }
-        for request_id in questions_to_answer {
+        for request_id in declined_asks {
             if let Err(err) = self
-                .answer(
-                    &request_id,
-                    json!({
-                        "behavior": "deny",
-                        "message": "The question was shown to the user. Stop here; they will answer in their next message.",
-                    }),
-                )
+                .answer(&request_id, json!({ "behavior": "deny", "message": "The question had nothing to ask." }))
                 .await
             {
                 tracing::warn!(runtime = %self.core.runtime_id(), request_id = %request_id, error = %err, "claude failed to write question control response");
@@ -1028,6 +1332,15 @@ impl Driver for ClaudeDriver {
         Box::pin(async move {
             let pending = self.shared.pending.take(request_id, ID)?;
             let response = match decision {
+                // An approved plan leaves plan mode for the mode the session was in before it.
+                PermissionDecision::AllowOnce | PermissionDecision::AllowAlways if pending.tool == EXIT_PLAN_MODE => {
+                    let mode = self.shared.modes.lock().after_plan;
+                    json!({
+                        "behavior": "allow",
+                        "updatedInput": pending.input,
+                        "updatedPermissions": [{ "type": "setMode", "mode": permission_mode_flag(mode), "destination": "session" }],
+                    })
+                }
                 PermissionDecision::AllowOnce => json!({ "behavior": "allow", "updatedInput": pending.input }),
                 PermissionDecision::AllowAlways => {
                     // claude's own suggestion when it made one, else a session rule for the tool.
@@ -1048,6 +1361,97 @@ impl Driver for ClaudeDriver {
                 }),
             };
             self.shared.answer(request_id, response).await
+        })
+    }
+
+    fn respond_interaction<'a>(&'a self, request_id: &'a str, decision: &'a InteractionDecision) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let unknown = || rejected(crate::core::rejection::UNKNOWN_REQUEST, format!("no question `{request_id}` is waiting"));
+            let (ask_id, index) = ask_part_of(request_id).ok_or_else(unknown)?;
+            enum Next {
+                Wait,
+                Allow(Value),
+                Decline(Vec<String>, Vec<String>),
+            }
+            let next = {
+                let mut asks = self.shared.asks.lock();
+                let ask = asks.get_mut(ask_id).ok_or_else(unknown)?;
+                let question = ask.questions.get(index).ok_or_else(unknown)?;
+                let answer = question
+                    .answer(decision)
+                    .ok_or_else(|| rejected(crate::core::rejection::UNSUPPORTED, format!("`{request_id}` has no such option")))?;
+                match answer {
+                    None => {
+                        let ask = asks.remove(ask_id).ok_or_else(unknown)?;
+                        let others = (0..ask.questions.len())
+                            .filter(|i| *i != index && ask.answers[*i].is_none())
+                            .map(|i| ask_part_id(ask_id, i))
+                            .collect();
+                        Next::Decline(others, ask.agent_path)
+                    }
+                    Some(text) => {
+                        ask.answers[index] = Some(text);
+                        if ask.answers.iter().all(Option::is_some) {
+                            let ask = asks.remove(ask_id).ok_or_else(unknown)?;
+                            let answers: Vec<String> = ask.answers.into_iter().map(Option::unwrap_or_default).collect();
+                            Next::Allow(answered_input(ask.input, &ask.questions, &answers))
+                        } else {
+                            Next::Wait
+                        }
+                    }
+                }
+            };
+            match next {
+                Next::Wait => Ok(()),
+                Next::Allow(input) => self.shared.answer(ask_id, json!({ "behavior": "allow", "updatedInput": input })).await,
+                Next::Decline(others, path) => {
+                    for other in others {
+                        self.shared.core.emit(
+                            path.clone(),
+                            EventKind::InteractionResolved {
+                                request_id: other,
+                                decision: InteractionDecision::Cancel,
+                            },
+                        );
+                    }
+                    self.shared
+                        .answer(ask_id, json!({ "behavior": "deny", "message": "The user declined to answer." }))
+                        .await
+                }
+            }
+        })
+    }
+
+    /// Each change is a control request claude applies to the running process;
+    /// a refused one comes back as an error and nothing after it is tried.
+    fn set_config<'a>(&'a self, model: Option<&'a str>, effort: Option<&'a str>, permission_mode: Option<PermissionMode>) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            if self.shared.core.runtime_id() != ID {
+                return Err(AgentError::Unsupported {
+                    option: "set_config".into(),
+                    reason: format!("{} takes its configuration at launch", self.shared.core.runtime_id()),
+                });
+            }
+            if let Some(mode) = permission_mode {
+                self.shared
+                    .call(
+                        "set_permission_mode_failed",
+                        json!({ "subtype": "set_permission_mode", "mode": permission_mode_flag(mode) }),
+                    )
+                    .await?;
+            }
+            if let Some(model) = model {
+                self.shared.call("set_model_failed", json!({ "subtype": "set_model", "model": model })).await?;
+            }
+            if let Some(effort) = effort {
+                self.shared
+                    .call(
+                        "set_effort_failed",
+                        json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),
+                    )
+                    .await?;
+            }
+            Ok(())
         })
     }
 
@@ -1131,6 +1535,8 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
         proc: ChildProcess::new(),
         projector: Mutex::new(Projector::default()),
         pending: PendingTable::new(),
+        asks: Mutex::new(HashMap::new()),
+        modes: Mutex::new(Modes::new(opts.permission_mode)),
         control: PendingCalls::new(),
         steers: Mutex::new(VecDeque::new()),
         opened: AtomicBool::new(false),
@@ -1211,9 +1617,37 @@ fn open_failure(opts: &SessionOptions, message: String) -> AgentError {
 #[derive(Default, Deserialize)]
 struct WireInitResponse {
     #[serde(default)]
+    commands: Option<Vec<WireInitCommand>>,
+    #[serde(default)]
     models: Option<Vec<WireInitModel>>,
     #[serde(default)]
     account: Option<WireInitAccount>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireInitCommand {
+    name: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    argument_hint: Option<String>,
+}
+
+/// The slash commands `initialize` lists (built-ins, skills, custom commands).
+pub(crate) fn commands_of(init: &Value) -> Vec<SlashCommand> {
+    let parsed = WireInitResponse::deserialize(init).unwrap_or_default();
+    parsed
+        .commands
+        .into_iter()
+        .flatten()
+        .filter(|c| !c.name.trim().is_empty())
+        .map(|c| SlashCommand {
+            name: c.name,
+            description: c.description.unwrap_or_default(),
+            argument_hint: c.argument_hint.unwrap_or_default(),
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -1345,6 +1779,10 @@ fn running(started: Started, opts: &SessionOptions, caps: Capabilities) -> Arc<d
         session_id: shared.core.session_id(),
         model: resolved_model(&started.init, opts.model.as_deref()),
     });
+    let commands = commands_of(&started.init);
+    if !commands.is_empty() {
+        shared.core.emit_root(EventKind::CommandsAvailable { commands });
+    }
     shared.opened.store(true, Ordering::SeqCst);
     if let Some(message) = shared.proc.exit_message() {
         shared.proc.finish_exit(Some(&shared.core), message);

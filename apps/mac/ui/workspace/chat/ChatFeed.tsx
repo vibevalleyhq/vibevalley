@@ -6,8 +6,38 @@ import type { ChatFeedItem, ChatToolStepProjection } from "@vibevalley/protocol"
 import { Icon } from "../../design/Icon";
 import { mix } from "../../design/tone";
 import { variant } from "../../infra/base/dom";
-import type { ChatPhase, SessionInteractionRequest, SessionPermissionDecision, SessionPermissionRequest } from "../chatSession";
-import { ActivityGroup, ChatMarkdown, InteractionCard, MemoryRecalledRow, PermissionCard, ThinkingBlock, ToolCallCard } from "./ActivityWidgets";
+import {
+  formatTokens,
+  formatUsd,
+  type ChatPhase,
+  type InteractionAnswer,
+  type SessionEvent,
+  type SessionInteractionRequest,
+  type SessionPermissionDecision,
+  type SessionPermissionRequest,
+} from "../chatSession";
+import { ActivityGroup, ChatMarkdown, InteractionCard, MemoryRecalledRow, PermissionCard, SubagentGroup, ThinkingBlock, ToolCallCard } from "./ActivityWidgets";
+import { AttachmentThumbs } from "./AttachmentThumbs";
+import { PlanCard } from "./PlanCard";
+
+/** Where the conversation was summarized: a quiet rule across the feed, with what is left. */
+function CompactedMarker(props: { step: SessionEvent }) {
+  const left = () => props.step.tokens?.contextUsed;
+  return (
+    <View testID={`chat-compacted-${props.step.seq}`} class="flex-row items-center gap-2 py-1">
+      <View class="h-px flex-1 bg-line" />
+      <Icon name="collapse" size={12} tone="faint" />
+      <Text class="text-2xs text-faint">
+        {[
+          t("web.shell.chat.compacted"),
+          props.step.text === "manual" ? t("web.shell.chat.compactedManual") : t("web.shell.chat.compactedAuto"),
+          ...(left() !== undefined ? [t("web.shell.chat.compactedLeft", { tokens: formatTokens(left() ?? 0) })] : []),
+        ].join(" · ")}
+      </Text>
+      <View class="h-px flex-1 bg-line" />
+    </View>
+  );
+}
 
 export function ChatFeed(props: {
   readonly shownStepsCount: number;
@@ -20,11 +50,8 @@ export function ChatFeed(props: {
   readonly responding: boolean;
   readonly onDiagramPress: (ev: { source: string }) => void;
   readonly onGenUiAction: (ev: { action: string; payload: string; label?: string }) => void;
-  readonly onRespondPermission: (requestId: string, decision: SessionPermissionDecision) => void;
-  readonly onRespondInteraction: (
-    requestId: string,
-    decision: { kind: "select"; optionId: string } | { kind: "custom"; text: string } | { kind: "cancel" },
-  ) => void;
+  readonly onRespondPermission: (requestId: string, decision: SessionPermissionDecision, message?: string) => void;
+  readonly onRespondInteraction: (requestId: string, decision: InteractionAnswer) => void;
 }) {
   return (
     <Scroll testID="chat-stream" class="min-h-0 flex-1" contentClass="gap-3 px-4 py-4">
@@ -41,7 +68,14 @@ export function ChatFeed(props: {
           <If
             when={variant(item(), "kind", "activity")}
             else={
-              <If when={variant(item(), "kind", "step")}>
+              <If
+                when={variant(item(), "kind", "step")}
+                else={
+                  <If when={variant(item(), "kind", "subagent")}>
+                    {(group) => <SubagentGroup item={group()} working={props.effectivePhase === "working"} toolEntries={props.toolEntriesBySeq} />}
+                  </If>
+                }
+              >
                 {(single) => (
                   <View testID={`chat-step-${single().step.seq}`} class="gap-1.5">
                     <If when={single().step.type === "user/message"}>
@@ -59,6 +93,7 @@ export function ChatFeed(props: {
                           </View>
                         </If>
                         <Text class="text-sm text-ink select-text">{single().step.text}</Text>
+                        <If when={single().step.attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
                       </View>
                     </If>
 
@@ -100,6 +135,34 @@ export function ChatFeed(props: {
                       </View>
                     </If>
 
+                    <If when={single().step.type === "llm/usage" ? single().step.tokens?.costMicros : undefined}>
+                      {(cost) => (
+                        <Text testID={`chat-turn-cost-${single().step.seq}`} class="self-end text-2xs text-faint tabular-nums">
+                          {t("web.shell.chat.turnCost", { cost: formatUsd(cost()) })}
+                        </Text>
+                      )}
+                    </If>
+
+                    <If when={single().step.type === "hook/notice"}>
+                      <View testID={`chat-hook-${single().step.seq}`} class="flex-row items-start gap-2 rounded-md bg-warn-soft px-3 py-1.5">
+                        <Icon name="warn" size={12} tone="warn-ink" />
+                        <View class="min-w-0 flex-1 gap-0.5">
+                          <Text class="text-xs font-medium text-warn-ink">
+                            {single().step.ok === false
+                              ? t("web.shell.chat.hookBlocked", { hook: single().step.tool ?? "" })
+                              : t("web.shell.chat.hookFailed", { hook: single().step.tool ?? "" })}
+                          </Text>
+                          <If when={single().step.text}>
+                            <Text class="font-mono text-2xs text-warn-ink select-text">{single().step.text}</Text>
+                          </If>
+                        </View>
+                      </View>
+                    </If>
+
+                    <If when={single().step.type === "context/compacted"}>
+                      <CompactedMarker step={single().step} />
+                    </If>
+
                     <If when={single().step.type === "run/error"}>
                       <View class="flex-row items-start gap-2 rounded-md border border-berry bg-bad-soft px-3 py-2">
                         <Icon name="cross" size={14} tone="berry" />
@@ -124,7 +187,22 @@ export function ChatFeed(props: {
       </Each>
 
       <Each of={props.pendingPermissions} key={(p) => p.requestId}>
-        {(perm) => <PermissionCard permission={perm()} busy={props.responding} onRespond={(d) => props.onRespondPermission(perm().requestId, d)} />}
+        {(perm) => (
+          <If
+            when={perm().plan}
+            else={<PermissionCard permission={perm()} busy={props.responding} onRespond={(d) => props.onRespondPermission(perm().requestId, d)} />}
+          >
+            {(plan) => (
+              <PlanCard
+                permission={perm()}
+                plan={plan()}
+                busy={props.responding}
+                onApprove={() => props.onRespondPermission(perm().requestId, "allowOnce")}
+                onKeepPlanning={(message) => props.onRespondPermission(perm().requestId, "deny", message)}
+              />
+            )}
+          </If>
+        )}
       </Each>
 
       <Each of={props.pendingInteractions} key={(i) => i.requestId}>

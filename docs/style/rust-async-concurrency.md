@@ -25,6 +25,8 @@
 
 桌面宿主 `apps/mac/src/` 不应直接调用 `vibevalley_runtime::rt::handle()` 或 `rt::spawn()` 绕过服务端生命周期。GPUI 界面后台动作应经 `cx.background_executor()` 调度，服务端请求统一通过 `Server::call_with_async` 或桌面桥接发出，保证关闭窗口与退出应用时无脱管后台任务。
 
+GPUI 执行器（`cx.spawn`、`cx.background_spawn`、`background_executor().spawn`、`window.spawn`）轮询的 future 不在 Tokio 上下文里：其中直接 await 的 Tokio I/O（计时器、`tokio::process`、`tokio::fs`、`tokio::net`、`reqwest`、sqlx 连接池）会 panic 并终止应用。这类部分包进 `vibevalley_kit::rt::on_runtime(..)`；GPUI 里的等待用 `cx.background_executor().timer(..)`。`Server` 的四个异步入口（Router 与 `RemoteServer` 的实现）已自带 `on_runtime`，可以直接 await。`no-tokio-io-in-gpui-task` 棘轮拦住写在 GPUI 任务里的直接调用；经别的 async 函数间接调用的，需在该函数或调用处包好。
+
 ### `BridgeHub` 并发配额
 
 桌面宿主视图在 [mod.rs](apps/mac/src/hosted/mod.rs) 中以 `BRIDGE_CONCURRENCY = 16` 初始化 `vibevalley_server::transport::bridge::Hub::new(server, BRIDGE_CONCURRENCY)`，配合 [bridge.rs](apps/mac/src/hosted/bridge.rs) 的 `Outbox` 按 topic 对连续相同帧做载荷去重。保留 `16` 个并发配额可避免多标签页慢速 `session.openWorkspace` 握手占满桥接队列，饿死 `session.send`、`channel.message.send`、`runtime.list` 与工单变更等高频交互 RPC。
@@ -122,7 +124,7 @@
 
 | 检查 / 脚本 | 守卫范围 | 触发方式 |
 |---|---|---|
-| [ratchets.rs](xtask/src/ratchets.rs) | 禁止引入 `pollster`、锁定服务端非测试 `rt::block_on(` 零天花板（`SERVER_BLOCK_ON_CEILING = 0`，仅保留 `main.rs` 根入口）、禁止 `apps/mac/src` 使用 `rt::handle`、禁止零容忍区使用 `std::thread::sleep`、禁止 `crates/rich` 在 `highlight.rs` 外经 `Handle::try_current()` 回退同步执行，并锁死 `no-bespoke-key-lock`、`no-unbounded-resident-cache`、`no-raw-interval-or-unbounded-sink` 三条零天花板 `kit` 棘轮 | `just audit-ratchets` |
+| [ratchets.rs](xtask/src/ratchets.rs) | 禁止引入 `pollster`、锁定服务端非测试 `rt::block_on(` 零天花板（`SERVER_BLOCK_ON_CEILING = 0`，仅保留 `main.rs` 根入口）、禁止 `apps/mac/src` 使用 `rt::handle`、禁止 GPUI 任务内直接调用 Tokio I/O（`no-tokio-io-in-gpui-task`）、禁止零容忍区使用 `std::thread::sleep`、禁止 `crates/rich` 在 `highlight.rs` 外经 `Handle::try_current()` 回退同步执行，并锁死 `no-bespoke-key-lock`、`no-unbounded-resident-cache`、`no-raw-interval-or-unbounded-sink` 三条零天花板 `kit` 棘轮 | `just audit-ratchets` |
 | [boundaries.rs](xtask/src/boundaries.rs) | 守住 Ring 0 `crates/kit` 三条零天花板边界（`kit-zero-product-import`、`kit-zero-orm-entity`、`kit-no-global-state`）、服务端 `L0–L4` 无环 DAG、模块无循环依赖、零破环 trait 补丁，以及脊柱（`lib.rs` / `context/` / `gateway/`）与 `apps/mac/src` 不直接导入 `crate::<domain>::*` | `just audit-boundaries` |
 | Rust 工作区全检 | `cargo fmt`、`cargo clippy --all-targets -- -D warnings`、工作区测试 | `just check --only rust` |
 | Loom 状态机模型检验 | 4 个并发状态机内核穷举交错检查（`--features loom --profile loom`） | `just rust-loom` |

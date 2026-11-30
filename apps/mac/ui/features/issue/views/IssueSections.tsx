@@ -40,12 +40,12 @@ import { useIssueRuns } from "../model/history";
 import { issueTag, runText, tagOpen, tagText } from "../model/issue";
 import { localizeIssueError } from "../model/issueError";
 import { issueMove, issueMoveOf, sendMove } from "../model/moves";
-import { type CriterionRow, stageTone } from "../model/overview";
+import type { CriterionRow } from "../model/overview";
 import { updateIssueAttachments } from "../model/write";
 import { ActLines } from "./ActLines";
 import { IssueAttachments } from "./IssueAttachments";
 import { StatusMark } from "./Marks";
-import { IssueSheet, Note, Property, SheetLabel, StagePill } from "./Sheet";
+import { IssueSheet, Note, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
 import { parseCriterion } from "./TodoSections";
 
 /** A question of the helper's: its options are replies as they are, one click each. */
@@ -443,7 +443,6 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
   const moves = useIntents(issueMove);
   const move = computed(() => issueMoveOf(props.issue.id, moves.list()));
   const busy = computed(() => act.busy() || move()?.state === "moving");
-  const tone = computed(() => stageTone[props.issue.stage.state]);
   const open = computed(() => !isClosedIssueStatus(props.issue.status));
   const attachAct = createAct();
   const addAttachment = (file: Attachment) => {
@@ -473,9 +472,6 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
       <Text role="header" class="text-2xl leading-snug font-semibold text-ink">
         {props.issue.title}
       </Text>
-      <View class="mt-2.5 flex-row flex-wrap items-center gap-2">
-        <StagePill tone={tone()} label={tagText(props.issue)} />
-      </View>
     </View>
   );
 
@@ -513,11 +509,25 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
     </>
   );
 
+  // Putting the answer away is destructive: it sits in the top bar's more menu behind a confirm, not among the panel's acts.
+  const panelActs = computed(() => props.issue.stage.acts.filter((a) => a.act !== "close"));
+  useIssueDanger(() => {
+    const close = props.issue.stage.acts.find((a) => a.act === "close");
+    return close
+      ? {
+          label: t("web.issue.detail.discardIssue"),
+          testid: "issue-discard",
+          question: t("web.issue.detail.discardQuestion", { n: props.issue.number }),
+          disabled: busy(),
+          run: () => go(close),
+        }
+      : undefined;
+  });
   const side = (
     <>
       <SheetLabel first>{t("web.issue.detail.properties")}</SheetLabel>
       <Property label={t("web.issue.detail.status")} icon={<StatusMark status={props.issue.status} size={13} />}>
-        {tagText(props.issue)}
+        <ReadOnlyValue>{tagText(props.issue)}</ReadOnlyValue>
       </Property>
       <Property label={t("web.issue.detail.who")} icon={<Icon name="agents" size={13} tone="muted" />}>
         {t("web.issue.orchestrator")}
@@ -541,15 +551,11 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
           </Property>
         )}
       </If>
-      <If when={props.issue.stage.acts.length > 0}>
+      <If when={panelActs().length > 0}>
         <View class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Each of={props.issue.stage.acts} key={(a) => a.act}>
+          <Each of={panelActs()} key={(a) => a.act}>
             {(a) => (
-              <Button
-                tone={a().act === props.issue.stage.lead ? "primary" : a().act === "close" ? "danger" : "plain"}
-                disabled={busy()}
-                onPress={() => go(a())}
-              >
+              <Button tone={a().act === props.issue.stage.lead ? "primary" : "plain"} disabled={busy()} onPress={() => go(a())}>
                 {t(`shared.act.${a().act}`)}
               </Button>
             )}

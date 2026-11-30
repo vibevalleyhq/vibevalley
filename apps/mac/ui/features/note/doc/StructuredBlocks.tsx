@@ -272,6 +272,8 @@ export function CodeBlockView(props: {
         scrollBeyondLastLine={false}
         softWrap
         activeLine={editing()}
+        // The default active-line fill is a gray close to code-bg and swallows syntax colors; a faint accent tint keeps them legible in both themes.
+        styles={{ activeLine: { backgroundColor: mix("accent", 0.07) } }}
         indentGuides={editing()}
         onFocus={() => {
           editing.set(true);
@@ -528,7 +530,8 @@ export function TableBlockView(props: {
                       trigger={
                         <View
                           style={colStyleOf(colIdx())}
-                          class={`group relative min-w-0 shrink-0 border-r border-line px-2 py-1.5 last:border-r-0 ${selectedCol() ? "bg-selected" : ""}`}
+                          // Centered: a header made of inline code has a shorter line box and would sit higher than its neighbours.
+                          class={`group relative min-w-0 shrink-0 justify-center border-r border-line px-2 py-1.5 last:border-r-0 ${selectedCol() ? "bg-selected" : ""}`}
                         >
                           <RichInlineField
                             ref={(el) => {
@@ -965,14 +968,29 @@ export function TocBlockView(props: {
   readonly allBlocks: readonly DocBlock[];
   readonly onUpdate: (next: TocBlockData) => void;
   readonly onScrollToBlock?: ((blockId: string) => void) | undefined;
+  readonly outlineShown?: boolean | undefined;
 }) {
   const maxLevel = () => props.block.maxLevel ?? 3;
   const entries = computed(() => extractTocEntries(props.allBlocks, maxLevel()));
+  // Beside the outline rail the same headings would show twice; folded until asked for.
+  const opened = signal(false);
+  const folded = () => props.outlineShown === true && !opened();
 
   return (
     <View testID={`doc-toc-${props.block.id}`} class="group relative min-w-0 gap-1.5 border-l-2 border-line py-1 pl-3">
       <View class="relative min-h-6 flex-row items-center pr-24">
-        <Text class="text-2xs font-semibold text-faint">{t("web.note.doc.tocTitle")}</Text>
+        <View
+          role="button"
+          testID={`doc-toc-fold-${props.block.id}`}
+          accessibilityState={{ expanded: !folded() }}
+          onPress={() => opened.set(folded())}
+          class="flex-row items-center gap-1 rounded-xs px-0.5 hover:bg-hover"
+        >
+          <If when={props.outlineShown === true}>
+            <Icon name={folded() ? "expand" : "choose"} size={10} tone="faint" />
+          </If>
+          <Text class="text-2xs font-semibold text-faint">{t("web.note.doc.tocTitle")}</Text>
+        </View>
         <View class="absolute top-0 right-0 flex-row items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
           <Each of={[1, 2, 3] as const} key={(lvl) => String(lvl)}>
             {(lvl) => (
@@ -988,22 +1006,24 @@ export function TocBlockView(props: {
           </Each>
         </View>
       </View>
-      <If when={entries().length > 0} else={<Text class="text-xs text-faint">{t("web.note.doc.tocEmpty")}</Text>}>
-        <View class="gap-0.5">
-          <Each of={entries()} key={(entry) => entry.blockId}>
-            {(entry) => (
-              <View
-                role="button"
-                testID={`doc-toc-entry-${entry().blockId}`}
-                onPress={() => props.onScrollToBlock?.(entry().blockId)}
-                class="rounded-sm py-0.5 pr-2 hover:bg-hover"
-                style={{ paddingLeft: 4 + Math.max(0, entry().level - 1) * 14 }}
-              >
-                <Text class={`truncate text-xs ${entry().level === 1 ? "font-medium text-ink" : "text-muted"}`}>{entry().text}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
+      <If when={!folded()}>
+        <If when={entries().length > 0} else={<Text class="text-xs text-faint">{t("web.note.doc.tocEmpty")}</Text>}>
+          <View class="gap-0.5">
+            <Each of={entries()} key={(entry) => entry.blockId}>
+              {(entry) => (
+                <View
+                  role="button"
+                  testID={`doc-toc-entry-${entry().blockId}`}
+                  onPress={() => props.onScrollToBlock?.(entry().blockId)}
+                  class="rounded-sm py-0.5 pr-2 hover:bg-hover"
+                  style={{ paddingLeft: 4 + Math.max(0, entry().level - 1) * 14 }}
+                >
+                  <Text class={`truncate text-xs ${entry().level === 1 ? "font-medium text-ink" : "text-muted"}`}>{entry().text}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
       </If>
     </View>
   );

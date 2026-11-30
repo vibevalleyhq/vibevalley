@@ -13825,6 +13825,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
+ "similar",
  "thiserror 2.0.21",
  "url",
  "vibevalley-i18n",

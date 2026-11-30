@@ -1,0 +1,173 @@
+{
+  "Code `[[note:a]]` stays, ![[note:b|Pic]] embeds, [[x|y]] and [[bare]].\n```\n[[note:in-fence]]\n```\n": [
+    {
+      "kind": "text",
+      "text": "Code `[[note:a]]` stays, "
+    },
+    {
+      "alias": "Pic",
+      "embed": true,
+      "kind": "wiki",
+      "link": {
+        "id": "b",
+        "kind": "note",
+        "relation": "embed",
+        "title": "Pic"
+      },
+      "raw": "![[note:b|Pic]]",
+      "target": "note:b"
+    },
+    {
+      "kind": "text",
+      "text": " embeds, "
+    },
+    {
+      "alias": "y",
+      "embed": false,
+      "kind": "wiki",
+      "raw": "[[x|y]]",
+      "target": "x"
+    },
+    {
+      "kind": "text",
+      "text": " and "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "raw": "[[bare]]",
+      "target": "bare"
+    },
+    {
+      "kind": "text",
+      "text": ".\n```\n[[note:in-fence]]\n```\n"
+    }
+  ],
+  "Plain text with no links.": [
+    {
+      "kind": "text",
+      "text": "Plain text with no links."
+    }
+  ],
+  "See [[note:note-arch-93]] before implementing": [
+    {
+      "kind": "text",
+      "text": "See "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note-arch-93",
+        "kind": "note",
+        "relation": "link"
+      },
+      "raw": "[[note:note-arch-93]]",
+      "target": "note:note-arch-93"
+    },
+    {
+      "kind": "text",
+      "text": " before implementing"
+    }
+  ],
+  "See [[note:note_xyz|Design Doc]], [[note:note_abc]], [[note:note_missing]], [[issue:i5]], and [[issue:iss_9]]": [
+    {
+      "kind": "text",
+      "text": "See "
+    },
+    {
+      "alias": "Design Doc",
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note_xyz",
+        "kind": "note",
+        "relation": "link",
+        "title": "Design Doc"
+      },
+      "raw": "[[note:note_xyz|Design Doc]]",
+      "target": "note:note_xyz"
+    },
+    {
+      "kind": "text",
+      "text": ", "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note_abc",
+        "kind": "note",
+        "relation": "link"
+      },
+      "raw": "[[note:note_abc]]",
+      "target": "note:note_abc"
+    },
+    {
+      "kind": "text",
+      "text": ", "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note_missing",
+        "kind": "note",
+        "relation": "link"
+      },
+      "raw": "[[note:note_missing]]",
+      "target": "note:note_missing"
+    },
+    {
+      "kind": "text",
+      "text": ", "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "i5",
+        "kind": "issue",
+        "relation": "link"
+      },
+      "raw": "[[issue:i5]]",
+      "target": "issue:i5"
+    },
+    {
+      "kind": "text",
+      "text": ", and "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "iss_9",
+        "kind": "issue",
+        "relation": "link"
+      },
+      "raw": "[[issue:iss_9]]",
+      "target": "issue:iss_9"
+    }
+  ],
+  "Updated [[note:note-arch-93]] notes.": [
+    {
+      "kind": "text",
+      "text": "Updated "
+    },
+    {
+      "embed": false,
+      "kind": "wiki",
+      "link": {
+        "id": "note-arch-93",
+        "kind": "note",
+        "relation": "link"
+      },
+      "raw": "[[note:note-arch-93]]",
+      "target": "note:note-arch-93"
+    },
+    {
+      "kind": "text",
+      "text": " notes."
+    }
+  ]
+}

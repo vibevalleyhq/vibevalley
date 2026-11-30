@@ -238,6 +238,8 @@ impl Shared {
                     question,
                     options,
                     allow_custom,
+                    header: None,
+                    multi_select: false,
                 },
             );
             return;

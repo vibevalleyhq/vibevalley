@@ -37,7 +37,9 @@ function sampleBoardSummary(issues: readonly Issue[], cards: SampleCards = {}, t
     else if (summary.lane === "in_review") laneCounts.inReview++;
     else laneCounts[summary.lane]++;
   }
-  return { laneCounts, runningSlots: 0, maxRunning: 6, byIssue, schedule: { todayDayMs, scheduled: [], unscheduledIds: issues.map((i) => i.id) } };
+  // The tags in the order they first appear: enough for pickers in tests (the server ranks them by use).
+  const tags = [...new Set(issues.flatMap((i) => i.tags ?? []).map((tag) => tag.trim()))].filter((tag) => tag !== "");
+  return { laneCounts, runningSlots: 0, maxRunning: 6, byIssue, schedule: { todayDayMs, scheduled: [], unscheduledIds: issues.map((i) => i.id) }, tags };
 }
 
 export const sampleBoardSlice = (issues: Issue[], seq = 1, cards: SampleCards = {}): BoardSlice => ({

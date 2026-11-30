@@ -32,7 +32,14 @@ impl SessionEngine {
                 let phase = Phase::working(now(), SessionAction::Thinking, "");
                 self.persist_phase_change_async(&session.id, phase, None, None).await?;
                 let words = self.with_recall_async(&session, words.to_string()).await;
-                self.record_async(&session.id, Step::Asked { text: words.clone() }).await;
+                self.record_async(
+                    &session.id,
+                    Step::Asked {
+                        text: words.clone(),
+                        attachments: vec![],
+                    },
+                )
+                .await;
                 live.prompt(text(&words)).await?;
                 return Ok(session.id);
             }
@@ -119,7 +126,14 @@ impl SessionEngine {
         session.phase = Phase::working(now(), SessionAction::Thinking, "");
         self.go_live_async(agent.clone(), session.clone(), None).await?;
         let prompt = self.with_recall_async(&session, prompt).await;
-        self.record_async(&session.id, Step::Asked { text: prompt.clone() }).await;
+        self.record_async(
+            &session.id,
+            Step::Asked {
+                text: prompt.clone(),
+                attachments: vec![],
+            },
+        )
+        .await;
         agent.prompt(text(&prompt)).await.map_err(RuntimeError::from)?;
         Ok(session.id)
     }

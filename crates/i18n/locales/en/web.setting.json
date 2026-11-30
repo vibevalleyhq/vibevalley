@@ -300,6 +300,9 @@
     "cliReady": "Use {command} in a terminal; agents on this Mac can read and write this farm with it",
     "cliNotOnPath": "Installed at {link}, but ~/.local/bin is not on your PATH: add export PATH=\"$HOME/.local/bin:$PATH\" to ~/.zshrc",
     "cliTaken": "{link} is another program's file and was not replaced: move it away, then install",
+    "cliReplace": "Overwrite install",
+    "cliReplaceQuestion": "Overwrite the existing command?",
+    "cliReplaceConsequence": "The file at {link} is deleted and replaced with a link to this app",
     "cliInstall": "Install",
     "cliRemove": "Remove"
   },

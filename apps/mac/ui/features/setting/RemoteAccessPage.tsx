@@ -654,7 +654,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                           <View class="flex-row items-center gap-2">
                             <Icon name={platformIcon(device().platform)} size={14} tone="muted" />
                             <Text class="min-w-0 truncate text-sm font-medium text-ink">{device().name}</Text>
-                            <Tag tone="info" label={platformLabel(device().platform)} />
+                            <Tag tone="neutral" label={platformLabel(device().platform)} />
                           </View>
                           <Text class="text-xs tabular-nums text-muted">
                             {t("web.remote.devices.lastSeen", { time: shortMomentText(device().lastSeenAt ?? device().createdAt) })}

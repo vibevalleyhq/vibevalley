@@ -156,12 +156,59 @@ export type BoardSchedule = { todayDayMs: number, scheduled: Array<BoardSchedule
 
 export type BoardIssueSummary = { lane: IssueLane, cardKind: IssueCardKind, familyDone: number, familyTotal: number, preview?: BoardCardPreview, schedule?: IssueScheduleSpan, };
 
-export type BoardSummary = { laneCounts: BoardLaneCounts, runningSlots: number, maxRunning: number, byIssue: { [key in string]: BoardIssueSummary }, schedule: BoardSchedule, };
+export type BoardSummary = { laneCounts: BoardLaneCounts, runningSlots: number, maxRunning: number, byIssue: { [key in string]: BoardIssueSummary }, schedule: BoardSchedule,
+/**
+ * Every tag the issues use, most used first, then most recently used: what tag pickers suggest.
+ */
+tags: Array<string>, };
 
 export const PullRequestStateValues = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PullRequestStateValues)[number];
 
 export type PullRequest = { url: string, number: number, state: PullRequestState, };
+
+/**
+ * What a GitHub link on an issue points at.
+ */
+export const GitHubRefKindValues = ["pull_request", "issue"] as const;
+/**
+ * What a GitHub link on an issue points at.
+ */
+export type GitHubRefKind = (typeof GitHubRefKindValues)[number];
+
+/**
+ * Where a GitHub card shows: one GitHub reports, so a pull request is a draft before it is open.
+ */
+export const GitHubRefStateValues = ["draft", "open", "merged", "completed", "closed"] as const;
+/**
+ * Where a GitHub card shows: one GitHub reports, so a pull request is a draft before it is open.
+ */
+export type GitHubRefState = (typeof GitHubRefStateValues)[number];
+
+/**
+ * Why the issue carries the link: its own delivery, or a mention in its body.
+ */
+export const GitHubRefOriginValues = ["delivery", "mention"] as const;
+/**
+ * Why the issue carries the link: its own delivery, or a mention in its body.
+ */
+export type GitHubRefOrigin = (typeof GitHubRefOriginValues)[number];
+
+export type GitHubChecks = { passed: number, failed: number, pending: number, };
+
+/**
+ * A GitHub pull request or issue as a card. `repo` and `number` always come from the link; the rest is
+ * what GitHub answered and stays absent when `gh` is missing, signed out or offline.
+ */
+export type GitHubRef = { kind: GitHubRefKind, origin: GitHubRefOrigin, url: string,
+/**
+ * `owner/name`.
+ */
+repo: string, number: number, title?: string, state?: GitHubRefState, author?: string,
+/**
+ * Pull requests only: the branch it brings in, and the one it goes into.
+ */
+head?: string, base?: string, additions?: number, deletions?: number, checks?: GitHubChecks, labels?: Array<string>, };
 
 export type Finding = { id: string, text: string, at: number, resolved: boolean, };
 
@@ -411,6 +458,8 @@ export type FactIssueRemoved = { "type": "issueRemoved", at: number, id: IssueId
 export type IssueWatch = { "kind": "history", session: SessionId, events: Array<SessionEvent>, } | { "kind": "state", issue: Issue, sessions: Array<Session>, sessionIds: Array<SessionId>, settled: boolean, omittedSessions: number, } | { "kind": "event", session: SessionId, event: SessionEvent, } | { "kind": "gap", session: SessionId, before?: number, } | { "kind": "missing", issue: IssueId, };
 
 export type IssueConversationGetInput = { id: string, };
+
+export type IssueGithubListInput = { id: string, };
 
 export type IssueCommentCreateInput = { id: string, text: string, sendKey?: string, };
 

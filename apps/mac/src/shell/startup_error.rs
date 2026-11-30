@@ -200,7 +200,8 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     let backup_path = backup_sqlite_database(&db_path, &home_dir)?;
-                    let relaunched = relaunch_bundled_app().await?;
+                    // tokio::process needs a Tokio reactor; this future runs on the GPUI background executor.
+                    let relaunched = vibevalley_kit::rt::on_runtime(relaunch_bundled_app()).await?;
                     Ok::<(PathBuf, bool), String>((backup_path, relaunched))
                 })
                 .await;

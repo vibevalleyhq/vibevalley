@@ -18,8 +18,6 @@ pub enum Refusal {
     Drafting {
         name: String,
     },
-    /// This round failed: send it back with words, or close it.
-    Failed,
 }
 
 impl Refusal {
@@ -28,7 +26,6 @@ impl Refusal {
         match self {
             Refusal::Same => t("server.issue.move.same", &[]),
             Refusal::Drafting { name } => t("server.issue.move.drafting", &[("name", name.clone().into())]),
-            Refusal::Failed => t("server.issue.move.failed", &[]),
         }
     }
 }
@@ -50,7 +47,7 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
         return Ok(match (from, to) {
             (Backlog, Todo) => match &issue.refining {
                 Some(r) => return Err(Refusal::Drafting { name: r.name.clone() }),
-                None => Move::Start,
+                None => start_or_track(issue),
             },
             (Todo, Backlog) => Move::Unqueue,
             (_, Done) => Move::Complete,
@@ -59,14 +56,10 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
             _ => Move::Track,
         });
     }
-    let stage = &issue.stage;
-    if to == Done && matches!(from, InProgress | InReview) && stage.stuck == Some(StuckReason::Failed) {
-        return Err(Refusal::Failed);
-    }
     Ok(match (from, to) {
         (Backlog, Todo) => match &issue.refining {
             Some(r) => return Err(Refusal::Drafting { name: r.name.clone() }),
-            None => Move::Start,
+            None => start_or_track(issue),
         },
         (Todo, Backlog) => Move::Unqueue,
         (InProgress | InReview, Todo) => Move::Round,
@@ -76,6 +69,12 @@ pub fn status_move(issue: &Issue, to: IssueStatus) -> Result<Move, Refusal> {
         (_, Backlog | InProgress | InReview) => Move::Track,
         (Todo, Todo) => unreachable!(),
     })
+}
+
+/// Moving to todo starts the assigned agent; with no agent the issue only changes lane and waits for one,
+/// so a drag never bounces back for want of an assignee.
+fn start_or_track(issue: &Issue) -> Move {
+    if issue.assigned_agent().is_some() { Move::Start } else { Move::Track }
 }
 
 /// Every status the issue may move to, with what each move does.
@@ -125,11 +124,24 @@ mod tests {
         assert_eq!(committed, rendered, "issueMoves.golden.json is stale: rerun with VV_WRITE_GOLDEN=1");
     }
 
+    fn assign(issue: &mut Issue, agent: &str) {
+        issue.assignments.push(Assignment {
+            id: format!("a-{agent}"),
+            issue: issue.id.clone(),
+            agent: agent.to_string(),
+            assigned_at: 100,
+            ended_at: None,
+            executions: vec![],
+        });
+    }
+
     #[test]
     fn backlog_and_todo_allow_direct_done_and_canceled() {
         let mut issue = Issue::new("i1", 1, "Manual UX review", 100);
         assert_eq!(status_move(&issue, IssueStatus::Done), Ok(Move::Complete));
         assert_eq!(status_move(&issue, IssueStatus::Canceled), Ok(Move::Drop));
+        assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Track));
+        assign(&mut issue, "claude");
         assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Start));
 
         issue.status = IssueStatus::Todo;
@@ -145,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn running_and_failed_sessions_keep_completion_safety() {
+    fn running_and_failed_sessions_can_be_closed_by_the_user() {
         let mut issue = Issue::new("i2", 2, "Running issue", 100);
         issue.last_run = Some(IssueLastRun {
             started_at: 100,
@@ -162,7 +174,7 @@ mod tests {
 
         issue.stage.state = IssueStageKind::Stuck;
         issue.stage.stuck = Some(StuckReason::Failed);
-        assert_eq!(status_move(&issue, IssueStatus::Done), Err(Refusal::Failed));
+        assert_eq!(status_move(&issue, IssueStatus::Done), Ok(Move::Complete));
     }
 
     #[test]
@@ -170,7 +182,7 @@ mod tests {
         let mut issue = Issue::new("i3", 3, "External MCP tracked", 100);
         assert_eq!(status_move(&issue, IssueStatus::InProgress), Ok(Move::Track));
         assert_eq!(status_move(&issue, IssueStatus::InReview), Ok(Move::Track));
-        assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Start));
+        assert_eq!(status_move(&issue, IssueStatus::Todo), Ok(Move::Track));
         assert_eq!(status_move(&issue, IssueStatus::Done), Ok(Move::Complete));
         assert_eq!(status_move(&issue, IssueStatus::Canceled), Ok(Move::Drop));
 

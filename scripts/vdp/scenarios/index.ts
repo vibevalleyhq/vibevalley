@@ -1,8 +1,10 @@
 import type { VdpScenario } from "../dsl.ts";
 import { agentPlayScenario } from "./agent-play.ts";
+import { baseInteractionScenario } from "./base-interaction.ts";
 import { chatScenario } from "./chat.ts";
 import { dashboardScenario } from "./dashboard.ts";
 import { docEditorScenario } from "./doc-editor.ts";
+import { docInteractionScenario } from "./doc-interaction.ts";
 import { issuesScenario } from "./issues.ts";
 import { leaksScenario } from "./leaks.ts";
 import { libraryScenario } from "./library.ts";
@@ -13,6 +15,8 @@ import { settingsScenario } from "./settings.ts";
 export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [noteScenario.id]: noteScenario,
   [docEditorScenario.id]: docEditorScenario,
+  [docInteractionScenario.id]: docInteractionScenario,
+  [baseInteractionScenario.id]: baseInteractionScenario,
   [issuesScenario.id]: issuesScenario,
   [chatScenario.id]: chatScenario,
   [libraryScenario.id]: libraryScenario,

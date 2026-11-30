@@ -16,7 +16,7 @@ import { laneOrder } from "../../model/display";
 import type { IssueIndex } from "../../model/meta";
 import { StatusMark } from "../Marks";
 import { CardView, DropPlaceholder } from "./CardView";
-import { type BoardProps, type Drag, isOrderLane } from "./dragFsm";
+import { type BoardProps, type Drag, isNewLane, isOrderLane } from "./dragFsm";
 
 /** Under the closed ones: how many older are folded away, or back to the recent ones. */
 export function OlderLink(props: { hidden: number; onClick: () => void }) {
@@ -271,7 +271,8 @@ export function LaneView(props: {
   const emptyPlaceholderGhost = computed(() => (over() ? props.drag.ghost() : undefined));
   const guide = () => emptyLaneGuide[props.lane];
   const quietEmpty = computed(() => props.emptyMode === "quiet");
-  const showHeaderNew = computed(() => isOrderLane(props.lane) && (props.board.loading || props.cards.length > 0 || quietEmpty()));
+  // Backlog and todo show the button inside an empty lane; the header "+" covers the rest.
+  const showHeaderNew = computed(() => isNewLane(props.lane) && (!isOrderLane(props.lane) || props.board.loading || props.cards.length > 0 || quietEmpty()));
   const newButtonTestId = computed(() => (props.lane === "todo" ? "issue-new" : `issue-new-${props.lane}`));
   const laneStyle = () => {
     const bg = over() ? { backgroundColor: mix("leaf", 0.14) } : undefined;
@@ -289,7 +290,7 @@ export function LaneView(props: {
       style={laneStyle()}
     >
       <View class={compact() ? "mb-1" : "mb-1.5"}>
-        <LaneHeader lane={props.lane} count={props.count} showNew={showHeaderNew()} newButtonTestId={newButtonTestId()} onNew={() => p().onNew()} />
+        <LaneHeader lane={props.lane} count={props.count} showNew={showHeaderNew()} newButtonTestId={newButtonTestId()} onNew={() => p().onNew(props.lane)} />
       </View>
       <If
         when={!p().loading && props.cards.length > 0}
@@ -336,7 +337,7 @@ export function LaneView(props: {
                           <If when={isOrderLane(props.lane) || props.showClear}>
                             <View class="flex-row flex-wrap items-center justify-center gap-1.5 pt-0.5">
                               <If when={isOrderLane(props.lane)}>
-                                <Button size="compact" tone="primary" icon="add" testID={newButtonTestId()} onPress={() => p().onNew()}>
+                                <Button size="compact" tone="primary" icon="add" testID={newButtonTestId()} onPress={() => p().onNew(props.lane)}>
                                   {t("web.issue.new.card")}
                                 </Button>
                                 <Kbd size="sm">C</Kbd>

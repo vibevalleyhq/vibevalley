@@ -74,6 +74,11 @@ const COMMAND_ICONS: Readonly<Record<string, IconName>> = {
   "nav.settings": "settings",
   "issue.new": "add",
   "issue.next_reviewable": "next",
+  // What the issues page adds for itself (`context_palette_commands`).
+  "route:/issues/new": "add",
+  "route:/issues?view=list": "log",
+  "route:/issues?view=board": "issues",
+  "route:/issues?scope=review": "diff",
   "theme.dark": "themeDark",
   "theme.light": "themeLight",
   "theme.system": "themeSystem",
@@ -142,20 +147,7 @@ function noteTypeLabel(type: NoteType): string {
 }
 
 function issueStatusLabel(status: Issue["status"]): string {
-  switch (status) {
-    case "backlog":
-      return t("web.issue.boardLabels.lane.backlog");
-    case "todo":
-      return t("web.issue.boardLabels.lane.todo");
-    case "in_progress":
-      return t("web.issue.boardLabels.lane.in_progress");
-    case "in_review":
-      return t("web.issue.boardLabels.lane.in_review");
-    case "done":
-      return t("web.issue.boardLabels.lane.done");
-    case "canceled":
-      return t("web.issue.boardLabels.lane.canceled");
-  }
+  return t(`shared.status.${status}`);
 }
 
 function runStatusLabel(session: Session | SessionView): string {

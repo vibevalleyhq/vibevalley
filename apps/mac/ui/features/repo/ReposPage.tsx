@@ -10,7 +10,7 @@ import { OpenTerminal } from "../../design/domain/OpenTerminal";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Empty, ListCard, ListRow, Card, PageHeader } from "../../design/layout";
-import { middleEllipsis } from "../../design/textOverflow";
+import { homeRelativePath, middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
@@ -228,7 +228,7 @@ function ReposOverviewEmpty(props: { hasRepos: boolean; onMountLocal: () => void
 function RepoPanel(props: { name: string; repos: () => RepoSummary[]; healthFor: (r: RepoSummary) => RepoHealth | undefined; now: number }) {
   const repo = createMemo<RepoSummary | undefined>((last) => props.repos().find((p) => p.name === props.name) ?? last);
   return (
-    <View testID="repo" class="max-w-4xl gap-3">
+    <View testID="repo" class="mx-auto w-full max-w-4xl gap-3">
       <If when={repo()}>{(p) => <Details repo={p()} health={props.healthFor(p())} now={props.now} />}</If>
     </View>
   );
@@ -295,7 +295,7 @@ function Details(props: { repo: RepoSummary; health: RepoHealth | undefined; now
 export function formatRepoPath(rawPath: string, maxLen = 44): string {
   const trimmed = rawPath.trim();
   if (trimmed === "") return "";
-  const normalized = trimmed.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/u, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/u, "~");
+  const normalized = homeRelativePath(trimmed);
   if (normalized.length <= maxLen) return normalized;
   const sep = normalized.includes("/") ? "/" : "\\";
   const parts = normalized.split(sep).filter((p) => p.length > 0);

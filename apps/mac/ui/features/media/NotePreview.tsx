@@ -4,6 +4,7 @@ import { t } from "@vibevalley/i18n";
 import type { Issue, Note, NoteCover, NotePreview as NotePreviewData } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
+import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { fileUrl } from "../../infra/attachmentFile";
 import { noteIcon } from "../note";
@@ -167,10 +168,9 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
                 when={outlineRows().length > 0}
                 else={
                   <If when={!hasRichSummary()}>
-                    <View class="gap-2 pt-1.5">
-                      <View class="h-1.5 w-3/4 rounded-xs bg-hover" />
-                      <View class="h-1.5 w-full rounded-xs bg-side" />
-                      <View class="h-1.5 w-5/6 rounded-xs bg-side" />
+                    {/* An empty doc shows its kind, not grey bars that read as still loading. */}
+                    <View testID="note-preview-empty" class="items-center justify-center pt-3">
+                      <Icon name="notes" size={20} tone="faint" />
                     </View>
                   </If>
                 }
@@ -205,9 +205,12 @@ function DocPreview(props: { readonly data: PreviewByTag<"doc">; readonly noteTi
                 <View class="flex-row flex-wrap gap-1 pt-0.5">
                   <Each of={structuredOutlineRows().slice(0, 2)} key="index">
                     {(item) => (
-                      <View class="max-w-full flex-row items-center gap-1 rounded-xs border border-line bg-side px-1.5 py-0.5">
+                      <View
+                        tooltip={<Bubble text={item().text} />}
+                        class="max-w-full min-w-0 flex-row items-center gap-1 rounded-xs border border-line bg-side px-1.5 py-0.5"
+                      >
                         <Icon name={outlineBadgeIcon(item().kind)} size={10} tone="accent" />
-                        <Text class="truncate text-2xs text-muted">{item().text}</Text>
+                        <Text class="min-w-0 shrink truncate text-2xs text-muted">{item().text}</Text>
                       </View>
                     )}
                   </Each>
@@ -240,7 +243,7 @@ function BasePreview(props: { readonly data: PreviewByTag<"base">; readonly note
             <Each of={cols()} key="index">
               {(col, idx) => (
                 <View class={`min-w-0 flex-1 px-2 py-1.5 ${idx() < cols().length - 1 ? "border-r border-line" : ""}`}>
-                  <Text class="truncate font-mono text-2xs font-semibold text-muted">{col()}</Text>
+                  <Text class="truncate text-2xs font-semibold text-muted">{col()}</Text>
                 </View>
               )}
             </Each>

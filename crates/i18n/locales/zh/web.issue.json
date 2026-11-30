@@ -20,6 +20,8 @@
     "pick": "选择负责人",
     "search": "搜索人员或队友…",
     "self": "我（本人）",
+    "mine": "我负责的",
+    "anyone": "任何人",
     "selfNamed": "{name}（本人）",
     "unassigned": "未指定负责人",
     "clear": "清除负责人",
@@ -289,6 +291,7 @@
     "conflict": "合入 {base} 会冲突：{files}",
     "deleteIssue": "删除工单",
     "discardIssue": "废弃工单",
+    "discardQuestion": "废弃 #{n}？",
     "properties": "属性",
     "status": "状态",
     "priority": "优先级",
@@ -394,14 +397,6 @@
       "updated": "最近更新",
       "created": "创建时间"
     },
-    "lane": {
-      "backlog": "需求池",
-      "todo": "待办",
-      "in_progress": "进行中",
-      "in_review": "待验收",
-      "done": "已完成",
-      "canceled": "已取消"
-    },
     "newIssue": "新工单"
   },
   "trigger": {
@@ -416,6 +411,24 @@
   "run": {
     "working": "正在干",
     "heard": "中途听到 {n} 句"
+  },
+  "github": {
+    "group": "GitHub 关联",
+    "kinds": {
+      "pull_request": "拉取请求",
+      "issue": "议题"
+    },
+    "states": {
+      "draft": "草稿",
+      "open": "打开",
+      "merged": "已合并",
+      "completed": "已完成",
+      "closed": "已关闭"
+    },
+    "ref": "{repo} #{n}",
+    "branches": "{head} → {base}",
+    "checksLabel": "CI：{passed} 通过，{failed} 失败，{pending} 进行中",
+    "open": "在 GitHub 打开 {ref}"
   },
   "receipt": {
     "title": "交付回执",
@@ -517,12 +530,22 @@
     "justNow": "刚刚",
     "reviewAfterFailedCheck": "核对修复后，再次完成工单以重跑检查"
   },
+  "shortcuts": {
+    "title": "键盘快捷键",
+    "new": "新建工单",
+    "next": "选中下一张",
+    "previous": "选中上一张",
+    "peek": "预览选中的工单",
+    "open": "打开选中的工单",
+    "status": "在详情里改状态",
+    "palette": "命令面板",
+    "help": "显示快捷键"
+  },
   "new": {
     "title": "新工单",
     "card": "新工单",
     "words": "要做什么",
     "placeholder": "要做什么？一句话就行，执行会话会照它起草",
-    "statusHint": "新工单先放进需求池，理清后再移到待办",
     "discardAgain": "草稿还在。再按一次 Esc 放弃",
     "editsKept": "刚才的内容已提交，修改后的草稿已保留。",
     "machine": "执行机器",
@@ -611,7 +634,7 @@
   },
   "relations": {
     "title": "非阻塞关联",
-    "pick": "添加关联或重复工单…",
+    "pick": "添加…",
     "none": "暂无关联工单",
     "clear": "清除关联",
     "related": "相关",

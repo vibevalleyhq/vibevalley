@@ -18,15 +18,16 @@ import { api, reasonOf } from "../../../infra/api";
 import { attachmentData } from "../../../infra/attachment";
 import type { Mark } from "../../../infra/base/typedMarks";
 import { followed, useMessage } from "../../../infra/channelFollow";
-import { orchestratorMood } from "../../../infra/frame";
-import { ready, settingsQuery, useQuery } from "../../../infra/query";
+import { orchestratorMood, useBoardSlice } from "../../../infra/frame";
+import { ready, settingsQuery, useAgents, useQuery } from "../../../infra/query";
 import { type Accessor, createMemo, createSignal, onSettled } from "../../../infra/solid";
 import { defineAtom } from "../../../infra/state/atom";
 import { defineIntent, type Intent, type Intents } from "../../../infra/state/intent";
 import { defineStored, orFallback } from "../../../infra/state/stored";
+import { useNotes } from "../../note";
 import { useSkills } from "../../runtime";
 import { commandNameables, commandOf, type ParsedCommand, runCommand, typedCommand } from "./commands";
-import { insertName, type Nameable, nameables, offeredFor, typedName } from "./mentions";
+import { insertName, type Nameable, nameables, offeredFor, refsFor, typedName, typedRef } from "./mentions";
 
 export type Said = Omit<SayRequest, "sendKey">;
 
@@ -75,9 +76,12 @@ export interface ComposerWays {
 export const chatMarks: readonly Mark[] = ["/", "@"];
 
 interface Trigger {
-  readonly kind: "command" | "name";
+  readonly kind: "command" | "name" | "ref";
   readonly start: number;
 }
+
+const typedTrigger = (kind: Trigger["kind"], value: string, at: number) =>
+  kind === "command" ? typedCommand(value, at) : kind === "ref" ? typedRef(value, at) : typedName(value, at);
 
 /** A key the composer may take: what it does with it says whether the input should not (`preventDefault`). */
 export interface ComposerKey {
@@ -117,6 +121,9 @@ export function createComposer(
   };
 
   const orchestrators = useOrchestrators();
+  const agents = useAgents();
+  const board = useBoardSlice();
+  const notes = useNotes(() => ({}));
   const settings = useQuery(settingsQuery);
   const skills = useSkills();
   const readiness = () => ready(settings, undefined)?.readiness;
@@ -134,19 +141,25 @@ export function createComposer(
     const n = typedName(text(), caret());
     return hidden("name", n) ? undefined : n;
   });
+  const referring = createMemo(() => {
+    const r = typedRef(text(), caret());
+    return hidden("ref", r) ? undefined : r;
+  });
   /** Read from what was typed, not the signals just set: a menu shut at a trigger the caret has left is forgotten. */
   const moved = (value: string, at: number) =>
     setMenu((m) => {
       if (m._tag === "open") return m;
       if (m._tag === "away") return { _tag: "open" };
-      const now = m.at.kind === "command" ? typedCommand(value, at) : typedName(value, at);
+      const now = typedTrigger(m.at.kind, value, at);
       return now?.start === m.at.start ? m : { _tag: "open" };
     });
   const offered = createMemo(() => {
     const c = commandTyping();
     if (c) return offeredFor(commandNameables(readiness(), ready(skills, [])), c.query);
+    const r = referring();
+    if (r) return refsFor(board()?.issues ?? [], ready(notes, []), r.query);
     const t = typing();
-    return t ? offeredFor(nameables(sessions()?.sessions ?? [], orchestrators(), here(), Date.now()), t.query) : [];
+    return t ? offeredFor(nameables(sessions()?.sessions ?? [], orchestrators(), here(), Date.now(), ready(agents, [])), t.query) : [];
   });
 
   const edit = (value: string, at: number) => {
@@ -158,7 +171,7 @@ export function createComposer(
   };
 
   const choose = (n: Nameable) => {
-    const t = commandTyping() ?? typing();
+    const t = commandTyping() ?? referring() ?? typing();
     if (!t) return;
     const next = insertName(text(), caret(), t.start, n.token);
     edit(next.text, next.caret);
@@ -219,8 +232,10 @@ export function createComposer(
         e.preventDefault();
         e.stopPropagation();
         const c = commandTyping();
+        const r = referring();
         const n = typing();
         if (c !== undefined) setMenu({ _tag: "shut", at: { kind: "command", start: c.start } });
+        else if (r !== undefined) setMenu({ _tag: "shut", at: { kind: "ref", start: r.start } });
         else if (n !== undefined) setMenu({ _tag: "shut", at: { kind: "name", start: n.start } });
         return;
       }

@@ -3,10 +3,12 @@
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
 use nsh_core::prelude::module;
-use vibevalley_core::{compare, note, repo, rules, trajectory};
+use vibevalley_core::{compare, note, repo, rules, tool_preview, trajectory};
+
+use crate::issue_chip;
 use vibevalley_protocol::{
     BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue,
-    IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType,
+    IssueRef, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview, WikiSegment,
 };
 
 use crate::wire::Wire;
@@ -56,6 +58,23 @@ impl VvCore {
     /// The repository name of a GitHub home URL the user typed; none for anything else (`vibevalley_core::repo::github_repository`).
     pub fn github_repository_name(input: String) -> Option<String> {
         repo::github_repository(&input).map(|(name, _)| name)
+    }
+
+    /// What a permission request for `tool` with JSON `input` asks to do: a command line, the patch, the path, or
+    /// key/value lines (`vibevalley_core::tool_preview::permission_preview`); none when the input says nothing more.
+    pub fn permission_preview(tool: String, input: Option<String>) -> Option<Wire<ToolPreview>> {
+        tool_preview::permission_preview(&tool, input.as_deref()).map(Wire)
+    }
+
+    /// Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a
+    /// `VvMarkdown` takes as `issueRevision` so its chips redraw.
+    pub fn set_issue_directory(issues: Wire<Vec<Issue>>) -> u32 {
+        issue_chip::set_directory(&issues.0)
+    }
+
+    /// `text` cut at its wikilinks by the one Rust parser (`vibevalley_core::note::links::wikilink_segments`).
+    pub fn wikilink_segments(text: String) -> Wire<Vec<WikiSegment>> {
+        Wire(note::links::wikilink_segments(&text))
     }
 
     /// Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`.

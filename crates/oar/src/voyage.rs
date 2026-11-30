@@ -187,6 +187,8 @@ impl Record {
                 question,
                 options,
                 allow_custom,
+                header,
+                multi_select,
             } => {
                 rec.kind = Kind::Marker;
                 rec.marker = Some(json!({"name": "interaction_requested"}));
@@ -196,6 +198,8 @@ impl Record {
                     "question": question,
                     "options": options,
                     "allowCustom": allow_custom,
+                    "header": header,
+                    "multiSelect": multi_select,
                 }));
             }
             EventKind::InteractionResolved { request_id, decision } => {

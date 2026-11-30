@@ -1,7 +1,16 @@
 import { cleanup, computed, effect, type JSX, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type ActorRef, type Attachment, type Priority, PriorityValues, type RuntimeInfo } from "@vibevalley/protocol";
+import {
+  type ActorRef,
+  type Attachment,
+  isClosedIssueStatus,
+  type IssueStatus,
+  IssueStatusValues,
+  type Priority,
+  PriorityValues,
+  type RuntimeInfo,
+} from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Dialog } from "../../../design/Dialog";
@@ -28,7 +37,7 @@ import { Pick } from "./Sheet";
 
 const isRuntimeReady = (runtime: RuntimeInfo) => runtime.installation.status === "available" && runtime.settings.enabled;
 
-/** The repo, helper, owner, optional execution machine, parent issue, starter template text, tags, attachment ids, or schedule dates for a new issue. */
+/** The repo, helper, owner, optional execution machine, parent issue, starter template text, tags, attachment ids, schedule dates, or board lane for a new issue. */
 export interface NewIssueAt {
   readonly repo?: string;
   readonly agent?: string;
@@ -43,6 +52,8 @@ export interface NewIssueAt {
   readonly startAt?: number;
   readonly dueAt?: number;
   readonly originChannelId?: string;
+  /** The board lane it was started from; the issue is moved there right after it is made. */
+  readonly status?: IssueStatus;
 }
 
 export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where: NewIssueAt, requestKey: string) => Promise<boolean>; onClose: () => void }) {
@@ -62,6 +73,9 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
   const parent = signal(initAt.parent ?? "");
   const tags = signal<string[]>([...(initAt.tags ?? [])]);
   const priority = signal<Priority>(initAt.priority ?? "medium");
+  // A lane's "+" presets its status; the dialog shows it and lets it change before the issue is made.
+  const status = signal<IssueStatus>(initAt.status ?? "backlog");
+  const statusOptions = IssueStatusValues.filter((s) => !isClosedIssueStatus(s)).map((v) => ({ value: v, label: t(`shared.status.${v}`) }));
   const priorityOptions = PriorityValues.map((v) => ({ value: v, label: t(`shared.priority.${v}`) }));
   const startAt = signal<number | undefined>(initAt.startAt);
   const dueAt = signal<number | undefined>(initAt.dueAt);
@@ -126,6 +140,7 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
           ...(pickedStartAt !== undefined ? { startAt: pickedStartAt } : {}),
           ...(pickedDueAt !== undefined ? { dueAt: pickedDueAt } : {}),
           ...(initAt.originChannelId ? { originChannelId: initAt.originChannelId } : {}),
+          ...(untracked(status) !== "backlog" ? { status: untracked(status) } : {}),
         },
         requestKey,
       );
@@ -188,11 +203,15 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
             testid="issue-new-attachments"
           />
           <View class="flex-row flex-wrap items-center gap-1">
-            <FieldPill label={t("web.issue.new.statusHint")}>
-              <View testID="issue-new-status" accessibilityLabel={t("web.issue.detail.status")} class="h-7 flex-row items-center gap-1.5 px-2">
-                <StatusMark status="backlog" size={13} />
-                <Text class="text-sm text-ink">{t("shared.status.backlog")}</Text>
-              </View>
+            <FieldPill label={t("web.issue.detail.status")} icon={<StatusMark status={status()} size={13} />}>
+              <Pick
+                label={t("web.issue.detail.status")}
+                testid="issue-new-status"
+                value={status()}
+                options={statusOptions}
+                optionMark={(s) => <StatusMark status={s} size={13} />}
+                onChange={(s) => status.set(s)}
+              />
             </FieldPill>
             <FieldPill label={t("web.issue.detail.priority")} icon={<PriorityMark priority={priority()} size={13} />}>
               <Pick
