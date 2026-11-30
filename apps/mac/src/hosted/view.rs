@@ -7,6 +7,7 @@ use gpui::{
 };
 use nsh_platform_gpui::{App as NshApp, AppOptions, AppView, Appearance};
 use serde_json::{Map, Value, json};
+use vibevalley_protocol::{HostEvent, HostFarmKey, HostFrame, HostSoundName, Locale, Op as _, UpdateState, VdpUiConfig, VdpUiRequest, host_events, host_ops};
 use vibevalley_server::ClientRpc;
 
 use super::bridge::{self, Action, Outbox};
@@ -156,7 +157,7 @@ impl HostedView {
                     && op.starts_with("host.")
                 {
                     let id = v["id"].as_str().unwrap_or_default();
-                    if matches!(op, "host.connectionState" | "host.connectionSave" | "host.connectionReset") {
+                    if [host_ops::ConnectionState::NAME, host_ops::ConnectionSave::NAME, host_ops::ConnectionReset::NAME].contains(&op) {
                         if !id.is_empty() {
                             let op_name = op.to_string();
                             let payload = v["payload"].clone();
@@ -179,7 +180,9 @@ impl HostedView {
                         Ok(vibevalley_protocol::HostOp::AssetsDir) => {
                             if !id.is_empty() {
                                 let env = if has_assets_dir {
-                                    vibevalley_server::gateway::bridge::Envelope::ok(json!({ "path": assets_dir }))
+                                    vibevalley_server::gateway::bridge::Envelope::answer::<host_ops::AssetsDir>(vibevalley_protocol::HostAssetsDir {
+                                        path: assets_dir.to_string_lossy().into_owned(),
+                                    })
                                 } else {
                                     vibevalley_server::gateway::bridge::refusal(
                                         vibevalley_server::gateway::bridge::BizCode::NotFound,
@@ -308,37 +311,33 @@ impl HostedView {
         &self.view
     }
 
-    pub fn send_vdp_ui_req(&self, req_id: &str, method: &str, params: Value, cx: &App) {
-        let _ = self.app.read(cx).host().send(
-            "vdp_ui_req",
-            json!({
-                "type": "vdp_ui_req",
-                "reqId": req_id,
-                "method": method,
-                "params": params,
-            }),
-        );
+    /// Sends event `E` to the view's script.
+    fn send<E: HostEvent>(&self, data: &E::Data, cx: &App) {
+        let _ = self
+            .app
+            .read(cx)
+            .host()
+            .send(E::NAME, serde_json::to_value(data).expect("a host event serializes"));
+    }
+
+    pub fn send_vdp_ui_req(&self, request: &VdpUiRequest, cx: &App) {
+        self.send::<host_events::VdpUiRequest>(request, cx);
     }
 
     pub fn set_vdp_log_enabled(&self, enabled: bool, cx: &App) {
-        let _ = self.app.read(cx).host().send(
-            "vdp_ui_config",
-            json!({
-                "type": "vdp_ui_config",
-                "logEnabled": enabled,
-            }),
-        );
+        self.send::<host_events::VdpUiConfig>(&VdpUiConfig { log_enabled: enabled }, cx);
     }
 
-    /// Sends `data` as the frame of `topic` unless the view already has it.
-    pub fn push(&mut self, topic: &str, data: Value, cx: &App) {
-        if let Some((name, envelope)) = self.outbox.envelope(topic, data) {
+    /// Sends `data` as frame `F` unless the view already has it.
+    pub fn push<F: HostFrame>(&mut self, data: &F::Data, cx: &App) {
+        let data = serde_json::to_value(data).expect("a host frame serializes");
+        if let Some((name, envelope)) = self.outbox.envelope(F::NAME, data) {
             let _ = self.app.read(cx).host().send(name, envelope);
         }
     }
 
-    pub fn play_farm_sound(&self, name: &str, cx: &App) {
-        let _ = self.app.read(cx).host().send("farm-sound", json!(name));
+    pub fn play_farm_sound(&self, name: HostSoundName, cx: &App) {
+        self.send::<host_events::FarmSound>(&name, cx);
     }
 
     pub fn notify_repos_changed(&self, cx: &App) {
@@ -346,11 +345,11 @@ impl HostedView {
         if !self.started {
             return;
         }
-        let _ = self.app.read(cx).host().send("repos-changed", json!(null));
+        self.send::<host_events::ReposChanged>(&(), cx);
     }
 
     pub fn navigate(&self, route: &str, cx: &App) {
-        let _ = self.app.read(cx).host().send("route", json!(route));
+        self.send::<host_events::Route>(&route.to_owned(), cx);
     }
 
     pub fn set_dark(&self, dark: bool, cx: &mut App) {
@@ -358,16 +357,16 @@ impl HostedView {
             .update(cx, |app, cx| app.set_appearance(if dark { Appearance::Dark } else { Appearance::Light }, cx));
     }
 
-    pub fn set_locale(&self, locale: &str, cx: &App) {
-        let _ = self.app.read(cx).host().send("locale", json!(locale));
+    pub fn set_locale(&self, locale: Locale, cx: &App) {
+        self.send::<host_events::Locale>(&locale, cx);
     }
 
     pub fn set_motion(&self, motion: crate::theme::MotionChoice, cx: &App) {
-        let _ = self.app.read(cx).host().send("motion", json!(motion.as_str()));
+        self.send::<host_events::Motion>(&motion, cx);
     }
 
-    pub fn push_update_state(&self, state: Value, cx: &App) {
-        let _ = self.app.read(cx).host().send("update_state", state);
+    pub fn push_update_state(&self, state: &UpdateState, cx: &App) {
+        self.send::<host_events::UpdateState>(state, cx);
     }
 
     pub fn set_ui_font_size(&self, size: f32, cx: &mut App) {
@@ -446,9 +445,12 @@ impl Render for HostedView {
         // nsh keymaps deliver presses; the runner also needs to know when a held duck key is released.
         view.capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
             let key = event.keystroke.key.as_ref();
-            if matches!(key, "down" | "x") {
-                let _ = this.app.read(cx).host().send("farm-key-up", json!(key));
-            }
+            let key = match key {
+                "down" => HostFarmKey::Down,
+                "x" => HostFarmKey::X,
+                _ => return,
+            };
+            this.send::<host_events::FarmKeyUp>(&key, cx);
         }))
     }
 }

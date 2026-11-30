@@ -69,6 +69,7 @@
 | `newSendKey` | `api.ts` | A client's key for one send: a retry with the same key is the same message, said once. |
 | `sha256Hex` | `api.ts` | Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. |
 | `createRequestKey` | `api.ts` | The request key of one thing the user may send again (a form's create, a button's). a new one after. |
+| `background` | `api.ts` | Runs a call nobody waits on (open a URL, reveal a path): a refusal is logged, not thrown into the void. |
 | `attachmentData` | `attachment.ts` | A file's bytes as attachment.create takes them: base64. |
 | `decodeBase64Utf8` | `attachment.ts` | Decodes a base64 UTF-8 attachment payload back into a string. |
 | `fileUrl` | `attachmentFile.ts` |  |
@@ -111,18 +112,15 @@
 | `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
-| `isTrustedSlice` | `bridge.ts` | Shallow O(1) header guard for slice snapshots arriving over the trusted in-process Rust host bridge. |
-| `isTrustedLiveEvent` | `bridge.ts` | Shallow O(1) header guard for `LiveEvent` payloads from the trusted in-process Rust host bridge. |
-| `isTrustedSessionWatchEvent` | `bridge.ts` | Shallow O(1) header guard for `SessionWatchEvent` payloads from the trusted in-process Rust host bridge. |
-| `call` | `bridge.ts` | One endpoint by name. Never rejects: failures are envelopes with a non-zero bizCode. |
-| `callDecoded` | `bridge.ts` | One endpoint by name whose `data` payload is decoded at the bridge boundary with `decoder`. |
+| `call` | `bridge.ts` | One op by name, answered by the server or the shell. Never rejects for a refusal: that is an envelope with a non-zero |
+| `deadline` | `bridge.ts` | A signal that aborts after `ms`: for an op that must answer in time (the shell's update check, a capture). |
 | `watchSlice` | `bridge.ts` | A listener joining an active topic gets the newest cached frame at once. |
-| `frame` | `bridge.ts` | `null` until the first frame arrives and decodes against `decoder`. |
-| `sliceFrame` | `bridge.ts` | Reactive slice reader using the trusted in-process fast path with Zod fallback on malformed frames. |
+| `frame` | `bridge.ts` | The shell's frame `name` (reactive), typed by the generated `HostFrameTypes`; `null` until the first one comes. |
+| `onHostEvent` | `bridge.ts` | Each event `name` the shell sends this view, typed by the generated `HostEventTypes`. Returns how to stop. |
+| `sliceFrame` | `bridge.ts` | Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. |
 | `frameRev` | `bridge.ts` | The frame's revision (reactive): goes up by one per frame this view received. |
 | `onLive` | `bridge.ts` | Every LiveEvent from now on. Returns how to stop listening. |
 | `subscribe` | `bridge.ts` | One of api.ts's subscriptions (`channel.follow`, ...). `ended` gets `null` when the server ended it, |
-| `hostApi` | `bridge.ts` | The host's capabilities (packages/protocol's Host, desktop flavour) and the terminal. |
 | `act` | `bridge.ts` | Intent for the shell (VibeValley's own panels): open a file, stage, switch project... |
 | `viewName` | `bridge.ts` | Which surface this view shows (set by Rust before the bundle loads). |
 | `useBridge` | `bridged.ts` |  |
@@ -130,7 +128,7 @@
 | `useFollowed` | `channelFollow.ts` | A channel's messages while it is shown; empty with none. |
 | `useMessage` | `channelFollow.ts` | A message by its place (a thread's parent) while it is shown. |
 | `topsOf` | `channelMeta.ts` |  |
-| `fixtureTransport` | `fixtures.ts` | `subscriptions`: the events each subscription (by name) sends at once; it then stays open, as a quiet stream would. |
+| `fixtureTransport` | `fixtures.ts` | A link served from memory, as the bridge would serve it. `subscriptions`: the events each subscription (by name) |
 | `useForm` | `form.ts` |  |
 | `createForm` | `form/form.ts` |  |
 | `formIssues` | `form/issues.ts` | Zod's issues as the form tells them; read with `reportInput`, so a missing key is told apart from a wrong type. The |
@@ -156,7 +154,7 @@
 | `useThreadOwner` | `frame.ts` |  |
 | `orchestratorMood` | `frame.ts` |  |
 | `subscribeLive` | `frame.ts` | Listens to the live events; returns how to stop. |
-| `followChannel` | `gateway.ts` | What is said in a channel after the message numbered after, then from now on. |
+| `followChannel` | `gateway.ts` |  |
 | `followNote` | `gateway.ts` | A note directory's file changes after this seq, then each committed batch from now on. |
 | `followSuggestions` | `gateway.ts` | A note's suggestions as they now are, then the whole list after each change. |
 | `followNotePresence` | `gateway.ts` | A note's ephemeral live presence peers as a snapshot, then incremental upserts and removals. |
@@ -194,10 +192,8 @@
 | `useRepos` | `query.ts` |  |
 | `useSettings` | `query.ts` |  |
 | `useRuntimes` | `query.ts` |  |
-| `defineQuery` | `query/cache.ts` |  |
+| `defineQuery` | `query/cache.ts` | A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. |
 | `createQueryClient` | `query/cache.ts` |  |
-| `QueryDecodeError` | `query/schema.ts` | A response that is not in the query's shape. Carries none of the issues: they can contain credentials. |
-| `queryDecoder` | `query/schema.ts` |  |
 | `useQueryClient` | `query/solid.tsx` | The client of the nearest QueryProvider, else one for the whole app. |
 | `QueryProvider` | `query/solid.tsx` |  |
 | `useQuery` | `query/solid.tsx` |  |
@@ -325,8 +321,9 @@
 | `isStorageHydrated` | `state/storage.ts` | Reactive flag that turns `true` once boot hydration from native `Storage` settles. |
 | `defineStored` | `state/stored.ts` | A choice kept on this machine, read and set as the page's value; `name` is unique across the page. |
 | `orFallback` | `state/stored.ts` | A field of a stored struct that reads as `fallback` when it is missing or does not decode, so one bad field does not throw away the others. |
-| `transport` | `transport.ts` |  |
-| `setTransport` | `transport.ts` | Swaps the transport (at start-up: the bridge, or a story's fixtures). |
+| `transport` | `transport.ts` | The typed transport over the current link; every link here is in-process or a fixture, so it is trusted. |
+| `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
+| `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |
 | `onTransportChange` | `transport.ts` |  |
 | `createVdpPerfTracker` | `vdpProbe.ts` | Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. |
 | `isVdpEnabled` | `vdpProbe.ts` | Returns whether VDP probing is active in the current hosted view. |

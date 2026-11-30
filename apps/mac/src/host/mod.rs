@@ -16,7 +16,10 @@ pub use crate::platform::system_observer_ffi::SystemObserver;
 pub use editors::{EditorOption, EditorTarget, cached_editor_options, detect_editors_blocking, open_with_app};
 pub(crate) use files::percent_decode;
 pub use files::{Storage, copy_file, file_info, folder_info, open, read_file, reveal, worktree_file};
-pub use ops::{cached_mono_fonts, decode_host_op, disable_default_font_smoothing, handle_stateless_op, mono_fonts, random_seed_hex, set_app_icon};
+pub use ops::{
+    cached_mono_fonts, decode_host_op, disable_default_font_smoothing, handle_stateless_op, host_info, island_settings, mono_fonts, random_seed_hex,
+    set_app_icon,
+};
 pub use oslog::OsLogLayer;
 
 #[cfg(test)]

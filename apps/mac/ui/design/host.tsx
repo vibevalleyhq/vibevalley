@@ -2,22 +2,12 @@
 import { context, nativeModule, untracked, type ComponentHostProps, type JSX, type Modifiers, type ViewRef } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
 
-import type { Agent, Attachment, Missing, RuntimeInfo, SettingsStatus } from "@vibevalley/protocol";
-import type { MotionChoice } from "@vibevalley/protocol/host";
+import type { Agent, Attachment, AttachmentFile, HostMotionChoice, Missing, QrMatrix, RuntimeInfo, SettingsStatus } from "@vibevalley/protocol";
 
 import { installScrollbarTheme } from "./scrollbar";
 import { toast as pushToast, type Tone as ToastTone } from "./toasts";
 
-export interface QrMatrix {
-  readonly size: number;
-  readonly rows: readonly string[];
-}
-
-export interface DesignAttachmentFile {
-  readonly path: string;
-  readonly type: string;
-  readonly name?: string;
-}
+export type { QrMatrix };
 
 export interface DesignProbeNode {
   readonly testId: string;
@@ -208,12 +198,12 @@ export interface DesignHost {
   readonly saveFile: (path: string, name?: string) => Promise<{ saved: boolean }>;
   readonly renderQr: (text: string, border: number) => Promise<QrMatrix | undefined>;
   readonly toast: (text: string, tone?: ToastTone) => void;
-  readonly motion?: (choice: MotionChoice) => void;
+  readonly motion?: (choice: HostMotionChoice) => void;
   readonly getPrefWidth: (pane: string) => number | undefined;
   readonly setPrefWidth: (pane: string, width: number | undefined) => void;
   readonly formatError: (error: unknown) => string;
   readonly rich?: () => DesignRichNative | undefined;
-  readonly useAttachmentFile?: (id: () => string) => () => DesignAttachmentFile | undefined;
+  readonly useAttachmentFile?: (id: () => string) => () => AttachmentFile | undefined;
   readonly openAttachment?: (id: string) => Promise<void>;
   readonly uploadAttachmentBlob?: (file: File | Blob, fallbackName: string) => Promise<Attachment>;
   readonly importLocalAttachment?: (uri: string) => Promise<Attachment>;
@@ -230,7 +220,7 @@ export interface DesignHost {
 
 export interface ResolvedDesignHost extends DesignHost {
   readonly rich: () => DesignRichNative | undefined;
-  readonly useAttachmentFile: (id: () => string) => () => DesignAttachmentFile | undefined;
+  readonly useAttachmentFile: (id: () => string) => () => AttachmentFile | undefined;
   readonly openAttachment: (id: string) => Promise<void>;
   readonly uploadAttachmentBlob: (file: File | Blob, fallbackName: string) => Promise<Attachment>;
   readonly importLocalAttachment: (uri: string) => Promise<Attachment>;

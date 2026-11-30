@@ -2,32 +2,16 @@
 // native-only op) with where it keeps the file, which the views show (Image, file: URL) and the
 // host opens in the system's app (host.openFile) or plays (host.playAudio).
 // A refusal (a file gone) leaves the tiles with their icons.
-import { z } from "zod";
-
-import { VibeValleyApiError, type Attachment } from "@vibevalley/protocol";
+import { type HostLocalFile, VibeValleyApiError, type Attachment } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
-import * as S from "@vibevalley/protocol/schema";
 
 import { api } from "./api";
 import { readConnectionMode } from "./hostParams";
 import { defineQuery, ready, useQuery } from "./query";
-import { transport } from "./transport";
-
-/** A call through the transport (the bridge in the app, a fixture in stories), its data or a throw. */
-async function callData(op: string, payload: unknown): Promise<unknown> {
-  const envelope = await transport().call(op, payload);
-  if (envelope.bizCode !== 0) throw new Error(envelope.message);
-  return envelope.data;
-}
-
-const AttachmentFile = z.object({ path: z.string(), type: z.string(), name: z.exactOptional(z.string()) });
-const SavedResult = z.object({ saved: z.boolean() });
-const ReadFileData = z.object({ data: z.string(), type: z.string(), name: z.string() });
 
 const attachmentFileQuery = defineQuery({
-  schema: AttachmentFile,
   key: (id: string) => ["attachment", "file", id],
-  fetch: (id: string) => callData("attachment.file", { id }),
+  fetch: (id: string, context) => api.attachment.file({ id }, context),
   staleTime: Infinity,
   // A refusal is a file gone: asked once, not retried.
   retry: 0,
@@ -52,24 +36,23 @@ export function useAttachmentUrl(id: () => string) {
 
 /** Opens the attachment in the system's app for its kind (VibeValley opens it in a browser tab). */
 export async function openAttachment(id: string) {
-  const file = AttachmentFile.parse(await callData("attachment.file", { id }));
-  await callData("host.openFile", { path: file.path });
+  const file = await api.attachment.file({ id });
+  await api.host.openFile({ path: file.path });
 }
 
 /** Plays a sound file through the host (nsh has no audio on GPUI); one at a time, host.stopAudio stops it. */
 export const playAudio = async (path: string, position = 0): Promise<void> => {
-  await callData("host.playAudio", { path, position });
+  await api.host.playAudio({ path, position });
 };
-export const saveFile = async (path: string, name?: string) => SavedResult.parse(await callData("host.saveFile", { path, name }));
+export const saveFile = (path: string, name?: string) => api.host.saveFile({ path, ...(name !== undefined ? { name } : {}) });
 
-const LocalFile = z.object({ path: z.string(), name: z.string(), type: z.string(), size: z.number().int().nonnegative() });
-export type LocalFile = z.infer<typeof LocalFile>;
-export const pickFile = async () => LocalFile.nullable().parse(await callData("host.pickFile", {}));
+export type LocalFile = HostLocalFile;
+export const pickFile = () => api.host.pickFile();
 
 export async function uploadAudio(file: LocalFile) {
   const reserved = await api.media.input.create({ kind: "audio", name: file.name, mime: file.type, size: file.size });
   try {
-    return S.MediaInput.parse(await callData("media.input.uploadFile", { id: reserved.id, path: file.path }));
+    return await api.media.input.uploadFile({ id: reserved.id, path: file.path });
   } catch (error) {
     await api.media.input.delete({ id: reserved.id });
     throw error;
@@ -77,14 +60,13 @@ export async function uploadAudio(file: LocalFile) {
 }
 
 export async function playInput(id: string, position = 0) {
-  const file = AttachmentFile.parse(await callData("media.input.file", { id }));
+  const file = await api.media.input.file({ id });
   await playAudio(file.path, position);
 }
 
 const inputFileQuery = defineQuery({
-  schema: AttachmentFile,
   key: (id: string) => ["media", "input", "file", id],
-  fetch: (id: string) => callData("media.input.file", { id }),
+  fetch: (id: string, context) => api.media.input.file({ id }, context),
   staleTime: Infinity,
   retry: 0,
 });
@@ -139,7 +121,7 @@ export async function importLocalAttachment(uriOrPath: string, hints?: { name?: 
       }
     }
   }
-  const file = ReadFileData.parse(await callData("host.readFile", { path: uriOrPath }));
+  const file = await api.host.readFile({ path: uriOrPath });
   const name = hints?.name !== undefined && hints.name !== "" ? hints.name : file.name || "file";
   const type = hints?.mime !== undefined && hints.mime !== "" ? hints.mime : file.type || "application/octet-stream";
   return api.attachment.create({ name, type, data: file.data });

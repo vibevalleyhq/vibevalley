@@ -29,9 +29,8 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
-import { api, newSendKey, reasonOf } from "../../../infra/api";
+import { api, background, newSendKey, reasonOf } from "../../../infra/api";
 import { fileUrl, openAttachment, playAudio, useAttachmentFile } from "../../../infra/attachmentFile";
-import { hostApi } from "../../../infra/bridge";
 import { useMessage } from "../../../infra/channelFollow";
 import { useCollabSlice } from "../../../infra/frame";
 import { useQueryClient } from "../../../infra/query";
@@ -41,7 +40,6 @@ import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { createEffect } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { pendingNewIssue } from "../../../infra/state/issueDraft";
-import { transport } from "../../../infra/transport";
 import { noteHref, noteTypeLabel } from "../../note";
 import { drafts } from "../model/composing";
 import { pinSet, reactionSet, sameMessage, sameReaction, setMark, markUnread, unreadMark } from "../model/marks";
@@ -196,7 +194,7 @@ function AttachmentPart(props: { file: Attachment; onKnown: (path: string) => vo
   const play = (path: string) => {
     if (playing() === props.file.id) {
       playing.set(undefined);
-      void transport().call("host.stopAudio", {});
+      background(api.host.stopAudio());
       return;
     }
     playing.set(props.file.id);
@@ -293,7 +291,7 @@ export function Embeds(props: { embeds: readonly Embed[] }) {
           <View
             role="link"
             testID="embed"
-            onPress={() => void hostApi.openUrl(e().url)}
+            onPress={() => background(api.host.openUrl({ url: e().url }))}
             class="max-w-lg flex-row gap-3 rounded-md border-l-4 border-accent bg-side px-3 py-2 hover:bg-hover"
           >
             <View class="min-w-0 flex-1 gap-0.5">

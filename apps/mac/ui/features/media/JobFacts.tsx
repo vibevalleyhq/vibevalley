@@ -18,9 +18,8 @@ import { CountPill, Dot, type DotTone } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { createAct, type Act } from "../../infra/act";
-import { api } from "../../infra/api";
+import { api, background } from "../../infra/api";
 import { playAudio, saveFile, useAttachmentFile, useInputFile } from "../../infra/attachmentFile";
-import { hostApi } from "../../infra/bridge";
 import { audioTimestamp } from "./audio";
 
 type AnyPhase = MediaJob["phase"];
@@ -207,13 +206,13 @@ export function ResultAudio(props: {
   cleanup(() => {
     if (playing()) {
       playing.set(false);
-      void hostApi.stopAudio();
+      background(api.host.stopAudio());
     }
   });
   const togglePlay = (path: string) => {
     if (playing()) {
       playing.set(false);
-      void act.run(() => hostApi.stopAudio());
+      void act.run(() => api.host.stopAudio());
       return;
     }
     playing.set(true);

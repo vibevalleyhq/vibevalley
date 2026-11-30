@@ -145,17 +145,12 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      const res = await props.session.call("issue.status.update", {
+      await props.session.api.issue.status.update({
         id: issueId,
         status: "done",
       });
-      if (res.bizCode !== 0) {
-        actionError.set(res.message);
-        hapticNotification("error");
-      } else {
-        if (untracked(rejectOpenId) === itemId) rejectOpenId.set(undefined);
-        hapticNotification("success");
-      }
+      if (untracked(rejectOpenId) === itemId) rejectOpenId.set(undefined);
+      hapticNotification("success");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -171,19 +166,14 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      const res = await props.session.call("issue.review", {
+      await props.session.api.issue.review({
         id: issueId,
         pass: false,
         text,
       });
-      if (res.bizCode !== 0) {
-        actionError.set(res.message);
-        hapticNotification("error");
-      } else {
-        setRejectDraft(itemId, "");
-        rejectOpenId.set(undefined);
-        hapticNotification("warning");
-      }
+      setRejectDraft(itemId, "");
+      rejectOpenId.set(undefined);
+      hapticNotification("warning");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -198,16 +188,11 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      const res = await props.session.call("issue.status.update", {
+      await props.session.api.issue.status.update({
         id: issueId,
         status: "todo",
       });
-      if (res.bizCode !== 0) {
-        actionError.set(res.message);
-        hapticNotification("error");
-      } else {
-        hapticImpact("light");
-      }
+      hapticImpact("light");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -222,17 +207,12 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      const res = await props.session.call("session.respondPermission", {
+      await props.session.respondPermission({
         id: sessionId,
         requestId,
         decision,
       });
-      if (res.bizCode !== 0) {
-        actionError.set(res.message);
-        hapticNotification("error");
-      } else {
-        hapticNotification(decision === "deny" ? "warning" : "success");
-      }
+      hapticNotification(decision === "deny" ? "warning" : "success");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -247,18 +227,13 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      const res = await props.session.call("session.respondInteraction", {
+      await props.session.respondInteraction({
         id: sessionId,
         requestId,
         ...payload,
       });
-      if (res.bizCode !== 0) {
-        actionError.set(res.message);
-        hapticNotification("error");
-      } else {
-        setDraft(requestId, "");
-        hapticImpact("light");
-      }
+      setDraft(requestId, "");
+      hapticImpact("light");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");

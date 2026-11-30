@@ -161,13 +161,8 @@ export function IssuesTab(props: {
     busy.set(true);
     actionError.set(undefined);
     try {
-      const env = await props.session.call("issue.status.update", { id: issueId, status });
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        hapticImpact("light");
-      }
+      await props.session.api.issue.status.update({ id: issueId, status });
+      hapticImpact("light");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -183,14 +178,9 @@ export function IssuesTab(props: {
     try {
       const notes = (untracked(commentDrafts)[issueId] ?? "").trim();
       const payload = notes ? { id: issueId, pass, text: notes } : { id: issueId, pass };
-      const env = await props.session.call("issue.review", payload);
-      if (env.bizCode !== 0) {
-        actionError.set(env.message);
-        hapticNotification("error");
-      } else {
-        if (notes) setCommentDraft(issueId, "");
-        hapticNotification(pass ? "success" : "warning");
-      }
+      await props.session.api.issue.review(payload);
+      if (notes) setCommentDraft(issueId, "");
+      hapticNotification(pass ? "success" : "warning");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));
       hapticNotification("error");
@@ -211,12 +201,8 @@ export function IssuesTab(props: {
       if ((untracked(commentDrafts)[issueId] ?? "") === "") setCommentDraft(issueId, text);
     };
     try {
-      const env = await props.session.call("issue.comment.create", { id: issueId, text });
-      if (env.bizCode !== 0) {
-        rollback(env.message);
-      } else {
-        hapticImpact("light");
-      }
+      await props.session.api.issue.comment.create({ id: issueId, text });
+      hapticImpact("light");
     } catch (err: unknown) {
       rollback(errorMessage(err));
     } finally {

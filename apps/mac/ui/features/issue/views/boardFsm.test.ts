@@ -6,7 +6,7 @@ import type { AppliedIssue, Issue, IssueId } from "@vibevalley/protocol";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import type { Intent } from "../../../infra/state/intent";
 import type { BoardCard } from "../model/cards";
-import { type IssueMove, movedCards, placedCards } from "../model/moves";
+import { type MoveRequest, movedCards, placedCards } from "../model/moves";
 import {
   BOARD_LANE_GAP,
   BOARD_PAD_X,
@@ -345,7 +345,7 @@ test("movedCards and placedCards optimistically place dragged cards at the exact
   const c2 = makeTodoCard("c-2", "todo");
   const c3 = makeTodoCard("c-3", "backlog");
 
-  const crossMove: Intent<IssueMove, AppliedIssue> = {
+  const crossMove: Intent<MoveRequest, AppliedIssue> = {
     key: "k-1",
     phase: "sending",
     input: { id: "c-3", status: "todo", lane: "todo", before: "c-2", edit: { before: "c-2" } },

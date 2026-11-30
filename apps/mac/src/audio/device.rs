@@ -3,7 +3,6 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use serde::Serialize;
 
 use crate::platform::audio_ffi;
 
@@ -118,7 +117,10 @@ pub fn pcm16_rms_level(bytes: &[u8]) -> f64 {
     normalized.powf(LEVEL_GAMMA).clamp(0.0, 1.0)
 }
 
-pub fn dispatch<T: Serialize + 'static>(reply: crate::host_types::Replier, run: impl FnOnce() -> Result<T, String> + Send + 'static) {
+pub fn dispatch<O: vibevalley_protocol::Op>(reply: crate::host_types::Replier, run: impl FnOnce() -> Result<O::Result, String> + Send + 'static)
+where
+    O::Result: 'static,
+{
     use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
     let answer = reply.clone();
     if worker()
@@ -129,7 +131,7 @@ pub fn dispatch<T: Serialize + 'static>(reply: crate::host_types::Replier, run: 
                 } else {
                     run()
                 } {
-                    Ok(value) => Envelope::ok(serde_json::json!(value)),
+                    Ok(value) => Envelope::answer::<O>(value),
                     Err(error) => refusal(BizCode::InvalidInput, error),
                 },
             )

@@ -1290,10 +1290,29 @@ pub struct MediaSummary {
     pub active_ids: Vec<String>,
 }
 
+/// A media input's id (`media.input.file`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(deny_unknown_fields)]
+pub struct MediaInputFileInput {
+    pub id: String,
+}
+
+/// A local file to keep as media input `id` (`media.input.uploadFile`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(deny_unknown_fields)]
+pub struct MediaInputUploadFileInput {
+    pub id: String,
+    pub path: String,
+}
+
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "media";
     types: [MediaAudioFormat,
+    MediaInputFileInput,
+    MediaInputUploadFileInput,
     MediaSummary,
     MediaAudioAccountRequest,
     MediaSpeakersRequestSpeakers,

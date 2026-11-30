@@ -25,7 +25,7 @@ use surface::FrameSurface;
 /// Events emitted by [`DioramaView`] to the enclosing [`crate::shell::Shell`].
 #[derive(Debug, Clone)]
 pub enum DioramaEvent {
-    Sound(&'static str),
+    Sound(vibevalley_protocol::HostSoundName),
     HostCall {
         op: vibevalley_protocol::HostOp,
         reply: crate::hosted::Replier,

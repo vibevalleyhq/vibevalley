@@ -2,7 +2,6 @@ import { cleanup, computed, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { HostLiveVoicePhase, HostLiveVoiceState as LiveVoiceSnapshot } from "@vibevalley/protocol";
-import { HostLiveVoiceState } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
@@ -10,9 +9,9 @@ import { Banner } from "../../../design/layout";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { createAct } from "../../../infra/act";
+import { api } from "../../../infra/api";
 import { useInterval } from "../../../infra/base/timer";
 import { providerQuery, ready, useQuery } from "../../../infra/query";
-import { transport } from "../../../infra/transport";
 import { MossVerify } from "./MossVerify";
 import { MicWaveform, VoiceOrb } from "./VoiceVisuals";
 
@@ -83,17 +82,14 @@ export function NativeCall() {
   let closed = false;
   let starting = false;
   const id = crypto.randomUUID();
-  const command = async (op: string, payload = {}) => {
-    if (op === "host.voiceStart") starting = true;
-    const result = await transport().call(op, { ...payload, id });
-    if (closed && op === "host.voiceStart") {
-      const stopped = await transport().call("host.voiceStop", { id });
-      if (stopped.bizCode !== 0) console.warn("voice stop:", stopped.message);
-    }
-    if (op === "host.voiceStart") starting = false;
-    if (result.bizCode !== 0) throw new Error(result.message);
+  /** Runs one voice op; `starts`: it is the start, which a close during it must undo. */
+  const command = async (run: () => Promise<LiveVoiceSnapshot>, starts = false) => {
+    if (starts) starting = true;
+    const next = await run().finally(() => {
+      if (starts) starting = false;
+    });
+    if (closed && starts) await api.host.voiceStop({ id }).catch((why: unknown) => console.warn("voice stop:", why));
     if (!closed) {
-      const next = HostLiveVoiceState.parse(result.data);
       state.set(next);
       if (next.phase === "live") {
         if (liveSince() === undefined) {
@@ -110,7 +106,7 @@ export function NativeCall() {
     if (liveSince() !== undefined) now.set(Date.now());
     if (polling || state().phase === "idle") return;
     polling = true;
-    void command("host.voiceState")
+    void command(() => api.host.voiceState({ id }))
       .catch((why: unknown) => error.set(String(why)))
       .finally(() => {
         polling = false;
@@ -118,7 +114,7 @@ export function NativeCall() {
   }, 120);
   cleanup(() => {
     closed = true;
-    if (starting || state().phase !== "idle") void command("host.voiceStop").catch((why: unknown) => console.warn("voice stop:", why));
+    if (starting || state().phase !== "idle") void command(() => api.host.voiceStop({ id })).catch((why: unknown) => console.warn("voice stop:", why));
   });
   const active = () => state().phase !== "idle";
   const elapsed = () => {
@@ -167,7 +163,7 @@ export function NativeCall() {
             icon="call"
             testID="native-call-start"
             disabled={act.busy() || active() || !mossReady()}
-            onPress={() => void act.run(() => command("host.voiceStart"))}
+            onPress={() => void act.run(() => command(() => api.host.voiceStart({ id }), true))}
           >
             {state().phase === "connecting" ? t("web.voice.moss.connecting") : t("web.voice.moss.talk")}
           </Button>
@@ -177,11 +173,17 @@ export function NativeCall() {
             testID="native-call-mute"
             tooltip={<Bubble text={state().muted ? t("web.voice.moss.unmute") : t("web.voice.moss.mute")} />}
             disabled={state().phase !== "live"}
-            onPress={() => void act.run(() => command("host.voiceMute", { muted: !state().muted }))}
+            onPress={() => void act.run(() => command(() => api.host.voiceMute({ id, muted: !state().muted })))}
           >
             {state().muted ? t("web.voice.moss.unmute") : t("web.voice.moss.mute")}
           </Button>
-          <Button tone="danger" icon="stop" testID="native-call-stop" disabled={!active()} onPress={() => void act.run(() => command("host.voiceStop"))}>
+          <Button
+            tone="danger"
+            icon="stop"
+            testID="native-call-stop"
+            disabled={!active()}
+            onPress={() => void act.run(() => command(() => api.host.voiceStop({ id })))}
+          >
             {t("web.voice.moss.hangUp")}
           </Button>
         </View>

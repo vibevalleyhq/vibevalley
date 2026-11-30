@@ -5,7 +5,7 @@ import { api } from "../../../infra/api";
 import { bySeq, defineIntent, type Intent, type Intents, type Sent } from "../../../infra/state/intent";
 import type { BoardCard, Lane } from "./cards";
 
-export interface IssueMove {
+export interface MoveRequest {
   readonly id: string;
   readonly revision?: NonNullable<Changes["revision"]>;
   readonly status: IssueStatus;
@@ -26,7 +26,7 @@ export interface PendingPlacement {
   readonly before: string;
 }
 
-export const issueMove = defineIntent<IssueMove, AppliedIssue, "board">({
+export const issueMove = defineIntent<MoveRequest, AppliedIssue, "board">({
   slice: "board",
   send: (m, key) =>
     api.issue.status.update(
@@ -49,7 +49,7 @@ export const issueMove = defineIntent<IssueMove, AppliedIssue, "board">({
  * One move per issue at a time: the same move again while one is kept is that one (sent again with its key if it failed),
  * and another lets the kept one go.
  */
-export function sendMove(moves: Intents<IssueMove, AppliedIssue>, move: IssueMove): Sent<IssueMove, AppliedIssue> {
+export function sendMove(moves: Intents<MoveRequest, AppliedIssue>, move: MoveRequest): Sent<MoveRequest, AppliedIssue> {
   const kept = moves.all().find((m) => m.input.id === move.id);
   if (kept && same(kept.input, move)) return { key: kept.key, done: kept.phase === "failed" ? moves.retry(kept.key) : Promise.resolve(kept) };
   if (kept) moves.drop(kept.key);
@@ -63,17 +63,17 @@ export interface CardMove {
   readonly reason?: string;
 }
 
-const cardMoveOf = (m: Intent<IssueMove, AppliedIssue>): CardMove =>
+const cardMoveOf = (m: Intent<MoveRequest, AppliedIssue>): CardMove =>
   m.phase === "failed" ? { key: m.key, state: "failed", reason: m.fault.reason } : { key: m.key, state: "moving" };
 
 /** The newest move of an issue, for its page. */
-export function issueMoveOf(id: string, moves: readonly Intent<IssueMove, AppliedIssue>[]): CardMove | undefined {
+export function issueMoveOf(id: string, moves: readonly Intent<MoveRequest, AppliedIssue>[]): CardMove | undefined {
   const m = moves.findLast((x) => x.input.id === id);
   return m && cardMoveOf(m);
 }
 
 /** The issue as its page shows it: the status the user moved it to while the move is on its way, the rest the frame's. */
-export function movedIssue(issue: Issue, moves: readonly Intent<IssueMove, AppliedIssue>[]): Issue {
+export function movedIssue(issue: Issue, moves: readonly Intent<MoveRequest, AppliedIssue>[]): Issue {
   const m = moves.findLast((x) => x.input.id === issue.id);
   return m && m.phase !== "failed" && m.input.status !== issue.status ? { ...issue, status: m.input.status } : issue;
 }
@@ -97,7 +97,7 @@ function reorderCard(cards: readonly BoardCard[], id: string, before: string): B
 }
 
 /** The newest move of each card, laid over the board's cards with optimistic lane and target slot placement. */
-export function movedCards(cards: readonly BoardCard[], moves: readonly Intent<IssueMove, AppliedIssue>[]): BoardCard[] {
+export function movedCards(cards: readonly BoardCard[], moves: readonly Intent<MoveRequest, AppliedIssue>[]): BoardCard[] {
   const latest = new Map(moves.map((m) => [m.input.id, m]));
   let next = cards.map((c) => {
     const m = latest.get(c.id);

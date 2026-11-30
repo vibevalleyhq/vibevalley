@@ -36,10 +36,10 @@ import { createSettled, useNow } from "../infra/base/dom";
 import { ago, shortMomentText } from "../infra/base/format";
 import { fixtureTransport } from "../infra/fixtures";
 import { Root } from "../infra/Root";
-import { setTransport } from "../infra/transport";
+import { setLink } from "../infra/transport";
 import { WorkbenchDesignHost } from "./DesignHost";
 
-setTransport(fixtureTransport(scenarios.typical));
+setLink(fixtureTransport(scenarios.typical));
 
 const sampleLongCode = Array.from({ length: 20 }, (_, i) => `export const line${i + 1} = ${i + 1};`).join("\n");
 

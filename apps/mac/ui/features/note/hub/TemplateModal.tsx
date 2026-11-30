@@ -14,7 +14,7 @@ import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { ready, useQueryClient } from "../../../infra/query";
 import { useRouter } from "../../../infra/router";
-import { closeTemplatePicker, type TemplateCategory, templatePickerState } from "../../../infra/state/contentNav";
+import { closeTemplatePicker, type ContentTemplateCategory, templatePickerState } from "../../../infra/state/contentNav";
 import { isVdpEnabled, useVdpNode } from "../../../infra/vdpProbe";
 import { noteTypeIcon, noteTypeLabel, useNotes } from "../NoteCard";
 import {
@@ -52,9 +52,9 @@ export function TemplateModal() {
   );
 }
 
-type TemplateTab = TemplateCategory;
+type TemplateTab = ContentTemplateCategory;
 
-function categoryLabel(c: TemplateCategory): string {
+function categoryLabel(c: ContentTemplateCategory): string {
   switch (c) {
     case "doc":
     case "base":
@@ -69,7 +69,7 @@ function categoryLabel(c: TemplateCategory): string {
   }
 }
 
-function categoryIcon(c: TemplateCategory): IconName {
+function categoryIcon(c: ContentTemplateCategory): IconName {
   switch (c) {
     case "doc":
     case "base":
@@ -87,7 +87,7 @@ function categoryIcon(c: TemplateCategory): IconName {
   }
 }
 
-function matchesCategory(tpl: ContentTemplate, tab: TemplateCategory): boolean {
+function matchesCategory(tpl: ContentTemplate, tab: ContentTemplateCategory): boolean {
   switch (tab) {
     case "recommended":
       return tpl.recommended;
@@ -106,7 +106,7 @@ function matchesCategory(tpl: ContentTemplate, tab: TemplateCategory): boolean {
 }
 
 function CategoryNavItem(props: {
-  readonly category: TemplateCategory;
+  readonly category: ContentTemplateCategory;
   readonly count: number;
   readonly active: boolean;
   readonly dimmed: boolean;
@@ -149,7 +149,7 @@ function CategoryNavItem(props: {
   );
 }
 
-function TemplateModalBody(props: { initialCategory: TemplateCategory; initialNoteType?: NoteType | undefined }) {
+function TemplateModalBody(props: { initialCategory: ContentTemplateCategory; initialNoteType?: NoteType | undefined }) {
   const queries = useQueryClient();
   const router = useRouter();
   const notes = useNotes(() => ({}));

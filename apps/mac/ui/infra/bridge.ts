@@ -1,36 +1,22 @@
 // Rust side: crates/server/src/transport/bridge, apps/mac/src/hosted; action and event names must match there.
 import { cleanup, host, signal, type Signal } from "nsh";
-import { z } from "zod";
 
-import type { ConnectionSaveRequest, Envelope, LiveEvent, SessionWatchEvent, SliceKind, SliceMap } from "@vibevalley/protocol";
-import { BizCode, EnvelopeSchema } from "@vibevalley/protocol/api";
 import {
-  type AppletInstallInput,
-  AppletOpenResult,
-  AppletRemoveResult,
-  CommandLineState,
-  HostCapturedImage,
-  type HostIslandAgentPolicy,
-  HostIslandAgentPolicySchema,
-  HostIslandAgentVisibility,
-  HostIslandAgentVisibilityValues,
-  HostIslandCompactStyle,
-  HostIslandCompactStyleValues,
-  HostIslandTriggerMode,
-  HostIslandTriggerModeValues,
-  MotionChoice,
-  NoteAppletInfo,
-  ThemeChoice,
-} from "@vibevalley/protocol/host";
-import { DesktopConnectionSnapshot as DesktopConnectionSnapshotSchema, sliceDecoders } from "@vibevalley/protocol/schema";
+  type Envelope,
+  type HostAction,
+  type HostEventTypes,
+  type HostFrameTypes,
+  type SliceKind,
+  type SliceMap,
+  trustedHostEvent,
+  trustedHostFrame,
+  trustedSlice,
+} from "@vibevalley/protocol";
+import { BizCode } from "@vibevalley/protocol/api";
 
 import { readHostViewName } from "./hostParams";
 
 export type { Envelope };
-
-export type Decoder<T> = {
-  readonly safeParse: (input: unknown) => { readonly success: true; readonly data: T } | { readonly success: false };
-};
 
 let counter = 0;
 const nextId = () => `${Date.now().toString(36)}.${(++counter).toString(36)}`;
@@ -46,66 +32,10 @@ function decodeFrameEnvelope(payload: unknown): FrameEnvelope<unknown> | null {
   return { rev, data: payload.data };
 }
 
-/**
- * Shallow O(1) header guard for slice snapshots arriving over the trusted in-process Rust host bridge.
- * Avoids recursive Zod deep-cloning on every slice push; callers fall back to `sliceDecoders[kind]` on mismatch.
- */
-export function isTrustedSlice<K extends SliceKind>(kind: K, data: unknown): data is SliceMap[K] {
-  if (!isRecord(data) || typeof data.seq !== "number") return false;
-  switch (kind) {
-    case "board":
-      return Array.isArray(data.issues);
-    case "sessions":
-      return Array.isArray(data.sessions) && Array.isArray(data.machines);
-    case "collab":
-      return Array.isArray(data.connectors);
-    case "inbox":
-      return Array.isArray(data.items) && typeof data.call === "string" && typeof data.callReason === "string";
-    case "ops":
-      return Array.isArray(data.crons);
-    case "farm":
-      return isRecord(data.view) && Array.isArray(data.effects);
-  }
+/** The shell answers in the contract's envelope; this only tells an envelope from a stray payload. */
+function isEnvelope(value: unknown): value is Envelope {
+  return isRecord(value) && typeof value.bizCode === "number" && typeof value.message === "string";
 }
-
-/** Shallow O(1) header guard for `LiveEvent` payloads from the trusted in-process Rust host bridge. */
-export function isTrustedLiveEvent(event: unknown): event is LiveEvent {
-  if (!isRecord(event) || typeof event.at !== "number") return false;
-  switch (event.type) {
-    case "event":
-      return typeof event.id === "string" && isRecord(event.activity);
-    case "notice":
-      return typeof event.level === "string" && typeof event.text === "string";
-    case "runtime":
-      return isRecord(event.info);
-    default:
-      return false;
-  }
-}
-
-/** Shallow O(1) header guard for `SessionWatchEvent` payloads from the trusted in-process Rust host bridge. */
-export function isTrustedSessionWatchEvent(event: unknown): event is SessionWatchEvent {
-  if (!isRecord(event)) return false;
-  switch (event.kind) {
-    case "state":
-      return (
-        isRecord(event.session) &&
-        typeof event.permissionMode === "string" &&
-        Array.isArray(event.pendingPermissions) &&
-        Array.isArray(event.pendingInteractions)
-      );
-    case "history":
-      return typeof event.session === "string" && Array.isArray(event.events);
-    case "event":
-      return typeof event.session === "string" && isRecord(event.event);
-    case "missing":
-      return typeof event.session === "string";
-    default:
-      return false;
-  }
-}
-
-const EndEnvelopeSchema = EnvelopeSchema.nullable();
 
 /**
  * Registers a `host.on` listener outside any active nsh reactive owner.
@@ -133,46 +63,41 @@ function listenDetached(event: string, listener: (payload: unknown) => void): ()
   };
 }
 
-/** One endpoint by name. Never rejects: failures are envelopes with a non-zero bizCode. */
-export function call(op: string, payload: unknown = null, options?: { timeoutMs?: number }): Promise<Envelope> {
-  return new Promise((resolve) => {
+/**
+ * One op by name, answered by the server or the shell. Never rejects for a refusal: that is an envelope with a non-zero
+ * bizCode; `signal` aborting rejects with its reason.
+ */
+export function call(op: string, payload: unknown = null, options?: { readonly signal?: AbortSignal | undefined }): Promise<Envelope> {
+  return new Promise((resolve, reject) => {
     if (!host.available()) {
       resolve({ bizCode: BizCode.ServiceUnavailable, message: "no host to answer this call" });
       return;
     }
+    const signal = options?.signal;
+    if (signal?.aborted === true) {
+      reject(signal.reason);
+      return;
+    }
     const id = nextId();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      stop();
+      reject(signal?.reason);
+    };
     const stop = listenDetached(`reply:${id}`, (envelope) => {
       stop();
-      if (timer !== undefined) clearTimeout(timer);
-      const parsed = EnvelopeSchema.safeParse(envelope);
-      if (parsed.success) {
-        resolve(parsed.data);
-      } else {
-        resolve({ bizCode: BizCode.ServiceUnavailable, message: `${op}: invalid bridge envelope` });
-      }
+      signal?.removeEventListener("abort", onAbort);
+      resolve(isEnvelope(envelope) ? envelope : { bizCode: BizCode.ServiceUnavailable, message: `${op}: the bridge answered with no envelope` });
     });
-    if (options?.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)) {
-      timer = setTimeout(() => {
-        stop();
-        resolve({ bizCode: BizCode.ServiceUnavailable, message: `${op}: no answer in ${options.timeoutMs} ms` });
-      }, options.timeoutMs);
-    }
+    signal?.addEventListener("abort", onAbort, { once: true });
     host.post("action", { type: "call", id, op, payload });
   });
 }
 
-/** One endpoint by name whose `data` payload is decoded at the bridge boundary with `decoder`. */
-export async function callDecoded<T>(op: string, payload: unknown, decoder: Decoder<T>, options?: { timeoutMs?: number }): Promise<Envelope<T>> {
-  const env = await call(op, payload, options);
-  if (env.bizCode !== BizCode.Ok) {
-    return { bizCode: env.bizCode, message: env.message, ...(env.error !== undefined ? { error: env.error } : {}) };
-  }
-  const parsed = decoder.safeParse(env.data);
-  if (!parsed.success) {
-    return { bizCode: BizCode.ServiceUnavailable, message: `${op}: invalid bridge response payload` };
-  }
-  return { bizCode: env.bizCode, message: env.message, data: parsed.data, ...(env.error !== undefined ? { error: env.error } : {}) };
+/** A signal that aborts after `ms`: for an op that must answer in time (the shell's update check, a capture). */
+export function deadline(ms: number): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new Error(`no answer in ${ms} ms`)), ms);
+  return controller.signal;
 }
 
 export type FrameEnvelope<T> = { rev: number; data: T };
@@ -268,65 +193,27 @@ export function watchSlice(kind: SliceKind, listener: (data: unknown) => void): 
   };
 }
 
-function cachedDecode<T>(readRaw: () => unknown, decoder: Decoder<T>): () => T | null {
-  let hasLast = false;
-  let lastRaw: unknown;
-  let lastDecoded: T | null = null;
+/** The shell's frame `name` (reactive), typed by the generated `HostFrameTypes`; `null` until the first one comes. */
+export function frame<N extends keyof HostFrameTypes>(name: N): () => HostFrameTypes[N] | null {
+  const { store } = topic(name);
   return () => {
-    const raw = readRaw();
-    if (hasLast && raw === lastRaw) return lastDecoded;
-    hasLast = true;
-    lastRaw = raw;
-    if (raw === undefined || raw === null) {
-      lastDecoded = null;
-      return null;
-    }
-    const parsed = decoder.safeParse(raw);
-    if (!parsed.success) {
-      console.error("[bridge] dropped malformed decoded frame payload");
-    }
-    lastDecoded = parsed.success ? parsed.data : null;
-    return lastDecoded;
+    const raw = store()?.data;
+    return raw === undefined || raw === null ? null : trustedHostFrame(name, raw);
   };
 }
 
-/** `null` until the first frame arrives and decodes against `decoder`. */
-export function frame<T>(name: string, decoder: Decoder<T>): () => T | null {
-  if (isSliceTopic(name)) {
-    const { entry, release } = acquireSlice(name);
-    cleanup(release);
-    return cachedDecode(() => entry.store()?.data, decoder);
-  }
-  const { store } = topic(name);
-  return cachedDecode(() => store()?.data, decoder);
+/** Each event `name` the shell sends this view, typed by the generated `HostEventTypes`. Returns how to stop. */
+export function onHostEvent<N extends keyof HostEventTypes>(name: N, listener: (data: HostEventTypes[N]) => void): () => void {
+  return host.on(name, (raw) => listener(trustedHostEvent(name, raw)));
 }
 
-/** Reactive slice reader using the trusted in-process fast path with Zod fallback on malformed frames. */
+/** Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. */
 export function sliceFrame<K extends SliceKind>(kind: K): () => SliceMap[K] | null {
   const { entry, release } = acquireSlice(`${SLICE_PREFIX}${kind}`);
   cleanup(release);
-  let hasLast = false;
-  let lastRaw: unknown;
-  let lastValue: SliceMap[K] | null = null;
   return () => {
     const raw = entry.store()?.data;
-    if (hasLast && raw === lastRaw) return lastValue;
-    hasLast = true;
-    lastRaw = raw;
-    if (raw === undefined || raw === null) {
-      lastValue = null;
-      return null;
-    }
-    if (isTrustedSlice(kind, raw)) {
-      lastValue = raw;
-      return raw;
-    }
-    const parsed = sliceDecoders[kind].safeParse(raw);
-    if (!parsed.success) {
-      console.error(`[bridge] dropped malformed slice frame (${kind})`);
-    }
-    lastValue = parsed.success ? parsed.data : null;
-    return lastValue;
+    return raw === undefined || raw === null ? null : trustedSlice(kind, raw);
   };
 }
 
@@ -357,7 +244,7 @@ export function onLive(listener: (event: unknown) => void): () => void {
 
 /** One of api.ts's subscriptions (`channel.follow`, ...). `ended` gets `null` when the server ended it,
  * or the refusal's envelope. Returns how to stop it. */
-export function subscribe(name: string, payload: unknown, on: (event: unknown) => void, ended?: (why: Envelope | null) => void): () => void {
+export function subscribe(name: string, payload: unknown, on: (event: unknown) => void, ended: (why: Envelope | null) => void): () => void {
   const id = nextId();
   let open = true;
   const off = listenDetached(`sub:${id}`, (message) => {
@@ -366,13 +253,9 @@ export function subscribe(name: string, payload: unknown, on: (event: unknown) =
       open = false;
       off();
       if (message.end === null || message.end === undefined) {
-        ended?.(null);
+        ended(null);
       } else {
-        const parsedEnd = EndEnvelopeSchema.safeParse(message.end);
-        if (!parsedEnd.success) {
-          console.error(`[bridge] malformed subscription end envelope (${name})`, { issues: parsedEnd.error.issues });
-        }
-        ended?.(parsedEnd.success ? parsedEnd.data : null);
+        ended(isEnvelope(message.end) ? message.end : null);
       }
     } else if ("event" in message) {
       on(message.event);
@@ -389,145 +272,8 @@ export function subscribe(name: string, payload: unknown, on: (event: unknown) =
   };
 }
 
-export {
-  type HostIslandAgentPolicy,
-  HostIslandAgentVisibility,
-  HostIslandAgentVisibilityValues,
-  HostIslandCompactStyle,
-  HostIslandCompactStyleValues,
-  HostIslandTriggerMode,
-  HostIslandTriggerModeValues,
-};
-
-export interface HostIslandPatch {
-  readonly enabled?: boolean | undefined;
-  readonly triggerMode?: HostIslandTriggerMode | undefined;
-  readonly compactStyle?: HostIslandCompactStyle | undefined;
-  readonly redactDetails?: boolean | undefined;
-  readonly agentPolicies?: Readonly<Record<string, HostIslandAgentPolicy>> | undefined;
-}
-
-const HostInfoSchema = z.object({
-  name: z.exactOptional(z.string()),
-  version: z.exactOptional(z.string()),
-  titleBar: z.exactOptional(z.object({ top: z.number(), left: z.number() }).nullable()),
-  terminal: z.exactOptional(z.boolean()),
-  theme: z.exactOptional(ThemeChoice),
-  monoFont: z.exactOptional(z.string()),
-  monoFonts: z.exactOptional(z.array(z.string())),
-  terminalFontSize: z.exactOptional(z.number()),
-  uiFontSize: z.exactOptional(z.number()),
-  motion: z.exactOptional(MotionChoice),
-  islandEnabled: z.exactOptional(z.boolean()),
-  islandTriggerMode: z.exactOptional(HostIslandTriggerMode),
-  islandCompactStyle: z.exactOptional(HostIslandCompactStyle),
-  islandRedactDetails: z.exactOptional(z.boolean()),
-  islandAgentPolicies: z.exactOptional(z.record(z.string(), HostIslandAgentPolicySchema)),
-  capabilities: z.exactOptional(z.array(z.string())),
-});
-
-const HostIslandSchema = z.object({
-  islandEnabled: z.boolean(),
-  islandTriggerMode: z.exactOptional(HostIslandTriggerMode),
-  islandCompactStyle: z.exactOptional(HostIslandCompactStyle),
-  islandRedactDetails: z.exactOptional(z.boolean()),
-  islandAgentPolicies: z.exactOptional(z.record(z.string(), HostIslandAgentPolicySchema)),
-});
-
-const HostFontSchema = z.object({
-  monoFont: z.string(),
-  terminalFontSize: z.number(),
-  uiFontSize: z.number(),
-});
-
-const OpenTerminalSchema = z.object({ terminalId: z.string() });
-const AssetsDirSchema = z.object({ path: z.string() });
-const PickFileSchema = z.object({ path: z.string(), name: z.string(), type: z.string() }).nullable();
-const PickFolderSchema = z.object({ path: z.string(), name: z.string(), git: z.boolean() }).nullable();
-const ReadFileSchema = z.object({ data: z.string(), type: z.string(), name: z.string() });
-const AppletListSchema = z.array(NoteAppletInfo);
-
-const VdpEndpointInfoSchema = z.object({
-  protocolVersion: z.string(),
-  pid: z.number(),
-  channel: z.string(),
-  appVersion: z.string(),
-  home: z.string(),
-  port: z.number(),
-  httpUrl: z.string(),
-  wsUrl: z.string(),
-  token: z.string(),
-  startedAt: z.number(),
-});
-
-export type VdpEndpointInfo = z.infer<typeof VdpEndpointInfoSchema>;
-
-const VdpEndpointInfoListSchema = z.array(VdpEndpointInfoSchema);
-
-export interface VdpCallInput {
-  readonly wsUrl?: string | undefined;
-  readonly port?: number | undefined;
-  readonly token?: string | undefined;
-  readonly method: string;
-  readonly params?: unknown;
-  readonly sessionId?: string | undefined;
-  readonly timeoutMs?: number | undefined;
-}
-
-/** The host's capabilities (packages/protocol's Host, desktop flavour) and the terminal. */
-export const hostApi = {
-  connectionState: () => callDecoded("host.connectionState", {}, DesktopConnectionSnapshotSchema),
-  connectionSave: (input: ConnectionSaveRequest) => callDecoded("host.connectionSave", input, DesktopConnectionSnapshotSchema),
-  connectionReset: () => callDecoded("host.connectionReset", {}, DesktopConnectionSnapshotSchema),
-  info: () => callDecoded("host.info", null, HostInfoSchema),
-  updateState: () => call("host.updateState", null, { timeoutMs: 5_000 }),
-  updateCheck: () => call("host.updateCheck"),
-  updateInstall: () => call("host.updateInstall"),
-  font: (font: { monoFont?: string; terminalFontSize?: number; uiFontSize?: number }) => callDecoded("host.font", font, HostFontSchema),
-  notify: (notice: { title: string; body: string }) => call("host.notify", notice),
-  tray: (summary: { title: string; lines: readonly string[] }) => call("host.tray", summary),
-  locale: (locale: string) => call("host.locale", locale),
-  reveal: (path: string) => call("host.reveal", path),
-  theme: (theme: "light" | "dark" | "system") => call("host.theme", theme),
-  motion: (choice: MotionChoice) => call("host.motion", choice),
-  island: (patch: boolean | HostIslandPatch) => callDecoded("host.island", typeof patch === "boolean" ? { enabled: patch } : patch, HostIslandSchema),
-  opening: (opening: { phase: string; progress: number }) => call("host.opening", opening),
-  /** A terminal pane at `cwd` (a worktree, repo, session's or issue's directory), optionally running `command`. */
-  openTerminal: (at: { cwd: string; title?: string; command?: string }) => callDecoded("host.openTerminal", at, OpenTerminalSchema),
-  openUrl: (url: string) => call("host.openUrl", { url }),
-  /** Opens an existing absolute path in the system's default app. */
-  openFile: (path: string) => call("host.openFile", { path }),
-  openWorktreeFile: (worktree: string, path: string) => call("host.openFile", { worktree, path }),
-  /** VibeValley's bundled Papertrails assets root (`assets/`). */
-  assetsDir: () => callDecoded("host.assetsDir", {}, AssetsDirSchema),
-  /** Plays a named UI sound synthesized and cached in Rust. */
-  playSound: (name: string) => call("host.playSound", { name }),
-  /** Opens the native file picker and returns the chosen path, or null when canceled. */
-  pickFile: () => callDecoded("host.pickFile", {}, PickFileSchema),
-
-  /** Opens the native folder picker and returns the chosen directory, or null when canceled. */
-  pickFolder: () => callDecoded("host.pickFolder", {}, PickFolderSchema),
-  /** A dropped or picked file's bytes (an absolute path or a file: URL; at most 50 MB). */
-  readFile: (path: string) => callDecoded("host.readFile", { path }, ReadFileSchema),
-  cliState: () => callDecoded("host.cliState", null, CommandLineState),
-  cliInstall: () => callDecoded("host.cliInstall", null, CommandLineState),
-  cliRemove: () => callDecoded("host.cliRemove", null, CommandLineState),
-  appletList: () => callDecoded("host.appletList", null, AppletListSchema),
-  appletInstall: (input: AppletInstallInput) => callDecoded("host.appletInstall", input, NoteAppletInfo),
-  appletUninstall: (noteId: string) => callDecoded("host.appletUninstall", { noteId }, AppletRemoveResult),
-  appletOpen: (noteId: string) => callDecoded("host.appletOpen", { noteId }, AppletOpenResult),
-  captureWebView: (options?: { width?: number; height?: number }) =>
-    callDecoded("host.captureWebView", options ?? {}, HostCapturedImage.nullable(), { timeoutMs: 8_000 }),
-  vdpDiscover: (extraHomes?: readonly string[]) =>
-    callDecoded("host.vdpDiscover", extraHomes && extraHomes.length > 0 ? { extraHomes } : {}, VdpEndpointInfoListSchema, { timeoutMs: 5_000 }),
-  vdpCall: (input: VdpCallInput) => call("host.vdpCall", input, { timeoutMs: (input.timeoutMs ?? 8_000) + 2_000 }),
-  stopAudio: () => call("host.stopAudio", {}),
-};
-
-export type Action = { type: string; [key: string]: unknown };
-
 /** Intent for the shell (VibeValley's own panels): open a file, stage, switch project... */
-export function act(action: Action): void {
+export function act(action: HostAction): void {
   if (!host.available()) return;
   host.post("action", action);
 }

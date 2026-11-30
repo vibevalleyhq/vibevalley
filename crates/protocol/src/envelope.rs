@@ -202,6 +202,17 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// The success envelope of op `O`, its data checked against the op's result type: void when the op answers with nothing.
+    pub fn answer<O: crate::wire::Op>(result: O::Result) -> Envelope
+    where
+        O::Result: 'static,
+    {
+        if std::any::TypeId::of::<O::Result>() == std::any::TypeId::of::<()>() {
+            return Envelope::void();
+        }
+        Envelope::ok(serde_json::to_value(result).expect("a contract result serializes"))
+    }
+
     pub fn ok(data: Value) -> Envelope {
         Envelope {
             biz_code: 0,

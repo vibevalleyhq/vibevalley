@@ -19,3 +19,18 @@ export type AttachmentUpload = { name: string, type: string, data: string, };
  * Local regular file imported directly into CAS without base64 framing (`Caller::User` only).
  */
 export type AttachmentImportPathInput = { path: string, name?: string, mime?: string, };
+
+/**
+ * The attachment's id (the sha256 of its bytes).
+ */
+export type AttachmentFileInput = { id: string, };
+
+/**
+ * Where a kept attachment's bytes are on this machine, and its media type:
+ * the views show it from the path; the HTTP adapter serves it.
+ */
+export type AttachmentFile = {
+/**
+ * Absolute.
+ */
+path: string, type: string, name: string, };

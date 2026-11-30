@@ -15,8 +15,8 @@ use vibevalley_diorama::{
     RenderSceneInput, ScreenAnchor, TimeOfDay, YardSnapshotSync, prepare_scene_input,
 };
 use vibevalley_protocol::{
-    Agent, AgentRole, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, InboxSlice, Issue, IssueStage, IssueStageKind, IssueStatus, PhaseView,
-    SessionView, SessionsSlice, StuckReason,
+    Agent, AgentRole, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, HostSoundName, InboxSlice, Issue, IssueStage, IssueStageKind,
+    IssueStatus, PhaseView, SessionView, SessionsSlice, StuckReason,
 };
 
 use super::frame::{Frame, SessionExt};
@@ -239,7 +239,7 @@ pub struct DioramaScene {
     heard_board: Option<u64>,
     heard_sessions: Option<u64>,
     heard_inbox: Option<u64>,
-    sounds: Vec<&'static str>,
+    sounds: Vec<HostSoundName>,
     worker: Option<RenderWorker>,
 }
 
@@ -330,7 +330,7 @@ impl DioramaScene {
         self.last_activity = Instant::now();
     }
 
-    pub fn drain_sounds(&mut self) -> impl Iterator<Item = &'static str> + '_ {
+    pub fn drain_sounds(&mut self) -> impl Iterator<Item = HostSoundName> + '_ {
         self.sounds.drain(..)
     }
 
@@ -368,7 +368,7 @@ impl DioramaScene {
 
     pub fn toggle_cutaway(&mut self) -> bool {
         let open = self.world.toggle_roof_cutaway();
-        self.sounds.push(if open { "open" } else { "close" });
+        self.sounds.push(if open { HostSoundName::Open } else { HostSoundName::Close });
         self.touch();
         self.refresh_anchors(true);
         open
@@ -381,7 +381,7 @@ impl DioramaScene {
         self.world.focused_building = None;
         self.world.camera.clear_focus();
         self.world.set_roof_cutaway(false);
-        self.sounds.push("close");
+        self.sounds.push(HostSoundName::Close);
         self.touch();
         self.refresh_anchors(true);
         true
@@ -437,9 +437,9 @@ impl DioramaScene {
         if self.heard_farm != Some(seq) {
             for effect in effects {
                 match effect {
-                    GameEffect::Reward(_) => self.sounds.push("coin"),
-                    GameEffect::LevelUp(_) => self.sounds.push("levelUp"),
-                    GameEffect::Achievement(_) => self.sounds.push("achievement"),
+                    GameEffect::Reward(_) => self.sounds.push(HostSoundName::Coin),
+                    GameEffect::LevelUp(_) => self.sounds.push(HostSoundName::LevelUp),
+                    GameEffect::Achievement(_) => self.sounds.push(HostSoundName::Achievement),
                     GameEffect::Penalty(_) => {}
                 }
             }
@@ -456,13 +456,13 @@ impl DioramaScene {
                     };
                     let now = &issue.stage;
                     if now.state == IssueStageKind::Reviewing && was.state != now.state {
-                        self.sounds.push("ripe");
+                        self.sounds.push(HostSoundName::Ripe);
                     }
                     if now.state == IssueStageKind::Stuck
                         && matches!(now.stuck, Some(StuckReason::Failed | StuckReason::Conflict))
                         && (was.state != now.state || was.stuck != now.stuck)
                     {
-                        self.sounds.push("bug");
+                        self.sounds.push(HostSoundName::Bug);
                     }
                 }
             }
@@ -475,7 +475,7 @@ impl DioramaScene {
             if self.heard_sessions.is_some() {
                 for session in sessions {
                     if !self.frame.sessions.iter().any(|s| s.id == session.id) {
-                        self.sounds.push("arrive");
+                        self.sounds.push(HostSoundName::Arrive);
                     }
                 }
             }
@@ -487,9 +487,9 @@ impl DioramaScene {
         if self.heard_inbox != Some(seq) {
             if self.heard_inbox.is_some() && self.frame.call != call {
                 if call == CallState::Live {
-                    self.sounds.push("voiceOn");
+                    self.sounds.push(HostSoundName::VoiceOn);
                 } else if call == CallState::Idle && matches!(self.frame.call, CallState::Live | CallState::Ending) {
-                    self.sounds.push("voiceOff");
+                    self.sounds.push(HostSoundName::VoiceOff);
                 }
             }
             self.heard_inbox = Some(seq);
@@ -875,7 +875,7 @@ impl DioramaScene {
                 }
                 let asset = self.world.buildings.iter().find(|b| b.id == id).map(|b| b.asset.as_str()).unwrap_or("");
                 if is_cutaway_building(asset) && self.world.focus_building_interior(&id) {
-                    self.sounds.push("open");
+                    self.sounds.push(HostSoundName::Open);
                     self.refresh_anchors(true);
                     return DioramaAction::FocusedBuilding;
                 }
@@ -884,7 +884,7 @@ impl DioramaScene {
             DioramaHit::Helper { id, name, .. } => self.handle_helper_click(&id, name, secondary),
             DioramaHit::Prop { label, .. } => {
                 if !secondary {
-                    self.sounds.push("tap");
+                    self.sounds.push(HostSoundName::Tap);
                     self.show_toast(label);
                 }
                 DioramaAction::None
@@ -909,7 +909,7 @@ impl DioramaScene {
                 .map(|b| (b.id.clone(), b.opens.clone(), b.asset.clone()))
             {
                 if is_cutaway_building(&asset) && self.world.focus_building_interior(&id) {
-                    self.sounds.push("open");
+                    self.sounds.push(HostSoundName::Open);
                     self.refresh_anchors(true);
                     return DioramaAction::FocusedBuilding;
                 }
@@ -922,7 +922,7 @@ impl DioramaScene {
     }
 
     pub fn dispatch_building_opens(&mut self, opens: &str) -> DioramaAction {
-        self.sounds.push("open");
+        self.sounds.push(HostSoundName::Open);
         match opens {
             "chat" => DioramaAction::OpenPhone,
             "panel:log" => DioramaAction::Route("/runs".into()),
@@ -938,7 +938,7 @@ impl DioramaScene {
         if secondary {
             return DioramaAction::None;
         }
-        self.sounds.push("tap");
+        self.sounds.push(HostSoundName::Tap);
         let (display_name, payload) = {
             let binding = self.helper_bindings.iter().find(|b| b.helper_id == id);
             let display_name = binding.map(|b| b.helper_name.clone()).filter(|s| !s.is_empty()).unwrap_or(name);
@@ -985,11 +985,15 @@ impl DioramaScene {
                     .as_ref()
                     .is_some_and(|i| i.status == IssueStatus::InReview || i.stage.state == IssueStageKind::Reviewing);
             if is_reviewing && let Some(issue) = &slot.issue {
-                self.sounds.push("harvest");
+                self.sounds.push(HostSoundName::Harvest);
                 return DioramaAction::Route(format!("/issues/{}", issue.id));
             }
             let kind = if stage == PlotStage::Asking { "water" } else { "inspect" };
-            self.sounds.push(if stage == PlotStage::Asking { "water" } else { "open" });
+            self.sounds.push(if stage == PlotStage::Asking {
+                HostSoundName::Water
+            } else {
+                HostSoundName::Open
+            });
             return DioramaAction::OpenForm(json!({
                 "kind": kind,
                 "repo": self.repo,
@@ -1000,7 +1004,7 @@ impl DioramaScene {
         }
 
         if index < self.world.plots.len() {
-            self.sounds.push("plant");
+            self.sounds.push(HostSoundName::Plant);
             return DioramaAction::OpenForm(json!({
                 "kind": "sow",
                 "station": index,

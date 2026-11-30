@@ -1,13 +1,61 @@
-// Which host the page runs in. Inside the app the
-// page is a hosted view, and the host's calls go
-// through the bridge (ui/bridge.ts hostApi). Without a host (headless
-// tests and stories) it is the plain browser host.
-import { host } from "nsh";
+// Which host the page runs in. Inside the app the page is a hosted view and the host's calls are the generated
+// `api.host.*` ops; without a host (headless tests and stories) it is the plain browser host, which can do none of it.
+import type {
+  HostAppletInstallPayload,
+  HostCapturedImage,
+  HostCaptureWebViewPayload,
+  HostCommandLineState,
+  HostMotionChoice,
+  HostNotifyPayload,
+  HostOpeningPayload,
+  HostThemeChoice,
+  HostTrayPayload,
+  Locale,
+  AppletOpenResult,
+  AppletRemoveResult,
+  NoteAppletInfo,
+  UpdateState,
+} from "@vibevalley/protocol";
 
-import { CommandLineState, type Host, UpdateState } from "@vibevalley/protocol/host";
-
-import { hostApi, type Envelope } from "./bridge";
+import { api, background } from "./api";
+import { deadline, onHostEvent } from "./bridge";
 import { hasHostView } from "./hostParams";
+
+export interface Updates {
+  readonly watch: (fn: (state: UpdateState) => void) => () => void;
+  readonly check: () => Promise<void>;
+  readonly install: () => Promise<void>;
+}
+
+export interface CommandLine {
+  readonly state: () => Promise<HostCommandLineState>;
+  readonly install: () => Promise<HostCommandLineState>;
+  readonly remove: () => Promise<HostCommandLineState>;
+}
+
+export interface NoteApplets {
+  readonly list: () => Promise<readonly NoteAppletInfo[]>;
+  readonly install: (input: HostAppletInstallPayload) => Promise<NoteAppletInfo>;
+  readonly uninstall: (noteId: string) => Promise<AppletRemoveResult>;
+  readonly open: (noteId: string) => Promise<AppletOpenResult>;
+}
+
+/** What the host can do for the page; the browser host (tests, stories) can do none of the optional parts. */
+export interface Host {
+  readonly name: "desktop" | "browser";
+  readonly notify?: (notice: HostNotifyPayload) => Promise<void>;
+  readonly tray?: (summary: HostTrayPayload) => Promise<void>;
+  readonly locale?: (locale: Locale) => void;
+  readonly reveal?: (path: string) => void;
+  readonly theme?: (theme: HostThemeChoice) => void;
+  readonly motion?: (choice: HostMotionChoice) => void;
+  /** Terminal phases uncover the page. */
+  readonly opening?: (opening: HostOpeningPayload) => Promise<void>;
+  readonly update?: Updates;
+  readonly commandLine?: CommandLine;
+  readonly applet?: NoteApplets;
+  readonly captureWebView?: (options?: HostCaptureWebViewPayload) => Promise<HostCapturedImage | null>;
+}
 
 const UPDATE_FALLBACK_POLL_MS = 60_000;
 const BYTES_PER_KB = 1024;
@@ -43,55 +91,34 @@ export function formatUpdateTransfer(info: {
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-const done = async (pending: Promise<Envelope>) => {
-  const e = await pending;
-  if (e.bizCode !== 0) throw new Error(e.message);
-};
-
-const commandLineState = async (pending: Promise<Envelope>) => {
-  const e = await pending;
-  if (e.bizCode !== 0) throw new Error(e.message);
-  return CommandLineState.parse(e.data);
-};
-
-const unwrap = async <T>(pending: Promise<Envelope<T>>): Promise<T> => {
-  const e = await pending;
-  if (e.bizCode !== 0 || e.data === undefined) throw new Error(e.message);
-  return e.data;
-};
-
 const desktop: Host = (() => {
   const updateRefreshers = new Set<() => Promise<void>>();
   return {
     name: "desktop",
     commandLine: {
-      state: () => commandLineState(hostApi.cliState()),
-      install: () => commandLineState(hostApi.cliInstall()),
-      remove: () => commandLineState(hostApi.cliRemove()),
+      state: () => api.host.cliState(),
+      install: () => api.host.cliInstall(),
+      remove: () => api.host.cliRemove(),
     },
     applet: {
-      list: () => unwrap(hostApi.appletList()),
-      install: (input) => unwrap(hostApi.appletInstall(input)),
-      uninstall: (noteId) => unwrap(hostApi.appletUninstall(noteId)),
-      open: (noteId) => unwrap(hostApi.appletOpen(noteId)),
+      list: () => api.host.appletList(),
+      install: (input) => api.host.appletInstall(input),
+      uninstall: (noteId) => api.host.appletUninstall({ noteId }),
+      open: (noteId) => api.host.appletOpen({ noteId }),
     },
-    captureWebView: async (options) => {
-      const e = await hostApi.captureWebView(options);
-      return e.bizCode === 0 ? (e.data ?? null) : null;
-    },
-    notify: (notice) => done(hostApi.notify(notice)),
-    tray: (summary) => done(hostApi.tray(summary)),
-    locale: (locale) => void hostApi.locale(locale),
-    reveal: (path) => void hostApi.reveal(path),
-    theme: (theme) => void hostApi.theme(theme),
-    motion: (choice) => void hostApi.motion(choice),
-    opening: (opening) => done(hostApi.opening(opening)),
+    captureWebView: (options) => api.host.captureWebView(options ?? {}, { signal: deadline(8_000) }).catch(() => null),
+    notify: (notice) => api.host.notify(notice),
+    tray: (summary) => api.host.tray(summary),
+    locale: (locale) => background(api.host.locale(locale)),
+    reveal: (path) => background(api.host.reveal(path)),
+    theme: (theme) => background(api.host.theme(theme)),
+    motion: (choice) => background(api.host.motion(choice)),
+    opening: (opening) => api.host.opening(opening),
     update: {
       watch: (listener) => {
         let stopped = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let inFlight: Promise<void> | undefined;
-        let pushOff: (() => void) | undefined;
         let pushSeq = 0;
         const scheduleRefresh = () => {
           if (timer !== undefined) clearTimeout(timer);
@@ -107,19 +134,10 @@ const desktop: Host = (() => {
           const seenPush = pushSeq;
           inFlight = (async () => {
             try {
-              const response = await hostApi.updateState();
-              if (stopped || pushSeq !== seenPush) return;
-              const decoded = UpdateState.safeParse(response.data);
-              if (response.bizCode === 0 && decoded.success) {
-                listener(decoded.data);
-              } else {
-                listener({
-                  _tag: "failed",
-                  version: "",
-                  why: response.bizCode !== 0 ? response.message : (decoded.error?.message ?? "Invalid update state"),
-                  kind: "unknown",
-                });
-              }
+              const state = await api.host
+                .updateState({ signal: deadline(5_000) })
+                .catch((e: unknown): UpdateState => ({ _tag: "failed", version: "", why: e instanceof Error ? e.message : String(e), kind: "unknown" }));
+              if (!stopped && pushSeq === seenPush) listener(state);
             } finally {
               inFlight = undefined;
               scheduleRefresh();
@@ -127,41 +145,30 @@ const desktop: Host = (() => {
           })();
           return inFlight;
         };
-        // Detach from any reactive owner (same pattern as bridge.ts) so transient effects never drop push events.
-        if (host.available()) {
-          queueMicrotask(() => {
-            if (stopped) return;
-            pushOff = host.on("update_state", (payload) => {
-              if (stopped) return;
-              const decoded = UpdateState.safeParse(payload);
-              if (!decoded.success) {
-                console.error("[host] dropped malformed update_state payload", { issues: decoded.error.issues });
-                return;
-              }
-              pushSeq += 1;
-              listener(decoded.data);
-              scheduleRefresh();
-            });
-          });
-        }
+        // The shell pushes every change; polling only covers a push missed while the view slept.
+        const pushOff = onHostEvent("update_state", (state) => {
+          if (stopped) return;
+          pushSeq += 1;
+          listener(state);
+          scheduleRefresh();
+        });
         updateRefreshers.add(poll);
         void poll();
         return () => {
           stopped = true;
           updateRefreshers.delete(poll);
-          pushOff?.();
-          pushOff = undefined;
+          pushOff();
           if (timer !== undefined) clearTimeout(timer);
         };
       },
       check: async () => {
         try {
-          await done(hostApi.updateCheck());
+          await api.host.updateCheck();
         } finally {
           await Promise.all([...updateRefreshers].map((refresh) => refresh()));
         }
       },
-      install: () => done(hostApi.updateInstall()),
+      install: () => api.host.updateInstall(),
     },
   };
 })();

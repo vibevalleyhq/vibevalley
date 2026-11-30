@@ -273,7 +273,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   effect(() => {
     const id = props.note.id;
     if (props.note.noteType !== "doc" || isHistorical()) return;
-    return followNote(String(id), 0, (ev) => {
+    return followNote(noteId(String(id)), 0, (ev) => {
       if (ev._tag === "Reset" || ev.files.some((f) => f.path === "structure/doc.json")) {
         void queries.invalidate({ prefix: ["note-doc", id] });
         void queries.invalidate({ prefix: ["note-links", "note", id] });

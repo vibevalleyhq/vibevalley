@@ -379,12 +379,12 @@ impl Shell {
         }
     }
 
-    pub(super) fn notify_locale(&mut self, locale: &str, cx: &mut Context<Self>) {
+    pub(super) fn notify_locale(&mut self, locale: vibevalley_protocol::Locale, cx: &mut Context<Self>) {
         self.for_each_hosted_view(cx, |v, cx| v.set_locale(locale, cx));
     }
 
-    pub(super) fn notify_update_state(&mut self, state: serde_json::Value, cx: &mut Context<Self>) {
-        self.for_each_hosted_view(cx, |v, cx| v.push_update_state(state.clone(), cx));
+    pub(super) fn notify_update_state(&mut self, state: vibevalley_protocol::UpdateState, cx: &mut Context<Self>) {
+        self.for_each_hosted_view(cx, |v, cx| v.push_update_state(&state, cx));
     }
 
     /// Tells every open terminal, native markdown pane, and hosted view about the new theme.

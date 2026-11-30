@@ -198,7 +198,7 @@ test("Machine codecs parse every Rust golden sample", () => {
   expect(checked).toBeGreaterThan(30);
 });
 
-test("DesktopConnectionSnapshot, ConnectionSaveRequest, EnvelopeSchema, and sliceDecoders validate wire payloads", () => {
+test("DesktopConnectionSnapshot, ConnectionSaveRequest, EnvelopeSchema, and the slice codecs validate wire payloads", () => {
   const snap = S.DesktopConnectionSnapshot.parse({
     activeMode: "embedded",
     configuredMode: "remote",
@@ -223,5 +223,9 @@ test("DesktopConnectionSnapshot, ConnectionSaveRequest, EnvelopeSchema, and slic
     data: { ok: true },
   });
   expect(EnvelopeSchema.safeParse({ message: "missing bizCode" }).success).toBe(false);
-  expect(Object.keys(S.sliceDecoders).toSorted()).toEqual([...S.SliceKind.options].toSorted());
+  expect(
+    Object.keys(S.SliceBundle.shape)
+      .filter((k) => k !== "seq")
+      .toSorted(),
+  ).toEqual([...S.SliceKind.options].toSorted());
 });

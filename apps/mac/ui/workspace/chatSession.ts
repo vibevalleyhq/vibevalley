@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 import type {
+  ActivityCommandPreview,
+  ActivityEditedFile,
+  ActivityStep,
   ActivitySummary,
   BoardTextToken,
   ChatFeedItem,
@@ -11,6 +14,8 @@ import type {
   RuntimeInfo as ProtocolRuntimeInfo,
   SessionChildStep,
   SessionEvent,
+  SessionOpenWorkspaceInput,
+  SessionSetConfigInput,
   SessionInteractionRequest,
   SessionPermissionDecision,
   SessionPermissionMode,
@@ -25,24 +30,13 @@ import type {
   SessionWorkspace,
   TodoChecklist,
   TodoStep,
+  TodoStepStatus,
   ToolDetails,
 } from "@vibevalley/protocol";
-
-type ActivityCommandPreview = NonNullable<ActivitySummary["latestCommand"]>;
-type ActivityEditedFile = ActivitySummary["editedFiles"][number];
-type ActivityStep = Extract<ChatFeedItem, { kind: "activity" }>["steps"][number];
-type TodoStepStatus = TodoStep["status"];
 import { PriorityValues } from "@vibevalley/protocol";
-import {
-  BoardTextToken as BoardTextTokenSchema,
-  jsonString,
-  RuntimeInfo as RuntimeInfoSchema,
-  SessionChildTranscript as SessionChildTranscriptSchema,
-  SessionWatchEvent as SessionWatchEventSchema,
-  SessionWorkspace as SessionWorkspaceSchema,
-} from "@vibevalley/protocol/schema";
+import { BoardTextToken as BoardTextTokenSchema, jsonString } from "@vibevalley/protocol/schema";
 
-import { isTrustedSessionWatchEvent } from "../infra/bridge";
+import { api, reasonOf } from "../infra/api";
 import { coreBridge } from "../infra/rich";
 import {
   computeTelemetry,
@@ -130,8 +124,6 @@ export function asThoughtLevel(value: string | undefined): ThoughtLevel | undefi
   }
 }
 
-const runtimeListSchema = z.array(RuntimeInfoSchema);
-
 export function toWorkspaceRuntime(rt: ProtocolRuntimeInfo): WorkspaceRuntimeOption {
   const refusedEffort = rt.support.refused.effort !== undefined;
   const rawModels = rt.models ?? [];
@@ -187,11 +179,25 @@ export function clampThoughtLevel(model: RuntimeModelOption | undefined, current
 }
 
 export async function fetchWorkspaceRuntimes(): Promise<readonly WorkspaceRuntimeOption[]> {
-  const env = await transport().call("runtime.list", {});
-  if (env.bizCode !== 0) return [];
-  const parsed = runtimeListSchema.safeParse(env.data);
-  return parsed.success ? parsed.data.map(toWorkspaceRuntime) : [];
+  try {
+    return (await api.runtime.list()).map(toWorkspaceRuntime);
+  } catch {
+    return [];
+  }
 }
+
+type Outcome<T = object> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string };
+
+/** A call's answer, or the reason it was refused or not reached. */
+async function outcome<T extends object>(pending: Promise<T>): Promise<Outcome<T>> {
+  try {
+    return { ok: true, ...(await pending) };
+  } catch (e) {
+    return { ok: false, reason: reasonOf(e) };
+  }
+}
+
+const done = (pending: Promise<unknown>): Promise<Outcome> => outcome(pending.then(() => ({})));
 
 /** Merges chat transcript events uncapped by `(seq, revision)`, replacing equal revisions. */
 export function mergeChatSteps(existing: SessionEvent[], incoming: readonly SessionEvent[]): SessionEvent[] {
@@ -533,61 +539,32 @@ export interface OpenWorkspaceParams {
   readonly title?: string | undefined;
 }
 
-export async function openWorkspaceSession(params: OpenWorkspaceParams): Promise<{ ok: true; workspace: SessionWorkspace } | { ok: false; reason: string }> {
-  const payload: Record<string, unknown> = { runtime: params.runtime };
-  if (params.cwd) payload.cwd = params.cwd;
-  if (params.sessionId) payload.sessionId = params.sessionId;
-  if (params.repo) payload.repo = params.repo;
-  if (params.model) payload.model = params.model;
-  if (params.effort) payload.effort = params.effort;
-  if (params.permissionMode) payload.permissionMode = params.permissionMode;
-  if (params.title) payload.title = params.title;
-  const env = await transport().call("session.openWorkspace", payload);
-  if (env.bizCode !== 0) return { ok: false, reason: env.message };
-  const parsed = SessionWorkspaceSchema.safeParse(env.data);
-  if (!parsed.success) return { ok: false, reason: "invalid session.openWorkspace response" };
-  return { ok: true, workspace: parsed.data };
+export async function openWorkspaceSession(params: OpenWorkspaceParams): Promise<Outcome<{ workspace: SessionWorkspace }>> {
+  const input: SessionOpenWorkspaceInput = {
+    runtime: params.runtime,
+    ...(params.cwd ? { cwd: params.cwd } : {}),
+    ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+    ...(params.repo ? { repo: params.repo } : {}),
+    ...(params.model ? { model: params.model } : {}),
+    ...(params.effort ? { effort: params.effort } : {}),
+    ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
+    ...(params.title ? { title: params.title } : {}),
+  };
+  return outcome(api.session.openWorkspace(input).then((workspace) => ({ workspace })));
 }
-
-const localPickedFileSchema = z
-  .object({
-    path: z.string().min(1),
-    name: z.string().min(1),
-    type: z.string(),
-  })
-  .nullable();
 
 export async function pickWorkspaceFile(): Promise<ComposerFile | undefined> {
-  const env = await transport().call("host.pickFile", {});
-  if (env.bizCode !== 0) return undefined;
-  const parsed = localPickedFileSchema.safeParse(env.data);
-  if (!parsed.success || parsed.data === null) return undefined;
-  return { path: parsed.data.path, name: parsed.data.name, mime: parsed.data.type };
+  const file = await api.host.pickFile().catch(() => null);
+  return file ? { path: file.path, name: file.name, mime: file.type } : undefined;
 }
 
-export async function sendWorkspaceMessage(
-  id: string,
-  text: string,
-  contextFiles?: readonly { readonly path: string }[],
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const payload: Record<string, unknown> = { id, text };
-  if (contextFiles !== undefined && contextFiles.length > 0) {
-    payload.contextFiles = contextFiles.map((f) => ({ path: f.path }));
-  }
-  const env = await transport().call("session.send", payload);
-  return env.bizCode === 0 ? { ok: true } : { ok: false, reason: env.message };
+export async function sendWorkspaceMessage(id: string, text: string, contextFiles?: readonly { readonly path: string }[]): Promise<Outcome> {
+  const files = contextFiles?.map((f) => ({ path: f.path })) ?? [];
+  return done(api.session.send({ id, text, ...(files.length > 0 ? { contextFiles: files } : {}) }));
 }
 
-export async function fetchChildTranscript(
-  id: string,
-  conversationId: string,
-  limit = 25,
-): Promise<{ ok: true; steps: SessionChildStep[] } | { ok: false; reason: string }> {
-  const env = await transport().call("session.childTranscript", { id, conversationId, limit });
-  if (env.bizCode !== 0) return { ok: false, reason: env.message };
-  const parsed = SessionChildTranscriptSchema.safeParse(env.data);
-  if (!parsed.success) return { ok: false, reason: "invalid session.childTranscript response" };
-  return { ok: true, steps: parsed.data.steps };
+export async function fetchChildTranscript(id: string, conversationId: string, limit = 25): Promise<Outcome<{ steps: SessionChildStep[] }>> {
+  return outcome(api.session.childTranscript({ id, conversationId, limit }).then((t) => ({ steps: t.steps })));
 }
 
 const BoardTokenArrayJsonSchema = jsonString(BoardTokenArraySchema);
@@ -602,81 +579,36 @@ export function parseBoardTokens(text: string): BoardTextToken[] {
   return [{ kind: "text", value: text }];
 }
 
-export async function stopWorkspaceSession(id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const env = await transport().call("session.stop", { id });
-  return env.bizCode === 0 ? { ok: true } : { ok: false, reason: env.message };
+export async function stopWorkspaceSession(id: string): Promise<Outcome> {
+  return done(api.session.stop({ id }));
 }
 
 export async function setWorkspaceConfig(
   id: string,
   config: { model?: string; effort?: ThoughtLevel; permissionMode?: SessionPermissionMode },
-): Promise<{ ok: true; workspace?: SessionWorkspace } | { ok: false; reason: string }> {
-  const payload: Record<string, unknown> = { id };
-  if (config.model !== undefined) payload.model = config.model;
-  if (config.effort !== undefined) payload.effort = config.effort;
-  if (config.permissionMode !== undefined) payload.permissionMode = config.permissionMode;
-  const env = await transport().call("session.setConfig", payload);
-  if (env.bizCode !== 0) return { ok: false, reason: env.message };
-  const parsed = SessionWorkspaceSchema.safeParse(env.data);
-  if (!parsed.success) {
-    console.error("[chatSession] malformed session.setConfig response", { id, issues: parsed.error.issues });
-    return { ok: false, reason: parsed.error.message };
-  }
-  return { ok: true, workspace: parsed.data };
+): Promise<Outcome<{ workspace: SessionWorkspace }>> {
+  const input: SessionSetConfigInput = {
+    id,
+    ...(config.model !== undefined ? { model: config.model } : {}),
+    ...(config.effort !== undefined ? { effort: config.effort } : {}),
+    ...(config.permissionMode !== undefined ? { permissionMode: config.permissionMode } : {}),
+  };
+  return outcome(api.session.setConfig(input).then((workspace) => ({ workspace })));
 }
 
 export async function respondWorkspaceInteraction(
   id: string,
   requestId: string,
   decision: { kind: "select"; optionId: string } | { kind: "custom"; text: string } | { kind: "cancel" },
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const payload: Record<string, unknown> = { id, requestId };
-  switch (decision.kind) {
-    case "select":
-      payload.optionId = decision.optionId;
-      break;
-    case "custom":
-      payload.text = decision.text;
-      break;
-    case "cancel":
-      payload.cancelled = true;
-      break;
-  }
-  const env = await transport().call("session.respondInteraction", payload);
-  return env.bizCode === 0 ? { ok: true } : { ok: false, reason: env.message };
+): Promise<Outcome> {
+  const answer = decision.kind === "select" ? { optionId: decision.optionId } : decision.kind === "custom" ? { text: decision.text } : { cancelled: true };
+  return done(api.session.respondInteraction({ id, requestId, ...answer }));
 }
 
-export async function respondWorkspacePermission(
-  id: string,
-  requestId: string,
-  decision: SessionPermissionDecision,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const env = await transport().call("session.respondPermission", { id, requestId, decision });
-  return env.bizCode === 0 ? { ok: true } : { ok: false, reason: env.message };
+export async function respondWorkspacePermission(id: string, requestId: string, decision: SessionPermissionDecision): Promise<Outcome> {
+  return done(api.session.respondPermission({ id, requestId, decision }));
 }
 
 export function watchWorkspaceSession(id: string, onEvent: (event: SessionWatchEvent) => void, onEnd?: () => void, afterSeq?: number): () => void {
-  const sub = transport().subscribe;
-  if (!sub) {
-    queueMicrotask(() => onEnd?.());
-    return () => {};
-  }
-  const payload = afterSeq !== undefined ? { id, afterSeq } : { id };
-  return sub(
-    "session.watch",
-    payload,
-    (raw) => {
-      if (isTrustedSessionWatchEvent(raw)) {
-        onEvent(raw);
-        return;
-      }
-      const parsed = SessionWatchEventSchema.safeParse(raw);
-      if (!parsed.success) {
-        console.error("[chatSession] dropped malformed session.watch event", { id, issues: parsed.error.issues });
-        return;
-      }
-      onEvent(parsed.data);
-    },
-    () => onEnd?.(),
-  );
+  return transport().subscribe("session.watch", afterSeq !== undefined ? { id, afterSeq } : { id }, onEvent, () => onEnd?.());
 }

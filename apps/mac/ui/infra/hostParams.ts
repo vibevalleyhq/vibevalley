@@ -10,8 +10,8 @@ import type {
   HostFarmPhoneParams,
   HostViewParams,
   Locale,
+  HostMotionChoice as MotionChoiceType,
 } from "@vibevalley/protocol";
-import { type MotionChoice as MotionChoiceType } from "@vibevalley/protocol/host";
 import {
   DesktopConnectionMode as DesktopConnectionModeSchema,
   HostChatPaneParams as HostChatPaneParamsSchema,

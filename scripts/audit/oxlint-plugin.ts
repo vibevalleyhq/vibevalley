@@ -214,17 +214,17 @@ const globalDoors = defineRule({
       cast: says(
         "a cast of the global object reads a global nobody declared, so the two sides that share it can drift apart",
         "declare it once in its door (`declare global { interface Window { … } }`) and read `window.x` with that type",
-        "packages/protocol/src/host.ts",
+        "docs/style/code.md",
       ),
       assign: says(
         "Object.assign or defineProperty onto the global object sets a global nobody declared",
         "declare it in its door and set it by its name (`window.x = …`)",
-        "packages/protocol/src/host.ts",
+        "docs/style/code.md",
       ),
       declare: says(
         "a global is a contract between two worlds (a page and its shell, a test and the program it drives), declared in one place",
         "move this declaration into the door that owns it, or list a new door in vite.config.ts with `{ door: true }`",
-        "packages/protocol/src/host.ts",
+        "docs/style/code.md",
       ),
     },
     // { door: true } in a door file: it may declare globals.

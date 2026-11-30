@@ -13,10 +13,9 @@ import { Icon } from "../../design/Icon";
 import { Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { createAct } from "../../infra/act";
-import { api } from "../../infra/api";
+import { api, background } from "../../infra/api";
 import { variant } from "../../infra/base/dom";
 import { momentText, yuan } from "../../infra/base/format";
-import { hostApi } from "../../infra/bridge";
 import { createEffect, untrack } from "../../infra/solid";
 import { type Quota, quotaLevel, quotaOf, windowLabel } from "./quota";
 
@@ -87,7 +86,7 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                   <Button
                     size="compact"
                     testID="runtime-sign-in-terminal"
-                    onPress={() => void hostApi.openTerminal({ cwd: cwd(), title: props.info.preset.label })}
+                    onPress={() => background(api.host.openTerminal({ cwd: cwd(), title: props.info.preset.label }))}
                   >
                     {t("web.runtime.signInTerminal")}
                   </Button>

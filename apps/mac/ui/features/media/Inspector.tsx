@@ -12,11 +12,11 @@ import { MoreMenu } from "../../design/MoreMenu";
 import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
 import { createAct } from "../../infra/act";
+import { api, background } from "../../infra/api";
 import { openAttachment, playAudio, saveFile, useAttachmentFile, useAttachmentUrl } from "../../infra/attachmentFile";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { useTimeout } from "../../infra/base/timer";
-import { hostApi } from "../../infra/bridge";
 import { Link } from "../../infra/router";
 import { durationText, extOf, kindOf, type Names, originLine } from "./items";
 import type { Seen } from "./Tiles";
@@ -97,21 +97,21 @@ export function Inspector(props: {
     const playing = untracked(playingPath);
     if (playing !== undefined && playing !== currentPath) {
       playingPath.set(undefined);
-      void hostApi.stopAudio();
+      background(api.host.stopAudio());
     }
   });
 
   cleanup(() => {
     if (untracked(playingPath) !== undefined) {
       playingPath.set(undefined);
-      void hostApi.stopAudio();
+      background(api.host.stopAudio());
     }
   });
 
   const toggleAudio = (path: string) => {
     if (untracked(playingPath) === path) {
       playingPath.set(undefined);
-      void audioAct.run(() => hostApi.stopAudio());
+      void audioAct.run(() => api.host.stopAudio());
       return;
     }
     playingPath.set(path);
@@ -264,7 +264,7 @@ export function Inspector(props: {
                     disabled={diskFile() === undefined}
                     onClick={() => {
                       const f = diskFile();
-                      if (f) void hostApi.reveal(f.path);
+                      if (f) background(api.host.reveal(f.path));
                     }}
                   />
                   <SendMenu channels={props.act.channels} send={props.act.send} />

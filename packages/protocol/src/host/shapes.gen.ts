@@ -2,6 +2,7 @@
 
 import type { Locale } from "../common/shapes.gen";
 import type { InboxItem } from "../inbox/shapes.gen";
+import type { VdpUiInspectAtResult } from "../vdp/shapes.gen";
 
 export const HostPanelValues = ["files", "git"] as const;
 export type HostPanel = (typeof HostPanelValues)[number];
@@ -276,6 +277,106 @@ export type HostFarmPhoneParams = { unfolded: boolean, calls: HostFarmCalls, };
  * The `host.params` of the devtools view: docked in the window or in its own.
  */
 export type HostDevToolsParams = { detached: boolean, };
+
+/**
+ * Where the window's traffic lights leave room for the page's title bar.
+ */
+export type HostTitleBar = { top: number, left: number, };
+
+/**
+ * One thing the native host can do for a page (`HostInfo::capabilities`).
+ */
+export const HostCapabilityValues = ["notify", "tray", "locale", "reveal", "theme", "motion", "island", "font", "opening", "openTerminal", "openUrl", "openFile", "assetsDir", "playAudio", "readFile", "commandLine", "pickFile", "pickFolder", "saveFile", "update", "mossVoice", "applet", "captureWebView", "vdp"] as const;
+/**
+ * One thing the native host can do for a page (`HostInfo::capabilities`).
+ */
+export type HostCapability = (typeof HostCapabilityValues)[number];
+
+/**
+ * The Dynamic Island settings (`host.island`'s answer, and part of `host.info`).
+ */
+export type HostIslandSettings = { islandEnabled: boolean, islandTriggerMode: HostIslandTriggerMode, islandCompactStyle: HostIslandCompactStyle, islandRedactDetails: boolean, islandAgentPolicies: { [key in string]: HostIslandAgentPolicy }, };
+
+/**
+ * What the native host is and the settings it keeps (`host.info`).
+ */
+export type HostInfo = { version: string, titleBar: HostTitleBar, monoFont: string, monoFonts: Array<string>, terminalFontSize: number, uiFontSize: number, theme: HostThemeChoice,
+/**
+ * The motion in effect: `off` when the environment turns animation off.
+ */
+motion: HostMotionChoice, capabilities: Array<HostCapability>, islandEnabled: boolean, islandTriggerMode: HostIslandTriggerMode, islandCompactStyle: HostIslandCompactStyle, islandRedactDetails: boolean, islandAgentPolicies: { [key in string]: HostIslandAgentPolicy }, };
+
+/**
+ * The fonts in effect after `host.font`.
+ */
+export type HostFontSettings = { monoFont: string, terminalFontSize: number, uiFontSize: number, };
+
+/**
+ * The terminal pane `host.openTerminal` opened.
+ */
+export type HostOpenedTerminal = { terminalId: string, };
+
+/**
+ * Whether `host.saveFile` wrote the copy (`false`: the user canceled the panel).
+ */
+export type HostSavedFile = { saved: boolean, };
+
+/**
+ * A local file's bytes (base64), media type and name (`host.readFile`).
+ */
+export type HostFileBytes = { data: string, type: string, name: string, };
+
+/**
+ * VibeValley's bundled Papertrails assets root (`host.assetsDir`).
+ */
+export type HostAssetsDir = { path: string, };
+
+/**
+ * Lowercase hex (`host.sha256`, `host.randomBytes`).
+ */
+export type HostHex = { hex: string, };
+
+/**
+ * Why an update has to be installed by hand.
+ */
+export const UpdateManualValues = ["diskImage", "translocated", "readOnly", "noBuild"] as const;
+/**
+ * Why an update has to be installed by hand.
+ */
+export type UpdateManual = (typeof UpdateManualValues)[number];
+
+/**
+ * What kind of failure stopped an update.
+ */
+export const UpdateFailureKindValues = ["network", "rateLimit", "integrity", "signature", "permission", "install", "unknown"] as const;
+/**
+ * What kind of failure stopped an update.
+ */
+export type UpdateFailureKind = (typeof UpdateFailureKindValues)[number];
+
+/**
+ * The app's own update, as `host.update*` answer and the `update_state` event sends it; `version` is the running one.
+ */
+export type UpdateState = { "_tag": "disabled", version: string, } | { "_tag": "idle", version: string, checkedAt?: number, } | { "_tag": "checking", version: string, } | { "_tag": "downloading", version: string, next: string, percent: number, downloadedBytes: number, totalBytes: number, speedBps?: number, } | { "_tag": "verifying", version: string, next: string, } | { "_tag": "ready", version: string, next: string, notes: Array<string>, newFarm: boolean, page: string, } | { "_tag": "installing", version: string, next: string, } | { "_tag": "manual", version: string, next: string, why: UpdateManual, page: string, } | { "_tag": "failed", version: string, why: string, kind?: UpdateFailureKind, page?: string, };
+
+/**
+ * The devtools frame `devtools_visible`: whether the docked overlay is open.
+ */
+export type HostDevToolsVisibility = { visible: boolean, };
+
+/**
+ * The devtools frame `inspector`: whether the element picker is on, and what it last hit.
+ */
+export type HostInspectorFrame = { inspecting: boolean, selection: VdpUiInspectAtResult | null, };
+
+/**
+ * A key the farm phone's game hears released (`farm-key-up`).
+ */
+export const HostFarmKeyValues = ["down", "x"] as const;
+/**
+ * A key the farm phone's game hears released (`farm-key-up`).
+ */
+export type HostFarmKey = (typeof HostFarmKeyValues)[number];
 
 /**
  * Every `host.*` bridge call answered by the native shell, decoded once at the boundary.

@@ -12,9 +12,8 @@ import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
+import { api, background } from "../../../infra/api";
 import { spentText } from "../../../infra/base/format";
-import { hostApi } from "../../../infra/bridge";
 import { useQueryClient } from "../../../infra/query";
 import { formatTokens } from "../../../infra/sessionRuns";
 import { createEffect, createMemo } from "../../../infra/solid";
@@ -264,7 +263,7 @@ export function RunDetail(props: {
                   }
                   onPress={() => {
                     const cwd = terminalCwd();
-                    if (cwd !== undefined) void hostApi.openTerminal({ cwd, title: entryName(props.entry) });
+                    if (cwd !== undefined) background(api.host.openTerminal({ cwd, title: entryName(props.entry) }));
                   }}
                 >
                   {t("web.session.hub.recovery.openWorktree")}

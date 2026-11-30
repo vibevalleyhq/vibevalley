@@ -90,3 +90,8 @@ export function createRequestKey() {
     used: () => void (key = newSendKey()),
   };
 }
+
+/** Runs a call nobody waits on (open a URL, reveal a path): a refusal is logged, not thrown into the void. */
+export function background(pending: Promise<unknown>): void {
+  pending.catch((e: unknown) => console.warn(`[api] ${reasonOf(e)}`));
+}

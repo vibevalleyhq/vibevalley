@@ -1,5 +1,3 @@
-import { QueryDecodeError, queryDecoder, type QuerySchema } from "./schema";
-
 export type QueryKey = readonly (string | number | boolean | null)[];
 export type QueryRecord<T> = { readonly value: T; readonly updatedAt: number };
 export type QuerySnapshot<T> = {
@@ -89,7 +87,6 @@ class Entry<T> implements EntryBase {
   private readonly scope: Scope;
   private readonly read: (signal: AbortSignal) => Promise<T>;
   private readonly policy: Policy;
-  private readonly check: (value: T) => T;
   private readonly same: (left: T, right: T) => boolean;
   private readonly remove: () => void;
   constructor(
@@ -97,7 +94,6 @@ class Entry<T> implements EntryBase {
     definition: object,
     scope: Scope,
     read: (signal: AbortSignal) => Promise<T>,
-    check: (value: T) => T,
     same: (left: T, right: T) => boolean,
     policy: Policy,
     remove: () => void,
@@ -106,7 +102,6 @@ class Entry<T> implements EntryBase {
     this.definition = definition;
     this.scope = scope;
     this.read = read;
-    this.check = check;
     this.same = same;
     this.policy = policy;
     this.remove = remove;
@@ -291,7 +286,7 @@ class Entry<T> implements EntryBase {
       } catch (error) {
         if (!current()) throw canceled();
         if (invalidation !== this.invalidation) return run();
-        if (!(error instanceof QueryDecodeError) && attempt < (this.policy.retry ?? 0) && this.policy.retryWhen?.(error) === true) {
+        if (attempt < (this.policy.retry ?? 0) && this.policy.retryWhen?.(error) === true) {
           await wait(signal);
           return run(attempt + 1);
         }
@@ -333,9 +328,8 @@ class Entry<T> implements EntryBase {
   setData(update: (old: QueryRecord<T> | undefined) => { value: T } | undefined) {
     const next = update(this.record);
     if (!next) return;
-    const value = this.check(next.value);
     this.cancel();
-    this.record = { value: this.keep(value), updatedAt: Date.now() };
+    this.record = { value: this.keep(next.value), updatedAt: Date.now() };
     this.failed = false;
     this.error = undefined;
     this.dirty = false;
@@ -362,35 +356,15 @@ class Entry<T> implements EntryBase {
   };
 }
 
-export const defineQuery: {
-  <A = void, T = never>(
-    options: Policy & { schema: QuerySchema<T>; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<unknown> },
-  ): (input: A) => QueryDescriptor<T>;
-  <A = void, T = never>(
-    options: Policy & { schema?: undefined; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> },
-  ): (input: A) => QueryDescriptor<T>;
-} = <A = void, T = never>(
-  options:
-    | (Policy & { schema: QuerySchema<T>; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<unknown> })
-    | (Policy & { schema?: undefined; key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> }),
+/** A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. */
+export const defineQuery = <A = void, T = never>(
+  options: Policy & { key: (input: A) => QueryKey; fetch: (input: A, context: { signal: AbortSignal }) => Promise<T> },
 ): ((input: A) => QueryDescriptor<T>) => {
   for (const n of [options.staleTime ?? 0, options.gcTime ?? 300_000]) if (n < 0 || Number.isNaN(n)) throw new Error("Query durations must be nonnegative");
   if (!Number.isInteger(options.retry ?? 0) || (options.retry ?? 0) < 0) throw new Error("Query retry must be a nonnegative integer");
-  let readFor: (input: A) => (signal: AbortSignal) => Promise<T>;
-  let check: (value: T) => T;
-  let same: (left: T, right: T) => boolean;
-  if (options.schema !== undefined) {
-    const decoder = queryDecoder(options.schema);
-    const schemaFetch = options.fetch;
-    readFor = (input) => async (signal) => decoder.decode(await schemaFetch(input, { signal }), signal);
-    check = decoder.check;
-    same = decoder.same;
-  } else {
-    const directFetch = options.fetch;
-    readFor = (input) => (signal) => directFetch(input, { signal });
-    check = (value) => value;
-    same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-  }
+  const directFetch = options.fetch;
+  const readFor = (input: A) => (signal: AbortSignal) => directFetch(input, { signal });
+  const same = (left: T, right: T) => JSON.stringify(left) === JSON.stringify(right);
   const stores = new WeakMap<Scope, Map<string, Entry<T>>>();
   return (input) => {
     const key = Object.freeze([...options.key(input)]);
@@ -408,7 +382,7 @@ export const defineQuery: {
         const found = store.get(id);
         if (found) return found;
         const entries = store;
-        const entry = new Entry(key, options, scope, readFor(input), check, same, options, () => {
+        const entry = new Entry(key, options, scope, readFor(input), same, options, () => {
           entries.delete(id);
           scope.entries.delete(id);
         });

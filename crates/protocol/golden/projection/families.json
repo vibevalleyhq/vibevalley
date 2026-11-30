@@ -72,11 +72,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "unqueue"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -180,11 +195,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -230,11 +260,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -350,11 +395,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -409,11 +469,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -459,11 +534,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -567,11 +657,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -620,11 +725,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -670,11 +790,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -803,11 +938,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "unqueue"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -854,11 +1004,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -907,11 +1072,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -957,11 +1137,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -1081,11 +1276,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -1138,11 +1348,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -1200,11 +1425,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -1253,11 +1493,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -1303,11 +1558,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -1430,11 +1700,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -1481,11 +1766,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -1538,11 +1838,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -1600,11 +1915,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -1653,11 +1983,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -1703,11 +2048,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -1832,10 +2192,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 41,
             "priority": "high",
@@ -1886,11 +2258,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -1937,11 +2324,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -1994,11 +2396,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -2056,11 +2473,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -2109,11 +2541,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -2159,11 +2606,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -2279,11 +2741,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 42,
             "priority": "medium",
@@ -2341,10 +2818,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 41,
             "priority": "high",
@@ -2395,11 +2884,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -2446,11 +2950,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -2503,11 +3022,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -2565,11 +3099,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -2618,11 +3167,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -2668,11 +3232,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -2788,11 +3367,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 42,
             "priority": "medium",
@@ -2850,10 +3444,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 41,
             "priority": "high",
@@ -2904,11 +3510,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -2955,11 +3576,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -3012,11 +3648,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -3074,11 +3725,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -3127,11 +3793,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -3177,11 +3858,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -3242,11 +3938,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 43,
             "priority": "high",
@@ -3344,11 +4055,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 42,
             "priority": "medium",
@@ -3406,10 +4132,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 41,
             "priority": "high",
@@ -3460,11 +4198,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -3511,11 +4264,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -3568,11 +4336,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -3630,11 +4413,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -3683,11 +4481,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -3733,11 +4546,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -3798,11 +4626,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 43,
             "priority": "high",
@@ -3911,11 +4754,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 42,
             "priority": "medium",
@@ -3972,11 +4830,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -4023,11 +4896,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -4080,11 +4968,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -4142,11 +5045,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -4195,11 +5113,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -4245,11 +5178,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -4310,11 +5258,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 43,
             "priority": "high",
@@ -4423,11 +5386,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 42,
             "priority": "medium",
@@ -4484,11 +5462,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 40,
             "priority": "medium",
@@ -4535,11 +5528,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 31,
             "parent": "i30",
@@ -4592,11 +5600,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 30,
             "priority": "medium",
@@ -4654,11 +5677,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "done"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              }
             ],
             "number": 22,
             "parent": "i20",
@@ -4707,11 +5745,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "revive"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 21,
             "parent": "i20",
@@ -4757,11 +5810,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "track"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 20,
             "priority": "medium",
@@ -4822,11 +5890,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "todo",
-              "in_progress",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "todo",
+                "does": "start"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "drop"
+              }
             ],
             "number": 43,
             "priority": "high",
@@ -4913,12 +5996,12 @@
           "kind": "issue"
         },
         "text": "Issue 30",
-        "who": "\u4e3b\u52a9\u624b",
+        "who": "主助手",
         "words": {
           "body": "Issue 30",
-          "label": "\u5408\u4e0d\u8fdb\u53bb",
-          "title": "\u4e3b\u52a9\u624b \u7684\u6d3b\u5408\u8fdb\u4e3b\u5206\u652f\u4f1a\u51b2\u7a81",
-          "tray": "\u4e3b\u52a9\u624b \u7684\u6d3b\u4f1a\u51b2\u7a81"
+          "label": "合不进去",
+          "title": "主助手 的活合进主分支会冲突",
+          "tray": "主助手 的活会冲突"
         }
       },
       {
@@ -4933,12 +6016,12 @@
           "kind": "issue"
         },
         "text": "Issue 20",
-        "who": "\u4e3b\u52a9\u624b",
+        "who": "主助手",
         "words": {
           "body": "Issue 20",
-          "label": "\u7b49\u4f60\u770b",
-          "title": "\u4e3b\u52a9\u624b \u505a\u5b8c\u4e86",
-          "tray": "\u4e3b\u52a9\u624b \u505a\u5b8c\u4e86\uff0c\u7b49\u4f60\u770b"
+          "label": "等你看",
+          "title": "主助手 做完了",
+          "tray": "主助手 做完了，等你看"
         }
       }
     ],
@@ -4973,11 +6056,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "todo",
-            "in_progress",
-            "in_review",
-            "done",
-            "canceled"
+            {
+              "to": "todo",
+              "does": "start"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "drop"
+            }
           ],
           "number": 42,
           "priority": "medium",
@@ -5034,11 +6132,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_review",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "round"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "cancel"
+            }
           ],
           "number": 40,
           "priority": "medium",
@@ -5085,11 +6198,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_progress",
-            "in_review",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "revive"
+            },
+            {
+              "to": "todo",
+              "does": "track"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "canceled",
+              "does": "drop"
+            }
           ],
           "number": 31,
           "parent": "i30",
@@ -5142,11 +6270,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_progress",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "track"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "drop"
+            }
           ],
           "number": 30,
           "priority": "medium",
@@ -5204,11 +6347,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_progress",
-            "in_review",
-            "done"
+            {
+              "to": "backlog",
+              "does": "revive"
+            },
+            {
+              "to": "todo",
+              "does": "track"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            }
           ],
           "number": 22,
           "parent": "i20",
@@ -5257,11 +6415,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_progress",
-            "in_review",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "revive"
+            },
+            {
+              "to": "todo",
+              "does": "track"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "canceled",
+              "does": "drop"
+            }
           ],
           "number": 21,
           "parent": "i20",
@@ -5307,11 +6480,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_progress",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "track"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "drop"
+            }
           ],
           "number": 20,
           "priority": "medium",
@@ -5372,11 +6560,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "todo",
-            "in_progress",
-            "in_review",
-            "done",
-            "canceled"
+            {
+              "to": "todo",
+              "does": "start"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "drop"
+            }
           ],
           "number": 43,
           "priority": "high",
@@ -5420,12 +6623,12 @@
             "_tag": "working",
             "doing": {
               "action": "read_file",
-              "actionText": "\u8bfb\u6587\u4ef6",
+              "actionText": "读文件",
               "label": "a"
             },
             "since": 1794500000000
           },
-          "phaseText": "\u5728\u8bfb\u6587\u4ef6\uff1aa",
+          "phaseText": "在读文件：a",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",

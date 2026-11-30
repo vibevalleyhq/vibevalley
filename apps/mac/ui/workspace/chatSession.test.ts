@@ -1,10 +1,11 @@
 import "../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { RuntimeInfo, SessionEvent } from "@vibevalley/protocol";
+import type { RuntimeInfo, SessionEvent, SessionWatchEvent } from "@vibevalley/protocol";
+import { sessionId } from "@vibevalley/protocol/schema";
 
 import { setCoreBridgeForTest } from "../infra/rich";
-import { setTransport, transport } from "../infra/transport";
+import { link, setLink } from "../infra/transport";
 import {
   clampThoughtLevel,
   computeTelemetry,
@@ -211,21 +212,21 @@ test("preferredModelFor, defaultThoughtLevelFor, and clampThoughtLevel select an
 });
 
 test("fetchWorkspaceRuntimes returns server preset labels without hardcoded fallback runtimes", async () => {
-  const prev = transport();
+  const prev = link();
   try {
-    setTransport({
+    setLink({
       ...prev,
       call: async () => ({ bizCode: 100009, message: "unavailable" }),
     });
     expect(await fetchWorkspaceRuntimes()).toEqual([]);
 
-    setTransport({
+    setLink({
       ...prev,
       call: async () => ({ bizCode: 0, message: "ok", data: [] }),
     });
     expect(await fetchWorkspaceRuntimes()).toEqual([]);
 
-    setTransport({
+    setLink({
       ...prev,
       call: async () => ({
         bizCode: 0,
@@ -246,55 +247,34 @@ test("fetchWorkspaceRuntimes returns server preset labels without hardcoded fall
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: "custom-engine", name: "Custom Engine", available: true });
   } finally {
-    setTransport(prev);
+    setLink(prev);
   }
 });
 
-test("regression: setWorkspaceConfig and watchWorkspaceSession log and report malformed payloads", async () => {
-  const prev = transport();
-  const origConsoleError = console.error;
-  const logged: unknown[][] = [];
-  console.error = (...args: unknown[]) => {
-    logged.push(args);
-  };
-
+test("regression: setWorkspaceConfig reports a refusal's reason, and watchWorkspaceSession hands trusted bridge frames on as they come", async () => {
+  const prev = link();
   try {
-    let pushWatchFrame: ((raw: unknown) => void) | undefined;
-    setTransport({
+    let pushWatchFrame: ((event: SessionWatchEvent) => void) | undefined;
+    setLink({
       ...prev,
-      call: async () => ({ bizCode: 0, message: "ok", data: { unexpected: true } }),
-      subscribe: (_channel, _payload, onData) => {
-        pushWatchFrame = onData;
+      call: async () => ({ bizCode: 100005, message: "no such session" }),
+      subscribe: (name, _payload, onData) => {
+        if (name === "session.watch") pushWatchFrame = onData;
         return () => {};
       },
     });
 
-    const configResult = await setWorkspaceConfig("sess-bad", { model: "deepseek-chat" });
-    expect(configResult.ok).toBe(false);
-    if (!configResult.ok) {
-      expect(configResult.reason.length).toBeGreaterThan(0);
-    }
-    expect(logged).toHaveLength(1);
-    expect(String(logged[0]?.[0])).toContain("session.setConfig");
+    expect(await setWorkspaceConfig("sess-bad", { model: "deepseek-chat" })).toEqual({ ok: false, reason: "no such session" });
 
     const received: unknown[] = [];
     const stop = watchWorkspaceSession("sess-bad", (ev) => received.push(ev));
-    const validEvent = {
-      kind: "event",
-      session: "sess-bad",
-      event: step(1, "assistant/message", { text: "hello" }),
-    };
-    pushWatchFrame?.(validEvent);
-    expect(received).toHaveLength(1);
-    expect(received[0]).toBe(validEvent);
-
-    pushWatchFrame?.({ kind: "not-a-valid-watch-event" });
+    const event: SessionWatchEvent = { kind: "event", session: sessionId("sess-bad"), event: step(1, "assistant/message", { text: "hello" }) };
+    pushWatchFrame?.(event);
     stop();
-    expect(received).toHaveLength(1);
-    expect(logged).toHaveLength(2);
-    expect(String(logged[1]?.[0])).toContain("session.watch");
+    // The bridge is trusted: the frame arrives as the same object, not re-decoded or copied.
+    expect(received).toEqual([event]);
+    expect(received[0]).toBe(event);
   } finally {
-    console.error = origConsoleError;
-    setTransport(prev);
+    setLink(prev);
   }
 });

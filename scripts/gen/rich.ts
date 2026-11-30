@@ -5,6 +5,8 @@ const root = resolve(import.meta.dirname, "../..");
 
 export const RICH_SRC = "crates/rich/src";
 export const RICH_GEN_TS = "apps/mac/ui/infra/rich.gen.ts";
+/** Where the types inside a `Wire<…>` come from: the contract generated from crates/protocol. */
+const CONTRACT_MODULE = "@vibevalley/protocol";
 export const RICH_GEN_HEADER = "// Generated from crates/rich/src (vpx scripts/gen/rich.ts). Do not edit.";
 
 export interface RustSourceFile {
@@ -476,7 +478,8 @@ class TypeMapper {
     this.local = local;
   }
 
-  ts(rustType: string, where: string): string {
+  /** `contract`: inside `Wire<…>`, where a named type is the generated contract type of the same name. */
+  ts(rustType: string, where: string, contract = false): string {
     const ty = rustType.trim().replace(/^&(?:'\w+\s*)?/u, "");
     const { head, args } = genericOf(ty);
     const arg = (k: number): string => {
@@ -484,12 +487,13 @@ class TypeMapper {
       if (a === undefined) throw new Error(`${where}: \`${rustType}\` is missing a type argument`);
       return a;
     };
-    if (head === "Option") return `${this.ts(arg(0), where)} | null`;
+    if (head === "Wire") return this.ts(arg(0), where, true);
+    if (head === "Option") return `${this.ts(arg(0), where, contract)} | null`;
     if (head === "Vec" || ty.startsWith("[")) {
-      const inner = this.ts(head === "Vec" ? arg(0) : ty.slice(1, -1), where);
+      const inner = this.ts(head === "Vec" ? arg(0) : ty.slice(1, -1), where, contract);
       return /[|&]/u.test(inner) ? `(${inner})[]` : `${inner}[]`;
     }
-    if (head === "Result") return this.ts(arg(0), where);
+    if (head === "Result") return this.ts(arg(0), where, contract);
     if (args.length > 0) throw new Error(`${where}: unsupported generic Rust type \`${rustType}\``);
     if (STRING_TYPES.has(head)) return "string";
     if (head === "bool") return "boolean";
@@ -503,6 +507,10 @@ class TypeMapper {
       return head;
     }
     if (this.local.has(head)) return head;
+    if (contract) {
+      this.use(CONTRACT_MODULE, head);
+      return head;
+    }
     throw new Error(`${where}: unsupported Rust type \`${rustType}\` (add it to EXTERNAL_TYPES or derive JsObject/PropEnum)`);
   }
 
@@ -601,7 +609,7 @@ export function renderRichGenTs(contract: RichContract): string {
   }
 
   const header = [RICH_GEN_HEADER, "/* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */"];
-  for (const module of ["nsh", "nsh/base"]) {
+  for (const module of ["nsh", "nsh/base", CONTRACT_MODULE]) {
     const names = types.imports.get(module);
     if (names && names.size > 0) header.push(`import type { ${[...names].toSorted(byCodeUnit).join(", ")} } from "${module}";`);
   }

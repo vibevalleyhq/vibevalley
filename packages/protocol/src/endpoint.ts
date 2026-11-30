@@ -38,12 +38,6 @@ export const EnvelopeSchema: z.ZodType<Envelope> = z.object({
   error: z.exactOptional(ApiErrorDetailSchema),
 });
 
-/** Wire envelope for successful JSON HTTP responses with no payload: `{ bizCode: 0, message: "ok" }`. */
-export const ApiVoidEnvelope = z.object({
-  bizCode: z.literal(0),
-  message: z.string(),
-});
-
 /** Wire envelope for successful JSON HTTP responses carrying `data`: `{ bizCode: 0, message: "ok", data }`. */
 export const apiSuccessEnvelope = <A, I>(data: z.ZodType<A, I>) =>
   z.object({

@@ -1,29 +1,17 @@
 import {
-  type BoardSlice,
-  type CollabSlice,
-  type FarmFrame,
-  type InboxSlice,
-  type OpsSlice,
   type Session,
   type SessionEvent,
   type SessionInteractionRequest,
   type SessionPermissionRequest,
-  type SessionsSlice,
   type SessionWatchEvent,
   type SliceKind,
   SliceKindValues,
+  type SliceMap,
 } from "../index";
 
 export type LinkState = "connecting" | "open" | "lost";
 
-export interface SliceMap {
-  readonly board: BoardSlice;
-  readonly sessions: SessionsSlice;
-  readonly collab: CollabSlice;
-  readonly inbox: InboxSlice;
-  readonly ops: OpsSlice;
-  readonly farm: FarmFrame;
-}
+export type { SliceMap };
 
 export interface SliceSubscriptionTransport {
   readonly slice: <K extends SliceKind>(kind: K, on: (data: SliceMap[K]) => void) => () => void;

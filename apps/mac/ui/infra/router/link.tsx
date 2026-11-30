@@ -1,6 +1,6 @@
 import { effect, split, untracked, View, type JSX, type ViewProps } from "nsh";
 
-import { hostApi } from "../bridge";
+import { api, background } from "../api";
 import { useLocation, useRouter } from "./context";
 import { internalUrl, linkHref } from "./history";
 
@@ -16,7 +16,7 @@ function follow(router: ReturnType<typeof useRouter>, href: string, replace: boo
     return;
   }
   const outside = linkHref(href, from);
-  if (outside !== undefined) void hostApi.openUrl(outside);
+  if (outside !== undefined) background(api.host.openUrl({ url: outside }));
 }
 
 export function Link(props: LinkProps) {

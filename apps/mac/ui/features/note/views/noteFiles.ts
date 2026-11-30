@@ -1,12 +1,11 @@
 import { effect, signal, untracked, type Accessor } from "nsh";
-import { z } from "zod";
 
 import type { NoteEvent, NoteFileContent, NoteFileDeleteResult, NoteFileMeta, NoteFileWriteItem, NoteFileWriteResult, NoteId } from "@vibevalley/protocol";
+import { noteId } from "@vibevalley/protocol/schema";
 
 import { api, reasonOf } from "../../../infra/api";
 import { saveFile } from "../../../infra/attachmentFile";
 import { followNote } from "../../../infra/gateway";
-import { transport } from "../../../infra/transport";
 
 function isTextMime(mime: string, path: string): boolean {
   if (mime.startsWith("text/") || mime === "application/json" || mime === "application/javascript" || mime === "image/svg+xml") return true;
@@ -109,7 +108,7 @@ export class NoteDirectoryClient {
 
   private startFollow() {
     this.stopFollow?.();
-    this.stopFollow = followNote(String(this.id), this.currentSeq, (ev) => {
+    this.stopFollow = followNote(noteId(String(this.id)), this.currentSeq, (ev) => {
       void this.handleEvent(ev);
     });
   }
@@ -260,13 +259,9 @@ function utf8ToBase64(text: string): string {
   return btoa(pieces.join(""));
 }
 
-const AttachmentPathData = z.object({ path: z.string() });
-
 export async function saveBase64File(filename: string, mime: string, base64: string): Promise<boolean> {
   const att = await api.attachment.create({ name: filename, type: mime, data: base64 });
-  const env = await transport().call("attachment.file", { id: att.id });
-  if (env.bizCode !== 0) throw new Error(env.message);
-  const file = AttachmentPathData.parse(env.data);
+  const file = await api.attachment.file({ id: att.id });
   const res = await saveFile(file.path, filename);
   return res.saved;
 }

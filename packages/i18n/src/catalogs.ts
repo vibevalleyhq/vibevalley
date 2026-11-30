@@ -64,7 +64,6 @@ export const catalogs = {
       },
       order: { invalid: "不是有效的顺序键", unordered: "顺序键 {a} 不在 {b} 前面" },
       greeting: "来啦！今天想种点什么？",
-      serverAnswered: "服务端答 {status}",
       seconds: "{n} 秒",
       minutes: "{n} 分钟",
       join: { labeled: "{label}：{text}", aside: "{text}（{aside}）", sentence: "{text}。", separator: "、" },
@@ -509,7 +508,6 @@ export const catalogs = {
       user: "你",
       orchestrator: "主助手",
       unreachable: "暂时连不上服务端，请等它恢复后重试。",
-      query: { invalidResponse: "返回的数据格式不符，已有的有效结果已保留。" },
       table: { empty: "暂无数据" },
       form: {
         invalid: "请检查这一项。",
@@ -4572,7 +4570,6 @@ export const catalogs = {
       },
       order: { invalid: "not a valid order key", unordered: "order key {a} is not before {b}" },
       greeting: "Hey there! What shall we grow today?",
-      serverAnswered: "the server answered {status}",
       seconds: "{n} s",
       minutes: "{n} min",
       join: { labeled: "{label}: {text}", aside: "{text} ({aside})", sentence: "{text}.", separator: ", " },
@@ -5030,7 +5027,6 @@ export const catalogs = {
       user: "Me",
       orchestrator: "Assistant",
       unreachable: "The server cannot be reached for now: try again when it is back.",
-      query: { invalidResponse: "The response does not match the expected data format. The last valid result has been kept." },
       table: { empty: "No rows" },
       form: {
         invalid: "Check this field.",
@@ -9256,7 +9252,6 @@ export interface Messages {
   "shared.repoHealthReason.stale_activity": undefined;
   "shared.repoHealthReason.stuck_issues": undefined;
   "shared.seconds": { readonly n: string | number };
-  "shared.serverAnswered": { readonly status: string | number };
   "shared.stage.asking": undefined;
   "shared.stage.canceled": undefined;
   "shared.stage.done": undefined;
@@ -9792,7 +9787,6 @@ export interface Messages {
   "web.base.place.workspace.hint": undefined;
   "web.base.place.workspace.name": undefined;
   "web.base.play": undefined;
-  "web.base.query.invalidResponse": undefined;
   "web.base.rail": undefined;
   "web.base.reading": undefined;
   "web.base.rich.copied": undefined;

@@ -159,6 +159,14 @@ export const AttachmentImportPathInput = z.object({
   name: z.exactOptional(z.string()),
   mime: z.exactOptional(z.string()),
 }) satisfies Codec<T.AttachmentImportPathInput>;
+export const AttachmentFileInput = z.object({
+  id: z.string(),
+}) satisfies Codec<T.AttachmentFileInput>;
+export const AttachmentFile = z.object({
+  path: z.string(),
+  type: z.string(),
+  name: z.string(),
+}) satisfies Codec<T.AttachmentFile>;
 export const MessageKind = z.enum(T.MessageKindValues) satisfies Codec<T.MessageKind>;
 export const ChannelSummary = z.object({
   unreadTotal: z.number(),
@@ -2937,6 +2945,128 @@ export const HostFarmPhoneParams = z.object({
 export const HostDevToolsParams = z.object({
   detached: z.boolean(),
 }) satisfies Codec<T.HostDevToolsParams>;
+export const HostTitleBar = z.object({
+  top: z.number(),
+  left: z.number(),
+}) satisfies Codec<T.HostTitleBar>;
+export const HostCapability = z.enum(T.HostCapabilityValues) satisfies Codec<T.HostCapability>;
+export const HostIslandSettings = z.object({
+  islandEnabled: z.boolean(),
+  islandTriggerMode: HostIslandTriggerMode,
+  islandCompactStyle: HostIslandCompactStyle,
+  islandRedactDetails: z.boolean(),
+  islandAgentPolicies: z.record(z.string(), HostIslandAgentPolicy),
+}) satisfies Codec<T.HostIslandSettings>;
+export const HostInfo = z.object({
+  version: z.string(),
+  titleBar: HostTitleBar,
+  monoFont: z.string(),
+  monoFonts: z.array(z.string()),
+  terminalFontSize: z.number(),
+  uiFontSize: z.number(),
+  theme: HostThemeChoice,
+  motion: HostMotionChoice,
+  capabilities: z.array(HostCapability),
+  islandEnabled: z.boolean(),
+  islandTriggerMode: HostIslandTriggerMode,
+  islandCompactStyle: HostIslandCompactStyle,
+  islandRedactDetails: z.boolean(),
+  islandAgentPolicies: z.record(z.string(), HostIslandAgentPolicy),
+}) satisfies Codec<T.HostInfo>;
+export const HostFontSettings = z.object({
+  monoFont: z.string(),
+  terminalFontSize: z.number(),
+  uiFontSize: z.number(),
+}) satisfies Codec<T.HostFontSettings>;
+export const HostOpenedTerminal = z.object({
+  terminalId: z.string(),
+}) satisfies Codec<T.HostOpenedTerminal>;
+export const HostSavedFile = z.object({
+  saved: z.boolean(),
+}) satisfies Codec<T.HostSavedFile>;
+export const HostFileBytes = z.object({
+  data: z.string(),
+  type: z.string(),
+  name: z.string(),
+}) satisfies Codec<T.HostFileBytes>;
+export const HostAssetsDir = z.object({
+  path: z.string(),
+}) satisfies Codec<T.HostAssetsDir>;
+export const HostHex = z.object({
+  hex: z.string(),
+}) satisfies Codec<T.HostHex>;
+export const UpdateManual = z.enum(T.UpdateManualValues) satisfies Codec<T.UpdateManual>;
+export const UpdateFailureKind = z.enum(T.UpdateFailureKindValues) satisfies Codec<T.UpdateFailureKind>;
+export const UpdateState = z.discriminatedUnion("_tag", [z.object({
+  _tag: z.literal("disabled"),
+  version: z.string(),
+}), z.object({
+  _tag: z.literal("idle"),
+  version: z.string(),
+  checkedAt: z.exactOptional(z.number()),
+}), z.object({
+  _tag: z.literal("checking"),
+  version: z.string(),
+}), z.object({
+  _tag: z.literal("downloading"),
+  version: z.string(),
+  next: z.string(),
+  percent: z.number(),
+  downloadedBytes: z.number(),
+  totalBytes: z.number(),
+  speedBps: z.exactOptional(z.number()),
+}), z.object({
+  _tag: z.literal("verifying"),
+  version: z.string(),
+  next: z.string(),
+}), z.object({
+  _tag: z.literal("ready"),
+  version: z.string(),
+  next: z.string(),
+  notes: z.array(z.string()),
+  newFarm: z.boolean(),
+  page: z.string(),
+}), z.object({
+  _tag: z.literal("installing"),
+  version: z.string(),
+  next: z.string(),
+}), z.object({
+  _tag: z.literal("manual"),
+  version: z.string(),
+  next: z.string(),
+  why: UpdateManual,
+  page: z.string(),
+}), z.object({
+  _tag: z.literal("failed"),
+  version: z.string(),
+  why: z.string(),
+  kind: z.exactOptional(UpdateFailureKind),
+  page: z.exactOptional(z.string()),
+})]) satisfies Codec<T.UpdateState>;
+export const HostDevToolsVisibility = z.object({
+  visible: z.boolean(),
+}) satisfies Codec<T.HostDevToolsVisibility>;
+export const VdpUiBounds = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+}) satisfies Codec<T.VdpUiBounds>;
+export const VdpUiInspectAtResult = z.object({
+  hit: z.boolean(),
+  surface: z.exactOptional(z.string()),
+  testId: z.exactOptional(z.string()),
+  role: z.exactOptional(z.string()),
+  text: z.exactOptional(z.string()),
+  route: z.exactOptional(z.string()),
+  source: z.exactOptional(z.string()),
+  bounds: z.exactOptional(VdpUiBounds),
+}) satisfies Codec<T.VdpUiInspectAtResult>;
+export const HostInspectorFrame = z.object({
+  inspecting: z.boolean(),
+  selection: VdpUiInspectAtResult.nullable(),
+}) satisfies Codec<T.HostInspectorFrame>;
+export const HostFarmKey = z.enum(T.HostFarmKeyValues) satisfies Codec<T.HostFarmKey>;
 export const HostOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("host.info"),
 }), z.object({
@@ -3549,6 +3679,13 @@ export const MachineWireError = z.object({
   message: z.string(),
 }) satisfies Codec<T.MachineWireError>;
 export const MachineWireFrame = z.discriminatedUnion("type", [MachineHello, MachineHelloAck, MachineInventory, MachinePing, MachinePong, MachineSessionOpen, MachineSessionOpened, MachineSessionInput, MachineSessionAck, MachineSessionRespond, MachineSessionAttach, MachineSessionEvent, MachineSessionRecord, MachineMcpRequest, MachineMcpResponse, MachineAttachmentFetch, MachineAttachmentData, MachineWireError]) satisfies Codec<T.MachineWireFrame>;
+export const MediaInputFileInput = z.object({
+  id: z.string(),
+}) satisfies Codec<T.MediaInputFileInput>;
+export const MediaInputUploadFileInput = z.object({
+  id: z.string(),
+  path: z.string(),
+}) satisfies Codec<T.MediaInputUploadFileInput>;
 export const MediaAudioAccountRequest = z.object({
   id: z.string(),
   connection: z.string(),
@@ -6030,3 +6167,77 @@ export const VoiceGrant = z.object({
   channel: z.string(),
   uid: z.string(),
 }) satisfies Codec<T.VoiceGrant>;
+export const VdpEndpointInfo = z.object({
+  protocolVersion: z.string(),
+  pid: z.number(),
+  channel: z.string(),
+  appVersion: z.string(),
+  home: z.string(),
+  port: z.number(),
+  httpUrl: z.string(),
+  wsUrl: z.string(),
+  token: z.string(),
+  startedAt: z.number(),
+}) satisfies Codec<T.VdpEndpointInfo>;
+export const VdpUiGetTreeParams = z.object({
+  view: z.exactOptional(z.string()),
+  maxDepth: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpUiGetTreeParams>;
+export const VdpUiDumpLayoutParams = z.object({
+  view: z.exactOptional(z.string()),
+  maxDepth: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpUiDumpLayoutParams>;
+export const VdpUiQueryParams = z.object({
+  testId: z.exactOptional(z.string()),
+  text: z.exactOptional(z.string()),
+  role: z.exactOptional(z.string()),
+  view: z.exactOptional(z.string()),
+}) satisfies Codec<T.VdpUiQueryParams>;
+export const VdpUiPressParams = z.object({
+  testId: z.string(),
+  view: z.exactOptional(z.string()),
+}) satisfies Codec<T.VdpUiPressParams>;
+export const VdpUiWaitForParams = z.object({
+  testId: z.exactOptional(z.string()),
+  text: z.exactOptional(z.string()),
+  view: z.exactOptional(z.string()),
+  timeoutMs: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpUiWaitForParams>;
+export const VdpCallResult = z.unknown() satisfies Codec<T.VdpCallResult>;
+export const VdpUiCall = z.discriminatedUnion("method", [z.object({
+  method: z.literal("UI.getTree"),
+  params: VdpUiGetTreeParams,
+}), z.object({
+  method: z.literal("UI.dumpLayout"),
+  params: VdpUiDumpLayoutParams,
+}), z.object({
+  method: z.literal("UI.query"),
+  params: VdpUiQueryParams,
+}), z.object({
+  method: z.literal("UI.press"),
+  params: VdpUiPressParams,
+}), z.object({
+  method: z.literal("UI.waitFor"),
+  params: VdpUiWaitForParams,
+})]) satisfies Codec<T.VdpUiCall>;
+export const VdpUiRequest = z.intersection(z.object({
+  reqId: z.string(),
+}), z.discriminatedUnion("method", [z.object({
+  method: z.literal("UI.getTree"),
+  params: VdpUiGetTreeParams,
+}), z.object({
+  method: z.literal("UI.dumpLayout"),
+  params: VdpUiDumpLayoutParams,
+}), z.object({
+  method: z.literal("UI.query"),
+  params: VdpUiQueryParams,
+}), z.object({
+  method: z.literal("UI.press"),
+  params: VdpUiPressParams,
+}), z.object({
+  method: z.literal("UI.waitFor"),
+  params: VdpUiWaitForParams,
+})])) satisfies Codec<T.VdpUiRequest>;
+export const VdpUiConfig = z.object({
+  logEnabled: z.boolean(),
+}) satisfies Codec<T.VdpUiConfig>;

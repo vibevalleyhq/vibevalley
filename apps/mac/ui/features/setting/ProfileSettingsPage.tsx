@@ -12,9 +12,8 @@ import { Banner, Quiet } from "../../design/layout";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
-import { reasonOf } from "../../infra/api";
+import { api, reasonOf } from "../../infra/api";
 import { importLocalAttachment } from "../../infra/attachmentFile";
-import { hostApi } from "../../infra/bridge";
 import { ready, useSettings } from "../../infra/query";
 import { useSaveSettings } from "../../infra/settings";
 
@@ -119,11 +118,11 @@ function ProfileForm(props: { status: SettingsStatus }) {
     error.set(undefined);
     uploading.set(true);
     try {
-      const picked = await hostApi.pickFile();
-      if (picked.bizCode !== 0 || !picked.data) return;
-      const uploaded = await importLocalAttachment(picked.data.path, {
-        name: picked.data.name,
-        mime: picked.data.type,
+      const picked = await api.host.pickFile();
+      if (picked === null) return;
+      const uploaded = await importLocalAttachment(picked.path, {
+        name: picked.name,
+        mime: picked.type,
       });
       avatarAttachmentId.set(uploaded.id);
     } catch (err) {

@@ -165,11 +165,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -290,11 +305,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -438,11 +468,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -635,11 +680,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -702,11 +762,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -860,11 +935,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -927,10 +1017,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -1108,11 +1210,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -1175,10 +1292,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -1410,11 +1539,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -1477,10 +1621,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -1543,11 +1699,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 52,
             "priority": "medium",
@@ -1743,11 +1914,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -1810,10 +1996,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -1876,11 +2074,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 52,
             "priority": "medium",
@@ -2090,11 +2303,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -2157,10 +2385,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -2223,11 +2463,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 52,
             "priority": "medium",
@@ -2493,11 +2748,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -2560,10 +2830,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -2626,11 +2908,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 52,
             "priority": "medium",
@@ -2698,11 +2995,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 53,
             "priority": "high",
@@ -2941,11 +3253,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 54,
             "priority": "medium",
@@ -3004,11 +3331,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -3071,10 +3413,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -3137,11 +3491,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 52,
             "priority": "medium",
@@ -3209,11 +3578,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 53,
             "priority": "high",
@@ -3443,11 +3827,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 54,
             "priority": "medium",
@@ -3506,11 +3905,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_progress",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_progress",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 50,
             "priority": "medium",
@@ -3573,10 +3987,22 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 51,
             "priority": "high",
@@ -3639,11 +4065,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 52,
             "priority": "medium",
@@ -3711,11 +4152,26 @@
               "strength": "explicit"
             },
             "moves": [
-              "backlog",
-              "todo",
-              "in_review",
-              "done",
-              "canceled"
+              {
+                "to": "backlog",
+                "does": "track"
+              },
+              {
+                "to": "todo",
+                "does": "round"
+              },
+              {
+                "to": "in_review",
+                "does": "track"
+              },
+              {
+                "to": "done",
+                "does": "complete"
+              },
+              {
+                "to": "canceled",
+                "does": "cancel"
+              }
             ],
             "number": 53,
             "priority": "high",
@@ -3941,9 +4397,9 @@
         "who": "Helper w50",
         "words": {
           "body": "done",
-          "label": "\u7b49\u4f60\u770b",
-          "title": "Helper w50 \u505a\u5b8c\u4e86",
-          "tray": "Helper w50 \u505a\u5b8c\u4e86\uff0c\u7b49\u4f60\u770b"
+          "label": "等你看",
+          "title": "Helper w50 做完了",
+          "tray": "Helper w50 做完了，等你看"
         }
       },
       {
@@ -3964,9 +4420,9 @@
         "who": "Helper w51",
         "words": {
           "body": "no answer block",
-          "label": "\u6d3b\u6ca1\u505a\u6210",
-          "title": "Helper w51 \u6ca1\u505a\u6210",
-          "tray": "Helper w51 \u6ca1\u505a\u6210"
+          "label": "活没做成",
+          "title": "Helper w51 没做成",
+          "tray": "Helper w51 没做成"
         }
       }
     ],
@@ -3998,11 +4454,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_review",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "round"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "cancel"
+            }
           ],
           "number": 54,
           "priority": "medium",
@@ -4061,11 +4532,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_progress",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "round"
+            },
+            {
+              "to": "in_progress",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "cancel"
+            }
           ],
           "number": 50,
           "priority": "medium",
@@ -4128,10 +4614,22 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_review",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "round"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "canceled",
+              "does": "cancel"
+            }
           ],
           "number": 51,
           "priority": "high",
@@ -4194,11 +4692,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_review",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "round"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "cancel"
+            }
           ],
           "number": 52,
           "priority": "medium",
@@ -4266,11 +4779,26 @@
             "strength": "explicit"
           },
           "moves": [
-            "backlog",
-            "todo",
-            "in_review",
-            "done",
-            "canceled"
+            {
+              "to": "backlog",
+              "does": "track"
+            },
+            {
+              "to": "todo",
+              "does": "round"
+            },
+            {
+              "to": "in_review",
+              "does": "track"
+            },
+            {
+              "to": "done",
+              "does": "complete"
+            },
+            {
+              "to": "canceled",
+              "does": "cancel"
+            }
           ],
           "number": 53,
           "priority": "high",
@@ -4318,7 +4846,7 @@
           "phase": {
             "_tag": "done"
           },
-          "phaseText": "\u8fd9\u4e00\u8f6e\u505a\u5b8c\u4e86\uff0c\u7b49\u4f60\u770b",
+          "phaseText": "这一轮做完了，等你看",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4345,7 +4873,7 @@
           "phase": {
             "_tag": "done"
           },
-          "phaseText": "\u8fd9\u4e00\u8f6e\u505a\u5b8c\u4e86\uff0c\u7b49\u4f60\u770b",
+          "phaseText": "这一轮做完了，等你看",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4372,7 +4900,7 @@
           "phase": {
             "_tag": "resting"
           },
-          "phaseText": "\u6b47\u7740\uff08\u4e0a\u4e00\u8f6e\u5df2\u5b8c\u6210\uff09",
+          "phaseText": "歇着（上一轮已完成）",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4395,12 +4923,12 @@
             "_tag": "working",
             "doing": {
               "action": "run_command",
-              "actionText": "\u8dd1\u547d\u4ee4",
+              "actionText": "跑命令",
               "label": "vp test"
             },
             "since": 1794500000000
           },
-          "phaseText": "\u5728\u8dd1\u547d\u4ee4\uff1avp test",
+          "phaseText": "在跑命令：vp test",
           "policy": {
             "kind": "directCwd",
             "permissionMode": "bypass",
@@ -4616,14 +5144,14 @@
       "plots": {
         "i50": {
           "badge": {
-            "text": "\u53ef\u6536\u83b7",
+            "text": "可收获",
             "tone": "ripe"
           },
           "crop": "carrot"
         },
         "i51": {
           "badge": {
-            "text": "\u6709\u866b",
+            "text": "有虫",
             "tone": "bug"
           },
           "crop": "withered"
@@ -4633,7 +5161,7 @@
         },
         "i53": {
           "badge": {
-            "text": "\u9664\u8349\u4e2d 1",
+            "text": "除草中 1",
             "tone": "bug"
           },
           "crop": "weeds"

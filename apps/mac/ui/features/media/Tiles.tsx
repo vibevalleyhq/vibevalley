@@ -1,8 +1,7 @@
 import { computed, effect, Image, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type Note } from "@vibevalley/protocol";
-import type { NoteAppletInfo } from "@vibevalley/protocol/host";
+import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type Note, type NoteAppletInfo } from "@vibevalley/protocol";
 
 import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";

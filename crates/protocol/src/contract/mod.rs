@@ -82,5 +82,6 @@ pub(crate) fn ts_modules(cfg: &ts_rs::Config) -> Vec<crate::typescript::Module> 
         session::ts_module(cfg),
         setting::ts_module(cfg),
         voice::ts_module(cfg),
+        crate::vdp::ts_module(cfg),
     ]
 }

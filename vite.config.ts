@@ -25,6 +25,8 @@ export default defineConfig({
   run: {
     tasks: {
       "scripts:test": { command: "vp test run", cache: false },
+      // Acceptance for the Rust-first contract: generated, not hand-written; the bridge trusted; Zod only at the edge.
+      ssot: { command: "vpx scripts/audit/ssot.ts --full", cache: false },
       "docs:verify": [
         "vpx scripts/docs/skills.ts",
         "vpx scripts/docs/doc-links.ts",
@@ -304,8 +306,8 @@ export default defineConfig({
         rules: { "vibevalley/global-doors": "error" },
       },
       {
-        // The doors: what a page shares with the shell that hosts it, and QuickJS's polyfill surface.
-        files: ["packages/protocol/src/host.ts", "apps/mac/ui/infra/polyfill.ts"],
+        // The door: QuickJS's polyfill surface (what a page shares with its shell is generated `api.host.*`, not a global).
+        files: ["apps/mac/ui/infra/polyfill.ts"],
         rules: { "vibevalley/global-doors": ["error", { door: true }] },
       },
       {

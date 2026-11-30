@@ -2,15 +2,12 @@ import type { TextStyle } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { HostGitFileRow, HostGitPanelFrame, HostGitWorktree } from "@vibevalley/protocol";
-import { HostGitPanelFrame as HostGitPanelFrameSchema } from "@vibevalley/protocol/schema";
 
 export const autoDirection: TextStyle = { writingDirection: "auto" };
 
 export type GitRow = HostGitFileRow;
 export type GitWorktree = HostGitWorktree;
 export type GitFrame = HostGitPanelFrame;
-
-export const gitFrameSchema = HostGitPanelFrameSchema;
 
 export type GitTab = "changes" | "branches" | "commits";
 

@@ -338,6 +338,282 @@ export interface Handlers {
   readonly "game.shop.buy": (a: T.ShopPurchaseRequest) => Promise<T.FarmShopView>;
 }
 
+/** Each op's input and the data its success answers with (`undefined` where there is none). */
+export interface OpTypes {
+  readonly "agent.list": { readonly input: undefined; readonly result: T.Agent[] };
+  readonly "agent.validate": { readonly input: T.AgentValidateRequest; readonly result: T.AgentValidation[] };
+  readonly "agent.create": { readonly input: T.Agent; readonly result: T.Agent };
+  readonly "agent.update": { readonly input: T.Agent; readonly result: T.Agent };
+  readonly "agent.register": { readonly input: T.AgentRegisterInput; readonly result: T.Agent };
+  readonly "agent.delete": { readonly input: T.AgentDeleteInput; readonly result: undefined };
+  readonly "agent.previewDelete": { readonly input: T.AgentDeleteInput; readonly result: T.Preview };
+  readonly "agent.template.list": { readonly input: undefined; readonly result: T.AgentTemplate[] };
+  readonly "agent.template.install": { readonly input: T.AgentTemplateInstallInput; readonly result: T.Agent };
+  readonly "agent.template.update": { readonly input: T.AgentTemplateUpdateInput; readonly result: T.Agent };
+  readonly "agent.template.add": { readonly input: T.AgentTemplateAddInput; readonly result: T.AgentTemplate };
+  readonly "agent.template.delete": { readonly input: T.AgentDeleteInput; readonly result: undefined };
+  readonly "skill.list": { readonly input: undefined; readonly result: T.Skill[] };
+  readonly "skill.create": { readonly input: T.Skill; readonly result: T.Skill };
+  readonly "skill.update": { readonly input: T.Skill; readonly result: T.Skill };
+  readonly "skill.delete": { readonly input: T.SkillDeleteInput; readonly result: undefined };
+  readonly "runtime.list": { readonly input: undefined; readonly result: T.RuntimeInfo[] };
+  readonly "runtime.refresh": { readonly input: T.RuntimeRefreshInput; readonly result: T.RuntimeInfo };
+  readonly "runtime.setting.update": { readonly input: T.RuntimeSettingUpdateInput; readonly result: T.RuntimeInfo };
+  readonly "runtime.mcp.list": { readonly input: T.McpListInput; readonly result: T.McpListResult };
+  readonly "runtime.mcp.install": { readonly input: T.McpInstallInput; readonly result: T.McpHostInfo };
+  readonly "runtime.mcp.uninstall": { readonly input: T.McpUninstallInput; readonly result: T.McpHostInfo };
+  readonly "runtime.mcpServer.list": { readonly input: T.McpServerListInput; readonly result: T.McpServerListResult };
+  readonly "runtime.mcpServer.save": { readonly input: T.McpServerSaveInput; readonly result: T.McpServerListResult };
+  readonly "runtime.mcpServer.toggle": { readonly input: T.McpServerToggleInput; readonly result: T.McpServerListResult };
+  readonly "runtime.mcpServer.remove": { readonly input: T.McpServerRemoveInput; readonly result: T.McpServerListResult };
+  readonly "memory.list": { readonly input: T.MemoryListInput; readonly result: T.MemoryList };
+  readonly "memory.recall": { readonly input: T.MemoryRecallInput; readonly result: T.RecallPreview };
+  readonly "memory.create": { readonly input: T.MemoryCreateInput; readonly result: T.Memory };
+  readonly "memory.search": { readonly input: T.MemorySearchInput; readonly result: T.MemorySearch };
+  readonly "memory.delete": { readonly input: T.MemoryDeleteInput; readonly result: undefined };
+  readonly "memory.previewDelete": { readonly input: T.MemoryDeleteInput; readonly result: T.Preview };
+  readonly "repo.pr.submit": { readonly input: T.SubmitBranch; readonly result: T.BranchPublication };
+  readonly "github.get": { readonly input: undefined; readonly result: T.GitHubStatus };
+  readonly "github.refresh": { readonly input: undefined; readonly result: T.GitHubStatus };
+  readonly "repo.list": { readonly input: undefined; readonly result: T.RepoSummary[] };
+  readonly "repo.validate": { readonly input: T.NewRepo; readonly result: T.Validation };
+  readonly "repo.create": { readonly input: T.NewRepo; readonly result: T.RepoSummary };
+  readonly "repo.mount": { readonly input: T.MountRepo; readonly result: T.RepoSummary };
+  readonly "repo.unmount": { readonly input: T.RepoUnmountInput; readonly result: undefined };
+  readonly "repo.language.list": { readonly input: T.RepoLanguageListInput; readonly result: T.RepoLanguages };
+  readonly "repo.template.list": { readonly input: T.RepoTemplateListInput; readonly result: T.RepoTemplates };
+  readonly "repo.activity.get": { readonly input: T.RepoActivityGetInput; readonly result: T.RepoActivity };
+  readonly "session.stop": { readonly input: T.SessionStopInput; readonly result: undefined };
+  readonly "session.list": { readonly input: T.SessionListInput; readonly result: T.Session[] };
+  readonly "session.get": { readonly input: T.SessionGetInput; readonly result: T.Session };
+  readonly "session.event.list": { readonly input: T.SessionEventListInput; readonly result: T.SessionEventPage };
+  readonly "session.openWorkspace": { readonly input: T.SessionOpenWorkspaceInput; readonly result: T.SessionWorkspace };
+  readonly "session.closeWorkspace": { readonly input: T.SessionCloseWorkspaceInput; readonly result: undefined };
+  readonly "session.send": { readonly input: T.SessionSendInput; readonly result: T.Session };
+  readonly "session.respondPermission": { readonly input: T.SessionRespondPermissionInput; readonly result: undefined };
+  readonly "session.respondInteraction": { readonly input: T.SessionRespondInteractionInput; readonly result: undefined };
+  readonly "session.setConfig": { readonly input: T.SessionSetConfigInput; readonly result: T.SessionWorkspace };
+  readonly "session.childTranscript": { readonly input: T.SessionChildTranscriptInput; readonly result: T.SessionChildTranscript };
+  readonly "session.compact": { readonly input: T.SessionCompactInput; readonly result: T.SessionCompactResult };
+  readonly "session.runCode": { readonly input: T.SessionRunCodeInput; readonly result: T.SessionRunCodeResult };
+  readonly "session.eval.create": { readonly input: T.SessionEvalRequest; readonly result: T.SessionEval };
+  readonly "session.approval.list": { readonly input: T.SessionApprovalListInput; readonly result: T.SessionApproval[] };
+  readonly "session.approval.resolve": { readonly input: T.SessionApprovalResolveInput; readonly result: undefined };
+  readonly "issue.conversation.get": { readonly input: T.IssueConversationGetInput; readonly result: string | null };
+  readonly "issue.comment.create": { readonly input: T.IssueCommentCreateInput; readonly result: T.Applied };
+  readonly "issue.diff.get": { readonly input: T.IssueDiffGetInput; readonly result: T.Changes };
+  readonly "issue.history.list": { readonly input: undefined; readonly result: T.IssueHistory[] };
+  readonly "issue.list": { readonly input: T.IssueFilter; readonly result: T.Issue[] };
+  readonly "issue.review": { readonly input: T.IssueReviewInput; readonly result: T.Issue };
+  readonly "issue.split": { readonly input: T.IssueSplitInput; readonly result: string };
+  readonly "issue.get": { readonly input: T.IssueGetInput; readonly result: T.Issue };
+  readonly "issue.run.list": { readonly input: T.IssueRunListInput; readonly result: T.Run[] };
+  readonly "issue.timeline.get": { readonly input: T.IssueTimelineGetInput; readonly result: T.IssueTimeline };
+  readonly "issue.create": { readonly input: T.IssueRequest; readonly result: T.AppliedIssue };
+  readonly "issue.update": { readonly input: T.IssueUpdateInput; readonly result: T.AppliedIssue };
+  readonly "issue.delete": { readonly input: T.IssueDeleteInput; readonly result: undefined };
+  readonly "issue.previewDelete": { readonly input: T.IssueDeleteInput; readonly result: T.Preview };
+  readonly "issue.status.update": { readonly input: T.IssueStatusUpdateInput; readonly result: T.AppliedIssue };
+  readonly "issue.status.previewUpdate": { readonly input: T.IssueStatusUpdateInput; readonly result: T.Preview };
+  readonly "issue.refine": { readonly input: T.IssueRefineInput; readonly result: T.Issue };
+  readonly "issue.retro.get": { readonly input: T.IssueRetroGetInput; readonly result: T.IssueRetroReport };
+  readonly "issue.digest.get": { readonly input: T.IssueDigestGetInput; readonly result: T.MorningDigest };
+  readonly "issue.triage.list": { readonly input: undefined; readonly result: T.BacklogTriageSuggestion[] };
+  readonly "issue.triage.suggest": { readonly input: T.BacklogTriageSuggestInput; readonly result: T.BacklogTriageSuggestion };
+  readonly "issue.triage.confirm": { readonly input: T.BacklogTriageConfirmInput; readonly result: T.AppliedIssue };
+  readonly "issue.triage.dismiss": { readonly input: T.BacklogTriageDismissInput; readonly result: undefined };
+  readonly "cron.create": { readonly input: T.CronRequest; readonly result: T.Cron };
+  readonly "cron.list": { readonly input: undefined; readonly result: T.Cron[] };
+  readonly "cron.update": { readonly input: T.CronUpdateInput; readonly result: undefined };
+  readonly "cron.delete": { readonly input: T.CronDeleteInput; readonly result: undefined };
+  readonly "cron.previewDelete": { readonly input: T.CronDeleteInput; readonly result: T.Preview };
+  readonly "channel.message.send": { readonly input: T.SayRequest; readonly result: undefined };
+  readonly "channel.create": { readonly input: T.ChannelRequest; readonly result: string };
+  readonly "channel.update": { readonly input: T.ChannelUpdateInput; readonly result: undefined };
+  readonly "channel.message.list": { readonly input: T.ChannelMessageListInput; readonly result: T.ChatMessage[] };
+  readonly "channel.markRead": { readonly input: T.ChannelMarkReadInput; readonly result: undefined };
+  readonly "channel.message.update": { readonly input: T.MessageEdit; readonly result: T.ChatMessage };
+  readonly "channel.message.delete": { readonly input: T.ChannelMessageDeleteInput; readonly result: undefined };
+  readonly "channel.message.previewDelete": { readonly input: T.ChannelMessageDeleteInput; readonly result: T.Preview };
+  readonly "channel.message.search": { readonly input: T.MessageSearch; readonly result: T.MessageHit[] };
+  readonly "channel.reaction.set": { readonly input: T.ReactionSet; readonly result: T.ChatMessage };
+  readonly "channel.pin.set": { readonly input: T.ChannelPinSetInput; readonly result: T.ChatMessage };
+  readonly "channel.pin.list": { readonly input: T.ChannelPinListInput; readonly result: T.ChatMessage[] };
+  readonly "channel.thread.create": { readonly input: T.ChannelThreadCreateInput; readonly result: string };
+  readonly "channel.archive.set": { readonly input: T.OnSet; readonly result: undefined };
+  readonly "channel.delete": { readonly input: T.ChannelPinListInput; readonly result: undefined };
+  readonly "channel.previewDelete": { readonly input: T.ChannelPinListInput; readonly result: T.Preview };
+  readonly "channel.direct.create": { readonly input: T.ChannelDirectCreateInput; readonly result: string };
+  readonly "channel.notify.set": { readonly input: T.NotifyRequest; readonly result: undefined };
+  readonly "channel.markUnread": { readonly input: T.ChannelMarkUnreadInput; readonly result: undefined };
+  readonly "channel.list": { readonly input: undefined; readonly result: T.Channel[] };
+  readonly "channel.unread.list": { readonly input: undefined; readonly result: T.ChannelUnread[] };
+  readonly "connector.login": { readonly input: T.ConnectorLoginInput; readonly result: T.ConnectorStatus };
+  readonly "connector.verify": { readonly input: T.ConnectorVerifyInput; readonly result: T.ConnectorStatus };
+  readonly "connector.logout": { readonly input: T.ConnectorLogoutInput; readonly result: T.ConnectorStatus };
+  readonly "connector.channel.set": { readonly input: T.ConnectorChannelSetInput; readonly result: T.ConnectorStatus };
+  readonly "media.dialogue.create": { readonly input: T.MediaSpeakersRequest; readonly result: T.MediaAudioJob };
+  readonly "media.voiceDesign.create": { readonly input: T.MediaVoiceDesignRequest; readonly result: T.MediaAudioJob };
+  readonly "media.clone.create": { readonly input: T.MediaCloneRequest; readonly result: T.MediaAudioJob };
+  readonly "media.transcription.create": { readonly input: T.MediaTranscriptionRequest; readonly result: T.MediaAudioJob };
+  readonly "media.audio.resume": { readonly input: T.MediaJobRequest; readonly result: T.MediaAudioJob };
+  readonly "media.audio.previewCleanup": { readonly input: T.MediaJobRequest; readonly result: T.Preview };
+  readonly "media.audio.cleanup": { readonly input: T.MediaJobRequest; readonly result: T.MediaAudioJob };
+  readonly "media.input.create": { readonly input: T.MediaInputRequest; readonly result: T.MediaInput };
+  readonly "media.input.adopt": { readonly input: T.MediaInputAdoptInput; readonly result: T.MediaInput };
+  readonly "media.input.list": { readonly input: undefined; readonly result: T.MediaInput[] };
+  readonly "media.input.delete": { readonly input: T.MediaJobRequest; readonly result: undefined };
+  readonly "media.input.previewDelete": { readonly input: T.MediaJobRequest; readonly result: T.Preview };
+  readonly "media.image.create": { readonly input: T.MediaImageRequest; readonly result: T.MediaImageJob };
+  readonly "media.understanding.create": { readonly input: T.MediaUnderstandingRequest; readonly result: T.MediaUnderstandingJob };
+  readonly "media.understanding.authorize": { readonly input: T.MediaUnderstandingAuthorizationRequest; readonly result: T.MediaUnderstandingJob };
+  readonly "media.understanding.start": { readonly input: T.MediaJobRequest; readonly result: T.MediaUnderstandingJob };
+  readonly "media.speech.create": { readonly input: T.MediaSpeechRequest; readonly result: T.MediaSpeechJob };
+  readonly "media.speech.resume": { readonly input: T.MediaJobRequest; readonly result: T.MediaSpeechJob };
+  readonly "media.understanding.cleanup": { readonly input: T.MediaJobRequest; readonly result: T.MediaUnderstandingJob };
+  readonly "media.job.get": { readonly input: T.MediaJobRequest; readonly result: T.MediaJob };
+  readonly "media.job.cancel": { readonly input: T.MediaJobRequest; readonly result: T.MediaJob };
+  readonly "media.job.previewRelease": { readonly input: T.MediaJobRequest; readonly result: T.Preview };
+  readonly "media.job.release": { readonly input: T.MediaJobRequest; readonly result: T.MediaJob };
+  readonly "media.job.download": { readonly input: T.MediaJobRequest; readonly result: T.MediaJob };
+  readonly "media.job.list": { readonly input: undefined; readonly result: T.MediaJob[] };
+  readonly "library.item.list": { readonly input: T.LibraryListRequest; readonly result: T.LibraryItems };
+  readonly "library.item.add": { readonly input: T.LibraryAddRequest; readonly result: T.LibraryItem };
+  readonly "library.item.delete": { readonly input: T.LibraryItemDeleteInput; readonly result: undefined };
+  readonly "library.item.previewDelete": { readonly input: T.LibraryItemDeleteInput; readonly result: T.Preview };
+  readonly "voice.moss.verify": { readonly input: undefined; readonly result: T.Validation };
+  readonly "note.list": { readonly input: T.NoteListRequest; readonly result: T.Note[] };
+  readonly "note.get": { readonly input: T.NoteGetInput; readonly result: T.Note };
+  readonly "note.content.get": { readonly input: T.NoteReadRequest; readonly result: T.NoteContent };
+  readonly "note.create": { readonly input: T.NoteRequest; readonly result: T.Note };
+  readonly "note.version.create": { readonly input: T.NoteVersionRequest; readonly result: T.Note };
+  readonly "note.update": { readonly input: T.NoteUpdateRequest; readonly result: T.Note };
+  readonly "note.delete": { readonly input: T.NoteDeleteInput; readonly result: undefined };
+  readonly "note.previewDelete": { readonly input: T.NoteDeleteInput; readonly result: T.Preview };
+  readonly "note.tree.move": { readonly input: T.NoteTreeMoveRequest; readonly result: T.Note };
+  readonly "note.link.list": { readonly input: T.EntityLinkListRequest; readonly result: T.EntityLinkListResult };
+  readonly "entity.link.list": { readonly input: T.EntityLinkListRequest; readonly result: T.EntityLinkListResult };
+  readonly "entity.link.upsert": { readonly input: T.EntityLinkUpsertRequest; readonly result: T.EntityLink };
+  readonly "entity.link.delete": { readonly input: T.EntityLinkDeleteRequest; readonly result: undefined };
+  readonly "note.doc.view": { readonly input: T.NoteDocViewRequest; readonly result: T.DocView };
+  readonly "note.doc.appendBlock": { readonly input: T.NoteDocAppendBlockRequest; readonly result: T.DocView };
+  readonly "note.doc.applyOps": { readonly input: T.NoteDocApplyOpsRequest; readonly result: T.DocView };
+  readonly "note.base.view": { readonly input: T.BaseViewRequest; readonly result: T.BaseViewSnapshot };
+  readonly "note.base.upsertRow": { readonly input: T.BaseUpsertRowRequest; readonly result: T.BaseViewSnapshot };
+  readonly "note.base.create": { readonly input: T.BaseCreateRequest; readonly result: T.BaseCreateResult };
+  readonly "note.base.mutateColumn": { readonly input: T.BaseColumnMutateRequest; readonly result: T.BaseViewSnapshot };
+  readonly "note.base.mutateView": { readonly input: T.BaseViewMutateRequest; readonly result: T.BaseViewSnapshot };
+  readonly "note.base.mutateRow": { readonly input: T.BaseRowMutateRequest; readonly result: T.BaseViewSnapshot };
+  readonly "note.base.runAgentColumn": { readonly input: T.BaseRunAgentColumnRequest; readonly result: T.BaseRunAgentColumnResult };
+  readonly "note.annotation.upsert": { readonly input: T.NoteAnnotationUpsertRequest; readonly result: T.NoteAnnotationMutationResult };
+  readonly "note.annotation.delete": { readonly input: T.NoteAnnotationDeleteRequest; readonly result: T.NoteAnnotationMutationResult };
+  readonly "note.base.syncReview": { readonly input: T.NoteReviewSyncRequest; readonly result: T.NoteReviewSyncResult };
+  readonly "note.type.list": { readonly input: undefined; readonly result: T.NoteTypeInfo[] };
+  readonly "note.type.read": { readonly input: T.NoteTypeReadRequest; readonly result: T.NoteTypeGuide };
+  readonly "note.file.list": { readonly input: T.NoteFileListRequest; readonly result: T.NoteFileListResult };
+  readonly "note.file.get": { readonly input: T.NoteFileGetRequest; readonly result: T.NoteFileContent };
+  readonly "note.file.write": { readonly input: T.NoteFileWriteRequest; readonly result: T.NoteFileWriteResult };
+  readonly "note.file.delete": { readonly input: T.NoteFileDeleteRequest; readonly result: T.NoteFileDeleteResult };
+  readonly "note.suggestion.list": { readonly input: T.NoteSuggestionListInput; readonly result: T.Suggestion[] };
+  readonly "note.suggestion.create": { readonly input: T.NoteSuggestionCreateInput; readonly result: T.Suggestion };
+  readonly "note.suggestion.accept": { readonly input: T.NoteSuggestionAcceptInput; readonly result: T.Suggestion };
+  readonly "note.suggestion.reject": { readonly input: T.NoteSuggestionAcceptInput; readonly result: T.Suggestion };
+  readonly "note.presence.update": { readonly input: T.NotePresenceUpdateRequest; readonly result: undefined };
+  readonly "note.history.list": { readonly input: T.NoteHistoryListRequest; readonly result: T.NoteHistoryEntry[] };
+  readonly "note.history.preview": { readonly input: T.NoteHistoryPreviewRequest; readonly result: T.NoteHistoryPreviewResult };
+  readonly "note.history.restore": { readonly input: T.NoteHistoryRestoreRequest; readonly result: T.Note };
+  readonly "note.history.fork": { readonly input: T.NoteHistoryForkRequest; readonly result: T.Note };
+  readonly "note.history.undoOrigin": { readonly input: T.NoteHistoryUndoOriginRequest; readonly result: T.Note };
+  readonly "note.history.compact": { readonly input: T.NoteHistoryCompactRequest; readonly result: T.Note };
+  readonly "note.collab.export": { readonly input: T.NoteCollabExportRequest; readonly result: T.NoteCollabExportResult };
+  readonly "note.collab.import": { readonly input: T.NoteCollabImportRequest; readonly result: T.NoteCollabImportResult };
+  readonly "note.cover.set": { readonly input: T.NoteCoverSetRequest; readonly result: T.NoteCover | null };
+  readonly "note.asset.import": { readonly input: T.NoteAssetImportRequest; readonly result: T.NoteAssetImportResult };
+  readonly "note.export.pdf": { readonly input: T.NoteExportPdfRequest; readonly result: T.NoteExportPdfResult };
+  readonly "note.embed.unfurl": { readonly input: T.NoteEmbedUnfurlRequest; readonly result: T.EmbedMeta };
+  readonly "provider.get": { readonly input: undefined; readonly result: T.ProviderStatus };
+  readonly "provider.update": { readonly input: T.ProviderUpdate; readonly result: T.ProviderStatus };
+  readonly "provider.verify": { readonly input: T.ProviderVerifyRequest; readonly result: T.ProviderStatus };
+  readonly "provider.voice.list": { readonly input: T.ProviderVoiceRequest; readonly result: T.ProviderVoiceListing };
+  readonly "setting.get": { readonly input: undefined; readonly result: T.SettingsStatus };
+  readonly "setting.validate": { readonly input: T.SettingsUpdate; readonly result: T.Validation };
+  readonly "setting.update": { readonly input: T.SettingsUpdate; readonly result: T.SettingsStatus };
+  readonly "attachment.create": { readonly input: T.AttachmentUpload; readonly result: T.Attachment };
+  readonly "attachment.importPath": { readonly input: T.AttachmentImportPathInput; readonly result: T.Attachment };
+  readonly "server.health.get": { readonly input: undefined; readonly result: T.Health };
+  readonly "debug.snapshot": { readonly input: undefined; readonly result: T.DebugSnapshot };
+  readonly "debug.timeline.list": { readonly input: T.DebugTimelineQuery; readonly result: T.DebugTimelinePage };
+  readonly "debug.timeline.clear": { readonly input: undefined; readonly result: undefined };
+  readonly "debug.trajectory.list": { readonly input: undefined; readonly result: T.DebugTrajectorySummary[] };
+  readonly "debug.trajectory.get": { readonly input: T.DebugTrajectoryGetRequest; readonly result: T.DebugTrajectoryDetail };
+  readonly "debug.trajectory.export": { readonly input: T.DebugTrajectoryExportRequest; readonly result: T.DebugTrajectoryExportResult };
+  readonly "debug.override.set": { readonly input: T.DebugOverrideConfig; readonly result: T.DebugOverrideConfig };
+  readonly "debug.bundle.export": { readonly input: undefined; readonly result: T.DebugBundleResult };
+  readonly "remote.status": { readonly input: undefined; readonly result: T.RemoteStatus };
+  readonly "remote.enable": { readonly input: T.RemoteEnableRequest; readonly result: T.RemoteStatus };
+  readonly "remote.disable": { readonly input: undefined; readonly result: T.RemoteStatus };
+  readonly "remote.pair.create": { readonly input: undefined; readonly result: T.RemotePairCode };
+  readonly "remote.pair.exchange": { readonly input: T.RemotePairExchangeRequest; readonly result: T.RemotePairExchangeResult };
+  readonly "remote.device.revoke": { readonly input: T.RemoteDeviceRevokeRequest; readonly result: undefined };
+  readonly "remote.whoami": { readonly input: undefined; readonly result: T.RemoteWhoami };
+  readonly "machine.list": { readonly input: undefined; readonly result: T.MachineInfo[] };
+  readonly "game.shop.list": { readonly input: undefined; readonly result: T.FarmShopView };
+  readonly "game.shop.buy": { readonly input: T.ShopPurchaseRequest; readonly result: T.FarmShopView };
+  readonly "media.input.file": { readonly input: T.MediaInputFileInput; readonly result: T.AttachmentFile };
+  readonly "media.input.uploadFile": { readonly input: T.MediaInputUploadFileInput; readonly result: T.MediaInput };
+  readonly "attachment.file": { readonly input: T.AttachmentFileInput; readonly result: T.AttachmentFile };
+  readonly "host.info": { readonly input: undefined; readonly result: T.HostInfo };
+  readonly "host.updateState": { readonly input: undefined; readonly result: T.UpdateState };
+  readonly "host.updateCheck": { readonly input: undefined; readonly result: T.UpdateState };
+  readonly "host.updateInstall": { readonly input: undefined; readonly result: undefined };
+  readonly "host.cliState": { readonly input: undefined; readonly result: T.HostCommandLineState };
+  readonly "host.cliInstall": { readonly input: undefined; readonly result: T.HostCommandLineState };
+  readonly "host.cliRemove": { readonly input: undefined; readonly result: T.HostCommandLineState };
+  readonly "host.font": { readonly input: T.HostFontPayload; readonly result: T.HostFontSettings };
+  readonly "host.notify": { readonly input: T.HostNotifyPayload; readonly result: undefined };
+  readonly "host.tray": { readonly input: T.HostTrayPayload; readonly result: undefined };
+  readonly "host.locale": { readonly input: T.Locale; readonly result: undefined };
+  readonly "host.reveal": { readonly input: string; readonly result: undefined };
+  readonly "host.theme": { readonly input: T.HostThemeChoice; readonly result: undefined };
+  readonly "host.motion": { readonly input: T.HostMotionChoice; readonly result: undefined };
+  readonly "host.island": { readonly input: T.HostIslandPayload; readonly result: T.HostIslandSettings };
+  readonly "host.opening": { readonly input: T.HostOpeningPayload; readonly result: undefined };
+  readonly "host.openTerminal": { readonly input: T.HostOpenTerminalPayload; readonly result: T.HostOpenedTerminal };
+  readonly "host.openUrl": { readonly input: T.HostOpenUrlPayload; readonly result: undefined };
+  readonly "host.openFile": { readonly input: T.HostOpenFilePayload; readonly result: undefined };
+  readonly "host.pickFile": { readonly input: undefined; readonly result: T.HostLocalFile | null };
+  readonly "host.pickFolder": { readonly input: undefined; readonly result: T.HostLocalFolder | null };
+  readonly "host.saveFile": { readonly input: T.HostSaveFilePayload; readonly result: T.HostSavedFile };
+  readonly "host.speechState": { readonly input: T.HostIdPayload; readonly result: T.HostSpeechAudioState };
+  readonly "host.speechStart": { readonly input: T.HostIdPayload; readonly result: T.HostSpeechAudioState };
+  readonly "host.speechStop": { readonly input: T.HostIdPayload; readonly result: T.HostSpeechAudioState };
+  readonly "host.asrState": { readonly input: T.HostIdPayload; readonly result: T.HostAsrState };
+  readonly "host.asrStart": { readonly input: T.HostIdPayload; readonly result: T.HostAsrState };
+  readonly "host.asrStop": { readonly input: T.HostIdPayload; readonly result: T.HostAsrState };
+  readonly "host.voiceState": { readonly input: T.HostIdPayload; readonly result: T.HostLiveVoiceState };
+  readonly "host.voiceStart": { readonly input: T.HostIdPayload; readonly result: T.HostLiveVoiceState };
+  readonly "host.voiceStop": { readonly input: T.HostIdPayload; readonly result: T.HostLiveVoiceState };
+  readonly "host.voiceMute": { readonly input: T.HostVoiceMutePayload; readonly result: T.HostLiveVoiceState };
+  readonly "host.playAudio": { readonly input: T.HostPlayAudioPayload; readonly result: undefined };
+  readonly "host.playSound": { readonly input: T.HostPlaySoundPayload; readonly result: undefined };
+  readonly "host.stopAudio": { readonly input: undefined; readonly result: undefined };
+  readonly "host.readFile": { readonly input: T.HostReadFilePayload; readonly result: T.HostFileBytes };
+  readonly "host.assetsDir": { readonly input: undefined; readonly result: T.HostAssetsDir };
+  readonly "host.sha256": { readonly input: T.HostSha256Payload; readonly result: T.HostHex };
+  readonly "host.randomBytes": { readonly input: T.HostRandomBytesPayload; readonly result: T.HostHex };
+  readonly "host.qr": { readonly input: T.HostQrPayload; readonly result: T.QrMatrix };
+  readonly "host.appletList": { readonly input: undefined; readonly result: T.NoteAppletInfo[] };
+  readonly "host.appletInstall": { readonly input: T.HostAppletInstallPayload; readonly result: T.NoteAppletInfo };
+  readonly "host.appletUninstall": { readonly input: T.HostAppletIdPayload; readonly result: T.AppletRemoveResult };
+  readonly "host.appletOpen": { readonly input: T.HostAppletIdPayload; readonly result: T.AppletOpenResult };
+  readonly "host.captureWebView": { readonly input: T.HostCaptureWebViewPayload; readonly result: T.HostCapturedImage | null };
+  readonly "host.vdpDiscover": { readonly input: T.HostVdpDiscoverPayload; readonly result: T.VdpEndpointInfo[] };
+  readonly "host.vdpCall": { readonly input: T.HostVdpCallPayload; readonly result: T.VdpCallResult };
+  readonly "host.connectionState": { readonly input: undefined; readonly result: T.DesktopConnectionSnapshot };
+  readonly "host.connectionSave": { readonly input: T.ConnectionSaveRequest; readonly result: T.DesktopConnectionSnapshot };
+  readonly "host.connectionReset": { readonly input: undefined; readonly result: T.DesktopConnectionSnapshot };
+}
+
 export const endpoints: readonly Endpoint[] = [
   { op: "agent.list", about: [], input: undefined, result: z.array(S.Agent), can: ["user", "remote"] },
   { op: "agent.validate", about: [], input: S.AgentValidateRequest, result: z.array(S.AgentValidation), can: ["user", "remote"] },
@@ -577,3 +853,51 @@ export const subscriptions = {
 } as const;
 
 export type SubscriptionName = keyof typeof subscriptions;
+
+/** Each subscription's payload and the event it then sends. */
+export interface SubscriptionTypes {
+  readonly "channel.follow": { readonly payload: T.ChannelFollowPayload; readonly event: T.ChannelEvent };
+  readonly "channel.reports": { readonly payload: T.ChannelReportsPayload; readonly event: T.ChannelEvent };
+  readonly "note.follow": { readonly payload: T.NoteFollowPayload; readonly event: T.NoteEvent };
+  readonly "note.suggestion.follow": { readonly payload: T.NoteSuggestionFollowPayload; readonly event: T.SuggestionEvent };
+  readonly "note.presence.follow": { readonly payload: T.NotePresenceFollowRequest; readonly event: T.NotePresenceEvent };
+  readonly "session.watch": { readonly payload: T.SessionWatchPayload; readonly event: T.SessionWatchEvent };
+  readonly "issue.watch": { readonly payload: T.IssueGetInput; readonly event: T.IssueWatch };
+}
+
+/** Each frame the native shell pushes to a hosted view (read as `frame:<name>`) and its data. */
+export interface HostFrameTypes {
+  /** The workspace rail: projects, their worktrees and tabs. */
+  readonly "rail": T.HostRailFrame;
+  /** The active project's file tree. */
+  readonly "files": T.HostFileTreeFrame;
+  /** The active project's Git panel. */
+  readonly "git": T.HostGitPanelFrame;
+  /** The command palette's mode, query and items. */
+  readonly "palette": T.HostPaletteFrame;
+  /** The farm phone's calls. */
+  readonly "calls": T.HostFarmCalls;
+  /** The farm phone was tapped open: how many taps so far. */
+  readonly "unfold": number;
+  /** Whether the docked devtools overlay is open. */
+  readonly "devtools_visible": T.HostDevToolsVisibility;
+  /** The devtools element picker. */
+  readonly "inspector": T.HostInspectorFrame;
+}
+
+/** Each event the native shell sends a hosted view, by name, and its data. */
+export interface HostEventTypes {
+  readonly "locale": T.Locale;
+  readonly "motion": T.HostMotionChoice;
+  /** The workbench should show this route. */
+  readonly "route": string;
+  /** A sound the farm asks the workbench to play. */
+  readonly "farm-sound": T.HostSoundName;
+  /** The repositories changed: read them again. */
+  readonly "repos-changed": null;
+  readonly "update_state": T.UpdateState;
+  readonly "farm-key-up": T.HostFarmKey;
+  /** A VDP UI request for the page's probe to answer. */
+  readonly "vdp_ui_req": T.VdpUiRequest;
+  readonly "vdp_ui_config": T.VdpUiConfig;
+}

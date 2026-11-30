@@ -30,7 +30,6 @@ import { useManagedWorkAgents, useWorkAgentReadiness } from "../../../infra/agen
 import { api, reasonOf } from "../../../infra/api";
 import { ago, shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
-import { hostApi } from "../../../infra/bridge";
 import { newIssueTitle } from "../../../infra/issueActions";
 import { ready, useQueryClient, useRepos } from "../../../infra/query";
 import { createEffect, createSignal, untrack } from "../../../infra/solid";
@@ -322,9 +321,8 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   });
 
   const mountLocalRepo = async () => {
-    const picked = await hostApi.pickFolder();
-    if (picked.bizCode !== 0 || !picked.data) return;
-    const folder = picked.data;
+    const folder = await api.host.pickFolder().catch(() => null);
+    if (!folder) return;
     try {
       const mounted = await api.repo.mount({ path: folder.path, ...(folder.git ? {} : { initGit: true }) });
       await queries.invalidate({ prefix: ["repos"] });

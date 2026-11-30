@@ -42,24 +42,7 @@ pub enum Stage {
     Alpha,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Manual {
-    Translocated,
-    DiskImage,
-    ReadOnly,
-    NoBuild,
-}
-
-impl Manual {
-    pub fn name(self) -> &'static str {
-        match self {
-            Manual::Translocated => "translocated",
-            Manual::DiskImage => "diskImage",
-            Manual::ReadOnly => "readOnly",
-            Manual::NoBuild => "noBuild",
-        }
-    }
-}
+pub use vibevalley_protocol::UpdateManual as Manual;
 
 fn parse_release(v: &str) -> Option<(semver::Version, Stage)> {
     let ver = semver::Version::parse(v).ok()?;

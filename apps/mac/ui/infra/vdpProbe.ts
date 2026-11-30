@@ -2,17 +2,11 @@
 // Completely inert (zero listeners, zero console hooks, zero timers) unless
 // the host explicitly enables VDP via `host.params.vdpEnabled === true`.
 import { cleanup, host, untracked, windowSize, type ViewRef } from "nsh";
-import { z } from "zod";
+
+import { type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiRequest } from "@vibevalley/protocol";
 
 import { readHostViewName } from "./hostParams";
 import { appHistory } from "./router";
-
-export interface VdpUiBounds {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
 
 export interface VdpUiNode {
   readonly testId: string;
@@ -62,46 +56,8 @@ interface VdpUiError {
   readonly message: string;
 }
 
-const VDP_ERR_INVALID_PARAMS = -32602;
 const VDP_ERR_UNAVAILABLE = -32000;
 const VDP_ERR_TIMEOUT = -32001;
-
-const VdpUiReqSchema = z.object({
-  type: z.exactOptional(z.literal("vdp_ui_req")),
-  reqId: z.string().min(1),
-  method: z.enum(["UI.getTree", "UI.dumpLayout", "UI.query", "UI.press", "UI.waitFor"]),
-  params: z.exactOptional(z.record(z.string(), z.unknown())),
-});
-
-const VdpUiConfigSchema = z.object({
-  type: z.exactOptional(z.literal("vdp_ui_config")),
-  logEnabled: z.boolean(),
-});
-
-const GetTreeParamsSchema = z.object({
-  view: z.exactOptional(z.string()),
-  maxDepth: z.exactOptional(z.number().int().min(0).max(32)),
-});
-
-const QueryParamsSchema = z.object({
-  testId: z.exactOptional(z.string()),
-  text: z.exactOptional(z.string()),
-  role: z.exactOptional(z.string()),
-  view: z.exactOptional(z.string()),
-});
-
-const PressParamsSchema = z.object({
-  testId: z.string().min(1),
-  view: z.exactOptional(z.string()),
-});
-
-const WaitForParamsSchema = z.object({
-  testId: z.exactOptional(z.string()),
-  text: z.exactOptional(z.string()),
-  role: z.exactOptional(z.string()),
-  view: z.exactOptional(z.string()),
-  timeoutMs: z.exactOptional(z.number().int().min(50).max(30_000)),
-});
 
 type ConsoleLevel = "log" | "info" | "warn" | "error" | "debug";
 const CONSOLE_LEVELS: readonly ConsoleLevel[] = ["log", "info", "warn", "error", "debug"];
@@ -344,13 +300,13 @@ export function VdpAnchor(props: {
   return null;
 }
 
-function listenDetached(event: string, listener: (payload: unknown) => void): () => void {
+function listenDetached<N extends keyof HostEventTypes>(event: N, listener: (data: HostEventTypes[N]) => void): () => void {
   let active = true;
   let off: (() => void) | undefined;
   queueMicrotask(() => {
     if (!active) return;
     off = host.on(event, (payload) => {
-      if (active) listener(payload);
+      if (active) listener(trustedHostEvent(event, payload));
     });
   });
   return () => {
@@ -739,20 +695,13 @@ export function installVdpProbe(options?: {
     }
   };
 
-  const handleRequest = async (raw: unknown) => {
-    const parsed = VdpUiReqSchema.safeParse(raw);
-    if (!parsed.success) return;
-    const { reqId, method, params = {} } = parsed.data;
-
+  const handleRequest = async (req: VdpUiRequest) => {
+    const { reqId } = req;
     try {
-      switch (method) {
+      switch (req.method) {
         case "UI.getTree": {
-          const p = GetTreeParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const maxDepth = p.data.maxDepth ?? 8;
+          const p = req.params;
+          const maxDepth = Math.min(p.maxDepth ?? 8, 32);
           const tree = await buildTree(view, maxDepth);
           const route = currentRouteFor(view);
           postResponse(reqId, {
@@ -764,12 +713,8 @@ export function installVdpProbe(options?: {
           return;
         }
         case "UI.dumpLayout": {
-          const p = GetTreeParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const maxDepth = p.data.maxDepth ?? 16;
+          const p = req.params;
+          const maxDepth = Math.min(p.maxDepth ?? 16, 32);
           const root = await buildLayoutTree(view, maxDepth);
           const route = currentRouteFor(view);
           postResponse(reqId, {
@@ -780,13 +725,9 @@ export function installVdpProbe(options?: {
           return;
         }
         case "UI.query": {
-          const p = QueryParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
+          const p = req.params;
           const { route, list } = await collectAllNodes(view);
-          const matched = list.filter((node) => matchesQuery(node, p.data));
+          const matched = list.filter((node) => matchesQuery(node, p));
           postResponse(reqId, {
             view,
             ...(route !== undefined ? { route } : {}),
@@ -796,18 +737,14 @@ export function installVdpProbe(options?: {
           return;
         }
         case "UI.press": {
-          const p = PressParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const reg = nodes.get(p.data.testId);
+          const p = req.params;
+          const reg = nodes.get(p.testId);
           if (!reg) {
-            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node not found: ${p.data.testId}` });
+            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node not found: ${p.testId}` });
             return;
           }
           if (typeof reg.onPress !== "function") {
-            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node is not pressable: ${p.data.testId}` });
+            postResponse(reqId, undefined, { code: VDP_ERR_UNAVAILABLE, message: `UI node is not pressable: ${p.testId}` });
             return;
           }
           const bounds = await measureRef(reg.getRef);
@@ -815,18 +752,14 @@ export function installVdpProbe(options?: {
           postResponse(reqId, {
             pressed: true,
             view,
-            testId: p.data.testId,
+            testId: p.testId,
             ...(bounds !== undefined ? { bounds } : {}),
           });
           return;
         }
         case "UI.waitFor": {
-          const p = WaitForParamsSchema.safeParse(params);
-          if (!p.success) {
-            postResponse(reqId, undefined, { code: VDP_ERR_INVALID_PARAMS, message: p.error.message });
-            return;
-          }
-          const timeoutMs = p.data.timeoutMs ?? 5_000;
+          const p = req.params;
+          const timeoutMs = Math.min(Math.max(p.timeoutMs ?? 5_000, 50), 30_000);
           const startedAt = Date.now();
           const check = async (): Promise<void> => {
             if (disposed) {
@@ -834,7 +767,7 @@ export function installVdpProbe(options?: {
               return;
             }
             const { list } = await collectAllNodes(view);
-            const matched = list.filter((node) => matchesQuery(node, p.data));
+            const matched = list.filter((node) => matchesQuery(node, p));
             const elapsedMs = Date.now() - startedAt;
             if (matched.length > 0) {
               postResponse(reqId, { view, matched: true, node: matched[0], elapsedMs });
@@ -864,13 +797,8 @@ export function installVdpProbe(options?: {
     }
   };
 
-  const offReq = listenDetached("vdp_ui_req", (payload) => {
-    void handleRequest(payload);
-  });
-  const offConfig = listenDetached("vdp_ui_config", (payload) => {
-    const parsed = VdpUiConfigSchema.safeParse(payload);
-    if (parsed.success) setLogEnabled(parsed.data.logEnabled);
-  });
+  const offReq = listenDetached("vdp_ui_req", (req) => void handleRequest(req));
+  const offConfig = listenDetached("vdp_ui_config", (config) => setLogEnabled(config.logEnabled));
 
   const dispose = () => {
     if (disposed) return;

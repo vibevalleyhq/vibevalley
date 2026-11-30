@@ -1,4 +1,5 @@
 use gpui::Context;
+use vibevalley_protocol::host_frames;
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::frames::{self, RailProject};
@@ -158,7 +159,7 @@ impl Shell {
         });
         if let Some(r) = rail {
             self.chrome.sidebar.update(cx, |v, cx| {
-                v.push("rail", r, cx);
+                v.push::<host_frames::Rail>(&r, cx);
             });
         }
         if inspector_ready
@@ -167,13 +168,13 @@ impl Shell {
         {
             slot.view.update(cx, |v, cx| {
                 if let Some(r) = inspector_rail {
-                    v.push("rail", r, cx);
+                    v.push::<host_frames::Rail>(&r, cx);
                 }
                 if let Some(f) = files {
-                    v.push("files", f, cx);
+                    v.push::<host_frames::Files>(&f, cx);
                 }
                 if let Some(g) = git {
-                    v.push("git", g, cx);
+                    v.push::<host_frames::Git>(&g, cx);
                 }
             });
         }

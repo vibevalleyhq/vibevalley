@@ -1,10 +1,8 @@
 import "../infra/polyfill";
 import { cleanup, computed, effect, ErrorBoundary, host, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
-import { z } from "zod";
 
 import { setLocale, t } from "@vibevalley/i18n";
-import type { InboxItem } from "@vibevalley/protocol";
-import { InboxSlice } from "@vibevalley/protocol/schema";
+import type { HostLiveVoiceState, InboxItem } from "@vibevalley/protocol";
 
 import { OrchestratorFace } from "../design/domain/Face";
 import { TextArea } from "../design/Field";
@@ -14,23 +12,15 @@ import { motionClass, motionEnter } from "../design/motion";
 import { Bubble } from "../design/Tip";
 import { api, newSendKey, reasonOf } from "../infra/api";
 import { useInterval } from "../infra/base/timer";
-import { callDecoded, frame } from "../infra/bridge";
+import { frame } from "../infra/bridge";
 import { useFollowed } from "../infra/channelFollow";
 import { useCollabSlice } from "../infra/frame";
-import { farmCallsSchema, readFarmPhoneParams, readHostLocale, type FarmCalls } from "../infra/hostParams";
+import { readFarmPhoneParams, readHostLocale, type FarmCalls } from "../infra/hostParams";
 import { Root } from "../infra/Root";
 import { GameIcon, GamePad, PhoneGame, type GameId } from "./PhoneGames";
 
 type Screen = "home" | "missed" | "log" | "orchestrator" | "games" | GameId;
 type Calls = FarmCalls;
-const activeCallPhases = InboxSlice.shape.call.exclude(["ending", "error"]);
-const voiceSchema = z.object({
-  phase: z.enum([...activeCallPhases.options, "stopping"]),
-  problem: z.string().nullable(),
-  heard: z.string(),
-  said: z.string(),
-});
-type Voice = z.infer<typeof voiceSchema>;
 const games = ["blocks", "sokoban", "dino", "bugs", "merge"] as const;
 const isGame = (screen: Screen): screen is GameId => games.some((g) => g === screen);
 const close = () => host.post("action", { type: "dismiss_farm_form" });
@@ -262,7 +252,7 @@ function Handset(props: { calls: () => Calls }) {
   const app = signal<Screen>("home");
   const unfolded = signal(readFarmPhoneParams().unfolded);
   const large = signal(false);
-  const activeCall = signal<Voice>({ phase: "idle", problem: null, heard: "", said: "" });
+  const activeCall = signal<HostLiveVoiceState>({ phase: "idle", muted: false, micLevel: 0, problem: null, heard: "", said: "" });
   const voiceId = crypto.randomUUID();
   const error = signal("");
   const clock = signal(new Date());
@@ -275,14 +265,9 @@ function Handset(props: { calls: () => Calls }) {
   };
   const chatOnly = () => unfolded() && props.calls().narrow;
   const active = () => activeCall().phase !== "idle";
-  const voice = async (op: "host.voiceState" | "host.voiceStart" | "host.voiceStop") => {
+  const voice = async (op: "voiceState" | "voiceStart" | "voiceStop") => {
     try {
-      const result = await callDecoded(op, { id: voiceId }, voiceSchema);
-      if (result.bizCode !== 0) {
-        error.set(result.message);
-        return;
-      }
-      if (result.data) activeCall.set(result.data);
+      activeCall.set(await api.host[op]({ id: voiceId }));
     } catch (e) {
       error.set(reasonOf(e));
     }
@@ -293,21 +278,21 @@ function Handset(props: { calls: () => Calls }) {
   useInterval(() => {
     if (active() && !poll) {
       poll = true;
-      void voice("host.voiceState").finally(() => (poll = false));
+      void voice("voiceState").finally(() => (poll = false));
     }
   }, 500);
   cleanup(() => {
     disposed = true;
-    if (active() || starting) void voice("host.voiceStop");
+    if (active() || starting) void voice("voiceStop");
   });
   const dial = async () => {
     app.set("orchestrator");
     unfolded.set(true);
     if (active() || starting) return;
     starting = true;
-    await voice("host.voiceStart");
+    await voice("voiceStart");
     starting = false;
-    if (disposed) await voice("host.voiceStop");
+    if (disposed) await voice("voiceStop");
   };
   const back = () => {
     if (ringing()) {
@@ -461,7 +446,7 @@ function Handset(props: { calls: () => Calls }) {
                           <Label tone={error() || activeCall().problem ? "error" : "muted"} class="text-center">
                             {error() || activeCall().problem || t(active() ? "web.farm.phone.phase.live" : "web.farm.phone.phase.idle")}
                           </Label>
-                          <Press selected={!active()} run={() => (active() ? void voice("host.voiceStop") : void dial())}>
+                          <Press selected={!active()} run={() => (active() ? void voice("voiceStop") : void dial())}>
                             {t(active() ? "web.farm.phone.hangUp" : "web.farm.phone.callOrchestrator")}
                           </Press>
                         </View>
@@ -529,7 +514,7 @@ function Handset(props: { calls: () => Calls }) {
 function FarmPhoneBody() {
   setLocale(readHostLocale());
   const initial = readFarmPhoneParams().calls;
-  const updates = frame("calls", farmCallsSchema);
+  const updates = frame("calls");
   const calls = () => updates() ?? initial;
   return (
     <Root>

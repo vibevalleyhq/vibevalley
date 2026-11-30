@@ -5,13 +5,13 @@ import { Button, ContextMenu, MenuItem, MenuSeparator, Tree } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { HostFileTreeFrame, HostTreeItem } from "@vibevalley/protocol";
-import { HostFileTreeFrame as HostFileTreeFrameSchema } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import { IconButton } from "../design/IconButton";
 import { motionClass } from "../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../design/Skeleton";
-import { act, hostApi } from "../infra/bridge";
+import { api, background } from "../infra/api";
+import { act } from "../infra/bridge";
 import { gitToneIconTone, gitToneTextClass, menuItemClass, menuPopupClass, menuSeparatorClass, PanelEmpty, SectionHead, ShellIconButton } from "./chrome";
 
 export type FileItem = HostTreeItem;
@@ -105,8 +105,6 @@ function isUnsupportedPreviewFile(path: string): boolean {
   if (dot <= 0 || dot === base.length - 1) return false;
   return UNSUPPORTED_PREVIEW_EXTENSIONS.has(base.slice(dot + 1).toLowerCase());
 }
-
-export const filesFrameSchema = HostFileTreeFrameSchema;
 
 function index(items: FileItem[], into: Map<string, FileItem>) {
   for (const i of items) {
@@ -248,7 +246,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                         testID="file-menu-open-default"
                         onSelect={() => {
                           unsupportedChoice.set(null);
-                          void hostApi.openFile(entry.id);
+                          background(api.host.openFile({ path: entry.id }));
                         }}
                         class={menuItemClass}
                       >
@@ -263,7 +261,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                       <Text class="text-xs text-ink">{t("web.shell.fileTree.copyAbsPath")}</Text>
                     </MenuItem>
                     <MenuSeparator class={menuSeparatorClass} />
-                    <MenuItem onSelect={() => void hostApi.reveal(entry.id)} class={menuItemClass}>
+                    <MenuItem onSelect={() => background(api.host.reveal(entry.id))} class={menuItemClass}>
                       <Text class="text-xs text-ink">{t("web.shell.fileTree.revealInFinder")}</Text>
                     </MenuItem>
                     <MenuItem onSelect={() => act({ type: "new_terminal_at", path: dirOf(entry.id, entry.folder) })} class={menuItemClass}>
@@ -300,7 +298,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
                 onPress={() => {
                   const target = choice().path;
                   unsupportedChoice.set(null);
-                  void hostApi.openFile(target);
+                  background(api.host.openFile({ path: target }));
                 }}
                 class={`h-7 flex-1 flex-row items-center justify-center gap-1.5 rounded-md bg-accent px-2 ${motionClass("transition-transform duration-120 ease-out")} hover:opacity-90 active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
               >

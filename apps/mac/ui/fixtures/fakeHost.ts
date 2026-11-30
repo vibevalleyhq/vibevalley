@@ -1,8 +1,7 @@
 // Replies queue until `pump` sends them: a handler cannot send while the app is posting.
 import type { OpenOptions } from "nsh/test";
 
-import { SliceKindValues, type SliceBundle, type SliceKind } from "@vibevalley/protocol";
-import type { AppletInstallInput, NoteAppletInfo } from "@vibevalley/protocol/host";
+import { SliceKindValues, type SliceBundle, type SliceKind, type HostAppletInstallPayload, type NoteAppletInfo } from "@vibevalley/protocol";
 
 import type { SliceMap } from "../infra/transport";
 
@@ -64,7 +63,7 @@ export function fakeHost(fixture: { state: SliceBundle; responses: Record<string
   const defaultHostAnswers: Record<string, (payload: unknown) => unknown> = {
     "host.appletList": () => [...installedApplets.values()],
     "host.appletInstall": (payload: unknown) => {
-      const input = payload as AppletInstallInput;
+      const input = payload as HostAppletInstallPayload;
       const slug = input.noteId.replace(/[^a-zA-Z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "") || "note";
       const info: NoteAppletInfo = {
         noteId: input.noteId,

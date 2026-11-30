@@ -1,8 +1,8 @@
 import { computed, host, setColorScheme, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
+import { HostMotionChoiceValues, type HostThemeChoice, HostThemeChoiceValues, VibeValleyApiError } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
-import { MotionChoiceValues, ThemeChoice, ThemeChoiceValues } from "@vibevalley/protocol/host";
 
 import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { Select } from "../../design/Field";
@@ -10,12 +10,11 @@ import type { IconName } from "../../design/icons";
 import { Banner } from "../../design/layout";
 import { applyMotion, chooseMotion, motionChoice } from "../../design/motion";
 import { Segmented } from "../../design/Segmented";
-import { reasonOf } from "../../infra/api";
-import { hostApi } from "../../infra/bridge";
+import { api, reasonOf } from "../../infra/api";
 import { currentHost } from "../../infra/host";
 import { prefsNow, ScaleValues, setScale, setTheme, usePrefs } from "../../infra/state/prefs";
 
-const themeIcon: Record<ThemeChoice, IconName> = { light: "themeLight", dark: "themeDark", system: "themeSystem" };
+const themeIcon: Record<HostThemeChoice, IconName> = { light: "themeLight", dark: "themeDark", system: "themeSystem" };
 
 export const defaultMonoFonts = [
   "Maple Mono NF CN",
@@ -122,7 +121,7 @@ export function buildMonoFontOptions(
   ];
 }
 
-const chooseTheme = (theme: ThemeChoice) => {
+const chooseTheme = (theme: HostThemeChoice) => {
   setTheme(theme);
   const hostTheme = currentHost().theme;
   if (hostTheme) hostTheme(theme);
@@ -154,35 +153,25 @@ export function AppearanceGroups() {
   const loadHostInfo = async () => {
     if (!host.available()) return;
     try {
-      const env = await hostApi.info();
-      if (env.bizCode !== 0) {
-        if (env.bizCode !== BizCode.RouteNotFound) {
-          error.set(env.message || t("web.setting.appearance.fontLoadFailed"));
-        }
-        return;
-      }
-      if (!env.data) return;
-      const parsedTheme = ThemeChoice.safeParse(env.data.theme);
-      if (parsedTheme.success && parsedTheme.data !== prefsNow().theme) setTheme(parsedTheme.data);
-      if (env.data.motion) applyMotion(env.data.motion);
-      const nextFont = env.data.monoFont?.trim() || monoFont() || defaultMonoFonts[0];
-      const nextFonts = Array.isArray(env.data.monoFonts) ? env.data.monoFonts : installedFonts();
-      const nextTermSize = typeof env.data.terminalFontSize === "number" ? Math.round(env.data.terminalFontSize) : termSize();
+      const info = await api.host.info();
+      if (info.theme !== prefsNow().theme) setTheme(info.theme);
+      applyMotion(info.motion);
+      const nextFont = info.monoFont.trim() || monoFont() || defaultMonoFonts[0];
+      const nextTermSize = Math.round(info.terminalFontSize);
       cachedHostFont = {
         monoFont: nextFont,
-        monoFonts: nextFonts,
+        monoFonts: info.monoFonts,
         terminalFontSize: nextTermSize,
       };
       monoFont.set(nextFont);
-      installedFonts.set(nextFonts);
+      installedFonts.set(info.monoFonts);
       termSize.set(nextTermSize);
-      if (typeof env.data.uiFontSize === "number") {
-        const pct = Math.round((env.data.uiFontSize / 13) * 100);
-        const closest = ScaleValues.reduce((best, cur) => (Math.abs(cur - pct) < Math.abs(best - pct) ? cur : best));
-        setScale(closest);
-      }
+      const pct = Math.round((info.uiFontSize / 13) * 100);
+      const closest = ScaleValues.reduce((best, cur) => (Math.abs(cur - pct) < Math.abs(best - pct) ? cur : best));
+      setScale(closest);
     } catch (err) {
-      error.set(reasonOf(err));
+      if (err instanceof VibeValleyApiError && err.bizCode === BizCode.RouteNotFound) return;
+      error.set(reasonOf(err) || t("web.setting.appearance.fontLoadFailed"));
     }
   };
 
@@ -192,14 +181,10 @@ export function AppearanceGroups() {
     error.set(undefined);
     if (!host.available()) return;
     try {
-      const env = await hostApi.font(patch);
-      if (env.bizCode !== 0) {
-        rollback();
-        error.set(env.message || t("web.setting.appearance.fontApplyFailed"));
-      }
+      await api.host.font(patch);
     } catch (err) {
       rollback();
-      error.set(reasonOf(err));
+      error.set(reasonOf(err) || t("web.setting.appearance.fontApplyFailed"));
     }
   };
 
@@ -219,7 +204,7 @@ export function AppearanceGroups() {
             label={t("web.setting.appearance.theme")}
             testid="theme"
             value={theme()}
-            options={ThemeChoiceValues.map((v) => ({ value: v, icon: themeIcon[v], label: t(`web.setting.appearance.themes.${v}`) }))}
+            options={HostThemeChoiceValues.map((v) => ({ value: v, icon: themeIcon[v], label: t(`web.setting.appearance.themes.${v}`) }))}
             onChange={chooseTheme}
           />
         </SettingRow>
@@ -228,7 +213,7 @@ export function AppearanceGroups() {
             label={t("web.setting.appearance.motion")}
             testid="motion"
             value={motionChoice()}
-            options={MotionChoiceValues.map((v) => ({ value: v, label: t(`web.setting.appearance.motionOption.${v}`) }))}
+            options={HostMotionChoiceValues.map((v) => ({ value: v, label: t(`web.setting.appearance.motionOption.${v}`) }))}
             onChange={chooseMotion}
           />
         </SettingRow>

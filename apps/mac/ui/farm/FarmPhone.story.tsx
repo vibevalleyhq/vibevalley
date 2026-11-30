@@ -4,7 +4,7 @@ import { host, mount } from "nsh";
 import "@vibevalley/i18n/catalogs";
 import type { FarmShopView } from "@vibevalley/protocol";
 
-import { setTransport } from "../infra/transport";
+import { setLink } from "../infra/transport";
 import { FarmForm } from "./FarmForm";
 import { FarmPhone } from "./FarmPhone";
 
@@ -82,7 +82,7 @@ const buildShopView = (): FarmShopView => {
   };
 };
 
-setTransport({
+setLink({
   call: (op, params) => {
     switch (op) {
       case "agent.list":

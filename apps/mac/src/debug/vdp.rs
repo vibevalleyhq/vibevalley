@@ -25,8 +25,8 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use vibevalley_protocol::home::{DebugEndpointGuard, write_debug_endpoint};
 use vibevalley_protocol::{
     SliceKind, VDP_PROTOCOL_VERSION, VdpAckResult, VdpBufferedEvent, VdpCommand, VdpEndpointInfo, VdpError, VdpEvent, VdpLayoutNode, VdpLogEntriesResult,
-    VdpNotification, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetAttachResult, VdpTargetListResult, VdpUiBounds, VdpUiDumpLayoutParams,
-    VdpUiDumpLayoutResult, VdpUiInspectAtResult, VdpUiNode, VdpVersionInfo,
+    VdpNotification, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetAttachResult, VdpTargetListResult, VdpUiBounds, VdpUiCall,
+    VdpUiDumpLayoutParams, VdpUiDumpLayoutResult, VdpUiInspectAtResult, VdpUiNode, VdpUiQueryParams, VdpUiRequest, VdpVersionInfo,
 };
 use vibevalley_server::gateway::bridge::{CallerContext, Server as BridgeServer};
 
@@ -69,9 +69,7 @@ pub(crate) enum GpuiCommand {
     },
     SendUiRequest {
         view: Option<String>,
-        req_id: String,
-        method: &'static str,
-        params: Value,
+        request: VdpUiRequest,
         reply: oneshot::Sender<Result<String, VdpError>>,
     },
     SetUiLogEnabled {
@@ -97,15 +95,14 @@ impl GpuiVdpDispatcher {
         self.tx.read().clone()
     }
 
-    async fn dispatch_ui(&self, view: Option<String>, method: &'static str, params: Value, timeout: Duration) -> Result<Value, VdpError> {
+    async fn dispatch_ui(&self, view: Option<String>, call: VdpUiCall, timeout: Duration) -> Result<Value, VdpError> {
         let req_id = uuid::Uuid::new_v4().to_string();
         let (resp_rx, mut guard) = ui_requests().register(req_id.clone());
         let (send_tx, send_rx) = oneshot::channel();
+        let method = call.method();
         let cmd = GpuiCommand::SendUiRequest {
             view,
-            req_id,
-            method,
-            params,
+            request: VdpUiRequest { req_id, call },
             reply: send_tx,
         };
         self.sender().send(cmd).map_err(|_| VdpError::unavailable("main window is closed"))?;
@@ -143,7 +140,9 @@ impl GpuiVdpDispatcher {
             candidates.push(native);
         }
         for (surface, ox, oy, _hosted) in hosted_views {
-            if let Ok(val) = self.dispatch_ui(Some(surface.clone()), "UI.query", json!({}), Duration::from_millis(900)).await
+            if let Ok(val) = self
+                .dispatch_ui(Some(surface.clone()), VdpUiCall::Query(VdpUiQueryParams::default()), Duration::from_millis(900))
+                .await
                 && let Some(nodes) = val.get("nodes").and_then(Value::as_array)
             {
                 for raw in nodes {
@@ -199,8 +198,10 @@ impl GpuiVdpDispatcher {
             if let Ok(val) = self
                 .dispatch_ui(
                     Some(surface.clone()),
-                    "UI.dumpLayout",
-                    json!({ "maxDepth": max_depth }),
+                    VdpUiCall::DumpLayout(VdpUiDumpLayoutParams {
+                        view: None,
+                        max_depth: Some(max_depth),
+                    }),
                     UI_REQUEST_DEFAULT_TIMEOUT,
                 )
                 .await
@@ -284,25 +285,21 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                 }
                 VdpCommand::UiGetTree(params) => {
                     let view = effective_ui_view(params.view.clone(), attached_target);
-                    let wire_params = serde_json::to_value(&params).unwrap_or_else(|_| json!({}));
-                    self.dispatch_ui(view, "UI.getTree", wire_params, UI_REQUEST_DEFAULT_TIMEOUT).await
+                    self.dispatch_ui(view, VdpUiCall::GetTree(params), UI_REQUEST_DEFAULT_TIMEOUT).await
                 }
                 VdpCommand::UiDumpLayout(params) => self.dispatch_dump_layout(params, attached_target).await,
                 VdpCommand::UiQuery(params) => {
                     let view = effective_ui_view(params.view.clone(), attached_target);
-                    let wire_params = serde_json::to_value(&params).unwrap_or_else(|_| json!({}));
-                    self.dispatch_ui(view, "UI.query", wire_params, UI_REQUEST_DEFAULT_TIMEOUT).await
+                    self.dispatch_ui(view, VdpUiCall::Query(params), UI_REQUEST_DEFAULT_TIMEOUT).await
                 }
                 VdpCommand::UiPress(params) => {
                     let view = effective_ui_view(params.view.clone(), attached_target);
-                    let wire_params = serde_json::to_value(&params).unwrap_or_else(|_| json!({}));
-                    self.dispatch_ui(view, "UI.press", wire_params, UI_REQUEST_DEFAULT_TIMEOUT).await
+                    self.dispatch_ui(view, VdpUiCall::Press(params), UI_REQUEST_DEFAULT_TIMEOUT).await
                 }
                 VdpCommand::UiWaitFor(params) => {
                     let view = effective_ui_view(params.view.clone(), attached_target);
                     let wait_ms = params.timeout_ms.unwrap_or(5_000).clamp(100, 30_000);
-                    let wire_params = serde_json::to_value(&params).unwrap_or_else(|_| json!({}));
-                    self.dispatch_ui(view, "UI.waitFor", wire_params, Duration::from_millis(wait_ms + 1_500)).await
+                    self.dispatch_ui(view, VdpUiCall::WaitFor(params), Duration::from_millis(wait_ms + 1_500)).await
                 }
                 VdpCommand::UiInspectAt(params) => self.dispatch_inspect_at(params.x, params.y).await,
                 other => {
@@ -382,16 +379,10 @@ pub(crate) fn spawn_gpui_command_loop(
                     let outcome = execute_on_gpui(&shell, command, window, cx);
                     let _ = reply.send(outcome);
                 }
-                GpuiCommand::SendUiRequest {
-                    view,
-                    req_id,
-                    method,
-                    params,
-                    reply,
-                } => {
+                GpuiCommand::SendUiRequest { view, request, reply } => {
                     let res = match executor::resolve_hosted_view(shell.read(cx), view.as_deref(), cx) {
                         Some((resolved_name, hosted)) => {
-                            hosted.read(cx).send_vdp_ui_req(&req_id, method, params, cx);
+                            hosted.read(cx).send_vdp_ui_req(&request, cx);
                             Ok(resolved_name)
                         }
                         None => Err(VdpError::unavailable(format!(

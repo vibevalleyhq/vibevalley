@@ -1,5 +1,4 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { DebugOverrideConfig, DebugSnapshot } from "@vibevalley/protocol";
@@ -45,31 +44,6 @@ function tabMeta(tab: DevToolsTab): { icon: IconName; label: string } {
   }
 }
 
-const devtoolsVisibleSchema = z.object({ visible: z.exactOptional(z.boolean()) });
-
-const inspectorBoundsSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
-});
-
-const inspectorSelectionSchema = z.object({
-  hit: z.boolean(),
-  surface: z.exactOptional(z.string()),
-  testId: z.exactOptional(z.string()),
-  role: z.exactOptional(z.string()),
-  text: z.exactOptional(z.string()),
-  route: z.exactOptional(z.string()),
-  source: z.exactOptional(z.string()),
-  bounds: z.exactOptional(inspectorBoundsSchema),
-});
-
-const inspectorFrameSchema = z.object({
-  inspecting: z.boolean(),
-  selection: z.exactOptional(inspectorSelectionSchema.nullable()),
-});
-
 function parseSourceLocation(source: string): { path: string; line?: number | undefined } {
   const trimmed = source.trim();
   const match = /^(.+?):(\d+)$/u.exec(trimmed);
@@ -92,8 +66,8 @@ export function DevToolsApp() {
   const trajectoryFocus = signal<TrajectoryJumpFocus | undefined>(undefined);
   let jumpSeq = 0;
 
-  const visibleFrame = frame("devtools_visible", devtoolsVisibleSchema);
-  const inspectorFrame = frame("inspector", inspectorFrameSchema);
+  const visibleFrame = frame("devtools_visible");
+  const inspectorFrame = frame("inspector");
   const visible = computed(() => visibleFrame()?.visible !== false);
   const inspecting = computed(() => inspectorFrame()?.inspecting === true);
   const inspected = computed(() => inspectorFrame()?.selection ?? undefined);

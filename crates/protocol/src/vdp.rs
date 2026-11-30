@@ -5,12 +5,15 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
+#[cfg(feature = "ts-gen")]
+use ts_rs::TS;
 
 /// Current VDP wire protocol version written to `$VIBEVALLEY_HOME/debug.json` and `/json/version`.
 pub const VDP_PROTOCOL_VERSION: &str = "1";
 
 /// Loopback discovery record written atomically with `0600` permissions to `$VIBEVALLEY_HOME/debug.json`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpEndpointInfo {
     pub protocol_version: String,
@@ -576,6 +579,8 @@ pub struct VdpInputResult {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VdpUiGetTreeParams {
     #[serde(default)]
@@ -586,6 +591,8 @@ pub struct VdpUiGetTreeParams {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VdpUiDumpLayoutParams {
     #[serde(default)]
@@ -639,6 +646,8 @@ pub struct VdpUiDumpLayoutResult {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VdpUiQueryParams {
     #[serde(default)]
@@ -653,6 +662,8 @@ pub struct VdpUiQueryParams {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VdpUiPressParams {
     pub test_id: String,
@@ -662,6 +673,8 @@ pub struct VdpUiPressParams {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VdpUiWaitForParams {
     #[serde(default)]
@@ -675,6 +688,7 @@ pub struct VdpUiWaitForParams {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpUiBounds {
     pub x: f32,
@@ -715,6 +729,8 @@ pub struct VdpUiInspectAtParams {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpUiInspectAtResult {
     pub hit: bool,
@@ -1234,6 +1250,61 @@ pub struct VdpPerfReport {
     pub long_tasks: Vec<VdpLongTaskSample>,
 }
 
+/// A VDP command's result as another process answered it (`host.vdpCall`): JSON from outside this process, whose shape
+/// depends on the command and is that process's to keep.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(transparent)]
+pub struct VdpCallResult(#[cfg_attr(feature = "ts-gen", ts(type = "unknown"))] pub serde_json::Value);
+
+/// A UI query the desktop VDP bus asks a page's probe to answer, told apart by `method`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(tag = "method", content = "params")]
+pub enum VdpUiCall {
+    #[serde(rename = "UI.getTree")]
+    GetTree(VdpUiGetTreeParams),
+    #[serde(rename = "UI.dumpLayout")]
+    DumpLayout(VdpUiDumpLayoutParams),
+    #[serde(rename = "UI.query")]
+    Query(VdpUiQueryParams),
+    #[serde(rename = "UI.press")]
+    Press(VdpUiPressParams),
+    #[serde(rename = "UI.waitFor")]
+    WaitFor(VdpUiWaitForParams),
+}
+
+impl VdpUiCall {
+    /// The VDP method it answers (`UI.query`, …).
+    pub fn method(&self) -> &'static str {
+        match self {
+            VdpUiCall::GetTree(_) => "UI.getTree",
+            VdpUiCall::DumpLayout(_) => "UI.dumpLayout",
+            VdpUiCall::Query(_) => "UI.query",
+            VdpUiCall::Press(_) => "UI.press",
+            VdpUiCall::WaitFor(_) => "UI.waitFor",
+        }
+    }
+}
+
+/// The `vdp_ui_req` event: a [`VdpUiCall`] and the id its answer comes back under.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct VdpUiRequest {
+    pub req_id: String,
+    #[serde(flatten)]
+    pub call: VdpUiCall,
+}
+
+/// The `vdp_ui_config` event: whether the page forwards its console to the VDP log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct VdpUiConfig {
+    pub log_enabled: bool,
+}
+
 /// UI probe response envelope posted from `vdpProbe.ts` to the desktop VDP bus.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1256,6 +1327,24 @@ pub enum VdpUiProbeError {
         #[serde(default)]
         message: Option<String>,
     },
+}
+
+#[cfg(feature = "ts-gen")]
+crate::typescript::module! {
+    "vdp";
+    types: [VdpEndpointInfo,
+    VdpUiBounds,
+    VdpUiInspectAtResult,
+    VdpUiGetTreeParams,
+    VdpUiDumpLayoutParams,
+    VdpUiQueryParams,
+    VdpUiPressParams,
+    VdpUiWaitForParams,
+    VdpCallResult,
+    VdpUiCall,
+    VdpUiRequest,
+    VdpUiConfig];
+    aliases: [];
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ import type { IconName } from "../../../design/icons";
 import { spelled } from "../../../infra/base/search";
 import type { QueryClient } from "../../../infra/query";
 import type { RouterController } from "../../../infra/router/context";
-import type { TemplateCategory } from "../../../infra/state/contentNav";
+import type { ContentTemplateCategory } from "../../../infra/state/contentNav";
 import { buildDocFromMarkdown } from "../html";
 import { noteHref, noteTypeIcon, noteTypeLabel } from "../NoteCard";
 import { createTypedNote } from "../store";
@@ -42,7 +42,7 @@ type TemplateItemKey = {
 interface TemplateBase {
   readonly id: string;
   readonly key: TemplateItemKey;
-  readonly category: Exclude<TemplateCategory, "recommended" | "engineering" | "apps">;
+  readonly category: Exclude<ContentTemplateCategory, "recommended" | "engineering" | "apps">;
   readonly recommended: boolean;
   readonly engineering?: boolean | undefined;
   readonly standaloneApp?: boolean | undefined;
@@ -93,7 +93,7 @@ const ContentTemplateSchema: z.ZodType<ContentTemplate> = z.discriminatedUnion("
   BaseSchema.extend({ kind: z.literal("ai"), makeTab: z.enum(["image", "speech", "audio"]), icon: IconNameSchema }),
 ]);
 
-export const TEMPLATE_CATEGORIES: readonly TemplateCategory[] = ["recommended", "apps", "engineering", "doc", "base", "canvas", "media", "ai"];
+export const TEMPLATE_CATEGORIES: readonly ContentTemplateCategory[] = ["recommended", "apps", "engineering", "doc", "base", "canvas", "media", "ai"];
 
 export const CONTENT_TEMPLATES: readonly ContentTemplate[] = z.array(ContentTemplateSchema).parse(rawCatalog);
 

@@ -188,9 +188,6 @@
   "user": "你",
   "orchestrator": "主助手",
   "unreachable": "暂时连不上服务端，请等它恢复后重试。",
-  "query": {
-    "invalidResponse": "返回的数据格式不符，已有的有效结果已保留。"
-  },
   "table": {
     "empty": "暂无数据"
   },

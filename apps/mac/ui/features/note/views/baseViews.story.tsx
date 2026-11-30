@@ -28,7 +28,7 @@ import { Button } from "../../../design/Button";
 import { createSlices, SlicesContext } from "../../../infra/frame";
 import { QueryProvider } from "../../../infra/query";
 import { pageRegistry, RegistryContext } from "../../../infra/state/atom";
-import { setTransport } from "../../../infra/transport";
+import { setLink } from "../../../infra/transport";
 import { CollabToolbar } from "../CollabToolbar";
 import { HistoryPanel } from "../HistoryPanel";
 import { NoteDirectoryView } from "../NoteDirectoryView";
@@ -398,7 +398,7 @@ const toMeta = (f: NoteFileContent): NoteFileMeta => ({
   updatedAt: f.updatedAt,
 });
 
-setTransport({
+setLink({
   call: async (op, payload) => {
     const p = (payload ?? {}) as Record<string, unknown>;
     if (op === "agent.list") {
@@ -498,8 +498,8 @@ setTransport({
   },
   slice: (kind, listener) => {
     queueMicrotask(() => {
-      if (kind === "sessions") (listener as (d: unknown) => void)({ seq: 1, sessions: [], machines: [] });
-      if (kind === "board") (listener as (d: unknown) => void)({ seq: 1, issues: ISSUES });
+      if (kind === "sessions") listener({ seq: 1, sessions: [], machines: [] });
+      if (kind === "board") listener({ seq: 1, issues: ISSUES });
     });
     return () => {};
   },

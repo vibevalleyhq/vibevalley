@@ -13,8 +13,9 @@ import { actionIcon, type IconName } from "../../design/icons";
 import { motionClass } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
+import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
-import { act, hostApi } from "../../infra/bridge";
+import { act } from "../../infra/bridge";
 import { richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
 import {
   extractToolTarget,
@@ -79,7 +80,7 @@ export function ChatMarkdown(props: {
     } else if (url.startsWith("file://")) {
       act({ type: "open_file_adjacent", path: decodeURI(url.slice("file://".length)) });
     } else {
-      void hostApi.openUrl(url);
+      background(api.host.openUrl({ url: url }));
     }
   };
   const handleGenUiAction = (event: VvGenUiActionEvent) => {

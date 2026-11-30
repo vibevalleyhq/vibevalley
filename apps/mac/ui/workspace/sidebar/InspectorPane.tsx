@@ -5,14 +5,13 @@ import { t } from "@vibevalley/i18n";
 
 import { motionClass } from "../../design/motion";
 import { act, frame } from "../../infra/bridge";
-import { FileTree, filesFrameSchema } from "../FileTree";
-import { GitPanel, gitFrameSchema, type GitTab } from "../GitPanel";
-import { railFrameSchema } from "./model";
+import { FileTree } from "../FileTree";
+import { GitPanel, type GitTab } from "../GitPanel";
 
 export function InspectorPane() {
-  const rail = frame("rail", railFrameSchema);
-  const files = frame("files", filesFrameSchema);
-  const git = frame("git", gitFrameSchema);
+  const rail = frame("rail");
+  const files = frame("files");
+  const git = frame("git");
   const gitTab = signal<GitTab>("changes");
 
   const panel = () => rail()?.panel ?? "files";

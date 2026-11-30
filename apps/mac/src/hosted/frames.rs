@@ -5,7 +5,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
 use vibevalley_files::{Entry, EntryKind, FuzzyMatch, SearchHit};
 use vibevalley_git::{Branch, Change, Commit, Status, Worktree};
 pub use vibevalley_protocol::HostPaletteMode as PaletteMode;
@@ -27,7 +26,7 @@ pub struct RailProject<'a> {
     pub tabs: Option<Vec<HostRailTab>>,
 }
 
-pub fn rail_frame(projects: &[RailProject<'_>], panel: HostPanel, inspector_open: Option<bool>) -> HostRailFrame {
+pub fn rail(projects: &[RailProject<'_>], panel: HostPanel, inspector_open: Option<bool>) -> HostRailFrame {
     let items: Vec<HostRailProject> = projects
         .iter()
         .enumerate()
@@ -51,10 +50,6 @@ pub fn rail_frame(projects: &[RailProject<'_>], panel: HostPanel, inspector_open
         panel,
         inspector_open,
     }
-}
-
-pub fn rail(projects: &[RailProject<'_>], panel: HostPanel, inspector_open: Option<bool>) -> Value {
-    serde_json::to_value(rail_frame(projects, panel, inspector_open)).expect("HostRailFrame serializes")
 }
 
 /// Up to two letters for a project tile: word starts, else the first two.
@@ -202,7 +197,7 @@ fn tree_items(state: &TreeState, dir: &Path, tones: &HashMap<PathBuf, &'static s
         .collect()
 }
 
-pub fn file_tree_frame(state: &TreeState, tones: &HashMap<PathBuf, &'static str>) -> HostFileTreeFrame {
+pub fn file_tree(state: &TreeState, tones: &HashMap<PathBuf, &'static str>) -> HostFileTreeFrame {
     HostFileTreeFrame {
         root: Some(state.root.to_string_lossy().into_owned()),
         name: Some(state.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
@@ -213,17 +208,12 @@ pub fn file_tree_frame(state: &TreeState, tones: &HashMap<PathBuf, &'static str>
     }
 }
 
-pub fn file_tree(state: &TreeState, tones: &HashMap<PathBuf, &'static str>) -> Value {
-    serde_json::to_value(file_tree_frame(state, tones)).expect("HostFileTreeFrame serializes")
-}
-
-pub fn empty_file_tree(loading: bool) -> Value {
-    serde_json::to_value(HostFileTreeFrame {
+pub fn empty_file_tree(loading: bool) -> HostFileTreeFrame {
+    HostFileTreeFrame {
         items: Vec::new(),
         loading: Some(loading),
         ..Default::default()
-    })
-    .expect("HostFileTreeFrame serializes")
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -246,7 +236,7 @@ pub struct GitView<'a> {
     pub busy: bool,
 }
 
-pub fn git_panel_frame(v: &GitView<'_>) -> HostGitPanelFrame {
+pub fn git_panel(v: &GitView<'_>) -> HostGitPanelFrame {
     let Some(status) = v.status else {
         return HostGitPanelFrame {
             repo: false,
@@ -342,17 +332,12 @@ pub fn git_panel_frame(v: &GitView<'_>) -> HostGitPanelFrame {
     }
 }
 
-pub fn git_panel(v: &GitView<'_>) -> Value {
-    serde_json::to_value(git_panel_frame(v)).expect("HostGitPanelFrame serializes")
-}
-
-pub fn empty_git_panel(busy: bool) -> Value {
-    serde_json::to_value(HostGitPanelFrame {
+pub fn empty_git_panel(busy: bool) -> HostGitPanelFrame {
+    HostGitPanelFrame {
         repo: false,
         busy,
         ..Default::default()
-    })
-    .expect("HostGitPanelFrame serializes")
+    }
 }
 
 /// Commands the palette offers: (id, label, group, shortcut as `keymap` writes it).
@@ -391,7 +376,7 @@ pub fn palette_commands() -> Vec<HostPaletteItem> {
         .collect()
 }
 
-pub fn palette_frame(mode: PaletteMode, query: &str, items: Vec<HostPaletteItem>, loading: bool, note: Option<&str>) -> HostPaletteFrame {
+pub fn palette(mode: PaletteMode, query: &str, items: Vec<HostPaletteItem>, loading: bool, note: Option<&str>) -> HostPaletteFrame {
     HostPaletteFrame {
         mode,
         query: query.to_string(),
@@ -399,10 +384,6 @@ pub fn palette_frame(mode: PaletteMode, query: &str, items: Vec<HostPaletteItem>
         loading,
         note: note.map(str::to_string),
     }
-}
-
-pub fn palette(mode: PaletteMode, query: &str, items: Vec<HostPaletteItem>, loading: bool, note: Option<&str>) -> Value {
-    serde_json::to_value(palette_frame(mode, query, items, loading, note)).expect("HostPaletteFrame serializes")
 }
 
 pub fn file_matches(matches: &[FuzzyMatch]) -> Vec<HostPaletteItem> {
@@ -447,6 +428,11 @@ mod tests {
     use super::*;
     use vibevalley_git::StatusEntry;
     use vibevalley_protocol::HostRailRunningState;
+
+    /// A frame as it goes on the wire.
+    fn wire(frame: impl serde::Serialize) -> serde_json::Value {
+        serde_json::to_value(frame).expect("a host frame serializes")
+    }
 
     fn entry(root: &Path, rel: &str, dir: bool) -> Entry {
         Entry {
@@ -498,7 +484,7 @@ mod tests {
                 }]),
             })
             .collect();
-        let v = rail(&ps, HostPanel::Files, Some(true));
+        let v = wire(rail(&ps, HostPanel::Files, Some(true)));
         assert_eq!(v["projects"][0]["shortcut"], "⌘1");
         assert_eq!(v["projects"][8]["shortcut"], "⌘9");
         assert!(v["projects"][9].get("shortcut").is_none());
@@ -554,7 +540,7 @@ mod tests {
         s.expanded.insert(root.join("src"));
         let mut tones = HashMap::new();
         tones.insert(root.join("src/main.rs"), "modified");
-        let v = file_tree(&s, &tones);
+        let v = wire(file_tree(&s, &tones));
         let items = v["items"].as_array().unwrap();
         assert_eq!(items.len(), 3);
         assert_eq!(items[0]["children"][0]["label"], "main.rs");
@@ -569,13 +555,13 @@ mod tests {
         s.expanded.insert(root.join("lib"));
         assert_eq!(s.wanted(), vec![root.join("lib")]);
         s.children.insert(root.join("lib"), Vec::new());
-        let v_empty = file_tree(&s, &tones);
+        let v_empty = wire(file_tree(&s, &tones));
         assert_eq!(v_empty["items"][1]["children"][0]["label"], "Empty");
         assert_eq!(v_empty["items"][1]["children"][0]["loading"], false);
         s.invalidate(&root.join("src/main.rs"));
         assert!(s.wanted().contains(&root.join("src")));
 
-        let empty_val = empty_file_tree(true);
+        let empty_val = wire(empty_file_tree(true));
         let decoded_empty: HostFileTreeFrame = serde_json::from_value(empty_val).unwrap();
         assert_eq!(decoded_empty.loading, Some(true));
         assert!(decoded_empty.items.is_empty());
@@ -609,7 +595,7 @@ mod tests {
             ..Default::default()
         };
         let empty_activity = HashMap::new();
-        let v = git_panel(&GitView {
+        let v = wire(git_panel(&GitView {
             status: Some(&status),
             branches: &[],
             worktrees: &[],
@@ -618,7 +604,7 @@ mod tests {
             log: &[],
             error: None,
             busy: false,
-        });
+        }));
         assert_eq!(v["head"], "01234567");
         assert_eq!(v["staged"].as_array().unwrap().len(), 1);
         assert_eq!(v["changes"].as_array().unwrap().len(), 2);
@@ -628,7 +614,7 @@ mod tests {
         assert!(decoded.repo);
         assert_eq!(decoded.head.as_deref(), Some("01234567"));
 
-        let none = git_panel(&GitView {
+        let none = wire(git_panel(&GitView {
             status: None,
             branches: &[],
             worktrees: &[],
@@ -637,7 +623,7 @@ mod tests {
             log: &[],
             error: Some("not a repo"),
             busy: false,
-        });
+        }));
         assert_eq!(none["repo"], false);
         let decoded_none: HostGitPanelFrame = serde_json::from_value(none).unwrap();
         assert!(!decoded_none.repo);
@@ -652,7 +638,7 @@ mod tests {
             indices: vec![0],
         }];
         let items = file_matches(&m);
-        let frame = palette(PaletteMode::Files, "tree", items, false, None);
+        let frame = wire(palette(PaletteMode::Files, "tree", items, false, None));
         assert_eq!(frame["mode"], "files");
         assert_eq!(frame["items"][0]["label"], "tree.rs");
         assert_eq!(frame["items"][0]["detail"], "src/ui");
@@ -661,7 +647,7 @@ mod tests {
         assert_eq!(decoded.mode, PaletteMode::Files);
         assert_eq!(decoded.items.len(), 1);
 
-        let cmd_frame = palette(PaletteMode::Commands, "", palette_commands(), false, Some("ready"));
+        let cmd_frame = wire(palette(PaletteMode::Commands, "", palette_commands(), false, Some("ready")));
         let decoded_cmd: HostPaletteFrame = serde_json::from_value(cmd_frame).unwrap();
         assert_eq!(decoded_cmd.mode, PaletteMode::Commands);
         assert_eq!(decoded_cmd.items.len(), COMMANDS.len());

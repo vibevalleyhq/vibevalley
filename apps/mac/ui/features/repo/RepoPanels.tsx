@@ -15,7 +15,6 @@ import { mix } from "../../design/tone";
 import { createAct } from "../../infra/act";
 import { useWorkAgents } from "../../infra/agents";
 import { api, reasonOf } from "../../infra/api";
-import { hostApi } from "../../infra/bridge";
 import { type QueryResult, ready, useQueryClient } from "../../infra/query";
 import { languageShares, number, percent } from "../../infra/repos";
 import { createMemo, untrack } from "../../infra/solid";
@@ -331,11 +330,11 @@ export function NewRepoForm(props: { initialMode?: "local" | "new" | "github" | 
   });
   const pickLocalFolder = async () => {
     error.set(undefined);
-    const got = await hostApi.pickFolder();
-    if (got.bizCode !== 0 || !got.data) return;
-    localPath.set(got.data.path);
-    initGit.set(!got.data.git);
-    if (!named() && got.data.name) name.set(got.data.name);
+    const got = await api.host.pickFolder().catch(() => null);
+    if (!got) return;
+    localPath.set(got.path);
+    initGit.set(!got.git);
+    if (!named() && got.name) name.set(got.name);
   };
   const submit = async () => {
     if (!canSubmit()) return;

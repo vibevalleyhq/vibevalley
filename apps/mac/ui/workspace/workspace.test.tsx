@@ -31,9 +31,14 @@ function workspaceHost(params: Record<string, unknown>, rpcResponses: Record<str
     if (a.type === "call") {
       const op = a.op ?? "";
       calls.push({ op, payload: a.payload });
-      const answer = op in responses ? responses[op] : null;
+      const answer = responses[op];
       const body = typeof answer === "function" ? (answer as (p: unknown) => unknown)(a.payload) : answer;
-      const reply: [string, unknown] = [`reply:${a.id}`, { bizCode: 0, message: "ok", data: body }];
+      // An op the test gave no answer is refused, as the server refuses an unknown op: the bridge is trusted, so a made-up
+      // `data: null` would reach the page as if it were the op's result.
+      const reply: [string, unknown] = [
+        `reply:${a.id}`,
+        op in responses ? { bizCode: 0, message: "ok", data: body } : { bizCode: 100005, message: `the test has no answer for ${op}` },
+      ];
       if (deferOps.includes(op)) heldReplies.push({ op, reply });
       else queue.push(reply);
     } else if (a.type === "subscribe" && a.id !== undefined) {

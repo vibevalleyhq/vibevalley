@@ -24,3 +24,4 @@ export * from "./runtime/shapes.gen";
 export * from "./session/shapes.gen";
 export * from "./setting/shapes.gen";
 export * from "./voice/shapes.gen";
+export * from "./vdp/shapes.gen";

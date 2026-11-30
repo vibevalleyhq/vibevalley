@@ -1,8 +1,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Note } from "@vibevalley/protocol";
-import type { NoteAppletInfo } from "@vibevalley/protocol/host";
+import type { Note, NoteAppletInfo } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Dialog } from "../../design/Dialog";

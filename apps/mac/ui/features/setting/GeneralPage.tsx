@@ -1,7 +1,19 @@
 import { computed, host, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Agent } from "@vibevalley/protocol";
+import {
+  type Agent,
+  type HostIslandAgentPolicy,
+  type HostIslandAgentVisibility,
+  HostIslandAgentVisibilityValues,
+  type HostIslandCompactStyle,
+  HostIslandCompactStyleValues,
+  type HostIslandPayload,
+  type HostIslandSettings,
+  type HostIslandTriggerMode,
+  HostIslandTriggerModeValues,
+  VibeValleyApiError,
+} from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 
 import { AgentCodeBadge, AgentFace } from "../../design/domain/Face";
@@ -9,18 +21,7 @@ import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { Toggle } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { toast } from "../../design/toasts";
-import { reasonOf } from "../../infra/api";
-import {
-  hostApi,
-  type HostIslandAgentPolicy,
-  type HostIslandAgentVisibility,
-  HostIslandAgentVisibilityValues,
-  type HostIslandCompactStyle,
-  HostIslandCompactStyleValues,
-  type HostIslandPatch,
-  type HostIslandTriggerMode,
-  HostIslandTriggerModeValues,
-} from "../../infra/bridge";
+import { api, reasonOf } from "../../infra/api";
 import { ready, useAgents } from "../../infra/query";
 import { setStart, StartValues, usePrefs } from "../../infra/state/prefs";
 import { LanguageChoice } from "./SettingsForm";
@@ -167,49 +168,26 @@ export function GeneralGroups() {
   const agentPolicies = signal<Record<string, HostIslandAgentPolicy>>({});
   const islandBusy = signal(false);
 
-  if (host.available()) {
-    void hostApi
-      .info()
-      .then((env) => {
-        if (env.bizCode !== 0 || !env.data) return;
-        if (env.data.islandEnabled !== undefined) islandEnabled.set(env.data.islandEnabled);
-        if (env.data.islandTriggerMode !== undefined) triggerMode.set(env.data.islandTriggerMode);
-        if (env.data.islandCompactStyle !== undefined) compactStyle.set(env.data.islandCompactStyle);
-        if (env.data.islandRedactDetails !== undefined) redactDetails.set(env.data.islandRedactDetails);
-        if (env.data.islandAgentPolicies !== undefined) agentPolicies.set(env.data.islandAgentPolicies);
-      })
-      .catch(() => {});
-  }
-
-  const applyIslandResponse = (data: {
-    islandEnabled?: boolean | undefined;
-    islandTriggerMode?: HostIslandTriggerMode | undefined;
-    islandCompactStyle?: HostIslandCompactStyle | undefined;
-    islandRedactDetails?: boolean | undefined;
-    islandAgentPolicies?: Record<string, HostIslandAgentPolicy> | undefined;
-  }) => {
-    if (data.islandEnabled !== undefined) islandEnabled.set(data.islandEnabled);
-    if (data.islandTriggerMode !== undefined) triggerMode.set(data.islandTriggerMode);
-    if (data.islandCompactStyle !== undefined) compactStyle.set(data.islandCompactStyle);
-    if (data.islandRedactDetails !== undefined) redactDetails.set(data.islandRedactDetails);
-    if (data.islandAgentPolicies !== undefined) agentPolicies.set(data.islandAgentPolicies);
+  const applyIslandSettings = (data: HostIslandSettings) => {
+    islandEnabled.set(data.islandEnabled);
+    triggerMode.set(data.islandTriggerMode);
+    compactStyle.set(data.islandCompactStyle);
+    redactDetails.set(data.islandRedactDetails);
+    agentPolicies.set(data.islandAgentPolicies);
   };
 
-  const patchIsland = async (patch: boolean | HostIslandPatch, rollback: () => void) => {
+  if (host.available()) {
+    api.host.info().then(applyIslandSettings, () => {});
+  }
+
+  const patchIsland = async (patch: HostIslandPayload, rollback: () => void) => {
     if (untracked(islandBusy)) return;
     if (!host.available()) return;
     islandBusy.set(true);
     try {
-      const res = await hostApi.island(patch);
-      if (res.bizCode !== 0) {
-        if (res.bizCode !== BizCode.RouteNotFound) {
-          rollback();
-          toast(res.message || reasonOf(res), "bad");
-        }
-        return;
-      }
-      if (res.data) applyIslandResponse(res.data);
+      applyIslandSettings(await api.host.island(patch));
     } catch (err) {
+      if (err instanceof VibeValleyApiError && err.bizCode === BizCode.RouteNotFound) return;
       rollback();
       toast(reasonOf(err), "bad");
     } finally {
@@ -220,7 +198,7 @@ export function GeneralGroups() {
   const toggleIsland = (next: boolean) => {
     const prev = untracked(islandEnabled);
     islandEnabled.set(next);
-    void patchIsland(next, () => islandEnabled.set(prev));
+    void patchIsland({ enabled: next }, () => islandEnabled.set(prev));
   };
 
   const changeTriggerMode = (next: HostIslandTriggerMode) => {

@@ -4,14 +4,14 @@ import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { HostPaletteFrame, HostPaletteItem, Note as NoteData, Session as SessionData } from "@vibevalley/protocol";
-import { HostPaletteFrame as HostPaletteFrameSchema, Note as NoteSchema, Session as SessionSchema } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import { ICON_PATHS } from "../design/iconPaths.gen";
 import type { IconName } from "../design/icons";
 import { SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { mix, tone } from "../design/tone";
-import { act, callDecoded, frame, sliceFrame } from "../infra/bridge";
+import { api } from "../infra/api";
+import { act, frame, sliceFrame } from "../infra/bridge";
 import { defineStored } from "../infra/state/stored";
 import { startEllipsis } from "./chrome";
 import {
@@ -55,9 +55,6 @@ const recentSchema = z
 // Survives launches: it may name icons this version no longer has.
 const recentPalette = defineStored("palette.recent", recentSchema, []);
 
-const noteListSchema = z.array(NoteSchema);
-const sessionListSchema = z.array(SessionSchema);
-
 const isIconName = (name: string): name is IconName => Object.hasOwn(ICON_PATHS, name);
 const knownIcon = (name: string | undefined): IconName | undefined => (name !== undefined && isIconName(name) ? name : undefined);
 
@@ -78,7 +75,7 @@ function KeyCap(props: { label: string; surface?: "tile" | "surface"; active?: b
 }
 
 export function Palette() {
-  const f = frame("palette", HostPaletteFrameSchema);
+  const f = frame("palette");
   const board = sliceFrame("board");
   const sessionsSlice = sliceFrame("sessions");
   const mode = (): PaletteMode => f()?.mode ?? "commands";
@@ -97,12 +94,14 @@ export function Palette() {
     if (mode() !== "commands" || loadedEntities || !host.available()) return;
     loadedEntities = true;
     const seq = ++fetchSeq;
-    void callDecoded("note.list", {}, noteListSchema).then((env) => {
-      if (fetchSeq === seq && env.bizCode === 0 && env.data) notes.set(env.data);
-    });
-    void callDecoded("session.list", {}, sessionListSchema).then((env) => {
-      if (fetchSeq === seq && env.bizCode === 0 && env.data) sessions.set(env.data);
-    });
+    void api.note.list({}).then(
+      (list) => fetchSeq === seq && notes.set(list),
+      () => {},
+    );
+    void api.session.list({}).then(
+      (list) => fetchSeq === seq && sessions.set(list),
+      () => {},
+    );
   });
 
   const built = computed(() => {

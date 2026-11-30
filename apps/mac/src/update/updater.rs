@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use gpui::App;
 use parking_lot::Mutex;
-use serde_json::{Map, Value, json};
 use tokio::sync::watch;
+use vibevalley_protocol::UpdateState;
 
 use super::fetch::{self, EtagCache, FailureKind, UpdateError};
 use super::releases::{self, Manual, Release, Stage};
@@ -53,57 +53,50 @@ pub(super) enum State {
 }
 
 impl State {
-    pub(super) fn json(&self, version: &str) -> Value {
+    pub(super) fn wire(&self, version: &str) -> UpdateState {
+        let version = version.to_owned();
         match self {
-            State::Disabled => json!({ "_tag": "disabled", "version": version }),
-            State::Idle { checked_at } => {
-                let mut map = Map::new();
-                map.insert("_tag".into(), json!("idle"));
-                map.insert("version".into(), json!(version));
-                if let Some(ts) = checked_at {
-                    map.insert("checkedAt".into(), json!(ts));
-                }
-                Value::Object(map)
-            }
-            State::Checking => json!({ "_tag": "checking", "version": version }),
+            State::Disabled => UpdateState::Disabled { version },
+            State::Idle { checked_at } => UpdateState::Idle {
+                version,
+                checked_at: *checked_at,
+            },
+            State::Checking => UpdateState::Checking { version },
             State::Downloading {
                 next,
                 percent,
                 downloaded_bytes,
                 total_bytes,
                 speed_bps,
-            } => {
-                let mut map = Map::new();
-                map.insert("_tag".into(), json!("downloading"));
-                map.insert("version".into(), json!(version));
-                map.insert("next".into(), json!(next));
-                map.insert("percent".into(), json!(percent));
-                map.insert("downloadedBytes".into(), json!(downloaded_bytes));
-                map.insert("totalBytes".into(), json!(total_bytes));
-                if let Some(bps) = speed_bps {
-                    map.insert("speedBps".into(), json!(bps));
-                }
-                Value::Object(map)
-            }
-            State::Verifying { next } => json!({ "_tag": "verifying", "version": version, "next": next }),
-            State::Ready { next, notes, page } => {
-                json!({ "_tag": "ready", "version": version, "next": next, "notes": notes, "newFarm": false, "page": page })
-            }
-            State::Installing { next } => json!({ "_tag": "installing", "version": version, "next": next }),
-            State::Manual { next, why, page } => {
-                json!({ "_tag": "manual", "version": version, "next": next, "why": why.name(), "page": page })
-            }
-            State::Failed { kind, why, page } => {
-                let mut map = Map::new();
-                map.insert("_tag".into(), json!("failed"));
-                map.insert("version".into(), json!(version));
-                map.insert("kind".into(), json!(kind.name()));
-                map.insert("why".into(), json!(why));
-                if let Some(page) = page.as_deref().filter(|p| !p.is_empty()) {
-                    map.insert("page".into(), json!(page));
-                }
-                Value::Object(map)
-            }
+            } => UpdateState::Downloading {
+                version,
+                next: next.clone(),
+                percent: *percent,
+                downloaded_bytes: *downloaded_bytes,
+                total_bytes: *total_bytes,
+                speed_bps: *speed_bps,
+            },
+            State::Verifying { next } => UpdateState::Verifying { version, next: next.clone() },
+            State::Ready { next, notes, page } => UpdateState::Ready {
+                version,
+                next: next.clone(),
+                notes: notes.clone(),
+                new_farm: false,
+                page: page.clone(),
+            },
+            State::Installing { next } => UpdateState::Installing { version, next: next.clone() },
+            State::Manual { next, why, page } => UpdateState::Manual {
+                version,
+                next: next.clone(),
+                why: *why,
+                page: page.clone(),
+            },
+            State::Failed { kind, why, page } => UpdateState::Failed {
+                version,
+                why: why.clone(),
+                kind: Some(*kind),
+                page: page.clone().filter(|p| !p.is_empty()),
+            },
         }
     }
 
@@ -173,7 +166,7 @@ pub(super) struct Updater {
     pub(super) dir: PathBuf,
     pub(super) feed: Feed,
     pub(super) state: Mutex<State>,
-    pub(super) tx: watch::Sender<Value>,
+    pub(super) tx: watch::Sender<UpdateState>,
     pub(super) staged: Mutex<Option<Staged>>,
     pub(super) etag_cache: EtagCache,
 }
@@ -311,7 +304,7 @@ impl Updater {
         } else {
             recover_swap_failure(&dir, &version).unwrap_or(State::Idle { checked_at: None })
         };
-        let (tx, _) = watch::channel(initial.json(&version));
+        let (tx, _) = watch::channel(initial.wire(&version));
         Updater {
             version,
             bundle,
@@ -340,41 +333,41 @@ impl Updater {
         Updater::new(version, bundle, dir, feed)
     }
 
-    pub(super) fn state(&self) -> Value {
-        self.state.lock().json(&self.version)
+    pub(super) fn state(&self) -> UpdateState {
+        self.state.lock().wire(&self.version)
     }
 
-    pub(super) fn subscribe(&self) -> watch::Receiver<Value> {
+    pub(super) fn subscribe(&self) -> watch::Receiver<UpdateState> {
         self.tx.subscribe()
     }
 
     fn set(&self, next: State) {
-        let json = {
+        let wire = {
             let mut state = self.state.lock();
             if *state == next {
                 return;
             }
-            let json = next.json(&self.version);
+            let wire = next.wire(&self.version);
             *state = next;
-            json
+            wire
         };
-        // One line a change, for whoever drives the app from outside (scripts/release/update-check.ts).
-        eprintln!("update: {json}");
-        self.tx.send_replace(json);
+        // One JSON line a change, for whoever drives the app from outside (scripts/release/update-check.ts).
+        eprintln!("update: {}", serde_json::to_string(&wire).unwrap_or_default());
+        self.tx.send_replace(wire);
     }
 
     /// Transitions into `Checking` synchronously if a check is allowed, emitting immediately.
     pub(super) fn begin_check(&self) -> bool {
-        let json = {
+        let wire = {
             let mut state = self.state.lock();
             if state.busy() || self.feed == Feed::Off {
                 return false;
             }
             *state = State::Checking;
-            state.json(&self.version)
+            state.wire(&self.version)
         };
-        eprintln!("update: {json}");
-        self.tx.send_replace(json);
+        eprintln!("update: {}", serde_json::to_string(&wire).unwrap_or_default());
+        self.tx.send_replace(wire);
         true
     }
 
@@ -600,11 +593,11 @@ pub fn version() -> &'static str {
     &updater().version
 }
 
-pub fn state() -> Value {
+pub fn state() -> UpdateState {
     updater().state()
 }
 
-pub fn subscribe() -> watch::Receiver<Value> {
+pub fn subscribe() -> watch::Receiver<UpdateState> {
     updater().subscribe()
 }
 
@@ -656,10 +649,11 @@ pub enum UpdateOp {
 }
 
 pub fn host_call(op: UpdateOp, reply: crate::host_types::Replier, cx: &mut App) {
+    use vibevalley_protocol::host_ops;
     use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
     let updater = updater().clone();
     match op {
-        UpdateOp::State => reply.send(Envelope::ok(updater.state())),
+        UpdateOp::State => reply.send(Envelope::answer::<host_ops::UpdateState>(updater.state())),
         // Non-blocking: transitions to `checking` immediately (if idle/failed/manual) and spawns in background.
         UpdateOp::Check => {
             if updater.begin_check() {
@@ -668,14 +662,14 @@ pub fn host_call(op: UpdateOp, reply: crate::host_types::Replier, cx: &mut App) 
                     running.run_check().await;
                 });
             }
-            reply.send(Envelope::ok(updater.state()));
+            reply.send(Envelope::answer::<host_ops::UpdateCheck>(updater.state()));
         }
         // Restarts into the new version.
         UpdateOp::Install => {
             let handle = vibevalley_kit::rt::current_or_global_handle().spawn(async move { updater.swap(true).await });
             cx.spawn(async move |cx| match handle.await {
                 Ok(Ok(())) => {
-                    reply.send(Envelope::ok(Value::Null));
+                    reply.send(Envelope::answer::<host_ops::UpdateInstall>(()));
                     cx.update(|cx| cx.quit());
                 }
                 Ok(Err(why)) => reply.send(refusal(BizCode::Refused, why)),

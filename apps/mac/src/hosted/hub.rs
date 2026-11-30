@@ -334,8 +334,9 @@ pub(super) async fn handle_desktop_connection_op_async(
 ) -> vibevalley_server::gateway::bridge::Envelope {
     use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
+    // State, save and reset all answer with the snapshot.
     let reply_snapshot = || match connection::snapshot(home, active) {
-        Ok(snap) => Envelope::ok(serde_json::to_value(snap).unwrap_or(Value::Null)),
+        Ok(snap) => Envelope::answer::<vibevalley_protocol::host_ops::ConnectionState>(snap),
         Err(err) => refusal(BizCode::InternalError, err),
     };
 

@@ -7,7 +7,9 @@ import {
   type SessionEventPage,
   type SessionTelemetry,
   type SessionTrajectoryProjection,
+  type TrajectoryLaneSpan,
   type TrajectoryRunView,
+  type TrajectoryStepDuration,
   type TrajectoryStepMeta,
   type TrajectorySummary,
   type TrajectoryWaterfall,
@@ -15,9 +17,6 @@ import {
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
 import { oneLine } from "@vibevalley/protocol/rules";
-
-type TrajectoryLaneSpan = TrajectoryWaterfall["spans"][number];
-type TrajectoryStepDuration = SessionTrajectoryProjection["stepDurations"][number];
 
 import { big, tookText } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";

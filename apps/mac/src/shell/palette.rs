@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use vibevalley_protocol::host_frames;
 
 use gpui::{App, AppContext as _, Context, Focusable, Window};
 use serde_json::Map;
@@ -75,12 +76,12 @@ impl Shell {
         match mode {
             PaletteMode::Commands => {
                 let frame = frames::palette(mode, &query, shell_palette_commands(), false, None);
-                p.view.update(cx, |v, cx| v.push("palette", frame, cx));
+                p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&frame, cx));
             }
             PaletteMode::Files => {
                 let Some(index) = index else {
                     let frame = frames::palette(mode, &query, Vec::new(), true, Some("Indexing files…"));
-                    p.view.update(cx, |v, cx| v.push("palette", frame, cx));
+                    p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&frame, cx));
                     return;
                 };
                 let seq = p.seq;
@@ -93,7 +94,7 @@ impl Shell {
                             return;
                         }
                         let frame = frames::palette(PaletteMode::Files, &p.query, frames::file_matches(&matches), false, None);
-                        p.view.update(cx, |v, cx| v.push("palette", frame, cx));
+                        p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&frame, cx));
                     },
                 );
             }
@@ -112,11 +113,11 @@ impl Shell {
         let query = p.query.clone();
         if query.trim().is_empty() {
             let frame = frames::palette(PaletteMode::Search, &query, Vec::new(), false, Some("Type to search file contents."));
-            p.view.update(cx, |v, cx| v.push("palette", frame, cx));
+            p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&frame, cx));
             return;
         }
         let loading = frames::palette(PaletteMode::Search, &query, Vec::new(), true, None);
-        p.view.update(cx, |v, cx| v.push("palette", loading, cx));
+        p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&loading, cx));
         Self::bg(
             cx,
             move || {
@@ -140,7 +141,7 @@ impl Shell {
                 }
                 let note = error.or_else(|| hits.is_empty().then(|| "No matches.".to_string()));
                 let frame = frames::palette(PaletteMode::Search, &p.query, frames::search_hits(&root, &hits), false, note.as_deref());
-                p.view.update(cx, |v, cx| v.push("palette", frame, cx));
+                p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&frame, cx));
             },
         );
     }

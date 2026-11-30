@@ -73,7 +73,7 @@ export function useNoteSuggestions(id: () => NoteId): NoteSuggestionsHandle {
       },
       () => {},
     );
-    const stop = followSuggestions(String(currentId), (ev) => {
+    const stop = followSuggestions(noteId(String(currentId)), (ev) => {
       if (active) suggestions.set(ev.suggestions);
     });
     return () => {

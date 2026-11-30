@@ -461,7 +461,7 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
                     {
                         let _ = ws.close(None).await;
                         return match resp.into_result() {
-                            Ok(val) => Envelope::ok(val),
+                            Ok(val) => Envelope::answer::<vibevalley_protocol::host_ops::VdpCall>(vibevalley_protocol::VdpCallResult(val)),
                             Err(err) => refusal(biz_code_for_vdp_error(err.code), err.message),
                         };
                     }

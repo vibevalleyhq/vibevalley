@@ -2,7 +2,7 @@ import { computed, effect, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId, Suggestion, SuggestionId } from "@vibevalley/protocol";
-import { issueId } from "@vibevalley/protocol/schema";
+import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
@@ -70,7 +70,7 @@ function MaterializedIssueBody(props: {
 
   effect(() => {
     const nid = String(props.noteId);
-    const stop = followNote(nid, 0, (ev) => {
+    const stop = followNote(noteId(nid), 0, (ev) => {
       if (ev._tag === "Reset" || ev.files.some((f) => f.path === "structure/doc.json")) {
         void queries.invalidate({ prefix: ["note-doc", props.noteId] });
         void queries.invalidate({ prefix: ["note-links", "note", props.noteId] });

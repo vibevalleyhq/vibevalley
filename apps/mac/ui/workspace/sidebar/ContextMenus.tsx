@@ -6,7 +6,8 @@ import { t } from "@vibevalley/i18n";
 import { Icon } from "../../design/Icon";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
-import { act, hostApi } from "../../infra/bridge";
+import { api, background } from "../../infra/api";
+import { act } from "../../infra/bridge";
 import { menuDangerItemClass, menuItemClass, menuPopupClass, menuSeparatorClass } from "../chrome";
 import { groupFoldKey, repoFoldKey, type RepoNode, type SidebarTreeCtx, type WorktreeGroup } from "./model";
 
@@ -35,7 +36,7 @@ export function RepoContextMenu(props: { repo: RepoNode; ctx: SidebarTreeCtx; tr
       <MenuItem testID={`sidebar-repo-menu-details-${props.repo.name}`} onSelect={() => props.ctx.openRepoDetail(props.repo.path)} class={menuItemClass}>
         <Text class="text-sm text-ink">{t("web.shell.sidebar.repoDetails")}</Text>
       </MenuItem>
-      <MenuItem onSelect={() => void hostApi.reveal(props.repo.path)} class={menuItemClass}>
+      <MenuItem onSelect={() => background(api.host.reveal(props.repo.path))} class={menuItemClass}>
         <Text class="text-sm text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
       </MenuItem>
       <MenuItem onSelect={() => void Clipboard.writeText(props.repo.path)} class={menuItemClass}>
@@ -78,7 +79,7 @@ export function WorktreeContextMenu(props: { group: WorktreeGroup; setFold: (key
       >
         <Text class="text-sm text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>
       </MenuItem>
-      <MenuItem onSelect={() => void hostApi.reveal(props.group.path)} class={menuItemClass}>
+      <MenuItem onSelect={() => background(api.host.reveal(props.group.path))} class={menuItemClass}>
         <Text class="text-sm text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
       </MenuItem>
       <MenuItem onSelect={() => void Clipboard.writeText(props.group.path)} class={menuItemClass}>

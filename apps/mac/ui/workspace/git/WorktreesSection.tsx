@@ -8,7 +8,8 @@ import { ActiveBar } from "../../design/layout";
 import { motionClass } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
-import { act, hostApi } from "../../infra/bridge";
+import { api, background } from "../../infra/api";
+import { act } from "../../infra/bridge";
 import { menuDangerItemClass, menuItemClass, menuPopupClass, menuSeparatorClass, SectionHead, ShellIconButton, startEllipsis } from "../chrome";
 import type { GitWorktree, WorktreesSectionCtx } from "./model";
 
@@ -146,7 +147,7 @@ function WorktreeRow(props: {
       <MenuItem onSelect={() => act({ type: "new_terminal_at", path: w().path })} class={menuItemClass}>
         <Text class="text-xs text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>
       </MenuItem>
-      <MenuItem onSelect={() => void hostApi.reveal(w().path)} class={menuItemClass}>
+      <MenuItem onSelect={() => background(api.host.reveal(w().path))} class={menuItemClass}>
         <Text class="text-xs text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
       </MenuItem>
       <MenuItem onSelect={() => void Clipboard.writeText(w().path)} class={menuItemClass}>

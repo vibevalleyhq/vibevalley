@@ -1,10 +1,9 @@
 import { computed, effect, List, signal, Text, untracked, View } from "nsh";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
 import { channelLabel } from "@vibevalley/protocol/rules";
-import { ChannelEvent as ChannelEventSchema, ChatMessage as ChatMessageSchema, messageId } from "@vibevalley/protocol/schema";
+import { messageId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
@@ -12,8 +11,6 @@ import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
 import { EmptyPanel, FieldInput, PillButton, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
 import { WidgetMarkdownText } from "../design/WidgetCard";
 import { errorMessage, hapticImpact, hapticNotification, type RemoteSession } from "../infra/session";
-
-const ChatMessageListSchema = z.array(ChatMessageSchema);
 
 interface OptimisticChannelMessage {
   readonly channelId: string;
@@ -106,14 +103,8 @@ export function ChannelsTab(props: {
     sendError.set(undefined);
     loading.set(true);
 
-    const applyReloadedMessages = (data: unknown) => {
-      const reloaded = ChatMessageListSchema.safeParse(data);
-      if (!reloaded.success) {
-        console.error("[ChannelsTab] invalid channel.message.list reload payload", { channelId, issues: reloaded.error.issues });
-        sendError.set(reloaded.error.message);
-        return;
-      }
-      const ordered = mergeMessages([], reloaded.data);
+    const applyReloadedMessages = (reloaded: readonly ChatMessage[]) => {
+      const ordered = mergeMessages([], reloaded);
       messages.set(ordered);
       const reloadedKeys = new Set(ordered.map((m) => m.sendKey).filter((k): k is string => k !== undefined));
       if (reloadedKeys.size > 0) {
@@ -122,46 +113,28 @@ export function ChannelsTab(props: {
     };
 
     const loadAndFollow = async () => {
-      let env;
+      let maxRevision = 0;
       try {
-        env = await props.session.call("channel.message.list", { id: channelId, limit: 50 }, { signal: controller.signal });
+        const listed = await props.session.api.channel.message.list({ id: channelId, limit: 50 }, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const ordered = mergeMessages([], listed);
+        messages.set(ordered);
+        for (const msg of ordered) {
+          if (msg.revision > maxRevision) maxRevision = msg.revision;
+        }
       } catch (err: unknown) {
         if (controller.signal.aborted) return;
-        loading.set(false);
         sendError.set(errorMessage(err));
-        return;
-      }
-      if (controller.signal.aborted) return;
-      loading.set(false);
-      let maxRevision = 0;
-      if (env.bizCode === 0) {
-        const parsed = ChatMessageListSchema.safeParse(env.data);
-        if (parsed.success) {
-          const ordered = mergeMessages([], parsed.data);
-          messages.set(ordered);
-          for (const msg of ordered) {
-            if (msg.revision > maxRevision) maxRevision = msg.revision;
-          }
-        } else {
-          console.error("[ChannelsTab] invalid channel.message.list payload", { channelId, issues: parsed.error.issues });
-          sendError.set(parsed.error.message);
-        }
-      } else {
-        sendError.set(env.message);
+      } finally {
+        if (!controller.signal.aborted) loading.set(false);
       }
 
       if (controller.signal.aborted) return;
       stopFollow = props.session.subscribe(
         "channel.follow",
         { id: channelId, after: maxRevision },
-        (raw) => {
+        (ev) => {
           if (controller.signal.aborted) return;
-          const parsed = ChannelEventSchema.safeParse(raw);
-          if (!parsed.success) {
-            console.error("[ChannelsTab] dropped malformed channel.follow event", { channelId, issues: parsed.error.issues });
-            return;
-          }
-          const ev = parsed.data;
           switch (ev._tag) {
             case "Message": {
               const incoming = ev.message;
@@ -182,16 +155,10 @@ export function ChannelsTab(props: {
               break;
             }
             case "Reset":
-              void props.session
-                .call("channel.message.list", { id: channelId, limit: 50 }, { signal: controller.signal })
-                .then((reloadEnv) => {
-                  if (controller.signal.aborted) return;
-                  if (reloadEnv.bizCode === 0) {
-                    applyReloadedMessages(reloadEnv.data);
-                  } else {
-                    console.error("[ChannelsTab] channel reset reload failed", { channelId, bizCode: reloadEnv.bizCode, message: reloadEnv.message });
-                    sendError.set(reloadEnv.message);
-                  }
+              void props.session.api.channel.message
+                .list({ id: channelId, limit: 50 }, { signal: controller.signal })
+                .then((reloaded) => {
+                  if (!controller.signal.aborted) applyReloadedMessages(reloaded);
                 })
                 .catch((err: unknown) => {
                   if (controller.signal.aborted) return;
@@ -268,12 +235,8 @@ export function ChannelsTab(props: {
     };
 
     try {
-      const env = await props.session.call("channel.message.send", { id: channelId, text, sendKey });
-      if (env.bizCode !== 0) {
-        rollback(env.message);
-      } else {
-        hapticImpact("light");
-      }
+      await props.session.api.channel.message.send({ id: channelId, text, sendKey });
+      hapticImpact("light");
     } catch (err: unknown) {
       rollback(errorMessage(err));
     } finally {

@@ -1,7 +1,6 @@
 import { t } from "@vibevalley/i18n";
 import type { HostRailProject, HostRailRunningState, HostRailTab, RepoSummary, SliceMap } from "@vibevalley/protocol";
 import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionRepo, isClosedIssueStatus } from "@vibevalley/protocol/rules";
-import { HostRailFrame as HostRailFrameSchema, RepoSummary as RepoSummarySchema } from "@vibevalley/protocol/schema";
 
 import type { GitWorktree } from "../GitPanel";
 import type { RepoDetailTarget } from "../RepoDetailPanel";
@@ -10,9 +9,6 @@ export type RailRunningState = HostRailRunningState;
 export type RailTab = HostRailTab;
 type RailProject = HostRailProject;
 export type VvRepo = RepoSummary;
-
-export const railFrameSchema = HostRailFrameSchema;
-export const vvRepoSchema = RepoSummarySchema;
 
 export type WorktreeGroup = {
   id: string;
@@ -37,7 +33,7 @@ export type RepoNode = {
   vibevalley: boolean;
 };
 
-export type ActivitySummary = {
+export type RailTally = {
   working: number;
   ready: number;
   attention: number;
@@ -79,7 +75,7 @@ export function tabRunningState(tab: RailTab): RailRunningState {
   return tab.running === true ? "working" : "idle";
 }
 
-export function summarizeGroup(group: WorktreeGroup): ActivitySummary {
+export function summarizeGroup(group: WorktreeGroup): RailTally {
   let working = group.sessionRunning ? 1 : 0;
   let ready = 0;
   let attention = 0;
@@ -92,7 +88,7 @@ export function summarizeGroup(group: WorktreeGroup): ActivitySummary {
   return { working, ready, attention, tabs: group.tabs.length };
 }
 
-export function summarizeRepo(repo: RepoNode): ActivitySummary {
+export function summarizeRepo(repo: RepoNode): RailTally {
   let working = 0;
   let ready = 0;
   let attention = 0;
@@ -157,7 +153,7 @@ export function formatTabTooltip(tab: RailTab, group: WorktreeGroup): string {
   return parts.join(" · ");
 }
 
-export function formatSummaryTooltip(base: string, summary: ActivitySummary, collapsed: boolean): string {
+export function formatSummaryTooltip(base: string, summary: RailTally, collapsed: boolean): string {
   const parts: string[] = [base];
   if (collapsed && summary.tabs > 0) parts.push(t("web.shell.sidebar.terminalCount", { n: summary.tabs }));
   if (summary.working > 0) parts.push(t("web.shell.sidebar.workingCount", { n: summary.working }));

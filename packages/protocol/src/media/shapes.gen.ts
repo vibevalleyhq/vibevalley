@@ -6,6 +6,16 @@ import type { MessageId, SessionId } from "../common/shapes.gen";
 export const MediaAudioFormatValues = ["wav", "mp3", "flac", "aac", "opus", "pcm"] as const;
 export type MediaAudioFormat = (typeof MediaAudioFormatValues)[number];
 
+/**
+ * A media input's id (`media.input.file`).
+ */
+export type MediaInputFileInput = { id: string, };
+
+/**
+ * A local file to keep as media input `id` (`media.input.uploadFile`).
+ */
+export type MediaInputUploadFileInput = { id: string, path: string, };
+
 export type MediaSummary = { activeCount: number, activeIds: Array<string>, };
 
 export type MediaAudioAccountRequest = { id: string, connection: string, revision: number, };

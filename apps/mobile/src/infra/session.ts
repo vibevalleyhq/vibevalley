@@ -1,6 +1,5 @@
 import { computed, effect, lifecycle, platform, signal, untracked, UrlScheme, wakeCount, type Accessor, type Signal } from "nsh";
 import { Haptics, type HapticImpact, type HapticNotification } from "nsh/mobile";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type {
@@ -12,9 +11,13 @@ import type {
   SessionEvent,
   SessionInteractionRequest,
   SessionPermissionRequest,
+  SessionRespondInteractionInput,
+  SessionRespondPermissionInput,
   SessionsSlice,
   SessionWatchEvent,
+  Transport,
 } from "@vibevalley/protocol";
+import { VibeValleyApi } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 import {
   createHttpRemoteTransport,
@@ -23,9 +26,7 @@ import {
   parsePairUrl,
   type HttpRemoteTransport,
   type RemoteConnectionState,
-  type RemoteEnvelope,
 } from "@vibevalley/protocol/remote";
-import { SessionWatchEvent as SessionWatchEventSchema } from "@vibevalley/protocol/schema";
 import { EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
 
 import {
@@ -78,8 +79,13 @@ export interface RemoteSession {
   readonly pair: (rawUrl: string, code: string, deviceName: string) => Promise<boolean>;
   readonly reconnect: () => void;
   readonly disconnect: () => Promise<void>;
-  readonly call: (op: string, payload?: unknown, options?: { readonly signal?: AbortSignal }) => Promise<RemoteEnvelope>;
-  readonly subscribe: (name: string, payload: unknown, on: (event: unknown) => void, ended: (why: RemoteEnvelope | null) => void) => () => void;
+  /** The generated API over the link: typed inputs and answers, a refusal thrown as a VibeValleyApiError. */
+  readonly api: VibeValleyApi;
+  /** Answers a session's permission request and drops it from the pending list once the server took the answer. */
+  readonly respondPermission: (input: SessionRespondPermissionInput) => Promise<void>;
+  /** Answers a session's interaction request and drops it from the pending list once the server took the answer. */
+  readonly respondInteraction: (input: SessionRespondInteractionInput) => Promise<void>;
+  readonly subscribe: Transport["subscribe"];
   readonly dispose: () => void;
 }
 
@@ -267,11 +273,6 @@ function isValidHttpUrl(url: string): boolean {
   }
 }
 
-const RespondRefSchema = z.object({
-  id: z.string(),
-  requestId: z.string(),
-});
-
 export function createRemoteSession(options?: RemoteSessionOptions): RemoteSession {
   const tokenStore = options?.tokenStore ?? createSecureTokenStore();
   const credentials = signal<StoredCredentials | undefined>(undefined);
@@ -421,15 +422,10 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
       const stop = activeTransport.subscribe(
         "session.watch",
         { id: sessionId },
-        (raw) => {
+        (event) => {
           if (disposed || transport !== activeTransport) return;
-          const parsed = SessionWatchEventSchema.safeParse(raw);
-          if (parsed.success) {
-            updateWatchState(sessionId, (prev) => applySessionWatchEventFast(prev, parsed.data));
-            processWatchNotifications(sessionId, parsed.data);
-          } else {
-            console.warn("[mobile/session] dropped malformed session.watch event", sessionId, parsed.error.issues);
-          }
+          updateWatchState(sessionId, (prev) => applySessionWatchEventFast(prev, event));
+          processWatchNotifications(sessionId, event);
         },
         () => {
           // Subscription ended; state stays cached until explicitly closed or re-opened.
@@ -648,32 +644,24 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     connectionState.set("offline");
   };
 
-  const call: RemoteSession["call"] = async (op, payload, callOptions) => {
-    if (!transport) {
-      return {
-        bizCode: BizCode.ServiceUnavailable,
-        message: t("web.remote.state.offline"),
-      };
-    }
-    const envelope = await transport.call(op, payload, callOptions);
-    if (envelope.bizCode === 0) {
-      const ref = RespondRefSchema.safeParse(payload);
-      if (ref.success) {
-        const { id: targetId, requestId: reqId } = ref.data;
-        if (op === "session.respondPermission") {
-          updateWatchState(targetId, (prev) => ({
-            ...prev,
-            pendingPermissions: prev.pendingPermissions.filter((item) => item.requestId !== reqId),
-          }));
-        } else if (op === "session.respondInteraction") {
-          updateWatchState(targetId, (prev) => ({
-            ...prev,
-            pendingInteractions: prev.pendingInteractions.filter((item) => item.requestId !== reqId),
-          }));
-        }
-      }
-    }
-    return envelope;
+  const call: Transport["call"] = async (op, payload, callOptions) =>
+    transport ? transport.call(op, payload, callOptions) : { bizCode: BizCode.ServiceUnavailable, message: t("web.remote.state.offline") };
+  const api = VibeValleyApi.over(call);
+
+  const respondPermission: RemoteSession["respondPermission"] = async (input) => {
+    await api.session.respondPermission(input);
+    updateWatchState(input.id, (prev) => ({
+      ...prev,
+      pendingPermissions: prev.pendingPermissions.filter((item) => item.requestId !== input.requestId),
+    }));
+  };
+
+  const respondInteraction: RemoteSession["respondInteraction"] = async (input) => {
+    await api.session.respondInteraction(input);
+    updateWatchState(input.id, (prev) => ({
+      ...prev,
+      pendingInteractions: prev.pendingInteractions.filter((item) => item.requestId !== input.requestId),
+    }));
   };
 
   const subscribe: RemoteSession["subscribe"] = (name, payload, on, ended) => {
@@ -816,7 +804,9 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     pair,
     reconnect,
     disconnect,
-    call,
+    api,
+    respondPermission,
+    respondInteraction,
     subscribe,
     dispose,
   };
