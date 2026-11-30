@@ -2,20 +2,8 @@ import { computed, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { type Attachment, type Issue, type IssueStatus } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
-import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
-
-const STATUS_RANK: Record<IssueStatus, number> = {
-  in_progress: 0,
-  in_review: 1,
-  todo: 2,
-  backlog: 3,
-  done: 4,
-  canceled: 5,
-};
-
-const ISSUE_STATUS_ORDER: readonly IssueStatus[] = IssueStatusSchema.options.toSorted((a, b) => STATUS_RANK[a] - STATUS_RANK[b]);
+import { ISSUE_STATUS_ORDER, type Attachment, type Issue, type IssueStatus } from "@vibevalley/protocol";
+import { omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { Diagram } from "../../../design/code/Diagram";
@@ -70,7 +58,7 @@ function sanitizeMermaidLabel(raw: string): string {
 }
 
 function dagClassOfStatus(status: IssueStatus, blocked: boolean): string {
-  if (status === "done" || status === "canceled") return "done";
+  if (isClosedIssueStatus(status)) return "done";
   if (blocked) return "blocked";
   if (status === "in_progress" || status === "in_review") return "active";
   return "pending";
@@ -103,7 +91,7 @@ export function buildFamilyMermaidDag(parent: Issue, children: readonly Issue[],
     const statusText = t(`shared.status.${child.status}`);
     const hasOpenBlocker = child.blockedBy.some((bid) => {
       const b = byId.get(bid);
-      return b !== undefined && b.status !== "done" && b.status !== "canceled";
+      return b !== undefined && !isClosedIssueStatus(b.status);
     });
     lines.push(`  ${cNode}["#${child.number} ${sanitizeMermaidLabel(child.title)} · ${sanitizeMermaidLabel(statusText)}"]`);
     lines.push(`  class ${cNode} ${dagClassOfStatus(child.status, hasOpenBlocker)}`);
@@ -143,7 +131,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
   const sets = useIntents(issueSet);
   const labeled = createMemo(() => labeledIssue(allIssues().find((item) => item.id === props.issue.id) ?? props.issue, sets.list()));
   const live = () => labeled().issue;
-  const open = computed(() => live().status !== "done" && live().status !== "canceled");
+  const open = computed(() => !isClosedIssueStatus(live().status));
   const setLabel = (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void sendLabel(sets, { id: props.issue.id, ...label });
   const ownerLabel = useOwnerLabel();
   const parent = createMemo(() => (live().parent ? allIssues().find((item) => item.id === live().parent) : undefined));
@@ -190,7 +178,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     const direct = childIssuesOf(live().id, mergedIssues());
     return direct.length > 0 ? direct : props.children;
   });
-  const doneCount = computed(() => children().filter((c) => c.status === "done" || c.status === "canceled").length);
+  const doneCount = computed(() => children().filter((c) => isClosedIssueStatus(c.status)).length);
   const progressBarPx = computed(() => (children().length === 0 ? 0 : Math.round((doneCount() / children().length) * 96)));
   const availableStatuses = computed(() => ISSUE_STATUS_ORDER.filter((st) => children().some((c) => c.status === st)));
   const filteredChildren = computed(() => {
@@ -228,7 +216,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     for (const c of list) {
       const hasOpenBlocker = c.blockedBy.some((bid) => {
         const b = byId.get(bid);
-        return b !== undefined && b.status !== "done" && b.status !== "canceled";
+        return b !== undefined && !isClosedIssueStatus(b.status);
       });
       if (hasOpenBlocker) blocked.push(c);
       else unblocked.push(c);

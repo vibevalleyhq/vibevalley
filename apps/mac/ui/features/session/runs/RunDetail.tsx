@@ -2,7 +2,7 @@ import { Clipboard, computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
-import { oneLine, sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
+import { oneLine, sessionProfile, sessionRepo, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button, ButtonLink } from "../../../design/Button";
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
@@ -124,7 +124,7 @@ export function RunDetail(props: {
       if (issueId !== undefined) {
         if (worker.issue?.stage.state === "stuck" || runStatus() === "failed" || runStatus() === "interrupted") {
           await api.issue.status.update({ id: issueId, status: "todo" });
-        } else if (worker.issue && worker.issue.status !== "done" && worker.issue.status !== "canceled") {
+        } else if (worker.issue && !isClosedIssueStatus(worker.issue.status)) {
           await api.issue.comment.create({ id: issueId, text: t("web.session.hub.recovery.resumePrompt") });
         } else {
           await api.issue.status.update({ id: issueId, status: "todo", text: t("web.session.hub.recovery.resumePrompt") });

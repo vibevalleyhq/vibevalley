@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { ActorRef, Issue, Priority } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
+import { assignedAgentOf, omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { compareText, or } from "../../../infra/base/search";
 import { defineStored, orFallback } from "../../../infra/state/stored";
@@ -351,6 +351,6 @@ function closedAt(c: BoardCard) {
 
 /** A lane's cards in the order the user picked; done and canceled by default newest closed first. */
 export function laneOrder(lane: Lane, cards: BoardCard[], ordering: Ordering) {
-  if ((lane === "done" || lane === "canceled") && ordering === "manual") return [...cards].toSorted((a, b) => closedAt(b) - closedAt(a));
+  if (isClosedIssueStatus(lane) && ordering === "manual") return [...cards].toSorted((a, b) => closedAt(b) - closedAt(a));
   return orderRows(cards, ordering, rowKeys);
 }

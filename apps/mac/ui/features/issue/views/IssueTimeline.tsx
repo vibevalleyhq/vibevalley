@@ -2,6 +2,7 @@ import { cleanup, computed, List, PanResponder, Scroll, signal, Text, untracked,
 
 import { t } from "@vibevalley/i18n";
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
@@ -446,7 +447,7 @@ export function IssueTimeline(props: {
                         const r = () => entry().row;
                         const selected = () => isSelected(r().card.id);
                         const blockers = computed(() => indexedBlockersOf(issueIndex(), r().issue.id));
-                        const activeBlockers = computed(() => blockers().filter((b) => b.status !== "done" && b.status !== "canceled"));
+                        const activeBlockers = computed(() => blockers().filter((b) => !isClosedIssueStatus(b.status)));
                         const collapsed = () => collapsedParents().has(r().issue.id);
                         const showAgent = computed(() => fields().agent && (Boolean(cardAgent(r().card)) || r().card.kind === "orchestrator"));
                         const showOwner = computed(() => {

@@ -364,6 +364,7 @@ export {
   ISSUE_STATUS_TONES,
   type IssueStatus,
   type IssueStatusRequest,
+  type IssueStatusTone,
   IssueStatusValues,
   type IssueTimeline,
   type IssueUpdate,

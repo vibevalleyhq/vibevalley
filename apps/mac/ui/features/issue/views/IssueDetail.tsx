@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
 import { type Attachment, DeliverableValues, type Issue, type IssueAct, PriorityValues, type Session, type SessionView } from "@vibevalley/protocol";
-import { closedText, plainText, sessionProfile } from "@vibevalley/protocol/rules";
+import { closedText, plainText, sessionProfile, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { OpenTerminal } from "../../../design/domain/OpenTerminal";
@@ -578,7 +578,7 @@ export function IssueDetail(props: {
   });
   const side = (
     <>
-      <If when={live().status === "done" || live().status === "canceled"}>
+      <If when={isClosedIssueStatus(live().status)}>
         <View testID="issue-closed-note" class="mb-3 min-h-9 flex-row items-center gap-2 rounded-lg bg-hover px-3 py-1">
           <Icon name="lock" size={12} tone="muted" />
           <Text class="min-w-0 flex-1 truncate text-xs text-muted">

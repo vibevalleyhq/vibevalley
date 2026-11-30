@@ -1,6 +1,7 @@
 import { computed, List, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../../design/Button";
 import { LaneSlotArt } from "../../../../design/EmptyArt";
@@ -15,7 +16,7 @@ import { laneOrder } from "../../model/display";
 import type { IssueIndex } from "../../model/meta";
 import { StatusMark } from "../Marks";
 import { CardView, DropPlaceholder } from "./CardView";
-import { type BoardProps, type Drag, isClosedLane, isOrderLane } from "./dragFsm";
+import { type BoardProps, type Drag, isOrderLane } from "./dragFsm";
 
 /** Under the closed ones: how many older are folded away, or back to the recent ones. */
 export function OlderLink(props: { hidden: number; onClick: () => void }) {
@@ -129,7 +130,7 @@ function CardListRows(props: {
   isSelected?: ((id: string) => boolean) | undefined;
   viewport: "own" | "parent";
 }) {
-  const closed = computed(() => isClosedLane(props.lane));
+  const closed = computed(() => isClosedIssueStatus(props.lane));
   const compact = computed(() => props.board.density === "compact");
   const folded = computed(() => closed() && !props.board.older && props.cards.length > closedShown);
   const ordered = computed(() => laneOrder(props.lane, props.cards, props.board.ordering));

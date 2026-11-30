@@ -2,6 +2,7 @@ import { Clipboard, computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Attachment, DeliveryReceipt, Issue, IssueAction, IssueAnswer, Note as ProtocolNote, Question as QuestionItem } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
@@ -435,7 +436,7 @@ export function OrchestratorIssueDetail(props: { issue: Issue }) {
   const move = computed(() => issueMoveOf(props.issue.id, moves.list()));
   const busy = computed(() => act.busy() || move()?.state === "moving");
   const tone = computed(() => stageTone[props.issue.stage.state]);
-  const open = computed(() => props.issue.status !== "done" && props.issue.status !== "canceled");
+  const open = computed(() => !isClosedIssueStatus(props.issue.status));
   const attachAct = createAct();
   const addAttachment = (file: Attachment) => {
     const current = (props.issue.attachments ?? []).map((a) => a.id);

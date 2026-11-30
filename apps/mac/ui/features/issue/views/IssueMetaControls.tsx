@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type ActorRef, type Issue, type IssueRelation, type IssueRelationKind, IssueRelationKindValues, type Priority } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { issueId } from "@vibevalley/protocol/schema";
 
 import { Combobox } from "../../../design/Combobox";
@@ -271,7 +272,7 @@ export function BlockedByChips(props: {
   const max = () => props.max ?? 3;
   const shown = computed(() => props.blockers.slice(0, max()));
   const extra = computed(() => Math.max(0, props.blockers.length - max()));
-  const isActive = (issue: Issue) => issue.status !== "done" && issue.status !== "canceled";
+  const isActive = (issue: Issue) => !isClosedIssueStatus(issue.status);
   return (
     <If when={props.blockers.length > 0}>
       <View testID={props.testid ?? "issue-blocked-by-chips"} class="flex-row flex-wrap items-center gap-1">
@@ -533,7 +534,7 @@ export function DatePropertyEditor(props: {
 /** Sub-issues section with progress bar, shown in IssueDetail, TodoDetail, and FamilyDetail whenever children exist. */
 export function SubIssuesSection(props: { issueId: string; allIssues: readonly Issue[]; onOpen: (id: string) => void; bordered?: boolean | undefined }) {
   const children = computed(() => childIssuesOf(props.issueId, props.allIssues));
-  const doneCount = computed(() => children().filter((c) => c.status === "done" || c.status === "canceled").length);
+  const doneCount = computed(() => children().filter((c) => isClosedIssueStatus(c.status)).length);
   const barPx = computed(() => (children().length === 0 ? 0 : Math.round((doneCount() / children().length) * 96)));
   return (
     <If when={children().length > 0}>
@@ -787,7 +788,7 @@ export function OwnerPicker(props: {
 
 /** Compact clickable child rows rendered directly inside parent cards in `top_level` / `parents_only` modes. */
 export function CardChildRows(props: { children: readonly Issue[]; onOpenChild: (id: string) => void; onBeforeChildPress?: (() => void) | undefined }) {
-  const doneCount = computed(() => props.children.filter((c) => c.status === "done" || c.status === "canceled").length);
+  const doneCount = computed(() => props.children.filter((c) => isClosedIssueStatus(c.status)).length);
   const totalCount = () => props.children.length;
   const barWidth = computed(() => (totalCount() === 0 ? 0 : Math.round((doneCount() / totalCount()) * 44)));
   return (

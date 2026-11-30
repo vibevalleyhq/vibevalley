@@ -2,6 +2,7 @@ import { computed, List, Scroll, signal, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ActorRef, Issue } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { Button } from "../../../design/Button";
 import { OrchestratorFace } from "../../../design/domain/Face";
@@ -184,7 +185,10 @@ export function IssueList(props: {
                   const l = groupLane();
                   return l ? laneOrder(l, g().rows, props.ordering) : orderRows(g().rows, props.ordering, rowKeys);
                 });
-                const isClosed = computed(() => groupLane() === "done" || groupLane() === "canceled");
+                const isClosed = computed(() => {
+                  const l = groupLane();
+                  return l !== undefined && isClosedIssueStatus(l);
+                });
                 const folding = computed(() => isClosed() && !props.older && ordered().length > closedShown);
                 const rows = computed(() => (folding() ? ordered().slice(0, closedShown) : ordered()));
                 const hidden = computed(() => (folding() ? ordered().length - closedShown : 0));

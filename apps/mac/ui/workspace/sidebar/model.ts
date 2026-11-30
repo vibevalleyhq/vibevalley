@@ -1,6 +1,6 @@
 import { t } from "@vibevalley/i18n";
 import type { HostRailProject, HostRailRunningState, HostRailTab, RepoSummary, SliceMap } from "@vibevalley/protocol";
-import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionRepo } from "@vibevalley/protocol/rules";
+import { isFreeUserSession, isOrchestratorSession, sessionIssueId, sessionRepo, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { HostRailFrame as HostRailFrameSchema, RepoSummary as RepoSummarySchema } from "@vibevalley/protocol/schema";
 
 import type { GitWorktree } from "../GitPanel";
@@ -327,7 +327,7 @@ export function buildRepoDetailTarget(args: {
   const repo = orderedRepos.find((r) => r.path === path);
   if (!repo) return null;
   const vv = vvRepoByPath.get(repo.path);
-  const openIssues = issues.filter((i) => i.repo === repo.name && i.status !== "done" && i.status !== "canceled").length;
+  const openIssues = issues.filter((i) => i.repo === repo.name && !isClosedIssueStatus(i.status)).length;
   const activeSessions = sessions.filter(
     (s) => !isFreeUserSession(s) && !isOrchestratorSession(s) && s.phase._tag === "working" && sessionRepo(s) === repo.name,
   ).length;

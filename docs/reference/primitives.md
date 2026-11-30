@@ -100,7 +100,7 @@
 | `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
 | `messageOf` | `base/format.ts` | What a thrown or rejected value says: an Error's message, anything else as text. |
-| `spanText` | `base/format.ts` | How long, in round words: rounded relative duration. |
+| `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short `spanText` of @vibevalley/protocol/rules. |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
 | `spelled` | `base/search.ts` | The text holds the query, ignoring case, or spells it in pinyin; query is lower case. |

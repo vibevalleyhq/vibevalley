@@ -12,7 +12,7 @@ import type {
   Session,
   SessionView,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, executionsOf, omitUndefined, sessionIdsOf, stageWantsUser } from "@vibevalley/protocol/rules";
+import { assignedAgentOf, executionsOf, omitUndefined, sessionIdsOf, stageWantsUser, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { ago, tookText } from "../../../infra/base/format";
@@ -70,8 +70,8 @@ function moveOf(from: Lane, to: Lane, moves: IssueStatus[], canTrack: boolean): 
     if (from === "backlog") return "start";
     return canTrack ? "track" : "reopen";
   }
-  if (to === "done" || to === "canceled") return "close";
-  if (to === "backlog" && (from === "done" || from === "canceled")) return "revive";
+  if (isClosedIssueStatus(to)) return "close";
+  if (to === "backlog" && isClosedIssueStatus(from)) return "revive";
   return "track";
 }
 
@@ -286,7 +286,7 @@ export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues
         priority: c.issue.priority,
         flags: c.issue.stage.state === "draft" ? [] : [{ text: t(`shared.stage.${c.issue.stage.state}`), tone: stageTone[c.issue.stage.state] }],
         detail: c.issue.description,
-        progress: c.progress ?? { done: c.children.filter((child) => child.status === "done" || child.status === "canceled").length, total: c.children.length },
+        progress: c.progress ?? { done: c.children.filter((child) => isClosedIssueStatus(child.status)).length, total: c.children.length },
       };
     case "todo": {
       const item = c.issue;

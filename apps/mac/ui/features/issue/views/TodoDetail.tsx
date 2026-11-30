@@ -14,7 +14,7 @@ import {
   type Priority,
   PriorityValues,
 } from "@vibevalley/protocol";
-import { assignedAgentOf, omitUndefined } from "@vibevalley/protocol/rules";
+import { assignedAgentOf, omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 import { IssueLane as IssueLaneSchema } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
@@ -202,7 +202,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
 
   const liveStatus = computed(() => movedIssue(props.item, moves.list()).status);
   const backlog = () => liveStatus() === "backlog";
-  const closed = () => liveStatus() === "done" || liveStatus() === "canceled";
+  const closed = () => isClosedIssueStatus(liveStatus());
   const statusOptions = computed(() =>
     IssueLaneSchema.options.filter((s) => s === liveStatus() || props.item.moves.includes(s)).map((s) => ({ value: s, label: t(`shared.status.${s}`) })),
   );

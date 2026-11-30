@@ -2,7 +2,8 @@ import { Clipboard, computed, effect, List, platform, Scroll, signal, Text, untr
 import { isAvailable as mobileAvailable, SegmentedControl } from "nsh/mobile";
 
 import { t } from "@vibevalley/i18n";
-import type { DeliveryReceipt, Issue, IssueStatus } from "@vibevalley/protocol";
+import { ISSUE_STATUS_TONES, type DeliveryReceipt, type Issue, type IssueStatus, type IssueStatusTone } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
@@ -36,7 +37,7 @@ function matchesFilter(issue: Issue, filter: IssueFilterKind): boolean {
     case "review":
       return issue.status === "in_review";
     case "done":
-      return issue.status === "done" || issue.status === "canceled";
+      return isClosedIssueStatus(issue.status);
   }
 }
 
@@ -82,21 +83,9 @@ function receiptSummary(receipt: DeliveryReceipt): string | undefined {
   }
 }
 
-function statusTone(status: IssueStatus): TagTone {
-  switch (status) {
-    case "done":
-      return "ok";
-    case "in_review":
-      return "wait";
-    case "in_progress":
-      return "info";
-    case "canceled":
-      return "bad";
-    case "backlog":
-    case "todo":
-      return "neutral";
-  }
-}
+const TAG_TONE_OF: Readonly<Record<IssueStatusTone, TagTone>> = { leaf: "ok", wheat: "wait", water: "info", muted: "neutral", faint: "neutral" };
+
+const statusTone = (status: IssueStatus): TagTone => TAG_TONE_OF[ISSUE_STATUS_TONES[status]];
 
 export function IssuesTab(props: {
   readonly session: RemoteSession;

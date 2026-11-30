@@ -1,5 +1,5 @@
 import type { BoardSchedule, BoardSummary, Issue, IssueScheduleSpan } from "@vibevalley/protocol";
-import { omitUndefined } from "@vibevalley/protocol/rules";
+import { omitUndefined, isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import type { BoardCard } from "./cards";
 import { formatIsoDate } from "./meta";
@@ -190,7 +190,7 @@ export function buildScheduleForCards(
     const nextEnd = dueRaw ?? startRaw;
     if (nextStart !== undefined && nextEnd !== undefined) {
       const clampedEnd = Math.max(nextStart, nextEnd);
-      const closed = card.issue.status === "done" || card.issue.status === "canceled";
+      const closed = isClosedIssueStatus(card.issue.status);
       rows.push({
         card,
         issue: card.issue,

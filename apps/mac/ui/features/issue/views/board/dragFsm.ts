@@ -1,11 +1,11 @@
 import { cleanup, signal, untracked, type ScrollRef, type ViewRef } from "nsh";
 
 import type { BoardSummary, Issue } from "@vibevalley/protocol";
+import { isClosedIssueStatus } from "@vibevalley/protocol/rules";
 
 import { type BoardCard, cardMove, type Lane } from "../../model/cards";
 import type { BoardDensity, GroupBy, HierarchyMode, IssueFieldVisibility, Ordering } from "../../model/display";
 
-export const isClosedLane = (lane: Lane) => lane === "done" || lane === "canceled";
 export const isOrderLane = (lane: Lane) => lane === "backlog" || lane === "todo";
 
 export interface BoardProps {
@@ -102,7 +102,7 @@ const LANE_GAP_TOLERANCE = Math.ceil(BOARD_LANE_GAP / 2) + 2;
 
 /** Whether dragging `card` into `lane` supports explicit slot placement (midline hit-testing and rank persistence). */
 const canManualOrder = (card: BoardCard, lane: Lane, ordering: Ordering | undefined) =>
-  (ordering ?? "manual") === "manual" && card.kind === "todo" && !isClosedLane(lane);
+  (ordering ?? "manual") === "manual" && card.kind === "todo" && !isClosedIssueStatus(lane);
 
 /** Whether a lane takes the card: a move the rules allow, or a manually-ordered open lane for reordering. */
 const accepts = (c: BoardCard | undefined, lane: Lane, ordering?: Ordering) =>

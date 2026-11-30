@@ -3,7 +3,7 @@ import type { BoardSummary, DoingView, Issue, IssuePromptKind, IssueStage, Issue
 import { sessionProfile, sessionRepo } from "@vibevalley/protocol/rules";
 import { sessionId } from "@vibevalley/protocol/schema";
 
-import { spanText, tookText } from "../../../infra/base/format";
+import { roughSpanText, tookText } from "../../../infra/base/format";
 import type { Tone } from "./cards";
 import { endedAt, issueTitle } from "./issue";
 import { localizeIssueError } from "./issueError";
@@ -157,10 +157,10 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
     const spentCny = cny ?? s.spent?.cny;
     return [
       t(`shared.stage.${stage.state}`),
-      ...(waited === undefined ? [] : [waited < 60_000 ? t("web.issue.issue.justNow") : t("web.issue.issue.since", { span: spanText(waited) })]),
+      ...(waited === undefined ? [] : [waited < 60_000 ? t("web.issue.issue.justNow") : t("web.issue.issue.since", { span: roughSpanText(waited) })]),
       head.name,
       ...(runs > 0 ? [t("web.issue.issue.ran", { n: runs })] : []),
-      ...(used >= 60_000 ? [t("web.issue.issue.used", { span: spanText(used) })] : []),
+      ...(used >= 60_000 ? [t("web.issue.issue.used", { span: roughSpanText(used) })] : []),
       ...(spentCny !== undefined ? [`¥${spentCny.toFixed(2)}`] : []),
     ];
   };

@@ -1688,8 +1688,8 @@ const noHardcodedClosedStatuses = defineRule({
   meta: {
     messages: {
       closed: says(
-        'a list naming both "done" and "canceled" restates which issue statuses are closed, a rule Rust owns, and drifts the day a status is added',
-        "import the closed-status set and status order exported from @vibevalley/protocol (packages/protocol/src/rules, generated from the Rust contract) instead of writing the statuses out",
+        'naming both "done" and "canceled" (in a list or a chain of comparisons) restates which issue statuses are closed, a rule Rust owns, and drifts the day a status is added',
+        "call isClosedIssueStatus from @vibevalley/protocol/rules, or use ISSUE_STATUS_ORDER / ISSUE_STATUS_SPECS from @vibevalley/protocol (generated from the Rust contract), instead of writing the statuses out",
         "packages/protocol/src/rules/issues.ts",
       ),
     },
@@ -1704,9 +1704,42 @@ const noHardcodedClosedStatuses = defineRule({
         }
         if (words.has("done") && canceledWords.some((w) => words.has(w))) context.report({ node, messageId: "closed" });
       },
+      LogicalExpression(node) {
+        // `s === "done" || s === "canceled"` and `s !== "done" && s !== "canceled"` restate the same set, anywhere in a chain.
+        const op = node.operator === "||" ? "===" : node.operator === "&&" ? "!==" : undefined;
+        if (op === undefined || (node.parent.type === "LogicalExpression" && node.parent.operator === node.operator)) return;
+        const wordsBySubject = new Map<string, Set<string>>();
+        for (const operand of logicalChain(node, node.operator)) {
+          const cmp = statusComparison(operand, op, context);
+          if (cmp === undefined) continue;
+          const words = wordsBySubject.get(cmp.subject) ?? new Set<string>();
+          words.add(cmp.word);
+          wordsBySubject.set(cmp.subject, words);
+        }
+        for (const words of wordsBySubject.values()) {
+          if (words.has("done") && canceledWords.some((w) => words.has(w))) {
+            context.report({ node, messageId: "closed" });
+            return;
+          }
+        }
+      },
     };
   },
 });
+
+function logicalChain(node: AstNode, operator: string): AstNode[] {
+  if (node.type !== "LogicalExpression" || node.operator !== operator) return [node];
+  return [...logicalChain(node.left, operator), ...logicalChain(node.right, operator)];
+}
+
+/** `subject op "word"` (either side), as source text; `*.state` is the stage kind, a different enum from the issue status. */
+function statusComparison(node: AstNode, op: string, context: Context): { subject: string; word: string } | undefined {
+  if (node.type !== "BinaryExpression" || node.operator !== op) return undefined;
+  const [lit, other] = node.right.type === "Literal" ? [node.right, node.left] : [node.left, node.right];
+  if (lit.type !== "Literal" || typeof lit.value !== "string") return undefined;
+  if (other.type === "MemberExpression" && other.property.type === "Identifier" && other.property.name === "state") return undefined;
+  return { subject: context.sourceCode.getText(other), word: lit.value };
+}
 
 export default definePlugin({
   meta: { name: "vibevalley" },
