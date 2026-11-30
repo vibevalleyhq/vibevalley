@@ -5733,22 +5733,6 @@ export const SessionEventListInput = z.object({
   afterSeq: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionEventListInput>;
-export const TrajectoryRunView = z.object({
-  run: z.exactOptional(z.string()),
-  asked: z.exactOptional(SessionEvent),
-  steps: z.array(SessionEvent),
-}) satisfies Codec<T.TrajectoryRunView>;
-export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
-export const TrajectoryLaneSpan = z.object({
-  lane: TrajectoryWaterfallLane,
-  start: z.number(),
-  end: z.number(),
-  seq: z.number(),
-}) satisfies Codec<T.TrajectoryLaneSpan>;
-export const TrajectoryWaterfall = z.object({
-  runs: z.array(z.tuple([z.number(), z.number()])),
-  spans: z.array(TrajectoryLaneSpan),
-}) satisfies Codec<T.TrajectoryWaterfall>;
 export const TrajectorySummary = z.object({
   runs: z.number(),
   steps: z.number(),
@@ -5758,6 +5742,28 @@ export const TrajectorySummary = z.object({
   cacheRead: z.number(),
   output: z.number(),
 }) satisfies Codec<T.TrajectorySummary>;
+export const TrajectoryRunView = z.object({
+  run: z.exactOptional(z.string()),
+  asked: z.exactOptional(SessionEvent),
+  steps: z.array(SessionEvent),
+  summary: TrajectorySummary,
+}) satisfies Codec<T.TrajectoryRunView>;
+export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
+export const TrajectoryLaneSpan = z.object({
+  lane: TrajectoryWaterfallLane,
+  start: z.number(),
+  end: z.number(),
+  seq: z.number(),
+}) satisfies Codec<T.TrajectoryLaneSpan>;
+export const TrajectoryWaterfallRun = z.object({
+  start: z.number(),
+  end: z.number(),
+  share: z.number(),
+}) satisfies Codec<T.TrajectoryWaterfallRun>;
+export const TrajectoryWaterfall = z.object({
+  runs: z.array(TrajectoryWaterfallRun),
+  spans: z.array(TrajectoryLaneSpan),
+}) satisfies Codec<T.TrajectoryWaterfall>;
 export const TrajectoryStepDuration = z.object({
   seq: z.number(),
   durationMs: z.number(),
