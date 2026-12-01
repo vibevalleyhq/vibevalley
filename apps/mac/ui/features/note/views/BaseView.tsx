@@ -69,9 +69,12 @@ import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover,
 import { CompareReviewer, type CompareReviewWrites } from "./CompareReviewer";
 
 const DAY_MS = 86_400_000;
-// Where a timeline row's track starts and ends inside the box: the row's px-3 plus the w-56 title column, and px-3.
-const TIMELINE_TRACK_LEFT = 12 + 224;
+// Where a timeline row's track starts and ends inside the box: the row's px-3 plus the resizable title column, and px-3.
+const TIMELINE_TRACK_PADDING = 12;
 const TIMELINE_TRACK_RIGHT = 12;
+const TIMELINE_TITLE_MIN = 140;
+const TIMELINE_TITLE_MAX = 480;
+const TIMELINE_TITLE_DEFAULT = 224;
 
 interface BoxBounds {
   readonly x: number;
@@ -252,6 +255,19 @@ export function BaseView(props: BaseViewProps) {
   const showEmptyFields = computed(() => activeView().showEmptyFields === true);
   const tableScrolledToEnd = signal(false);
   const tableScrollY = signal(0);
+  const timelineTitleWidth = signal(TIMELINE_TITLE_DEFAULT);
+  const timelineTitleStartWidth = signal(TIMELINE_TITLE_DEFAULT);
+  const timelineTitleResizePan = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 2,
+    onPanResponderGrant: () => {
+      timelineTitleStartWidth.set(untracked(timelineTitleWidth));
+    },
+    onPanResponderMove: (_, g) => {
+      const nextW = Math.max(TIMELINE_TITLE_MIN, Math.min(TIMELINE_TITLE_MAX, Math.round(untracked(timelineTitleStartWidth) + g.dx)));
+      timelineTitleWidth.set(nextW);
+    },
+  });
   const rawColumns = computed(() => props.snapshot?.columns ?? []);
   // The server already left out the hidden columns and put the rest in the view's order.
   const columns = rawColumns;
@@ -1546,8 +1562,13 @@ export function BaseView(props: BaseViewProps) {
                   <If when={timelineData().bars.length > 0} else={<Empty icon="clock">{t("web.note.base.empty")}</Empty>}>
                     <View class="relative overflow-hidden rounded-lg border border-line bg-page">
                       <View class="flex-row items-center border-b border-line bg-side px-3 py-2">
-                        <View class="w-56 shrink-0">
-                          <Text class="text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
+                        <View class="relative shrink-0 flex-row items-center pr-3" style={{ width: timelineTitleWidth() }}>
+                          <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
+                          <View
+                            testID="base-timeline-title-resize"
+                            {...timelineTitleResizePan.panHandlers}
+                            class="absolute top-0 right-0 bottom-0 w-1.5 hover:bg-accent"
+                          />
                         </View>
                         <View
                           class="relative h-5 min-w-0 flex-1 flex-row items-center"
@@ -1645,7 +1666,7 @@ export function BaseView(props: BaseViewProps) {
                               onPress={() => selectedRowId.set(bar().row.id)}
                               class={`flex-row items-center border-t border-line px-3 py-2 ${selected() ? "bg-selected" : "bg-page hover:bg-hover"}`}
                             >
-                              <View class="w-56 shrink-0 flex-row items-center gap-1.5 pr-3">
+                              <View class="shrink-0 flex-row items-center gap-1.5 pr-3" style={{ width: timelineTitleWidth() }}>
                                 <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{bar().title}</Text>
                                 <If when={bar().row.noteId}>
                                   <Icon name="notes" size={11} tone="accent" />
@@ -1698,7 +1719,10 @@ export function BaseView(props: BaseViewProps) {
                       </Each>
                       <If when={timelineTodayPct()}>
                         {(pct) => (
-                          <View class="pointer-events-none absolute top-0 bottom-0" style={{ left: TIMELINE_TRACK_LEFT, right: TIMELINE_TRACK_RIGHT }}>
+                          <View
+                            class="pointer-events-none absolute top-0 bottom-0"
+                            style={{ left: TIMELINE_TRACK_PADDING + timelineTitleWidth(), right: TIMELINE_TRACK_RIGHT }}
+                          >
                             <View testID="base-timeline-today" class="absolute top-0 bottom-0 w-px bg-accent" style={{ left: `${pct()}%` }} />
                           </View>
                         )}
