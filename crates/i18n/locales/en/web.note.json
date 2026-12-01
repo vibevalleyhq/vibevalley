@@ -693,6 +693,7 @@
     "zoomOut": "Zoom out",
     "counter": "{n} / {total}",
     "keys": "J/K or arrow keys for rows · 1–4 modes · P pass · F fail · N evidence · A finding · Esc close",
+    "drawHint": "Draw a box on the after shot",
     "start": "Start review",
     "shots": "{n} compare groups"
   }

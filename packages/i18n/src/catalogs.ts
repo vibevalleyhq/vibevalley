@@ -3228,6 +3228,7 @@ export const catalogs = {
         zoomOut: "缩小",
         counter: "{n} / {total}",
         keys: "J/K 或方向键换行 · 1–4 换模式 · P 通过 · F 不通过 · N 证据 · A 走查发现 · Esc 关闭",
+        drawHint: "在改后图上框出问题",
         start: "开始走查",
         shots: "{n} 组对比",
       },
@@ -8020,6 +8021,7 @@ export const catalogs = {
         zoomOut: "Zoom out",
         counter: "{n} / {total}",
         keys: "J/K or arrow keys for rows · 1–4 modes · P pass · F fail · N evidence · A finding · Esc close",
+        drawHint: "Draw a box on the after shot",
         start: "Start review",
         shots: "{n} compare groups",
       },
@@ -12404,6 +12406,7 @@ export interface Messages {
   "web.note.compareReview.close": undefined;
   "web.note.compareReview.counter": { readonly n: string | number; readonly total: string | number };
   "web.note.compareReview.diffUnavailable": { readonly reason: string | number };
+  "web.note.compareReview.drawHint": undefined;
   "web.note.compareReview.fail": undefined;
   "web.note.compareReview.finding": undefined;
   "web.note.compareReview.findingPlaceholder": undefined;

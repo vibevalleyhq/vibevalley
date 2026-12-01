@@ -80,6 +80,15 @@ function Bench() {
         <QueryProvider>
           <View class="flex-1 gap-2 bg-page p-3">
             <Text testID="bench-log">{log()}</Text>
+            <Text testID="bench-rows">{`rows:${rows()
+              .map((r) => r.id)
+              .join(",")}`}</Text>
+            <Text testID="bench-linked">{`linked:${
+              rows()
+                .flatMap((r) => (r.cells.c_compare?._tag === "compare" ? r.cells.c_compare.shots : []))
+                .flatMap((p) => p.annotations ?? [])
+                .filter((a) => a.baseRowId?.startsWith("f_") === true).length
+            }`}</Text>
             <View class="w-48">
               <CompareThumbs rowId="r2" colId="c_compare" cell={rows()[1]?.cells.c_compare} noteId={NOTE} onOpen={() => open.set(true)} />
             </View>
@@ -93,8 +102,8 @@ function Bench() {
               noteId={NOTE}
               writes={{
                 setCells,
-                addRow: (cells) => {
-                  const next = row(`r${rows().length + 1}`, "", "", []);
+                addRow: (cells, rowId) => {
+                  const next = row(rowId ?? `r${rows().length + 1}`, "", "", []);
                   rows.set([...rows(), { ...next, cells: { ...cells } }]);
                   const standard = cells.c_standard;
                   log.set(`add:${standard?._tag === "text" ? standard.value : ""}:${cells.c_compare?._tag ?? "none"}`);

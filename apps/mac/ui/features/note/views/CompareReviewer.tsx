@@ -2,7 +2,7 @@ import { computed, effect, keymap, PanResponder, signal, Text, untracked, View, 
 import { Button as Press, Dialog as Base, Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { BaseCellValue, BaseColumn, BaseRow, ComparePair, NoteId } from "@vibevalley/protocol";
+import type { BaseCellValue, BaseColumn, BaseRow, ComparePair, MediaAnnotation, NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
@@ -12,6 +12,7 @@ import { Segmented } from "../../../design/Segmented";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { imageDiffMask } from "../../../infra/rich";
 import type { VvImageDiffMask } from "../../../infra/rich.gen";
+import { MediaAnnotationOverlay } from "../doc/MediaAnnotationOverlay";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { baseCellAsText, findSelectOption, optionToneLook } from "./baseModel";
 import { compareShotsOf } from "./CompareShots";
@@ -24,7 +25,8 @@ const ZOOMS = [1, 1.5, 2, 3, 4] as const;
 /** What the reviewer writes: cells of one row (a verdict or evidence), or a new finding row. */
 export interface CompareReviewWrites {
   readonly setCells: (rowId: string, cells: Readonly<Record<string, BaseCellValue>>) => void;
-  readonly addRow: (cells: Readonly<Record<string, BaseCellValue>>) => void;
+  /** A new row; `rowId` names it so an annotation can point at it before it exists. */
+  readonly addRow: (cells: Readonly<Record<string, BaseCellValue>>, rowId?: string) => void;
 }
 
 /** The columns the reviewer reads and writes, found by the acceptance table's fixed ids, else by kind. */
@@ -115,6 +117,11 @@ export function CompareReviewer(props: {
   const split = signal(50);
   const holding = signal(false);
   const editing = signal<"note" | "finding" | undefined>(undefined);
+  // `A` draws a box on the after shot; the box drawn waits here for the finding's words.
+  const annotating = signal(false);
+  const pendingBox = signal<MediaAnnotation | undefined>(undefined);
+  const stageSize = signal({ width: 0, height: 0 });
+  const afterNatural = signal<{ readonly width: number; readonly height: number } | undefined>(undefined);
   const draft = signal("");
 
   effect(() => {
@@ -140,6 +147,7 @@ export function CompareReviewer(props: {
     return r && id ? compareShotsOf(r.cells[id]) : [];
   });
   const pair = computed(() => shots().find((p) => p.label === shotLabel()) ?? shots()[0]);
+  const shotsAll = shots;
   const standard = computed(() => {
     const r = row();
     const id = cols().standard?.id;
@@ -202,13 +210,42 @@ export function CompareReviewer(props: {
     if (what === "note" && c.proof) props.writes.setCells(r.id, { [c.proof.id]: text(body) });
     if (what === "finding" && c.standard) {
       const current = untracked(pair);
-      props.writes.addRow({
-        [c.standard.id]: text(body),
-        ...(c.kind ? { [c.kind.id]: text("finding") } : {}),
-        ...(c.result ? { [c.result.id]: text("fail") } : {}),
-        ...(c.compare !== undefined && current !== undefined ? { [c.compare.id]: { _tag: "compare", shots: [current] } } : {}),
-      });
+      const box = untracked(pendingBox);
+      pendingBox.set(undefined);
+      const findingId = box !== undefined ? `f_${box.id}` : undefined;
+      const linked = box !== undefined ? { ...box, title: body, baseRowId: findingId } : undefined;
+      const findingPair = current !== undefined ? { ...current, annotations: linked !== undefined ? [linked] : [] } : undefined;
+      if (linked !== undefined && current !== undefined && c.compare !== undefined) {
+        const shots = untracked(shotsAll).map((p) => (p.label === current.label ? { ...p, annotations: [...(p.annotations ?? []), linked] } : p));
+        props.writes.setCells(r.id, { [c.compare.id]: { _tag: "compare", shots } });
+      }
+      props.writes.addRow(
+        {
+          [c.standard.id]: text(body),
+          ...(c.kind ? { [c.kind.id]: text("finding") } : {}),
+          ...(c.result ? { [c.result.id]: text("fail") } : {}),
+          ...(c.compare !== undefined && findingPair !== undefined ? { [c.compare.id]: { _tag: "compare", shots: [findingPair] } } : {}),
+        },
+        findingId,
+      );
     }
+  };
+  const startAnnotating = () => {
+    if (untracked(pair) === undefined) {
+      startEditing("finding");
+      return;
+    }
+    zoom.set(1);
+    pan.set({ x: 0, y: 0 });
+    annotating.set(true);
+  };
+  const onBoxes = (next: readonly MediaAnnotation[]) => {
+    const known = untracked(pair)?.annotations ?? [];
+    const drawn = next.find((a) => !known.some((k) => k.id === a.id));
+    annotating.set(false);
+    if (drawn === undefined) return;
+    pendingBox.set(drawn);
+    startEditing("finding");
   };
   const startEditing = (what: "note" | "finding") => {
     const r = untracked(row);
@@ -223,8 +260,9 @@ export function CompareReviewer(props: {
     if (next === 1) pan.set({ x: 0, y: 0 });
   };
 
+  const keysLive = computed(() => props.open && editing() === undefined && !annotating());
   effect(() => {
-    if (!props.open || editing() !== undefined) return;
+    if (!keysLive()) return;
     return keymap.bind(
       {
         left: () => step(-1),
@@ -238,7 +276,7 @@ export function CompareReviewer(props: {
         p: () => setResult("pass"),
         f: () => setResult("fail"),
         n: () => startEditing("note"),
-        a: () => startEditing("finding"),
+        a: () => startAnnotating(),
         "=": () => zoomBy(1),
         "-": () => zoomBy(-1),
         "0": () => {
@@ -298,7 +336,7 @@ export function CompareReviewer(props: {
       testID="compare-reviewer"
       accessibilityLabel={t("web.note.compareReview.title")}
       animation={fadeAnimation()}
-      onCancel={() => props.onClose()}
+      onCancel={() => (untracked(annotating) ? annotating.set(false) : props.onClose())}
       onOpenChange={(e) => {
         if (!e.open) props.onClose();
       }}
@@ -367,13 +405,46 @@ export function CompareReviewer(props: {
             </View>
           }
         >
-          <If when={mode() === "side"}>
+          <If when={annotating()}>
+            <View
+              testID="compare-review-annotate"
+              onLayout={(e) => stageSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+              class="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-focus bg-side"
+            >
+              <VvResolvedMedia
+                src={() => after()}
+                accessibilityLabel={t("web.note.compareReview.after")}
+                class="absolute inset-0"
+                imageClass="object-contain"
+                onDimensions={(d) => afterNatural.set(d)}
+              />
+              <MediaAnnotationOverlay
+                scopeId="compare-review"
+                annotations={pair()?.annotations ?? []}
+                containerWidth={stageSize().width > 0 ? stageSize().width : 720}
+                containerHeight={stageSize().height > 0 ? stageSize().height : 480}
+                naturalWidth={afterNatural()?.width}
+                naturalHeight={afterNatural()?.height}
+                showOverlay
+                unresolvedOnly={false}
+                addMode
+                editable
+                renderPopover={false}
+                onChange={onBoxes}
+                onExitAddMode={() => annotating.set(false)}
+              />
+              <View class="pointer-events-none absolute top-2 left-2 rounded-sm bg-ink/70 px-1.5 py-px">
+                <Text class="text-2xs font-semibold text-paper">{t("web.note.compareReview.drawHint")}</Text>
+              </View>
+            </View>
+          </If>
+          <If when={!annotating() && mode() === "side"}>
             <View testID="compare-review-side" class="min-h-0 flex-1 flex-row gap-3">
               <Stage testID="compare-review-before" src={before()} label={t("web.note.compareReview.before")} zoom={zoom()} pan={pan()} />
               <Stage testID="compare-review-after" src={after()} label={t("web.note.compareReview.after")} zoom={zoom()} pan={pan()} />
             </View>
           </If>
-          <If when={mode() === "slider"}>
+          <If when={!annotating() && mode() === "slider"}>
             <View
               testID="compare-review-slider"
               ref={(el) => {
@@ -393,7 +464,7 @@ export function CompareReviewer(props: {
               <View class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-paper shadow-raise" style={{ left: `${split()}%` }} />
             </View>
           </If>
-          <If when={mode() === "toggle"}>
+          <If when={!annotating() && mode() === "toggle"}>
             <Press
               testID="compare-review-toggle"
               accessibilityLabel={t("web.note.compareReview.holdHint")}
@@ -410,7 +481,7 @@ export function CompareReviewer(props: {
               />
             </Press>
           </If>
-          <If when={mode() === "diff"}>
+          <If when={!annotating() && mode() === "diff"}>
             <View testID="compare-review-diff" class="min-h-0 flex-1 flex-row">
               <Stage
                 testID="compare-review-diff-after"
@@ -455,7 +526,7 @@ export function CompareReviewer(props: {
             <Button size="compact" tone="quiet" icon="edit" testID="compare-review-note" onPress={() => startEditing("note")}>
               {t("web.note.compareReview.note")}
             </Button>
-            <Button size="compact" tone="quiet" icon="warn" testID="compare-review-finding" onPress={() => startEditing("finding")}>
+            <Button size="compact" tone="quiet" icon="warn" testID="compare-review-finding" onPress={() => startAnnotating()}>
               {t("web.note.compareReview.finding")}
             </Button>
           </View>

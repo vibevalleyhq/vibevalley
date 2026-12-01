@@ -709,7 +709,16 @@ export function BaseView(props: BaseViewProps) {
       if (!row) return;
       for (const [colId, value] of Object.entries(cells)) commitCell(row, colId, value);
     },
-    addRow: (cells) => addRow(cells),
+    addRow: (cells, rowId) =>
+      void Promise.resolve(
+        props.onUpsertRow({
+          id: props.note.id,
+          ...(sheetId() ? { sheetId: sheetId() } : {}),
+          ...(rowId ? { rowId } : {}),
+          cells: { ...cells },
+          origin: "user",
+        }),
+      ).catch((err) => toast(reasonOf(err), "bad")),
   };
 
   const reviewLightboxIndex = computed(() => {

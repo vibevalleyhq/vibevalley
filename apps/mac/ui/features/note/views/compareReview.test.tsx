@@ -35,11 +35,16 @@ test("CompareReviewer starts at the first pending row, switches modes and groups
   await app.press("id:compare-review-input-save");
   await app.waitFor("text:set:r2:c_proof=checked in dark mode");
 
+  // A draws a box on the after shot; the box becomes a 走查发现 row that the annotation points at.
   await app.keyboard.press("a");
+  await app.waitFor("id:compare-review-annotate");
+  await app.drag("id:media-annot-draw-layer-compare-review", { x: 120, y: 80 });
   await app.waitFor("id:compare-review-input");
   await app.type("id:compare-review-input", "Border too faint");
   await app.press("id:compare-review-input-save");
   await app.waitFor("text:add:Border too faint:compare");
+  expect(app.texts().some((s) => s.startsWith("rows:") && s.includes(",f_"))).toBe(true);
+  expect(app.texts()).toContain("linked:2");
 
   await app.keyboard.press("left");
   await app.waitFor("text:Card spacing");

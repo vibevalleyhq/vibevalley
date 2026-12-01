@@ -96,7 +96,7 @@ export function AcceptanceReviewer(props: { readonly noteId: NoteId; readonly op
             noteId={props.noteId}
             writes={{
               setCells: (rowId, cells) => write(() => actions.upsertRow({ id: props.noteId, rowId, cells: { ...cells }, origin: "user" })),
-              addRow: (cells) => write(() => actions.upsertRow({ id: props.noteId, cells: { ...cells }, origin: "user" })),
+              addRow: (cells, rowId) => write(() => actions.upsertRow({ id: props.noteId, ...(rowId ? { rowId } : {}), cells: { ...cells }, origin: "user" })),
             }}
             onClose={props.onClose}
           />

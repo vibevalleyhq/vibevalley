@@ -693,6 +693,7 @@
     "zoomOut": "缩小",
     "counter": "{n} / {total}",
     "keys": "J/K 或方向键换行 · 1–4 换模式 · P 通过 · F 不通过 · N 证据 · A 走查发现 · Esc 关闭",
+    "drawHint": "在改后图上框出问题",
     "start": "开始走查",
     "shots": "{n} 组对比"
   }
