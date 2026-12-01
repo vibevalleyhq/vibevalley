@@ -99,6 +99,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 - **页面按域只读独立切片**：`infra/frame.ts` 为 `board`、`sessions`、`collab`、`inbox`、`ops`、`farm` 维护各自独立的响应式信号（`useBoardSlice`、`useSessionsSlice`、`useCollabSlice`、`useInboxSlice`、`useOpsSlice`、`useFarmFrame`），单域变更不触发其他域消费者重算；外壳（`shell/mod.rs`）与灵动岛（`island.rs`）直接订阅 `SliceKind::Sessions` / `SliceKind::Inbox`；按 id 的列表用 `Each` 保住行。
 - **草稿去抖与持久化写入合批**：频道输入框（[composing.ts](apps/mac/ui/features/channel/model/composing.ts)）在内存中保留实时草稿缓冲，并以 `250 ms`（`DRAFT_DEBOUNCE_MS = 250`）防抖写入持久化草稿；Mac 端 [storage.ts](apps/mac/ui/infra/state/storage.ts) 的 `createPersistentStorage` 与移动端 [storage.ts](apps/mobile/src/infra/storage.ts) 的 `createCoalescedStorage` 均通过按键合并队列将连续 `setItem` / `removeItem` 折叠为最新状态并串行落盘，提供 `flush()` 与内存回退，避免逐键击发写盘放大。
 - **工作区与移动端即时乐观交互与回滚**：工作区 [ChatPane.tsx](apps/mac/ui/workspace/ChatPane.tsx) 在发送或引导插话时立即插入本地临时 `user/message` 占位（`inFlightOptimistic`），待服务端历史确认到达或发送失败时按原草稿、附件与阶段状态精确清理或回滚；移动端 [session.ts](apps/mobile/src/infra/session.ts) 在 `session.respondPermission` / `session.respondInteraction` 成功后乐观清除对应待批条目，频道发送（[ChannelsTab.tsx](apps/mobile/src/features/ChannelsTab.tsx)）失败时在界面展示显式错误并触觉反馈。
+- **瞬态面统一走可关闭层栈**：弹出框、菜单、自绘浮动面板（斜杠菜单、链接菜单、提及列表）、行内编辑、选区与侧边面板在进入时登记到 [layerStack.ts](apps/mac/ui/design/layerStack.ts) 的单一层栈，离开时注销；只有栈顶一层收到外部按下与 Escape，一次按下只关一层。[Layer.tsx](apps/mac/ui/design/Layer.tsx) 用锚定到内部区域的零尺寸 `<Overlay onPressOutside onCancel>` 报告外部按下（它也看得到其它浮层里的按下，页面根视图的监听看不到），浮动层另垫一层透明遮罩吞掉关闭它的那次按下；行内编辑（`EditSession`）在外部按下时提交、按下继续落到下方，Escape 取消；选区（`SelectionLayer`）在外部按下时清除、按下继续；侧边面板（`PaneLayer`）只收 Escape。页面从 `design/Popover.tsx`、`design/Menu.tsx` 取弹出框与菜单，不直接用 `nsh/base` 的（它们关闭时按下会落到下方），也不在 `onBlur` 里提交或关闭（按到不取焦点的视图时输入框不会失焦）；由 `oxlint` 的 `vibevalley/no-base-popup`、`vibevalley/no-blur-dismiss` 拦截。层栈在 VDP 里以 `layer-stack` 节点（`kind:name` 自底向上）暴露。
 - **UI 目录单向依赖**：`infra` → `design` → `features` → `{app, farm, workspace}`，`app`、`farm` 与 `workspace` 之间互不引用；由 `oxlint` 的 `vibevalley/ui-layer-boundaries` 规则拦截。
 - **状态中间层是 `state/`**：跨组件的状态 `defineAtom`（`atom.ts`）、本机存下的选择 `defineStored`（`stored.ts`、`prefs.ts`）、乐观意图 `defineIntent`（`intent.ts`）。
 - **乐观意图等切片 `seq` 追上后结算**：`Intent` 是按 `phase` 区分的判别联合；写操作带 `requestKey` 或 `sendKey` 叠在当前切片上，等到对应切片的 `slice.seq >= reply.seq` 或频道出现对应消息才结算。
@@ -173,6 +174,7 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 - **Mac 是唯一服务端宿主，远程访问收口在 Tailscale + 原生移动壳**：不引入公网中继和 WebView 壳，主回环门保持无认证极简路径；远程监听默认关闭，仅在用户需要时对私有 Tailscale 网络或本地调试回环开放，由独立 4 标签 `apps/mobile` 聚焦离开桌面后的高频分拣与回复。
 - **自动更新留纯 Rust 管线，不接 Sparkle / 强弹窗 / 高频轮询**：放弃 Sparkle（避免 ObjC/Swift FFI 与 Appcast XML 割裂现有通道与 `HostOp`）、放弃 `ready` 强弹全屏模态（避免打断阅读与执行心流）、放弃高频前端轮询（改由 `tokio::sync::watch` 实时推送 `update_state`）。
 - **轻应用采用极薄 AppKit Shim + Plan B2（`CAContext`/`CALayerHost`）**：放弃方案 A（仅 URL 唤醒主进程，无独立 Dock / `Cmd+Tab` 身份）、方案 C（`clonefile` 多份 GPUI/服务端进程内存叠加）、方案 B1（`IOSurface` 需深改上游 GPUI）与 Pake/Tauri 离线打包（失去 11 类原生渲染与 Loro 实时协同）；`prototype` 直接由 Shim 内置沙箱 `WKWebView` 承载。
+- **外部按下由每层锚定的原生浮层报告，而非根视图监听**：实测 GPUI 宿主里根视图的 `onTouchStartCapture` 只看得到页面上的按下，看不到任何 `Overlay` 里的按下；`Overlay` 的 `onPressOutside` 以锚点和它里面的浮层为内部，覆盖页面与其它浮层，`onCancel` 在输入框有焦点时也能收到 Escape。`nsh/base` 的 `Popover` 与 `Menu` 在桌面上关闭时让按下继续落到下方，故由层栈垫透明遮罩吞掉。
 - **VDP 借鉴传输习惯而非强套浏览器 CDP**：原生工作台是 GPUI + `nsh` + `wgpu` 而非 Chromium DOM/V8，故只复用 `/json/*` 与 WebSocket JSON-RPC 2.0，放弃浏览器 CDP 域、纯 HTTP 轮询与纯 UDS 传输（脱离标准回环工具链）。
 
 ## 还没做的
@@ -189,4 +191,5 @@ VibeValley 的主客户端是原生 macOS 应用 `apps/mac`（二进制 `vibeval
 - `just check --only mac`：`apps/mac/ui` 的 nsh 类型检查、打包、`vp lint --deny-warnings` 与全量 `nsh/test` 单元测试及集成测试（含 `interactions.test.tsx`、`scenarios.test.tsx`）。
 - `just check --only mobile` 与 `just gen-icons-check`：`apps/mobile` 的 nsh 类型检查、打包、无头组件测试、`vp lint --deny-warnings` 与 97 枚 reicons 矢量路径同步检查。
 - `apps/mac/ui/{app,workspace}/*.test.{ts,tsx}`、`apps/mac/ui/features/**`: `nsh/test` 写的页面、工作区外壳、主题令牌与领域逻辑测试，用样例的 `Transport`。
+- `just vdp dismiss-layers --ui-only`：在真的应用上用真实鼠标事件按到行内编辑、弹出框、选区之外，核对提交、吞掉按下与一次一层（[场景](scripts/vdp/scenarios/dismiss-layers.ts)）。
 - 在真的应用上：一键运行 `vp run ui:gallery`（[画廊脚本](scripts/audit/ui-gallery.ts)）或按 [验收的应用分册](.agents/skills/vv-acceptance/references/app.md)，用 VDP 调试端口（`VIBEVALLEY_DEBUG_PORT=0` + `vibevalley debug`）走一遍并截图。
