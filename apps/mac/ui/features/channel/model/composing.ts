@@ -27,7 +27,7 @@ import { defineStored, orFallback } from "../../../infra/state/stored";
 import { useNotes } from "../../note";
 import { useSkills } from "../../runtime";
 import { commandNameables, commandOf, type ParsedCommand, runCommand, typedCommand } from "./commands";
-import { insertName, type Nameable, nameables, offeredFor, refsFor, typedName, typedRef } from "./mentions";
+import { insertName, type Nameable, nameables, offeredFor, type PickedName, refsFor, spelledOut, typedName, typedRef } from "./mentions";
 
 export type Said = Omit<SayRequest, "sendKey">;
 
@@ -112,7 +112,9 @@ export function createComposer(
     if (!disposed) ways.failed(reason);
   });
   const busy = computed(() => sending() || commanding.busy());
-  const intent = (): Said => ({ ...ways.target(), text: text().trim() });
+  // Names picked from the @ menu, written as `@名字` in the draft and sent as their tokens.
+  const [picked, setPicked] = createSignal<readonly PickedName[]>([]);
+  const intent = (): Said => ({ ...ways.target(), text: spelledOut(text(), picked()).trim() });
   const channelOf = (id: string | undefined): Channel | undefined => {
     const all = collab()?.chat?.channels ?? [];
     return id ? all.find((c) => c.id === id) : all.find((c) => c.default);
@@ -161,6 +163,7 @@ export function createComposer(
   });
 
   const edit = (value: string, at: number) => {
+    if (value === "") setPicked([]);
     setText(value);
     setCaret(at);
     setActive(0);
@@ -171,7 +174,9 @@ export function createComposer(
   const choose = (n: Nameable) => {
     const t = commandTyping() ?? referring() ?? typing();
     if (!t) return;
-    const next = insertName(text(), caret(), t.start, n.token);
+    const shown = n.shown ?? n.token;
+    if (shown !== n.token) setPicked((all) => [...all, { shown, token: n.token }]);
+    const next = insertName(text(), caret(), t.start, shown);
     edit(next.text, next.caret);
     place(next.caret);
   };

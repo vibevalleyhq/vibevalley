@@ -40,6 +40,7 @@ import {
   useReplying,
   type ComposerKey,
 } from "../model/composing";
+import { namesPerson } from "../model/mentions";
 import { EmojiPopover } from "./EmojiPicker";
 import { HelperFace } from "./presence";
 
@@ -326,8 +327,9 @@ export function Composer(props: {
                 >
                   {(s) => <HelperFace agent={s().profile ?? ""} runtime={s().runtime} size={20} />}
                 </If>
+                {/* People by name only: a token like `@agent:ext-arch` is for the server, not the reader. */}
                 <If
-                  when={n().label}
+                  when={n().label ?? (namesPerson(n()) ? n().name : undefined)}
                   else={
                     <Text class={n().issueStatus !== undefined ? "shrink-0 text-xs font-medium text-ink tabular-nums" : "shrink-0 font-mono text-xs text-ink"}>
                       {n().token}
@@ -337,7 +339,7 @@ export function Composer(props: {
                 >
                   {(label) => <Text class="min-w-0 shrink truncate text-sm text-ink">{label()}</Text>}
                 </If>
-                <If when={n().session !== undefined || n().args !== undefined || n().teammate !== undefined || n().issueStatus !== undefined}>
+                <If when={n().args !== undefined || n().issueStatus !== undefined}>
                   <Text class="min-w-0 shrink truncate text-sm text-ink">{n().name}</Text>
                 </If>
                 <If

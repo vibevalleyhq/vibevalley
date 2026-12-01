@@ -175,7 +175,12 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
             <View
               testID="chat-new"
               accessibilityLabel={t("web.channel.newChat")}
-              tooltip={<Bubble text={t("web.channel.newChat")} />}
+              // No tip while its menu is open: the bubble would sit over the menu it names.
+              tooltip={
+                <If when={!menuOpen()}>
+                  <Bubble text={t("web.channel.newChat")} />
+                </If>
+              }
               class={`h-6 w-6 shrink-0 items-center justify-center rounded-md ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px ${
                 menuOpen() ? "bg-selected" : ""
               }`}

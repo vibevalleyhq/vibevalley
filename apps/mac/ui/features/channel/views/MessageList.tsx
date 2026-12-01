@@ -37,7 +37,7 @@ import { NoteCard } from "../../note";
 import { RunSteps } from "../../session";
 import { chatSay, editingId, pendingLines, prefillComposer, setEditingId } from "../model/composing";
 import { useMarkedFollowed, useMarkRead } from "../model/marks";
-import { feedOf, orchestratorTyping, workbenchClock, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
+import { feedOf, firstUnreadId, orchestratorTyping, workbenchClock, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
 import { Attachments, EditBox, Embeds, handleChannelGenUiAction, LinkedMessages, MessageBody, MessageTools, Reactions, ReplyQuote } from "./MessageParts";
 import { Dot, PhaseGlyph, SenderFace, ThinkingDots, phaseDot, sessionPhaseText, dutyShort, runtimeLabel } from "./presence";
 
@@ -157,7 +157,14 @@ export function MessageList(props: {
     return new Map(list.map((h) => [h.message.id, h.address]));
   });
   const addressOf = (m: ChatMessage) => (m.channel === id() ? undefined : hitAddressById()?.get(m.id));
-  const firstNew = computed(() => (searching() ? undefined : said().messages.find((m) => m.number > readTo && !isHumanParticipant(m.from))?.id));
+  // The newest number when the first page came in: later arrivals land while the user is looking at the channel.
+  let openedTo: number | undefined;
+  const firstNew = computed(() => {
+    const f = said();
+    if (searching() || !f.ready) return undefined;
+    openedTo ??= f.messages.at(-1)?.number ?? 0;
+    return firstUnreadId(f.messages, readTo, openedTo);
+  });
   const parent = useMessage(() => (props.channel ? parentAt(collab()?.chat, props.channel) : undefined));
   const hasOlder = computed(() => !!id() && said().messages.length > 0 && !said().complete);
   const typing = computed(() => orchestratorTyping(sessions()?.sessions, props.channel));

@@ -723,13 +723,13 @@ export const catalogs = {
       },
       issues: {
         emptyTitle: "还没有工单",
-        empty: "这个频道里还没有工单。在频道里跟主助手说一件要做的事，它会派执行会话，工单就列在这里。",
+        empty: "这个频道里还没有工单。跟主助手说一件要做的事，它派活后工单列在这里。",
         openBoard: "打开工单看板",
         thread: "工单话题",
       },
       crons: {
         emptyTitle: "还没有定时任务",
-        empty: "还没有定时任务：跟主助手说「每天九点跑一遍测试」。",
+        empty: "跟主助手说一句就能定，到点它会照做。",
         next: "下次 {next}",
         direct: "直接派 {agent}",
         byOrchestrator: "主助手定的",
@@ -741,6 +741,7 @@ export const catalogs = {
         approveWhich: "同意定时任务「{name}」",
         approve: "同意",
         refuseWhich: "忽略定时任务「{name}」",
+        example: "每天九点跑一遍测试",
       },
       messages: {
         label: "消息",
@@ -5393,13 +5394,13 @@ export const catalogs = {
       },
       issues: {
         emptyTitle: "No tickets yet",
-        empty: "No tickets in this channel yet. Tell the assistant something to do in a channel; it sends a helper, and the ticket is listed here.",
+        empty: "No issues in this channel yet. Ask the assistant for something to be done; the issues it hands out show up here.",
         openBoard: "Open issues board",
         thread: "Ticket thread",
       },
       crons: {
         emptyTitle: "No scheduled tasks",
-        empty: 'No scheduled tasks: tell the assistant "run the tests every day at nine".',
+        empty: "Ask the assistant in this channel and it runs on schedule.",
         next: "next {next}",
         direct: "straight to {agent}",
         byOrchestrator: "set by the assistant",
@@ -5411,6 +5412,7 @@ export const catalogs = {
         approveWhich: 'Approve the scheduled task "{name}"',
         approve: "Approve",
         refuseWhich: 'Dismiss the scheduled task "{name}"',
+        example: "Run the tests every day at 9am",
       },
       messages: {
         label: "Messages",
@@ -10250,6 +10252,7 @@ export interface Messages {
   "web.channel.crons.direct": { readonly agent: string | number };
   "web.channel.crons.empty": undefined;
   "web.channel.crons.emptyTitle": undefined;
+  "web.channel.crons.example": undefined;
   "web.channel.crons.label": { readonly name: string | number };
   "web.channel.crons.next": { readonly next: string | number };
   "web.channel.crons.off": undefined;

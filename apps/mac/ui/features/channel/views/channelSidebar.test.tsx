@@ -368,15 +368,34 @@ test("@ offers teammates with no session here and # offers issues and notes, ins
   await fake.pumpUntil(app, () => app.count("id:composer-input") === 1);
   const issue = scenarios.typical.state.board.issues[0];
 
-  await app.type("id:composer-input", "@agent");
+  await app.type("id:composer-input", "@阿");
   await fake.pumpUntil(app, () => app.count("id:mentions") === 1);
-  const teammates = app.texts().filter((s) => s.startsWith("@agent:"));
-  expect(teammates.length).toBeGreaterThan(0);
+  // The menu names people; their `@agent:<id>` token never shows.
+  expect(app.texts().some((s) => s.startsWith("@agent:"))).toBe(false);
+  expect(app.shows("id:mentions >> text:阿花")).toBe(true);
 
-  await app.press(`id:mention-${teammates[0]}`);
-  await fake.pumpUntil(app, () => app.value("id:composer-input") === `${teammates[0]} `);
+  await app.press("id:mentions >> text:阿花");
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === "@阿花 ");
   await app.type("id:composer-input", `#${issue.number}`);
   await fake.pumpUntil(app, () => app.count(`id:mention-#${issue.number}`) === 1);
   await app.press(`id:mention-#${issue.number}`);
-  await fake.pumpUntil(app, () => app.value("id:composer-input") === `${teammates[0]} #${issue.number} `);
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === `@阿花 #${issue.number} `);
+});
+
+test("regression: the 工单 tab lists the channel's issues, and the cron empty state's example fills the composer", async () => {
+  setLocale("zh");
+  const { app, fake } = await mountChat("typical");
+  await fake.pumpUntil(app, () => app.count("id:tab-issues") === 1);
+
+  await app.press("id:tab-issues");
+  await fake.pumpUntil(app, () => app.count("id:channel-issue-18") === 1);
+  expect(app.texts().some((s) => s.includes("@orchestrator"))).toBe(false);
+
+  await app.press("id:channel-row-design");
+  await fake.pumpUntil(app, () => app.count("id:tab-crons") === 1);
+  await app.press("id:tab-crons");
+  await fake.pumpUntil(app, () => app.count("id:cron-example") === 1);
+  expect(app.texts().filter((s) => s === t("web.channel.crons.emptyTitle")).length).toBe(1);
+  await app.press("id:cron-example");
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === t("web.channel.crons.example"));
 });

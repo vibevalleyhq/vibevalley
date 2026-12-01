@@ -2,6 +2,7 @@ import { t } from "@vibevalley/i18n";
 import {
   agentParticipant,
   DEFAULT_ORCHESTRATOR,
+  isHumanParticipant,
   participantRawId,
   type Channel,
   type ChannelSummary,
@@ -85,6 +86,12 @@ export function linkedMessages(text: string, chat: Chat | undefined, host: strin
 }
 
 export const unreadIn = (c: Channel) => c.unread ?? 0;
+
+/** The first message to put the "new" line over: one by someone else, past what was read, that was already there
+ * when the list opened (`openedTo`). What arrives while the channel is on screen is read as it lands, so no line. */
+export function firstUnreadId(messages: readonly ChatMessage[], readTo: number, openedTo: number): string | undefined {
+  return messages.find((m) => m.number > readTo && m.number <= openedTo && !isHumanParticipant(m.from))?.id;
+}
 
 export const unreadTotal = (summary: ChannelSummary | undefined) => summary?.unreadTotal ?? 0;
 

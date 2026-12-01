@@ -36,6 +36,28 @@ export interface Nameable {
   issueStatus?: IssueStatus;
   /** A `#` reference to a note. */
   noteRef?: true;
+  /** What the composer shows in place of a token nobody reads (`@沈括` for `@agent:ext-arch`); sent as the token. */
+  shown?: string;
+}
+
+/** A name written into the draft as `shown` that goes out as `token`. */
+export interface PickedName {
+  readonly shown: string;
+  readonly token: string;
+}
+
+/** The person-like rows (a session, an orchestrator, a teammate): their menu row and draft say the name, not the token. */
+export const namesPerson = (n: Nameable): boolean => n.session !== undefined || n.orchestrator !== undefined || n.teammate !== undefined;
+
+/** The draft as sent: each picked `@名字` still written whole becomes its token, left to right, once per pick. */
+export function spelledOut(text: string, picked: readonly PickedName[]): string {
+  let out = text;
+  for (const p of picked) {
+    const at = out.indexOf(`${p.shown} `) >= 0 ? out.indexOf(`${p.shown} `) : out.endsWith(p.shown) ? out.length - p.shown.length : -1;
+    if (at < 0) continue;
+    out = `${out.slice(0, at)}${p.token}${out.slice(at + p.shown.length)}`;
+  }
+  return out;
 }
 
 const menuMax = 6;
@@ -63,13 +85,25 @@ export const nameables = (
     },
     ...orchestrators
       .filter((a) => a.id !== here)
-      .map((a) => ({ token: `@${a.id}`, name: a.name, note: a.duty || t("web.channel.names.orchestratorNote"), orchestrator: a.id })),
+      .map((a) => ({
+        token: `@${a.id}`,
+        name: a.name,
+        note: a.duty || t("web.channel.names.orchestratorNote"),
+        orchestrator: a.id,
+        ...(a.name ? { shown: `@${a.name}` } : {}),
+      })),
     ...(active.length > 1
       ? [{ token: mentionOf[EVERYONE] ?? "@everyone", name: t("web.channel.names.everyone"), note: t("web.channel.names.everyoneNote") }]
       : []),
     ...teammates
       .filter((a) => a.role === "worker" && !working.has(a.id))
-      .map((a) => ({ token: `@agent:${a.id}`, name: a.name, note: t("web.channel.names.teammateNote", { code: a.code }), teammate: a })),
+      .map((a) => ({
+        token: `@agent:${a.id}`,
+        name: a.name,
+        note: t("web.channel.names.teammateNote", { code: a.code }),
+        teammate: a,
+        ...(a.name ? { shown: `@${a.name}` } : {}),
+      })),
   ];
 };
 

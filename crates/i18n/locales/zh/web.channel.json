@@ -67,13 +67,13 @@
   },
   "issues": {
     "emptyTitle": "还没有工单",
-    "empty": "这个频道里还没有工单。在频道里跟主助手说一件要做的事，它会派执行会话，工单就列在这里。",
+    "empty": "这个频道里还没有工单。跟主助手说一件要做的事，它派活后工单列在这里。",
     "openBoard": "打开工单看板",
     "thread": "工单话题"
   },
   "crons": {
     "emptyTitle": "还没有定时任务",
-    "empty": "还没有定时任务：跟主助手说「每天九点跑一遍测试」。",
+    "empty": "跟主助手说一句就能定，到点它会照做。",
     "next": "下次 {next}",
     "direct": "直接派 {agent}",
     "byOrchestrator": "主助手定的",
@@ -84,7 +84,8 @@
     "removeAsk": "删除定时任务「{name}」？",
     "approveWhich": "同意定时任务「{name}」",
     "approve": "同意",
-    "refuseWhich": "忽略定时任务「{name}」"
+    "refuseWhich": "忽略定时任务「{name}」",
+    "example": "每天九点跑一遍测试"
   },
   "messages": {
     "label": "消息",

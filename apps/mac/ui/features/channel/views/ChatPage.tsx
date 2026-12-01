@@ -19,6 +19,7 @@ import { useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { activeNoteViewContext, clearActiveNoteViewContext, NoteCanvas } from "../../note";
+import { prefillComposer } from "../model/composing";
 import { useMarkedChat } from "../model/marks";
 import { channelLabel, channelName, chatPath, pointedAt, topOf, topsOf } from "../model/places";
 import { listenToReports, setListenToReports, useChannelReportPlayback } from "../model/reportPlayback";
@@ -27,7 +28,7 @@ import { BarButton, ChannelAvatar, Sidebar } from "./ChannelSidebar";
 import { Composer, FileDrop } from "./Composer";
 import { ChannelSettingsDialog, NewChannelDialog } from "./Dialogs";
 import { MessageList } from "./MessageList";
-import { Crons, Sessions } from "./Tabs";
+import { ChannelIssues, Crons } from "./Tabs";
 
 /** Tailwind's md (48rem) and lg (64rem). */
 const md = () => windowSize().width >= 768;
@@ -308,10 +309,17 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
         {(c) => (
           <>
             <If when={tab() === "issues"}>
-              <Sessions channel={c()} />
+              <ChannelIssues channel={c()} />
             </If>
             <If when={tab() === "crons"}>
-              <Crons channel={c()} />
+              <Crons
+                channel={c()}
+                onExample={(text) => {
+                  tab.set("chat");
+                  // After the chat tab has mounted its composer, which ignores words put in before it was there.
+                  setTimeout(() => prefillComposer(c().id, text), 0);
+                }}
+              />
             </If>
             <Dialog
               open={threadsOpen() && c().type === "channel"}
