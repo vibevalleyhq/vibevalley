@@ -122,6 +122,19 @@ test("empty board always renders the unified toolbar, kanban columns, and calm e
   expect(app.texts()).toContain(t("web.issue.list.emptyFiltered"));
 });
 
+test("regression: a collapsed lane keeps its name on one line instead of breaking it per character", async () => {
+  setLocale("en");
+  const { app } = await mountBoard("minimal", undefined, { locale: "en" });
+  const lineHeight = app.layout("id:lane-collapsed-label-todo")!.height;
+  for (const lane of ["backlog", "todo", "in_review", "done", "canceled"] as const) {
+    const label = app.layout(`id:lane-collapsed-label-${lane}`);
+    expect(label).toBeDefined();
+    expect(label!.height).toBe(lineHeight);
+    expect(app.layout(`id:lane-${lane}`)!.width).toBe(80);
+  }
+  setLocale("zh");
+});
+
 test("empty lanes render actionable contextual guidance and unassigned Todo cards show assign hint", async () => {
   setLocale("zh");
 

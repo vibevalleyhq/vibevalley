@@ -309,7 +309,9 @@ export function LaneView(props: {
             <Text testID={`lane-count-${props.lane}`} class="text-2xs font-medium text-muted tabular-nums">
               {String(props.count)}
             </Text>
-            <Text class="text-center text-2xs font-medium leading-tight text-muted">{laneLabel[props.lane]}</Text>
+            <Text testID={`lane-collapsed-label-${props.lane}`} class="w-full truncate text-center text-2xs font-medium text-muted">
+              {laneLabel[props.lane]}
+            </Text>
           </View>
         }
       >
