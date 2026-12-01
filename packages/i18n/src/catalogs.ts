@@ -581,6 +581,8 @@ export const catalogs = {
           issuePrev: "选上一张工单",
           issuePeek: "预览选中的工单",
           issueOpen: "打开选中的工单",
+          issueStatus: "在详情里改状态",
+          palette: "命令面板",
           switcher: "跳到频道、话题、私聊",
           sheet: "打开这张表",
           close: "关掉对话框、菜单、浮层",
@@ -5277,6 +5279,8 @@ export const catalogs = {
           issuePrev: "Select the previous issue",
           issuePeek: "Preview the selected issue",
           issueOpen: "Open the selected issue",
+          issueStatus: "Change the status in the detail",
+          palette: "Command palette",
           switcher: "Jump to a channel, thread or direct message",
           sheet: "Open this sheet",
           close: "Close a dialog, menu or popover",
@@ -10173,6 +10177,7 @@ export interface Messages {
   "web.base.shortcuts.say.issueOpen": undefined;
   "web.base.shortcuts.say.issuePeek": undefined;
   "web.base.shortcuts.say.issuePrev": undefined;
+  "web.base.shortcuts.say.issueStatus": undefined;
   "web.base.shortcuts.say.libraryLook": undefined;
   "web.base.shortcuts.say.libraryMove": undefined;
   "web.base.shortcuts.say.libraryRemove": undefined;
@@ -10181,6 +10186,7 @@ export interface Messages {
   "web.base.shortcuts.say.names": undefined;
   "web.base.shortcuts.say.newIssue": undefined;
   "web.base.shortcuts.say.newline": undefined;
+  "web.base.shortcuts.say.palette": undefined;
   "web.base.shortcuts.say.pick": undefined;
   "web.base.shortcuts.say.send": undefined;
   "web.base.shortcuts.say.sheet": undefined;

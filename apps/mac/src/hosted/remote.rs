@@ -526,9 +526,10 @@ impl RemoteServer {
     }
 }
 
+// reqwest needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
 impl Server for RemoteServer {
     fn call_with_raw(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        Box::pin(async move { self.call_http(&op, payload).await })
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_http(&op, payload).await }))
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -543,7 +544,7 @@ impl Server for RemoteServer {
     }
 
     fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        Box::pin(async move { self.slice_snapshot_json_http(slice).await })
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.slice_snapshot_json_http(slice).await }))
     }
 
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
@@ -664,7 +665,7 @@ impl Server for RemoteServer {
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        Box::pin(async move { self.subscribe_http(&name, payload).await })
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_http(&name, payload).await }))
     }
 
     fn unsubscribe(&self, id: u64) {
