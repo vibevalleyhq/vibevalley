@@ -24,6 +24,7 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Lightbox, type Picture } from "../../design/Lightbox";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
@@ -1118,7 +1119,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                           ...(opt().headingLevel !== undefined ? { headingLevel: opt().headingLevel } : {}),
                         })
                       }
-                      class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                      class={menuRowClass}
                     >
                       <Icon name={opt().icon} size={13} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>

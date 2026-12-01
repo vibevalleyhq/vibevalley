@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use vibevalley_i18n::t;
-use vibevalley_protocol::{ApiError, BizCode, MediaSource};
+use vibevalley_protocol::{ApiError, MediaSource};
 
 use super::MediaAnnouncement;
 use super::state::{Ask, Phase, Record};
@@ -11,7 +11,7 @@ use super::vendor::{self, Account};
 use crate::service::note::MediaJobRow;
 
 pub(super) fn storage_err(e: impl std::fmt::Display) -> ApiError {
-    ApiError::new(BizCode::InternalError, format!("media job storage: {e}"))
+    crate::context::internal_ctx("media job storage", e)
 }
 
 pub(super) fn encode_row(r: &Record) -> Result<MediaJobRow, ApiError> {

@@ -9,11 +9,11 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 use tokio_util::sync::CancellationToken;
+use vibevalley_oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
 use vibevalley_protocol::{
     MachineHello, MachineHelloAck, MachineInventory, MachinePong, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionInput,
     MachineSessionOpen, MachineSessionOpened, MachineSessionRespond, MachineWireError, MachineWireFrame,
 };
-use vibevalley_runtime::oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
 
 use super::auth::{MachineAgentConfig, detect_platform, machine_ws_url};
 use super::mcp_proxy::{LocalMcpProxy, PendingMcpMap, resolve_mcp_response};

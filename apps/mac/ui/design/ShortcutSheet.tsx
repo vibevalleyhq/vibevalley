@@ -4,27 +4,45 @@ import { t } from "@vibevalley/i18n";
 
 import { Dialog } from "./Dialog";
 import { Kbd } from "./layout";
-import { keyCap, shortcutPlaces, shortcuts } from "./shortcuts";
+import { keyCap, type ShortcutPlace, shortcutPlaces, shortcuts } from "./shortcuts";
 
 const open = signal(false);
+const focusPlace = signal<ShortcutPlace | undefined>(undefined);
 
-export function openShortcutSheet() {
+export function isShortcutSheetOpen(): boolean {
+  return open();
+}
+
+export function openShortcutSheet(place?: ShortcutPlace) {
+  focusPlace.set(place);
   open.set(true);
 }
 
 export function ShortcutSheet() {
-  keymap.bind("shift+/", () => open.set(true), { when: "notEditing" });
+  keymap.bind("shift+/", () => openShortcutSheet(), { when: "notEditing" });
   return (
-    <Dialog open={open()} onClose={() => open.set(false)} title={t("web.base.shortcuts.title")} testid="shortcuts">
+    <Dialog
+      open={open()}
+      onClose={() => {
+        open.set(false);
+        focusPlace.set(undefined);
+      }}
+      title={t("web.base.shortcuts.title")}
+      testid="shortcuts"
+    >
       <Shortcuts />
     </Dialog>
   );
 }
 
 function Shortcuts() {
+  const orderedPlaces = () => {
+    const target = focusPlace();
+    return target === undefined ? shortcutPlaces : [target, ...shortcutPlaces.filter((p) => p !== target)];
+  };
   return (
     <View class="gap-4">
-      <Each of={shortcutPlaces} key={(place) => place}>
+      <Each of={orderedPlaces()} key={(place) => place}>
         {(place, index) => (
           <View
             accessibilityLabel={t(`web.base.shortcuts.place.${place()}`)}

@@ -42,8 +42,6 @@ export const issueMove = defineIntent<MoveRequest, AppliedIssue, "board">({
       }),
     ),
   confirmed: bySeq,
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 /**

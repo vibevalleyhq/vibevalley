@@ -12,15 +12,15 @@ use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use tracing::instrument::WithSubscriber as _;
+use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::{SliceMask, overlay_sessions};
 use vibevalley_i18n::t;
+use vibevalley_oar::{ContentBlock, EventKind, McpServer, PermissionDecision, PermissionMode, SessionOptions, StopReason};
 use vibevalley_protocol::{
     ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseDone, PhaseFailed,
     PhaseResting, PhaseWorking, Question, Run, RunTrigger, Session, SessionAction, SessionClose, SessionPermissionMode, SessionPermissionRequest,
     SessionSubagents, Spent,
 };
-use vibevalley_runtime::agent::durable::BoxFuture;
-use vibevalley_runtime::oar::{ContentBlock, EventKind, McpServer, PermissionDecision, PermissionMode, SessionOptions, StopReason};
 
 use super::door::DoorRegistry;
 use super::driver::{Drive, HelperPlace, Persona, RunMode, SessionDriver};
@@ -154,7 +154,7 @@ pub struct SessionEngine(pub(super) Arc<Inner>);
 
 pub(super) struct Inner {
     pub ctx: Arc<Context>,
-    pub durable: vibevalley_runtime::agent::durable::Store,
+    pub durable: vibevalley_agent::durable::Store,
     pub write_lock: Arc<AsyncMutex<()>>,
     pub(super) extra_lock: AsyncMutex<()>,
     pub drivers: Arc<dyn SessionDriver>,
@@ -163,7 +163,7 @@ pub(super) struct Inner {
     events: broadcast::Sender<SessionLifecycleEvent>,
     doing_events: broadcast::Sender<(String, Millis, Doing)>,
     permission_events: broadcast::Sender<PermissionEvent>,
-    live: SessionGenerationTable<Arc<dyn vibevalley_runtime::oar::Session>>,
+    live: SessionGenerationTable<Arc<dyn vibevalley_oar::Session>>,
     pub(super) extras: Mutex<HashMap<String, SessionExtra>>,
     door: DoorRegistry,
     rounds: OnceLock<Box<dyn Rounds>>,
@@ -320,7 +320,7 @@ impl SessionEngine {
     }
 
     /// Keeps a tool's images as attachments and records them on its result.
-    async fn keep_tool_images_async(&self, session_id: &str, from: Vec<String>, call: String, images: Vec<vibevalley_runtime::oar::ImageData>) {
+    async fn keep_tool_images_async(&self, session_id: &str, from: Vec<String>, call: String, images: Vec<vibevalley_oar::ImageData>) {
         use base64::Engine as _;
         let Some(storage) = self.0.images.get() else { return };
         let mut kept = Vec::new();
@@ -417,7 +417,7 @@ impl SessionEngine {
         self.0.live.contains(session)
     }
 
-    pub(super) fn live_agent(&self, session: &str) -> Option<Arc<dyn vibevalley_runtime::oar::Session>> {
+    pub(super) fn live_agent(&self, session: &str) -> Option<Arc<dyn vibevalley_oar::Session>> {
         self.0.live.get(session)
     }
 
@@ -480,10 +480,10 @@ impl SessionEngine {
 
     pub(super) async fn open_runtime_for_session_async(
         &self,
-        runtime: &dyn vibevalley_runtime::oar::Runtime,
+        runtime: &dyn vibevalley_oar::Runtime,
         session: &Session,
         opts: SessionOptions,
-    ) -> Result<Arc<dyn vibevalley_runtime::oar::Session>> {
+    ) -> Result<Arc<dyn vibevalley_oar::Session>> {
         self.0.door.begin_opening(session);
         match runtime.open(opts).await {
             Ok(agent) => Ok(agent),
@@ -699,19 +699,14 @@ impl SessionEngine {
         Ok((session.id, run))
     }
 
-    async fn prompt_run_async(
-        agent: &Arc<dyn vibevalley_runtime::oar::Session>,
-        is_remote: bool,
-        run: &str,
-        prompt: &str,
-    ) -> vibevalley_runtime::oar::Result<()> {
-        if !is_remote && agent.runtime_id() != vibevalley_runtime::agent::runtime::ID {
+    async fn prompt_run_async(agent: &Arc<dyn vibevalley_oar::Session>, is_remote: bool, run: &str, prompt: &str) -> vibevalley_oar::Result<()> {
+        if !is_remote && agent.runtime_id() != vibevalley_agent::runtime::ID {
             return agent.prompt(text(prompt)).await;
         }
         let key = format!("work:{run}");
-        let outcome = agent.control(vibevalley_runtime::oar::ControlAction::Prompt, prompt, &key, &key).await?;
-        if outcome.status != vibevalley_runtime::oar::ControlStatus::Accepted {
-            return Err(vibevalley_runtime::oar::AgentError::Rejected(format!("{}: {}", outcome.code, outcome.reason)));
+        let outcome = agent.control(vibevalley_oar::ControlAction::Prompt, prompt, &key, &key).await?;
+        if outcome.status != vibevalley_oar::ControlStatus::Accepted {
+            return Err(vibevalley_oar::AgentError::Rejected(format!("{}: {}", outcome.code, outcome.reason)));
         }
         Ok(())
     }
@@ -741,7 +736,7 @@ impl SessionEngine {
         let extra = self.extra(id);
         let run = extra.run.ok_or_else(|| RuntimeError::Other(format!("missing open run for {id}")))?;
         let vendor = extra.agent_session.ok_or_else(|| RuntimeError::Other(format!("missing driver id for {id}")))?;
-        let conv = vibevalley_runtime::agent::harness::worker_conversation(&vendor);
+        let conv = vibevalley_agent::harness::worker_conversation(&vendor);
         let req = format!("work:{run}");
         let sub = self
             .0
@@ -775,7 +770,7 @@ impl SessionEngine {
         issue: &Issue,
         prompt: String,
         resume: bool,
-    ) -> Result<(Arc<dyn vibevalley_runtime::oar::Session>, String)> {
+    ) -> Result<(Arc<dyn vibevalley_oar::Session>, String)> {
         let cwd = match session.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(dir) => PathBuf::from(dir),
             None if drive.is_local => std::env::temp_dir(),
@@ -815,7 +810,7 @@ impl SessionEngine {
                 Some(r) => Some(self.resolve_remote_repo_ref_async(r).await),
                 None => None,
             };
-            Some(vibevalley_runtime::oar::RemoteDispatchMeta {
+            Some(vibevalley_oar::RemoteDispatchMeta {
                 session_id: Some(session.id.clone()),
                 repo_ref,
                 branch: None,
@@ -829,9 +824,7 @@ impl SessionEngine {
             self.0.config.permission
         };
         let mut disallowed_tools = drive.disallowed_tools.clone();
-        if mode.is_read_only()
-            && !vibevalley_runtime::oar::runtime_refused_options(drive.runtime.id()).contains(&vibevalley_runtime::oar::RefusableOption::DisallowedTools)
-        {
+        if mode.is_read_only() && !vibevalley_oar::runtime_refused_options(drive.runtime.id()).contains(&vibevalley_oar::RefusableOption::DisallowedTools) {
             for tool in [
                 "write",
                 "edit",
@@ -871,12 +864,7 @@ impl SessionEngine {
     /// `session` on the board, driven by `agent` from now on: its events
     /// pumped into live state and durable checkpoints. Optional `tx_hook` runs
     /// atomically inside the same database commit.
-    pub(super) async fn go_live_async(
-        &self,
-        agent: Arc<dyn vibevalley_runtime::oar::Session>,
-        session: Session,
-        tx_hook: Option<Box<dyn AtomicTxHook>>,
-    ) -> Result<()> {
+    pub(super) async fn go_live_async(&self, agent: Arc<dyn vibevalley_oar::Session>, session: Session, tx_hook: Option<Box<dyn AtomicTxHook>>) -> Result<()> {
         let events = agent.events_with_history();
         let extra = {
             let mut extras = self.0.extras.lock();
@@ -1293,7 +1281,7 @@ impl SessionEngine {
 
     /// Turns the agent's events into live state and checkpoints until the session
     /// ends or leaves, without pinning an OS thread while idle between events.
-    async fn pump_async(&self, session_id: String, generation: u64, mut events: mpsc::Receiver<vibevalley_runtime::oar::Event>, cancel: CancellationToken) {
+    async fn pump_async(&self, session_id: String, generation: u64, mut events: mpsc::Receiver<vibevalley_oar::Event>, cancel: CancellationToken) {
         let span = tracing::debug_span!("session.pump", session_id = %session_id, generation);
         async move {
             let quiet_after = self.0.config.quiet_after;
@@ -1367,7 +1355,7 @@ impl SessionEngine {
         .await
     }
 
-    async fn handle_pump_event_async(&self, session_id: &str, generation: u64, event: vibevalley_runtime::oar::Event, state: &mut PumpState) -> bool {
+    async fn handle_pump_event_async(&self, session_id: &str, generation: u64, event: vibevalley_oar::Event, state: &mut PumpState) -> bool {
         if !self.current(session_id, generation) {
             return true;
         }
@@ -1539,7 +1527,7 @@ impl SessionEngine {
         false
     }
 
-    async fn observe_subagents_async(&self, session_id: &str, generation: u64, run: &str, event: &vibevalley_runtime::oar::Event) -> Result<()> {
+    async fn observe_subagents_async(&self, session_id: &str, generation: u64, run: &str, event: &vibevalley_oar::Event) -> Result<()> {
         if !self.current(session_id, generation) {
             return Ok(());
         }
@@ -1727,7 +1715,7 @@ impl SessionEngine {
         let drafting = matches!(self.helper_mode_async(&session, None).await, RunMode::Drafting);
         if drafting
             || run.outcome.is_some()
-            || session.runtime != vibevalley_runtime::agent::runtime::ID
+            || session.runtime != vibevalley_agent::runtime::ID
             || extra.run.as_deref() != Some(run_id)
             || extra.agent_session.as_deref() != Some(vendor)
         {
@@ -1883,7 +1871,7 @@ impl SessionEngine {
                                 .outbox
                                 .enqueue_event_in_tx(db_tx, &crate::context::OutboxEvent::SessionReported(outbox_payload))
                                 .await
-                                .map_err(|e| vibevalley_runtime::agent::durable::Error::Invalid(e.message))?;
+                                .map_err(|e| vibevalley_agent::durable::Error::Invalid(e.message))?;
                             Ok((Some(stored), true))
                         })
                     },
@@ -2058,7 +2046,7 @@ pub fn combine_report_and_failure(report: Option<&Report>, error: &str) -> Strin
     }
 }
 
-fn reported_spent(usage: &vibevalley_runtime::oar::Usage) -> Option<Spent> {
+fn reported_spent(usage: &vibevalley_oar::Usage) -> Option<Spent> {
     let tokens = usage.input_tokens?.checked_add(usage.output_tokens?)?;
     Some(Spent {
         tokens: i64::try_from(tokens).ok()?,
@@ -2075,12 +2063,12 @@ mod tests {
     use parking_lot::Mutex;
     use tokio::sync::mpsc;
     use tracing::instrument::WithSubscriber as _;
-    use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, SessionController};
-    use vibevalley_runtime::agent::durable::BoxFuture;
-    use vibevalley_runtime::oar::{
+    use vibevalley_agent::durable::BoxFuture;
+    use vibevalley_oar::{
         Capabilities, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation, ModelInfo, PermissionDecision, Registry,
         Runtime as OarRuntime, Session as OarSession, SessionOptions, SessionStatus, voyage,
     };
+    use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, SessionController};
 
     use super::SessionEngine;
     use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup, now};
@@ -2129,7 +2117,7 @@ mod tests {
             _: &'a str,
             input_id: &'a str,
             span_id: &'a str,
-        ) -> BoxFuture<'a, vibevalley_runtime::oar::Result<ControlOutcome>> {
+        ) -> BoxFuture<'a, vibevalley_oar::Result<ControlOutcome>> {
             Box::pin(async move {
                 Ok(ControlOutcome {
                     action,
@@ -2163,23 +2151,23 @@ mod tests {
             self.rx.lock().take().unwrap_or_else(|| mpsc::channel(1).1)
         }
 
-        fn prompt(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn prompt(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn steer(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn steer(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn queue(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn queue(&self, _: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn abort(&self) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn abort(&self) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -2222,11 +2210,11 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+        fn list_models(&self) -> BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
             Box::pin(async { Ok(vec![]) })
         }
 
-        fn open(&self, _: SessionOptions) -> BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn OarSession>>> {
+        fn open(&self, _: SessionOptions) -> BoxFuture<'_, vibevalley_oar::Result<Arc<dyn OarSession>>> {
             Box::pin(async {
                 let (tx, rx) = mpsc::channel(64);
                 Ok(Arc::new(StubSession {
@@ -2257,7 +2245,7 @@ mod tests {
                 Arc::new(LiveState::new()),
                 outbox,
                 Arc::new(StateFeed::new()),
-                vibevalley_core::system_clock(),
+                vibevalley_kit::core::time::system_clock(),
                 Arc::new(Http),
                 Arc::new(PublicDownload),
             ));
@@ -2388,7 +2376,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));

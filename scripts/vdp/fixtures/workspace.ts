@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
-import type { VdpRpcTransport, VdpScenarioContext } from "../dsl.ts";
+import type { VdpRpcTransport, VdpScenarioContext } from "@vibevalley/vdp";
 
 const CreatedIssueSchema = z.object({
   id: z.string().min(1),

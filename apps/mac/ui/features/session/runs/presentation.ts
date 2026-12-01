@@ -8,7 +8,8 @@ import { mix } from "../../../design/tone";
 import { api } from "../../../infra/api";
 import { ago, yuan, formatTokens, singleLine } from "../../../infra/base/format";
 import { defineQuery, retryRead } from "../../../infra/query";
-import { runActivityAt, type RunEntry, type RunsScope, type RunStatusBadge } from "../runsView";
+import { type RunStatusBadge, sessionStatusLabel } from "../../../infra/state/sessionStatus";
+import { runActivityAt, type RunEntry, type RunsScope } from "../runsView";
 
 /** Provided by app/: orchestrator links to runs, so session does not import orchestrator back. */
 export type RunApprovals = (props: { readonly id: string }) => JSX.Element;
@@ -46,10 +47,11 @@ interface StatusPresentation {
 }
 
 export function statusMeta(status: RunStatusBadge): StatusPresentation {
+  const label = sessionStatusLabel(status);
   switch (status) {
     case "working":
       return {
-        label: t("web.session.hub.status.working"),
+        label,
         dot: "water",
         pillClass: "",
         pillBg: () => mix("water", 0.14),
@@ -57,49 +59,49 @@ export function statusMeta(status: RunStatusBadge): StatusPresentation {
       };
     case "listening":
       return {
-        label: t("web.session.hub.status.listening"),
+        label,
         dot: "leaf",
         pillClass: "bg-ok-soft",
         textClass: "text-ok-ink",
       };
     case "resting":
       return {
-        label: t("web.session.hub.status.resting"),
+        label,
         dot: "wheat",
         pillClass: "bg-warn-soft",
         textClass: "text-warn-ink",
       };
     case "done":
       return {
-        label: t("web.session.hub.status.done"),
+        label,
         dot: "leaf",
         pillClass: "bg-ok-soft",
         textClass: "text-ok-ink",
       };
     case "failed":
       return {
-        label: t("web.session.hub.status.failed"),
+        label,
         dot: "berry",
         pillClass: "bg-bad-soft",
         textClass: "text-berry",
       };
     case "interrupted":
       return {
-        label: t("web.session.hub.status.interrupted"),
+        label,
         dot: "wheat",
         pillClass: "bg-warn-soft",
         textClass: "text-warn-ink",
       };
     case "closed":
       return {
-        label: t("web.session.hub.status.closed"),
+        label,
         dot: "idle",
         pillClass: "bg-hover",
         textClass: "text-muted",
       };
     case "unavailable":
       return {
-        label: t("web.session.hub.status.unavailable"),
+        label,
         dot: "wheat",
         pillClass: "bg-warn-soft",
         textClass: "text-warn-ink",

@@ -420,7 +420,7 @@ impl DebugKit {
         )
         .await;
 
-        let ser = |val_res: Result<String, serde_json::Error>| val_res.map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()));
+        let ser = |val_res: Result<String, serde_json::Error>| crate::context::ApiResultExt::map_internal(val_res);
         let payloads = BundlePayloads {
             overview_json: ser(serde_json::to_string(&overview))?,
             routes_json: ser(serde_json::to_string(&routes))?,

@@ -1,4 +1,4 @@
-import { defineScenario } from "../dsl.ts";
+import { defineScenario } from "@vibevalley/vdp";
 
 // Two-level settings: every nav entry is one page (docs/subsystems/setting.md).
 const SETTING_SECTIONS = [

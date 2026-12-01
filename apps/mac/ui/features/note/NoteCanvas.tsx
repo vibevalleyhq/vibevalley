@@ -8,6 +8,7 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
@@ -226,11 +227,7 @@ function CanvasBody(props: {
               </View>
             }
           >
-            <MenuItem
-              testID="note-view-mode"
-              onSelect={() => showFiles.set(!showFiles())}
-              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-            >
+            <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuRowClass}>
               <Icon name={showFiles() ? "show" : "folder"} size={14} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-sm text-ink">{showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
             </MenuItem>
@@ -240,11 +237,7 @@ function CanvasBody(props: {
                 <If
                   when={installedApplet()}
                   else={
-                    <MenuItem
-                      testID="note-canvas-install-applet"
-                      onSelect={() => appletModalOpen.set(true)}
-                      class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-                    >
+                    <MenuItem testID="note-canvas-install-applet" onSelect={() => appletModalOpen.set(true)} class={menuRowClass}>
                       <Icon name="download" size={14} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.applet.button")}</Text>
                     </MenuItem>
@@ -258,16 +251,12 @@ function CanvasBody(props: {
                           .applet?.open(props.note.id)
                           .catch(() => undefined);
                       }}
-                      class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                      class={menuRowClass}
                     >
                       <Icon name="open" size={14} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.applet.openApp")}</Text>
                     </MenuItem>
-                    <MenuItem
-                      testID="note-canvas-install-applet"
-                      onSelect={() => appletModalOpen.set(true)}
-                      class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-                    >
+                    <MenuItem testID="note-canvas-install-applet" onSelect={() => appletModalOpen.set(true)} class={menuRowClass}>
                       <Icon name="settings" size={14} tone="accent" />
                       <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.applet.manageApp")}</Text>
                       <Icon name="check" size={12} tone="accent" />

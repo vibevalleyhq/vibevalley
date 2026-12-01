@@ -21,7 +21,7 @@
 |---|---|
 | `crates/server/src/agent/profile/mod.rs` | `agent.*`、`skill.*`、`runtime.*` 端点；`Agents` 把档案和农机拼成一扇门 |
 | `crates/server/src/agent/profile/profile.rs` | 档案、技能与农机设置（`<家目录>/config.json`）、模板的读取、安装与更新（内置的和 `<家目录>/agent-templates/`） |
-| `crates/server/src/agent/profile/runtime.rs` | 农机：经 `vibevalley-runtime::oar` 的 `Registry` 探测安装、模型、额度，花费 |
+| `crates/server/src/agent/profile/runtime.rs` | 农机：经 `vibevalley_oar` 的 `Registry` 探测安装、模型、额度，花费 |
 | `crates/server/src/agent/profile/preset.rs` | 农机预设、可派性校验、挑档案、额度文案；预设在 `crates/server/assets/agent/presets.json` |
 | `crates/server/src/agent/drive.rs` | 工单板跑档案：把档案、农机、技能与记性变成开会话的参数 |
 | `crates/server/assets/agent/templates/`、`crates/server/assets/agent/skills/` | 内置模板（顺序见 `templates/index.json`）与 VibeValley 自带的技能，编进二进制 |
@@ -41,7 +41,7 @@
 - **自带的技能只读，按 id 引用**：技能列表先列自带的（`builtIn: true`），再列用户自己写的；`skill.update`、`skill.delete` 碰到自带的一律拒绝，新建技能不占它们的 id。档案只存技能的 id，所以 VibeValley 一更新，勾了它的档案都拿到新版本。模板在 `agent.json` 的 `skills` 里写自带技能的 id，安装时勾上；按模板更新时再勾上，用户另勾的留着。任何档案都能勾自带的技能。
 - **从模板按需安装与更新**：新农场默认只装 `orchestrator` 及 `agent.starters` 指定的模板；用户在工作台一键采用时由服务端优先匹配本机已安装且启用的农机并按需调整 `personaMode`；`agent.template.update` 仅覆盖 `duty`、`tags`、人设和 `worktree`，保留用户改过的名称、外观、农机与模型（旧档案尚未带头像时顺带继承模板头像）。
 - **外观确定性补齐**：缺省外观按档案 `id` 哈希取模补齐，前后端算法一致；通用角色头像位于 `assets/avatars/avatar-*.png`（由 `vibevalley-assets` 同步），优先于动物物种肖像显示在工作台列表与卡片中。
-- **农机列表**：`vibevalley-runtime::oar` 默认注册 `claude`、`codex`、ACP 农机（`acp:gemini`、`grok`、`kimi`、`codebuddy`、`opencode`）、SDK 农机（`qwen`、`qoder`）、自研 `vibevalley` 与测试用 `scripted`；`pi` 仅在 `VIBEVALLEY_TEST_RUNTIMES=1` 沙箱下作为替身注册，`cursor` 与未注册驱动的农机显示为不支持。各驱动协议与用量归约见[帮工](docs/subsystems/session.md#一次农机执行怎样复核)。
+- **农机列表**：`vibevalley_oar` 默认注册 `claude`、`codex`、ACP 农机（`acp:gemini`、`grok`、`kimi`、`codebuddy`、`opencode`）、SDK 农机（`qwen`、`qoder`）、自研 `vibevalley` 与测试用 `scripted`；`pi` 仅在 `VIBEVALLEY_TEST_RUNTIMES=1` 沙箱下作为替身注册，`cursor` 与未注册驱动的农机显示为不支持。各驱动协议与用量归约见[帮工](docs/subsystems/session.md#一次农机执行怎样复核)。
 - **预检与开会话共用同一套规则**：合并农机默认设置与档案覆盖后，统一检查农机安装、额度预算与选项兼容性；预检与派活调同一函数，唤醒已有 `Session` 时不重复检查启停与派活预算。
 - **探测代数防倒退**：完整探测分配递增序号，慢返回的旧探测不覆盖新缓存；探测结果经 `/api/v1/live` 的 `Runtime` 窄事件推送，不进 `SpaceState`。
 
@@ -82,7 +82,7 @@
 
 ## 和谁打交道
 
-- **帮工（`work/session`）**：经 `drive.rs` 的 `Drivers` 把档案变成农机与参数，读勾选的技能拼入提示。
+- **帮工（`runtime/session`）**：经 `drive.rs` 的 `Drivers` 把档案变成农机与参数，读勾选的技能拼入提示。
 - **助手与工具**：挑可派档案。
 - **hub**：推农机的 `live` 事件，发模型回退提醒。
 

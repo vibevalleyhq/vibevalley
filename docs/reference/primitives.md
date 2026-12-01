@@ -8,12 +8,17 @@
 
 | 名字 | 文件 | 说的是 |
 |---|---|---|
+| `createActCore` | `act.ts` | Shared busy-counter and refusal/delivery-unknown runner for desktop and mobile. |
 | `MOTION_DURATIONS` | `index.ts` |  |
 | `MOTION_ENTER_CLASSES` | `index.ts` |  |
 | `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
 | `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
 | `resolveIconTone` | `index.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
 | `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
+| `bySeq` | `intent.ts` | A reply that carries the seq of the fold with its change (an issue moved): shown once the slice has caught up. |
+| `sendReplacing` | `intent.ts` | A setting the user changes again before the first change showed (a reaction off and on, a level picked twice). |
+| `normalizeIntentKind` | `intent.ts` |  |
+| `createIntentRunner` | `intent.ts` | Shared state-machine runner for queued/confirming/failed write intents across desktop and mobile. |
 | `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. |
 | `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
@@ -37,11 +42,9 @@
 | `agentValidationSignature` | `agents.ts` | Deterministic cache key over all agent & runtime fields that affect `agent.validate`. |
 | `useAgentProblems` | `agents.ts` |  |
 | `useWorkAgentReadiness` | `agents.ts` | Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. |
-| `ApiConnectionError` | `api.ts` | The server could not be reached at all. |
 | `api` | `api.ts` | Calls the in-process Rust server directly through the current bridge transport. |
 | `reasonOf` | `api.ts` | What a refusal says, for a toast or an inline line. |
 | `faultOf` | `api.ts` | The fault a refusal or connection failure carries. |
-| `newSendKey` | `api.ts` | A client's key for one send: a retry with the same key is the same message, said once. |
 | `sha256Hex` | `api.ts` | Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. |
 | `createRequestKey` | `api.ts` | The request key of one thing the user may send again (a form's create, a button's). a new one after. |
 | `background` | `api.ts` | Runs a call nobody waits on (open a URL, reveal a path): a refusal is logged, not thrown into the void. |
@@ -68,6 +71,8 @@
 | `createExternal` | `base/external.ts` | A store outside Solid (subscribe, get) as an accessor. it notifies when `get` returns a different value. |
 | `singleLine` | `base/format.ts` | Runs of white space are one space. |
 | `ago` | `base/format.ts` |  |
+| `since` | `base/format.ts` |  |
+| `formatDurationMs` | `base/format.ts` |  |
 | `tookText` | `base/format.ts` |  |
 | `durationText` | `base/format.ts` | Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). |
 | `wallClockText` | `base/format.ts` |  |
@@ -78,7 +83,6 @@
 | `yuan` | `base/format.ts` |  |
 | `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
-| `messageOf` | `base/format.ts` | What a thrown or rejected value says: an Error's message, anything else as text. |
 | `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. |
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
@@ -205,7 +209,6 @@
 | `number` | `repos.ts` | As toLocaleString('zh-CN') writes it: 「12,345」. |
 | `percent` | `repos.ts` | Formats a 0..1 share as a compact percentage string. |
 | `languageShares` | `repos.ts` | By label, aliases merged, most lines first; past `top`, the rest is one Other (one leftover keeps its name). |
-| `formatGenUiAction` | `rich.ts` | Formats a GenUI action event into a concise human-readable line for toasts or channel feedback. |
 | `richNative` | `rich.ts` |  |
 | `coreBridge` | `rich.ts` | Returns the synchronous Rust `VvCore` native bridge (or test override in headless tests). |
 | `plainText` | `rich.ts` | Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. |
@@ -295,11 +298,9 @@
 | `mediaKindOf` | `state/contentNav.ts` |  |
 | `countContentHub` | `state/contentNav.ts` | Single count formula shared by `ContentSidebar` badges and `LibraryPage` bucket views. |
 | `countForBucket` | `state/contentNav.ts` |  |
-| `bySeq` | `state/intent.ts` | A reply that carries the seq of the fold with its change (an issue moved): shown once the slice has caught up. |
 | `defineIntent` | `state/intent.ts` |  |
 | `defineIntent` | `state/intent.ts` |  |
 | `defineIntent` | `state/intent.ts` |  |
-| `sendReplacing` | `state/intent.ts` | A setting the user changes again before the first change showed (a reaction off and on, a level picked twice). |
 | `useIntents` | `state/intent.ts` | A type's intents in the page's registry, with the list as an accessor. |
 | `pendingNewIssue` | `state/issueDraft.ts` | Prefilled issue draft handed off from a channel message when promoting to an issue. |
 | `ScaleValues` | `state/prefs.ts` | The workbench's size, in percent; the farm keeps its own whole-number scaling. |
@@ -312,6 +313,9 @@
 | `setWidth` | `state/prefs.ts` | A pane's width; none puts it back to its default. |
 | `rememberPick` | `state/prefs.ts` | Who and where an issue was given to, for the next quick add and the farm's next job: "" for no one is the orchestrator's. |
 | `usePrefs` | `state/prefs.ts` | One of the choices, following it. |
+| `sessionActivityAt` | `state/sessionStatus.ts` |  |
+| `sessionStatusBadge` | `state/sessionStatus.ts` |  |
+| `sessionStatusLabel` | `state/sessionStatus.ts` |  |
 | `createPersistentStorage` | `state/storage.ts` | Synchronous `localStorage`-compatible cache hydrated asynchronously at boot |
 | `setActiveStorageHydrated` | `state/storage.ts` |  |
 | `isStorageHydrated` | `state/storage.ts` | Reactive flag that turns `true` once boot hydration from native `Storage` settles. |

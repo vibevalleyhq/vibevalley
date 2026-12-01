@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vibevalley_core::SharedClock;
+use vibevalley_agent::ModelClient;
+use vibevalley_agent::extensions::governance::Permissions;
+use vibevalley_kit::core::time::SharedClock;
+use vibevalley_oar::Registry;
 use vibevalley_protocol::Secret;
-use vibevalley_runtime::agent::ModelClient;
-use vibevalley_runtime::agent::extensions::governance::Permissions;
-use vibevalley_runtime::oar::Registry;
 
 use crate::context::Fetch;
 use crate::context::api::SharedHostDebug;
@@ -98,7 +98,7 @@ impl Config {
             host_debug: None,
             invoke_observer: None,
             database_url: None,
-            clock: vibevalley_core::system_clock(),
+            clock: vibevalley_kit::core::time::system_clock(),
         }
     }
 

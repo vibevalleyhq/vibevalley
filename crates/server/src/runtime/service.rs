@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::SliceMask;
+use vibevalley_oar::Registry;
 use vibevalley_protocol::{
     ApiError, LastRun, Millis, Outcome, Phase, Session, SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionEventListInput,
     SessionEventPage, SessionOpenWorkspaceInput, SessionRespondInteractionInput, SessionRespondPermissionInput, SessionSendInput, SessionSetConfigInput,
     SessionWatchPayload, SessionWorkspace,
 };
-use vibevalley_runtime::oar::Registry;
 
 use super::session::{
     self, ActiveRunSnapshot, MailboxEntry, MailboxSource, PermissionEvent, Report, RuntimeDriver, SessionDriver, SessionEngine, SessionLifecycleEvent,
@@ -36,11 +36,11 @@ pub async fn reopen_sessions_async(ctx: &Arc<Context>, paused_issues: &HashSet<S
         if s.phase.is_working()
             && !is_drafting_session(s)
             && !issue_paused
-            && s.runtime == vibevalley_runtime::agent::runtime::ID
+            && s.runtime == vibevalley_agent::runtime::ID
             && let Some(extra) = all_extras.get(&s.id)
             && let (Some(run_id), Some(vendor)) = (extra.run.as_deref(), extra.agent_session.as_deref())
         {
-            let conv = vibevalley_runtime::agent::harness::worker_conversation(vendor);
+            let conv = vibevalley_agent::harness::worker_conversation(vendor);
             let req = format!("work:{run_id}");
             if durable
                 .read_with_async((conv.as_str(), req.as_str()), |tx, &(conv, req)| {
@@ -179,7 +179,7 @@ impl Runtime {
         self.session.write_lock()
     }
 
-    pub fn durable_store(&self) -> &vibevalley_runtime::agent::durable::Store {
+    pub fn durable_store(&self) -> &vibevalley_agent::durable::Store {
         self.session.durable_store()
     }
 

@@ -1,6 +1,6 @@
-import { defineScenario, formatPerfSummary, summarizePerf, type VdpScenario } from "../dsl.ts";
+import { defineScenario, formatPerfSummary, summarizePerf, type VdpScenario } from "@vibevalley/vdp";
 
-const ROUTE_SWITCH_ROUTES: readonly string[] = ["/dashboard", "/issues", "/chat", "/library", "/runtimes", "/settings/models"];
+const ROUTE_SWITCH_ROUTES: readonly string[] = ["/dashboard", "/issues", "/chat", "/library", "/runtimes", "/settings/providers"];
 const SETTLE_MS = 180;
 const DEFAULT_ROUNDS = 2;
 

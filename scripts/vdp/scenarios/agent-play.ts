@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { defineScenario, playAgentCanvasSession, playAgentDocSession } from "../dsl.ts";
+import { defineScenario, playAgentCanvasSession, playAgentDocSession } from "@vibevalley/vdp";
+
 import { seedNoteShowcase } from "../fixtures/note.ts";
 
 const CreatedNoteSchema = z.object({

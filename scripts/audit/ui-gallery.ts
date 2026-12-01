@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { z } from "zod";
 
-import { captureVdpPngFile, ShellStateSchema, VdpWsClient, waitForVdpEndpoint } from "../release/vdp-client.ts";
+import { captureVdpPngFile, ShellStateSchema, VdpWsClient, waitForVdpEndpoint } from "@vibevalley/vdp";
 
 export const DEFAULT_SCENARIOS = ["typical", "edge"] as const;
 export type GalleryScenario = (typeof DEFAULT_SCENARIOS)[number];

@@ -483,7 +483,7 @@ mod tests {
             }
         }
 
-        let store = Store::memory().unwrap();
+        let store = Store::sqlite_memory().await.unwrap();
         let client = ScriptedModel::new(&[
             "draft 1",
             "{\"satisfied\":true,\"summary\":\"rubber stamp 1\",\"unmetItems\":[]}",
@@ -521,7 +521,7 @@ mod tests {
 
     #[tokio::test]
     async fn grader_rejects_text_only_verdict_when_deterministic_evidence_required_and_missing() {
-        let store = Store::memory().unwrap();
+        let store = Store::sqlite_memory().await.unwrap();
         let client = ScriptedModel::new(&["draft 1", "{\"satisfied\":true,\"summary\":\"looks fine\",\"unmetItems\":[]}"]);
         let brain = Arc::new(Brain::new(client, "mock-model", "sys"));
         let harness = Harness::from_store(store.clone(), Arc::new(FixedBrain(brain)));

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { defineScenario, flattenLayoutDump, type VdpScenarioContext, type VdpUiBounds } from "../dsl.ts";
+import { defineScenario, flattenLayoutDump, type VdpScenarioContext, type VdpUiBounds } from "@vibevalley/vdp";
+
 import { seedNoteShowcase } from "../fixtures/note.ts";
 
 const CreatedNoteSchema = z.object({

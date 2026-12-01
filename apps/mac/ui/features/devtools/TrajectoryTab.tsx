@@ -15,6 +15,7 @@ import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
 import { CountPill, Tag } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
+import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { wallClockText, formatTokens } from "../../infra/base/format";
 import { formatBytes, formatDurationMs, formatTokenBreakdown, totalTokens, trajectoryKindLabel, trajectoryKindTone, type TrajectoryJumpFocus } from "./format";
@@ -116,9 +117,10 @@ export function TrajectoryTab(props: {
   const selectedSubagentId = signal<string | undefined>(undefined);
   const highlightedTurnIndex = signal<number | undefined>(undefined);
   const highlightedRawSeq = signal<number | undefined>(undefined);
-  const exporting = signal(false);
   const exportResult = signal<DebugTrajectoryExportResult | undefined>(undefined);
   const exportError = signal<string | undefined>(undefined);
+  const exportAct = createAct((msg) => exportError.set(msg));
+  const exporting = exportAct.busy;
 
   let listInFlight = false;
   let detailInFlight = false;
@@ -292,16 +294,10 @@ export function TrajectoryTab(props: {
   const exportEvalBundle = async () => {
     const cur = detail();
     if (!cur || exporting()) return;
-    exporting.set(true);
     exportError.set(undefined);
-    try {
-      const res = await api.debug.trajectory.export({ id: cur.summary.id, kind: cur.summary.kind });
-      exportResult.set(res);
-    } catch (e) {
-      exportError.set(reasonOf(e));
-    } finally {
-      exporting.set(false);
-    }
+    await exportAct.run(async () => {
+      exportResult.set(await api.debug.trajectory.export({ id: cur.summary.id, kind: cur.summary.kind }));
+    });
   };
 
   const subagentTreeRoots = computed(() => {

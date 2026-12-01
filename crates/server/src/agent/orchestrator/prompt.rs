@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use vibevalley_runtime::agent::extensions::memory::{MemoryPort, Remember, RewriteMemory};
-use vibevalley_runtime::agent::resources::skills::{LoadSkill, SkillInfo, scan_skills, skill_index};
-use vibevalley_runtime::agent::{Brain, Tool, TypedToolAdapter};
+use vibevalley_agent::extensions::memory::{MemoryPort, Remember, RewriteMemory};
+use vibevalley_agent::resources::skills::{LoadSkill, SkillInfo, scan_skills, skill_index};
+use vibevalley_agent::{Brain, Tool, TypedToolAdapter};
 
 use super::state::Orchestrator;
 use super::types::{Input, Instance};
@@ -83,7 +83,7 @@ impl Orchestrator {
         tools.push(Box::new(TypedToolAdapter(Remember(memory.clone()))));
         tools.push(Box::new(TypedToolAdapter(RewriteMemory(memory))));
         let setting = self.setting.clone();
-        tools.extend(vibevalley_runtime::agent::tools::web_tools(Arc::new(move || setting.search_settings())));
+        tools.extend(vibevalley_agent::tools::web_tools(Arc::new(move || setting.search_settings())));
         tools
     }
 

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
 use vibevalley_core::{SliceMask, Transition};
+use vibevalley_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver};
 use vibevalley_protocol::{DebugCacheStat, DebugOverrideConfig, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTimelineQuery, Fact};
-use vibevalley_runtime::oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver};
 
 use super::redact::{Redactor, contains_ascii_ci};
 use crate::context::api::{CallerContext, FaultGate};

@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use vibevalley_protocol::{BizCode, Caller, Envelope};
 
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -374,5 +374,5 @@ fn external_mcp_base_tools_create_schema_view_and_row_end_to_end() {
     assert!(fetched_json["rows"].as_array().unwrap().iter().any(|r| r["id"] == "game-hades"));
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

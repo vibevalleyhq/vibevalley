@@ -11,9 +11,9 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 
 import { pathOf } from "@vibevalley/protocol";
+import { UpdateStateSchema, VdpWsClient, waitForVdpEndpoint } from "@vibevalley/vdp";
 
 import { retainedUpdateData, seedUpdateIssue } from "./update-data.ts";
-import { UpdateStateSchema, VdpWsClient, waitForVdpEndpoint } from "./vdp-client.ts";
 
 const { values } = parseArgs({ options: { from: { type: "string" }, to: { type: "string" } } });
 if (!values.from || !values.to) throw new Error("update-check --from <old/VibeValley.app> --to <new/release.json>");

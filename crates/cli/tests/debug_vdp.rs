@@ -369,7 +369,7 @@ impl MockVdpHost {
             0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R', 0x00, 0x00, 0x00, 0x01,
         ];
 
-        let (port, server_guard, info) = vibevalley_runtime::rt::block_on({
+        let (port, server_guard, info) = vibevalley_kit::rt::block_on({
             let home_path = home_dir.path().to_path_buf();
             let token = token.to_string();
             let recorded = recorded.clone();

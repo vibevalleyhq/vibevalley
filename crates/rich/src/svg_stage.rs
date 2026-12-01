@@ -3,14 +3,15 @@
 
 use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use serde_json::Value;
 use vibevalley_i18n::t;
+use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
 
-use crate::cache::{CacheStats, LruCache, hash_str};
 use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 use crate::wire::JsonObject;
@@ -29,7 +30,7 @@ type SvgStageCacheEntry = Result<Arc<PreparedSvgStage>, String>;
 
 fn svg_stage_cache() -> &'static Mutex<LruCache<SvgStageCacheKey, SvgStageCacheEntry>> {
     static CACHE: OnceLock<Mutex<LruCache<SvgStageCacheKey, SvgStageCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(SVG_STAGE_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(SVG_STAGE_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 fn hash_json_value<H: std::hash::Hasher>(value: &Value, h: &mut H) {

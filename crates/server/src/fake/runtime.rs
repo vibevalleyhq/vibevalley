@@ -7,11 +7,11 @@ use std::process::Command;
 use std::sync::Arc;
 
 use serde_json::json;
-use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step, TurnAsk};
-use vibevalley_runtime::oar::{EventKind, Runtime};
+use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step, TurnAsk};
+use vibevalley_oar::{EventKind, Runtime};
 
 pub fn configure(config: &mut crate::Config, model_port: Option<&str>) {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(helper());
     config.registry = Some(Arc::new(registry));
     config.probe_runtimes = false;
@@ -19,10 +19,9 @@ pub fn configure(config: &mut crate::Config, model_port: Option<&str>) {
     config.offline_media = true;
     if let Some(value) = model_port {
         let port: NonZeroU16 = value.parse().expect("VIBEVALLEY_TEST_MODEL_PORT must be a port from 1 to 65535");
-        config.model_client = Some(Arc::new(vibevalley_runtime::agent::OpenAiClient::new(
-            format!("http://127.0.0.1:{port}"),
-            || Some("local-fixture".into()),
-        )));
+        config.model_client = Some(Arc::new(vibevalley_agent::OpenAiClient::new(format!("http://127.0.0.1:{port}"), || {
+            Some("local-fixture".into())
+        })));
     }
 }
 

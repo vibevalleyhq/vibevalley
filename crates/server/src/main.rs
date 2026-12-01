@@ -80,7 +80,7 @@ fn run() -> Result<(), String> {
     let storage_config =
         vibevalley_server::storage::StorageConfig::from_url_override(flags.storage_url.as_deref(), &home).map_err(|e| format!("the storage: {e}"))?;
 
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let app = vibevalley_server::app::create_app_with_storage(config, storage_config)
             .await
             .map_err(|e| match &e.detail {

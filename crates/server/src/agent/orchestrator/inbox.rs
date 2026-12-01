@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
+use vibevalley_agent::durable;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{InboxFrom, InboxFromRuntime, InboxItem, InboxKind, InboxTarget, InboxTargetRuntime, InboxWords};
-use vibevalley_runtime::agent::durable;
 
 use crate::context::Context;
 

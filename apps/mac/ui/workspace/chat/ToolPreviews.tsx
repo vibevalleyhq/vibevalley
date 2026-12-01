@@ -1,9 +1,10 @@
-import { cleanup, Clipboard, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { effect, Scroll, Text, untracked, View } from "nsh";
 import { DiffView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { TerminalColor, TerminalLine, ToolField, ToolPreview } from "@vibevalley/protocol";
 
+import { useCopy } from "../../design/copy";
 import { mix } from "../../design/tone";
 import { variant } from "../../infra/base/dom";
 import { ShellIconButton } from "../chrome";
@@ -90,37 +91,16 @@ function TerminalLines(props: { lines: readonly TerminalLine[] }) {
 }
 
 export function CopyTextButton(props: { text: string; label?: string | undefined; testID?: string | undefined }) {
-  const copied = signal(false);
-  let resetTimer: ReturnType<typeof setTimeout> | undefined;
-  const clearReset = () => {
-    if (resetTimer !== undefined) {
-      clearTimeout(resetTimer);
-      resetTimer = undefined;
-    }
-  };
-  cleanup(clearReset);
+  const { copied, copy: writeCopy, reset } = useCopy();
   let prev = untracked(() => props.text);
   effect(() => {
     const next = props.text;
     if (!Object.is(next, prev)) {
       prev = next;
-      clearReset();
-      copied.set(false);
+      reset();
     }
   });
-  const copy = () => {
-    void Clipboard.writeText(props.text).then(
-      () => {
-        copied.set(true);
-        clearReset();
-        resetTimer = setTimeout(() => {
-          resetTimer = undefined;
-          copied.set(false);
-        }, 1_500);
-      },
-      () => undefined,
-    );
-  };
+  const copy = () => writeCopy(props.text);
   return (
     <ShellIconButton
       compact

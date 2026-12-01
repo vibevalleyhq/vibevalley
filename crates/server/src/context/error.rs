@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use tokio::sync::Mutex as AsyncMutex;
-use vibevalley_i18n::t;
+use vibevalley_i18n::{Params, t};
 use vibevalley_protocol::{ApiError, BizCode, Next};
 
 /// Hint listing where a missing resource can be inspected, and the `BizCode` a miss returns.
@@ -63,8 +63,38 @@ pub fn refused(code: BizCode, text: impl Into<String>) -> ApiError {
     ApiError::new(code, text.into())
 }
 
+pub fn refused_t(code: BizCode, key: &str, params: Params) -> ApiError {
+    ApiError::new(code, t(key, params))
+}
+
 pub fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(BizCode::InternalError, e.to_string())
+}
+
+pub fn internal_ctx(ctx: &str, e: impl std::fmt::Display) -> ApiError {
+    ApiError::new(BizCode::InternalError, format!("{ctx}: {e}"))
+}
+
+/// Extension methods for mapping `Result<T, E: Display>` into `Result<T, ApiError>`
+/// without repeating `map_err(|e| ApiError::new(BizCode::InternalError, ...))`.
+pub trait ApiResultExt<T> {
+    fn map_internal(self) -> Result<T, ApiError>;
+    fn internal_ctx(self, ctx: &str) -> Result<T, ApiError>;
+    fn map_refused(self, code: BizCode) -> Result<T, ApiError>;
+}
+
+impl<T, E: std::fmt::Display> ApiResultExt<T> for Result<T, E> {
+    fn map_internal(self) -> Result<T, ApiError> {
+        self.map_err(internal)
+    }
+
+    fn internal_ctx(self, ctx: &str) -> Result<T, ApiError> {
+        self.map_err(|e| internal_ctx(ctx, e))
+    }
+
+    fn map_refused(self, code: BizCode) -> Result<T, ApiError> {
+        self.map_err(|e| ApiError::new(code, e.to_string()))
+    }
 }
 
 const REQUEST_KEY_MAX: usize = 64;

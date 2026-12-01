@@ -26,7 +26,7 @@ fn starters() -> Vec<String> {
 
 fn open(home: &Path) -> Arc<ProfileStore> {
     vibevalley_i18n::set_locale("zh");
-    vibevalley_runtime::rt::block_on(ProfileStore::open_async(home, &starters())).unwrap()
+    vibevalley_kit::rt::block_on(ProfileStore::open_async(home, &starters())).unwrap()
 }
 
 fn draft() -> Agent {
@@ -89,7 +89,7 @@ fn aside(home: &Path) -> Vec<String> {
 #[test]
 fn deleting_a_skill_removes_profile_references() {
     let home = tempfile::tempdir().unwrap();
-    let profile = vibevalley_runtime::rt::block_on(async {
+    let profile = vibevalley_kit::rt::block_on(async {
         let s = open(home.path());
         let k = s.create_skill_async(skill("Transient Skill", "old")).await.unwrap();
         assert_eq!(k.id, "transient-skill");
@@ -177,7 +177,7 @@ fn the_orchestrator_is_built_in() {
     let orch = s.agent(DEFAULT_ORCHESTRATOR).unwrap();
     assert_eq!((orch.runtime.as_str(), orch.enabled), (ORCHESTRATOR_RUNTIME, true));
     assert!(!s.agents().iter().any(|a| a.id == DEFAULT_ORCHESTRATOR));
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         assert_eq!(s.remove_async(DEFAULT_ORCHESTRATOR).await.unwrap_err().biz_code, BizCode::AgentRefused);
         assert_eq!(
             s.save_async(Agent {
@@ -209,7 +209,7 @@ fn roles() {
         runtime: "claude".into(),
         ..draft()
     };
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         assert_eq!(s.create_async(outside).await.unwrap_err().biz_code, BizCode::AgentRefused);
         let lead = s
             .create_async(Agent {
@@ -247,11 +247,11 @@ fn roles() {
 #[test]
 fn a_new_farm_has_the_orchestrator_and_the_starters() {
     let home = tempfile::tempdir().unwrap();
-    let s = vibevalley_runtime::rt::block_on(ProfileStore::open_async(home.path(), &[])).unwrap();
+    let s = vibevalley_kit::rt::block_on(ProfileStore::open_async(home.path(), &[])).unwrap();
     let all: Vec<(String, Option<String>)> = s.all().into_iter().map(|a| (a.id, a.from.map(|f| f.template))).collect();
     assert_eq!(all, vec![(DEFAULT_ORCHESTRATOR.into(), Some(DEFAULT_ORCHESTRATOR.into()))]);
     let home = tempfile::tempdir().unwrap();
-    let named = vibevalley_runtime::rt::block_on(ProfileStore::open_async(home.path(), &["docs".into(), "nobody".into(), "architect".into()])).unwrap();
+    let named = vibevalley_kit::rt::block_on(ProfileStore::open_async(home.path(), &["docs".into(), "nobody".into(), "architect".into()])).unwrap();
     let ids: Vec<String> = named.all().into_iter().map(|a| a.id).collect();
     assert_eq!(ids, vec![DEFAULT_ORCHESTRATOR, "docs", "architect"]);
 }
@@ -260,7 +260,7 @@ fn a_new_farm_has_the_orchestrator_and_the_starters() {
 fn templates_install_and_update_when_asked() {
     let home = tempfile::tempdir().unwrap();
     let s = open(home.path());
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let second = s.install_template_async("backend").await.unwrap();
         assert_eq!((second.id.as_str(), second.name.as_str()), ("backend-2", "后端工程师 2"));
         let from = second.from.clone().unwrap();
@@ -321,7 +321,7 @@ fn an_added_template_is_installed_and_deleted() {
     )
     .unwrap();
     let s = open(home.path());
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let e = s.add_template_async(&broken.to_string_lossy()).await.unwrap_err();
         assert_eq!(e.biz_code, BizCode::AgentRefused);
         assert!(e.message.contains("Bad Id"), "{}", e.message);
@@ -359,7 +359,7 @@ fn creation_gives_distinct_ids() {
     let s = open(home.path());
     let mut ids = std::collections::BTreeSet::new();
     let mut skills = vec![];
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         for _ in 0..12 {
             ids.insert(s.create_async(draft()).await.unwrap().id);
             skills.push(s.create_skill_async(skill("Same Skill", "")).await.unwrap().id);
@@ -393,7 +393,7 @@ fn built_in_skills_are_read_only_and_listed_first() {
         body: "改掉".into(),
         ..reviewer.clone()
     };
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         assert_eq!(s.save_skill_async(changed).await.unwrap_err().biz_code, BizCode::AgentRefused);
         assert_eq!(s.remove_skill_async("reviewer").await.unwrap_err().biz_code, BizCode::AgentRefused);
         assert_eq!(s.preview_remove_skill("reviewer").unwrap_err().biz_code, BizCode::AgentRefused);
@@ -425,9 +425,9 @@ fn built_in_skills_are_read_only_and_listed_first() {
 fn runtimes_over_the_hub() {
     vibevalley_i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -451,7 +451,7 @@ fn runtimes_over_the_hub() {
     let info = got.data.unwrap();
     assert_eq!(info["installation"]["status"], "available");
     assert_eq!(info["installation"]["via"], "bundled");
-    assert!(vibevalley_runtime::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(2), live.recv()).await }).is_ok());
+    assert!(vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(2), live.recv()).await }).is_ok());
 
     // Once available and enabled, scripted sorts ahead of unprobed/unavailable runtimes.
     let sorted = router.call_as(vibevalley_protocol::Caller::User, "runtime.list", json!(null)).data.unwrap();
@@ -508,45 +508,42 @@ fn runtimes_over_the_hub() {
     let designed: Agent = serde_json::from_value(installed_explicit.data.unwrap()).unwrap();
     assert_eq!(designed.runtime, "kimi");
     assert_eq!(designed.persona_mode, PersonaMode::Prompt);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 /// The scripted runtime with an account whose usage the test sets.
 struct Metered {
-    inner: vibevalley_runtime::oar::scripted::ScriptedRuntime,
+    inner: vibevalley_oar::scripted::ScriptedRuntime,
     used: std::sync::Mutex<f64>,
 }
 
-impl vibevalley_runtime::oar::Runtime for Metered {
+impl vibevalley_oar::Runtime for Metered {
     fn id(&self) -> &str {
         self.inner.id()
     }
     fn display_name(&self) -> &str {
         self.inner.display_name()
     }
-    fn capabilities(&self) -> vibevalley_runtime::oar::Capabilities {
+    fn capabilities(&self) -> vibevalley_oar::Capabilities {
         self.inner.capabilities()
     }
-    fn installation(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Installation> {
+    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Installation> {
         self.inner.installation()
     }
-    fn list_models(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<vibevalley_runtime::oar::ModelInfo>>> {
+    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<vibevalley_oar::ModelInfo>>> {
         self.inner.list_models()
     }
-    fn open(
-        &self,
-        opts: vibevalley_runtime::oar::SessionOptions,
-    ) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn vibevalley_runtime::oar::Session>>> {
+    fn open(&self, opts: vibevalley_oar::SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn vibevalley_oar::Session>>> {
         self.inner.open(opts)
     }
-    fn account_usage(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::AccountUsage>> {
+    fn account_usage(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<vibevalley_oar::AccountUsage>> {
         let used = *self.used.lock().unwrap();
         Box::pin(async move {
-            Ok(vibevalley_runtime::oar::AccountUsage::Available {
+            Ok(vibevalley_oar::AccountUsage::Available {
                 plan: Some("max".into()),
                 email: None,
                 rate_limited: false,
-                windows: vec![vibevalley_runtime::oar::UsageWindow {
+                windows: vec![vibevalley_oar::UsageWindow {
                     label: "5h".into(),
                     used_ratio: used,
                     resets_at: None,
@@ -562,12 +559,12 @@ impl vibevalley_runtime::oar::Runtime for Metered {
 fn usage_is_read_again_and_told() {
     let home = tempfile::tempdir().unwrap();
     let metered = Arc::new(Metered {
-        inner: vibevalley_runtime::oar::scripted::ScriptedRuntime::demo(),
+        inner: vibevalley_oar::scripted::ScriptedRuntime::demo(),
         used: 0.25.into(),
     });
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(metered.clone());
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let service = Service::open(home.path()).await.unwrap();
         let ctx = Arc::new(Context::new(
             service.clone(),
@@ -575,7 +572,7 @@ fn usage_is_read_again_and_told() {
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service.clone())),
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
@@ -647,7 +644,7 @@ fn user_skills_migrate_to_skills_directory_and_roundtrip_on_disk() {
     assert!(cfg.get("skills").is_none(), "config.json should no longer persist skills: {cfg}");
     assert_eq!(s.agent("legacy-worker").unwrap().toolsets, Toolset::defaults_for(AgentRole::Worker));
 
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let created = s
             .create_skill_async(Skill {
                 id: String::new(),
@@ -669,7 +666,7 @@ fn user_skills_migrate_to_skills_directory_and_roundtrip_on_disk() {
 #[test]
 fn agent_optional_voice_persists_through_config_without_migration() {
     let home = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let s = open(home.path());
         let created = s
             .create_async(Agent {
@@ -688,7 +685,7 @@ fn agent_optional_voice_persists_through_config_without_migration() {
 #[test]
 fn teammate_codes_external_registration_and_non_dispatch() {
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_runtime::rt::block_on(create_app(Config {
+    let app = vibevalley_kit::rt::block_on(create_app(Config {
         probe_runtimes: false,
         orchestrator_listens: false,
         link_previews: false,
@@ -748,7 +745,7 @@ fn teammate_codes_external_registration_and_non_dispatch() {
     assert_eq!(updated.name, "Antigravity Updated");
 
     // External workers are excluded from OAR dispatch candidates and refused if targeted for execution.
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let candidates = rt_app.agent.profile.fleet.candidates_from_cache_async().await;
         assert!(!candidates.iter().any(|c| c.agent.id == "antigravity-ide"));
     });

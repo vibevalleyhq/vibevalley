@@ -27,6 +27,29 @@ export class VibeValleyApiError extends Error {
   }
 }
 
+/** Whether a `VibeValleyApiError` is transient/retryable, derived from generated `BIZ_CODE_META` with HTTP status fallback. */
+export function isApiErrorRetryable(error: VibeValleyApiError): boolean {
+  if (error.bizCode !== undefined) return BIZ_CODE_META[error.bizCode].retryable;
+  if (error.tag === "VoiceCallFailed") return true;
+  return error.status >= 500 || error.status === 408 || error.status === 429;
+}
+
+/** Canonical frontend retryable-error predicate for API refusals and transient network failures. */
+export function isRetryableError(error: unknown): boolean {
+  if (error instanceof VibeValleyApiError) return isApiErrorRetryable(error);
+  return error instanceof TypeError || (error instanceof Error && error.name === "ApiConnectionError");
+}
+
+/** Human-readable refusal or error message. */
+export function reasonOfError(error: unknown): string {
+  if (error instanceof VibeValleyApiError) return error.reason;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/** Generates a 128-bit hex idempotency key for write requests (`requestKey` / `sendKey`). */
+export const newSendKey = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 const abortError = (signal: AbortSignal): Error =>
   signal.reason instanceof Error ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
 

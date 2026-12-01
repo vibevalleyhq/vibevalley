@@ -131,8 +131,6 @@ pub struct RatchetStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RatchetSummary {
-    pub server_flume: RatchetStatus,
-    pub runtime_flume: RatchetStatus,
     pub sync_async_dup: RatchetStatus,
     pub server_sync_fs: RatchetStatus,
     pub server_internal_value: RatchetStatus,
@@ -200,14 +198,23 @@ fn compute_instability(fan_in: usize, fan_out: usize) -> f64 {
 }
 
 fn is_audited_rust_path(path: &str) -> bool {
-    path.ends_with(".rs") && (path.starts_with("crates/server/src/") || path.starts_with("crates/runtime/src/") || path.starts_with("apps/mac/src/"))
+    path.ends_with(".rs")
+        && (path.starts_with("crates/server/src/")
+            || path.starts_with("crates/oar/src/")
+            || path.starts_with("crates/agent/src/")
+            || path.starts_with("crates/machine/src/")
+            || path.starts_with("apps/mac/src/"))
 }
 
 fn crate_root_of(path: &str) -> Option<&'static str> {
     if path.starts_with("crates/server/src/") {
         Some("crates/server/src")
-    } else if path.starts_with("crates/runtime/src/") {
-        Some("crates/runtime/src")
+    } else if path.starts_with("crates/oar/src/") {
+        Some("crates/oar/src")
+    } else if path.starts_with("crates/agent/src/") {
+        Some("crates/agent/src")
+    } else if path.starts_with("crates/machine/src/") {
+        Some("crates/machine/src")
     } else if path.starts_with("apps/mac/src/") {
         Some("apps/mac/src")
     } else {
@@ -334,14 +341,6 @@ fn map_violation_to_diagnostic(v: &ArchViolation) -> Diagnostic {
 
 fn build_ratchet_summary(report: &ArchAuditReport) -> RatchetSummary {
     RatchetSummary {
-        server_flume: RatchetStatus {
-            current: report.flume_count,
-            ceiling: report.flume_ceiling,
-        },
-        runtime_flume: RatchetStatus {
-            current: report.runtime_flume_count,
-            ceiling: report.runtime_flume_ceiling,
-        },
         sync_async_dup: RatchetStatus {
             current: report.sync_async_dup_count,
             ceiling: report.sync_async_dup_ceiling,
@@ -475,7 +474,7 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
     }
 
     let mut crate_accums: BTreeMap<&'static str, CrateAccum> = BTreeMap::new();
-    for root in ["crates/server/src", "crates/runtime/src", "apps/mac/src"] {
+    for root in ["crates/server/src", "crates/oar/src", "crates/agent/src", "crates/machine/src", "apps/mac/src"] {
         crate_accums.insert(root, CrateAccum::default());
     }
 
@@ -549,7 +548,7 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
     }
 
     let mut crates: Vec<CrateSummary> = Vec::with_capacity(crate_accums.len());
-    for root in ["crates/server/src", "crates/runtime/src", "apps/mac/src"] {
+    for root in ["crates/server/src", "crates/oar/src", "crates/agent/src", "crates/machine/src", "apps/mac/src"] {
         let mut accum = crate_accums.remove(root).unwrap_or_default();
         accum.oversized_files.sort_by(|a, b| b.loc.cmp(&a.loc).then_with(|| a.file.cmp(&b.file)));
         let lock_count = accum.mutex_count + accum.rwlock_count;
@@ -623,13 +622,21 @@ fn compute_metrics_on_files(files: &[SourceFile], audit_report: &ArchAuditReport
 }
 
 pub fn diagnose_workspace_with_config(repo_root: &Path, config: ArchAuditConfig, top_n: usize) -> Result<DiagnoseReport, String> {
-    let files = walk_matching_files(repo_root, &["crates/server/src", "crates/runtime/src", "apps/mac/src"], is_audited_rust_path)?;
+    let files = walk_matching_files(
+        repo_root,
+        &["crates/server/src", "crates/oar/src", "crates/agent/src", "crates/machine/src", "apps/mac/src"],
+        is_audited_rust_path,
+    )?;
     let audit_report = audit_server_architecture_with_config(repo_root, config)?;
     Ok(compute_metrics_on_files(&files, &audit_report, top_n))
 }
 
 pub fn diagnose_workspace(repo_root: &Path, top_n: usize) -> Result<DiagnoseReport, String> {
-    let files = walk_matching_files(repo_root, &["crates/server/src", "crates/runtime/src", "apps/mac/src"], is_audited_rust_path)?;
+    let files = walk_matching_files(
+        repo_root,
+        &["crates/server/src", "crates/oar/src", "crates/agent/src", "crates/machine/src", "apps/mac/src"],
+        is_audited_rust_path,
+    )?;
     let audit_report = audit_server_architecture_report(repo_root)?;
     Ok(compute_metrics_on_files(&files, &audit_report, top_n))
 }
@@ -685,17 +692,13 @@ pub fn format_diagnose_report(report: &DiagnoseReport) -> String {
     let r = &report.ratchets;
     out.push(String::new());
     out.push(format!(
-        "Ratchets: server(flume={}/{}, sync/async-dup={}/{}, sync-fs={}/{}, internal-value={}/{}) runtime(flume={}/{}, block_on={}/{}, os-thread={}/{}) mac(block_on={}/{}, os-thread={}/{})",
-        r.server_flume.current,
-        r.server_flume.ceiling,
+        "Ratchets: server(sync/async-dup={}/{}, sync-fs={}/{}, internal-value={}/{}) runtime(block_on={}/{}, os-thread={}/{}) mac(block_on={}/{}, os-thread={}/{})",
         r.sync_async_dup.current,
         r.sync_async_dup.ceiling,
         r.server_sync_fs.current,
         r.server_sync_fs.ceiling,
         r.server_internal_value.current,
         r.server_internal_value.ceiling,
-        r.runtime_flume.current,
-        r.runtime_flume.ceiling,
         r.runtime_block_on.current,
         r.runtime_block_on.ceiling,
         r.runtime_os_thread.current,
@@ -950,7 +953,7 @@ mod tests {
         }
         dir.write("crates/server/src/issue/big.rs", &big);
         // Runtime and mac summary files
-        dir.write("crates/runtime/src/oar.rs", "pub struct Oar { lock: Mutex<u8> }\npub fn run() {}\n");
+        dir.write("crates/oar/src/oar.rs", "pub struct Oar { lock: Mutex<u8> }\npub fn run() {}\n");
         dir.write("apps/mac/src/host.rs", "pub struct Host { rw: RwLock<u8> }\n");
 
         let report = diagnose_workspace(&dir.0, 2).unwrap();
@@ -962,7 +965,7 @@ mod tests {
         assert_eq!(issue.oversized_files[0].file, "crates/server/src/issue/big.rs");
         assert_eq!(issue.oversized_files[0].loc, 850);
 
-        let runtime = report.crates.iter().find(|c| c.crate_root == "crates/runtime/src").unwrap();
+        let runtime = report.crates.iter().find(|c| c.crate_root == "crates/oar/src").unwrap();
         assert_eq!(runtime.files, 1);
         assert_eq!(runtime.pub_symbols, 2);
         assert_eq!(runtime.lock_count, 1);
@@ -1002,7 +1005,7 @@ mod tests {
 
         assert!(val["server_modules"].is_array());
         assert!(val["crates"].is_array());
-        assert!(val["ratchets"]["server_flume"]["ceiling"].is_number());
+        assert!(val["ratchets"]["sync_async_dup"]["ceiling"].is_number());
         assert!(val["hotspots"].is_array());
 
         let text = format_diagnose_report(&report);

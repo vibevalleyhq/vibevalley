@@ -1,19 +1,13 @@
 //! Spawning `git` via Tokio with a predictable environment.
 
 use std::ffi::{OsStr, OsString};
-use std::future::Future;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::pin::pin;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::task::{Context, Poll, Wake, Waker};
-use std::thread::Thread;
 
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
-use tokio::runtime::{Handle, Runtime};
+pub(crate) use vibevalley_kit::rt::block_on;
 
 use crate::{GitError, Result};
 
@@ -28,65 +22,6 @@ const REPO_OVERRIDES: &[&str] = &[
     "GIT_NAMESPACE",
     "GIT_PREFIX",
 ];
-
-fn runtime() -> &'static Runtime {
-    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .thread_name("vibevalley-git")
-            .build()
-            .expect("vibevalley-git tokio runtime")
-    })
-}
-
-struct ThreadWaker {
-    thread: Thread,
-    notified: AtomicBool,
-}
-
-impl Wake for ThreadWaker {
-    fn wake(self: Arc<Self>) {
-        self.wake_by_ref();
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
-        self.notified.store(true, Ordering::Release);
-        self.thread.unpark();
-    }
-}
-
-fn block_on_park<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let signal = Arc::new(ThreadWaker {
-        thread: std::thread::current(),
-        notified: AtomicBool::new(false),
-    });
-    let waker = Waker::from(signal.clone());
-    let mut cx = Context::from_waker(&waker);
-    loop {
-        match future.as_mut().poll(&mut cx) {
-            Poll::Ready(output) => return output,
-            Poll::Pending => {
-                while !signal.notified.swap(false, Ordering::Acquire) {
-                    std::thread::park();
-                }
-            }
-        }
-    }
-}
-
-/// Bridges synchronous `Repo` methods onto Tokio without failing when already inside a Tokio runtime.
-pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-    match Handle::try_current() {
-        Err(_) => runtime().block_on(future),
-        Ok(_) => {
-            let _guard = runtime().enter();
-            block_on_park(future)
-        }
-    }
-}
 
 pub(crate) struct Output {
     pub code: i32,

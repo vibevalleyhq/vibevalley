@@ -5,6 +5,7 @@ import type { InboxItem, SessionPermissionDecision } from "@vibevalley/protocol"
 
 import type { MobileLayout } from "../design/layout";
 import { EmptyPanel, FieldInput, MarkdownText, PillButton, SectionCard, SplitPane, StatusTag, TopBar, type TagTone } from "../design/ui";
+import { createMobileIssueStatusIntents } from "../infra/intent";
 import { errorMessage, hapticImpact, hapticNotification, type PendingInteractionItem, type PendingPermissionItem, type RemoteSession } from "../infra/session";
 
 type InboxEntry =
@@ -76,6 +77,7 @@ export function InboxTab(props: {
   const rejectOpenId = signal<string | undefined>(undefined);
   const rejectDrafts = signal<Readonly<Record<string, string>>>({});
   const actionError = signal<string | undefined>(undefined);
+  const statusIntents = createMobileIssueStatusIntents(() => props.session);
   let userPicked = false;
 
   const items = computed(() => props.session.inbox()?.items ?? []);
@@ -146,10 +148,13 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      await props.session.api.issue.status.update({
-        id: issueId,
-        status: "done",
-      });
+      const end = await statusIntents.send({ id: issueId, status: "done" }).done;
+      if (end?.phase === "failed") {
+        statusIntents.drop(end.key);
+        actionError.set(end.fault.reason);
+        hapticNotification("error");
+        return;
+      }
       if (untracked(rejectOpenId) === itemId) rejectOpenId.set(undefined);
       hapticNotification("success");
     } catch (err: unknown) {
@@ -189,10 +194,13 @@ export function InboxTab(props: {
     busyKey.set(key);
     actionError.set(undefined);
     try {
-      await props.session.api.issue.status.update({
-        id: issueId,
-        status: "todo",
-      });
+      const end = await statusIntents.send({ id: issueId, status: "todo" }).done;
+      if (end?.phase === "failed") {
+        statusIntents.drop(end.key);
+        actionError.set(end.fault.reason);
+        hapticNotification("error");
+        return;
+      }
       hapticImpact("light");
     } catch (err: unknown) {
       actionError.set(errorMessage(err));

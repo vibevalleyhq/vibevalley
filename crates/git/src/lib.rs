@@ -14,8 +14,6 @@ pub mod read;
 mod repo;
 pub use repo::{RawOutput, clone, clone_async, init, init_async};
 mod status;
-mod verified_merge;
-pub use verified_merge::{MergeRevision, VerifiedMerge};
 #[cfg(test)]
 mod tests;
 

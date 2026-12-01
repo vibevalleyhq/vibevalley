@@ -11,7 +11,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::context::SliceSubscription;
 use crate::gateway::bridge::{
-    BizCode, BridgeRpc, Caller, CallerContext, CallerPrincipal, ClientIdentity, ClientRpc, Envelope, LiveEvent, Server, SliceKind, refusal,
+    BizCode, BridgeRpc, Caller, CallerContext, CallerPrincipal, ClientIdentity, ClientRpc, Envelope, LiveEvent, Server, ServerExt, SliceKind, refusal,
 };
 
 /// Where a view's events go (the app wires it to nsh's `HostChannel::send`).
@@ -172,7 +172,7 @@ impl BridgeRpc for Bridge {
     fn call_with(&self, ctx: CallerContext, op: String, payload: Value, reply: impl FnOnce(Envelope) + Send + 'static) {
         let server = self.server.clone();
         let permits = self.permits.clone();
-        vibevalley_runtime::rt::current_or_global_handle().spawn(async move {
+        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
             let Ok(_permit) = permits.acquire_owned().await else { return };
             let envelope = server.call_with_async(ctx, op, payload).await;
             reply(envelope);
@@ -246,7 +246,7 @@ where
     F: FnOnce(Arc<dyn Server>, CancellationToken) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
-    let handle = vibevalley_runtime::rt::current_or_global_handle();
+    let handle = vibevalley_kit::rt::current_or_global_handle();
     if let Some(ready) = server.ready_async() {
         handle.spawn(async move {
             tokio::select! {
@@ -545,7 +545,7 @@ impl ClientRpc for Client {
         let inner = Arc::downgrade(&self.inner);
         let key = id.to_string();
         let sub_name = name.to_string();
-        vibevalley_runtime::rt::current_or_global_handle().spawn(async move {
+        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
             if cancel.is_cancelled() {
                 return;
             }
@@ -645,7 +645,7 @@ mod tests {
         }
 
         fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
-            vibevalley_runtime::rt::block_on(async {
+            vibevalley_kit::rt::block_on(async {
                 tokio::time::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.notify.notified();
@@ -679,7 +679,7 @@ mod tests {
         }
 
         fn wait_subscribers(&self, what: &str, expected: usize) {
-            vibevalley_runtime::rt::block_on(async {
+            vibevalley_kit::rt::block_on(async {
                 tokio::time::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_subscribe.notified();
@@ -697,7 +697,7 @@ mod tests {
         }
 
         fn wait_live_watcher(&self, what: &str) {
-            vibevalley_runtime::rt::block_on(async {
+            vibevalley_kit::rt::block_on(async {
                 tokio::time::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_live.notified();
@@ -716,8 +716,8 @@ mod tests {
     }
 
     impl Server for SignaledFake {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
-            self.inner.clone().call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
+            self.inner.clone().call_with_raw(ctx, op, payload)
         }
         fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
             self.inner.slice_snapshot_json(slice)
@@ -735,14 +735,14 @@ mod tests {
             self.on_live.notify_waiters();
             rx
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> crate::gateway::api::BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
             Box::pin(async move {
-                let res = self.inner.clone().subscribe_with_async(ctx, name, payload).await;
+                let res = self.inner.clone().subscribe_with_raw(ctx, name, payload).await;
                 self.on_subscribe.notify_waiters();
                 res
             })
@@ -754,7 +754,7 @@ mod tests {
     }
 
     fn wait_task_cleanup(what: &str, mut f: impl FnMut() -> bool) {
-        vibevalley_runtime::rt::block_on(async {
+        vibevalley_kit::rt::block_on(async {
             tokio::time::timeout(Duration::from_secs(3), async {
                 let mut yields = 0usize;
                 while !f() {
@@ -878,7 +878,7 @@ mod tests {
 
     #[test]
     fn pump_live_broadcast_recovers_after_lag() {
-        vibevalley_runtime::rt::block_on(async {
+        vibevalley_kit::rt::block_on(async {
             let (tx, rx) = broadcast::channel::<LiveEvent>(2);
             for (at, text) in [(1, "drop-1"), (2, "drop-2"), (3, "keep-1"), (4, "keep-2")] {
                 let ev: LiveEvent = serde_json::from_value(json!({ "type": "notice", "at": at, "level": "info", "text": text })).unwrap();
@@ -909,7 +909,7 @@ mod tests {
 
     #[test]
     fn pump_slice_subscription_skips_malformed_json_without_emitting_null() {
-        vibevalley_runtime::rt::block_on(async {
+        vibevalley_kit::rt::block_on(async {
             let feed = crate::context::StateFeed::new();
             feed.feed(SliceKind::Board).publish(1, "{not valid json");
             let sub = feed.subscribe(SliceKind::Board);

@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 
 use vibevalley_i18n::{list, t};
+use vibevalley_oar::{BUILTIN_RUNTIME_SPECS, RefusableOption, runtime_refused_options, runtime_spec, runtime_takes_manual_compaction};
 use vibevalley_protocol::{
     AccountUsage, Agent, AgentProblem, AgentProblemLevel, Installation, ModelEntry, PersonaMode, RuntimeCapability, RuntimeInfo, RuntimePreset, RuntimeQuota,
     RuntimeSettings, RuntimeSupport, SessionOption,
 };
-use vibevalley_runtime::oar::{BUILTIN_RUNTIME_SPECS, RefusableOption, runtime_refused_options, runtime_spec, runtime_takes_manual_compaction};
 
 use super::text::runtime_presets;
 pub use super::text::{runtime_label, yuan};
@@ -60,7 +60,7 @@ pub fn preset_of(runtime: &str) -> RuntimePreset {
 }
 
 /// What a runtime takes before probing it: built-in OAR runtimes read their
-/// capabilities and refused options from `vibevalley_runtime::oar::BUILTIN_RUNTIME_SPECS`,
+/// capabilities and refused options from `vibevalley_oar::BUILTIN_RUNTIME_SPECS`,
 /// enriched with localized prose from `presets*.json`; unknown runtimes accept a prompt only.
 pub fn support_of(runtime: &str) -> RuntimeSupport {
     let preset = runtime_presets().runtime_support.get(runtime);
@@ -77,7 +77,7 @@ pub fn support_of(runtime: &str) -> RuntimeSupport {
         if runtime_takes_manual_compaction(spec.id) {
             capabilities.push(RuntimeCapability::Compact);
         }
-        if spec.id == vibevalley_runtime::agent::runtime::ID {
+        if spec.id == vibevalley_agent::runtime::ID {
             capabilities.push(RuntimeCapability::CodeMode);
         }
         return RuntimeSupport {
@@ -548,7 +548,7 @@ mod tests {
                 );
                 assert_eq!(
                     s.capabilities.contains(&RuntimeCapability::CodeMode),
-                    spec.id == vibevalley_runtime::agent::runtime::ID,
+                    spec.id == vibevalley_agent::runtime::ID,
                     "{} codeMode ({locale})",
                     spec.id
                 );

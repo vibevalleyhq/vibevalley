@@ -780,27 +780,6 @@ export function formatWikilinkToken(kind: "note" | "issue", id: string, label: s
   return cleanLabel ? `${prefix}${kind}:${id}|${cleanLabel}]]` : `${prefix}${kind}:${id}]]`;
 }
 
-function applyWikilinkReplacementWithCaret(
-  text: string,
-  startIndex: number,
-  token: string,
-  endIndex?: number,
-): { readonly text: string; readonly caret: number } {
-  const before = text.slice(0, startIndex);
-  const after = endIndex !== undefined ? text.slice(Math.max(startIndex, endIndex)) : "";
-  const needsLeadingSpace = before.length > 0 && !/\s$/u.test(before) && !before.endsWith("(") && !before.endsWith("[");
-  const needsTrailingSpace = after.length === 0 || (!/^\s/u.test(after) && !/^[.,!?;:)\]，。、；：！？）】」』》]/u.test(after));
-  const inserted = `${needsLeadingSpace ? " " : ""}${token}${needsTrailingSpace ? " " : ""}`;
-  return {
-    text: `${before}${inserted}${after}`,
-    caret: before.length + inserted.length,
-  };
-}
-
-export function applyWikilinkReplacement(text: string, startIndex: number, token: string, endIndex?: number): string {
-  return applyWikilinkReplacementWithCaret(text, startIndex, token, endIndex).text;
-}
-
 export type InlineSegment =
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "note"; readonly id: string; readonly label: string; readonly embed: boolean }
@@ -816,13 +795,6 @@ interface InlineStyleRun {
 
 const INLINE_HASH_ISSUE_RE = /(?:^|[\s([,:;/，。、；：！？（【「『《])#(\d+)(?![a-zA-Z0-9_])/gu;
 const INLINE_MARKDOWN_RE = /(\*\*([^*\n]+?)\*\*)|(`([^`\n]+?)`)|(~~([^~\n]+?)~~)|(\*([^*\n]+?)\*)/gu;
-
-export function hasInlineRichTokens(text: string): boolean {
-  if (!text) return false;
-  if (text.includes("[[")) return true;
-  if (/(?:^|[\s([,:;，。、；：！？（【「『《])#\d+/u.test(text) || /#\d+\/#\d+/u.test(text)) return true;
-  return /\*\*[^*\n]+?\*\*|`[^`\n]+?`|~~[^~\n]+?~~/u.test(text);
-}
 
 export function parseInlineMarkdownRuns(text: string): readonly InlineStyleRun[] {
   if (!text) return [];
@@ -1181,14 +1153,6 @@ export function duplicateBlockById(blocks: readonly DocBlock[], id: string): Doc
     out.push(next);
   }
   return out;
-}
-
-export function appendChildToToggle(blocks: readonly DocBlock[], toggleId: string, child: DocBlock): DocBlock[] {
-  return replaceBlockById(blocks, toggleId, (b) => ({
-    ...b,
-    collapsed: false,
-    children: [...(b.children ?? []), child],
-  }));
 }
 
 export type ColumnsBlock = Extract<DocBlock, { type: "columns" }>;
@@ -2072,109 +2036,10 @@ export function isTurnIntoActive(block: DocBlock, opt: TurnIntoOption): boolean 
   return true;
 }
 
-export type InlineMarkdownMarker = "**" | "*" | "`" | "~~";
-
-interface MarkdownWrapResult {
-  readonly text: string;
-  readonly start: number;
-  readonly end: number;
-}
-
-export function wrapInlineMarkdownSelection(text: string, marker: InlineMarkdownMarker, rawStart: number, rawEnd = rawStart): MarkdownWrapResult {
-  const mLen = marker.length;
-  const a = Math.max(0, Math.min(text.length, rawStart));
-  const b = Math.max(0, Math.min(text.length, rawEnd));
-  const selStart = Math.min(a, b);
-  const selEnd = Math.max(a, b);
-
-  if (selEnd > selStart) {
-    const selected = text.slice(selStart, selEnd);
-    if (selStart >= mLen && selEnd + mLen <= text.length && text.slice(selStart - mLen, selStart) === marker && text.slice(selEnd, selEnd + mLen) === marker) {
-      return {
-        text: `${text.slice(0, selStart - mLen)}${selected}${text.slice(selEnd + mLen)}`,
-        start: selStart - mLen,
-        end: selEnd - mLen,
-      };
-    }
-    if (selected.startsWith(marker) && selected.endsWith(marker) && selected.length >= mLen * 2) {
-      const inner = selected.slice(mLen, selected.length - mLen);
-      return {
-        text: `${text.slice(0, selStart)}${inner}${text.slice(selEnd)}`,
-        start: selStart,
-        end: selStart + inner.length,
-      };
-    }
-    return {
-      text: `${text.slice(0, selStart)}${marker}${selected}${marker}${text.slice(selEnd)}`,
-      start: selStart + mLen,
-      end: selEnd + mLen,
-    };
-  }
-
-  let wStart = selStart;
-  while (wStart > 0 && !/\s/u.test(text[wStart - 1] ?? "")) {
-    wStart -= 1;
-  }
-  let wEnd = selStart;
-  while (wEnd < text.length && !/\s/u.test(text[wEnd] ?? "")) {
-    wEnd += 1;
-  }
-
-  if (wStart === wEnd) {
-    return {
-      text: `${text.slice(0, selStart)}${marker}${marker}${text.slice(selStart)}`,
-      start: selStart + mLen,
-      end: selStart + mLen,
-    };
-  }
-
-  const word = text.slice(wStart, wEnd);
-  const rel = selStart - wStart;
-  if (word.startsWith(marker) && word.endsWith(marker) && word.length >= mLen * 2) {
-    const inner = word.slice(mLen, word.length - mLen);
-    const nextCaret = wStart + Math.max(0, Math.min(inner.length, rel - mLen));
-    return {
-      text: `${text.slice(0, wStart)}${inner}${text.slice(wEnd)}`,
-      start: nextCaret,
-      end: nextCaret,
-    };
-  }
-  const nextCaret = wStart + mLen + rel;
-  return {
-    text: `${text.slice(0, wStart)}${marker}${word}${marker}${text.slice(wEnd)}`,
-    start: nextCaret,
-    end: nextCaret,
-  };
-}
-
-export function wrapInlineMarkdown(text: string, marker: InlineMarkdownMarker): string {
-  const trimmed = text.trimEnd();
-  const suffix = text.slice(trimmed.length);
-  if (!trimmed) return `${marker}${marker}`;
-  const m = /^(.*?)(\S+)$/su.exec(trimmed);
-  if (!m) return `${text}${marker}${marker}`;
-  const head = m[1] ?? "";
-  const tail = m[2] ?? "";
-  if (tail.startsWith(marker) && tail.endsWith(marker) && tail.length >= marker.length * 2) {
-    return `${head}${tail.slice(marker.length, tail.length - marker.length)}${suffix}`;
-  }
-  return `${head}${marker}${tail}${marker}${suffix}`;
-}
-
 export interface BlockFocusTarget {
   readonly blockId: string;
   readonly caret?: "start" | "end" | number | undefined;
   readonly itemIndex?: number | undefined;
-}
-
-export function isCaretOnFirstLine(text: string, caret: number): boolean {
-  const clamped = Math.max(0, Math.min(text.length, caret));
-  return !text.slice(0, clamped).includes("\n");
-}
-
-export function isCaretOnLastLine(text: string, caret: number): boolean {
-  const clamped = Math.max(0, Math.min(text.length, caret));
-  return !text.slice(clamped).includes("\n");
 }
 
 function estimateCharAdvancePx(ch: string): number {

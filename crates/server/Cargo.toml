@@ -29,7 +29,7 @@ postgres = [
   "sea-orm-migration/sqlx-postgres",
   "sea-query/backend-postgres",
   "vibevalley-kit/postgres",
-  "vibevalley-runtime/postgres",
+  "vibevalley-agent/postgres",
 ]
 # Test-only model checking (`cargo xtask loom`); never enable in release binaries.
 loom = ["dep:loom", "vibevalley-kit/loom"]
@@ -56,6 +56,7 @@ regex = { workspace = true }
 reqwest = { workspace = true }
 roxmltree = { workspace = true }
 rustls = { workspace = true }
+schemars = "1.2.3"
 sea-orm = { workspace = true }
 sea-orm-migration = { workspace = true }
 sea-query = { workspace = true }
@@ -74,15 +75,17 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
+vibevalley-agent = { workspace = true }
 vibevalley-core = { version = "0.1.0", path = "../core", features = ["collab"] }
 vibevalley-files = { version = "0.1.0", path = "../files" }
 vibevalley-git = { version = "0.1.0", path = "../git" }
 vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
 vibevalley-kit = { workspace = true, features = ["storage-fs", "storage-s3", "db-sql", "net-client", "net-gateway"] }
+vibevalley-machine = { workspace = true }
 vibevalley-mcp = { workspace = true }
+vibevalley-oar = { workspace = true }
 vibevalley-export = { path = "../engines/export" }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
-vibevalley-runtime = { version = "0.1.0", path = "../runtime" }
 zip = { workspace = true }
 
 [dev-dependencies]

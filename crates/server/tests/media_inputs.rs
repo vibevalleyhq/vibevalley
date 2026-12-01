@@ -1,8 +1,8 @@
 use crate::support::RouterTestExt as _;
 use serde_json::{Value, json};
 use std::{io::Cursor, path::Path};
+use vibevalley_kit::rt::block_on;
 use vibevalley_protocol::{BizCode, Caller, MediaInputPhase, MediaInputRequest};
-use vibevalley_runtime::rt::block_on;
 use vibevalley_server::{App, Config, Router, create_app};
 
 fn database(root: &Path) -> sqlx::SqliteConnection {
@@ -11,7 +11,7 @@ fn database(root: &Path) -> sqlx::SqliteConnection {
 }
 
 fn app_at(dir: &Path) -> App {
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    vibevalley_kit::rt::block_on(create_app(Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
@@ -45,7 +45,7 @@ fn protocol_adopts_a_kept_attachment_and_delete_preserves_its_bytes() {
     let files = &app.test_internals().storage.attachment;
     let inputs = &app.test_internals().storage.media_input;
     let router = app.router();
-    let file = vibevalley_runtime::rt::block_on(files.keep_async(png(), "猫.png".into(), "image/png".into())).unwrap();
+    let file = vibevalley_kit::rt::block_on(files.keep_async(png(), "猫.png".into(), "image/png".into())).unwrap();
     let r = ok(router, "media.input.adopt", json!({"attachment":file.id}));
     assert_eq!(r["phase"], "ready");
     assert_eq!(r["hash"], file.id);
@@ -53,7 +53,7 @@ fn protocol_adopts_a_kept_attachment_and_delete_preserves_its_bytes() {
     assert_eq!(ok(router, "media.input.list", Value::Null), json!([r]));
     assert_eq!(ok(router, "media.input.previewDelete", json!({"id":id}))["does"].as_array().unwrap().len(), 1);
     assert_eq!(
-        std::fs::read(vibevalley_runtime::rt::block_on(inputs.content_async(id)).unwrap().path).unwrap(),
+        std::fs::read(vibevalley_kit::rt::block_on(inputs.content_async(id)).unwrap().path).unwrap(),
         png()
     );
     ok(router, "media.input.delete", json!({"id":id}));
@@ -66,7 +66,7 @@ fn protocol_adopts_a_kept_attachment_and_delete_preserves_its_bytes() {
             .biz_code,
         0
     );
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 #[test]
 fn invalid_metadata_sizes_and_disguised_files_are_refused_and_upload_can_retry() {
@@ -93,7 +93,7 @@ fn invalid_metadata_sizes_and_disguised_files_are_refused_and_upload_can_retry()
     let ready = block_on(inputs.upload_async(&r.id, Box::new(Cursor::new(png())))).unwrap();
     assert_eq!(ready.phase, MediaInputPhase::Ready);
     assert_eq!(block_on(inputs.upload_async(&r.id, Box::new(Cursor::new(Vec::<u8>::new())))).unwrap(), ready);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 #[test]
 fn pins_admission_rollback_expiry_and_restart() {
@@ -110,7 +110,7 @@ fn pins_admission_rollback_expiry_and_restart() {
     block_on(sqlx::query("update media_input set expires_at=0").execute(&mut conn)).unwrap();
     block_on(app.test_internals().storage.media_input.sweep_async()).unwrap();
     assert!(block_on(app.test_internals().storage.media_input.content_async(&r.id)).is_ok());
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 
     let restored = app_at(dir.path());
     let inputs = &restored.test_internals().storage.media_input;
@@ -126,7 +126,7 @@ fn pins_admission_rollback_expiry_and_restart() {
             .execute(&mut conn),
     )
     .unwrap();
-    vibevalley_runtime::rt::block_on(restored.close());
+    vibevalley_kit::rt::block_on(restored.close());
 
     let reopened = app_at(dir.path());
     assert_eq!(
@@ -135,7 +135,7 @@ fn pins_admission_rollback_expiry_and_restart() {
             .phase,
         MediaInputPhase::Failed
     );
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 #[test]
 fn quota_and_corrupted_content() {
@@ -355,7 +355,7 @@ fn regression_native_media_paths_stream_validated_files_and_refuse_other_callers
     assert_eq!(std::fs::read(stored["path"].as_str().unwrap()).unwrap(), png());
     std::fs::write(stored["path"].as_str().unwrap(), b"changed").unwrap();
     assert_ne!(router.call_as(Caller::User, "media.input.file", json!({"id":reserved.id})).biz_code, 0);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn regression_list_reads_without_write_lock_during_concurrent_transaction() {
         "list blocked on writer lock for {:?}",
         started.elapsed()
     );
-    vibevalley_runtime::rt::block_on(sqlx::raw_sql("ROLLBACK").execute(&mut writer)).unwrap();
+    vibevalley_kit::rt::block_on(sqlx::raw_sql("ROLLBACK").execute(&mut writer)).unwrap();
 
     let ready_entry = listed.iter().find(|i| i.id == ready.id).expect("ready input listed");
     let free_entry = listed.iter().find(|i| i.id == free.id).expect("free input listed");

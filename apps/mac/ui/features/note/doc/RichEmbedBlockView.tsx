@@ -7,7 +7,8 @@ import { Button } from "../../../design/Button";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
-import { api, reasonOf } from "../../../infra/api";
+import { createAct } from "../../../infra/act";
+import { api } from "../../../infra/api";
 import { onCleanup } from "../../../infra/solid";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { LinkCard } from "./LinkCard";
@@ -83,8 +84,9 @@ function buildOfflineEmbedUrl(provider: EmbedKind, rawUrl: string): string | und
 
 export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; readonly onUpdate: (next: EmbedBlockData) => void }) {
   const host = useDesignHost();
-  const loading = signal(false);
   const errorText = signal<string | undefined>(undefined);
+  const refreshAct = createAct((msg) => errorText.set(msg));
+  const loading = refreshAct.busy;
   const attemptedAutoUnfurlFor = signal<string | undefined>(undefined);
 
   onCleanup(() => deactivateEmbedPlayer(props.block.id));
@@ -98,16 +100,11 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
   const refreshMetadata = async () => {
     const raw = props.block.url.trim();
     if (!raw || untracked(loading)) return;
-    loading.set(true);
     errorText.set(undefined);
-    try {
+    await refreshAct.run(async () => {
       const fetched: EmbedMeta = await api.note.embed.unfurl({ url: raw });
       props.onUpdate({ ...props.block, meta: fetched });
-    } catch (err) {
-      errorText.set(reasonOf(err));
-    } finally {
-      loading.set(false);
-    }
+    });
   };
 
   effect(() => {

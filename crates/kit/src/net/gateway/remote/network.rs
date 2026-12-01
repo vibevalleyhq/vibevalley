@@ -1,5 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
+pub use crate::net::is_loopback_host;
+
 const DEFAULT_ROUTE_TARGETS: &[&str] = &["1.1.1.1:80", "8.8.8.8:80"];
 const PRIVATE_ROUTE_TARGETS: &[&str] = &["192.168.1.1:80", "10.0.0.1:80", "172.16.0.1:80"];
 
@@ -14,22 +16,6 @@ pub fn parse_bearer_header(raw: &str) -> Option<&str> {
     }
     let (scheme, token) = trimmed.split_once(char::is_whitespace)?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-}
-
-/// Returns `true` when `host` is a loopback host (`127.0.0.1`, `localhost`, `[::1]`)
-/// with an optional numeric `:port` suffix.
-pub fn is_loopback_host(host: &str) -> bool {
-    let Some(rest) = host
-        .strip_prefix("127.0.0.1")
-        .or_else(|| host.strip_prefix("localhost"))
-        .or_else(|| host.strip_prefix("[::1]"))
-    else {
-        return false;
-    };
-    match rest.strip_prefix(':') {
-        None => rest.is_empty(),
-        Some(port) => !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()),
-    }
 }
 
 /// Validates that an HTTP request originates from the local loopback host with matching

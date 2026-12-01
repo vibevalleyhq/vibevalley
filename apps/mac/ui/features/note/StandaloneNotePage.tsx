@@ -6,6 +6,7 @@ import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
 import { Banner, Empty } from "../../design/layout";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";
 import { Bubble } from "../../design/Tip";
@@ -211,11 +212,7 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
             </View>
           }
         >
-          <MenuItem
-            testID="note-view-mode"
-            onSelect={() => showFiles.set(!showFiles())}
-            class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-          >
+          <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuRowClass}>
             <Icon name={showFiles() ? "show" : "folder"} size={14} tone="muted" />
             <Text class="min-w-0 flex-1 truncate text-sm text-ink">{showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
           </MenuItem>

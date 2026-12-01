@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use vibevalley_agent::Message;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, SessionEval, SessionEventType};
-use vibevalley_runtime::agent::Message;
 
 use super::execution;
 use super::state::Orchestrator;

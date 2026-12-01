@@ -415,7 +415,6 @@ export const catalogs = {
           copyReport: "复制复盘 Markdown 报告",
           copiedReport: "已复制复盘报告",
           copiedToast: "复盘 Markdown 报告已复制到剪贴板",
-          copyFailed: "未能复制复盘报告到剪贴板",
           retry: "重试",
           empty: "这个时间窗口内暂无工单记录。",
           kpi: {
@@ -1764,17 +1763,6 @@ export const catalogs = {
         changesUncommitted: "{branch} → {base} · {commits} 个提交 · +{added} -{removed} · {uncommitted} 个没提交",
         justNow: "刚刚",
         reviewAfterFailedCheck: "核对修复后，再次完成工单以重跑检查",
-      },
-      shortcuts: {
-        title: "键盘快捷键",
-        new: "新建工单",
-        next: "选中下一张",
-        previous: "选中上一张",
-        peek: "预览选中的工单",
-        open: "打开选中的工单",
-        status: "在详情里改状态",
-        palette: "命令面板",
-        help: "显示快捷键",
       },
       new: {
         title: "新工单",
@@ -4337,10 +4325,6 @@ export const catalogs = {
         loading: "正在读取 Git 状态…",
         notRepo: "当前目录不是 Git 仓库。",
         refresh: "刷新 Git",
-        justNow: "刚刚",
-        minutesAgo: "{n}分钟前",
-        hoursAgo: "{n}小时前",
-        daysAgo: "{n}天前",
         confirmDiscard: "确认丢弃",
         cancel: "取消",
         unstagePath: "取消暂存 {path}",
@@ -5082,7 +5066,6 @@ export const catalogs = {
           copyReport: "Copy Retro Markdown Report",
           copiedReport: "Copied Retro Report",
           copiedToast: "Retro Markdown report copied to clipboard",
-          copyFailed: "Could not copy retro report to clipboard",
           retry: "Retry",
           empty: "No issues recorded in this time window.",
           kpi: {
@@ -6516,17 +6499,6 @@ export const catalogs = {
         changesUncommitted: "{branch} → {base} · {commits} commits · +{added} -{removed} · {uncommitted} uncommitted",
         justNow: "just now",
         reviewAfterFailedCheck: "Review the fix, then complete the issue to rerun the check",
-      },
-      shortcuts: {
-        title: "Keyboard shortcuts",
-        new: "New issue",
-        next: "Select next",
-        previous: "Select previous",
-        peek: "Peek at the selected issue",
-        open: "Open the selected issue",
-        status: "Change status in the detail",
-        palette: "Command palette",
-        help: "Show shortcuts",
       },
       new: {
         title: "New issue",
@@ -9161,10 +9133,6 @@ export const catalogs = {
         loading: "Loading Git status…",
         notRepo: "This folder is not a Git repository.",
         refresh: "Refresh Git",
-        justNow: "Just now",
-        minutesAgo: "{n}m ago",
-        hoursAgo: "{n}h ago",
-        daysAgo: "{n}d ago",
         confirmDiscard: "Discard",
         cancel: "Cancel",
         unstagePath: "Unstage {path}",
@@ -9976,7 +9944,6 @@ export interface Messages {
   "web.base.dashboard.retro.breakdown.untagged": undefined;
   "web.base.dashboard.retro.copiedReport": undefined;
   "web.base.dashboard.retro.copiedToast": undefined;
-  "web.base.dashboard.retro.copyFailed": undefined;
   "web.base.dashboard.retro.copyReport": undefined;
   "web.base.dashboard.retro.empty": undefined;
   "web.base.dashboard.retro.kpi.completionRate": { readonly pct: string | number };
@@ -11341,15 +11308,6 @@ export interface Messages {
   "web.issue.scope.label": undefined;
   "web.issue.sheet.less": undefined;
   "web.issue.sheet.more": undefined;
-  "web.issue.shortcuts.help": undefined;
-  "web.issue.shortcuts.new": undefined;
-  "web.issue.shortcuts.next": undefined;
-  "web.issue.shortcuts.open": undefined;
-  "web.issue.shortcuts.palette": undefined;
-  "web.issue.shortcuts.peek": undefined;
-  "web.issue.shortcuts.previous": undefined;
-  "web.issue.shortcuts.status": undefined;
-  "web.issue.shortcuts.title": undefined;
   "web.issue.tags.add": undefined;
   "web.issue.tags.allTags": undefined;
   "web.issue.tags.byTag": undefined;
@@ -14037,14 +13995,10 @@ export interface Messages {
   "web.shell.git.createBtn": undefined;
   "web.shell.git.creatingWorktree": undefined;
   "web.shell.git.currentBranch": { readonly name: string | number };
-  "web.shell.git.daysAgo": { readonly n: string | number };
   "web.shell.git.discardPath": { readonly path: string | number };
   "web.shell.git.filterBranches": undefined;
-  "web.shell.git.hoursAgo": { readonly n: string | number };
-  "web.shell.git.justNow": undefined;
   "web.shell.git.loading": undefined;
   "web.shell.git.mainLabel": undefined;
-  "web.shell.git.minutesAgo": { readonly n: string | number };
   "web.shell.git.newBranchPlaceholder": undefined;
   "web.shell.git.newWorktree": undefined;
   "web.shell.git.noBranches": undefined;

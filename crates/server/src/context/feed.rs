@@ -13,9 +13,7 @@ use tokio::sync::watch;
 use tokio_stream::Stream;
 use vibevalley_core::SliceMask;
 use vibevalley_kit::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedPublish, FeedSubscription};
-use vibevalley_protocol::{
-    ApiError, BizCode, BoardSlice, CollabSlice, FarmFrame, FarmLevel, FarmView, InboxSlice, OpsSlice, STATE_EVERY_MS, SessionsSlice, SliceKind,
-};
+use vibevalley_protocol::{ApiError, BoardSlice, CollabSlice, FarmFrame, FarmLevel, FarmView, InboxSlice, OpsSlice, STATE_EVERY_MS, SessionsSlice, SliceKind};
 
 use super::task::TaskGroup;
 
@@ -86,9 +84,8 @@ impl FeedKey for SliceKey {
 
 /// Serializes a projected slice payload into pre-encoded `Arc<str>` JSON.
 pub fn encode_slice<T: Serialize>(value: &T) -> Result<Arc<str>, ApiError> {
-    serde_json::to_string(value)
-        .map(Arc::<str>::from)
-        .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))
+    use crate::context::ApiResultExt as _;
+    serde_json::to_string(value).map(Arc::<str>::from).map_internal()
 }
 
 /// Pre-encoded slice snapshot published through [`SliceFeed`].
@@ -283,32 +280,34 @@ fn empty_slice_json(kind: SliceKind) -> Arc<str> {
 
 /// Marker trait implemented by the six protocol slice structs that can be
 /// subscribed directly as zero-JSON `Arc<T>` values via [`StateFeed::subscribe_typed`].
-pub trait TypedSlice: Sized + Send + Sync + 'static {
+pub trait TypedSlice: serde::de::DeserializeOwned + Sized + Send + Sync + 'static {
     const KIND: SliceKind;
     fn subscribe_from(feed: &StateFeed) -> watch::Receiver<Arc<Self>>;
     fn snapshot_from(feed: &StateFeed) -> Arc<Self>;
 }
 
 macro_rules! impl_typed_slice {
-    ($ty:ty, $kind:expr, $sub:ident, $snap:ident) => {
+    ($ty:ty, $kind:expr, $field:ident) => {
         impl TypedSlice for $ty {
             const KIND: SliceKind = $kind;
             fn subscribe_from(feed: &StateFeed) -> watch::Receiver<Arc<Self>> {
-                feed.$sub()
+                let rx = feed.typed.$field.subscribe();
+                feed.hub.wake_if_stale(SliceKey($kind));
+                rx
             }
             fn snapshot_from(feed: &StateFeed) -> Arc<Self> {
-                feed.$snap()
+                feed.typed.$field.borrow().clone()
             }
         }
     };
 }
 
-impl_typed_slice!(BoardSlice, SliceKind::Board, subscribe_board_typed, snapshot_board_typed);
-impl_typed_slice!(SessionsSlice, SliceKind::Sessions, subscribe_sessions_typed, snapshot_sessions_typed);
-impl_typed_slice!(CollabSlice, SliceKind::Collab, subscribe_collab_typed, snapshot_collab_typed);
-impl_typed_slice!(InboxSlice, SliceKind::Inbox, subscribe_inbox_typed, snapshot_inbox_typed);
-impl_typed_slice!(OpsSlice, SliceKind::Ops, subscribe_ops_typed, snapshot_ops_typed);
-impl_typed_slice!(FarmFrame, SliceKind::Farm, subscribe_farm_typed, snapshot_farm_typed);
+impl_typed_slice!(BoardSlice, SliceKind::Board, board);
+impl_typed_slice!(SessionsSlice, SliceKind::Sessions, session);
+impl_typed_slice!(CollabSlice, SliceKind::Collab, collab);
+impl_typed_slice!(InboxSlice, SliceKind::Inbox, inbox);
+impl_typed_slice!(OpsSlice, SliceKind::Ops, ops);
+impl_typed_slice!(FarmFrame, SliceKind::Farm, farm);
 
 /// Typed projected slice payload published alongside pre-encoded JSON in [`StateFeed::start_batch_typed`].
 pub(crate) enum ProjectedSlice {
@@ -508,64 +507,16 @@ impl StateFeed {
         T::snapshot_from(self)
     }
 
-    pub fn subscribe_board_typed(&self) -> watch::Receiver<Arc<BoardSlice>> {
-        let rx = self.typed.board.subscribe();
-        self.hub.wake_if_stale(SliceKey(SliceKind::Board));
-        rx
-    }
-
-    pub fn subscribe_sessions_typed(&self) -> watch::Receiver<Arc<SessionsSlice>> {
-        let rx = self.typed.session.subscribe();
-        self.hub.wake_if_stale(SliceKey(SliceKind::Sessions));
-        rx
-    }
-
-    pub fn subscribe_collab_typed(&self) -> watch::Receiver<Arc<CollabSlice>> {
-        let rx = self.typed.collab.subscribe();
-        self.hub.wake_if_stale(SliceKey(SliceKind::Collab));
-        rx
-    }
-
-    pub fn subscribe_inbox_typed(&self) -> watch::Receiver<Arc<InboxSlice>> {
-        let rx = self.typed.inbox.subscribe();
-        self.hub.wake_if_stale(SliceKey(SliceKind::Inbox));
-        rx
-    }
-
-    pub fn subscribe_ops_typed(&self) -> watch::Receiver<Arc<OpsSlice>> {
-        let rx = self.typed.ops.subscribe();
-        self.hub.wake_if_stale(SliceKey(SliceKind::Ops));
-        rx
-    }
-
-    pub fn subscribe_farm_typed(&self) -> watch::Receiver<Arc<FarmFrame>> {
-        let rx = self.typed.farm.subscribe();
-        self.hub.wake_if_stale(SliceKey(SliceKind::Farm));
-        rx
-    }
-
-    pub fn snapshot_board_typed(&self) -> Arc<BoardSlice> {
-        self.typed.board.borrow().clone()
-    }
-
-    pub fn snapshot_sessions_typed(&self) -> Arc<SessionsSlice> {
-        self.typed.session.borrow().clone()
-    }
-
-    pub fn snapshot_collab_typed(&self) -> Arc<CollabSlice> {
-        self.typed.collab.borrow().clone()
-    }
-
-    pub fn snapshot_inbox_typed(&self) -> Arc<InboxSlice> {
-        self.typed.inbox.borrow().clone()
-    }
-
-    pub fn snapshot_ops_typed(&self) -> Arc<OpsSlice> {
-        self.typed.ops.borrow().clone()
-    }
-
-    pub fn snapshot_farm_typed(&self) -> Arc<FarmFrame> {
-        self.typed.farm.borrow().clone()
+    /// Type-erased typed slice subscription for [`crate::gateway::api::Server`].
+    pub fn subscribe_typed_raw(&self, slice: SliceKind) -> Box<dyn std::any::Any + Send + Sync> {
+        match slice {
+            SliceKind::Board => Box::new(self.subscribe_typed::<BoardSlice>()),
+            SliceKind::Sessions => Box::new(self.subscribe_typed::<SessionsSlice>()),
+            SliceKind::Collab => Box::new(self.subscribe_typed::<CollabSlice>()),
+            SliceKind::Inbox => Box::new(self.subscribe_typed::<InboxSlice>()),
+            SliceKind::Ops => Box::new(self.subscribe_typed::<OpsSlice>()),
+            SliceKind::Farm => Box::new(self.subscribe_typed::<FarmFrame>()),
+        }
     }
 
     /// Returns `true` if any slice has an unprojected dirty watermark or lazy-deferred bit.

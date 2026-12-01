@@ -27,8 +27,8 @@ impl SessionEngine {
         let needs_cwd = has_listeners
             || matches!(
                 &step,
-                Step::Agent(vibevalley_runtime::oar::Event {
-                    kind: vibevalley_runtime::oar::EventKind::ToolCallStarted { .. },
+                Step::Agent(vibevalley_oar::Event {
+                    kind: vibevalley_oar::EventKind::ToolCallStarted { .. },
                     ..
                 })
             );

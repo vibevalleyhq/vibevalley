@@ -10,11 +10,11 @@ pub mod text;
 use std::path::Path;
 use std::sync::Arc;
 
+use vibevalley_machine::MachineRegistry;
+use vibevalley_oar::Registry;
 use vibevalley_protocol::{
     Agent, AgentRegisterInput, AgentRole, AgentTemplate, AgentValidation, ApiError, Installation, PersonaMode, Preview, RuntimeInfo, RuntimeSettings, Skill,
 };
-use vibevalley_runtime::machine::MachineRegistry;
-use vibevalley_runtime::oar::Registry;
 
 use crate::context::Context;
 use crate::context::error::{LookIn, missing};

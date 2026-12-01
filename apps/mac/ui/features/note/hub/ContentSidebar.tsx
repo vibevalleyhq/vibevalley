@@ -37,7 +37,7 @@ import { createTypedNote, uploadNoteOrMediaEntries } from "../store";
 
 const pinnedSectionOpen = defineStored("content.sidebar.pinned", z.boolean(), true);
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
-const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+import { menuRowClass } from "../../../design/MenuRow";
 
 const rowClass = (active: boolean) =>
   ["h-7 flex-row items-center gap-2 rounded-md px-2 focus-visible:outline-2 focus-visible:outline-focus", active ? "bg-selected" : "hover:bg-hover"].join(" ");
@@ -168,7 +168,7 @@ export function ContentSidebar() {
         >
           <Each of={NOTE_TYPES} key={(nt) => nt}>
             {(nt) => (
-              <MenuItem testID={`content-new-${nt()}`} disabled={act.busy()} onSelect={() => createQuick(nt())} class={menuItemClass}>
+              <MenuItem testID={`content-new-${nt()}`} disabled={act.busy()} onSelect={() => createQuick(nt())} class={menuRowClass}>
                 <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
               </MenuItem>
@@ -181,16 +181,16 @@ export function ContentSidebar() {
               newMenuOpen.set(false);
               openTemplatePicker(templatePickerContextFor(bucket(), inBrowse() ? undefined : activeNoteType()));
             }}
-            class={menuItemClass}
+            class={menuRowClass}
           >
             <Icon name="skill" size={13} tone="accent" />
             <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.library.content.newFromTemplate")}</Text>
           </MenuItem>
-          <MenuItem testID="content-new-make" disabled={act.busy()} onSelect={() => openMake()} class={menuItemClass}>
+          <MenuItem testID="content-new-make" disabled={act.busy()} onSelect={() => openMake()} class={menuRowClass}>
             <Icon name="generate" size={13} tone="muted" />
             <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.library.make")}</Text>
           </MenuItem>
-          <MenuItem testID="content-new-upload" disabled={act.busy()} onSelect={() => uploadFiles()} class={menuItemClass}>
+          <MenuItem testID="content-new-upload" disabled={act.busy()} onSelect={() => uploadFiles()} class={menuRowClass}>
             <Icon name="upload" size={13} tone="muted" />
             <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.library.upload")}</Text>
           </MenuItem>

@@ -7,6 +7,7 @@ mod ext;
 pub mod home;
 #[cfg(feature = "host")]
 mod host_api;
+pub mod mcp_schema;
 mod native;
 pub mod relay;
 pub mod secret;
@@ -20,6 +21,7 @@ pub use envelope::*;
 pub use ext::*;
 #[cfg(feature = "host")]
 pub use host_api::*;
+pub use mcp_schema::mcp_input_schema;
 pub use native::*;
 pub use secret::Secret;
 pub use vdp::*;

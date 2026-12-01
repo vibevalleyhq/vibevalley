@@ -12,14 +12,15 @@ use std::time::{Duration, Instant};
 
 use vibevalley_core::empty_space_state;
 use vibevalley_core::projection::{BoardInput, InboxInput, SessionInput, derive_issues, project_board, project_inbox, project_sessions};
-use vibevalley_protocol::{Issue, IssueStageKind as StageKind, Session as ProtocolSession, SliceBundle, SliceKind};
-use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_runtime::oar::{
+use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
+use vibevalley_oar::{
     Capabilities, ContentBlock, Event, Installation, ModelInfo, PermissionDecision, Registry, Runtime, Session, SessionOptions, SessionStatus,
 };
+use vibevalley_protocol::{Issue, IssueStageKind as StageKind, Session as ProtocolSession, SliceBundle, SliceKind};
 use vibevalley_server::channel::Chat;
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::db::DatabaseConfig;
+use vibevalley_server::gateway::api::ServerExt as _;
 use vibevalley_server::issue::{Board, BoardConfig, BoardError};
 use vibevalley_server::runtime::{Runtime as ServerRuntime, RuntimeDriver};
 use vibevalley_server::service::Service;
@@ -27,11 +28,11 @@ use vibevalley_server::service::Service;
 /// Opens a separate connection for assertions or SQLite failure injection.
 pub fn inspect_db(path: &Path) -> sqlx::SqliteConnection {
     use sqlx::ConnectOptions;
-    vibevalley_runtime::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(path).connect()).unwrap()
+    vibevalley_kit::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(path).connect()).unwrap()
 }
 
 pub fn execute_sql(connection: &mut sqlx::SqliteConnection, sql: &'static str) {
-    vibevalley_runtime::rt::block_on(sqlx::raw_sql(sql).execute(connection)).unwrap();
+    vibevalley_kit::rt::block_on(sqlx::raw_sql(sql).execute(connection)).unwrap();
 }
 
 /// What a hook sees of a turn.
@@ -105,7 +106,7 @@ impl Runtime for HookRuntime {
     fn capabilities(&self) -> Capabilities {
         ScriptedRuntime::new(&self.id, Script::new()).capabilities()
     }
-    fn installation(&self) -> vibevalley_runtime::BoxFuture<'_, Installation> {
+    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
         Box::pin(async {
             Installation::Available {
                 version: None,
@@ -113,10 +114,10 @@ impl Runtime for HookRuntime {
             }
         })
     }
-    fn list_models(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
         Box::pin(async { Ok(vec![]) })
     }
-    fn open(&self, opts: SessionOptions) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
         Box::pin(async move {
             // Where `Sessions::report` keeps this session's report: beside its record, by the same name.
             let record = opts.record_to.clone().expect("the board records every session");
@@ -167,29 +168,29 @@ fn prompt_text(content: &[ContentBlock]) -> String {
 }
 
 impl Session for HookSession {
-    fn records(&self) -> Vec<vibevalley_runtime::oar::voyage::Record> {
+    fn records(&self) -> Vec<vibevalley_oar::voyage::Record> {
         self.inner.records()
     }
-    fn subscribe_records(&self, after: Option<u64>) -> tokio::sync::mpsc::Receiver<vibevalley_runtime::oar::voyage::Record> {
+    fn subscribe_records(&self, after: Option<u64>) -> tokio::sync::mpsc::Receiver<vibevalley_oar::voyage::Record> {
         self.inner.subscribe_records(after)
     }
     fn control<'a>(
         &'a self,
-        action: vibevalley_runtime::oar::ControlAction,
+        action: vibevalley_oar::ControlAction,
         arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::ControlOutcome>> {
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<vibevalley_oar::ControlOutcome>> {
         self.inner.control(action, arg, input_id, span_id)
     }
     fn control_with<'a>(
         &'a self,
-        action: vibevalley_runtime::oar::ControlAction,
+        action: vibevalley_oar::ControlAction,
         arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-        opts: vibevalley_runtime::oar::TurnOptions,
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::ControlOutcome>> {
+        opts: vibevalley_oar::TurnOptions,
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<vibevalley_oar::ControlOutcome>> {
         self.inner.control_with(action, arg, input_id, span_id, opts)
     }
     fn id(&self) -> String {
@@ -204,14 +205,10 @@ impl Session for HookSession {
     fn events(&self) -> tokio::sync::mpsc::Receiver<Event> {
         self.inner.events()
     }
-    fn prompt(&self, content: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
-        self.prompt_with(content, vibevalley_runtime::oar::TurnOptions::default())
+    fn prompt(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+        self.prompt_with(content, vibevalley_oar::TurnOptions::default())
     }
-    fn prompt_with(
-        &self,
-        content: Vec<ContentBlock>,
-        opts: vibevalley_runtime::oar::TurnOptions,
-    ) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn prompt_with(&self, content: Vec<ContentBlock>, opts: vibevalley_oar::TurnOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             let prompt = prompt_text(&content);
             self.prompts.lock().unwrap().push(prompt.clone());
@@ -225,31 +222,23 @@ impl Session for HookSession {
             self.inner.prompt_with(content, opts).await
         })
     }
-    fn steer(&self, content: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn steer(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.prompts.lock().unwrap().push(format!("(steer) {}", prompt_text(&content)));
         self.inner.steer(content)
     }
-    fn queue(&self, content: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn queue(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.queue(content)
     }
-    fn queue_with(
-        &self,
-        content: Vec<ContentBlock>,
-        opts: vibevalley_runtime::oar::TurnOptions,
-    ) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn queue_with(&self, content: Vec<ContentBlock>, opts: vibevalley_oar::TurnOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.queue_with(content, opts)
     }
-    fn abort(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn abort(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.abort()
     }
-    fn respond_permission<'a>(
-        &'a self,
-        request_id: &'a str,
-        decision: PermissionDecision,
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+    fn respond_permission<'a>(&'a self, request_id: &'a str, decision: PermissionDecision) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<()>> {
         self.inner.respond_permission(request_id, decision)
     }
-    fn dispose(&self) -> vibevalley_runtime::BoxFuture<'_, ()> {
+    fn dispose(&self) -> vibevalley_oar::BoxFuture<'_, ()> {
         self.inner.dispose()
     }
     fn signal_dispose(&self) {
@@ -360,7 +349,7 @@ pub fn config(dir: &Path) -> BoardConfig {
 }
 
 pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-    vibevalley_runtime::rt::block_on(fut)
+    vibevalley_kit::rt::block_on(fut)
 }
 
 pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) -> Result<(Arc<Board>, Arc<Context>), BoardError> {
@@ -372,7 +361,7 @@ pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) ->
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service)),
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
@@ -701,7 +690,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
     }
 
     fn call_with(&self, ctx: &vibevalley_server::gateway::api::CallerContext, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
-        vibevalley_runtime::rt::block_on(self.clone().call_with_async(ctx.clone(), op.to_owned(), payload))
+        vibevalley_kit::rt::block_on(self.clone().call_with_async(ctx.clone(), op.to_owned(), payload))
     }
 
     fn subscribe(
@@ -718,11 +707,11 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
         name: &str,
         payload: serde_json::Value,
     ) -> Result<(u64, tokio::sync::mpsc::Receiver<serde_json::Value>), vibevalley_protocol::Envelope> {
-        vibevalley_runtime::rt::block_on(self.clone().subscribe_with_async(ctx.clone(), name.to_owned(), payload))
+        vibevalley_kit::rt::block_on(self.clone().subscribe_with_async(ctx.clone(), name.to_owned(), payload))
     }
 
     fn slice_snapshot(&self, slice: SliceKind) -> serde_json::Value {
-        let json = vibevalley_runtime::rt::block_on(self.clone().slice_snapshot_json_async(slice));
+        let json = vibevalley_kit::rt::block_on(self.clone().slice_snapshot_json_async(slice));
         serde_json::from_str(&json).unwrap_or(serde_json::Value::Null)
     }
 
@@ -735,7 +724,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
     ) {
         use tokio_stream::StreamExt as _;
         let server = self.clone();
-        vibevalley_runtime::rt::block_on(async {
+        vibevalley_kit::rt::block_on(async {
             let Some(sub) = server.clone().subscribe_slice_async(slice).await else {
                 return;
             };
@@ -789,7 +778,7 @@ pub trait RouterTestExt {
 
 impl RouterTestExt for vibevalley_server::Router {
     fn call_as(&self, caller: vibevalley_protocol::Caller, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
-        vibevalley_runtime::rt::block_on(self.call_as_async(caller, op, payload))
+        vibevalley_kit::rt::block_on(self.call_as_async(caller, op, payload))
     }
 
     fn invoke<O: vibevalley_protocol::Op>(
@@ -800,13 +789,13 @@ impl RouterTestExt for vibevalley_server::Router {
     where
         O::Result: serde::de::DeserializeOwned,
     {
-        vibevalley_runtime::rt::block_on(self.invoke_async::<O>(ctx, input))
+        vibevalley_kit::rt::block_on(self.invoke_async::<O>(ctx, input))
     }
 
     fn invoke_as<O: vibevalley_protocol::Op>(&self, caller: vibevalley_protocol::Caller, input: O::Input) -> Result<O::Result, vibevalley_protocol::ApiError>
     where
         O::Result: serde::de::DeserializeOwned,
     {
-        vibevalley_runtime::rt::block_on(self.invoke_as_async::<O>(caller, input))
+        vibevalley_kit::rt::block_on(self.invoke_as_async::<O>(caller, input))
     }
 }

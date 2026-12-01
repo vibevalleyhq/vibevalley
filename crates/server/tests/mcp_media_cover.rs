@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{Value, json};
+use vibevalley_oar::scripted::ScriptedRuntime;
+use vibevalley_oar::{Capabilities, Installation, McpServer, ModelInfo, Runtime, Session, SessionOptions};
 use vibevalley_protocol::{Caller, Toolset};
-use vibevalley_runtime::oar::scripted::ScriptedRuntime;
-use vibevalley_runtime::oar::{Capabilities, Installation, McpServer, ModelInfo, Runtime, Session, SessionOptions};
 
 use crate::support::RouterTestExt as _;
 
@@ -32,13 +32,13 @@ impl Runtime for Recording {
     fn capabilities(&self) -> Capabilities {
         self.inner.capabilities()
     }
-    fn installation(&self) -> vibevalley_runtime::oar::BoxFuture<'_, Installation> {
+    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
         self.inner.installation()
     }
-    fn list_models(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
         self.inner.list_models()
     }
-    fn open(&self, opts: SessionOptions) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
         let _ = self.opened.send(opts.clone());
         self.inner.open(opts)
     }
@@ -117,9 +117,9 @@ fn setup_offline_image_provider(app: &vibevalley_server::App) {
 #[test]
 fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         offline_media: true,
         probe_runtimes: false,
@@ -270,7 +270,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
             break;
         }
         assert!(Instant::now() < deadline, "media job did not finish: {j}");
-        vibevalley_runtime::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
+        vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
     }
     let imported_ai = call(
         "note.asset.import",
@@ -289,19 +289,19 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert_eq!(ai_data["cover"]["focalY"], 0.3);
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         offline_media: true,
         probe_runtimes: false,
@@ -375,7 +375,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
             break job["attachment"]["id"].as_str().unwrap().to_string();
         }
         assert!(Instant::now() < deadline, "ext-img-1 did not finish: {job}");
-        vibevalley_runtime::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
+        vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
     };
 
     // vv_attachment_read returns ContentBlock::Image + Text meta (and exportToPath writes raw bytes without base64)
@@ -480,11 +480,11 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     assert_eq!(cover_json["source"], "preset");
 
     // 2. Helper session in Execution mode with Media + Note toolsets can generate images and set cover
-    let mut exec_helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut exec_helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     exec_helper.runtime = "scripted".into();
     exec_helper.name = "MediaHelper".into();
     exec_helper.toolsets = vec![Toolset::Issue, Toolset::Note, Toolset::Media];
-    vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(exec_helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(exec_helper)).unwrap();
 
     let exec_issue = call(
         "issue.create",
@@ -579,5 +579,5 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     assert_eq!(ro_blocked["result"]["isError"], true, "{ro_blocked}");
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

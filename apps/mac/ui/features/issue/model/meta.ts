@@ -226,19 +226,3 @@ export function formatIsoDate(ms: number | undefined): string {
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
-
-/** Parses `YYYY-MM-DD` into UTC midnight ms; returns `0` for empty string (clear) or `undefined` if invalid. */
-export function parseIsoDateInput(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (trimmed === "") return 0;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(trimmed);
-  if (!match) return undefined;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  const ms = Date.UTC(year, month - 1, day);
-  const check = new Date(ms);
-  if (check.getUTCFullYear() !== year || check.getUTCMonth() + 1 !== month || check.getUTCDate() !== day) return undefined;
-  return ms;
-}

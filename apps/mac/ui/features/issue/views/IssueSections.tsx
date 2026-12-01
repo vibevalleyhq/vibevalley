@@ -1,4 +1,4 @@
-import { Clipboard, computed, Image, signal, Text, untracked, View } from "nsh";
+import { computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -15,6 +15,7 @@ import {
 import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { splitMarkdownCompareBlocks } from "../../../design/compareModel";
+import { useCopy } from "../../../design/copy";
 import { fileKind } from "../../../design/domain/AttachmentTile";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -23,7 +24,6 @@ import { Lightbox, type Picture } from "../../../design/Lightbox";
 import { extractInlineAttachmentIds, Markdown } from "../../../design/Markdown";
 import { Tag, type TagTone } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
-import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
@@ -269,12 +269,7 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; attachmen
       return path !== undefined ? [{ src: fileUrl(path), name: att.name, path }] : [];
     }),
   );
-  const copySha = (sha: string) => {
-    void Clipboard.writeText(sha).then(
-      () => toast(t("web.base.rich.copied")),
-      () => undefined,
-    );
-  };
+  const { copy: copySha } = useCopy({ toast: true });
   return (
     <View testID="delivery-receipt" class={`gap-2 rounded-lg border border-line bg-page p-3.5 ${props.class ?? ""}`}>
       <View class="flex-row flex-wrap items-center justify-between gap-2">

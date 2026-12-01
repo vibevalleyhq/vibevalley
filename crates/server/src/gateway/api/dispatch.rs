@@ -19,13 +19,17 @@ pub trait ClientRpc: Send + Sync {
 }
 
 /// What the server provides to views and transports (async-first).
+///
+/// External callers use [`ServerExt`] (which enforces [`vibevalley_kit::rt::on_runtime`]
+/// once at the boundary, provides generic [`ServerExt::subscribe_typed`], and exposes
+/// [`GatewayPorts`] convenience accessors).
 pub trait Server: Send + Sync + 'static {
-    /// Asynchronous endpoint invocation carrying caller identity, principal, and trace id.
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope>;
+    /// Raw asynchronous endpoint invocation carrying caller identity, principal, and trace id.
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope>;
     /// Cached pre-encoded UTF-8 JSON snapshot for one domain slice (O(1) non-blocking read).
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str>;
-    /// Asynchronous pre-encoded UTF-8 JSON snapshot for one domain slice.
-    fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
+    /// Raw asynchronous pre-encoded UTF-8 JSON snapshot for one domain slice.
+    fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
         Box::pin(async move { self.slice_snapshot_json(slice) })
     }
     /// Optional asynchronous readiness hook for proxies that finish startup
@@ -40,31 +44,14 @@ pub trait Server: Send + Sync + 'static {
     fn subscribe_slice(&self, _slice: SliceKind) -> Option<crate::context::SliceSubscription> {
         None
     }
-    /// Asynchronous `tokio::sync::watch` subscription for a domain slice.
-    fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
+    /// Raw asynchronous `tokio::sync::watch` subscription for a domain slice.
+    fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
         Box::pin(async move { self.subscribe_slice(slice) })
     }
-    /// Typed `watch::Receiver<Arc<BoardSlice>>` for in-process Rust consumers. The
-    /// embedded router overrides the six `subscribe_*_typed` methods with zero-JSON
-    /// feeds; JSON-backed servers (remote, fake, failed) inherit a default that
-    /// decodes each published frame once at this boundary. `None` until ready.
-    fn subscribe_board_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::BoardSlice>>> {
-        self.subscribe_slice(SliceKind::Board).and_then(typed_from_json)
-    }
-    fn subscribe_sessions_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::SessionsSlice>>> {
-        self.subscribe_slice(SliceKind::Sessions).and_then(typed_from_json)
-    }
-    fn subscribe_collab_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::CollabSlice>>> {
-        self.subscribe_slice(SliceKind::Collab).and_then(typed_from_json)
-    }
-    fn subscribe_inbox_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::InboxSlice>>> {
-        self.subscribe_slice(SliceKind::Inbox).and_then(typed_from_json)
-    }
-    fn subscribe_ops_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::OpsSlice>>> {
-        self.subscribe_slice(SliceKind::Ops).and_then(typed_from_json)
-    }
-    fn subscribe_farm_typed(&self) -> Option<tokio::sync::watch::Receiver<Arc<vibevalley_protocol::FarmFrame>>> {
-        self.subscribe_slice(SliceKind::Farm).and_then(typed_from_json)
+    /// Type-erased `watch::Receiver<Arc<T>>` hook for in-process zero-JSON feeds.
+    /// Callers use [`ServerExt::subscribe_typed`].
+    fn subscribe_typed_raw(&self, _slice: SliceKind) -> Option<Box<dyn std::any::Any + Send + Sync>> {
+        None
     }
     /// Current fault-injection gate, if attached.
     fn fault_gate(&self) -> Option<SharedFaultGate> {
@@ -77,9 +64,9 @@ pub trait Server: Send + Sync + 'static {
     fn subscribe_live(&self) -> Option<tokio::sync::broadcast::Receiver<LiveEvent>> {
         None
     }
-    /// Asynchronous subscription invocation carrying caller identity and principal for `can` RBAC enforcement.
+    /// Raw asynchronous subscription invocation carrying caller identity and principal for `can` RBAC enforcement.
     #[allow(clippy::result_large_err, reason = "the approved contract returns the refusal envelope itself")]
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         ctx: CallerContext,
         name: String,
@@ -94,31 +81,76 @@ pub trait Server: Send + Sync + 'static {
     fn host_debug(&self) -> Option<SharedHostDebug> {
         None
     }
-    /// Convenience accessor delegating to [`Self::ports`].
+}
+
+/// Blanket extension trait over [`Server`] providing runtime-safe async entry points,
+/// generic typed slice subscriptions, and [`GatewayPorts`] convenience accessors.
+pub trait ServerExt: Server {
+    /// Asynchronous endpoint invocation on the shared Tokio runtime.
+    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_with_raw(ctx, op, payload).await }))
+    }
+
+    /// Asynchronous pre-encoded UTF-8 JSON snapshot for one domain slice on the shared Tokio runtime.
+    fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.slice_snapshot_json_raw(slice).await }))
+    }
+
+    /// Asynchronous `tokio::sync::watch` subscription for a domain slice on the shared Tokio runtime.
+    fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_slice_raw(slice).await }))
+    }
+
+    /// Asynchronous subscription invocation on the shared Tokio runtime.
+    #[allow(clippy::result_large_err, reason = "the approved contract returns the refusal envelope itself")]
+    fn subscribe_with_async(
+        self: Arc<Self>,
+        ctx: CallerContext,
+        name: String,
+        payload: Value,
+    ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
+        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_with_raw(ctx, name, payload).await }))
+    }
+
+    /// Typed `watch::Receiver<Arc<T>>` for in-process Rust consumers. Uses the
+    /// server's zero-JSON feed when available, otherwise decodes JSON frames once
+    /// at this boundary. `None` until ready.
+    fn subscribe_typed<T: crate::context::TypedSlice>(&self) -> Option<tokio::sync::watch::Receiver<Arc<T>>> {
+        if let Some(boxed) = self.subscribe_typed_raw(T::KIND)
+            && let Ok(rx) = boxed.downcast::<tokio::sync::watch::Receiver<Arc<T>>>()
+        {
+            return Some(*rx);
+        }
+        self.subscribe_slice(T::KIND).and_then(typed_from_json::<T>)
+    }
+
+    /// Convenience accessor delegating to [`Server::ports`].
     fn media_inputs(&self) -> Option<media::SharedMediaInputs> {
         self.ports().media_input
     }
-    /// Convenience accessor delegating to [`Self::ports`].
+    /// Convenience accessor delegating to [`Server::ports`].
     fn speech_streams(&self) -> Option<media::SharedSpeechStreams> {
         self.ports().speech
     }
-    /// Convenience accessor delegating to [`Self::ports`].
+    /// Convenience accessor delegating to [`Server::ports`].
     fn mcp(&self) -> Option<SharedMcp> {
         self.ports().mcp
     }
-    /// Convenience accessor delegating to [`Self::ports`].
+    /// Convenience accessor delegating to [`Server::ports`].
     fn voice(&self) -> Option<SharedLiveVoice> {
         self.ports().voice
     }
-    /// Convenience accessor delegating to [`Self::ports`].
+    /// Convenience accessor delegating to [`Server::ports`].
     fn remote_auth(&self) -> Option<SharedRemoteAuth> {
         self.ports().remote
     }
-    /// Convenience accessor delegating to [`Self::ports`].
+    /// Convenience accessor delegating to [`Server::ports`].
     fn machine_bus(&self) -> Option<SharedMachineBus> {
         self.ports().machine
     }
 }
+
+impl<S: Server + ?Sized> ServerExt for S {}
 
 /// Adapts a pre-encoded JSON slice subscription into a typed watch receiver for
 /// servers without an in-process typed feed. Each frame is decoded once here;
@@ -129,7 +161,7 @@ where
 {
     let initial = serde_json::from_str::<T>(&sub.borrow_and_update(true).json).ok()?;
     let (tx, rx) = tokio::sync::watch::channel(Arc::new(initial));
-    vibevalley_runtime::rt::current_or_global_handle().spawn(async move {
+    vibevalley_kit::rt::current_or_global_handle().spawn(async move {
         loop {
             tokio::select! {
                 biased;
@@ -174,7 +206,7 @@ pub(crate) fn finish_outcome(spec: &vibevalley_protocol::Endpoint, outcome: Resu
 }
 
 pub(crate) fn ok_json<T: serde::Serialize>(value: T) -> Result<Value, ApiError> {
-    serde_json::to_value(value).map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))
+    crate::context::ApiResultExt::map_internal(serde_json::to_value(value))
 }
 
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, ApiError> {

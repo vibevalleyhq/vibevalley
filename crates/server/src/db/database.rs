@@ -53,7 +53,7 @@ pub struct Database {
     write_conn: DatabaseConnection,
     seq: SeqAllocator,
     sql_outbox: SqlOutbox,
-    durable: Mutex<Option<vibevalley_runtime::agent::durable::Store>>,
+    durable: Mutex<Option<vibevalley_agent::durable::Store>>,
     metrics: Arc<QueryMetrics>,
     optimize_cancel: CancellationToken,
     optimize_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -62,7 +62,7 @@ pub struct Database {
 async fn run_migrations_and_verify(conn: &DatabaseConnection, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
     tracing::info!(backend = ?backend, path = ?db_path, "running database migrations");
     migration::Migrator::up(conn, None).await?;
-    vibevalley_runtime::agent::durable::migration::Migrator::up(conn, None).await?;
+    vibevalley_agent::durable::migration::Migrator::up(conn, None).await?;
 
     if let Err(err) = verify::verify_schema(conn, backend, db_path).await {
         if let Some(report) = err.schema_mismatch() {
@@ -241,22 +241,18 @@ impl Database {
 
     /// Returns the process-wide `durable::Store` handle backed by this [`Database`]
     /// via `Store::from_sea_orm_conns`.
-    pub async fn durable(&self) -> vibevalley_runtime::agent::durable::Result<vibevalley_runtime::agent::durable::Store> {
+    pub async fn durable(&self) -> vibevalley_agent::durable::Result<vibevalley_agent::durable::Store> {
         if let Some(store) = self.durable.lock().clone() {
             return Ok(store);
         }
         let store = match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
-                vibevalley_runtime::agent::durable::Store::from_sea_orm_conns(
-                    self.write_conn.clone(),
-                    Some(self.read_conn.clone()),
-                    vibevalley_runtime::agent::durable::now_ms,
-                )
-                .await?
+                vibevalley_agent::durable::Store::from_sea_orm_conns(self.write_conn.clone(), Some(self.read_conn.clone()), vibevalley_agent::durable::now_ms)
+                    .await?
             }
             #[cfg(feature = "postgres")]
             DbBackendState::Postgres => {
-                vibevalley_runtime::agent::durable::Store::from_sea_orm_conns(self.write_conn.clone(), None, vibevalley_runtime::agent::durable::now_ms).await?
+                vibevalley_agent::durable::Store::from_sea_orm_conns(self.write_conn.clone(), None, vibevalley_agent::durable::now_ms).await?
             }
         };
         let mut slot = self.durable.lock();

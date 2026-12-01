@@ -12,11 +12,12 @@ use vibevalley_core::note::starter::base_document_for_template;
 use vibevalley_protocol::{
     ApiError, BaseCellValue, BaseColumn, BaseColumnKind, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseMutateOp, BaseRow,
     BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BaseSheet, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    BaseViewSnapshot, BizCode, DocBlock, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteType,
+    BaseViewSnapshot, DocBlock, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteType,
 };
 
 use super::collab::{export_doc_snapshot, upsert_file_for_write};
 use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, new_id, note_type_of, q, refused};
+use crate::context::ApiResultExt as _;
 use crate::context::api::CallerContext;
 use crate::service::DbError;
 
@@ -127,9 +128,7 @@ impl Manager {
                 meta.agent = None;
             }
         }
-        let frontiers = collab_doc
-            .commit(&meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+        let frontiers = collab_doc.commit(&meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = export_doc_snapshot(&collab_doc)?;
         let new_seq = row.seq + 1;

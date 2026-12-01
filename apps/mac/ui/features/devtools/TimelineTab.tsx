@@ -8,6 +8,7 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty, Toggle } from "../../design/layout";
 import { Tag } from "../../design/Tag";
+import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { wallClockText } from "../../infra/base/format";
 import { formatJson, isSlowEvent, laneLabel, laneTone, slowBadgeTone, TIMELINE_LANES, type TimelineJumpFocus, type TimelineLaneFilter } from "./format";
@@ -30,7 +31,8 @@ export function TimelineTab(props: {
   const error = signal<string | undefined>(undefined);
   const expandedId = signal<number | undefined>(undefined);
   const highlightedId = signal<number | undefined>(undefined);
-  const clearing = signal(false);
+  const clearAct = createAct((msg) => error.set(msg));
+  const clearing = clearAct.busy;
 
   let inFlight = false;
   let activeLane: TimelineLaneFilter | undefined;
@@ -142,19 +144,14 @@ export function TimelineTab(props: {
   });
 
   const clearTimeline = async () => {
-    clearing.set(true);
-    try {
+    await clearAct.run(async () => {
       await api.debug.timeline.clear();
       loadSeq += 1;
       expandedId.set(undefined);
       page.set({ events: [], latestId: 0, dropped: 0 });
       await load(lane(), true);
       props.onCleared?.();
-    } catch (e) {
-      error.set(reasonOf(e));
-    } finally {
-      clearing.set(false);
-    }
+    });
   };
 
   const dropped = () => page()?.dropped ?? 0;

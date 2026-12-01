@@ -176,18 +176,6 @@ export function draftSubmitTransition(state: DraftSubmitState, event: DraftSubmi
   }
 }
 
-export function isSubmittingDraft(state: DraftSubmitState): boolean {
-  switch (state.kind) {
-    case "submitting":
-      return true;
-    case "editing":
-    case "rejected":
-    case "retainedDirty":
-    case "committed":
-      return false;
-  }
-}
-
 export function canSubmitDraft(state: DraftSubmitState): boolean {
   switch (state.kind) {
     case "editing":

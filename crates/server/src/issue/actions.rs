@@ -2,10 +2,11 @@
 
 use std::path::PathBuf;
 
+use vibevalley_core::Move;
 use vibevalley_core::brief::{findings_of, milestones_of, resume_words};
 use vibevalley_core::rules::short_title;
-use vibevalley_core::{Clock, Move};
-use vibevalley_i18n::{Params, t};
+use vibevalley_i18n::t;
+use vibevalley_kit::core::time::Clock;
 use vibevalley_protocol::{
     ActWords, ActorKind, ApiError, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BacklogTriageSuggestInput, BacklogTriageSuggestion,
     BizCode, Caller, Changes, Channel, DeliveryReceipt, Issue, IssueAction, IssueDigestGetInput, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
@@ -17,11 +18,7 @@ use super::board::{Board, NewIssue};
 use super::edit;
 use super::family::ChildDraft;
 use super::store::BoardError;
-use crate::context::error::LookIn;
-
-fn refused(key: &str, params: Params) -> ApiError {
-    ApiError::new(BizCode::IssueRefused, t(key, params))
-}
+use crate::context::error::{ApiResultExt, LookIn, internal, refused, refused_t};
 
 fn look_in_issues() -> Next {
     Next {
@@ -40,11 +37,18 @@ impl From<BoardError> for ApiError {
 pub(super) fn api(e: BoardError) -> ApiError {
     match e {
         BoardError::NoIssue(r) => ApiError::new(BizCode::IssueNotFound, t("server.issue.issueRef", &[("ref", r.into())])).with_next(vec![look_in_issues()]),
-        BoardError::Refused(r) => ApiError::new(BizCode::IssueRefused, r.text()),
-        BoardError::WordsRequired => refused("server.issue.roundNeedsWords", &[]),
-        BoardError::Store(e) => ApiError::new(BizCode::InternalError, e.to_string()),
+        BoardError::Refused(r) => refused(BizCode::IssueRefused, r.text()),
+        BoardError::WordsRequired => refused_t(BizCode::IssueRefused, "server.issue.roundNeedsWords", &[]),
+        BoardError::Store(e) => internal(e),
+        BoardError::Durable(e) => internal(e),
+        BoardError::Agent(e) => internal(e),
+        BoardError::NoRoom(msg) => refused(BizCode::IssueRefused, format!("no room: {msg}")),
+        BoardError::Busy(path) => refused(
+            BizCode::ServiceUnavailable,
+            format!("another VibeValley process holds the board ({})", path.display()),
+        ),
+        BoardError::Other(msg) => refused(BizCode::IssueRefused, msg),
         BoardError::Api(e) => e,
-        other => ApiError::new(BizCode::IssueRefused, other.to_string()),
     }
 }
 
@@ -113,10 +117,10 @@ fn settle(item: &Issue, to: IssueStatus, text: &str, receipt: Option<&DeliveryRe
     let mv = vibevalley_core::status_move(item, to).map_err(|r| ApiError::new(BizCode::IssueRefused, r.text()).with_next(next_steps(item)))?;
     let said = text.trim().to_string();
     if mv == Move::Round && said.is_empty() && item.stage.state != IssueStageKind::Stuck {
-        return Err(refused("server.issue.roundNeedsWords", &[]));
+        return Err(refused_t(BizCode::IssueRefused, "server.issue.roundNeedsWords", &[]));
     }
     if mv == Move::Round && said.is_empty() && item.stage.stuck == Some(StuckReason::Quiet) {
-        return Err(refused("server.issue.roundNeedsWords", &[]));
+        return Err(refused_t(BizCode::IssueRefused, "server.issue.roundNeedsWords", &[]));
     }
     let has_pr_receipt = matches!(receipt.or(item.delivery_receipt.as_ref()), Some(DeliveryReceipt::PullRequest { .. }));
     if mv == Move::Complete
@@ -125,7 +129,7 @@ fn settle(item: &Issue, to: IssueStatus, text: &str, receipt: Option<&DeliveryRe
         && item.pull_request.is_none()
         && !has_pr_receipt
     {
-        return Err(refused("server.issue.deliveryNeedsPr", &[]));
+        return Err(refused_t(BizCode::IssueRefused, "server.issue.deliveryNeedsPr", &[]));
     }
     Ok(Settled { mv, to, said })
 }
@@ -168,12 +172,12 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
                     // Driver without profile registry (e.g. standalone RuntimeDriver) checks via `driver.check`.
                     driver
                         .check(id)
-                        .map_err(|_| refused("server.issue.profileGone", &[("id", id.into())]).with_next(pick()))?;
+                        .map_err(|_| refused_t(BizCode::IssueRefused, "server.issue.profileGone", &[("id", id.into())]).with_next(pick()))?;
                     None
                 }
             } else {
                 // Standalone RuntimeDriver allows empty assignee preview only when it accepts; otherwise refuse.
-                return Err(refused("server.issue.noAssignee", &[]).with_next(pick()));
+                return Err(refused_t(BizCode::IssueRefused, "server.issue.noAssignee", &[]).with_next(pick()));
             }
         }
         _ => None,
@@ -453,7 +457,7 @@ impl Board {
                 let agent = resolve_agent(self, raw_agent);
                 if !agent.is_empty() && item.assigned_agent() != Some(agent.as_str()) {
                     if input.status != IssueStatus::Todo {
-                        return Err(refused("server.issue.handOverOnTodo", &[]));
+                        return Err(refused_t(BizCode::IssueRefused, "server.issue.handOverOnTodo", &[]));
                     }
                     if item.was_sent() {
                         let raw_text = input.text.as_deref().unwrap_or("");
@@ -500,7 +504,7 @@ impl Board {
     pub async fn review_from_input_async(&self, input: IssueReviewInput) -> Result<Issue, ApiError> {
         let item = self.get_async(&input.id).await?;
         if item.status != IssueStatus::InReview {
-            return Err(refused("server.issue.nothingToAccept", &[]).with_next(next_steps(&item)));
+            return Err(refused_t(BizCode::IssueRefused, "server.issue.nothingToAccept", &[]).with_next(next_steps(&item)));
         }
         self.review_async(
             &item.id,
@@ -517,7 +521,7 @@ impl Board {
     pub async fn comment_async(&self, id: &str, text: &str) -> Result<(), ApiError> {
         let item = self.get_async(id).await?;
         if item.status.is_closed() {
-            return Err(refused("server.issue.closedReopen", &[]));
+            return Err(refused_t(BizCode::IssueRefused, "server.issue.closedReopen", &[]));
         }
         self.tell_async(&item.id, text).await.map_err(api)
     }
@@ -529,10 +533,14 @@ impl Board {
             item = self.edit_async(&item.id, edit).await.map_err(api)?;
         }
         if item.status != IssueStatus::Backlog {
-            return Err(refused("server.issue.refinement.onlyBacklog", &[]).with_next(next_steps(&item)));
+            return Err(refused_t(BizCode::IssueRefused, "server.issue.refinement.onlyBacklog", &[]).with_next(next_steps(&item)));
         }
         if let Some(r) = &item.refining {
-            return Err(refused("server.issue.refinement.drafting", &[("name", r.name.clone().into())]));
+            return Err(refused_t(
+                BizCode::IssueRefused,
+                "server.issue.refinement.drafting",
+                &[("name", r.name.clone().into())],
+            ));
         }
         let said = input.text.as_deref().unwrap_or("").trim().to_string();
         self.refine_with_async(&item.id, &said, discussion).await.map_err(api)?;
@@ -552,11 +560,11 @@ impl Board {
         } else {
             self.resolve_issue_cwd_async(item, true)
                 .await
-                .ok_or_else(|| refused("server.issue.notStarted", &[]))?
+                .ok_or_else(|| refused_t(BizCode::IssueRefused, "server.issue.notStarted", &[]))?
         };
         let repo_label = item.repo.clone().unwrap_or_else(|| dir.to_string_lossy().into_owned());
         let Some(repos) = self.repos() else {
-            return Err(refused("server.issue.notStarted", &[]));
+            return Err(refused_t(BizCode::IssueRefused, "server.issue.notStarted", &[]));
         };
         repos.diff_dir_async(&repo_label, &dir).await
     }
@@ -624,10 +632,8 @@ impl Board {
     }
 
     async fn save_triage_store_async(&self, store: &super::board::TriageStore) -> Result<(), ApiError> {
-        let json = serde_json::to_string_pretty(store).map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-        tokio::fs::write(&self.triage_path, json)
-            .await
-            .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))
+        let json = serde_json::to_string_pretty(store).map_internal()?;
+        tokio::fs::write(&self.triage_path, json).await.map_internal()
     }
 
     pub(crate) async fn triage_list_async(&self, clock: &dyn Clock) -> Result<Vec<BacklogTriageSuggestion>, ApiError> {
@@ -842,7 +848,7 @@ impl Board {
     pub(crate) async fn issue_preview_delete_endpoint_async(&self, id: &str) -> Result<Preview, ApiError> {
         let item = self.get_async(id).await?;
         if item.was_sent() {
-            return Err(refused("server.issue.started", &[]));
+            return Err(refused_t(BizCode::IssueRefused, "server.issue.started", &[]));
         }
         let mut does = vec![t(
             "server.issue.does.deleteIssue",
@@ -869,7 +875,7 @@ impl Board {
         Self::verify_approval(&item, input.status, input.revision.as_ref()).map_err(api)?;
         if let Some(edit) = &input.edit {
             if edit_rewords(edit) && item.was_sent() {
-                return Err(refused("server.issue.started", &[]));
+                return Err(refused_t(BizCode::IssueRefused, "server.issue.started", &[]));
             }
             apply_preview_edit(&mut item, edit);
         }
@@ -877,11 +883,11 @@ impl Board {
             let agent = resolve_agent(self, raw_agent);
             if !agent.is_empty() && item.assigned_agent() != Some(agent.as_str()) {
                 if input.status != IssueStatus::Todo {
-                    return Err(refused("server.issue.handOverOnTodo", &[]));
+                    return Err(refused_t(BizCode::IssueRefused, "server.issue.handOverOnTodo", &[]));
                 }
                 let driver = self.runtime().driver();
                 if driver.profile_info(&agent).is_none() && driver.check(&agent).is_err() {
-                    return Err(refused("server.issue.profileGone", &[("id", agent.into())]));
+                    return Err(refused_t(BizCode::IssueRefused, "server.issue.profileGone", &[("id", agent.into())]));
                 }
                 edit::assign(&mut item, &agent, 0);
                 if item.status == IssueStatus::Todo {

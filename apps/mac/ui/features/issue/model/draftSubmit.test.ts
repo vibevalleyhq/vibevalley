@@ -3,7 +3,7 @@ import { expect, test } from "nsh/test";
 
 import type { Attachment } from "@vibevalley/protocol";
 
-import { canSubmitDraft, type DraftSubmitEvent, type DraftSubmitState, draftSubmitTransition, initialDraftSubmit, isSubmittingDraft } from "./draftSubmit";
+import { canSubmitDraft, type DraftSubmitEvent, type DraftSubmitState, draftSubmitTransition, initialDraftSubmit } from "./draftSubmit";
 
 const keyCounter = () => {
   let n = 0;
@@ -21,7 +21,6 @@ test("empty or whitespace-only drafts cannot submit and never mint a requestKey"
   const nextKey = keyCounter();
   let state = initialDraftSubmit({ text: "", repo: "app", agent: "a1", attachments: [] });
   expect(canSubmitDraft(state)).toBe(false);
-  expect(isSubmittingDraft(state)).toBe(false);
   expect(draftSubmitTransition(state, { kind: "submit" }, nextKey)).toBe(state);
 
   state = draftSubmitTransition(state, { kind: "setText", text: "   \n\t " }, nextKey);
@@ -37,7 +36,6 @@ test("empty or whitespace-only drafts cannot submit and never mint a requestKey"
     submitted: { words: "Add forgot password", repo: "app", agent: "a1", attachments: [] },
     requestKey: "key-1",
   });
-  expect(isSubmittingDraft(submitting)).toBe(true);
   expect(canSubmitDraft(submitting)).toBe(false);
 });
 
@@ -58,7 +56,6 @@ test("retry after rejection reuses identical requestKey while payload is unchang
     requestKey: "key-1",
   });
   expect(canSubmitDraft(state)).toBe(true);
-  expect(isSubmittingDraft(state)).toBe(false);
 
   state = draftSubmitTransition(state, { kind: "setText", text: "Login fix" }, nextKey);
   expect(state).toEqual({

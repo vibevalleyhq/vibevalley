@@ -133,7 +133,7 @@ impl SignaledFake {
     }
 
     fn wait_slice_watcher(&self, slice: SliceKind) {
-        vibevalley_runtime::rt::block_on(async {
+        vibevalley_kit::rt::block_on(async {
             tokio::time::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = self.on_watch.notified();
@@ -151,7 +151,7 @@ impl SignaledFake {
     }
 
     fn wait_subscriber(&self) {
-        vibevalley_runtime::rt::block_on(async {
+        vibevalley_kit::rt::block_on(async {
             tokio::time::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = self.on_subscribe.notified();
@@ -170,8 +170,8 @@ impl SignaledFake {
 }
 
 impl Server for SignaledFake {
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        self.inner.clone().call_with_async(ctx, op, payload)
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        self.inner.clone().call_with_raw(ctx, op, payload)
     }
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
         self.inner.slice_snapshot_json(slice)
@@ -187,14 +187,14 @@ impl Server for SignaledFake {
     fn subscribe_live(&self) -> Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>> {
         self.inner.subscribe_live()
     }
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         ctx: CallerContext,
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
         Box::pin(async move {
-            let res = self.inner.clone().subscribe_with_async(ctx, name, payload).await;
+            let res = self.inner.clone().subscribe_with_raw(ctx, name, payload).await;
             self.on_subscribe.notify_waiters();
             res
         })
@@ -272,7 +272,7 @@ fn issue_watch_streams_the_subscription_and_refusals_are_an_empty_404() {
 
     struct Refuses;
     impl Server for Refuses {
-        fn call_with_async(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
+        fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
         }
         fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
@@ -281,7 +281,7 @@ fn issue_watch_streams_the_subscription_and_refusals_are_an_empty_404() {
         fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
             tokio::sync::mpsc::channel(1).1
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             _: CallerContext,
             _: String,
@@ -354,7 +354,7 @@ fn regression_native_file_operations_never_reach_the_server_over_http() {
 fn events_aliases_live_sse_stream() {
     struct LiveOnly(parking_lot::Mutex<Option<tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent>>>);
     impl Server for LiveOnly {
-        fn call_with_async(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
+        fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
         }
         fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
@@ -363,7 +363,7 @@ fn events_aliases_live_sse_stream() {
         fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
             self.0.lock().take().unwrap_or_else(|| tokio::sync::mpsc::channel(1).1)
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             _: CallerContext,
             _: String,
@@ -440,8 +440,8 @@ struct WithRemoteAuth {
 }
 
 impl Server for WithRemoteAuth {
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        self.inner.clone().call_with_async(ctx, op, payload)
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        self.inner.clone().call_with_raw(ctx, op, payload)
     }
     fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
         self.inner.slice_snapshot_json(kind)
@@ -452,13 +452,13 @@ impl Server for WithRemoteAuth {
     fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
         self.inner.live()
     }
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         ctx: CallerContext,
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        self.inner.clone().subscribe_with_async(ctx, name, payload)
+        self.inner.clone().subscribe_with_raw(ctx, name, payload)
     }
     fn unsubscribe(&self, id: u64) {
         self.inner.unsubscribe(id)
@@ -622,7 +622,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
 #[test]
 fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_truncation() {
     // 1. StreamReader + SyncIoBridge multi-chunk upload.
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let chunks = futures_util::stream::iter([
             Ok::<_, io::Error>(Bytes::from_static(b"hello ")),
             Ok(Bytes::from_static(b"tokio-")),
@@ -760,8 +760,8 @@ struct WithMediaInputs {
 }
 
 impl Server for WithMediaInputs {
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        self.inner.clone().call_with_async(ctx, op, payload)
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        self.inner.clone().call_with_raw(ctx, op, payload)
     }
     fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
         self.inner.slice_snapshot_json(kind)
@@ -772,13 +772,13 @@ impl Server for WithMediaInputs {
     fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
         self.inner.live()
     }
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         ctx: CallerContext,
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        self.inner.clone().subscribe_with_async(ctx, name, payload)
+        self.inner.clone().subscribe_with_raw(ctx, name, payload)
     }
     fn unsubscribe(&self, id: u64) {
         self.inner.unsubscribe(id)
@@ -880,7 +880,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
 fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
     struct NoSliceFeed;
     impl Server for NoSliceFeed {
-        fn call_with_async(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
+        fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
         }
         fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
@@ -889,7 +889,7 @@ fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
         fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
             tokio::sync::mpsc::channel(1).1
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             _: CallerContext,
             _: String,
@@ -975,8 +975,8 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
     }
 
     impl Server for WithMcpDoor {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            self.inner.clone().call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            self.inner.clone().call_with_raw(ctx, op, payload)
         }
         fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
             self.inner.slice_snapshot_json(kind)
@@ -984,13 +984,13 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
             self.inner.live()
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            self.inner.clone().subscribe_with_async(ctx, name, payload)
+            self.inner.clone().subscribe_with_raw(ctx, name, payload)
         }
         fn unsubscribe(&self, id: u64) {
             self.inner.unsubscribe(id)
@@ -1057,7 +1057,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
 fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
     struct LaggedLiveServer(parking_lot::Mutex<Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>>);
     impl Server for LaggedLiveServer {
-        fn call_with_async(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
+        fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
         }
         fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
@@ -1069,7 +1069,7 @@ fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
         fn subscribe_live(&self) -> Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>> {
             self.0.lock().take()
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             _: CallerContext,
             _: String,
@@ -1144,8 +1144,8 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         media: crate::gateway::api::media::SharedMediaInputs,
     }
     impl Server for RemoteMediaServer {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            self.inner.clone().call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            self.inner.clone().call_with_raw(ctx, op, payload)
         }
         fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
             self.inner.slice_snapshot_json(kind)
@@ -1153,13 +1153,13 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
             self.inner.live()
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            self.inner.clone().subscribe_with_async(ctx, name, payload)
+            self.inner.clone().subscribe_with_raw(ctx, name, payload)
         }
         fn unsubscribe(&self, id: u64) {
             self.inner.unsubscribe(id)

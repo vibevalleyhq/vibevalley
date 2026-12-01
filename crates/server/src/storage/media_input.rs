@@ -24,7 +24,7 @@ const QUOTA_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 const QUOTA_ENTRIES: i64 = 256;
 
 fn refused(key: &str) -> ApiError {
-    ApiError::new(BizCode::MediaRefused, t(&format!("server.media.{key}"), &[]))
+    crate::context::refused_t(BizCode::MediaRefused, &format!("server.media.{key}"), &[])
 }
 
 fn storage(_: impl std::fmt::Display) -> ApiError {
@@ -432,7 +432,7 @@ mod tests {
     use std::io::Cursor;
 
     use serde_json::json;
-    use vibevalley_core::{Clock, ManualClock};
+    use vibevalley_kit::core::time::{Clock, ManualClock};
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};

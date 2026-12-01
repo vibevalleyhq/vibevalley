@@ -88,21 +88,10 @@ pub fn fallback_server() -> String {
 
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
-fn is_loopback_server(server: &str) -> bool {
-    let rest = server.strip_prefix("http://").or_else(|| server.strip_prefix("https://")).unwrap_or(server);
-    let authority = rest.split('/').next().unwrap_or("");
-    let host = if let Some(bracketed) = authority.strip_prefix('[') {
-        bracketed.split(']').next().unwrap_or("")
-    } else {
-        authority.split(':').next().unwrap_or("")
-    };
-    host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
-}
-
-fn build_http_client(server: &str) -> reqwest::Client {
+pub(crate) fn build_http_client(server: &str) -> reqwest::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs(5));
-    if is_loopback_server(server) {
+    if vibevalley_kit::net::is_loopback_url(server) {
         builder = builder.no_proxy();
     }
     builder.build().expect("reqwest CLI client")
@@ -550,13 +539,14 @@ mod tests {
 
     #[test]
     fn detects_loopback_servers_for_no_proxy() {
-        assert!(is_loopback_server("http://127.0.0.1:8790"));
-        assert!(is_loopback_server("http://127.0.0.1:8790/"));
-        assert!(is_loopback_server("http://localhost:8790"));
-        assert!(is_loopback_server("http://LOCALHOST:8790"));
-        assert!(is_loopback_server("http://[::1]:8790"));
-        assert!(!is_loopback_server("https://api.example.com"));
-        assert!(!is_loopback_server("http://192.168.1.5:8790"));
+        use vibevalley_kit::net::is_loopback_url;
+        assert!(is_loopback_url("http://127.0.0.1:8790"));
+        assert!(is_loopback_url("http://127.0.0.1:8790/"));
+        assert!(is_loopback_url("http://localhost:8790"));
+        assert!(is_loopback_url("http://LOCALHOST:8790"));
+        assert!(is_loopback_url("http://[::1]:8790"));
+        assert!(!is_loopback_url("https://api.example.com"));
+        assert!(!is_loopback_url("http://192.168.1.5:8790"));
     }
 
     #[test]

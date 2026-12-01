@@ -7,19 +7,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use vibevalley_agent::core::engine::{BrainProvider, Request};
+use vibevalley_agent::core::pipeline::Transcript;
+use vibevalley_agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
+use vibevalley_agent::extensions::budget::BudgetExtension;
+use vibevalley_agent::extensions::codemode::CodeModeExtension;
+use vibevalley_agent::extensions::governance::{self, GovernanceExtension, Permissions};
+use vibevalley_agent::extensions::grader::{GraderExtension, OutcomeReview, ReviewProvider, ReviewRequest, Rubric};
+use vibevalley_agent::extensions::subagent::SubagentExtension;
+use vibevalley_agent::extensions::todo::TodoExtension;
+use vibevalley_agent::harness::{Harness, SharedExecution, generation_kind};
+use vibevalley_agent::{AgentEvent, Brain, BrainError, Message, TurnOutcome};
+use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, SessionApproval, SessionApprovalResolveInput};
-use vibevalley_runtime::BoxFuture;
-use vibevalley_runtime::agent::core::engine::{BrainProvider, Request};
-use vibevalley_runtime::agent::core::pipeline::Transcript;
-use vibevalley_runtime::agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
-use vibevalley_runtime::agent::extensions::budget::BudgetExtension;
-use vibevalley_runtime::agent::extensions::codemode::CodeModeExtension;
-use vibevalley_runtime::agent::extensions::governance::{self, GovernanceExtension, Permissions};
-use vibevalley_runtime::agent::extensions::grader::{GraderExtension, OutcomeReview, ReviewProvider, ReviewRequest, Rubric};
-use vibevalley_runtime::agent::extensions::subagent::SubagentExtension;
-use vibevalley_runtime::agent::extensions::todo::TodoExtension;
-use vibevalley_runtime::agent::harness::{Harness, SharedExecution, generation_kind};
-use vibevalley_runtime::agent::{AgentEvent, Brain, BrainError, Message, TurnOutcome};
 
 use super::state::Orchestrator;
 use super::types::Input;
@@ -434,7 +434,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn run_async(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_runtime::agent::Result<TurnOutcome> {
+    pub(super) async fn run_async(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_agent::Result<TurnOutcome> {
         let id = run.me_id().to_owned();
         let (send, mut events) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
         self.bound.listeners.lock().insert(id.clone(), send);

@@ -101,13 +101,7 @@ struct Passthrough {
     args: Vec<String>,
 }
 
-const LOOM_PACKAGES: [&str; 5] = [
-    "vibevalley-kit",
-    "vibevalley-oar",
-    "vibevalley-machine",
-    "vibevalley-runtime",
-    "vibevalley-server",
-];
+const LOOM_PACKAGES: [&str; 4] = ["vibevalley-kit", "vibevalley-oar", "vibevalley-machine", "vibevalley-server"];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

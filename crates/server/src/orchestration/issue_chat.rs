@@ -752,7 +752,7 @@ impl crate::issue::IssueThreadPort for IssueChat {
         issue_title: &'a str,
         words: &'a str,
         send_key: Option<&'a str>,
-    ) -> vibevalley_runtime::agent::durable::BoxFuture<'a, std::result::Result<(), String>> {
+    ) -> vibevalley_agent::durable::BoxFuture<'a, std::result::Result<(), String>> {
         Box::pin(async move {
             self.channel
                 .record_pre_hire_words_async(issue_id, issue_title, words, send_key.map(str::to_owned))
@@ -761,7 +761,7 @@ impl crate::issue::IssueThreadPort for IssueChat {
         })
     }
 
-    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_runtime::agent::durable::BoxFuture<'a, ()> {
+    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_agent::durable::BoxFuture<'a, ()> {
         Box::pin(async move {
             if let Some(thread_id) = self.channel.issue_thread_id(issue_id)
                 && let Err(e) = self.channel.mark_read_as_async(&ParticipantId::session(session_id), &thread_id, upto).await
@@ -792,13 +792,13 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             http.clone(),
             http,
         ));
         let storage = Storage::open_async(dir, ctx.clone()).await.unwrap();
         let channel = Chat::open_async(ctx.clone(), storage, false).await.unwrap();
-        let board = Board::open_standalone_async(ctx.clone(), Arc::new(vibevalley_runtime::oar::Registry::new()), BoardConfig::under(dir))
+        let board = Board::open_standalone_async(ctx.clone(), Arc::new(vibevalley_oar::Registry::new()), BoardConfig::under(dir))
             .await
             .unwrap();
         let cancel = ctx.task.child_token();

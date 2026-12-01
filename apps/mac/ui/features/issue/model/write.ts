@@ -23,8 +23,6 @@ export const issueSet = defineIntent<IssueSet, AppliedIssue, "board">({
   // A set: sent twice, it is set once, so it needs no request key.
   send: (p) => api.issue.update(p),
   confirmed: bySeq,
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 type LabelSets = readonly Intent<IssueSet, AppliedIssue>[];
@@ -111,8 +109,6 @@ export const issueSay = defineIntent<IssueSaid, Applied, "board">({
   slice: "board",
   send: (s, key) => api.issue.comment.create({ id: s.id, text: s.text, sendKey: key }),
   confirmed: bySeq,
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 /** Words said on an issue and not yet shown by a frame. */

@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 use vibevalley_protocol::{BizCode, Caller, Envelope, VoiceFix};
-use vibevalley_runtime::agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 use vibevalley_server::app::{Overrides, create_app_with_overrides};
 use vibevalley_server::gateway::bridge::LiveVoiceLine as _;
 use vibevalley_server::setting::Secret;
@@ -25,7 +25,7 @@ impl ModelClient for Scripted {
         &'a self,
         request: &'a ChatRequest,
         on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::agent::Result<Completion>> {
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
         self.seen.lock().unwrap().push(request.clone());
         let text = self.answers.lock().unwrap().pop_front().unwrap_or("好的。");
         on(Delta::Text(text.into()));
@@ -122,7 +122,7 @@ impl Farm {
 
 impl Drop for Farm {
     fn drop(&mut self) {
-        vibevalley_runtime::rt::block_on(self.app.close());
+        vibevalley_kit::rt::block_on(self.app.close());
     }
 }
 
@@ -133,10 +133,10 @@ fn farm(answers: &[&'static str]) -> Farm {
         answers: Mutex::new(answers.iter().copied().collect()),
         seen: Mutex::new(vec![]),
     });
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let live = Arc::new(Live(Mutex::new(Verdict::Ok)));
-    let app = vibevalley_runtime::rt::block_on(create_app_with_overrides(
+    let app = vibevalley_kit::rt::block_on(create_app_with_overrides(
         Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -230,7 +230,7 @@ fn a_farm_call_runs_over_moss_live() {
     assert!(f.voice().moss_line().is_err());
     let mut outgoing = line.take_outgoing().unwrap();
     let recv_timeout = |rx: &mut tokio::sync::mpsc::Receiver<String>, wait: Duration| -> Option<String> {
-        vibevalley_runtime::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await.ok().flatten() })
+        vibevalley_kit::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await.ok().flatten() })
     };
     let update: Value = serde_json::from_str(&line.session_update()).unwrap();
     assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
@@ -270,13 +270,13 @@ fn a_farm_call_runs_over_moss_live() {
     assert!(input.ends_with("[来源：通话]\n现在有几张工单？"), "{input}");
 
     // Heard and said transcripts go into chat; sendKey deduplicates, greeting is skipped.
-    vibevalley_runtime::rt::block_on(f.voice().heard_async(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
-    vibevalley_runtime::rt::block_on(f.voice().heard_async(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().heard_async(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().heard_async(&agent, "现在有几张工单？", None, Some("m-1"))).unwrap();
     assert_eq!(f.messages().iter().filter(|m| m["text"] == "现在有几张工单？").count(), 1);
     assert_eq!(f.message("现在有几张工单？").unwrap()["spoken"], true);
 
-    vibevalley_runtime::rt::block_on(f.voice().said_async(&agent, " 我在呢。 ")).unwrap();
-    vibevalley_runtime::rt::block_on(f.voice().said_async(&agent, "一共三张，两张在做。")).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().said_async(&agent, " 我在呢。 ")).unwrap();
+    vibevalley_kit::rt::block_on(f.voice().said_async(&agent, "一共三张，两张在做。")).unwrap();
     assert!(f.message("我在呢。").is_none());
     let said = f.message("一共三张，两张在做。").expect("kept");
     assert_eq!((said["from"].as_str(), said["spoken"].as_bool()), (Some("orchestrator"), Some(true)), "{said}");
@@ -284,13 +284,13 @@ fn a_farm_call_runs_over_moss_live() {
     // The host's socket closing ends the call.
     drop(line);
     assert_eq!(
-        vibevalley_runtime::rt::block_on(f.voice().heard_async(&agent, "喂", None, None))
+        vibevalley_kit::rt::block_on(f.voice().heard_async(&agent, "喂", None, None))
             .unwrap_err()
             .biz_code,
         BizCode::VoiceCallFailed
     );
     assert_eq!(
-        vibevalley_runtime::rt::block_on(f.voice().said_async(&agent, "在")).unwrap_err().biz_code,
+        vibevalley_kit::rt::block_on(f.voice().said_async(&agent, "在")).unwrap_err().biz_code,
         BizCode::VoiceCallFailed
     );
     assert!(!f.voice().speak("没人听"));
@@ -309,7 +309,7 @@ fn a_moss_call_answering_a_ring_speaks_what_rang() {
 
     let grant = f.voice().grant().unwrap();
     let call = f.voice().start_with_about(&grant.channel, &grant.uid, Some("#3 等你验收")).unwrap();
-    let raw = vibevalley_runtime::rt::block_on(async { tokio::time::timeout(Duration::from_secs(30), outgoing.recv()).await })
+    let raw = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(30), outgoing.recv()).await })
         .ok()
         .flatten()
         .expect("ring commentary delivered");
@@ -354,11 +354,11 @@ fn asr_dictation_and_transcription_work_offline() {
     let update: Value = serde_json::from_str(&line.session_update()).unwrap();
     assert_eq!(update["session"]["tools"], json!([]));
 
-    let bad = vibevalley_runtime::rt::block_on(f.voice().transcribe_wav_async(b"not-wav".to_vec())).unwrap_err();
+    let bad = vibevalley_kit::rt::block_on(f.voice().transcribe_wav_async(b"not-wav".to_vec())).unwrap_err();
     assert_eq!(bad.biz_code, BizCode::InvalidInput);
 
     let wav = pcm16_to_wav(&[1, 0, 2, 0], 16_000, 1);
-    let transcribed = vibevalley_runtime::rt::block_on(f.voice().transcribe_wav_async(wav)).unwrap();
+    let transcribed = vibevalley_kit::rt::block_on(f.voice().transcribe_wav_async(wav)).unwrap();
     assert_eq!(transcribed, "合成听写结果");
 
     // Unbinding Transcription disables batch transcription while leaving Live ASR line available.
@@ -380,7 +380,7 @@ fn asr_dictation_and_transcription_work_offline() {
 #[test]
 fn asr_transcript_polish_restores_punctuation_and_preserves_empty_fallback() {
     let f = farm(&["我想看一下日志。", "   "]);
-    let polished = vibevalley_runtime::rt::block_on(f.voice().polish_transcript_async("呃 那个 我想我想 看一下 日志")).unwrap();
+    let polished = vibevalley_kit::rt::block_on(f.voice().polish_transcript_async("呃 那个 我想我想 看一下 日志")).unwrap();
     assert_eq!(polished, "我想看一下日志。");
     let seen = f.model.seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
@@ -392,6 +392,6 @@ fn asr_transcript_polish_restores_punctuation_and_preserves_empty_fallback() {
     drop(seen);
 
     // Empty model completion falls back cleanly to the trimmed raw transcript.
-    let kept = vibevalley_runtime::rt::block_on(f.voice().polish_transcript_async("  keep raw text  ")).unwrap();
+    let kept = vibevalley_kit::rt::block_on(f.voice().polish_transcript_async("  keep raw text  ")).unwrap();
     assert_eq!(kept, "keep raw text");
 }

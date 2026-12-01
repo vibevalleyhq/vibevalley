@@ -4,14 +4,14 @@ use std::sync::{Arc, Weak};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
+use vibevalley_agent::ai::CancelToken;
+use vibevalley_agent::durable::Error as DurableError;
+use vibevalley_agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalListInput,
     SessionApprovalResolveInput, SessionCompactResult, SessionController, SessionEval, SessionEvalRequest, SessionRunCodeInput, SessionRunCodeResult,
 };
-use vibevalley_runtime::agent::ai::CancelToken;
-use vibevalley_runtime::agent::durable::Error as DurableError;
-use vibevalley_runtime::agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
 
 use super::execution::{Execution, TurnInput};
 use super::run::Run;
@@ -48,7 +48,7 @@ impl Orchestrator {
         });
     }
 
-    pub async fn open_async(mut p: Parts) -> vibevalley_runtime::agent::durable::Result<Arc<Orchestrator>> {
+    pub async fn open_async(mut p: Parts) -> vibevalley_agent::durable::Result<Arc<Orchestrator>> {
         let store = p.runtime.durable_store().clone();
         let pending = p.pending_execution.take();
         let o = Arc::new_cyclic(|weak| {
@@ -534,7 +534,7 @@ impl Orchestrator {
         if matches!(session.phase, Phase::Closed(_)) {
             return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
         }
-        if session.runtime != vibevalley_runtime::agent::runtime::ID {
+        if session.runtime != vibevalley_agent::runtime::ID {
             self.runtime.compact_live_async(id).await?;
             return Ok(SessionCompactResult {
                 id: id.into(),
@@ -625,7 +625,7 @@ impl Orchestrator {
             if matches!(session.phase, Phase::Closed(_)) {
                 return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
             }
-            if session.runtime != vibevalley_runtime::agent::runtime::ID {
+            if session.runtime != vibevalley_agent::runtime::ID {
                 return Err(ApiError::new(
                     BizCode::RuntimeRefused,
                     t("server.session.codemode.unsupportedRuntime", &[("runtime", session.runtime.into())]),

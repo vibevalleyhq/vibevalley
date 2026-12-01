@@ -16,6 +16,7 @@ use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, pinned_publ
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta, NoteEmbedUnfurlRequest};
 
 use super::Manager;
+use crate::context::ApiResultExt as _;
 
 const CACHE_CAPACITY: usize = 256;
 const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
@@ -342,8 +343,8 @@ pub fn validate_unfurl_url(url: &url::Url) -> Result<(), ApiError> {
 pub async fn fetch_pinned_public_url(url: &url::Url, accept: &str) -> Result<Vec<u8>, ApiError> {
     validate_unfurl_url(url)?;
     let host = url.host_str().ok_or_else(|| ApiError::new(BizCode::NoteRefused, "missing host"))?;
-    let addrs = resolve_public_v4(host).await.map_err(|why| ApiError::new(BizCode::NoteRefused, why))?;
-    let client = pinned_public_client(host, &addrs).map_err(|why| ApiError::new(BizCode::InternalError, why))?;
+    let addrs = resolve_public_v4(host).await.map_refused(BizCode::NoteRefused)?;
+    let client = pinned_public_client(host, &addrs).map_internal()?;
     let resp = client
         .get(url.as_str())
         .timeout(FETCH_TIMEOUT)
@@ -351,8 +352,8 @@ pub async fn fetch_pinned_public_url(url: &url::Url, accept: &str) -> Result<Vec
         .header("user-agent", "VibeValley/1.0")
         .send()
         .await
-        .map_err(|why| ApiError::new(BizCode::InternalError, why.to_string()))?;
-    let bytes = resp.bytes().await.map_err(|why| ApiError::new(BizCode::InternalError, why.to_string()))?;
+        .map_internal()?;
+    let bytes = resp.bytes().await.map_internal()?;
     if bytes.len() > MAX_BODY_BYTES {
         return Err(ApiError::new(BizCode::NoteRefused, "embed response too large"));
     }

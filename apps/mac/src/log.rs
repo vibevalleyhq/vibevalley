@@ -161,13 +161,12 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogBufferLayer {
     }
 }
 
+const RELEASE_LOG_FILTER: &str =
+    "warn,vibevalley_mac=info,vibevalley_server=info,vibevalley_oar=info,vibevalley_agent=info,vibevalley_machine=info,sea_orm_migration=info";
+
 pub fn init() {
     let _ = log_ring();
-    let default_spec = if crate::env::devtools_enabled() {
-        "info"
-    } else {
-        "warn,vibevalley_mac=info,vibevalley_server=info,vibevalley_runtime=info,sea_orm_migration=info"
-    };
+    let default_spec = if crate::env::devtools_enabled() { "info" } else { RELEASE_LOG_FILTER };
     let filter = std::env::var("VIBEVALLEY_LOG")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -292,5 +291,30 @@ mod tests {
         assert!(report.contains("Desktop log file: /tmp/alpha/logs/desktop.log"));
         assert!(report.contains("missing columns: controller"));
         assert!(report.contains("[15:20:00.001] ERROR"));
+    }
+
+    #[test]
+    fn release_log_filter_targets_real_tracing_crates() {
+        assert!(!RELEASE_LOG_FILTER.contains("vibevalley_runtime"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        for directive in RELEASE_LOG_FILTER.split(',') {
+            let Some((target, _level)) = directive.split_once('=') else {
+                continue;
+            };
+            let Some(crate_name) = target.strip_prefix("vibevalley_") else {
+                continue;
+            };
+            let cargo_toml = if crate_name == "mac" {
+                root.join("apps/mac/Cargo.toml")
+            } else {
+                root.join("crates").join(crate_name).join("Cargo.toml")
+            };
+            let manifest = std::fs::read_to_string(&cargo_toml).unwrap_or_else(|e| panic!("missing crate manifest {}: {e}", cargo_toml.display()));
+            assert!(
+                manifest.contains("tracing"),
+                "release log filter target `{target}` points to crate without tracing dependency: {}",
+                cargo_toml.display()
+            );
+        }
     }
 }

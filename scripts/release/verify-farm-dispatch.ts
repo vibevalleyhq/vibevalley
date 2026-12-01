@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 
 import { z } from "zod";
 
-import { captureVdpPngFile, ShellStateSchema, VdpWsClient, waitForVdpEndpoint } from "./vdp-client.ts";
+import { captureVdpPngFile, ShellStateSchema, VdpWsClient, waitForVdpEndpoint } from "@vibevalley/vdp";
 
 const UTTERANCE = "create a field issue";
 const TITLE = "Native assistant from field";

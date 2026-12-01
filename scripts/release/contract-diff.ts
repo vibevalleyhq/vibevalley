@@ -1,4 +1,28 @@
 import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "../..");
+
+function assertExists(relPath: string): string {
+  const full = resolve(root, relPath);
+  if (!existsSync(full)) {
+    throw new Error(`contract-diff: expected path does not exist: ${relPath}`);
+  }
+  return full;
+}
+
+/** Top-level directories under `crates/server/src`, derived from disk instead of hardcoded. */
+function serverTopDirs(): ReadonlySet<string> {
+  const srcDir = assertExists("crates/server/src");
+  return new Set(
+    readdirSync(srcDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name),
+  );
+}
+
+const SERVER_DIRS = serverTopDirs();
 
 /** A file changed, with its lines added and removed (a binary one counts none). */
 export interface Changed {
@@ -7,11 +31,9 @@ export interface Changed {
   readonly removed: number;
 }
 
-const SERVER_DOMAINS = new Set(["work", "team", "collab", "content", "skin", "infra"]);
-
-function isServerDomainFile(p: string): boolean {
+function isServerDirFile(p: string): boolean {
   const parts = p.split("/");
-  return parts[0] === "crates" && parts[1] === "server" && parts[2] === "src" && SERVER_DOMAINS.has(parts[3] ?? "");
+  return parts[0] === "crates" && parts[1] === "server" && parts[2] === "src" && SERVER_DIRS.has(parts[3] ?? "");
 }
 
 /** The contract: what other code is written against. */
@@ -22,23 +44,22 @@ export const contractKinds: readonly { readonly kind: string; readonly is: (path
   },
   {
     kind: "schema",
-    is: (p) => p === "crates/server/src/db/mod.rs" || (isServerDomainFile(p) && p.endsWith("store.rs")),
+    is: (p) => p.startsWith("crates/server/src/db/") || (isServerDirFile(p) && p.endsWith("store.rs")),
   },
 ];
 
 /** The area a path is in: a crate, an app or package's folder, a server module or a UI feature. */
 export function areaOf(path: string): string {
   const parts = path.split("/");
-  if (parts[0] === "crates" && parts[1] === "server" && parts[2] === "src" && SERVER_DOMAINS.has(parts[3] ?? "")) {
-    const modName = parts[4] && parts[4] !== "mod.rs" ? parts[4] : parts[3];
-    if (modName && modName !== "mod.rs") return `server/${modName.replace(/\.rs$/u, "")}`;
+  if (parts[0] === "crates" && parts[1] === "server" && parts[2] === "src" && SERVER_DIRS.has(parts[3] ?? "")) {
+    return `server/${parts[3]}`;
   }
   if (parts[0] === "apps" && parts[1] === "mac" && parts[2] === "ui" && parts[3] === "features" && parts.length > 4) return `mac/${parts[4]}`;
   if (parts[0] === "crates" || parts[0] === "apps" || parts[0] === "packages") return `${parts[0]}/${parts[1]}`;
   return parts[0] ?? path;
 }
 
-/** A service's public boundary line in `crates/server/src/transport/api` or a server module. */
+/** A service's public boundary line in `crates/server/src/gateway` or a server module. */
 export const isServiceLine = (line: string) => /^\s*pub (?:trait|fn) \w+/u.test(line);
 
 /** `git diff --numstat` read. */
@@ -90,24 +111,16 @@ export function markdownOf(s: Summary): string {
 }
 
 if (import.meta.main) {
+  assertExists("crates/protocol/src/contract");
+  assertExists("packages/protocol/src");
+  const serverTargets = [...SERVER_DIRS].toSorted().map((dir) => `crates/server/src/${dir}`);
+  for (const target of serverTargets) assertExists(target);
+
   const at = process.argv.indexOf("--base");
   const base = at >= 0 ? process.argv[at + 1]! : "origin/main";
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const changed = numstatOf(git("diff", "--numstat", "--no-renames", base, "HEAD"));
-  const serviceLines = git(
-    "diff",
-    "--unified=0",
-    base,
-    "HEAD",
-    "--",
-    "crates/server/src/transport/api",
-    "crates/server/src/work",
-    "crates/server/src/team",
-    "crates/server/src/collab",
-    "crates/server/src/content",
-    "crates/server/src/skin",
-    "crates/server/src/infra",
-  )
+  const serviceLines = git("diff", "--unified=0", base, "HEAD", "--", ...serverTargets)
     .split("\n")
     .filter((l) => (l.startsWith("+") || l.startsWith("-")) && !l.startsWith("+++") && !l.startsWith("---") && isServiceLine(l.slice(1))).length;
   process.stdout.write(markdownOf(summaryOf(changed, serviceLines)));

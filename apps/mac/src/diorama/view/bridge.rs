@@ -5,7 +5,7 @@ use gpui::Context;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, SessionsSlice};
-use vibevalley_server::gateway::bridge::Server;
+use vibevalley_server::gateway::bridge::{Server, ServerExt as _};
 
 use crate::hosted::BridgeHub;
 
@@ -37,11 +37,11 @@ impl DioramaFeeds {
             ready.await;
         }
         Self {
-            farm: server.subscribe_farm_typed(),
-            board: server.subscribe_board_typed(),
-            sessions: server.subscribe_sessions_typed(),
-            inbox: server.subscribe_inbox_typed(),
-            collab: server.subscribe_collab_typed(),
+            farm: server.subscribe_typed::<FarmFrame>(),
+            board: server.subscribe_typed::<BoardSlice>(),
+            sessions: server.subscribe_typed::<SessionsSlice>(),
+            inbox: server.subscribe_typed::<InboxSlice>(),
+            collab: server.subscribe_typed::<CollabSlice>(),
         }
     }
 

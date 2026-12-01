@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineScenario, type VdpScenarioContext } from "../dsl.ts";
+import { defineScenario, type VdpScenarioContext } from "@vibevalley/vdp";
 
 // #224 base regressions: selecting a cell is not editing it, the keyboard and an open popover agree on the cell,
 // a column header offers its quick menu before its settings, and a new row is empty and ready to type in.

@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
+use vibevalley_oar::scripted::ScriptedRuntime;
+use vibevalley_oar::{Capabilities, Installation, McpServer, ModelInfo, Runtime, Session, SessionOptions};
 use vibevalley_protocol::{Caller, MachineMcpRequest};
-use vibevalley_runtime::oar::scripted::ScriptedRuntime;
-use vibevalley_runtime::oar::{Capabilities, Installation, McpServer, ModelInfo, Runtime, Session, SessionOptions};
 
 /// The scripted runtime, keeping what each open was given.
 struct Recording {
@@ -28,13 +28,13 @@ impl Runtime for Recording {
     fn capabilities(&self) -> Capabilities {
         self.inner.capabilities()
     }
-    fn installation(&self) -> vibevalley_runtime::oar::BoxFuture<'_, Installation> {
+    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
         self.inner.installation()
     }
-    fn list_models(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
         self.inner.list_models()
     }
-    fn open(&self, opts: SessionOptions) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
         let _ = self.opened.send(opts.clone());
         self.inner.open(opts)
     }
@@ -100,12 +100,12 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -120,10 +120,10 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
 
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
     assert!(call("repo.create", json!({ "name": "farm" })).data.is_some());
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let att_bytes = b"design spec notes for coding agent";
     let att_id = upload_text_attachment(&app, "spec.txt", att_bytes);
     let expected_cas_path = dir.path().join("attachments").join(&att_id);
@@ -377,16 +377,16 @@ fn a_helper_calls_its_tools_through_the_door_it_was_given() {
     let appendix_file: Value = serde_json::from_str(&text_of(&appendix_res)).unwrap();
     assert_eq!(appendix_file["content"], "Brand new section");
 
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -478,7 +478,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     // Remote WS MCP tunnel never allows empty/blank session tokens (401).
     let mcp_port = Some(app.test_internals().agent.mcp.clone() as vibevalley_server::context::SharedMcp);
     for blank_token in ["", "   "] {
-        let resp = vibevalley_runtime::rt::block_on(vibevalley_server::context::dispatch_mcp_tunnel_async(
+        let resp = vibevalley_kit::rt::block_on(vibevalley_server::context::dispatch_mcp_tunnel_async(
             mcp_port.clone(),
             MachineMcpRequest {
                 request_id: "tunnel-empty".into(),
@@ -493,7 +493,7 @@ fn loopback_unauthenticated_mcp_reads_issues_and_rejects_mutations_and_tunnels()
     }
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -502,12 +502,12 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     let dir = tempfile::tempdir().unwrap();
 
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -571,16 +571,16 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     assert_eq!(issues[0]["attachments"][0]["path"], expected_path.to_string_lossy().as_ref());
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 
     // Reopen server and reconnect the persisted workspace session (triggers `launch_workspace_agent_async`).
     let (reopened_tx, reopened_rx) = std::sync::mpsc::channel();
-    let mut registry2 = vibevalley_runtime::oar::Registry::new();
+    let mut registry2 = vibevalley_oar::Registry::new();
     registry2.register(Arc::new(Recording {
         inner: ScriptedRuntime::demo(),
         opened: reopened_tx,
     }));
-    let app2 = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry2)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -611,7 +611,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
     assert!(text_of(&list_res2).contains("workspace issue reading"));
 
     drop(listener2);
-    vibevalley_runtime::rt::block_on(app2.close());
+    vibevalley_kit::rt::block_on(app2.close());
 }
 
 #[test]
@@ -619,12 +619,12 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
     let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(Recording {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -645,11 +645,11 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
     assert_eq!(created_skill.biz_code, 0, "{}", created_skill.message);
 
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "窄权限帮工".into();
     helper.toolsets = vec![vibevalley_protocol::Toolset::Issue];
-    vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
 
     let made = call("issue.create", json!({ "title": "narrow check", "repo": "farm", "agent": "窄权限帮工" }));
     let id = made.data.unwrap()["id"].as_str().unwrap().to_string();
@@ -703,15 +703,15 @@ fn helper_toolsets_narrow_mcp_tools_and_serve_user_and_builtin_skills() {
     );
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -852,5 +852,5 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
     assert_eq!(vdp_disc["result"]["isError"], false, "{vdp_disc}");
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

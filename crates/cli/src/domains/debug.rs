@@ -469,26 +469,6 @@ pub(crate) fn resolve_endpoint(client: &Client, target: &DebugTargetArgs) -> Res
     )
 }
 
-fn is_loopback_url(raw: &str) -> bool {
-    Url::parse(raw).ok().and_then(|u| u.host_str().map(str::to_owned)).is_some_and(|host| {
-        host.eq_ignore_ascii_case("localhost")
-            || host
-                .trim_start_matches('[')
-                .trim_end_matches(']')
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-    })
-}
-
-fn build_http_client(base_url: &str) -> reqwest::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs(5));
-    if is_loopback_url(base_url) {
-        builder = builder.no_proxy();
-    }
-    builder.build().expect("reqwest VDP client")
-}
-
 fn vdp_error_failure(err: VdpError) -> Failure {
     let (code, tag) = match err.code {
         VdpError::UNAUTHORIZED => (exit::REFUSED, "Unauthorized"),
@@ -828,7 +808,7 @@ fn emit_event(json_mode: bool, ev: &VdpEvent) {
 }
 
 async fn fetch_version(endpoint: &ResolvedEndpoint) -> Result<VdpVersionInfo, Failure> {
-    let http = build_http_client(&endpoint.http_url);
+    let http = crate::client::build_http_client(&endpoint.http_url);
     let url = format!("{}/json/version", endpoint.http_url.trim_end_matches('/'));
     let mut req = http.get(&url).header("accept", "application/json").header("x-vibevalley-client", "cli");
     if let Some(tok) = endpoint.token.as_ref().filter(|t| !t.is_empty()) {

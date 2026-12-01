@@ -134,7 +134,7 @@ fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
 /// A command's exit code and stdout; none when it ran out of time; Err(true)
 /// when it is not installed.
 pub(crate) async fn output_within_async(c: tokio::process::Command, limit: Duration) -> Result<Option<(i32, String)>, bool> {
-    let out = vibevalley_runtime::oar::run_output_with_timeout(c, limit, None)
+    let out = vibevalley_oar::run_output_with_timeout(c, limit, None)
         .await
         .map_err(|e| e.kind() == std::io::ErrorKind::NotFound)?;
     if out.timed_out {
@@ -592,7 +592,7 @@ async fn run_project_check_script(cwd: &Path, limit: Duration) -> ScriptOutcome 
         sh
     };
     cmd.current_dir(cwd).env("PATH", path_with_local_bins(cwd)).kill_on_drop(true);
-    match vibevalley_runtime::oar::run_output_with_timeout(cmd, limit, None).await {
+    match vibevalley_oar::run_output_with_timeout(cmd, limit, None).await {
         Ok(o) if o.timed_out => ScriptOutcome::TimedOut(limit),
         Ok(o) if o.success() => ScriptOutcome::Passed,
         Ok(o) => ScriptOutcome::Exited {

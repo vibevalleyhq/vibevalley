@@ -125,10 +125,7 @@ enum DownloadOutcome {
 }
 
 fn is_loopback_http(url: &str) -> bool {
-    url.strip_prefix("http://")
-        .and_then(|rest| rest.split('/').next())
-        .and_then(|authority| authority.parse::<std::net::SocketAddr>().ok())
-        .is_some_and(|address| address.ip().is_loopback())
+    url.starts_with("http://") && vibevalley_kit::net::is_loopback_url(url)
 }
 
 fn local_file_path(url: &str) -> Result<PathBuf, UpdateError> {

@@ -24,7 +24,7 @@ async function mountSettings(route: string, locale: "en" | "zh", configure?: (fa
 }
 
 test("SettingsPage lays out two levels: grouped nav entries, one page each, no in-page tabs; legacy nested routes redirect (en)", async () => {
-  const { app, fake } = await mountSettings("/settings/capabilities/skills", "en");
+  const { app, fake } = await mountSettings("/settings/skills", "en");
   expect(app.count("id:settings-nav")).toBe(1);
   for (const id of ["profile", "general", "appearance", "providers", "models", "voice", "memory", "skills", "mcp", "github", "chat", "remote", "about"]) {
     expect(app.count(`id:settings-section-${id}`)).toBe(1);
@@ -170,12 +170,7 @@ test("SettingsPage opens every flat page route and redirects the old nested ones
     { route: "/settings/github", readyTestId: "github-token-form" },
     { route: "/settings/chat/feishu", readyTestId: "connector-feishu" },
     { route: "/settings/remote", readyTestId: "remote-access-page" },
-    { route: "/settings/data", readyTestId: "data-storage-backend" },
-    { route: "/settings/models/providers", readyTestId: "model-providers-form" },
-    { route: "/settings/models/voice", readyTestId: "voice-config" },
-    { route: "/settings/capabilities/memory", readyTestId: "memory-form" },
-    { route: "/settings/integrations/github", readyTestId: "github-token-form" },
-    { route: "/settings/integrations/chat/feishu", readyTestId: "connector-feishu" },
+    { route: "/settings/about", readyTestId: "data-storage-backend" },
   ];
 
   const { app, fake } = await mountSettings("/settings/general", "en", (f) => {
@@ -193,8 +188,8 @@ test("SettingsPage opens every flat page route and redirects the old nested ones
   }
 });
 
-test("SettingsPage connection entries open their pages directly; the old overview route lands on MCP", async () => {
-  const { app, fake } = await mountSettings("/settings/integrations", "en", (f) => {
+test("SettingsPage connection entries open their pages directly", async () => {
+  const { app, fake } = await mountSettings("/settings/mcp", "en", (f) => {
     f.respond("remote.status", () => ({ enabled: false, listening: false, port: 8791, tailscaleOnline: false, devices: [] }));
   });
   await fake.pumpUntil(app, () => app.count("id:mcp-settings-page") === 1);
@@ -207,8 +202,8 @@ test("SettingsPage connection entries open their pages directly; the old overvie
   await fake.pumpUntil(app, () => app.count("id:remote-access-page") === 1);
 });
 
-test("SettingsPage omits unlabelled lone file icon on /settings/models and /settings/capabilities/memory", async () => {
-  for (const route of ["/settings/models", "/settings/capabilities/memory"]) {
+test("SettingsPage omits unlabelled lone file icon on /settings/models and /settings/memory", async () => {
+  for (const route of ["/settings/models", "/settings/memory"]) {
     const { app, fake } = await mountSettings(route, "en");
     await fake.pump(app);
     const texts = app.texts();
@@ -219,7 +214,7 @@ test("SettingsPage omits unlabelled lone file icon on /settings/models and /sett
 
 test("SkillsPage auto-selects first built-in skill when no installed/own skills exist and avoids mid-text clipping at 900x720", async () => {
   setLocale("en");
-  const fake = fakeHost(scenarios.typical, { route: "/settings/capabilities/skills", locale: "en" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/skills", locale: "en" });
   const runtimes = (scenarios.typical.responses["runtime.list"] as readonly Record<string, unknown>[]).map((r) => ({
     ...r,
     skills: [],
@@ -257,7 +252,7 @@ test("SkillsPage auto-selects first built-in skill when no installed/own skills 
 
 test("ConnectorsPage stacks horizontal selector below xl (< 1280px) so ConnectorCard is not squeezed at 900x720", async () => {
   setLocale("en");
-  const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/chat/weixin", locale: "en" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/chat/weixin", locale: "en" });
   const app = await open("../../app/main.tsx", {
     width: 900,
     height: 720,
@@ -278,7 +273,7 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
   setLocale("zh");
   const baseSettings = scenarios.typical.responses["setting.get"] as Record<string, unknown>;
   const baseReadiness = baseSettings.readiness as Record<string, unknown>;
-  const fake = fakeHost(scenarios.typical, { route: "/settings/models/voice", locale: "zh" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/voice", locale: "zh" });
   fake.respond("setting.get", {
     ...baseSettings,
     readiness: {
@@ -319,7 +314,7 @@ test("SettingsPage collapses duplicate voice readiness warnings, omits self-poin
 test("SettingsPage GitHub integration distinguishes Token, gh, and unconfigured states and saves githubToken", async () => {
   setLocale("zh");
   for (const mode of ["token", "gh", "none"] as const) {
-    const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/github", locale: "zh" });
+    const fake = fakeHost(scenarios.typical, { route: "/settings/github", locale: "zh" });
     fake.respond("github.get", {
       installed: mode === "gh",
       version: mode === "gh" ? "2.62.0" : null,
@@ -344,7 +339,7 @@ test("SettingsPage GitHub integration distinguishes Token, gh, and unconfigured 
     }
   }
 
-  const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/github", locale: "zh" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/github", locale: "zh" });
   const baseSettings = scenarios.typical.responses["setting.get"] as Record<string, unknown>;
   fake.respond("github.get", {
     installed: false,
@@ -632,7 +627,7 @@ test("SettingsPage centres its reading column on a wide window instead of leavin
 
 test("SkillsPage renders user-perspective titles and summaries for built-in skills without internal tool names or farm terms", async () => {
   setLocale("zh");
-  const fake = fakeHost(scenarios.typical, { route: "/settings/capabilities/skills", locale: "zh" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/skills", locale: "zh" });
   const runtimes = (scenarios.typical.responses["runtime.list"] as readonly Record<string, unknown>[]).map((r) => ({
     ...r,
     skills: [],

@@ -12,8 +12,8 @@ fn call(router: &Router, op: &str, payload: Value) -> Value {
     serde_json::to_value(router.call_as(Caller::User, op, payload)).unwrap()
 }
 
-fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_runtime::oar::Registry>) -> App {
-    vibevalley_runtime::rt::block_on(create_app(Config {
+fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_oar::Registry>) -> App {
+    vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(registry),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -27,7 +27,7 @@ fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_runtime::oa
 #[test]
 fn an_issue_goes_through_the_endpoints_from_create_to_done() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(HookRuntime::new("t", quick(), |turn| {
         turn.commit("feature.txt", "made\n");
         let sha = git(&turn.cwd, &["rev-parse", "HEAD"]);
@@ -115,13 +115,13 @@ fn an_issue_goes_through_the_endpoints_from_create_to_done() {
     assert_eq!(history["data"][0]["sessions"][0]["id"], "w1", "{history}");
     let closed = call(router, "issue.comment.create", json!({ "id": id, "text": "more" }));
     assert_eq!(closed["bizCode"], 300002);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn an_unsent_issue_is_updated_and_deleted() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(HookRuntime::new("t", quick(), |turn| turn.done("ok")));
     let app = app_with_registry(dir.path(), Arc::new(registry));
     let router = app.router();
@@ -137,5 +137,5 @@ fn an_unsent_issue_is_updated_and_deleted() {
     assert_eq!(call(router, "issue.delete", json!({ "id": id })), json!({ "bizCode": 0, "message": "ok" }));
     assert!(board_issues(app.test_internals().board).is_empty());
     assert_eq!(call(router, "issue.conversation.get", json!({ "id": id }))["bizCode"], 300001);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

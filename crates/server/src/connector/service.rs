@@ -85,10 +85,6 @@ fn apps(options: &Options) -> Vec<Arc<dyn App>> {
     ]
 }
 
-fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::ConnectorRefused, text)
-}
-
 /// Pure external IM protocol coordinator owning WeChat, Feishu, and QQ bridges.
 pub struct Connector {
     env: Arc<Env>,
@@ -171,7 +167,10 @@ impl Connector {
 
     /// Persists the bound channel id (`None` means default channel) for `id`.
     pub async fn set_channel_id_async(&self, id: ConnectorID, bound: Option<&str>) -> Result<ConnectorStatus, ApiError> {
-        self.bridge(id).set_channel_async(bound).await.map_err(|e| refused(e.to_string()))
+        self.bridge(id)
+            .set_channel_async(bound)
+            .await
+            .map_err(|e| crate::context::refused(BizCode::ConnectorRefused, e.to_string()))
     }
 
     /// Offers a pre-formatted channel message to any paired bridge bound to `top_channel_id`.
@@ -267,5 +266,5 @@ pub fn app_of(id: &str) -> Result<ConnectorID, ApiError> {
     ConnectorID::ALL
         .into_iter()
         .find(|c| c.as_str() == id)
-        .ok_or_else(|| refused(t("server.connector.noConnector", &[("id", id.into())])))
+        .ok_or_else(|| crate::context::refused(BizCode::ConnectorRefused, t("server.connector.noConnector", &[("id", id.into())])))
 }

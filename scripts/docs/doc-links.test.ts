@@ -67,3 +67,14 @@ test("AGENTS.md directory tree check catches missing directories and undocumente
   expect(result.stderr).toContain("`crates/ghost/` does not exist on disk");
   expect(result.stderr).toContain("`crates/real/` exists on disk");
 });
+
+test("a backticked repository directory path that does not exist fails the check", () => {
+  const result = checkDocs({
+    "docs/README.md": "[架构](docs/architecture.md)\n",
+    "docs/architecture.md": "# 架构\n\nSee `crates/server/src/gateway/http` and `crates/server/src/transport/http`.\n",
+    "crates/server/src/gateway/http/mod.rs": "",
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("docs/architecture.md:3: `crates/server/src/transport/http`");
+  expect(result.stderr).not.toContain("gateway/http");
+});

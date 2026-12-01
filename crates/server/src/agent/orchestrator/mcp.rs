@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use tokio::sync::OnceCell;
+use vibevalley_agent::Tool;
+use vibevalley_agent::resources::mcp::{McpConfig, McpHub, McpServerConfig};
 use vibevalley_protocol::{Agent, MCPServer};
-use vibevalley_runtime::agent::Tool;
-use vibevalley_runtime::agent::resources::mcp::{McpConfig, McpHub, McpServerConfig};
 
 #[derive(Default)]
 pub(super) struct ProfileServers(Mutex<HashMap<String, Arc<Connection>>>);

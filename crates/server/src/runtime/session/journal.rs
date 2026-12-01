@@ -73,9 +73,9 @@ fn blank(kind: SessionEventType, text: String) -> SessionEvent {
 }
 
 /// Maps a typed OAR error code into localized user-facing copy and its settings remediation target.
-pub(crate) fn localize_oar_error(message: &str, code: Option<vibevalley_runtime::oar::ErrorCode>) -> (String, Option<vibevalley_protocol::Missing>) {
+pub(crate) fn localize_oar_error(message: &str, code: Option<vibevalley_oar::ErrorCode>) -> (String, Option<vibevalley_protocol::Missing>) {
     match code {
-        Some(vibevalley_runtime::oar::ErrorCode::MissingApiKey) => (
+        Some(vibevalley_oar::ErrorCode::MissingApiKey) => (
             vibevalley_i18n::t("server.runtime.missingApiKey", &[]),
             Some(vibevalley_protocol::Missing::DeepseekKey),
         ),
@@ -506,11 +506,11 @@ impl Journal {
         self.urgent = true;
     }
 
-    pub fn permission_resolved(&mut self, request_id: &str, decision: &vibevalley_runtime::oar::PermissionDecision, from: From) {
+    pub fn permission_resolved(&mut self, request_id: &str, decision: &vibevalley_oar::PermissionDecision, from: From) {
         let (text, allowed) = match decision {
-            vibevalley_runtime::oar::PermissionDecision::AllowOnce => ("allowOnce".to_string(), true),
-            vibevalley_runtime::oar::PermissionDecision::AllowAlways => ("allowAlways".to_string(), true),
-            vibevalley_runtime::oar::PermissionDecision::Deny { message } => {
+            vibevalley_oar::PermissionDecision::AllowOnce => ("allowOnce".to_string(), true),
+            vibevalley_oar::PermissionDecision::AllowAlways => ("allowAlways".to_string(), true),
+            vibevalley_oar::PermissionDecision::Deny { message } => {
                 (message.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or("deny").to_string(), false)
             }
         };
@@ -570,7 +570,7 @@ impl Journal {
     }
 }
 
-pub(crate) fn event_tokens_of(usage: &vibevalley_runtime::oar::Usage) -> Option<EventTokens> {
+pub(crate) fn event_tokens_of(usage: &vibevalley_oar::Usage) -> Option<EventTokens> {
     if usage.input_tokens.is_none()
         && usage.cost_usd.is_none()
         && usage.output_tokens.is_none()
@@ -628,8 +628,8 @@ pub(super) fn tool_detail(input: &serde_json::Value, cwd: &str) -> String {
 }
 
 pub(super) fn tool_action(name: &str, input: &serde_json::Value) -> ToolAction {
-    use vibevalley_runtime::oar::ToolAction as Oar;
-    match vibevalley_runtime::oar::tool_action(name, input) {
+    use vibevalley_oar::ToolAction as Oar;
+    match vibevalley_oar::tool_action(name, input) {
         Oar::RunCommand => ToolAction::RunCommand,
         Oar::ReadFile => ToolAction::ReadFile,
         Oar::EditFile => ToolAction::EditFile,
@@ -964,7 +964,7 @@ impl Trajectory {
                     Step::ToolImages { call, from, attachments } => j.tool_images(&call, attachments, &from),
                     Step::Agent(event) => {
                         let from = event.agent_path.as_slice();
-                        use vibevalley_runtime::oar::EventKind as K;
+                        use vibevalley_oar::EventKind as K;
                         match event.kind {
                             K::TextDelta { text } => j.said(&text, from),
                             K::ThinkingDelta { text } => j.thought(&text, from),
@@ -1019,22 +1019,22 @@ impl Trajectory {
                             }
                             K::InteractionResolved { request_id, decision } => {
                                 let resolution = match decision {
-                                    vibevalley_runtime::oar::InteractionDecision::Select { option_id } => SessionInteractionResolution {
+                                    vibevalley_oar::InteractionDecision::Select { option_id } => SessionInteractionResolution {
                                         choice: Some(j.option_labels(&request_id, std::slice::from_ref(&option_id))),
                                         request_id,
                                         accepted: true,
                                     },
-                                    vibevalley_runtime::oar::InteractionDecision::SelectMany { option_ids } => SessionInteractionResolution {
+                                    vibevalley_oar::InteractionDecision::SelectMany { option_ids } => SessionInteractionResolution {
                                         choice: Some(j.option_labels(&request_id, &option_ids)),
                                         request_id,
                                         accepted: true,
                                     },
-                                    vibevalley_runtime::oar::InteractionDecision::Custom { text } => SessionInteractionResolution {
+                                    vibevalley_oar::InteractionDecision::Custom { text } => SessionInteractionResolution {
                                         request_id,
                                         accepted: true,
                                         choice: Some(text),
                                     },
-                                    vibevalley_runtime::oar::InteractionDecision::Cancel => SessionInteractionResolution {
+                                    vibevalley_oar::InteractionDecision::Cancel => SessionInteractionResolution {
                                         request_id,
                                         accepted: false,
                                         choice: None,
@@ -1086,7 +1086,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ))
@@ -1314,7 +1314,7 @@ mod tests {
 
     #[test]
     fn localize_oar_error_maps_missing_api_key_with_typed_fix() {
-        let (text, fix) = localize_oar_error("no API key is set for the model", Some(vibevalley_runtime::oar::ErrorCode::MissingApiKey));
+        let (text, fix) = localize_oar_error("no API key is set for the model", Some(vibevalley_oar::ErrorCode::MissingApiKey));
         assert_eq!(text, vibevalley_i18n::t("server.runtime.missingApiKey", &[]));
         assert_eq!(fix, Some(vibevalley_protocol::Missing::DeepseekKey));
 

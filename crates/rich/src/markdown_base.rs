@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
@@ -19,8 +20,8 @@ use nsh_base::text_view::{
 use nsh_core::element::{ImageSrc, image_size};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
+use vibevalley_kit::cache::{LruCache, hash_str};
 
-use crate::cache::{LruCache, hash_str};
 use crate::canvas::vv_canvas;
 use crate::chart::vv_chart;
 pub(crate) use crate::code_block::VvCodeCopyEvent;
@@ -493,7 +494,7 @@ type ImageMetaEntry = (ResolvedMarkdownImage, Option<(f32, f32)>);
 
 fn image_meta_cache() -> &'static Mutex<LruCache<ImageMetaCacheKey, ImageMetaEntry>> {
     static CACHE: OnceLock<Mutex<LruCache<ImageMetaCacheKey, ImageMetaEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(IMAGE_META_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(IMAGE_META_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 fn resolve_markdown_image_cached(raw_src: &str, base_dir: Option<&str>) -> (ResolvedMarkdownImage, Option<(f32, f32)>) {

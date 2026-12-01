@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "../dsl.ts";
+import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "@vibevalley/vdp";
 
 // #224 doc regressions: what loading shows, which keys a pending suggestion takes, and which way its diff reads.
 

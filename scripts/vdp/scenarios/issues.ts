@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { defineScenario, flattenLayoutDump } from "../dsl.ts";
+import { defineScenario, flattenLayoutDump } from "@vibevalley/vdp";
+
 import { buildWalkthroughMockupPngDataUri, seedNoteShowcase } from "../fixtures/note.ts";
 
 const IssueBodyRefSchema = z.object({

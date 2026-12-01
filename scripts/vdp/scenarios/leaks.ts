@@ -1,4 +1,5 @@
-import { defineScenario, type VdpScenario, type VdpScenarioContext } from "../dsl.ts";
+import { defineScenario, type VdpScenario, type VdpScenarioContext } from "@vibevalley/vdp";
+
 import { seedNoteShowcase } from "../fixtures/note.ts";
 import { DEFAULT_LEAK_THRESHOLD_MB, formatLeak, summarizeLeak } from "../memory.ts";
 
@@ -48,7 +49,7 @@ export function createLeaksScenario(thresholdMB: number = DEFAULT_LEAK_THRESHOLD
         ["canvas", `/notes/${ids.canvasId}`],
         ["runtimes", "/runtimes"],
         ["workspace", "/workspace"],
-        ["settings", "/settings/models"],
+        ["settings", "/settings/providers"],
         ["farm", "/farm"],
       ];
 

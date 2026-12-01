@@ -6,6 +6,7 @@ use futures_util::FutureExt as _;
 use gpui::{AppContext as _, Context, PathPromptOptions, Window};
 use serde_json::json;
 use vibevalley_files::{FileIndex, Watcher};
+use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::{ProjectId, load_project};
 
 use crate::hosted::frames::TreeState;

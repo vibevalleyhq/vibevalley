@@ -5,8 +5,8 @@
 
 use std::path::PathBuf;
 
+use vibevalley_oar::{SessionOptions, StopReason};
 use vibevalley_protocol::{ContextRef, ExecutionPolicy, Issue, Outcome, Phase, Session, SessionAction, SessionController};
-use vibevalley_runtime::oar::{SessionOptions, StopReason};
 
 use super::driver::Persona;
 use super::engine::{SessionEngine, text};
@@ -100,7 +100,7 @@ impl SessionEngine {
         mcp_servers.extend(drive.mcp_servers.iter().cloned());
         let (append_system_prompt, prompt) = drive.work_instructions(rules, prompt);
         let env = drive.env.clone();
-        let remote_dispatch = (!drive.is_local).then(|| vibevalley_runtime::oar::RemoteDispatchMeta {
+        let remote_dispatch = (!drive.is_local).then(|| vibevalley_oar::RemoteDispatchMeta {
             session_id: Some(session.id.clone()),
             repo_ref: None,
             branch: None,

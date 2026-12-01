@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use vibevalley_oar::{self as oar, Registry, Runtime};
 use vibevalley_protocol::{MachineRuntimeSummary, ModelEntry, RuntimeCapability};
-use vibevalley_runtime::oar::{self, Registry, Runtime};
 
 const RUNTIME_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 

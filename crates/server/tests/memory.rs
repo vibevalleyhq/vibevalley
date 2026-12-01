@@ -13,9 +13,9 @@ use vibevalley_protocol::{BizCode, Caller};
 fn notes_are_kept_searched_recalled_and_forgotten() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         link_previews: false,
@@ -30,9 +30,9 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
         assert_eq!(e.biz_code, 0, "{op}: {}", e.message);
         e.data.unwrap_or(Value::Null)
     };
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let a = helper.id.as_str();
 
     let empty = call("memory.create", json!({ "agent": a, "text": "   " }));
@@ -63,7 +63,7 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     let id = issue["id"].as_str().unwrap().to_string();
     ok("issue.status.update", json!({ "id": id, "status": "todo" }));
     let session = crate::support::wait_until_transition(app.ctx(), Duration::from_secs(30), "the session", || {
-        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))
@@ -85,14 +85,14 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     ok("memory.delete", json!({ "agent": a, "memory": mid }));
     let gone = call("memory.delete", json!({ "agent": a, "memory": mid }));
     assert_eq!(gone.biz_code, BizCode::MemoryNotFound.code());
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
     use vibevalley_server::agent::memory::{By, Note};
     let home = tempfile::tempdir().unwrap();
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
@@ -123,14 +123,14 @@ fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
         let after: Vec<_> = notes.list_async("helper").await.unwrap().into_iter().map(|note| note.text).collect();
         assert_eq!(after, ["Replacement", "Keep my preference"]);
     });
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() {
     use std::collections::VecDeque;
     use std::sync::Mutex;
-    use vibevalley_runtime::agent::{BrainError, ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
+    use vibevalley_agent::{BrainError, ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 
     struct CompactionModel {
         responses: Mutex<VecDeque<Result<Completion, BrainError>>>,
@@ -141,7 +141,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
             &'a self,
             _request: &'a ChatRequest,
             on: &'a mut (dyn FnMut(Delta) + Send),
-        ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::agent::Result<Completion>> {
+        ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
             let next = self.responses.lock().unwrap().pop_front().unwrap_or_else(|| {
                 Ok(Completion {
                     message: Message {
@@ -166,8 +166,8 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
 
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let model = Arc::new(CompactionModel {
         responses: Mutex::new(VecDeque::from([
             // First orchestrator generation hits overflow, triggers compaction + summary, then replies.
@@ -196,7 +196,7 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
             }),
         ])),
     });
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         model_client: Some(model),
         probe_runtimes: false,
@@ -214,9 +214,9 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         e.data.unwrap_or(Value::Null)
     };
 
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let a = helper.id.as_str();
 
     // 1. Farm-wide profile memories ordered by importance + transactional superseding.
@@ -301,5 +301,5 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
         "compaction episode must never be auto-injected into orchestrator prompt"
     );
 
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

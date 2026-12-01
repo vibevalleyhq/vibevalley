@@ -10,6 +10,7 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { motionClass, motionEnter } from "../design/motion";
 import { Bubble } from "../design/Tip";
+import { createAct } from "../infra/act";
 import { api, newSendKey, reasonOf } from "../infra/api";
 import { useInterval } from "../infra/base/timer";
 import { frame } from "../infra/bridge";
@@ -137,8 +138,9 @@ function Chat(props: { fold: () => void; large: () => boolean; resize: () => voi
   const room = computed(() => rooms().find((c) => c.id === chosen()) ?? rooms().find((c) => c.default) ?? rooms()[0]);
   const messages = useFollowed(() => room()?.id);
   const input = signal("");
-  const busy = signal(false);
   const problem = signal("");
+  const act = createAct((msg) => problem.set(msg));
+  const busy = act.busy;
   const canSend = computed(() => !busy() && input().trim().length > 0 && room() !== undefined);
   let pendingKey: { room: string; text: string; id: string } | undefined;
   const send = async (line: string) => {
@@ -146,17 +148,14 @@ function Chat(props: { fold: () => void; large: () => boolean; resize: () => voi
     const text = line.trim();
     if (!id || !text || untracked(busy)) return;
     if (pendingKey?.room !== id || pendingKey.text !== text) pendingKey = { room: id, text, id: newSendKey() };
-    busy.set(true);
+    const key = pendingKey.id;
     problem.set("");
     input.set("");
-    try {
-      await api.channel.message.send({ id, text, sendKey: pendingKey.id });
+    const res = await act.attempt(() => api.channel.message.send({ id, text, sendKey: key }));
+    if (res.kind === "accepted") {
       pendingKey = undefined;
-    } catch (e) {
-      if (untracked(input) === "") input.set(line);
-      problem.set(reasonOf(e));
-    } finally {
-      busy.set(false);
+    } else if (untracked(input) === "") {
+      input.set(line);
     }
   };
   return (

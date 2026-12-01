@@ -12,27 +12,19 @@ use vibevalley_server::note::embed::Unfurler;
 
 use crate::support::RouterTestExt as _;
 
-struct KitClockWrapper(Arc<ManualClock>);
-
-impl vibevalley_core::Clock for KitClockWrapper {
-    fn now_ms(&self) -> i64 {
-        vibevalley_kit::core::time::Clock::now_ms(&*self.0)
-    }
-}
-
 fn start_with_fetch(dir: &std::path::Path, fetch: Arc<MemoryFetch>, clock: Arc<ManualClock>) -> vibevalley_server::App {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let http: Arc<dyn vibevalley_kit::net::outbound::Fetch> = Arc::new(MemoryFetch::new());
     let download: Arc<dyn vibevalley_kit::net::outbound::Fetch> = fetch;
-    vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
         orchestrator_listens: false,
         media_network: Some((http, download)),
-        clock: Arc::new(KitClockWrapper(clock)),
+        clock,
         ..vibevalley_server::Config::under(dir)
     }))
     .unwrap()

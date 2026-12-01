@@ -2,8 +2,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_core::{Clock, ManualClock, SharedClock};
 use vibevalley_i18n::t;
+use vibevalley_kit::core::time::{Clock, ManualClock, SharedClock};
 use vibevalley_protocol::{BizCode, RemoteEnableRequest, RemotePairExchangeRequest, RemotePlatform, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE};
 
 use super::lan;
@@ -188,7 +188,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
 async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let ctx = test_context(dir.path(), vibevalley_core::system_clock()).await;
+    let ctx = test_context(dir.path(), vibevalley_kit::core::time::system_clock()).await;
     let fake: Arc<dyn Server> = Arc::new(FakeServer::new());
     let remote = Remote::open(ctx.clone(), Arc::new(MemoryRemoteConfigStore::default()), "0.1.0-test".into())
         .await
@@ -335,7 +335,7 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
 async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let ctx = test_context(dir.path(), vibevalley_core::system_clock()).await;
+    let ctx = test_context(dir.path(), vibevalley_kit::core::time::system_clock()).await;
     let fake: Arc<dyn Server> = Arc::new(FakeServer::new());
     let remote = Remote::open(ctx.clone(), Arc::new(MemoryRemoteConfigStore::default()), "0.1.0-test".into())
         .await

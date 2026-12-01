@@ -19,7 +19,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use vibevalley_protocol::{HostOp, HostTitleBar, Note, host_ops};
-use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, Server, refusal};
+use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, Server, ServerExt as _, refusal};
 
 use crate::hosted::{BridgeHub, HostedEvent, HostedView};
 use crate::theme::Ui;

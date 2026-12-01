@@ -31,9 +31,9 @@ mod tests {
     use super::*;
     use crate::durable::Store;
 
-    #[test]
-    fn default_experiment_flags_mount_nothing() -> crate::durable::Result<()> {
-        let store = Store::memory()?;
+    #[tokio::test]
+    async fn default_experiment_flags_mount_nothing() -> crate::durable::Result<()> {
+        let store = Store::sqlite_memory().await?;
         let harness = Harness::workers_only(store);
         let registry = Arc::new(Registry::new());
         mount_experiments(&harness, &ExperimentFlags::default(), Some((registry, OarPolicy::default())));
@@ -41,9 +41,9 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn enabled_experiment_flags_mount_expected_extensions() -> crate::durable::Result<()> {
-        let store = Store::memory()?;
+    #[tokio::test]
+    async fn enabled_experiment_flags_mount_expected_extensions() -> crate::durable::Result<()> {
+        let store = Store::sqlite_memory().await?;
         let harness = Harness::workers_only(store);
         let registry = Arc::new(Registry::new());
         let flags = ExperimentFlags {

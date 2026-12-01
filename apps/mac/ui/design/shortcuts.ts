@@ -1,5 +1,5 @@
 /** Where a shortcut works, as the sheet groups them. */
-type ShortcutPlace = "everywhere" | "composer" | "lists" | "issues" | "pictures" | "library" | "farm" | "desktop";
+export type ShortcutPlace = "everywhere" | "composer" | "lists" | "issues" | "pictures" | "library" | "farm" | "desktop";
 
 export const shortcutPlaces: readonly ShortcutPlace[] = ["everywhere", "composer", "lists", "issues", "pictures", "library", "farm", "desktop"];
 

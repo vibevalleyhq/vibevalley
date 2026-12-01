@@ -117,7 +117,7 @@ impl FailedServer {
 }
 
 impl vibevalley_server::gateway::bridge::Server for FailedServer {
-    fn call_with_async(
+    fn call_with_raw(
         self: Arc<Self>,
         _ctx: vibevalley_server::gateway::bridge::CallerContext,
         _op: String,
@@ -145,7 +145,7 @@ impl vibevalley_server::gateway::bridge::Server for FailedServer {
         Some(rx)
     }
 
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         _ctx: vibevalley_server::gateway::bridge::CallerContext,
         _name: String,

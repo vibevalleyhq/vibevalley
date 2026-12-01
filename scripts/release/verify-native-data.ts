@@ -26,7 +26,7 @@ import { crc32, deflateSync } from "node:zlib";
 
 import { z } from "zod";
 
-import { VdpWsClient, waitForVdpEndpoint } from "./vdp-client.ts";
+import { VdpWsClient, waitForVdpEndpoint } from "@vibevalley/vdp";
 
 const Envelope = z.object({ bizCode: z.number(), message: z.string().optional(), data: z.unknown().optional() });
 const ReadyReceipt = z.object({ pid: z.number(), url: z.string() });

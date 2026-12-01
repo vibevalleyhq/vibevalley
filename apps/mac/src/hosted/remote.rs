@@ -526,10 +526,9 @@ impl RemoteServer {
     }
 }
 
-// reqwest needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
 impl Server for RemoteServer {
-    fn call_with_async(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_http(&op, payload).await }))
+    fn call_with_raw(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        Box::pin(async move { self.call_http(&op, payload).await })
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -543,8 +542,8 @@ impl Server for RemoteServer {
         }
     }
 
-    fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.slice_snapshot_json_http(slice).await }))
+    fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
+        Box::pin(async move { self.slice_snapshot_json_http(slice).await })
     }
 
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
@@ -558,7 +557,7 @@ impl Server for RemoteServer {
         })
     }
 
-    fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
+    fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
         Box::pin(async move { self.subscribe_slice(slice) })
     }
 
@@ -659,13 +658,13 @@ impl Server for RemoteServer {
         Some(rx)
     }
 
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         _ctx: CallerContext,
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        Box::pin(vibevalley_kit::rt::on_runtime(async move { self.subscribe_http(&name, payload).await }))
+        Box::pin(async move { self.subscribe_http(&name, payload).await })
     }
 
     fn unsubscribe(&self, id: u64) {
@@ -681,6 +680,8 @@ mod tests {
     use std::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Duration;
+
+    use vibevalley_server::gateway::api::ServerExt;
 
     use axum::Router;
     use axum::body::{Body, Bytes};
@@ -766,8 +767,8 @@ mod tests {
     }
 
     impl Server for AuthedFake {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            Arc::clone(&self.inner).call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            Arc::clone(&self.inner).call_with_raw(ctx, op, payload)
         }
 
         fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -784,13 +785,13 @@ mod tests {
             rx
         }
 
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            Arc::clone(&self.inner).subscribe_with_async(ctx, name, payload)
+            Arc::clone(&self.inner).subscribe_with_raw(ctx, name, payload)
         }
 
         fn unsubscribe(&self, id: u64) {
@@ -1111,8 +1112,10 @@ mod tests {
         assert_eq!(updated_val["issues"][0]["id"], "i-remote");
         drop(sub);
 
-        // 4b. subscribe_board_typed adapts remote SSE JSON into typed Arc<BoardSlice>.
-        let mut typed_board = remote.subscribe_board_typed().expect("remote typed board subscription");
+        // 4b. subscribe_typed adapts remote SSE JSON into typed Arc<BoardSlice>.
+        let mut typed_board = remote
+            .subscribe_typed::<vibevalley_protocol::BoardSlice>()
+            .expect("remote typed board subscription");
         let typed_snap = vibevalley_kit::rt::block_on(async {
             tokio::time::timeout(Duration::from_secs(5), async {
                 loop {

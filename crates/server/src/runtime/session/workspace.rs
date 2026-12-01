@@ -8,16 +8,16 @@ use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 use vibevalley_i18n::t;
+use vibevalley_oar::{
+    AgentError, ContentBlock, InteractionDecision, InteractionOption, PermissionDecision, PermissionMode, RefusableOption, SessionOptions, StopReason,
+    SwarmMemberState, TurnOptions, Usage,
+};
 use vibevalley_protocol::{
     ApiError, BizCode, EventTokens, ExecutionPolicy, Outcome, Phase, PhaseFailed, PhaseResting, Session, SessionAction, SessionChildStep, SessionChildToolCall,
     SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionInteractionOption, SessionInteractionRequest, SessionOpenWorkspaceInput,
     SessionPermissionDecision, SessionPermissionMode, SessionPermissionRequest, SessionRespondInteractionInput, SessionRespondPermissionInput,
     SessionSendInput, SessionSetConfigInput, SessionSlashCommand, SessionSwarmMember, SessionSwarmMemberState, SessionSwarmMessage, SessionSwarmOverview,
     SessionSwarmRole, SessionSwarmState, SessionSwarmThread, SessionWorkspace, Spent,
-};
-use vibevalley_runtime::oar::{
-    AgentError, ContentBlock, InteractionDecision, InteractionOption, PermissionDecision, PermissionMode, RefusableOption, SessionOptions, StopReason,
-    SwarmMemberState, TurnOptions, Usage,
 };
 
 use super::engine::{PermissionEvent, SessionEngine};
@@ -179,7 +179,7 @@ pub(super) enum LiveConfig {
 
 /// Asks the live agent to switch; a refusal is the user's to see, never dropped.
 pub(super) async fn apply_live_config_async(
-    agent: &dyn vibevalley_runtime::oar::Session,
+    agent: &dyn vibevalley_oar::Session,
     model: Option<&str>,
     effort: Option<&str>,
     permission_mode: Option<SessionPermissionMode>,
@@ -596,7 +596,7 @@ impl SessionEngine {
         id: &str,
         drive: &super::driver::Drive,
         repo_name: Option<&str>,
-    ) -> Option<vibevalley_runtime::oar::RemoteDispatchMeta> {
+    ) -> Option<vibevalley_oar::RemoteDispatchMeta> {
         if drive.is_local {
             return None;
         }
@@ -604,7 +604,7 @@ impl SessionEngine {
             Some(r) => Some(self.resolve_remote_repo_ref_async(r).await),
             None => None,
         };
-        Some(vibevalley_runtime::oar::RemoteDispatchMeta {
+        Some(vibevalley_oar::RemoteDispatchMeta {
             session_id: Some(id.to_string()),
             repo_ref,
             branch: None,
@@ -940,7 +940,7 @@ impl SessionEngine {
         }
     }
 
-    pub(super) fn on_workspace_commands(&self, session_id: &str, commands: Vec<vibevalley_runtime::oar::SlashCommand>) {
+    pub(super) fn on_workspace_commands(&self, session_id: &str, commands: Vec<vibevalley_oar::SlashCommand>) {
         let commands = commands
             .into_iter()
             .map(|c| SessionSlashCommand {
@@ -1155,11 +1155,11 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use vibevalley_protocol::{ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
-    use vibevalley_runtime::oar::{
+    use vibevalley_oar::{
         Capabilities, ControlAction, ControlOutcome, ControlStatus, Event, Installation, ModelInfo, Registry, Runtime as OarRuntime, Session as OarSession,
         SessionOptions, SessionStatus, voyage,
     };
+    use vibevalley_protocol::{ExecutionPolicy, Outcome, Session, SessionController, SessionOpenWorkspaceInput, SessionSendInput};
 
     use super::*;
     use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
@@ -1186,7 +1186,7 @@ mod tests {
             _: &'a str,
             input_id: &'a str,
             span_id: &'a str,
-        ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<ControlOutcome>> {
+        ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<ControlOutcome>> {
             Box::pin(async move {
                 Ok(ControlOutcome {
                     action,
@@ -1220,28 +1220,28 @@ mod tests {
             self.rx.lock().take().unwrap_or_else(|| mpsc::channel(1).1)
         }
 
-        fn prompt(&self, _: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn prompt(&self, _: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn steer(&self, _: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn steer(&self, _: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn queue(&self, _: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn queue(&self, _: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn abort(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+        fn abort(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
             self.aborts.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Ok(()) })
         }
 
-        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+        fn respond_permission<'a>(&'a self, _: &'a str, _: PermissionDecision) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn dispose(&self) -> vibevalley_runtime::BoxFuture<'_, ()> {
+        fn dispose(&self) -> vibevalley_oar::BoxFuture<'_, ()> {
             self.signal_dispose();
             Box::pin(async {})
         }
@@ -1252,7 +1252,7 @@ mod tests {
                 seq: 0,
                 at_ms: 0,
                 agent_path: vec![],
-                kind: vibevalley_runtime::oar::EventKind::SessionEnded,
+                kind: vibevalley_oar::EventKind::SessionEnded,
             });
         }
     }
@@ -1275,7 +1275,7 @@ mod tests {
             Capabilities::default()
         }
 
-        fn installation(&self) -> vibevalley_runtime::BoxFuture<'_, Installation> {
+        fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
             Box::pin(async {
                 Installation::Available {
                     version: None,
@@ -1284,11 +1284,11 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+        fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
             Box::pin(async { Ok(vec![]) })
         }
 
-        fn open(&self, _: SessionOptions) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn OarSession>>> {
+        fn open(&self, _: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn OarSession>>> {
             let aborts = self.aborts.clone();
             let disposes = self.disposes.clone();
             Box::pin(async move {
@@ -1313,7 +1313,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ))

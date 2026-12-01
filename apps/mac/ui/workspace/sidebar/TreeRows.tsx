@@ -6,6 +6,7 @@ import { t } from "@vibevalley/i18n";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { ActiveBar } from "../../design/layout";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { homeRelativePath, middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
@@ -48,7 +49,7 @@ function TabRow(props: { group: WorktreeGroup; tab: RailTab; depth: number; ctx:
   const tabIconTone = () => (state() === "working" ? "leaf" : isSelected() ? "ink" : "muted");
   const fallbackIcon = (): IconName =>
     props.tab.kind === "chat" ? "chat" : props.tab.kind === "diff" ? "diff" : props.tab.kind === "file" ? "file" : "terminal";
-  const tabMenuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+  const tabMenuItemClass = menuRowClass;
   const tabMenuDangerClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft";
 
   return (

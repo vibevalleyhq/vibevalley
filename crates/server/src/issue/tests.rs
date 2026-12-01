@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vibevalley_core::ManualClock;
+use vibevalley_kit::core::time::ManualClock;
+use vibevalley_oar::Registry;
 use vibevalley_protocol::{BizCode, IssueFilter, IssueLastRun, IssueRequest, IssueUpdateInput, Landing, Outcome};
-use vibevalley_runtime::oar::Registry;
 
 use super::*;
 use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
@@ -21,7 +21,7 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         http.clone(),
         http,
     ));
@@ -97,7 +97,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         http.clone(),
         http,
     ));
@@ -243,7 +243,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         http.clone(),
         http,
     ));
@@ -432,7 +432,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_criteria_persist
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             http.clone(),
             http,
         ));
@@ -712,7 +712,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         http.clone(),
         http,
     ));
@@ -819,7 +819,7 @@ async fn issue_blocked_by_update_validates_cycles_dedup_clear_and_parent_composi
 
 #[tokio::test]
 async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triage_requires_confirm() {
-    use vibevalley_core::ManualClock;
+    use vibevalley_kit::core::time::ManualClock;
     use vibevalley_protocol::{
         BacklogTriageConfirmInput, BacklogTriageSuggestInput, Caller, IssueDigestGetInput, IssueRelation, IssueRelationKind, Priority, TriagePatch,
     };
@@ -839,7 +839,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         http,
     ));
     let mut reg = Registry::new();
-    reg.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+    reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let board = Board::open_standalone_async(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
         .await
         .unwrap();
@@ -965,7 +965,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         http.clone(),
         http,
     ));
@@ -1096,7 +1096,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             http.clone(),
             http,
         ));

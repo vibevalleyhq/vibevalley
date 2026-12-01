@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use parking_lot::Mutex;
+use vibevalley_oar::McpServer;
 use vibevalley_protocol::Session;
-use vibevalley_runtime::oar::McpServer;
 
 #[derive(Default)]
 struct DoorState {

@@ -51,7 +51,7 @@
 **画一帧**
 
 1. `DioramaView` 分别订阅 `SliceKind::Farm`、`Board`、`Sessions`、`Inbox` 与 `Collab`，`diorama/frame.rs` 合并出在场的帮工、工单、收件箱、`view.plots` 与单次特效 `effects`。
-2. `DioramaScene` 由 `DioramaWorld::step` 推进偶人弹簧/过桥步态、屋顶掀顶铰链与昼夜状态，并将不可变帧输入交 `vibevalley_runtime::rt::current_or_global_handle().spawn_blocking` 异步离屏渲染，再经 `FrameSurface::paint_bgra_frame` 与 `frame_gen` 去重写入 GPUI `DynamicTexture`（失活或离开 `/farm` 时完全停帧，`0 FPS`）。
+2. `DioramaScene` 由 `DioramaWorld::step` 推进偶人弹簧/过桥步态、屋顶掀顶铰链与昼夜状态，并将不可变帧输入交 `vibevalley_kit::rt::current_or_global_handle().spawn_blocking` 异步离屏渲染，再经 `FrameSurface::paint_bgra_frame` 与 `frame_gen` 去重写入 GPUI `DynamicTexture`（失活或离开 `/farm` 时完全停帧，`0 FPS`）。
 
 ## 和谁打交道
 

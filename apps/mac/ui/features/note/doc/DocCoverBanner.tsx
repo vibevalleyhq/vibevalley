@@ -10,7 +10,8 @@ import { Icon } from "../../../design/Icon";
 import { Slider } from "../../../design/Slider";
 import { toast } from "../../../design/toasts";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
-import { api, reasonOf } from "../../../infra/api";
+import { createAct } from "../../../infra/act";
+import { api } from "../../../infra/api";
 import { pickFile } from "../../../infra/attachmentFile";
 import { libraryQuery } from "../../../infra/libraryQuery";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
@@ -51,7 +52,8 @@ export function DocCoverBanner(props: DocCoverBannerProps) {
   const pickerOpen = signal(false);
   const libraryPickerOpen = signal(false);
   const repositioning = signal(false);
-  const busy = signal(false);
+  const coverAct = createAct((msg) => toast(msg, "bad"));
+  const busy = coverAct.busy;
   const optimisticCover = signal<{ readonly cover?: NoteCover | undefined } | undefined>(undefined);
   const draftFocalY = signal(0.5);
   let stripRef: ViewRef | undefined;
@@ -107,14 +109,7 @@ export function DocCoverBanner(props: DocCoverBannerProps) {
 
   const runCoverAction = async (work: () => Promise<void>) => {
     if (untracked(busy)) return;
-    busy.set(true);
-    try {
-      await work();
-    } catch (err) {
-      toast(reasonOf(err), "bad");
-    } finally {
-      busy.set(false);
-    }
+    await coverAct.run(work);
   };
 
   const handleSelectPreset = (presetKey: string) => {

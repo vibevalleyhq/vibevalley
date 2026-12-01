@@ -8,19 +8,20 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use vibevalley_agent::durable::{Store, Task, TaskStatus};
+use vibevalley_agent::eval::{EvalProfile, ReplaySpec};
+use vibevalley_oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Reader as VoyageReader, Record as VoyageRecord};
+use vibevalley_oar::{EventKind as OarEventKind, StopReason};
 use vibevalley_protocol::{
     ApiError, BizCode, DebugTrajectoryDetail, DebugTrajectoryExportRequest, DebugTrajectoryExportResult, DebugTrajectoryGetRequest, DebugTrajectoryKind,
     DebugTrajectoryRawEntry, DebugTrajectorySubagentNode, DebugTrajectorySummary, DebugTrajectoryTurn, EventTokens, Issue, ORCHESTRATOR_RUNTIME, Phase,
     Session, SessionController, SessionEvent, SessionEventType, SessionSubagents, SubagentStatus,
 };
-use vibevalley_runtime::agent::durable::{Store, Task, TaskStatus};
-use vibevalley_runtime::agent::eval::{EvalProfile, ReplaySpec};
-use vibevalley_runtime::oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Reader as VoyageReader, Record as VoyageRecord};
-use vibevalley_runtime::oar::{EventKind as OarEventKind, StopReason};
 
 use super::collector::clip_utf8;
 use super::redact::{Redactor, contains_ascii_ci};
 use super::types::DebugDataSource;
+use crate::context::ApiResultExt as _;
 use crate::runtime::session::journal::event_tokens_of;
 
 const RAW_PAYLOAD_MAX_BYTES: usize = 4096;
@@ -934,15 +935,15 @@ fn subagent_status_str(status: SubagentStatus) -> &'static str {
     }
 }
 
-fn oar_subagent_status_str(status: &vibevalley_runtime::oar::SubagentStatus) -> &'static str {
+fn oar_subagent_status_str(status: &vibevalley_oar::SubagentStatus) -> &'static str {
     match status {
-        vibevalley_runtime::oar::SubagentStatus::PendingInit => "pending_init",
-        vibevalley_runtime::oar::SubagentStatus::Running => "running",
-        vibevalley_runtime::oar::SubagentStatus::Interrupted => "interrupted",
-        vibevalley_runtime::oar::SubagentStatus::Completed => "completed",
-        vibevalley_runtime::oar::SubagentStatus::Errored => "errored",
-        vibevalley_runtime::oar::SubagentStatus::Shutdown => "shutdown",
-        vibevalley_runtime::oar::SubagentStatus::NotFound => "not_found",
+        vibevalley_oar::SubagentStatus::PendingInit => "pending_init",
+        vibevalley_oar::SubagentStatus::Running => "running",
+        vibevalley_oar::SubagentStatus::Interrupted => "interrupted",
+        vibevalley_oar::SubagentStatus::Completed => "completed",
+        vibevalley_oar::SubagentStatus::Errored => "errored",
+        vibevalley_oar::SubagentStatus::Shutdown => "shutdown",
+        vibevalley_oar::SubagentStatus::NotFound => "not_found",
     }
 }
 
@@ -1545,16 +1546,12 @@ pub(crate) async fn export_bundle_async(
             .join("debug-exports")
             .join(format!("trajectory-{safe_id}-{}", detail.summary.updated_at.max(0))),
     };
-    tokio::fs::create_dir_all(&dest_dir)
-        .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("create export dir: {e}")))?;
+    tokio::fs::create_dir_all(&dest_dir).await.internal_ctx("create export dir")?;
 
     let (conv_id, source_kind, entries_exported, tasks_exported, conversations_exported, at_seq) =
         if let Some(durable) = sources.export_durable_conversation_async(&safe_id, &dest_dir).await? {
             redact_jsonl_tree_async(&dest_dir, redactor).await?;
-            let ro = Store::open_any_read_only(&dest_dir)
-                .await
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("verify exported store: {e}")))?;
+            let ro = Store::open_any_read_only(&dest_dir).await.internal_ctx("verify exported store")?;
             let target_conv = durable.conversation_id.clone();
             let seq = ro
                 .read_async(move |r| Box::pin(async move { Ok(r.conversation_async(&target_conv).await.map(|c| (c.next_seq - 1).max(0)).unwrap_or(0)) }))
@@ -1570,7 +1567,7 @@ pub(crate) async fn export_bundle_async(
                 seq,
             )
         } else {
-            let store = Store::jsonl(&dest_dir).map_err(|e| ApiError::new(BizCode::InternalError, format!("open jsonl export store: {e}")))?;
+            let store = Store::jsonl(&dest_dir).internal_ctx("open jsonl export store")?;
             let root_conv = safe_id.clone();
             let detail_clone = detail.clone();
             let (entries_exported, tasks_exported, conversations_exported, at_seq) = store
@@ -1690,11 +1687,8 @@ pub(crate) async fn export_bundle_async(
                     })
                 })
                 .await
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("write trajectory jsonl bundle: {e}")))?;
-            store
-                .close()
-                .await
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("flush trajectory export store: {e}")))?;
+                .internal_ctx("write trajectory jsonl bundle")?;
+            store.close().await.internal_ctx("flush trajectory export store")?;
             (
                 root_conv,
                 "trajectory".to_string(),
@@ -1716,10 +1710,8 @@ pub(crate) async fn export_bundle_async(
         graders: Vec::new(),
         timeout_secs: 120,
     };
-    let spec_json = serde_json::to_string_pretty(&spec).map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-    tokio::fs::write(&replay_spec_path, spec_json)
-        .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("write replay spec: {e}")))?;
+    let spec_json = serde_json::to_string_pretty(&spec).map_internal()?;
+    tokio::fs::write(&replay_spec_path, spec_json).await.internal_ctx("write replay spec")?;
 
     let dir_str = dest_dir.display().to_string();
     let replay_str = replay_spec_path.display().to_string();

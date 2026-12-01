@@ -58,6 +58,16 @@ impl From<i64> for JsNumber {
     }
 }
 
+impl schemars::JsonSchema for JsNumber {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        f64::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        f64::json_schema(generator)
+    }
+}
+
 impl From<u32> for JsNumber {
     fn from(v: u32) -> Self {
         JsNumber(v.into())

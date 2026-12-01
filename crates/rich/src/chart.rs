@@ -5,14 +5,15 @@
 //! cached in a bounded LRU cache keyed by `(hash, spec, dark)`.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
 
-use crate::cache::{CacheStats, LruCache, hash_str};
 pub use crate::chart_hit::vv_chart_palette;
 use crate::chart_hit::{
     filter_chart_spec, inject_chart_title, render_chart_all_hidden_placeholder, render_chart_hover_overlay, render_chart_legend, toggle_series_visibility,
@@ -71,7 +72,7 @@ struct ChartCacheKey {
 
 fn chart_cache() -> &'static Mutex<LruCache<ChartCacheKey, Arc<RenderedSvg>>> {
     static CACHE: OnceLock<Mutex<LruCache<ChartCacheKey, Arc<RenderedSvg>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(CHART_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(CHART_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 fn chart_cache_hash(spec: &str, dark: bool) -> u64 {

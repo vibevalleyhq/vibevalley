@@ -6,13 +6,13 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, LiveSnapshot, SessionInput, SliceMask, derive_issues, derive_single_issue, overlay_sessions, project_board,
     project_sessions,
 };
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
 use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
-use vibevalley_runtime::agent::durable::BoxFuture;
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};

@@ -14,6 +14,7 @@ import {
 } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { formatGenUiAction } from "../../../design/code/GenUi";
 import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Dialog } from "../../../design/Dialog";
 import { fileKind, kindIcon, sizeText } from "../../../design/domain/AttachmentTile";
@@ -35,7 +36,7 @@ import { useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
 import { useQueryClient } from "../../../infra/query";
-import { formatGenUiAction, type VvGenUiActionEvent } from "../../../infra/rich";
+import { type VvGenUiActionEvent } from "../../../infra/rich";
 import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";

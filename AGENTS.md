@@ -15,7 +15,6 @@ crates/agent/              自研 Agent 内核（vibevalley-agent）：三协议
 crates/machine/            本机与受认证远程节点抽象（vibevalley-machine）：local、remote、sandbox、registry 与 teardown_gate
 crates/mcp/                无状态 MCP 客户端与本地服务注册（vibevalley-mcp）：Streamable HTTP 协议、脱敏、技能读取与配置
 crates/realtime/           厂商语音客户端（vibevalley-realtime）：moss/ 为 MOSS Live 类型化帧、tagged-v1 二进制帧、无 IO 会话状态机（握手、播放回执、打断、工具回合、指令额度）与 WebSocket 薄连接，以及语音 HTTP（合成、多人、音色设计、音色、转写、任务、文件）；尚未接入服务端与桌面（#260）
-crates/runtime/            统一运行时外观（vibevalley-runtime）：重导出 vibevalley_kit::rt，并收拢 crates/{oar,agent} 提供给服务端的运行时能力
 crates/engines/            底层引擎：纯 Rust 正则（onig）、语法高亮（shiki）与图谱渲染（pele），供 crates/rich 使用；export 把 doc 笔记画成自包含可打印 HTML（PDF 由浏览器打印），供服务端使用
 crates/rich/               原生富内容组件与辅助（vibevalley-rich）：Markdown、代码块、图谱、画布、图表、GenUI 与拼音匹配（engine/ 含 canvas、chart、genui、pinyin、whiteboard）
 crates/server/             服务端（二进制 vibevalley-server）：扁平单数目录、浅层顶层装配：
@@ -98,7 +97,7 @@ agent 照着已有的代码抄，走最短的路，所以要让容易的写法�
 - **笔记目录化存储 + 全类型多人/多 Agent 实时协同**：每篇笔记为 `storage/` 托管的目录 `<storage>/note/<note_id>/{manifest.json,structure/,asset/}`，数据库保留 5 张笔记表（`note`、`note_version`、`note_collab`、`note_change`、`note_suggestion`）与独立全局单向关联层 `entity_link`（规范方向单次写入，`parsed` / `explicit` / `agent` 三通道发现治理），全链路采用 3+1 `NoteType` 原语（`doc`、`base`、`canvas`、`media`，各配渐进披露技能），全类型支持多人 + 多 Agent Loro CRDT 实时协同、在线在场、按 `origin` 历史、评审建议与双向链接图谱（[Note](docs/subsystems/note.md)）。
 - **边界解码一次，门内全是类型**：HTTP、文件、厂商响应、模型给的工具参数，各在进门处用 serde 解码成结构体和 enum；门内不传 `serde_json::Value`、不按字符串分支；钥匙包进 `Secret`（打印只出提示）；页面在边界用 Zod 解码（`satisfies Codec<T.X>`）（[类型驱动与进门解码](docs/style/module-design.md)）。
 - **深模块**：每个模块对外一个窄接口；不靠一个带 `kind` 的入口复用多种操作（[模块设计](docs/style/module-design.md)）。
-- **Rust 异步与并发**：共用单一 `vibevalley_kit::rt`（`vibevalley_runtime::rt` 重导出），异步函数与 `Drop` 禁 `rt::block_on`（用 `close_async`），测试用 `start_paused` + `ManualClock` 及 `--features loom` 内核，`crates/rich` 重计算离线程卸载，按需复用 `vibevalley_kit::{sync::KeyLock, cache::{LruCache, TtlCache}, task::Ticker, queue::{KeyedLane, BoundedSink}}`（[Rust 异步并发规范](docs/style/rust-async-concurrency.md)，`just audit-ratchets`）。
+- **Rust 异步与并发**：共用单一 `vibevalley_kit::rt`，异步函数与 `Drop` 禁 `rt::block_on`（用 `close_async`），测试用 `start_paused` + `ManualClock` 及 `--features loom` 内核，`crates/rich` 重计算离线程卸载，按需复用 `vibevalley_kit::{sync::KeyLock, cache::{LruCache, TtlCache}, task::Ticker, queue::{KeyedLane, BoundedSink}}`（[Rust 异步并发规范](docs/style/rust-async-concurrency.md)，`just audit-ratchets`）。
 - **封闭的联合穷尽处理**：Rust 的 `match` 不写吞掉新成员的 `_`（`router.rs` 对全部 `EndpointId` 与 `NativeEndpointId` 穷尽分发）；TS 按 `_tag`、`kind`、`type` 分支时 `switch` 覆盖全部成员（`switch-exhaustiveness-check` 查）。
 - **契约改在 Rust，TS 不写镜像**：形状、端点和订阅改 `crates/protocol/src/contract`，类型、Zod、`Handlers`、端点表与客户端方法全部由它生成；TS 侧要么不写，要么是生成物，不手抄任何形状（[契约](docs/subsystems/foundation.md#契约规则和数据库)）。
 - **生成的不手改**：`packages/protocol` 的 `shapes.gen.ts`、`schema.gen.ts`、`endpoints.gen.ts` 与 `client.gen.ts`（`just gen-protocol`）、`packages/i18n/src/catalogs.ts`（`just gen-i18n`）、`iconPaths.gen.ts`（`just gen-icons`）、`vibevalley-core` 的 golden（`just gen-goldens`）和生成的参考表由脚本写出（`just gen` 一起写），`just gen-check` 和 `just check` 查是不是最新（golden 在 `vibevalley-core` 的测试里查）。宿主 `state.db` 与服务端、持久执行统一使用 `SeaORM` + `SeaQuery`（服务端与持久执行同时支持 SQLite 与 PostgreSQL，前向增量迁移由 `seaql_server_migrations` / `seaql_migrations` 跟踪并在启动时校验表结构）。

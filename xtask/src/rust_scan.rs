@@ -121,10 +121,13 @@ pub fn tokenize_rust(code: &str) -> Vec<RustToken> {
             });
             continue;
         }
-        if b == b':' && bytes.get(i + 1) == Some(&b':') {
+        let two = bytes.get(i + 1).map(|&next| [b, next]);
+        if let Some(pair) = two
+            && matches!(&pair, b"::" | b"=>" | b"->" | b"&&" | b"||")
+        {
             tokens.push(RustToken {
                 kind: RustTokenKind::Punct,
-                text: "::".to_owned(),
+                text: std::str::from_utf8(&pair).expect("ASCII pair").to_owned(),
                 offset: i,
             });
             i += 2;
@@ -325,7 +328,7 @@ pub fn extract_rust_path_refs(tokens: &[RustToken], extra_crate_root: Option<&st
     refs
 }
 
-fn blank_range(out: &mut Vec<u8>, source: &[u8], from: usize, to: usize) {
+pub fn blank_range(out: &mut Vec<u8>, source: &[u8], from: usize, to: usize) {
     let end = to.min(source.len());
     for &b in &source[from..end] {
         out.push(if b == b'\n' { b'\n' } else { b' ' });
@@ -341,7 +344,7 @@ fn blank_in_place(buf: &mut [u8], from: usize, to: usize) {
     }
 }
 
-fn next_char_len(bytes: &[u8], idx: usize) -> usize {
+pub fn next_char_len(bytes: &[u8], idx: usize) -> usize {
     if idx >= bytes.len() {
         return 0;
     }
@@ -491,6 +494,451 @@ pub fn strip_rust_comments_and_literals(source: &str) -> String {
     }
 
     String::from_utf8(out).expect("comment/literal stripper preserves valid UTF-8")
+}
+
+#[derive(Debug, Clone)]
+pub struct SpanToken {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+/// Tokenizes stripped Rust source into identifiers, numeric literals, and punctuation with byte spans.
+pub fn tokenize_rust_spans(stripped: &str) -> Vec<SpanToken> {
+    let bytes = stripped.as_bytes();
+    let len = bytes.len();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < len {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if is_ident_start(b) {
+            let start = i;
+            i += 1;
+            while i < len && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            tokens.push(SpanToken {
+                start,
+                end: i,
+                text: stripped[start..i].to_owned(),
+            });
+            continue;
+        }
+        if b.is_ascii_digit() {
+            let start = i;
+            i += 1;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            tokens.push(SpanToken {
+                start,
+                end: i,
+                text: stripped[start..i].to_owned(),
+            });
+            continue;
+        }
+        if let Some(pair) = bytes.get(i + 1).map(|&next| [b, next])
+            && matches!(&pair, b"::" | b"->" | b"=>")
+        {
+            tokens.push(SpanToken {
+                start: i,
+                end: i + 2,
+                text: std::str::from_utf8(&pair).expect("ASCII pair").to_owned(),
+            });
+            i += 2;
+            continue;
+        }
+        let ch = stripped[i..].chars().next().expect("valid utf-8");
+        let end = i + ch.len_utf8();
+        tokens.push(SpanToken {
+            start: i,
+            end,
+            text: ch.to_string(),
+        });
+        i = end;
+    }
+    tokens
+}
+
+/// Strips Rust `//` and nested `/* ... */` comments while preserving string/char literals and 1-based line offsets.
+pub fn strip_rust_comments_keep_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::with_capacity(len);
+    let mut i = 0usize;
+
+    while i < len {
+        let ch = bytes[i];
+        let next = bytes.get(i + 1).copied();
+
+        if ch == b'/' && next == Some(b'/') {
+            while i < len && bytes[i] != b'\n' {
+                out.push(b' ');
+                i += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && next == Some(b'*') {
+            out.extend_from_slice(b"  ");
+            i += 2;
+            let mut depth = 1usize;
+            while i < len && depth > 0 {
+                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    out.extend_from_slice(b"  ");
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    out.extend_from_slice(b"  ");
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    out.push(if bytes[i] == b'\n' { b'\n' } else { b' ' });
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        let prev_is_ident = i > 0 && is_ident_char(bytes[i - 1]);
+        if !prev_is_ident && ((ch == b'r' && (next == Some(b'"') || next == Some(b'#'))) || ((ch == b'b' || ch == b'c') && next == Some(b'r'))) {
+            let start = i;
+            let mut cursor = if ch == b'r' { i + 1 } else { i + 2 };
+            let mut hashes = 0usize;
+            while cursor < len && bytes[cursor] == b'#' {
+                hashes += 1;
+                cursor += 1;
+            }
+            if bytes.get(cursor) == Some(&b'"') {
+                cursor += 1;
+                while cursor < len {
+                    if bytes[cursor] == b'"' {
+                        let mut matched = 0usize;
+                        while matched < hashes && bytes.get(cursor + 1 + matched) == Some(&b'#') {
+                            matched += 1;
+                        }
+                        if matched == hashes {
+                            cursor += 1 + hashes;
+                            break;
+                        }
+                    }
+                    cursor += next_char_len(bytes, cursor);
+                }
+                out.extend_from_slice(&bytes[start..cursor]);
+                i = cursor;
+                continue;
+            }
+        }
+
+        if ch == b'"' || (!prev_is_ident && (ch == b'b' || ch == b'c') && next == Some(b'"')) {
+            let start = i;
+            i = if ch == b'"' { i + 1 } else { i + 2 };
+            while i < len {
+                if bytes[i] == b'\\' {
+                    i += 1;
+                    i += next_char_len(bytes, i);
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                }
+                i += next_char_len(bytes, i);
+            }
+            out.extend_from_slice(&bytes[start..i]);
+            continue;
+        }
+
+        let step = next_char_len(bytes, i);
+        out.extend_from_slice(&bytes[i..i + step]);
+        i += step;
+    }
+
+    String::from_utf8(out).expect("Rust comment stripper preserves UTF-8")
+}
+
+/// Strips `//` and `/* */` comments from TS/JS while keeping exact byte offsets, newlines, string literals, and template literals.
+pub fn strip_ts_comments_keep_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::with_capacity(len);
+    let mut i = 0usize;
+    let mut template_brace_depths: Vec<usize> = Vec::new();
+    let mut brace_depth = 0usize;
+
+    while i < len {
+        let b = bytes[i];
+        let next = bytes.get(i + 1).copied();
+
+        if b == b'/' && next == Some(b'/') {
+            let start = i;
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += next_char_len(bytes, i);
+            }
+            blank_range(&mut out, bytes, start, i);
+            continue;
+        }
+
+        if b == b'/' && next == Some(b'*') {
+            let start = i;
+            i += 2;
+            while i < len {
+                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    i += 2;
+                    break;
+                }
+                i += next_char_len(bytes, i);
+            }
+            blank_range(&mut out, bytes, start, i);
+            continue;
+        }
+
+        if b == b'\'' || b == b'"' {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' {
+                    i += 1;
+                    i += next_char_len(bytes, i);
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                if bytes[i] == b'\n' {
+                    break;
+                }
+                i += next_char_len(bytes, i);
+            }
+            out.extend_from_slice(&bytes[start..i]);
+            continue;
+        }
+
+        if b == b'`' {
+            out.push(b);
+            i += 1;
+            scan_ts_template_body(bytes, &mut i, &mut out, &mut template_brace_depths, brace_depth);
+            continue;
+        }
+
+        if b == b'{' {
+            brace_depth += 1;
+            out.push(b);
+            i += 1;
+            continue;
+        }
+
+        if b == b'}' {
+            if template_brace_depths.last().copied() == Some(brace_depth) {
+                template_brace_depths.pop();
+                out.push(b);
+                i += 1;
+                scan_ts_template_body(bytes, &mut i, &mut out, &mut template_brace_depths, brace_depth);
+                continue;
+            }
+            brace_depth = brace_depth.saturating_sub(1);
+            out.push(b);
+            i += 1;
+            continue;
+        }
+
+        if b == b'/' && looks_like_ts_regex_start(&out) {
+            let start = i;
+            i += 1;
+            let mut in_class = false;
+            while i < len {
+                let c = bytes[i];
+                if c == b'\\' {
+                    i += 1;
+                    i += next_char_len(bytes, i);
+                    continue;
+                }
+                if c == b'\n' {
+                    break;
+                }
+                if c == b'[' {
+                    in_class = true;
+                } else if c == b']' {
+                    in_class = false;
+                } else if c == b'/' && !in_class {
+                    i += 1;
+                    while i < len && bytes[i].is_ascii_alphabetic() {
+                        i += 1;
+                    }
+                    break;
+                }
+                i += next_char_len(bytes, i);
+            }
+            out.extend_from_slice(&bytes[start..i]);
+            continue;
+        }
+
+        let step = next_char_len(bytes, i);
+        out.extend_from_slice(&bytes[i..i + step]);
+        i += step;
+    }
+
+    String::from_utf8(out).expect("TS comment stripper preserves valid UTF-8")
+}
+
+fn scan_ts_template_body(bytes: &[u8], i: &mut usize, out: &mut Vec<u8>, template_brace_depths: &mut Vec<usize>, brace_depth: usize) {
+    let len = bytes.len();
+    while *i < len {
+        let c = bytes[*i];
+        if c == b'\\' {
+            let start = *i;
+            let end = (*i + 1 + next_char_len(bytes, *i + 1)).min(len);
+            out.extend_from_slice(&bytes[start..end]);
+            *i = end;
+            continue;
+        }
+        if c == b'`' {
+            out.push(b'`');
+            *i += 1;
+            return;
+        }
+        if c == b'$' && bytes.get(*i + 1) == Some(&b'{') {
+            out.push(b'$');
+            out.push(b'{');
+            *i += 2;
+            template_brace_depths.push(brace_depth);
+            return;
+        }
+        let step = next_char_len(bytes, *i);
+        out.extend_from_slice(&bytes[*i..*i + step]);
+        *i += step;
+    }
+}
+
+fn looks_like_ts_regex_start(preceding: &[u8]) -> bool {
+    let mut idx = preceding.len();
+    while idx > 0 && preceding[idx - 1].is_ascii_whitespace() {
+        idx -= 1;
+    }
+    if idx == 0 {
+        return true;
+    }
+    let prev = preceding[idx - 1];
+    matches!(
+        prev,
+        b'(' | b'[' | b'{' | b',' | b';' | b':' | b'=' | b'!' | b'&' | b'|' | b'?' | b'~' | b'^' | b'+' | b'-' | b'*' | b'/'
+    ) || preceding[..idx].ends_with(b"return")
+        || preceding[..idx].ends_with(b"case")
+        || preceding[..idx].ends_with(b"throw")
+}
+
+/// Scans non-comment Rust string literals (`"..."`, `r#"..."#`, `b"..."`, `br#"..."#`) and returns `(byte_offset, inner_slice)`.
+pub fn scan_rust_string_literals_with_offsets(source: &str) -> Vec<(usize, &str)> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+
+    while i < len {
+        let ch = bytes[i];
+        let next = bytes.get(i + 1).copied();
+
+        if ch == b'/' && next == Some(b'/') {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && next == Some(b'*') {
+            i += 2;
+            let mut depth = 1usize;
+            while i < len && depth > 0 {
+                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += next_char_len(bytes, i);
+                }
+            }
+            continue;
+        }
+        if ch == b'\'' {
+            if next == Some(b'\\') {
+                i += 2;
+                while i < len && bytes[i] != b'\'' && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                if i < len && bytes[i] == b'\'' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes.get(i + 2) == Some(&b'\'') {
+                i += 3;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        let prev_is_ident = i > 0 && is_ident_char(bytes[i - 1]);
+        if !prev_is_ident && ((ch == b'r' && (next == Some(b'"') || next == Some(b'#'))) || (ch == b'b' && next == Some(b'r'))) {
+            let prefix_len = if ch == b'b' { 2 } else { 1 };
+            let mut j = i + prefix_len;
+            while j < len && bytes[j] == b'#' {
+                j += 1;
+            }
+            if j < len && bytes[j] == b'"' {
+                let hashes = j - (i + prefix_len);
+                let content_start = j + 1;
+                let mut k = content_start;
+                while k < len {
+                    if bytes[k] == b'"' {
+                        let mut h = 0usize;
+                        while h < hashes && bytes.get(k + 1 + h) == Some(&b'#') {
+                            h += 1;
+                        }
+                        if h == hashes {
+                            out.push((i, &source[content_start..k]));
+                            i = k + 1 + hashes;
+                            break;
+                        }
+                    }
+                    k += 1;
+                }
+                if k >= len {
+                    break;
+                }
+                continue;
+            }
+        }
+        if ch == b'"' || (!prev_is_ident && ch == b'b' && next == Some(b'"')) {
+            let start = i;
+            let content_start = if ch == b'b' { i + 2 } else { i + 1 };
+            let mut j = content_start;
+            while j < len {
+                if bytes[j] == b'\\' {
+                    j = (j + 2).min(len);
+                    continue;
+                }
+                if bytes[j] == b'"' {
+                    out.push((start, &source[content_start..j]));
+                    j += 1;
+                    break;
+                }
+                j += 1;
+            }
+            i = j;
+            continue;
+        }
+        i += next_char_len(bytes, i);
+    }
+
+    out
 }
 
 fn split_top_level_commas(expr: &str) -> Vec<&str> {

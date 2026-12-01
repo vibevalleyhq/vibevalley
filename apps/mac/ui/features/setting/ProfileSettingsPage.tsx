@@ -57,10 +57,10 @@ function ProfileForm(props: { status: SettingsStatus }) {
   const tagline = signal(untracked(saved).tagline);
   const avatarAttachmentId = signal(untracked(saved).avatarAttachmentId);
   const avatarPreset = signal(untracked(saved).avatarPreset);
-  const uploading = signal(false);
   const gridWidth = signal(0);
   const error = signal<string | undefined>(undefined);
   const act = createAct((reason) => error.set(reason));
+  const uploading = act.busy;
 
   const previewProfile = computed<UserProfile>(() => {
     const out: UserProfile = {};
@@ -114,10 +114,9 @@ function ProfileForm(props: { status: SettingsStatus }) {
   };
 
   const uploadAvatar = async () => {
-    if (!host.available() || uploading() || act.busy()) return;
+    if (!host.available() || act.busy()) return;
     error.set(undefined);
-    uploading.set(true);
-    try {
+    await act.run(async () => {
       const picked = await api.host.pickFile();
       if (picked === null) return;
       const uploaded = await importLocalAttachment(picked.path, {
@@ -125,12 +124,8 @@ function ProfileForm(props: { status: SettingsStatus }) {
         mime: picked.type,
       });
       avatarAttachmentId.set(uploaded.id);
-    } catch (err) {
-      error.set(reasonOf(err));
-    } finally {
-      uploading.set(false);
-    }
-    commit();
+      commit();
+    });
   };
 
   return (

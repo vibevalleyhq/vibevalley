@@ -14,8 +14,6 @@ import { setCoreBridgeForTest } from "../../../infra/rich";
 import {
   addTableColumn,
   addTableRow,
-  appendChildToToggle,
-  applyWikilinkReplacement,
   buildChartSpecJson,
   buildVisualReviewBaseDocument,
   computeDocMutationOps,
@@ -39,11 +37,8 @@ import {
   extractTocEntries,
   filterSlashCommands,
   formatWikilinkToken,
-  hasInlineRichTokens,
   insertBlockAfter,
   insertTableRowAt,
-  isCaretOnFirstLine,
-  isCaretOnLastLine,
   isTurnIntoActive,
   LocalDocUndoStack,
   matchMarkdownInputRule,
@@ -74,8 +69,6 @@ import {
   updateColumnWidthRatios,
   updateTableCell,
   updateTableHeader,
-  wrapInlineMarkdown,
-  wrapInlineMarkdownSelection,
 } from "./docOps";
 import { groupInlineDisplayRuns } from "./InlineRichText";
 import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveNoteMediaSrcSync } from "./resolveMediaSrc";
@@ -186,7 +179,6 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     expect(wiki).toEqual({ mode: "wikilink", query: "arch", startIndex: 4 });
     const token = formatWikilinkToken("note", "n1", "Architecture");
     expect(token).toBe("[[note:n1|Architecture]]");
-    expect(applyWikilinkReplacement("See [[arch", wiki!.startIndex, token)).toBe("See [[note:n1|Architecture]] ");
 
     expect(detectWikilinkTrigger("![[base")).toEqual({ mode: "embed", query: "base", startIndex: 0 });
     expect(detectWikilinkTrigger("Fix #42")).toEqual({ mode: "issue", query: "42", startIndex: 4 });
@@ -210,8 +202,6 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
       { kind: "pill", segment: { kind: "issueNumber", number: 42 }, trailingPunct: "。" },
     ]);
 
-    expect(hasInlineRichTokens("plain text")).toBe(false);
-    expect(hasInlineRichTokens("unified **Block Doc** and `bg-page`")).toBe(true);
     expect(parseInlineMarkdownRuns("统一 **Block Doc** 与 `bg-page` 及 ~~旧版~~")).toEqual([
       { kind: "plain", value: "统一 " },
       { kind: "bold", value: "Block Doc" },
@@ -225,34 +215,10 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     const activeTurnInto = TURN_INTO_OPTIONS.filter((opt) => isTurnIntoActive(h2, opt)).map((o) => o.key);
     expect(activeTurnInto).toEqual(["heading-2"]);
 
-    expect(wrapInlineMarkdown("hello", "**")).toBe("**hello**");
-    expect(wrapInlineMarkdown("**hello**", "**")).toBe("hello");
     expect(neighborBlockId([{ id: "a", type: "prose", text: "" }, h2], "h2", "prev")).toBe("a");
   });
 
-  test("supports selection-aware inline formatting, mid-text triggers, split at caret, merge backward, and inline offset estimation", () => {
-    // Selection-aware wrap & unwrap
-    expect(wrapInlineMarkdownSelection("Hello world!", "**", 6, 11)).toEqual({
-      text: "Hello **world**!",
-      start: 8,
-      end: 13,
-    });
-    expect(wrapInlineMarkdownSelection("Hello **world**!", "**", 8, 13)).toEqual({
-      text: "Hello world!",
-      start: 6,
-      end: 11,
-    });
-    expect(wrapInlineMarkdownSelection("alpha beta gamma", "`", 8, 8)).toEqual({
-      text: "alpha `beta` gamma",
-      start: 9,
-      end: 9,
-    });
-    expect(wrapInlineMarkdownSelection("alpha `beta` gamma", "`", 9, 9)).toEqual({
-      text: "alpha beta gamma",
-      start: 8,
-      end: 8,
-    });
-
+  test("supports mid-text triggers, split at caret, merge backward, and inline offset estimation", () => {
     // Mid-text slash & wikilink triggers preserve suffix after caret
     const midSlash = detectSlashTrigger("Before /cal after", 11);
     expect(midSlash).toEqual({ query: "cal", triggerIndex: 7 });
@@ -260,14 +226,6 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
 
     const midWiki = detectWikilinkTrigger("Read [[spec before shipping", 11);
     expect(midWiki).toEqual({ mode: "wikilink", query: "spec", startIndex: 5 });
-    const token = formatWikilinkToken("note", "n1", "Spec");
-    expect(applyWikilinkReplacement("Read [[spec before shipping", midWiki!.startIndex, token, 11)).toBe("Read [[note:n1|Spec]] before shipping");
-
-    // Caret line boundary checks
-    expect(isCaretOnFirstLine("line1\nline2", 3)).toBe(true);
-    expect(isCaretOnFirstLine("line1\nline2", 7)).toBe(false);
-    expect(isCaretOnLastLine("line1\nline2", 3)).toBe(false);
-    expect(isCaretOnLastLine("line1\nline2", 7)).toBe(true);
 
     // Split prose, heading, and todo at arbitrary selection
     const initial: DocBlock[] = [
@@ -337,21 +295,17 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
       { id: "h3", type: "heading", level: 3, text: "Deep Heading" },
     ];
 
-    const withChild = appendChildToToggle(tree, "tg1", { id: "p_child", type: "prose", text: "Added child" });
-    expect(withChild[1]?.collapsed).toBe(false);
-    expect(withChild[1]?.children?.length).toBe(2);
-
-    expect(extractTocEntries(withChild, 2)).toEqual([
+    expect(extractTocEntries(tree, 2)).toEqual([
       { blockId: "h1", level: 1, text: "Intro" },
       { blockId: "h2", level: 2, text: "Nested Heading" },
     ]);
-    expect(extractTocEntries(withChild, 3).length).toBe(3);
+    expect(extractTocEntries(tree, 3).length).toBe(3);
 
-    const stats = computeDocStats(withChild);
-    expect(stats.blockCount).toBe(6);
+    const stats = computeDocStats(tree);
+    expect(stats.blockCount).toBe(5);
     expect(stats.slideCount).toBe(2);
-    expect(stats.wordCount).toBeGreaterThanOrEqual(8);
-    expect(computeSlideIndices(withChild).get("pb1")).toBe(2);
+    expect(stats.wordCount).toBeGreaterThanOrEqual(6);
+    expect(computeSlideIndices(tree).get("pb1")).toBe(2);
 
     const inserted = insertBlockAfter(tree, "h2", { id: "p_after", type: "prose", text: "After nested" });
     expect(inserted[1]?.children?.map((c) => c.id)).toEqual(["h2", "p_after"]);

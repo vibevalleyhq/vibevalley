@@ -33,20 +33,20 @@ fn graded_issue(
         orchestrator_listens: false,
         ..vibevalley_server::Config::under(home.path())
     };
-    config.tool_permissions.overrides.insert(
-        "vibevalley__issue_report".into(),
-        vibevalley_runtime::agent::extensions::governance::Policy::AlwaysAllow,
-    );
-    let server = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(config)).unwrap();
+    config
+        .tool_permissions
+        .overrides
+        .insert("vibevalley__issue_report".into(), vibevalley_agent::extensions::governance::Policy::AlwaysAllow);
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config)).unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     server.set_mcp_url(format!("{}/mcp", listener.url()));
     let user = |op: &str, req| via_http(&listener, op, req);
     user("repo.create", json!({"name":"r"}));
     user("note.create", json!({"title":"unrelated note private marker","noteType":"doc"}));
-    let mut helper = vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.name = "Checked".into();
     helper.runtime = "vibevalley".into();
-    vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let issue = user(
         "issue.create",
         json!({"title":"Deliver the requested file","description":"Local grading example","agent":"Checked","repo":"r","criteria":criteria}),
@@ -100,11 +100,11 @@ fn regression_issue_criteria_grade_the_builtin_worker_with_only_its_own_delivery
     }
     assert!(json!(requests[3].messages).to_string().contains("use the required content"));
     drop(requests);
-    let runs = vibevalley_runtime::rt::block_on(s.test_internals().board.runs_async(&id)).unwrap();
+    let runs = vibevalley_kit::rt::block_on(s.test_internals().board.runs_async(&id)).unwrap();
     assert_eq!(runs.len(), 1);
     let work = std::path::PathBuf::from(crate::support::board_session(s.test_internals().board, &run.session).unwrap().cwd.unwrap());
     assert_eq!(std::fs::read_to_string(work.join("graded.txt")).unwrap(), "required-content");
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn regression_failed_rubric_limit_identifies_what_the_user_must_review() {
     assert_eq!(model.seen.lock().unwrap().len(), 6);
     assert_eq!(run.outcome, Some(vibevalley_protocol::Outcome::Failed), "{run:?}");
     assert!(run.summary.contains("missing receipt"), "{run:?}");
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -147,5 +147,5 @@ fn regression_worker_question_waits_for_user_before_grading() {
             .any(|m| m.role == Role::Tool && m.tool_call_id.as_deref() == Some("ask"))
     );
     drop(requests);
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }

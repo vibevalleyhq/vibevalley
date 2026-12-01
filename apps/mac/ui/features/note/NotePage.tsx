@@ -58,7 +58,7 @@ type NoteChat = (props: {
 }) => JSX.Element;
 
 const menuPopupClass = `min-w-48 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
-const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+import { menuRowClass } from "../../design/MenuRow";
 const menuSeparatorClass = "my-1 h-px bg-line";
 
 function NoteSkeleton() {
@@ -462,7 +462,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 </View>
               }
             >
-              <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuItemClass}>
+              <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuRowClass}>
                 <Icon name={showFiles() ? "show" : "folder"} size={14} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-sm text-ink">{showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
               </MenuItem>
@@ -470,7 +470,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <MenuItem
                   testID="note-open-presenter"
                   onSelect={() => router.navigate(presenterHref({ id: props.note.id, version: effectiveVersion() }))}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="present" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">
@@ -478,11 +478,11 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                   </Text>
                 </MenuItem>
               </If>
-              <MenuItem testID="note-save-version" onSelect={() => saveVersion()} class={menuItemClass}>
+              <MenuItem testID="note-save-version" onSelect={() => saveVersion()} class={menuRowClass}>
                 <Icon name="check" size={14} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.edit.save")}</Text>
               </MenuItem>
-              <MenuItem testID="note-pin" onSelect={() => togglePinned(`note:${props.note.id}`)} class={menuItemClass}>
+              <MenuItem testID="note-pin" onSelect={() => togglePinned(`note:${props.note.id}`)} class={menuRowClass}>
                 <Icon name="pin" size={14} tone={pinned() ? "wheat" : "muted"} />
                 <Text class="min-w-0 flex-1 truncate text-sm text-ink">{pinned() ? t("web.library.content.unpin") : t("web.library.content.pin")}</Text>
               </MenuItem>
@@ -492,7 +492,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                   <MenuItem
                     testID="note-export"
                     onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
-                    class={menuItemClass}
+                    class={menuRowClass}
                   >
                     <Icon name="download" size={14} tone="muted" />
                     <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.exportArtifact")}</Text>
@@ -502,7 +502,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <MenuItem
                   testID="note-export-pdf-doc"
                   onSelect={() => void exportNotePdf(props.note, "doc", { version: effectiveVersion() }).catch((e) => toast(reasonOf(e), "bad"))}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="pdf" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfDoc")}</Text>
@@ -512,7 +512,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                   onSelect={() =>
                     void exportNotePdf(props.note, "slides", { version: effectiveVersion(), includeSpeakerNotes: true }).catch((e) => toast(reasonOf(e), "bad"))
                   }
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="presenter" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.pdfSlides")}</Text>
@@ -520,7 +520,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <MenuItem
                   testID="note-export-html"
                   onSelect={() => void exportNoteHtml(props.note, { version: effectiveVersion() }).catch((e) => toast(reasonOf(e), "bad"))}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="web" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.html")}</Text>
@@ -528,7 +528,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <MenuItem
                   testID="note-export"
                   onSelect={() => void exportNoteDirectory(props.note, effectiveVersion()).catch((e) => toast(reasonOf(e), "bad"))}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="download" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.markdown")}</Text>
@@ -536,18 +536,18 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <MenuItem
                   testID="note-export-png"
                   onSelect={() => void exportNoteLongPng(props.note).catch((e) => toast(reasonOf(e), "bad"))}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="image" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.note.export.longPng")}</Text>
                 </MenuItem>
               </If>
-              <MenuItem testID="note-issue" onSelect={() => createLinkedIssue()} class={menuItemClass}>
+              <MenuItem testID="note-issue" onSelect={() => createLinkedIssue()} class={menuRowClass}>
                 <Icon name="issues" size={14} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-sm text-ink">{t("web.library.content.turnIntoIssue")}</Text>
               </MenuItem>
               <If when={currentHost().applet !== undefined}>
-                <MenuItem testID="note-manage-applet" onSelect={() => appletOpen.set(true)} class={menuItemClass}>
+                <MenuItem testID="note-manage-applet" onSelect={() => appletOpen.set(true)} class={menuRowClass}>
                   <Icon name="devices" size={14} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-sm text-ink">
                     {installedApplet() ? t("web.note.applet.manageApp") : t("web.note.applet.button")}

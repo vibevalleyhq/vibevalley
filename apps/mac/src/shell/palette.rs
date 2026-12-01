@@ -4,7 +4,8 @@ use vibevalley_protocol::host_frames;
 use gpui::{App, AppContext as _, Context, Focusable, Window};
 use serde_json::Map;
 use vibevalley_files::SearchOptions;
-use vibevalley_protocol::{Issue, IssueStageKind, IssueStatus};
+use vibevalley_protocol::{BoardSlice, Issue, IssueStageKind, IssueStatus};
+use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::Axis;
 
 use crate::hosted::frames::{self, PaletteMode};
@@ -235,7 +236,7 @@ impl Shell {
     fn next_reviewable_issue_route(&self, cx: &App) -> String {
         let board = cx
             .try_global::<BridgeHub>()
-            .and_then(|hub| hub.0.server().subscribe_board_typed())
+            .and_then(|hub| hub.0.server().subscribe_typed::<BoardSlice>())
             .map(|rx| rx.borrow().clone());
         let issues = board.as_deref().map_or(&[][..], |b| b.issues.as_slice());
         match next_reviewable_issue_id(issues, self.chrome.last_route.as_deref()) {

@@ -5,8 +5,16 @@ import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import type { VdpDriver } from "../release/vdp-client.ts";
-import { defineScenario, renderScenarioGalleryHtml, runScenarios, type VdpRpcTransport, type VdpScenarioContext, writeScenarioArtifacts } from "./dsl.ts";
+import {
+  type VdpDriver,
+  defineScenario,
+  renderScenarioGalleryHtml,
+  runScenarios,
+  type VdpRpcTransport,
+  type VdpScenarioContext,
+  writeScenarioArtifacts,
+} from "@vibevalley/vdp";
+
 import { parseVdpRunArgs, resolveRequestedScenarios, summarizeRunMemory } from "./run.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 import { createLeaksScenario } from "./scenarios/leaks.ts";

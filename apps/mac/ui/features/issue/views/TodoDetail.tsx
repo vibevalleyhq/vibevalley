@@ -21,6 +21,7 @@ import { Button } from "../../../design/Button";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { menuRowClass } from "../../../design/MenuRow";
 import { motionClass } from "../../../design/motion";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
@@ -830,11 +831,7 @@ function ReopenControl(props: { targets: readonly IssueStatus[]; busy: boolean; 
         >
           <Each of={props.targets} key={(s) => s}>
             {(status) => (
-              <MenuItem
-                testID={`todo-reopen-${status()}`}
-                onSelect={() => props.onReopen(status())}
-                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-              >
+              <MenuItem testID={`todo-reopen-${status()}`} onSelect={() => props.onReopen(status())} class={menuRowClass}>
                 <StatusMark status={status()} size={13} />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.issue.todo.reopenTo", { status: t(`shared.status.${status()}`) })}</Text>
               </MenuItem>

@@ -240,7 +240,7 @@ export function IssuesToolbar(props: {
   );
 
   const shortcutsButton = () => (
-    <IconButton testid="issue-shortcuts-open" icon="command" size={14} label={`${t("web.issue.shortcuts.title")} (?)`} onClick={props.onShortcuts} />
+    <IconButton testid="issue-shortcuts-open" icon="command" size={14} label={`${t("web.base.shortcuts.title")} (?)`} onClick={props.onShortcuts} />
   );
 
   const newButton = () => (

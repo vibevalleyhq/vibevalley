@@ -1,4 +1,6 @@
 import { t } from "@vibevalley/i18n";
+
+export { since } from "../../infra/base/format";
 import { dayMs } from "@vibevalley/protocol";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -93,18 +95,6 @@ export function recencyOf(last: number | undefined, now: number): Recency {
 }
 
 export const recencyText = (r: Recency) => t(`web.repo.recency.${r}`);
-
-export function since(at: number, now: number) {
-  const minutes = Math.max(0, (now - at) / 60000);
-  if (minutes < 2) return t("web.base.time.justNow");
-  if (minutes < 60) return t("web.base.time.minutesAgo", { m: Math.round(minutes) });
-  const hours = minutes / 60;
-  if (hours < 24) return t("web.base.time.hoursAgo", { h: Math.round(hours) });
-  const days = hours / 24;
-  if (days < 45) return t("web.base.time.daysAgo", { d: Math.round(days) });
-  if (days < 365) return t("web.base.time.monthsAgo", { m: Math.round(days / 30) });
-  return t("web.base.time.yearsAgo", { y: (days / 365).toFixed(1) });
-}
 
 export const dateText = (at: number) => {
   const d = new Date(Math.round(at));

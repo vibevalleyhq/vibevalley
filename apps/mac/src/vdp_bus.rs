@@ -7,7 +7,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -371,14 +370,6 @@ pub(crate) async fn inspect_hosted_views_at(
 // HostOp::VdpCall loopback client proxy (for DevToolsApp remote attachment)
 // ---------------------------------------------------------------------------
 
-fn is_loopback_host(host: &str) -> bool {
-    let trimmed = host.trim_matches(['[', ']']);
-    if trimmed.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    trimmed.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
-}
-
 pub(crate) fn resolve_loopback_ws_url(req: &HostVdpCallPayload) -> Result<String, String> {
     let base = if let Some(ws_url) = req.ws_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let parsed = url::Url::parse(ws_url).map_err(|e| format!("invalid wsUrl: {e}"))?;
@@ -386,7 +377,7 @@ pub(crate) fn resolve_loopback_ws_url(req: &HostVdpCallPayload) -> Result<String
             return Err("vdpCall only permits loopback ws:// URLs".into());
         }
         let host = parsed.host_str().ok_or_else(|| "wsUrl missing host".to_string())?;
-        if !is_loopback_host(host) {
+        if !vibevalley_kit::net::is_loopback_host(host) {
             return Err(format!("vdpCall refused non-loopback host {host:?}"));
         }
         parsed

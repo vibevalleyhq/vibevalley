@@ -576,10 +576,10 @@ async fn fetch_models_for_adapter_async(
             let output_price_usd = parse_price_per_million(m.pointer("/pricing/completion"));
             if input_price_usd.is_some() || output_price_usd.is_some() {
                 let cache_read = parse_price_per_million(m.pointer("/pricing/input_cache_read")).unwrap_or(0.0);
-                vibevalley_runtime::agent::ai::models::register_dynamic_price(
+                vibevalley_agent::ai::models::register_dynamic_price(
                     id,
                     context_window.and_then(|w| usize::try_from(w).ok()),
-                    vibevalley_runtime::agent::ai::models::Price {
+                    vibevalley_agent::ai::models::Price {
                         input: input_price_usd.unwrap_or(0.0),
                         output: output_price_usd.unwrap_or(0.0),
                         cache_read,

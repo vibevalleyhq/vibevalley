@@ -300,7 +300,7 @@ impl FakeServer {
 }
 
 impl Server for FakeServer {
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
         Box::pin(async move { self.call_with_sync(&ctx, &op, payload) })
     }
 
@@ -334,7 +334,7 @@ impl Server for FakeServer {
         Some(self.live.subscribe())
     }
 
-    fn subscribe_with_async(
+    fn subscribe_with_raw(
         self: Arc<Self>,
         _ctx: CallerContext,
         name: String,

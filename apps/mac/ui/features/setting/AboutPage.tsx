@@ -1,13 +1,13 @@
-import { Clipboard, Text, View } from "nsh";
+import { Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
+import { useCopy } from "../../design/copy";
 import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
 import { IconButton } from "../../design/IconButton";
 import { Quiet } from "../../design/layout";
 import { PathText } from "../../design/PathText";
 import { Tag } from "../../design/Tag";
-import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
 import { currentHost } from "../../infra/host";
 import { ready, useSettings } from "../../infra/query";
@@ -16,21 +16,13 @@ import { CommandLineRow, UpdateRow, useCommandLine } from "./UpdateRow";
 
 function PathRow(props: { label: string; hint: string; path: string; last?: boolean }) {
   const reveal = currentHost().reveal;
+  const { copy } = useCopy({ toast: t("web.setting.about.copied") });
   return (
     <SettingRow label={props.label} hint={props.hint} last={props.last}>
       <View class="max-w-72 min-w-0 flex-row rounded-md border border-line bg-side px-2 py-0.5">
         <PathText path={props.path} />
       </View>
-      <IconButton
-        icon="copy"
-        label={t("web.setting.about.copy")}
-        onClick={() =>
-          void Clipboard.writeText(props.path).then(
-            () => toast(t("web.setting.about.copied")),
-            () => undefined,
-          )
-        }
-      />
+      <IconButton icon="copy" label={t("web.setting.about.copy")} onClick={() => copy(props.path)} />
       <If when={reveal}>{(r) => <IconButton icon="open" label={t("web.setting.about.reveal")} onClick={() => r()(props.path)} />}</If>
     </SettingRow>
   );

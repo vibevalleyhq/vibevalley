@@ -1,6 +1,6 @@
-import { type ProviderVoiceRequest, VibeValleyApiError } from "@vibevalley/protocol";
+import { isRetryableError, type ProviderVoiceRequest } from "@vibevalley/protocol";
 
-import { api, ApiConnectionError } from "./api";
+import { api } from "./api";
 import type { SlicesSource } from "./frame";
 import { defineQuery, type QueryClient } from "./query/cache";
 import { useQuery } from "./query/solid";
@@ -9,8 +9,7 @@ export { QueryProvider, ready, useQuery, useQueryClient, type QueryResult } from
 
 export const retryRead = {
   retry: 1,
-  retryWhen: (error: unknown) =>
-    error instanceof ApiConnectionError || error instanceof TypeError || (error instanceof VibeValleyApiError && error.status >= 500),
+  retryWhen: isRetryableError,
 };
 export function refetchOnRelink(source: SlicesSource, client: QueryClient) {
   let was = source.link();

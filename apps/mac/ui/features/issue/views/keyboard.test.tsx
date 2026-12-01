@@ -27,14 +27,14 @@ test("the board's keys are listed on ? and behind the toolbar's keyboard button"
   await fake.pumpUntil(app, () => app.count("id:issue-card") > 0);
 
   await app.keyboard.press("shift+/");
-  await fake.pumpUntil(app, () => app.count("id:issue-shortcuts") === 1);
-  expect(app.count("id:issue-shortcut-row")).toBe(8);
-  expect(app.texts()).toContain(t("web.issue.shortcuts.next"));
+  await fake.pumpUntil(app, () => app.count("id:shortcuts") === 1);
+  expect(app.texts()).toContain(t("web.base.shortcuts.place.issues"));
+  expect(app.texts()).toContain(t("web.base.shortcuts.say.issueNext"));
   await app.keyboard.press("escape");
-  await fake.pumpUntil(app, () => app.count("id:issue-shortcuts") === 0);
+  await fake.pumpUntil(app, () => app.count("id:shortcuts") === 0);
 
   await app.press("id:issue-shortcuts-open");
-  await fake.pumpUntil(app, () => app.count("id:issue-shortcuts") === 1);
+  await fake.pumpUntil(app, () => app.count("id:shortcuts") === 1);
 });
 
 test("a link asking for the list view switches the board to it and drops the ask from the address", async () => {

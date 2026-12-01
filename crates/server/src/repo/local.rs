@@ -27,7 +27,7 @@ const GITIGNORE: &str = "node_modules/\ndist/\nbuild/\n.env\n.env.*\n!.env.examp
 const MOUNTS_FILE: &str = ".mounts.json";
 
 pub(super) fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::RepoRefused, text)
+    crate::context::refused(BizCode::RepoRefused, text)
 }
 
 /// `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`.

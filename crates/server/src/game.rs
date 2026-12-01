@@ -735,7 +735,7 @@ impl Game {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use vibevalley_core::{ManualClock, SharedClock};
+    use vibevalley_kit::core::time::{ManualClock, SharedClock};
     use vibevalley_protocol::{ExecutionPolicy, Phase, PhaseWorking, SessionAction, SessionController, SessionPermissionMode};
 
     use super::*;
@@ -810,7 +810,7 @@ mod tests {
     #[tokio::test]
     async fn workspace_sessions_are_filtered_from_station_agents_streak_and_full_house() {
         let home = tempfile::tempdir().unwrap();
-        let ctx = test_context(home.path(), vibevalley_core::system_clock()).await;
+        let ctx = test_context(home.path(), vibevalley_kit::core::time::system_clock()).await;
         let repo = Repo::open_async(home.path(), 2).await.unwrap();
         let game = Game::open_async(home.path(), ctx.clone(), repo).await;
 

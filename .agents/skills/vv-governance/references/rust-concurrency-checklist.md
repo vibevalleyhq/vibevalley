@@ -25,7 +25,7 @@
 ## 4. 虚拟时钟与确定性生命周期（`start_paused`、`ManualClock`、`close_async`）
 
 - [ ] **异步定时测试禁睡墙钟**：涉及超时、退避、重试、心跳或节流的异步测试必须使用 `#[tokio::test(start_paused = true)]` + `tokio::time::advance(...)` + `tokio::task::yield_now().await`（参考 `crates/kit/src/rt/runtime.rs`、`crates/server/src/router.rs`、`crates/server/src/context/outbox.rs`），不得依赖真实毫秒睡眠。
-- [ ] **业务时钟注入 `ManualClock`**：调度、巡查、过期窗口等逻辑必须经 `Arc<dyn Clock>` 读取时间，测试注入 `ManualClock`（`crates/core/src/clock.rs`），禁止直读 `SystemTime::now()`。
+- [ ] **业务时钟注入 `ManualClock`**：调度、巡查、过期窗口等逻辑必须经 `Arc<dyn Clock>` 读取时间，测试注入 `ManualClock`（`crates/kit/src/core/time/mod.rs`），禁止直读 `SystemTime::now()`。
 - [ ] **生命周期关闭可瞬时排空**：启动了后台任务的 `Hub`、`EventBus`、`Remote` 等组件测试，收尾必须显式 `.await` `close_async()`，并验证在虚拟时钟下瞬时完成、无泄漏任务。
 
 ## 5. `loom` 并发状态机内核（`preemption_bound`、`--features loom`）

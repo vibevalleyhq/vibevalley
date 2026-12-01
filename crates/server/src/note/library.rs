@@ -22,11 +22,11 @@ const LIST_MAX: u64 = 500;
 const DOWNLOAD: Duration = Duration::from_secs(60);
 
 fn refused(text: impl Into<String>) -> ApiError {
-    ApiError::new(BizCode::LibraryRefused, text.into())
+    crate::context::refused(BizCode::LibraryRefused, text)
 }
 
 fn db_failed(e: DbError) -> ApiError {
-    ApiError::new(BizCode::InternalError, format!("library: {e}"))
+    crate::context::internal_ctx("library", e)
 }
 
 /// Who puts a file into the library: the user (existing attachment upload only)
@@ -345,7 +345,7 @@ mod tests {
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service)),
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));

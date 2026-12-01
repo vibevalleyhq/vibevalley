@@ -2,7 +2,8 @@ import { deflateSync } from "node:zlib";
 
 import { z } from "zod";
 
-import type { VdpRpcTransport, VdpScenarioContext } from "../dsl.ts";
+import type { VdpRpcTransport, VdpScenarioContext } from "@vibevalley/vdp";
+
 import { seedWorkspaceCore } from "./workspace.ts";
 
 function crc32(buf: Uint8Array): number {

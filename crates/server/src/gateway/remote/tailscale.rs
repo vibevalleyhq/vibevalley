@@ -77,9 +77,7 @@ pub fn parse_status_json(raw: &str) -> Result<TailscaleInfo, serde_json::Error> 
 async fn run_tailscale_status_async(bin: &str) -> Option<String> {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.args(["status", "--json"]);
-    let output = vibevalley_runtime::oar::run_output_with_timeout(cmd, PROBE_TIMEOUT, Some(MAX_OUTPUT_BYTES))
-        .await
-        .ok()?;
+    let output = vibevalley_oar::run_output_with_timeout(cmd, PROBE_TIMEOUT, Some(MAX_OUTPUT_BYTES)).await.ok()?;
     output.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 

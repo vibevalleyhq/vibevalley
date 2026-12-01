@@ -34,7 +34,7 @@ use super::library::{AddedBy, Library};
 use super::media::{Media, MediaAnnouncement};
 use super::{NOTE_USER_ORIGIN, is_user_actor};
 use crate::context::api::{CallerContext, media::SharedSpeechStreams};
-use crate::context::{Context, LookIn, missing};
+use crate::context::{ApiResultExt as _, Context, LookIn, missing};
 use crate::service::DbError;
 use crate::service::note::{NewNote, NewVersion, NoteRow, StoredSuggestion, VersionRow};
 use crate::setting::Setting;
@@ -44,11 +44,11 @@ const TITLE_MAX: usize = 200;
 const LIST_LIMIT: i64 = 500;
 
 pub(super) fn refused(text: impl Into<String>) -> ApiError {
-    ApiError::new(BizCode::NoteRefused, text.into())
+    crate::context::refused(BizCode::NoteRefused, text)
 }
 
 pub(super) fn q(e: impl std::fmt::Display) -> ApiError {
-    ApiError::new(BizCode::InternalError, format!("note: {e}"))
+    crate::context::internal_ctx("note", e)
 }
 
 pub(super) fn note_type_of(raw: &str) -> Result<NoteType, ApiError> {
@@ -335,9 +335,7 @@ impl Manager {
                 }),
                 at,
             };
-            let frontiers = doc
-                .commit(&meta)
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+            let frontiers = doc.commit(&meta).internal_ctx("collab commit")?;
             let frontiers_b64 = encode_frontiers(&frontiers);
             let doc_bytes = export_doc_snapshot(&doc)?;
             let new_seq = row.seq + 1;
@@ -517,9 +515,7 @@ impl Manager {
         let meta = commit_meta_for_maker(maker, req.note.clone().or_else(|| Some(format!("Create {title}"))), at);
         let doc = vibevalley_core::collab::CollabDoc::new();
         ingest_files_into_doc(&doc, &raw_files, &HashSet::new())?;
-        let frontiers = doc
-            .commit(&meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+        let frontiers = doc.commit(&meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = export_doc_snapshot(&doc)?;
 
@@ -989,9 +985,7 @@ impl Manager {
         if req.summary.is_some() {
             effective_meta.summary = req.summary.clone();
         }
-        let frontiers = doc
-            .commit(&effective_meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+        let frontiers = doc.commit(&effective_meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = export_doc_snapshot(&doc)?;
         let new_seq = row.seq + 1;
@@ -1079,9 +1073,7 @@ impl Manager {
         if req.summary.is_some() {
             effective_meta.summary = req.summary.clone();
         }
-        let frontiers = doc
-            .commit(&effective_meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+        let frontiers = doc.commit(&effective_meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = export_doc_snapshot(&doc)?;
         let new_seq = row.seq + 1;

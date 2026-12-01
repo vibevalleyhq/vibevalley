@@ -3,11 +3,11 @@
 use vibevalley_core::collab::encode_frontiers;
 use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
 use vibevalley_protocol::{
-    ApiError, BizCode, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,
-    NoteType,
+    ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteType,
 };
 
 use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, note_type_of, q, refused};
+use crate::context::ApiResultExt as _;
 use crate::context::api::CallerContext;
 use crate::service::DbError;
 
@@ -93,9 +93,7 @@ impl Manager {
             && let Ok(text) = std::str::from_utf8(bytes)
             && let Ok(parsed) = parse_doc_document(text)
         {
-            collab_doc
-                .sync_doc_blocks(&parsed.blocks)
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab seed doc blocks: {e}")))?;
+            collab_doc.sync_doc_blocks(&parsed.blocks).internal_ctx("collab seed doc blocks")?;
         }
 
         collab_doc.apply_doc_ops(&req.ops).map_err(|e| refused(format!("doc applyOps: {e}")))?;
@@ -132,9 +130,7 @@ impl Manager {
         if let Some(origin_override) = req.origin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             meta.origin = origin_override.to_owned();
         }
-        let frontiers = collab_doc
-            .commit(&meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+        let frontiers = collab_doc.commit(&meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = super::collab::export_doc_snapshot(&collab_doc)?;
         let new_seq = row.seq + 1;

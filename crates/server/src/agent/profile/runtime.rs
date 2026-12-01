@@ -16,14 +16,14 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
+use vibevalley_machine::{MachineRegistry, MachineStatus as RtMachineStatus};
+use vibevalley_oar::mcp_install::HostMcpTransport;
+use vibevalley_oar::{HostMcpServer, Registry, Runtime};
 use vibevalley_protocol::{
     Agent, AgentProblem, AgentProblemLevel, ApiError, BizCode, Installation, InstallationAvailable, InstallationChecking, InstallationNotFound,
     InstallationUnsupported, InventoryEntry, JsNumber, LOCAL_MACHINE_ID, McpHostId, McpServerEntry, McpServerTransportKind, Missing, ModelEntry, NoticeLevel,
     RuntimeInfo, RuntimeRef, RuntimeSettings, Via,
 };
-use vibevalley_runtime::machine::{MachineRegistry, MachineStatus as RtMachineStatus};
-use vibevalley_runtime::oar::mcp_install::HostMcpTransport;
-use vibevalley_runtime::oar::{HostMcpServer, Registry, Runtime};
 
 use super::preset::{
     Candidate, agent_problems, choose_agent, money_stop, preset_of, quota_of, runtime_ids, runtime_label, runtime_reports_model_efforts, session_options,
@@ -36,7 +36,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const PROBE_CONCURRENCY: usize = 4;
 
 fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::RuntimeRefused, text)
+    crate::context::refused(BizCode::RuntimeRefused, text)
 }
 
 /// What a session on a profile is opened with (`Resolved`).
@@ -192,14 +192,14 @@ fn inventory_entry_from_mcp_entry(server: &McpServerEntry) -> InventoryEntry {
 }
 
 /// `fromOar`: oar's account usage as VibeValley shows it.
-pub fn usage_from_oar(usage: vibevalley_runtime::oar::AccountUsage) -> vibevalley_protocol::AccountUsage {
+pub fn usage_from_oar(usage: vibevalley_oar::AccountUsage) -> vibevalley_protocol::AccountUsage {
     use vibevalley_protocol::{AccountUsage as U, AccountUsageLoginRequired, AccountUsageOk, AccountUsageUnavailable, UsageWindow};
     match usage {
-        vibevalley_runtime::oar::AccountUsage::ReauthRequired { .. } => U::LoginRequired(AccountUsageLoginRequired {}),
-        vibevalley_runtime::oar::AccountUsage::Unsupported { reason } => U::Unavailable(AccountUsageUnavailable {
+        vibevalley_oar::AccountUsage::ReauthRequired { .. } => U::LoginRequired(AccountUsageLoginRequired {}),
+        vibevalley_oar::AccountUsage::Unsupported { reason } => U::Unavailable(AccountUsageUnavailable {
             reason: if reason.is_empty() { t("server.runtime.noUsage", &[]) } else { reason },
         }),
-        vibevalley_runtime::oar::AccountUsage::Available { plan, windows, .. } => U::Ok(AccountUsageOk {
+        vibevalley_oar::AccountUsage::Available { plan, windows, .. } => U::Ok(AccountUsageOk {
             subscription: plan.filter(|p| !p.is_empty()),
             windows: windows
                 .into_iter()
@@ -474,9 +474,9 @@ impl RuntimeFleet {
     /// PATH (`probeInstallation`).
     fn use_binary(id: &str, bin_path: &str) {
         let bare = id.strip_prefix("acp:").unwrap_or(id);
-        let command = vibevalley_runtime::oar::runtime_spec(bare).and_then(|s| s.binary).unwrap_or(bare);
+        let command = vibevalley_oar::runtime_spec(bare).and_then(|s| s.binary).unwrap_or(bare);
         let path = Some(bin_path.trim()).filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
-        vibevalley_runtime::oar::set_binary(command, path);
+        vibevalley_oar::set_binary(command, path);
     }
 
     /// One probe of the machine (async; probes models and account usage in parallel).
@@ -498,27 +498,27 @@ impl RuntimeFleet {
         };
         let installation = probe_with_timeout(&self.cancel, runtime.installation())
             .await
-            .unwrap_or_else(|| vibevalley_runtime::oar::Installation::Unusable {
+            .unwrap_or_else(|| vibevalley_oar::Installation::Unusable {
                 reason: t("server.runtime.probeTimeout", &[]),
             });
         info.installation = match installation {
-            vibevalley_runtime::oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
+            vibevalley_oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
                 reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
                 sign_in_command: Some(path.to_string_lossy().into_owned()),
                 fix: None,
             }),
-            vibevalley_runtime::oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
+            vibevalley_oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
                 reason: t("server.runtime.missingDeepseekKey", &[]),
                 sign_in_command: None,
                 fix: Some(Missing::DeepseekKey),
             }),
-            vibevalley_runtime::oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
-            vibevalley_runtime::oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
+            vibevalley_oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
+            vibevalley_oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
                 reason,
                 sign_in_command: None,
                 fix: None,
             }),
-            vibevalley_runtime::oar::Installation::Available { version, path } => {
+            vibevalley_oar::Installation::Available { version, path } => {
                 if info.support.in_process || path.as_os_str() == "(built in)" {
                     Installation::Available(InstallationAvailable {
                         via: Via::Bundled,
@@ -760,7 +760,7 @@ impl RuntimeFleet {
                     let mut info = self.placeholder(&agent.runtime, 0);
                     info.settings = settings;
                     info.installation = match runtime.installation().await {
-                        vibevalley_runtime::oar::Installation::Available { version, path } => Installation::Available(InstallationAvailable {
+                        vibevalley_oar::Installation::Available { version, path } => Installation::Available(InstallationAvailable {
                             via: if info.support.in_process || path.as_os_str() == "(built in)" {
                                 Via::Bundled
                             } else {
@@ -769,18 +769,18 @@ impl RuntimeFleet {
                             command: path.to_string_lossy().into_owned(),
                             version: version.filter(|v| !v.is_empty()),
                         }),
-                        vibevalley_runtime::oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
-                        vibevalley_runtime::oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
+                        vibevalley_oar::Installation::NotInstalled => Installation::NotFound(InstallationNotFound {}),
+                        vibevalley_oar::Installation::LoginRequired { path } => Installation::Unsupported(InstallationUnsupported {
                             reason: t("server.runtime.signInRequired", &[("runtime", info.preset.label.clone().into())]),
                             sign_in_command: Some(path.to_string_lossy().into_owned()),
                             fix: None,
                         }),
-                        vibevalley_runtime::oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
+                        vibevalley_oar::Installation::MissingApiKey => Installation::Unsupported(InstallationUnsupported {
                             reason: t("server.runtime.missingDeepseekKey", &[]),
                             sign_in_command: None,
                             fix: Some(Missing::DeepseekKey),
                         }),
-                        vibevalley_runtime::oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
+                        vibevalley_oar::Installation::Unusable { reason } => Installation::Unsupported(InstallationUnsupported {
                             reason,
                             sign_in_command: None,
                             fix: None,
@@ -853,13 +853,11 @@ impl RuntimeFleet {
             .runtime(runtime_id)
             .ok_or_else(|| refused(format!("runtime `{runtime_id}` is not available on execution machine `{machine_id}`")))?;
         match runtime.installation().await {
-            vibevalley_runtime::oar::Installation::Available { .. } => Ok((runtime, desc.local)),
-            vibevalley_runtime::oar::Installation::NotInstalled => Err(refused(format!("runtime `{runtime_id}` is not installed on machine `{machine_id}`"))),
-            vibevalley_runtime::oar::Installation::LoginRequired { .. } => {
-                Err(refused(format!("runtime `{runtime_id}` requires sign-in on machine `{machine_id}`")))
-            }
-            vibevalley_runtime::oar::Installation::MissingApiKey => Err(refused(t("server.runtime.missingDeepseekKey", &[])).with_fix(Missing::DeepseekKey)),
-            vibevalley_runtime::oar::Installation::Unusable { reason } => {
+            vibevalley_oar::Installation::Available { .. } => Ok((runtime, desc.local)),
+            vibevalley_oar::Installation::NotInstalled => Err(refused(format!("runtime `{runtime_id}` is not installed on machine `{machine_id}`"))),
+            vibevalley_oar::Installation::LoginRequired { .. } => Err(refused(format!("runtime `{runtime_id}` requires sign-in on machine `{machine_id}`"))),
+            vibevalley_oar::Installation::MissingApiKey => Err(refused(t("server.runtime.missingDeepseekKey", &[])).with_fix(Missing::DeepseekKey)),
+            vibevalley_oar::Installation::Unusable { reason } => {
                 Err(refused(format!("runtime `{runtime_id}` on machine `{machine_id}` is unusable: {reason}")))
             }
         }
@@ -1104,11 +1102,11 @@ mod usage_tests {
 
     #[test]
     fn oar_usage_reads_as_vibevalley_shows_it() {
-        let ok = usage_from_oar(vibevalley_runtime::oar::AccountUsage::Available {
+        let ok = usage_from_oar(vibevalley_oar::AccountUsage::Available {
             plan: Some("max".into()),
             email: None,
             rate_limited: false,
-            windows: vec![vibevalley_runtime::oar::UsageWindow {
+            windows: vec![vibevalley_oar::UsageWindow {
                 label: "5 hours".into(),
                 used_ratio: 0.426,
                 resets_at: Some("2026-11-13T10:00:00Z".into()),
@@ -1120,11 +1118,11 @@ mod usage_tests {
             serde_json::to_value(&ok).unwrap(),
             serde_json::json!({ "status": "ok", "subscription": "max", "windows": [{ "label": "5 hours", "usedPercent": 43, "resetsAt": 1_794_564_000_000_i64 }] })
         );
-        let login = usage_from_oar(vibevalley_runtime::oar::AccountUsage::ReauthRequired {
+        let login = usage_from_oar(vibevalley_oar::AccountUsage::ReauthRequired {
             reason: "not_authenticated".into(),
         });
         assert_eq!(serde_json::to_value(&login).unwrap(), serde_json::json!({ "status": "login_required" }));
-        let none = usage_from_oar(vibevalley_runtime::oar::AccountUsage::Unsupported {
+        let none = usage_from_oar(vibevalley_oar::AccountUsage::Unsupported {
             reason: "capability_unavailable".into(),
         });
         assert_eq!(serde_json::to_value(&none).unwrap()["reason"], "capability_unavailable");
@@ -1141,12 +1139,12 @@ mod usage_tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
         let mut registry = Registry::new();
-        registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
         let profiles = ProfileStore::open_async(home.path(), &[]).await.unwrap();
         let fleet = RuntimeFleet::new(Arc::new(registry), profiles, ctx.clone(), false);
         fleet
@@ -1188,12 +1186,12 @@ mod usage_tests {
             fn display_name(&self) -> &str {
                 "Antigravity"
             }
-            fn capabilities(&self) -> vibevalley_runtime::oar::Capabilities {
-                vibevalley_runtime::oar::Capabilities::default()
+            fn capabilities(&self) -> vibevalley_oar::Capabilities {
+                vibevalley_oar::Capabilities::default()
             }
-            fn installation(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Installation> {
+            fn installation(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Installation> {
                 Box::pin(async {
-                    vibevalley_runtime::oar::Installation::Available {
+                    vibevalley_oar::Installation::Available {
                         version: Some("1.5.0".into()),
                         path: std::path::PathBuf::from("/usr/local/bin/agy"),
                     }
@@ -1202,10 +1200,10 @@ mod usage_tests {
             fn probes_start_agent(&self) -> bool {
                 true
             }
-            fn list_models(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<vibevalley_runtime::oar::ModelInfo>>> {
+            fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<vibevalley_oar::ModelInfo>>> {
                 self.started.fetch_add(1, AtomicOrdering::SeqCst);
                 Box::pin(async {
-                    Ok(vec![vibevalley_runtime::oar::ModelInfo {
+                    Ok(vec![vibevalley_oar::ModelInfo {
                         id: "gemini-3-pro".into(),
                         display_name: "Gemini 3 Pro".into(),
                         effort_levels: Vec::new(),
@@ -1214,15 +1212,12 @@ mod usage_tests {
                     }])
                 })
             }
-            fn account_usage(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::AccountUsage>> {
+            fn account_usage(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<vibevalley_oar::AccountUsage>> {
                 self.started.fetch_add(1, AtomicOrdering::SeqCst);
-                Box::pin(async { Ok(vibevalley_runtime::oar::AccountUsage::Unsupported { reason: "stub".into() }) })
+                Box::pin(async { Ok(vibevalley_oar::AccountUsage::Unsupported { reason: "stub".into() }) })
             }
-            fn open(
-                &self,
-                _opts: vibevalley_runtime::oar::SessionOptions,
-            ) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn vibevalley_runtime::oar::Session>>> {
-                Box::pin(async { Err(vibevalley_runtime::oar::AgentError::NotAvailable("stub".into())) })
+            fn open(&self, _opts: vibevalley_oar::SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn vibevalley_oar::Session>>> {
+                Box::pin(async { Err(vibevalley_oar::AgentError::NotAvailable("stub".into())) })
             }
         }
 
@@ -1235,7 +1230,7 @@ mod usage_tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
@@ -1276,31 +1271,28 @@ mod usage_tests {
             fn display_name(&self) -> &str {
                 "Antigravity"
             }
-            fn capabilities(&self) -> vibevalley_runtime::oar::Capabilities {
-                vibevalley_runtime::oar::Capabilities::default()
+            fn capabilities(&self) -> vibevalley_oar::Capabilities {
+                vibevalley_oar::Capabilities::default()
             }
-            fn installation(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Installation> {
+            fn installation(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Installation> {
                 Box::pin(async {
-                    vibevalley_runtime::oar::Installation::Available {
+                    vibevalley_oar::Installation::Available {
                         version: Some("1.0.0".into()),
                         path: std::path::PathBuf::from("/usr/local/bin/agy"),
                     }
                 })
             }
-            fn list_models(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<vibevalley_runtime::oar::ModelInfo>>> {
+            fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<vibevalley_oar::ModelInfo>>> {
                 Box::pin(async { Ok(Vec::new()) })
             }
-            fn open(
-                &self,
-                _opts: vibevalley_runtime::oar::SessionOptions,
-            ) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn vibevalley_runtime::oar::Session>>> {
-                Box::pin(async { Err(vibevalley_runtime::oar::AgentError::NotAvailable("stub".into())) })
+            fn open(&self, _opts: vibevalley_oar::SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn vibevalley_oar::Session>>> {
+                Box::pin(async { Err(vibevalley_oar::AgentError::NotAvailable("stub".into())) })
             }
-            fn list_mcp_servers(&self) -> vibevalley_runtime::oar::BoxFuture<'_, vibevalley_runtime::oar::Result<Option<Vec<HostMcpServer>>>> {
+            fn list_mcp_servers(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Option<Vec<HostMcpServer>>>> {
                 Box::pin(async {
                     Ok(Some(vec![
                         HostMcpServer {
-                            host: vibevalley_runtime::oar::McpHostId::Antigravity,
+                            host: vibevalley_oar::McpHostId::Antigravity,
                             name: "github".into(),
                             transport: HostMcpTransport::Stdio {
                                 command: "npx".into(),
@@ -1311,7 +1303,7 @@ mod usage_tests {
                             config_path: std::path::PathBuf::from("/Users/test/.gemini/config/mcp_config.json"),
                         },
                         HostMcpServer {
-                            host: vibevalley_runtime::oar::McpHostId::Antigravity,
+                            host: vibevalley_oar::McpHostId::Antigravity,
                             name: "linear".into(),
                             transport: HostMcpTransport::StreamableHttp {
                                 url: "https://mcp.linear.app/mcp".into(),
@@ -1335,7 +1327,7 @@ mod usage_tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));

@@ -3,6 +3,7 @@ import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { t } from "@vibevalley/i18n";
 
 import { motionDuration } from "../../../design/motion";
+import { isShortcutSheetOpen, openShortcutSheet } from "../../../design/ShortcutSheet";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
@@ -41,7 +42,6 @@ import {
   type IssueOverlayEvent,
   issueOverlayTransition,
 } from "./issues/overlay";
-import { ShortcutSheet } from "./issues/ShortcutSheet";
 import { IssueTimeline } from "./IssueTimeline";
 import { NewIssue, type NewIssueAt } from "./NewIssue";
 import { dispatchedNotice } from "./TodoDetail";
@@ -341,14 +341,12 @@ export function IssuesPage(props: { rest: string }) {
     return cur.kind === "peeking" ? peekCard() !== undefined : isIssueOverlayBlocking(cur);
   };
   // Board navigation shortcuts: active only when on the board surface with no modal or detail open.
-  const shortcutsOpen = signal(false);
-  const canNavigateBoard = () => id() === undefined && !dialogUp() && !shortcutsOpen();
+  const canNavigateBoard = () => id() === undefined && !dialogUp() && !isShortcutSheetOpen();
   createEffect(() => {
     if (!canNavigateBoard()) return;
     return keymap.bind(
       {
         c: () => startNew({}),
-        "shift+/": () => shortcutsOpen.set(true),
         j: () => {
           const next = stepFocusId(orderedIds(), untracked(focusedId), 1);
           if (next !== undefined) focusedId.set(next);
@@ -432,9 +430,8 @@ export function IssuesPage(props: { rest: string }) {
               refreshing={refreshing()}
               onRefresh={refreshIssues}
               onNew={() => startNew({})}
-              onShortcuts={() => shortcutsOpen.set(true)}
+              onShortcuts={() => openShortcutSheet("issues")}
             />
-            <ShortcutSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
             <If when={filter().scope === "backlog"}>
               <BacklogTriagePanel />
             </If>

@@ -223,8 +223,8 @@ fn shell_debug_handle_bridges_snapshots_into_server_with_bounded_frames_and_clie
     }
 
     impl Server for DebugBridgeServer {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> vibevalley_server::gateway::api::BoxFuture<'static, Envelope> {
-            Arc::clone(&self.inner).call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> vibevalley_server::gateway::api::BoxFuture<'static, Envelope> {
+            Arc::clone(&self.inner).call_with_raw(ctx, op, payload)
         }
         fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
             self.inner.slice_snapshot_json(slice)
@@ -232,13 +232,13 @@ fn shell_debug_handle_bridges_snapshots_into_server_with_bounded_frames_and_clie
         fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
             self.inner.live()
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> vibevalley_server::gateway::api::BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            Arc::clone(&self.inner).subscribe_with_async(ctx, name, payload)
+            Arc::clone(&self.inner).subscribe_with_raw(ctx, name, payload)
         }
         fn unsubscribe(&self, id: u64) {
             self.inner.unsubscribe(id);
@@ -374,7 +374,7 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
 
 #[test]
 fn failed_server_reports_service_unavailable_with_root_cause_and_empty_slices() {
-    use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Server, SliceKind};
+    use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Server, ServerExt, SliceKind};
 
     let root_cause = "vibevalley server: no such column: source_job_id";
     let server = Arc::new(FailedServer::new(root_cause));
@@ -445,7 +445,7 @@ fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens()
     }
 
     impl Server for SlowOpenServer {
-        fn call_with_async(self: Arc<Self>, _ctx: CallerContext, op: String, _payload: Value) -> BoxFuture<'static, Envelope> {
+        fn call_with_raw(self: Arc<Self>, _ctx: CallerContext, op: String, _payload: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async move {
                 if op == "session.openWorkspace" {
                     let notified = self.release_opens.notified();
@@ -465,13 +465,13 @@ fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens()
         fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_server::gateway::bridge::LiveEvent> {
             self.inner.live()
         }
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            Arc::clone(&self.inner).subscribe_with_async(ctx, name, payload)
+            Arc::clone(&self.inner).subscribe_with_raw(ctx, name, payload)
         }
         fn unsubscribe(&self, id: u64) {
             self.inner.unsubscribe(id);

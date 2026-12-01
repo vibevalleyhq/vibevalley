@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vibevalley_core::system_clock;
+use vibevalley_kit::core::time::system_clock;
 use vibevalley_protocol::SayRequest;
 
 use super::service::Chat;

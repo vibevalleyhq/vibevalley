@@ -8,7 +8,8 @@ use serde::Serialize;
 
 use crate::rust_scan::{
     LineIndex, RustPathRef as PathRef, RustToken as Token, RustTokenKind as TokenKind, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test,
-    is_snake_case_module_name, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_rust_non_code, tokenize_rust, walk_matching_files,
+    is_snake_case_module_name, scan_rust_string_literals_with_offsets, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals,
+    strip_rust_comments_keep_strings as strip_rust_comments_preserving_strings, strip_rust_non_code, tokenize_rust, walk_matching_files,
 };
 
 const ARCH_DOC: &str = "docs/architecture.md";
@@ -29,14 +30,6 @@ pub const PROJECTION_RS_NON_TEST_LINE_CEILING: usize = 310;
 
 /// Non-test code line ceiling for `crates/server/src/router/glue.rs`.
 pub const ROUTER_GLUE_RS_NON_TEST_LINE_CEILING: usize = 270;
-
-/// Shrink-only ceiling for non-test `flume::` references under `crates/server/src/`.
-/// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
-pub const SERVER_FLUME_CEILING: usize = 0;
-
-/// Shrink-only ceiling for non-test `flume::` references under `crates/runtime/src/`.
-/// Initialized to 0 for full Tokio adoption across `oar/` and `agent/`; never raise this ceiling.
-pub const RUNTIME_FLUME_CEILING: usize = 0;
 
 /// Shrink-only ceiling for same-file `pub fn <name>` + `pub async fn <name>_async`
 /// pairs under `crates/server/src/` (excluding `#[cfg(test)]`).
@@ -69,7 +62,7 @@ pub const MAC_BLOCK_ON_CEILING: usize = 0;
 pub const MAC_OS_THREAD_CEILING: usize = 1;
 
 /// Shrink-only ceiling for non-test `Command::new("git")` sites across workspace production source
-/// (excluding `crates/git/src/`, `crates/runtime/src/bin/`, and `fake/`).
+/// (excluding `crates/git/src/`, `crates/oar/src/bin/`, and `fake/`).
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const RAW_GIT_COMMAND_CEILING: usize = 0;
 
@@ -78,7 +71,7 @@ pub const RAW_GIT_COMMAND_CEILING: usize = 0;
 pub const SERVER_SYNC_PROCESS_CEILING: usize = 0;
 
 /// Shrink-only ceiling for non-test `reqwest::blocking` references across workspace production source
-/// (excluding `crates/runtime/src/bin/`).
+/// (excluding `crates/oar/src/bin/`).
 /// Initialized to 0 for strict post-refactor gating; never raise this ceiling.
 pub const BLOCKING_REQWEST_CEILING: usize = 0;
 
@@ -185,7 +178,6 @@ const MAC_FORBIDDEN_JSON_FEED_TYPES: &[&str] = &["SliceBundle", "FarmFrame", "Li
 pub enum ArchAuditRule {
     NoGatewayReverseImport,
     ServerDomainDag,
-    NoSeaOrmOutsideService,
     OneTableOneEntityFile,
     NoLateBindHook,
     ThinAppAndRouter,
@@ -204,10 +196,9 @@ pub enum ArchAuditRule {
 }
 
 impl ArchAuditRule {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::NoGatewayReverseImport,
         Self::ServerDomainDag,
-        Self::NoSeaOrmOutsideService,
         Self::OneTableOneEntityFile,
         Self::NoLateBindHook,
         Self::ThinAppAndRouter,
@@ -229,7 +220,6 @@ impl ArchAuditRule {
         match self {
             Self::NoGatewayReverseImport => "no-gateway-reverse-import",
             Self::ServerDomainDag => "server-domain-dag",
-            Self::NoSeaOrmOutsideService => "no-sea-orm-outside-service",
             Self::OneTableOneEntityFile => "one-table-one-entity-file",
             Self::NoLateBindHook => "no-late-bind-hook",
             Self::ThinAppAndRouter => "thin-app-and-router",
@@ -289,8 +279,6 @@ pub struct DomainLockInventory {
 pub struct ArchAuditConfig {
     pub app_rs_line_ceiling: usize,
     pub router_rs_line_ceiling: usize,
-    pub flume_ceiling: usize,
-    pub runtime_flume_ceiling: usize,
     pub sync_async_dup_ceiling: usize,
     pub server_sync_fs_ceiling: usize,
     pub server_internal_value_ceiling: usize,
@@ -310,8 +298,6 @@ impl ArchAuditConfig {
         Self {
             app_rs_line_ceiling: APP_RS_NON_TEST_LINE_CEILING,
             router_rs_line_ceiling: ROUTER_RS_NON_TEST_LINE_CEILING,
-            flume_ceiling: SERVER_FLUME_CEILING,
-            runtime_flume_ceiling: RUNTIME_FLUME_CEILING,
             sync_async_dup_ceiling: SERVER_SYNC_ASYNC_DUP_CEILING,
             server_sync_fs_ceiling: SERVER_SYNC_FS_CEILING,
             server_internal_value_ceiling: SERVER_INTERNAL_VALUE_CEILING,
@@ -334,10 +320,6 @@ pub struct ArchAuditReport {
     pub violations: Vec<ArchViolation>,
     pub violations_by_rule: BTreeMap<String, Vec<ArchViolation>>,
     pub counts_by_rule: BTreeMap<String, usize>,
-    pub flume_count: usize,
-    pub flume_ceiling: usize,
-    pub runtime_flume_count: usize,
-    pub runtime_flume_ceiling: usize,
     pub sync_async_dup_count: usize,
     pub sync_async_dup_ceiling: usize,
     pub server_sync_fs_count: usize,
@@ -473,31 +455,20 @@ fn is_gateway_import_allowed_file(rel: &str) -> bool {
     rel == "gateway.rs" || rel.starts_with("gateway/") || GATEWAY_ALLOWED_ROOT_FILES.contains(&rel)
 }
 
-fn is_sea_orm_allowed_file(rel: &str) -> bool {
-    rel == "db.rs" || rel.starts_with("db/") || rel == "service.rs" || rel.starts_with("service/")
-}
-
 fn is_server_fake_rel(rel: &str) -> bool {
     rel == "fake.rs" || rel.starts_with("fake/") || rel == "gateway/bridge/fake.rs"
 }
 
 fn is_runtime_family_src(path: &str) -> bool {
-    path.starts_with("crates/runtime/src/")
-        || path.starts_with("crates/oar/src/")
-        || path.starts_with("crates/machine/src/")
-        || path.starts_with("crates/agent/src/")
+    path.starts_with("crates/oar/src/") || path.starts_with("crates/machine/src/") || path.starts_with("crates/agent/src/")
 }
 
 fn is_raw_git_exempt_file(path: &str) -> bool {
-    path.starts_with("crates/git/src/")
-        || path.starts_with("crates/runtime/src/bin/")
-        || path.starts_with("crates/oar/src/bin/")
-        || path.contains("/fake/")
-        || path.ends_with("/fake.rs")
+    path.starts_with("crates/git/src/") || path.starts_with("crates/oar/src/bin/") || path.contains("/fake/") || path.ends_with("/fake.rs")
 }
 
 fn is_blocking_reqwest_exempt_file(path: &str) -> bool {
-    path.starts_with("crates/runtime/src/bin/") || path.starts_with("crates/oar/src/bin/")
+    path.starts_with("crates/oar/src/bin/")
 }
 
 fn is_internal_value_sig_exempt_file(rel: &str) -> bool {
@@ -528,118 +499,6 @@ fn check_no_gateway_reverse_import(file_path: &str, rel: &str, file_mod_path: &[
             }
         }
     }
-}
-
-fn check_no_sea_orm_outside_service(
-    file_path: &str,
-    rel: &str,
-    file_mod_path: &[String],
-    tokens: &[Token],
-    refs: &[PathRef],
-    index: &LineIndex,
-    out: &mut Vec<ArchViolation>,
-) {
-    if is_sea_orm_allowed_file(rel) {
-        return;
-    }
-    let mut seen_line = BTreeSet::new();
-
-    for tok in tokens {
-        if tok.kind == TokenKind::Ident && tok.text == "sea_orm" {
-            let line = index.line_at(tok.offset);
-            if seen_line.insert(line) {
-                out.push(ArchViolation {
-                    rule: ArchAuditRule::NoSeaOrmOutsideService,
-                    file: file_path.to_owned(),
-                    line,
-                    message: format!("`sea_orm` referenced outside `db/` and `service/` ({})", index.snippet_at(line)),
-                    fix: "Encapsulate SeaORM queries and entity access inside `crates/server/src/service/` or `crates/server/src/db/` and expose typed domain service methods.".to_owned(),
-                    see: MODULE_DESIGN_DOC,
-                    details: Vec::new(),
-                });
-            }
-        }
-    }
-
-    for path_ref in refs {
-        let Some(resolved) = resolve_crate_relative_segments(path_ref, file_mod_path) else {
-            continue;
-        };
-        if resolved.first().is_some_and(|s| s == "db") && resolved.get(1).is_some_and(|s| s == "entity") {
-            let line = index.line_at(path_ref.offset);
-            if seen_line.insert(line) {
-                out.push(ArchViolation {
-                    rule: ArchAuditRule::NoSeaOrmOutsideService,
-                    file: file_path.to_owned(),
-                    line,
-                    message: format!("`crate::db::entity` referenced outside `db/` and `service/` ({})", index.snippet_at(line)),
-                    fix: "Route database entity reads and writes through `crates/server/src/service/` instead of importing `crate::db::entity` directly."
-                        .to_owned(),
-                    see: MODULE_DESIGN_DOC,
-                    details: Vec::new(),
-                });
-            }
-        }
-    }
-}
-
-fn strip_rust_comments_preserving_strings(source: &str) -> String {
-    let bytes = source.as_bytes();
-    let len = bytes.len();
-    let mut out = Vec::with_capacity(len);
-    let mut i = 0usize;
-
-    while i < len {
-        let ch = bytes[i];
-        let next = bytes.get(i + 1).copied();
-
-        if ch == b'/' && next == Some(b'/') {
-            i += 2;
-            while i < len && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if ch == b'/' && next == Some(b'*') {
-            i += 2;
-            let mut depth = 1usize;
-            while i < len && depth > 0 {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            out.push(b' ');
-            continue;
-        }
-        if ch == b'"' {
-            out.push(b'"');
-            i += 1;
-            while i < len {
-                let b = bytes[i];
-                out.push(b);
-                i += 1;
-                if b == b'\\' && i < len {
-                    out.push(bytes[i]);
-                    i += 1;
-                    continue;
-                }
-                if b == b'"' {
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push(ch);
-        i += 1;
-    }
-
-    String::from_utf8(out).expect("comment stripper preserves valid UTF-8")
 }
 
 fn parse_rust_string_literal(raw: &str) -> Option<&str> {
@@ -963,19 +822,6 @@ fn check_file_size_ratchet(file_path: &str, non_test_code: &str, out: &mut Vec<A
             see: MODULE_DESIGN_DOC,
             details: Vec::new(),
         });
-    }
-}
-
-fn collect_flume_sites(file_path: &str, tokens: &[Token], index: &LineIndex, out: &mut Vec<CodeSite>) {
-    for i in 0..tokens.len() {
-        if tokens[i].kind == TokenKind::Ident && tokens[i].text == "flume" && tokens.get(i + 1).is_some_and(|t| t.text == "::") {
-            let line = index.line_at(tokens[i].offset);
-            out.push(CodeSite {
-                file: file_path.to_owned(),
-                line,
-                snippet: index.snippet_at(line).to_owned(),
-            });
-        }
     }
 }
 
@@ -1400,111 +1246,6 @@ fn enclosing_fn_name<'a>(spans: &[(&'a str, usize, usize)], offset: usize) -> Op
         .map(|&(name, _, _)| name)
 }
 
-fn scan_rust_string_literals_with_offsets(source: &str) -> Vec<(usize, &str)> {
-    let bytes = source.as_bytes();
-    let len = bytes.len();
-    let mut out = Vec::new();
-    let mut i = 0usize;
-
-    while i < len {
-        let ch = bytes[i];
-        let next = bytes.get(i + 1).copied();
-
-        if ch == b'/' && next == Some(b'/') {
-            i += 2;
-            while i < len && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if ch == b'/' && next == Some(b'*') {
-            i += 2;
-            let mut depth = 1usize;
-            while i < len && depth > 0 {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            continue;
-        }
-        if ch == b'\'' {
-            if next == Some(b'\\') {
-                i += 2;
-                while i < len && bytes[i] != b'\'' && bytes[i] != b'\n' {
-                    i += 1;
-                }
-                if i < len && bytes[i] == b'\'' {
-                    i += 1;
-                }
-                continue;
-            }
-            if bytes.get(i + 2) == Some(&b'\'') {
-                i += 3;
-                continue;
-            }
-            i += 1;
-            continue;
-        }
-        if ch == b'r' || (ch == b'b' && next == Some(b'r')) {
-            let prefix_len = if ch == b'b' { 2 } else { 1 };
-            let mut j = i + prefix_len;
-            while j < len && bytes[j] == b'#' {
-                j += 1;
-            }
-            if j < len && bytes[j] == b'"' {
-                let hashes = j - (i + prefix_len);
-                let content_start = j + 1;
-                let mut k = content_start;
-                while k < len {
-                    if bytes[k] == b'"' {
-                        let mut h = 0usize;
-                        while h < hashes && bytes.get(k + 1 + h) == Some(&b'#') {
-                            h += 1;
-                        }
-                        if h == hashes {
-                            out.push((i, &source[content_start..k]));
-                            i = k + 1 + hashes;
-                            break;
-                        }
-                    }
-                    k += 1;
-                }
-                if k >= len {
-                    break;
-                }
-                continue;
-            }
-        }
-        if ch == b'"' {
-            let start = i;
-            i += 1;
-            let content_start = i;
-            while i < len {
-                if bytes[i] == b'\\' && i + 1 < len {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    out.push((start, &source[content_start..i]));
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            continue;
-        }
-        i += 1;
-    }
-
-    out
-}
-
 fn collect_non_export_png_data_url_sites(file_path: &str, raw_source: &str, non_test_code: &str, tokens: &[Token], index: &LineIndex, out: &mut Vec<CodeSite>) {
     let mut seen_line = BTreeSet::new();
     let fn_spans = collect_fn_body_spans(tokens);
@@ -1860,7 +1601,45 @@ fn push_ratchet_ceiling_violation(out: &mut Vec<ArchViolation>, rule: ArchAuditR
     }
 }
 
-fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet<String>, config: ArchAuditConfig) -> ArchAuditReport {
+#[derive(Default)]
+struct AuditAccum {
+    violations: Vec<ArchViolation>,
+    graph: ModuleGraph,
+    sync_async_dup_sites: Vec<SyncAsyncDupSite>,
+    server_sync_fs_sites: Vec<CodeSite>,
+    server_internal_value_sites: Vec<InternalValueSigSite>,
+    runtime_block_on_sites: Vec<CodeSite>,
+    runtime_os_thread_sites: Vec<CodeSite>,
+    mac_block_on_sites: Vec<CodeSite>,
+    mac_os_thread_sites: Vec<CodeSite>,
+    raw_git_command_sites: Vec<CodeSite>,
+    server_sync_process_sites: Vec<CodeSite>,
+    blocking_reqwest_sites: Vec<CodeSite>,
+    mac_json_slice_decode_sites: Vec<CodeSite>,
+    non_export_png_data_url_sites: Vec<CodeSite>,
+    locks_by_domain: BTreeMap<String, DomainLockInventory>,
+    app_rs_non_test_lines: Option<usize>,
+    router_rs_non_test_lines: Option<usize>,
+}
+
+struct RatchetRuleSpec<'a> {
+    rule: ArchAuditRule,
+    sites: &'a [CodeSite],
+    ceiling: usize,
+    zone: &'static str,
+    subject: &'static str,
+    fix: &'static str,
+}
+
+struct PrepassSources {
+    sorted: Vec<SourceFile>,
+    known_top_level_modules: BTreeSet<String>,
+    legacy_dirs_found: BTreeSet<String>,
+    excluded_targets: BTreeSet<String>,
+    non_test_codes: BTreeMap<String, String>,
+}
+
+fn collect_non_test_sources(files: &[SourceFile], existing_legacy_dirs: &BTreeSet<String>) -> PrepassSources {
     let mut sorted: Vec<SourceFile> = files
         .iter()
         .map(|f| SourceFile {
@@ -1872,9 +1651,9 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
     sorted.sort_by(|a, b| a.path.cmp(&b.path));
 
     let mut known_top_level_modules: BTreeSet<String> = WELL_KNOWN_MODULES.iter().map(|&s| s.to_owned()).collect();
-    let mut legacy_dirs_found: BTreeSet<String> = existing_legacy_dirs.clone();
+    let mut legacy_dirs_found = existing_legacy_dirs.clone();
     let mut excluded_targets = BTreeSet::new();
-    let mut non_test_codes: BTreeMap<String, String> = BTreeMap::new();
+    let mut non_test_codes = BTreeMap::new();
 
     for file in &sorted {
         if let Some(rel) = server_rel_path(&file.path)
@@ -1895,115 +1674,103 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         non_test_codes.insert(file.path.clone(), stripped.code);
     }
 
-    let mut violations = Vec::new();
-    let mut graph: ModuleGraph = BTreeMap::new();
-    let mut flume_sites = Vec::new();
-    let mut runtime_flume_sites = Vec::new();
-    let mut sync_async_dup_sites = Vec::new();
-    let mut server_sync_fs_sites = Vec::new();
-    let mut server_internal_value_sites = Vec::new();
-    let mut runtime_block_on_sites = Vec::new();
-    let mut runtime_os_thread_sites = Vec::new();
-    let mut mac_block_on_sites = Vec::new();
-    let mut mac_os_thread_sites = Vec::new();
-    let mut raw_git_command_sites = Vec::new();
-    let mut server_sync_process_sites = Vec::new();
-    let mut blocking_reqwest_sites = Vec::new();
-    let mut mac_json_slice_decode_sites = Vec::new();
-    let mut non_export_png_data_url_sites = Vec::new();
-    let mut locks_by_domain: BTreeMap<String, DomainLockInventory> = BTreeMap::new();
-    let mut app_rs_non_test_lines = None;
-    let mut router_rs_non_test_lines = None;
+    PrepassSources {
+        sorted,
+        known_top_level_modules,
+        legacy_dirs_found,
+        excluded_targets,
+        non_test_codes,
+    }
+}
 
-    for dir in &legacy_dirs_found {
-        violations.push(ArchViolation {
+fn audit_single_file(file: &SourceFile, non_test_code: &str, known_top_level_modules: &BTreeSet<String>, config: ArchAuditConfig, acc: &mut AuditAccum) {
+    let index = LineIndex::new(&file.text);
+    let tokens = tokenize_rust(non_test_code);
+    let refs = extract_rust_path_refs(&tokens, None, false);
+
+    if !is_raw_git_exempt_file(&file.path) {
+        collect_raw_git_command_sites(&file.path, &file.text, &tokens, &index, &mut acc.raw_git_command_sites);
+    }
+    if !is_blocking_reqwest_exempt_file(&file.path) {
+        collect_blocking_reqwest_sites(&file.path, &tokens, &refs, &index, &mut acc.blocking_reqwest_sites);
+    }
+    check_thin_mod_rs(&file.path, non_test_code, &mut acc.violations);
+    check_file_size_ratchet(&file.path, non_test_code, &mut acc.violations);
+    if is_mac_typed_slice_consumer_path(&file.path) {
+        collect_mac_json_slice_decode_sites(&file.path, &tokens, &refs, &index, &mut acc.mac_json_slice_decode_sites);
+    }
+    collect_non_export_png_data_url_sites(&file.path, &file.text, non_test_code, &tokens, &index, &mut acc.non_export_png_data_url_sites);
+
+    if is_runtime_family_src(&file.path) {
+        if !file.path.starts_with("crates/oar/src/bin/") {
+            collect_block_on_sites(&file.path, &tokens, &index, &mut acc.runtime_block_on_sites);
+            collect_os_thread_sites(&file.path, &tokens, &index, &mut acc.runtime_os_thread_sites);
+        }
+        return;
+    }
+    if file.path.starts_with("apps/mac/src/") || file.path.starts_with("apps/mac/crates/workspace/src/") {
+        collect_block_on_sites(&file.path, &tokens, &index, &mut acc.mac_block_on_sites);
+        collect_os_thread_sites(&file.path, &tokens, &index, &mut acc.mac_os_thread_sites);
+        return;
+    }
+
+    let Some(rel) = server_rel_path(&file.path) else {
+        return;
+    };
+    let Some(file_mod_path) = server_file_module_path(&file.path) else {
+        return;
+    };
+
+    check_no_gateway_reverse_import(&file.path, rel, &file_mod_path, &refs, &index, &mut acc.violations);
+    check_one_table_one_entity_file(file, rel, non_test_code, &index, &mut acc.violations);
+    check_no_late_bind_hook(&file.path, &tokens, &index, &mut acc.violations);
+    check_server_entry_line_ceilings(&file.path, rel, non_test_code, config, acc);
+
+    collect_sync_async_dup_sites(&file.path, &tokens, &index, &mut acc.sync_async_dup_sites);
+    check_legacy_items_in_file(&file.path, rel, &tokens, &index, &mut acc.violations);
+    if rel == "context/port.rs" {
+        acc.violations.push(ArchViolation {
             rule: ArchAuditRule::NoLegacyServerLayout,
-            file: format!("crates/server/src/{dir}"),
+            file: file.path.clone(),
             line: 1,
-            message: format!("legacy nested server directory `crates/server/src/{dir}/` is forbidden"),
-            fix: format!("Flatten `crates/server/src/{dir}/` into top-level domain/service/gateway modules and remove the legacy directory."),
+            message: "cycle-breaking `crates/server/src/context/port.rs` is forbidden".to_owned(),
+            fix: "Delete `crates/server/src/context/port.rs` and lift cross-domain orchestration into `crates/server/src/orchestration/`.".to_owned(),
             see: ARCH_DOC,
             details: Vec::new(),
         });
     }
+    if !is_server_fake_rel(rel) {
+        collect_sync_fs_sites(&file.path, &tokens, &index, &mut acc.server_sync_fs_sites);
+        collect_server_sync_process_sites(&file.path, &tokens, &refs, &index, &mut acc.server_sync_process_sites);
+    }
+    collect_internal_value_sig_sites(&file.path, rel, &tokens, &index, &mut acc.server_internal_value_sites);
 
-    for file in &sorted {
-        if is_excluded_by_cfg_test(&file.path, &excluded_targets) {
-            continue;
-        }
-        let non_test_code = non_test_codes
-            .get(&file.path)
-            .map_or_else(|| strip_rust_non_code(&file.text, &file.path), Clone::clone);
-        let index = LineIndex::new(&file.text);
-        let tokens = tokenize_rust(&non_test_code);
-        let refs = extract_rust_path_refs(&tokens, None, false);
+    let Some(source_mod) = top_level_module_of_server_file(&file.path) else {
+        return;
+    };
+    collect_lock_sites(&file.path, &source_mod, &tokens, &index, &mut acc.locks_by_domain);
+    check_server_domain_edges(
+        &file.path,
+        &source_mod,
+        &file_mod_path,
+        &tokens,
+        &refs,
+        &index,
+        known_top_level_modules,
+        &mut acc.graph,
+        &mut acc.violations,
+    );
+}
 
-        if !is_raw_git_exempt_file(&file.path) {
-            collect_raw_git_command_sites(&file.path, &file.text, &tokens, &index, &mut raw_git_command_sites);
-        }
-        if !is_blocking_reqwest_exempt_file(&file.path) {
-            collect_blocking_reqwest_sites(&file.path, &tokens, &refs, &index, &mut blocking_reqwest_sites);
-        }
-
-        // Rule 15: thin-mod-rs (applies across crates/**/src/** and apps/mac/src/**)
-        check_thin_mod_rs(&file.path, &non_test_code, &mut violations);
-
-        // Rule 16: file-size-ratchet (prevents mega single-file regressions across rich/engines/terminal/diorama)
-        check_file_size_ratchet(&file.path, &non_test_code, &mut violations);
-
-        // Rule 17: no-json-slice-decode-in-mac (island/diorama/shell consume typed StateFeed slices, not JSON)
-        if is_mac_typed_slice_consumer_path(&file.path) {
-            collect_mac_json_slice_decode_sites(&file.path, &tokens, &refs, &index, &mut mac_json_slice_decode_sites);
-        }
-
-        // Rule 18: no-non-export-png-data-url (only explicit export paths may rasterize SVG to base64 PNG)
-        collect_non_export_png_data_url_sites(&file.path, &file.text, &non_test_code, &tokens, &index, &mut non_export_png_data_url_sites);
-
-        if is_runtime_family_src(&file.path) {
-            // Standalone test fixture binaries under `crates/{runtime,oar}/src/bin/` are excluded from production runtime ceilings.
-            if !file.path.starts_with("crates/runtime/src/bin/") && !file.path.starts_with("crates/oar/src/bin/") {
-                collect_flume_sites(&file.path, &tokens, &index, &mut runtime_flume_sites);
-                // `crates/runtime/src/rt.rs` implements the `rt::block_on` boundary helper itself.
-                if file.path != "crates/runtime/src/rt.rs" {
-                    collect_block_on_sites(&file.path, &tokens, &index, &mut runtime_block_on_sites);
-                }
-                collect_os_thread_sites(&file.path, &tokens, &index, &mut runtime_os_thread_sites);
-            }
-            continue;
-        }
-        if file.path.starts_with("apps/mac/src/") || file.path.starts_with("apps/mac/crates/workspace/src/") {
-            collect_block_on_sites(&file.path, &tokens, &index, &mut mac_block_on_sites);
-            collect_os_thread_sites(&file.path, &tokens, &index, &mut mac_os_thread_sites);
-            continue;
-        }
-
-        let Some(rel) = server_rel_path(&file.path) else {
-            continue;
-        };
-        let Some(file_mod_path) = server_file_module_path(&file.path) else {
-            continue;
-        };
-
-        // Rule 1: no-gateway-reverse-import
-        check_no_gateway_reverse_import(&file.path, rel, &file_mod_path, &refs, &index, &mut violations);
-
-        // Rule 3: no-sea-orm-outside-service
-        check_no_sea_orm_outside_service(&file.path, rel, &file_mod_path, &tokens, &refs, &index, &mut violations);
-
-        // Rule 4: one-table-one-entity-file
-        check_one_table_one_entity_file(file, rel, &non_test_code, &index, &mut violations);
-
-        // Rule 5: no-late-bind-hook
-        check_no_late_bind_hook(&file.path, &tokens, &index, &mut violations);
-
-        // Rule 6: thin-app-and-router
-        if rel == "app.rs" {
-            let count = count_non_test_code_lines(&non_test_code);
-            app_rs_non_test_lines = Some(count);
+fn check_server_entry_line_ceilings(file_path: &str, rel: &str, non_test_code: &str, config: ArchAuditConfig, acc: &mut AuditAccum) {
+    let ceiling = match rel {
+        "app.rs" => {
+            let count = count_non_test_code_lines(non_test_code);
+            acc.app_rs_non_test_lines = Some(count);
             if count > config.app_rs_line_ceiling {
-                violations.push(ArchViolation {
+                acc.violations.push(ArchViolation {
                     rule: ArchAuditRule::ThinAppAndRouter,
-                    file: file.path.clone(),
+                    file: file_path.to_owned(),
                     line: 1,
                     message: format!(
                         "`crates/server/src/app.rs` has {count} non-test code lines, exceeding ceiling {}",
@@ -2017,13 +1784,15 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
                     details: Vec::new(),
                 });
             }
-        } else if rel == "router.rs" {
-            let count = count_non_test_code_lines(&non_test_code);
-            router_rs_non_test_lines = Some(count);
+            return;
+        }
+        "router.rs" => {
+            let count = count_non_test_code_lines(non_test_code);
+            acc.router_rs_non_test_lines = Some(count);
             if count > config.router_rs_line_ceiling {
-                violations.push(ArchViolation {
+                acc.violations.push(ArchViolation {
                     rule: ArchAuditRule::ThinAppAndRouter,
-                    file: file.path.clone(),
+                    file: file_path.to_owned(),
                     line: 1,
                     message: format!(
                         "`crates/server/src/router.rs` has {count} non-test code lines, exceeding ceiling {}",
@@ -2037,178 +1806,155 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
                     details: Vec::new(),
                 });
             }
-        } else if let Some(ceiling) = match rel {
-            "boot.rs" => Some(BOOT_RS_NON_TEST_LINE_CEILING),
-            "projection.rs" => Some(PROJECTION_RS_NON_TEST_LINE_CEILING),
-            "router/glue.rs" => Some(ROUTER_GLUE_RS_NON_TEST_LINE_CEILING),
-            _ => None,
-        } {
-            let count = count_non_test_code_lines(&non_test_code);
-            if count > ceiling {
+            return;
+        }
+        "boot.rs" => BOOT_RS_NON_TEST_LINE_CEILING,
+        "projection.rs" => PROJECTION_RS_NON_TEST_LINE_CEILING,
+        "router/glue.rs" => ROUTER_GLUE_RS_NON_TEST_LINE_CEILING,
+        _ => return,
+    };
+    let count = count_non_test_code_lines(non_test_code);
+    if count > ceiling {
+        acc.violations.push(ArchViolation {
+            rule: ArchAuditRule::ThinAppAndRouter,
+            file: file_path.to_owned(),
+            line: 1,
+            message: format!("`crates/server/src/{rel}` has {count} non-test code lines, exceeding ceiling {ceiling}"),
+            fix: format!("Keep `{rel}` thin (<= {ceiling} non-test code lines) by delegating domain logic to domain modules."),
+            see: ARCH_DOC,
+            details: Vec::new(),
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_server_domain_edges(
+    file_path: &str,
+    source_mod: &str,
+    file_mod_path: &[String],
+    tokens: &[Token],
+    refs: &[PathRef],
+    index: &LineIndex,
+    known_top_level_modules: &BTreeSet<String>,
+    graph: &mut ModuleGraph,
+    violations: &mut Vec<ArchViolation>,
+) {
+    if source_mod == "runtime" {
+        for w in tokens.windows(3) {
+            if w[0].kind == TokenKind::Ident && w[0].text == "service" && w[1].text == "." && w[2].kind == TokenKind::Ident && w[2].text == "issue" {
+                let line = index.line_at(w[0].offset);
                 violations.push(ArchViolation {
-                    rule: ArchAuditRule::ThinAppAndRouter,
-                    file: file.path.clone(),
-                    line: 1,
-                    message: format!("`crates/server/src/{rel}` has {count} non-test code lines, exceeding ceiling {ceiling}"),
-                    fix: format!("Keep `{rel}` thin (<= {ceiling} non-test code lines) by delegating domain logic to domain modules."),
+                    rule: ArchAuditRule::ServerDomainDag,
+                    file: file_path.to_owned(),
+                    line,
+                    message: format!("`runtime` accesses `service.issue` directly ({})", index.snippet_at(line)),
+                    fix: "Keep `runtime` strictly decoupled from the `issue` domain; inject transaction hooks (`AtomicTxHook`) or pass paused issue ids from `issue`/`orchestration`.".to_owned(),
                     see: ARCH_DOC,
                     details: Vec::new(),
                 });
             }
         }
+    }
+    if !is_dag_ignored_module(source_mod) {
+        graph.entry(source_mod.to_owned()).or_default();
+    }
+    let mut seen_edge_on_line = BTreeSet::new();
+    for path_ref in refs {
+        let Some(resolved) = resolve_crate_relative_segments(path_ref, file_mod_path) else {
+            continue;
+        };
+        let Some(target_mod) = resolved.first() else {
+            continue;
+        };
+        if !is_snake_case_module_name(target_mod) {
+            continue;
+        }
+        if resolved.len() < 2 && !known_top_level_modules.contains(target_mod) {
+            continue;
+        }
+        if target_mod == source_mod {
+            continue;
+        }
 
-        // Rule 7 inputs: flume, sync/async duplicates, and lock inventory
-        collect_flume_sites(&file.path, &tokens, &index, &mut flume_sites);
-        collect_sync_async_dup_sites(&file.path, &tokens, &index, &mut sync_async_dup_sites);
+        let line = index.line_at(path_ref.offset);
+        if !seen_edge_on_line.insert(format!("{target_mod}:{line}")) {
+            continue;
+        }
+        let snippet = index.snippet_at(line).to_owned();
 
-        // Rule 8 file-level checks: ChannelQuotePort, gateway/bridge/hub.rs Hub, and forbidden context/port.rs
-        check_legacy_items_in_file(&file.path, rel, &tokens, &index, &mut violations);
-        if rel == "context/port.rs" {
+        if source_mod == "runtime" && RUNTIME_FORBIDDEN_TARGETS.contains(&target_mod.as_str()) {
             violations.push(ArchViolation {
-                rule: ArchAuditRule::NoLegacyServerLayout,
-                file: file.path.clone(),
-                line: 1,
-                message: "cycle-breaking `crates/server/src/context/port.rs` is forbidden".to_owned(),
-                fix: "Delete `crates/server/src/context/port.rs` and lift cross-domain orchestration into `crates/server/src/orchestration/`.".to_owned(),
+                rule: ArchAuditRule::ServerDomainDag,
+                file: file_path.to_owned(),
+                line,
+                message: format!("`runtime` depends on forbidden module `{target_mod}` ({snippet})"),
+                fix: "Keep `runtime` independent of `{agent, issue, cron, orchestration}` by inverting orchestration or passing narrow inputs from callers."
+                    .to_owned(),
+                see: ARCH_DOC,
+                details: Vec::new(),
+            });
+        } else if CHANNEL_FORBIDDEN_DOMAINS.contains(&source_mod) && target_mod == "channel" {
+            violations.push(ArchViolation {
+                rule: ArchAuditRule::ServerDomainDag,
+                file: file_path.to_owned(),
+                line,
+                message: format!("deep domain `{source_mod}` imports `channel` directly ({snippet})"),
+                fix: "Keep deep domains (`issue`, `note`, `connector`, `voice`, `cron`) free of `channel` bridging; lift channel workflows into `orchestration/`.".to_owned(),
+                see: ARCH_DOC,
+                details: Vec::new(),
+            });
+        } else if !DAG_ROOT_MODULES.contains(&source_mod) && source_mod != "orchestration" && target_mod == "orchestration" {
+            violations.push(ArchViolation {
+                rule: ArchAuditRule::ServerDomainDag,
+                file: file_path.to_owned(),
+                line,
+                message: format!("deep domain `{source_mod}` reverse-imports `orchestration` ({snippet})"),
+                fix: "Keep `orchestration/` strictly above deep domains; pass narrow callbacks/data down instead of importing `crate::orchestration`."
+                    .to_owned(),
+                see: ARCH_DOC,
+                details: Vec::new(),
+            });
+        } else if source_mod == "service" && !SERVICE_ALLOWED_TARGETS.contains(&target_mod.as_str()) {
+            violations.push(ArchViolation {
+                rule: ArchAuditRule::ServerDomainDag,
+                file: file_path.to_owned(),
+                line,
+                message: format!("`service` depends on forbidden module `{target_mod}` ({snippet})"),
+                fix: "Keep `service` strictly below business domains; `service` may only depend on `{db, context, log}`.".to_owned(),
+                see: ARCH_DOC,
+                details: Vec::new(),
+            });
+        } else if source_mod == "game" && !GAME_ALLOWED_TARGETS.contains(&target_mod.as_str()) {
+            violations.push(ArchViolation {
+                rule: ArchAuditRule::ServerDomainDag,
+                file: file_path.to_owned(),
+                line,
+                message: format!("`game` depends on forbidden module `{target_mod}` ({snippet})"),
+                fix: "Keep `game` a thin projection skin depending only on `{context, repo}`.".to_owned(),
                 see: ARCH_DOC,
                 details: Vec::new(),
             });
         }
 
-        // Rule 9 input: std::fs:: calls in server (excluding `fake/` test-runtime sync fixture)
-        if !is_server_fake_rel(rel) {
-            collect_sync_fs_sites(&file.path, &tokens, &index, &mut server_sync_fs_sites);
-            collect_server_sync_process_sites(&file.path, &tokens, &refs, &index, &mut server_sync_process_sites);
-        }
-
-        // Rule 10 input: pub / pub(crate) fn signatures using serde_json::Value / Value
-        collect_internal_value_sig_sites(&file.path, rel, &tokens, &index, &mut server_internal_value_sites);
-
-        let Some(source_mod) = top_level_module_of_server_file(&file.path) else {
-            continue;
-        };
-        collect_lock_sites(&file.path, &source_mod, &tokens, &index, &mut locks_by_domain);
-
-        // Rule 2: server-domain-dag (including runtime zero-issue-service guard)
-        if source_mod == "runtime" {
-            for w in tokens.windows(3) {
-                if w[0].kind == TokenKind::Ident && w[0].text == "service" && w[1].text == "." && w[2].kind == TokenKind::Ident && w[2].text == "issue" {
-                    let line = index.line_at(w[0].offset);
-                    violations.push(ArchViolation {
-                        rule: ArchAuditRule::ServerDomainDag,
-                        file: file.path.clone(),
-                        line,
-                        message: format!("`runtime` accesses `service.issue` directly ({})", index.snippet_at(line)),
-                        fix: "Keep `runtime` strictly decoupled from the `issue` domain; inject transaction hooks (`AtomicTxHook`) or pass paused issue ids from `issue`/`orchestration`.".to_owned(),
-                        see: ARCH_DOC,
-                        details: Vec::new(),
-                    });
-                }
-            }
-        }
-        if !is_dag_ignored_module(&source_mod) {
-            graph.entry(source_mod.clone()).or_default();
-        }
-        let mut seen_edge_on_line = BTreeSet::new();
-        for path_ref in &refs {
-            let Some(resolved) = resolve_crate_relative_segments(path_ref, &file_mod_path) else {
-                continue;
-            };
-            let Some(target_mod) = resolved.first() else {
-                continue;
-            };
-            if !is_snake_case_module_name(target_mod) {
-                continue;
-            }
-            if resolved.len() < 2 && !known_top_level_modules.contains(target_mod) {
-                continue;
-            }
-            if target_mod == &source_mod {
-                continue;
-            }
-
-            let line = index.line_at(path_ref.offset);
-            let dedup_key = format!("{target_mod}:{line}");
-            if !seen_edge_on_line.insert(dedup_key) {
-                continue;
-            }
-            let snippet = index.snippet_at(line).to_owned();
-
-            // Hard edge bans
-            if source_mod == "runtime" && RUNTIME_FORBIDDEN_TARGETS.contains(&target_mod.as_str()) {
-                violations.push(ArchViolation {
-                    rule: ArchAuditRule::ServerDomainDag,
-                    file: file.path.clone(),
+        if !is_dag_ignored_module(source_mod) && !is_dag_ignored_module(target_mod) {
+            graph
+                .entry(source_mod.to_owned())
+                .or_default()
+                .entry(target_mod.clone())
+                .or_default()
+                .push(CodeSite {
+                    file: file_path.to_owned(),
                     line,
-                    message: format!("`runtime` depends on forbidden module `{target_mod}` ({snippet})"),
-                    fix:
-                        "Keep `runtime` independent of `{agent, issue, cron, orchestration}` by inverting orchestration or passing narrow inputs from callers."
-                            .to_owned(),
-                    see: ARCH_DOC,
-                    details: Vec::new(),
+                    snippet,
                 });
-            } else if CHANNEL_FORBIDDEN_DOMAINS.contains(&source_mod.as_str()) && target_mod == "channel" {
-                violations.push(ArchViolation {
-                    rule: ArchAuditRule::ServerDomainDag,
-                    file: file.path.clone(),
-                    line,
-                    message: format!("deep domain `{source_mod}` imports `channel` directly ({snippet})"),
-                    fix: "Keep deep domains (`issue`, `note`, `connector`, `voice`, `cron`) free of `channel` bridging; lift channel workflows into `orchestration/`.".to_owned(),
-                    see: ARCH_DOC,
-                    details: Vec::new(),
-                });
-            } else if !DAG_ROOT_MODULES.contains(&source_mod.as_str()) && source_mod != "orchestration" && target_mod == "orchestration" {
-                violations.push(ArchViolation {
-                    rule: ArchAuditRule::ServerDomainDag,
-                    file: file.path.clone(),
-                    line,
-                    message: format!("deep domain `{source_mod}` reverse-imports `orchestration` ({snippet})"),
-                    fix: "Keep `orchestration/` strictly above deep domains; pass narrow callbacks/data down instead of importing `crate::orchestration`."
-                        .to_owned(),
-                    see: ARCH_DOC,
-                    details: Vec::new(),
-                });
-            } else if source_mod == "service" && !SERVICE_ALLOWED_TARGETS.contains(&target_mod.as_str()) {
-                violations.push(ArchViolation {
-                    rule: ArchAuditRule::ServerDomainDag,
-                    file: file.path.clone(),
-                    line,
-                    message: format!("`service` depends on forbidden module `{target_mod}` ({snippet})"),
-                    fix: "Keep `service` strictly below business domains; `service` may only depend on `{db, context, log}`.".to_owned(),
-                    see: ARCH_DOC,
-                    details: Vec::new(),
-                });
-            } else if source_mod == "game" && !GAME_ALLOWED_TARGETS.contains(&target_mod.as_str()) {
-                violations.push(ArchViolation {
-                    rule: ArchAuditRule::ServerDomainDag,
-                    file: file.path.clone(),
-                    line,
-                    message: format!("`game` depends on forbidden module `{target_mod}` ({snippet})"),
-                    fix: "Keep `game` a thin projection skin depending only on `{context, repo}`.".to_owned(),
-                    see: ARCH_DOC,
-                    details: Vec::new(),
-                });
-            }
-
-            if !is_dag_ignored_module(&source_mod) && !is_dag_ignored_module(target_mod) {
-                graph
-                    .entry(source_mod.clone())
-                    .or_default()
-                    .entry(target_mod.clone())
-                    .or_default()
-                    .push(CodeSite {
-                        file: file.path.clone(),
-                        line,
-                        snippet,
-                    });
-                graph.entry(target_mod.clone()).or_default();
-            }
+            graph.entry(target_mod.clone()).or_default();
         }
     }
+}
 
-    // Rule 2: Tarjan's SCC cycle detection
-    for scc in find_strongly_connected_components(&graph) {
-        for cycle in extract_cycles_from_scc(&scc, &graph) {
+fn check_server_domain_dag_cycles(graph: &ModuleGraph, violations: &mut Vec<ArchViolation>) {
+    for scc in find_strongly_connected_components(graph) {
+        for cycle in extract_cycles_from_scc(&scc, graph) {
             let mut hops = Vec::with_capacity(cycle.len());
             let mut primary_file = "crates/server/src/lib.rs".to_owned();
             let mut primary_line = 1usize;
@@ -2237,41 +1983,139 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
             });
         }
     }
+}
 
-    // Rule 7: concurrency-and-async-ratchets
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::ConcurrencyAndAsyncRatchets,
-        &flume_sites,
-        config.flume_ceiling,
-        "crates/server/src/",
-        "`flume::` reference(s)",
-        "Replace `flume::` channels in `crates/server/src/` with `tokio::sync` channels (`mpsc`, `broadcast`, `oneshot`, `watch`).",
-    );
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::ConcurrencyAndAsyncRatchets,
-        &runtime_flume_sites,
-        config.runtime_flume_ceiling,
-        "crates/runtime/src/",
-        "`flume::` reference(s)",
-        "Replace `flume::` channels in `crates/runtime/src/` with `tokio::sync` channels (`mpsc`, `broadcast`, `oneshot`, `watch`).",
-    );
+fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet<String>, config: ArchAuditConfig) -> ArchAuditReport {
+    let pre = collect_non_test_sources(files, existing_legacy_dirs);
+    let mut acc = AuditAccum::default();
 
-    if sync_async_dup_sites.len() > config.sync_async_dup_ceiling {
-        let first = &sync_async_dup_sites[0];
-        violations.push(ArchViolation {
+    for dir in &pre.legacy_dirs_found {
+        acc.violations.push(ArchViolation {
+            rule: ArchAuditRule::NoLegacyServerLayout,
+            file: format!("crates/server/src/{dir}"),
+            line: 1,
+            message: format!("legacy nested server directory `crates/server/src/{dir}/` is forbidden"),
+            fix: format!("Flatten `crates/server/src/{dir}/` into top-level domain/service/gateway modules and remove the legacy directory."),
+            see: ARCH_DOC,
+            details: Vec::new(),
+        });
+    }
+
+    for file in &pre.sorted {
+        if is_excluded_by_cfg_test(&file.path, &pre.excluded_targets) {
+            continue;
+        }
+        let non_test_code = pre
+            .non_test_codes
+            .get(&file.path)
+            .map_or_else(|| strip_rust_non_code(&file.text, &file.path), Clone::clone);
+        audit_single_file(file, &non_test_code, &pre.known_top_level_modules, config, &mut acc);
+    }
+
+    check_server_domain_dag_cycles(&acc.graph, &mut acc.violations);
+
+    let ratchet_table = [
+        RatchetRuleSpec {
+            rule: ArchAuditRule::NoSyncFsInServer,
+            sites: &acc.server_sync_fs_sites,
+            ceiling: config.server_sync_fs_ceiling,
+            zone: "crates/server/src/",
+            subject: "`std::fs::` call(s)",
+            fix: "Replace blocking `std::fs::` calls on the Tokio runtime with `tokio::fs` (or offload heavy filesystem work via `tokio::task::spawn_blocking`).",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
+            sites: &acc.runtime_block_on_sites,
+            ceiling: config.runtime_block_on_ceiling,
+            zone: "crates/runtime/src/",
+            subject: "`block_on(` call(s)",
+            fix: "Keep `crates/runtime/src/` async-native instead of adding new `block_on(` bridges; lower `RUNTIME_BLOCK_ON_CEILING` as existing sites migrate.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
+            sites: &acc.runtime_os_thread_sites,
+            ceiling: config.runtime_os_thread_ceiling,
+            zone: "crates/runtime/src/",
+            subject: "`thread::spawn` / `std::thread::Builder` site(s)",
+            fix: "Use `tokio::spawn` / `tokio::task::spawn_blocking` instead of spawning raw OS threads in `crates/runtime/src/`; lower `RUNTIME_OS_THREAD_CEILING` as existing sites migrate.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
+            sites: &acc.mac_block_on_sites,
+            ceiling: config.mac_block_on_ceiling,
+            zone: "apps/mac/src/",
+            subject: "`block_on(` call(s)",
+            fix: "Use async `cx.spawn` or async `Server` calls instead of adding new `block_on(` calls in `apps/mac/src/`; lower `MAC_BLOCK_ON_CEILING` as existing sites migrate.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
+            sites: &acc.mac_os_thread_sites,
+            ceiling: config.mac_os_thread_ceiling,
+            zone: "apps/mac/src/",
+            subject: "`thread::spawn` / `std::thread::Builder` site(s)",
+            fix: "Use `cx.background_executor()` or Tokio tasks instead of spawning new OS threads in `apps/mac/src/`; lower `MAC_OS_THREAD_CEILING` as existing sites migrate.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::NoRawGitCommand,
+            sites: &acc.raw_git_command_sites,
+            ceiling: config.raw_git_command_ceiling,
+            zone: "workspace production source",
+            subject: "raw `Command::new(\"git\")` site(s)",
+            fix: "Route git reads and commands through `vibevalley_git` (`crates/git/src/read.rs` and `Repo` async methods) instead of spawning raw `Command::new(\"git\")`.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::NoSyncProcessInServer,
+            sites: &acc.server_sync_process_sites,
+            ceiling: config.server_sync_process_ceiling,
+            zone: "crates/server/src/",
+            subject: "`std::process::Command` reference(s)",
+            fix: "Replace blocking `std::process::Command` in `crates/server/src/` with `tokio::process::Command` or `vibevalley_git` async APIs.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::NoBlockingReqwest,
+            sites: &acc.blocking_reqwest_sites,
+            ceiling: config.blocking_reqwest_ceiling,
+            zone: "workspace production source",
+            subject: "`reqwest::blocking` reference(s)",
+            fix: "Use async `reqwest::Client` on the Tokio runtime instead of `reqwest::blocking`.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::NoJsonSliceDecodeInMac,
+            sites: &acc.mac_json_slice_decode_sites,
+            ceiling: config.mac_json_slice_decode_ceiling,
+            zone: "non-gateway apps/mac/src/**",
+            subject: "`serde_json::from_value`/`from_str` slice/feed decode site(s)",
+            fix: "Subscribe to typed `StateFeed` slices (`subscribe_*_typed`) or typed server snapshot accessors instead of JSON-decoding `*Slice`, `SliceBundle`, `FarmFrame`, or `LiveEvent` outside gateway modules.",
+        },
+        RatchetRuleSpec {
+            rule: ArchAuditRule::NoNonExportPngDataUrl,
+            sites: &acc.non_export_png_data_url_sites,
+            ceiling: config.non_export_png_data_url_ceiling,
+            zone: "workspace production source",
+            subject: "non-export `rasterize_svg_to_png_data_url` / `data:image/png;base64` site(s)",
+            fix: "Keep SVG-to-PNG base64 rasterization strictly inside explicit `export` paths; render SVG natively on preview paths and lower `NON_EXPORT_PNG_DATA_URL_CEILING` to 0.",
+        },
+    ];
+
+    for spec in &ratchet_table {
+        push_ratchet_ceiling_violation(&mut acc.violations, spec.rule, spec.sites, spec.ceiling, spec.zone, spec.subject, spec.fix);
+    }
+
+    if acc.sync_async_dup_sites.len() > config.sync_async_dup_ceiling {
+        let first = &acc.sync_async_dup_sites[0];
+        acc.violations.push(ArchViolation {
             rule: ArchAuditRule::ConcurrencyAndAsyncRatchets,
             file: first.file.clone(),
             line: first.async_line,
             message: format!(
                 "`crates/server/src/` has {} same-file `pub fn <name>` + `pub async fn <name>_async` duplicate pair(s), exceeding shrink-only ceiling {}",
-                sync_async_dup_sites.len(),
+                acc.sync_async_dup_sites.len(),
                 config.sync_async_dup_ceiling
             ),
             fix: "Delete the sync wrapper `pub fn <name>` and keep a single native `pub async fn <name>` API.".to_owned(),
             see: CONCURRENCY_DOC,
-            details: sync_async_dup_sites
+            details: acc
+                .sync_async_dup_sites
                 .iter()
                 .map(|s| {
                     format!(
@@ -2283,132 +2127,28 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         });
     }
 
-    // Rule 9: no-sync-fs-in-server
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::NoSyncFsInServer,
-        &server_sync_fs_sites,
-        config.server_sync_fs_ceiling,
-        "crates/server/src/",
-        "`std::fs::` call(s)",
-        "Replace blocking `std::fs::` calls on the Tokio runtime with `tokio::fs` (or offload heavy filesystem work via `tokio::task::spawn_blocking`).",
-    );
-
-    // Rule 10: no-value-in-internal-sig
-    if server_internal_value_sites.len() > config.server_internal_value_ceiling {
-        let first = &server_internal_value_sites[0];
-        violations.push(ArchViolation {
+    if acc.server_internal_value_sites.len() > config.server_internal_value_ceiling {
+        let first = &acc.server_internal_value_sites[0];
+        acc.violations.push(ArchViolation {
             rule: ArchAuditRule::NoValueInInternalSig,
             file: first.file.clone(),
             line: first.line,
             message: format!(
                 "`crates/server/src/` has {} non-test `pub`/`pub(crate)` fn signature(s) containing `serde_json::Value` / `Value`, exceeding shrink-only ceiling {}",
-                server_internal_value_sites.len(),
+                acc.server_internal_value_sites.len(),
                 config.server_internal_value_ceiling
             ),
             fix: "Decode JSON once at the gateway/router boundary and pass typed structs/enums (e.g. `OutboxEvent`) inside `crates/server/src/`.".to_owned(),
             see: MODULE_DESIGN_DOC,
-            details: server_internal_value_sites
+            details: acc
+                .server_internal_value_sites
                 .iter()
                 .map(|s| format!("sig: {}:{}: fn `{}` ({})", s.file, s.line, s.fn_name, s.snippet))
                 .collect(),
         });
     }
 
-    // Rule 11: runtime-and-mac-concurrency-ceilings
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
-        &runtime_block_on_sites,
-        config.runtime_block_on_ceiling,
-        "crates/runtime/src/",
-        "`block_on(` call(s)",
-        "Keep `crates/runtime/src/` async-native instead of adding new `block_on(` bridges; lower `RUNTIME_BLOCK_ON_CEILING` as existing sites migrate.",
-    );
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
-        &runtime_os_thread_sites,
-        config.runtime_os_thread_ceiling,
-        "crates/runtime/src/",
-        "`thread::spawn` / `std::thread::Builder` site(s)",
-        "Use `tokio::spawn` / `tokio::task::spawn_blocking` instead of spawning raw OS threads in `crates/runtime/src/`; lower `RUNTIME_OS_THREAD_CEILING` as existing sites migrate.",
-    );
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
-        &mac_block_on_sites,
-        config.mac_block_on_ceiling,
-        "apps/mac/src/",
-        "`block_on(` call(s)",
-        "Use async `cx.spawn` or async `Server` calls instead of adding new `block_on(` calls in `apps/mac/src/`; lower `MAC_BLOCK_ON_CEILING` as existing sites migrate.",
-    );
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::RuntimeAndMacConcurrencyCeilings,
-        &mac_os_thread_sites,
-        config.mac_os_thread_ceiling,
-        "apps/mac/src/",
-        "`thread::spawn` / `std::thread::Builder` site(s)",
-        "Use `cx.background_executor()` or Tokio tasks instead of spawning new OS threads in `apps/mac/src/`; lower `MAC_OS_THREAD_CEILING` as existing sites migrate.",
-    );
-
-    // Rule 12: no-raw-git-command
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::NoRawGitCommand,
-        &raw_git_command_sites,
-        config.raw_git_command_ceiling,
-        "workspace production source",
-        "raw `Command::new(\"git\")` site(s)",
-        "Route git reads and commands through `vibevalley_git` (`crates/git/src/read.rs` and `Repo` async methods) instead of spawning raw `Command::new(\"git\")`.",
-    );
-
-    // Rule 13: no-sync-process-in-server
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::NoSyncProcessInServer,
-        &server_sync_process_sites,
-        config.server_sync_process_ceiling,
-        "crates/server/src/",
-        "`std::process::Command` reference(s)",
-        "Replace blocking `std::process::Command` in `crates/server/src/` with `tokio::process::Command` or `vibevalley_git` async APIs.",
-    );
-
-    // Rule 14: no-blocking-reqwest
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::NoBlockingReqwest,
-        &blocking_reqwest_sites,
-        config.blocking_reqwest_ceiling,
-        "workspace production source",
-        "`reqwest::blocking` reference(s)",
-        "Use async `reqwest::Client` on the Tokio runtime instead of `reqwest::blocking`.",
-    );
-
-    // Rule 17: no-json-slice-decode-in-mac
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::NoJsonSliceDecodeInMac,
-        &mac_json_slice_decode_sites,
-        config.mac_json_slice_decode_ceiling,
-        "non-gateway apps/mac/src/**",
-        "`serde_json::from_value`/`from_str` slice/feed decode site(s)",
-        "Subscribe to typed `StateFeed` slices (`subscribe_*_typed`) or typed server snapshot accessors instead of JSON-decoding `*Slice`, `SliceBundle`, `FarmFrame`, or `LiveEvent` outside gateway modules.",
-    );
-
-    // Rule 18: no-non-export-png-data-url
-    push_ratchet_ceiling_violation(
-        &mut violations,
-        ArchAuditRule::NoNonExportPngDataUrl,
-        &non_export_png_data_url_sites,
-        config.non_export_png_data_url_ceiling,
-        "workspace production source",
-        "non-export `rasterize_svg_to_png_data_url` / `data:image/png;base64` site(s)",
-        "Keep SVG-to-PNG base64 rasterization strictly inside explicit `export` paths; render SVG natively on preview paths and lower `NON_EXPORT_PNG_DATA_URL_CEILING` to 0.",
-    );
-
-    violations.sort_by(|a, b| {
+    acc.violations.sort_by(|a, b| {
         a.rule
             .cmp(&b.rule)
             .then_with(|| a.file.cmp(&b.file))
@@ -2422,51 +2162,47 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         violations_by_rule.insert(rule.as_str().to_owned(), Vec::new());
         counts_by_rule.insert(rule.as_str().to_owned(), 0);
     }
-    for v in &violations {
+    for v in &acc.violations {
         let key = v.rule.as_str().to_owned();
         violations_by_rule.entry(key.clone()).or_default().push(v.clone());
         *counts_by_rule.entry(key).or_insert(0) += 1;
     }
 
-    let lock_inventory: Vec<DomainLockInventory> = locks_by_domain.into_values().collect();
+    let lock_inventory: Vec<DomainLockInventory> = acc.locks_by_domain.into_values().collect();
     let total_mutex_count = lock_inventory.iter().map(|d| d.mutex_count).sum();
     let total_rwlock_count = lock_inventory.iter().map(|d| d.rwlock_count).sum();
 
     ArchAuditReport {
-        files_scanned: sorted.len(),
-        violations,
+        files_scanned: pre.sorted.len(),
+        violations: acc.violations,
         violations_by_rule,
         counts_by_rule,
-        flume_count: flume_sites.len(),
-        flume_ceiling: config.flume_ceiling,
-        runtime_flume_count: runtime_flume_sites.len(),
-        runtime_flume_ceiling: config.runtime_flume_ceiling,
-        sync_async_dup_count: sync_async_dup_sites.len(),
+        sync_async_dup_count: acc.sync_async_dup_sites.len(),
         sync_async_dup_ceiling: config.sync_async_dup_ceiling,
-        server_sync_fs_count: server_sync_fs_sites.len(),
+        server_sync_fs_count: acc.server_sync_fs_sites.len(),
         server_sync_fs_ceiling: config.server_sync_fs_ceiling,
-        server_internal_value_count: server_internal_value_sites.len(),
+        server_internal_value_count: acc.server_internal_value_sites.len(),
         server_internal_value_ceiling: config.server_internal_value_ceiling,
-        runtime_block_on_count: runtime_block_on_sites.len(),
+        runtime_block_on_count: acc.runtime_block_on_sites.len(),
         runtime_block_on_ceiling: config.runtime_block_on_ceiling,
-        runtime_os_thread_count: runtime_os_thread_sites.len(),
+        runtime_os_thread_count: acc.runtime_os_thread_sites.len(),
         runtime_os_thread_ceiling: config.runtime_os_thread_ceiling,
-        mac_block_on_count: mac_block_on_sites.len(),
+        mac_block_on_count: acc.mac_block_on_sites.len(),
         mac_block_on_ceiling: config.mac_block_on_ceiling,
-        mac_os_thread_count: mac_os_thread_sites.len(),
+        mac_os_thread_count: acc.mac_os_thread_sites.len(),
         mac_os_thread_ceiling: config.mac_os_thread_ceiling,
-        raw_git_command_count: raw_git_command_sites.len(),
+        raw_git_command_count: acc.raw_git_command_sites.len(),
         raw_git_command_ceiling: config.raw_git_command_ceiling,
-        server_sync_process_count: server_sync_process_sites.len(),
+        server_sync_process_count: acc.server_sync_process_sites.len(),
         server_sync_process_ceiling: config.server_sync_process_ceiling,
-        blocking_reqwest_count: blocking_reqwest_sites.len(),
+        blocking_reqwest_count: acc.blocking_reqwest_sites.len(),
         blocking_reqwest_ceiling: config.blocking_reqwest_ceiling,
-        mac_json_slice_decode_count: mac_json_slice_decode_sites.len(),
+        mac_json_slice_decode_count: acc.mac_json_slice_decode_sites.len(),
         mac_json_slice_decode_ceiling: config.mac_json_slice_decode_ceiling,
-        non_export_png_data_url_count: non_export_png_data_url_sites.len(),
+        non_export_png_data_url_count: acc.non_export_png_data_url_sites.len(),
         non_export_png_data_url_ceiling: config.non_export_png_data_url_ceiling,
-        app_rs_non_test_lines,
-        router_rs_non_test_lines,
+        app_rs_non_test_lines: acc.app_rs_non_test_lines,
+        router_rs_non_test_lines: acc.router_rs_non_test_lines,
         lock_inventory,
         total_mutex_count,
         total_rwlock_count,
@@ -2537,9 +2273,7 @@ pub fn format_lock_inventory(report: &ArchAuditReport) -> String {
 
 fn format_metrics_summary(report: &ArchAuditReport) -> String {
     format!(
-        "server(flume={}/{}, sync/async-dup={}/{}, sync-fs={}/{}, sync-process={}/{}, internal-value={}/{}), runtime(flume={}/{}, block_on={}/{}, os-thread={}/{}), mac(block_on={}/{}, os-thread={}/{}, json-slice-decode={}/{}), workspace(raw-git={}/{}, blocking-reqwest={}/{}, non-export-png={}/{})",
-        report.flume_count,
-        report.flume_ceiling,
+        "server(sync/async-dup={}/{}, sync-fs={}/{}, sync-process={}/{}, internal-value={}/{}), runtime(block_on={}/{}, os-thread={}/{}), mac(block_on={}/{}, os-thread={}/{}, json-slice-decode={}/{}), workspace(raw-git={}/{}, blocking-reqwest={}/{}, non-export-png={}/{})",
         report.sync_async_dup_count,
         report.sync_async_dup_ceiling,
         report.server_sync_fs_count,
@@ -2548,8 +2282,6 @@ fn format_metrics_summary(report: &ArchAuditReport) -> String {
         report.server_sync_process_ceiling,
         report.server_internal_value_count,
         report.server_internal_value_ceiling,
-        report.runtime_flume_count,
-        report.runtime_flume_ceiling,
         report.runtime_block_on_count,
         report.runtime_block_on_ceiling,
         report.runtime_os_thread_count,
@@ -2821,39 +2553,6 @@ mod tests {
     }
 
     #[test]
-    fn rule3_no_sea_orm_outside_service_rejects_illegal_and_passes_clean() {
-        let dir = TempDir::new("vv-arch-r3");
-        dir.write(
-            "crates/server/src/db/mod.rs",
-            "use sea_orm::DatabaseConnection;\nuse crate::db::entity::issue;\n",
-        );
-        dir.write(
-            "crates/server/src/service/issue.rs",
-            "use sea_orm::EntityTrait;\nuse crate::db::entity::issue::Model;\n",
-        );
-        dir.write(
-            "crates/server/src/issue/mod.rs",
-            "// use sea_orm::EntityTrait;\nconst S: &str = \"crate::db::entity::issue\";\n#[cfg(test)]\nmod tests {\n    use sea_orm::EntityTrait;\n    use crate::db::entity::issue;\n}\n",
-        );
-
-        let clean = audit_server_architecture_strict(&dir.0).unwrap();
-        assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
-
-        dir.write("crates/server/src/issue/store.rs", "use sea_orm::EntityTrait;\nuse crate::db::entity::issue;\n");
-        dir.write("crates/server/src/channel/mod.rs", "use crate::db::{self, entity::channel};\n");
-
-        let dirty = audit_server_architecture_strict(&dir.0).unwrap();
-        assert_eq!(
-            tags(&dirty.violations),
-            vec![
-                "no-sea-orm-outside-service@crates/server/src/channel/mod.rs:1",
-                "no-sea-orm-outside-service@crates/server/src/issue/store.rs:1",
-                "no-sea-orm-outside-service@crates/server/src/issue/store.rs:2",
-            ]
-        );
-    }
-
-    #[test]
     fn rule4_one_table_one_entity_file_rejects_missing_mismatch_and_multiple() {
         let dir = TempDir::new("vv-arch-r4");
         dir.write("crates/server/src/db/entity/mod.rs", "pub mod issue;\n");
@@ -2965,15 +2664,12 @@ mod tests {
 
     #[test]
     fn rule7_concurrency_ratchets_and_lock_inventory() {
-        assert_eq!(SERVER_FLUME_CEILING, 0);
-        assert_eq!(RUNTIME_FLUME_CEILING, 0);
         assert_eq!(SERVER_SYNC_ASYNC_DUP_CEILING, 0);
 
         let dir = TempDir::new("vv-arch-r7");
         dir.write(
             "crates/server/src/issue/mod.rs",
             [
-                "// flume::unbounded()",
                 "pub struct IssueStore {",
                 "    state: std::sync::Mutex<usize>,",
                 "    cache: tokio::sync::RwLock<usize>,",
@@ -2983,7 +2679,7 @@ mod tests {
                 "}",
                 "#[cfg(test)]",
                 "mod tests {",
-                "    fn t() { let _ = flume::unbounded::<u8>(); let _: Mutex<u8>; }",
+                "    fn t() { let _: Mutex<u8>; }",
                 "    pub fn list() {}",
                 "    pub async fn list_async() {}",
                 "}",
@@ -2995,15 +2691,9 @@ mod tests {
             "crates/server/src/runtime/mod.rs",
             "pub struct Runtime { lock: parking_lot::RwLock<u8>, lock2: parking_lot::RwLock<u8> }\n",
         );
-        dir.write(
-            "crates/runtime/src/oar/mod.rs",
-            "// flume::unbounded()\n#[cfg(test)]\nmod tests { fn t() { let _ = flume::unbounded::<u8>(); } }\npub fn ok() {}\n",
-        );
 
         let clean = audit_server_architecture_report(&dir.0).unwrap();
         assert!(clean.violations.is_empty(), "expected 0 violations, got: {:?}", clean.violations);
-        assert_eq!(clean.flume_count, 0);
-        assert_eq!(clean.runtime_flume_count, 0);
         assert_eq!(clean.sync_async_dup_count, 0);
         assert_eq!(clean.total_mutex_count, 1);
         assert_eq!(clean.total_rwlock_count, 3);
@@ -3017,29 +2707,16 @@ mod tests {
 
         dir.write(
             "crates/server/src/channel/mod.rs",
-            [
-                "pub fn send() { let _ = flume::unbounded::<u8>(); }",
-                "pub fn list() {}",
-                "pub async fn list_async() {}",
-            ]
-            .join("\n")
-            .as_str(),
+            ["pub fn list() {}", "pub async fn list_async() {}"].join("\n").as_str(),
         );
-        dir.write("crates/runtime/src/oar/core.rs", "pub fn rx() { let _ = flume::unbounded::<u8>(); }\n");
 
         let dirty = audit_server_architecture_report(&dir.0).unwrap();
-        assert_eq!(dirty.flume_count, 1);
-        assert_eq!(dirty.runtime_flume_count, 1);
         assert_eq!(dirty.sync_async_dup_count, 1);
         assert_eq!(
             tags(&dirty.violations),
-            vec![
-                "concurrency-and-async-ratchets@crates/runtime/src/oar/core.rs:1",
-                "concurrency-and-async-ratchets@crates/server/src/channel/mod.rs:1",
-                "concurrency-and-async-ratchets@crates/server/src/channel/mod.rs:3",
-            ]
+            vec!["concurrency-and-async-ratchets@crates/server/src/channel/mod.rs:2"]
         );
-        assert_eq!(dirty.counts_by_rule.get("concurrency-and-async-ratchets"), Some(&3));
+        assert_eq!(dirty.counts_by_rule.get("concurrency-and-async-ratchets"), Some(&1));
     }
 
     #[test]
@@ -3179,10 +2856,10 @@ mod tests {
             .join("\n")
             .as_str(),
         );
-        dir.write("crates/runtime/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
+        dir.write("crates/oar/src/bin/vv_test_fixture.rs", "fn main() { std::thread::spawn(|| {}); }\n");
         dir.write(
             "apps/mac/src/shell/mod.rs",
-            "#[cfg(test)]\nmod tests { fn t() { vibevalley_runtime::rt::block_on(async {}); std::thread::Builder::new(); } }\npub fn ok() {}\n",
+            "#[cfg(test)]\nmod tests { fn t() { vibevalley_kit::rt::block_on(async {}); std::thread::Builder::new(); } }\npub fn ok() {}\n",
         );
 
         let zero_cfg = ArchAuditConfig {
@@ -3200,12 +2877,12 @@ mod tests {
         assert_eq!(clean.mac_os_thread_count, 0);
 
         dir.write(
-            "crates/runtime/src/oar/runner.rs",
+            "crates/oar/src/runner.rs",
             "pub fn run() {\n    crate::rt::block_on(async {});\n    std::thread::spawn(|| {});\n}\n",
         );
         dir.write(
             "apps/mac/src/hosted/remote.rs",
-            "pub fn call() {\n    vibevalley_runtime::rt::block_on(async {});\n    let _ = std::thread::Builder::new();\n}\n",
+            "pub fn call() {\n    vibevalley_kit::rt::block_on(async {});\n    let _ = std::thread::Builder::new();\n}\n",
         );
         dir.write(
             "apps/mac/crates/workspace/src/store/sqlite.rs",
@@ -3222,8 +2899,8 @@ mod tests {
             vec![
                 "runtime-and-mac-concurrency-ceilings@apps/mac/crates/workspace/src/store/sqlite.rs:2",
                 "runtime-and-mac-concurrency-ceilings@apps/mac/crates/workspace/src/store/sqlite.rs:3",
-                "runtime-and-mac-concurrency-ceilings@crates/runtime/src/oar/runner.rs:2",
-                "runtime-and-mac-concurrency-ceilings@crates/runtime/src/oar/runner.rs:3",
+                "runtime-and-mac-concurrency-ceilings@crates/oar/src/runner.rs:2",
+                "runtime-and-mac-concurrency-ceilings@crates/oar/src/runner.rs:3",
             ]
         );
     }
@@ -3263,7 +2940,7 @@ mod tests {
             "pub fn stub_bridge() { let _ = tokio::process::Command::new(\"git\"); }\n",
         );
         dir.write(
-            "crates/runtime/src/bin/vv_test_fixture.rs",
+            "crates/oar/src/bin/vv_test_fixture.rs",
             "fn main() { let _ = std::process::Command::new(\"git\"); }\n",
         );
         dir.write(
@@ -3302,7 +2979,7 @@ mod tests {
             "use std::process::Command;\npub fn status() { let _ = Command::new(\"git\"); }\n",
         );
         dir.write(
-            "crates/runtime/src/agent/eval/grader.rs",
+            "crates/agent/src/eval/grader.rs",
             "use tokio::process::Command;\npub async fn check() { let _ = Command::new(r#\"git\"#); }\n",
         );
         dir.write(
@@ -3317,7 +2994,7 @@ mod tests {
         assert_eq!(details.len(), 4);
         assert!(details.iter().any(|d| d.contains("apps/mac/crates/workspace/src/git.rs:1")));
         assert!(details.iter().any(|d| d.contains("crates/cli/src/machine_agent/worktree.rs:2")));
-        assert!(details.iter().any(|d| d.contains("crates/runtime/src/agent/eval/grader.rs:2")));
+        assert!(details.iter().any(|d| d.contains("crates/agent/src/eval/grader.rs:2")));
         assert!(details.iter().any(|d| d.contains("crates/server/src/agent/tool/issue.rs:1")));
     }
 
@@ -3398,7 +3075,7 @@ mod tests {
         let dir = TempDir::new("vv-arch-r14");
         // Allowed: async reqwest::Client, comments (like scripted.rs:397), strings, #[cfg(test)], external test mod, runtime/src/bin fixture.
         dir.write(
-            "crates/runtime/src/oar/scripted.rs",
+            "crates/oar/src/scripted.rs",
             [
                 "// Computed test callbacks may perform blocking git/HTTP work (e.g. `reqwest::blocking`).",
                 "const DOC: &str = \"reqwest::blocking::Client\";",
@@ -3408,7 +3085,7 @@ mod tests {
             .as_str(),
         );
         dir.write(
-            "crates/runtime/src/bin/vv_test_fixture.rs",
+            "crates/oar/src/bin/vv_test_fixture.rs",
             "fn main() { let _ = reqwest::blocking::Client::new(); }\n",
         );
         dir.write("crates/server/src/gateway/http/mod.rs", "#[cfg(test)]\nmod tests;\npub fn ok() {}\n");

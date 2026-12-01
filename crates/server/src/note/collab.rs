@@ -23,7 +23,7 @@ use vibevalley_protocol::{
 };
 
 use super::{Maker, Manager, NOTE_USER_ORIGIN, encode_manifest_title_if_needed, is_user_actor, new_id, note_type_of, q, refused};
-use crate::context::Sink;
+use crate::context::{ApiResultExt as _, Sink};
 use crate::service::DbError;
 use crate::service::note::{NewNote, NewVersion, NoteRow, StoredSuggestion};
 
@@ -286,9 +286,9 @@ pub(super) fn upsert_file_for_write(doc: &CollabDoc, path: &str, mime: &str, byt
 
 pub(super) fn write_doc_json_entry_only(doc: &CollabDoc, encoded: &str) -> Result<(), ApiError> {
     doc.text_update_diff("structure/doc.json", encoded)
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab text `structure/doc.json`: {e}")))?;
+        .internal_ctx("collab text `structure/doc.json`")?;
     doc.entry_put_text("structure/doc.json", "application/json", encoded)
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab entry `structure/doc.json`: {e}")))?;
+        .internal_ctx("collab entry `structure/doc.json`")?;
     Ok(())
 }
 
@@ -296,27 +296,22 @@ fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u
     if (is_text_mime(mime) || !path.starts_with("asset/"))
         && let Ok(text) = std::str::from_utf8(bytes)
     {
-        doc.text_update_diff(path, text)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab text `{path}`: {e}")))?;
-        doc.entry_put_text(path, mime, text)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab entry `{path}`: {e}")))?;
+        doc.text_update_diff(path, text).internal_ctx(&format!("collab text `{path}`"))?;
+        doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         if path == "structure/doc.json"
             && let Ok(parsed_doc) = vibevalley_core::note::doc::parse_doc_document(text)
         {
-            doc.sync_doc_blocks(&parsed_doc.blocks)
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab sync doc blocks: {e}")))?;
+            doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
         }
     } else {
         let sentinel = format!("{ASSET_SENTINEL_PREFIX}{}", sha256_hex_bytes(bytes));
-        doc.entry_put_text(path, mime, &sentinel)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab asset `{path}`: {e}")))?;
+        doc.entry_put_text(path, mime, &sentinel).internal_ctx(&format!("collab asset `{path}`"))?;
     }
     Ok(())
 }
 
 pub(super) fn export_doc_snapshot(doc: &CollabDoc) -> Result<Vec<u8>, ApiError> {
-    doc.export_snapshot()
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab export: {e}")))
+    doc.export_snapshot().internal_ctx("collab export")
 }
 
 fn projected_doc_json_from_snapshot(snap: &DocSnapshot) -> Option<String> {
@@ -404,14 +399,13 @@ fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &
 impl Manager {
     pub(super) async fn load_or_bootstrap_doc_async(&self, row: &NoteRow, disk_files: &BTreeMap<String, Vec<u8>>) -> Result<(CollabDoc, bool), ApiError> {
         if let Some(bytes) = self.ctx.service.note.collab_snapshot(&row.id).await.map_err(q)? {
-            let doc = CollabDoc::from_snapshot(&bytes).map_err(|e| ApiError::new(BizCode::InternalError, format!("collab load: {e}")))?;
+            let doc = CollabDoc::from_snapshot(&bytes).internal_ctx("collab load")?;
             return Ok((doc, false));
         }
         let doc = CollabDoc::new();
         ingest_files_into_doc(&doc, disk_files, &HashSet::new())?;
         let meta = commit_meta_for_actor(&row.by_id, Some(row.title.clone()), row.created_at);
-        doc.commit(&meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab init commit: {e}")))?;
+        doc.commit(&meta).internal_ctx("collab init commit")?;
         Ok((doc, true))
     }
 
@@ -650,7 +644,7 @@ impl Manager {
             let updated_text = doc.text_get(&path).unwrap_or_default();
             let mime = guess_mime(&path, updated_text.as_bytes());
             doc.entry_put_text(&path, &mime, &updated_text)
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab entry `{path}`: {e}")))?;
+                .internal_ctx(&format!("collab entry `{path}`"))?;
             let written = self
                 .storage
                 .note
@@ -705,9 +699,7 @@ impl Manager {
             changed_files_meta.extend(written);
         }
 
-        let frontiers = doc
-            .commit(&meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab commit: {e}")))?;
+        let frontiers = doc.commit(&meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let doc_bytes = export_doc_snapshot(&doc)?;
         let new_seq = row.seq + 1;
@@ -852,9 +844,7 @@ impl Manager {
             }
             let extra = (presence.path.clone(), presence.session_id.clone());
             room.meta.lock().insert(presence.id.clone(), extra);
-            room.hub
-                .upsert(presence_to_payload(&presence))
-                .map_err(|e| ApiError::new(BizCode::InternalError, format!("presence upsert: {e}")))?;
+            room.hub.upsert(presence_to_payload(&presence)).internal_ctx("presence upsert")?;
             self.emit_presence(&req.id, NotePresenceEvent::Upsert { peer: presence });
         } else if let Some(peer_id) = req.peer_id.as_deref() {
             room.hub.remove(peer_id);
@@ -883,13 +873,7 @@ impl Manager {
         let row = self.row_async(&req.id).await?;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let mut entries: Vec<NoteHistoryEntry> = doc
-            .history()
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab history: {e}")))?
-            .iter()
-            .rev()
-            .map(history_entry_to_wire)
-            .collect();
+        let mut entries: Vec<NoteHistoryEntry> = doc.history().internal_ctx("collab history")?.iter().rev().map(history_entry_to_wire).collect();
         let limit = req.limit.unwrap_or(50).clamp(1, 500) as usize;
         entries.truncate(limit);
         Ok(entries)
@@ -903,12 +887,10 @@ impl Manager {
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let frontiers = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
-        let snap = doc
-            .checkout_snapshot(&frontiers)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab preview: {e}")))?;
+        let snap = doc.checkout_snapshot(&frontiers).internal_ctx("collab preview")?;
         let entry = doc
             .history()
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab history: {e}")))?
+            .internal_ctx("collab history")?
             .into_iter()
             .find(|h| encode_frontiers(&h.after_frontiers) == req.frontiers)
             .map(|h| history_entry_to_wire(&h));
@@ -934,9 +916,7 @@ impl Manager {
         let at = self.ctx.now();
         let meta = commit_meta_for_maker(maker, req.note.clone().or_else(|| Some("Restore snapshot".into())), at);
 
-        let new_frontiers = doc
-            .restore_to(&target, &meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab restore: {e}")))?;
+        let new_frontiers = doc.restore_to(&target, &meta).internal_ctx("collab restore")?;
         let snap = doc.project_snapshot();
         let mut restored_files = snapshot_to_raw_files(&snap, &disk_files);
 
@@ -1022,9 +1002,7 @@ impl Manager {
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
-        let forked = doc
-            .fork_at(&target)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab fork: {e}")))?;
+        let forked = doc.fork_at(&target).internal_ctx("collab fork")?;
 
         let snap = forked.project_snapshot();
         let mut forked_files = snapshot_to_raw_files(&snap, &disk_files);
@@ -1044,9 +1022,7 @@ impl Manager {
         }
         let at = self.ctx.now();
         let meta = commit_meta_for_maker(maker, Some(format!("Fork from {}", row.id)), at);
-        let frontiers = forked
-            .commit(&meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab fork commit: {e}")))?;
+        let frontiers = forked.commit(&meta).internal_ctx("collab fork commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let forked_bytes = export_doc_snapshot(&forked)?;
 
@@ -1132,9 +1108,7 @@ impl Manager {
         let at = self.ctx.now();
         let undo_meta = CommitMeta::undo(&maker.by, &req.origin, Some(format!("Undo {}", req.origin)), at);
 
-        let reverted = doc
-            .selective_undo_origin(&req.origin, &undo_meta)
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab undo origin: {e}")))?;
+        let reverted = doc.selective_undo_origin(&req.origin, &undo_meta).internal_ctx("collab undo origin")?;
         if reverted == 0 {
             return self.get_async(&row.id).await;
         }
@@ -1204,9 +1178,7 @@ impl Manager {
         let row = self.row_async(&req.id).await?;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let compacted = doc
-            .compact_shallow_snapshot()
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab compact: {e}")))?;
+        let compacted = doc.compact_shallow_snapshot().internal_ctx("collab compact")?;
         let at = self.ctx.now();
         self.ctx.service.note.upsert_collab_snapshot(&row.id, &compacted, at).await.map_err(q)?;
         self.get_async(&row.id).await
@@ -1229,9 +1201,7 @@ impl Manager {
             Some(encoded) => Some(decode_version_vector(encoded).map_err(|e| refused(format!("invalid versionVector: {e}")))?),
             None => None,
         };
-        let exported = doc
-            .export_sync_since(from_vv.as_ref())
-            .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab export: {e}")))?;
+        let exported = doc.export_sync_since(from_vv.as_ref()).internal_ctx("collab export")?;
 
         Ok(NoteCollabExportResult {
             note_id: row.id,
@@ -1368,9 +1338,7 @@ impl Manager {
 
         let (server_update, server_snapshot) = match client_vv {
             Some(ref cvv) => {
-                let sync = doc
-                    .export_sync_since(Some(cvv))
-                    .map_err(|e| ApiError::new(BizCode::InternalError, format!("collab export delta: {e}")))?;
+                let sync = doc.export_sync_since(Some(cvv)).internal_ctx("collab export delta")?;
                 (Some(BASE64.encode(&sync.bytes)), Some(sync.is_snapshot))
             }
             None => (None, None),

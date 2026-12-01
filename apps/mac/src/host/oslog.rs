@@ -6,20 +6,24 @@ use crate::platform::oslog_ffi::{OS_LOG_TYPE_DEBUG, OS_LOG_TYPE_DEFAULT, OS_LOG_
 
 const OSLOG_CATEGORIES: [&std::ffi::CStr; 8] = [c"mac", c"server", c"runtime", c"core", c"git", c"files", c"rich", c"app"];
 
+fn target_matches(target: &str, prefix: &str) -> bool {
+    target == prefix || target.strip_prefix(prefix).is_some_and(|rest| rest.starts_with("::"))
+}
+
 pub(super) fn oslog_category_index(target: &str) -> usize {
-    if target.starts_with("vibevalley_mac") || target.starts_with("vibevalley::host") {
+    if target_matches(target, "vibevalley_mac") || target_matches(target, "vibevalley::host") {
         0
-    } else if target.starts_with("vibevalley_server") {
+    } else if target_matches(target, "vibevalley_server") {
         1
-    } else if target.starts_with("vibevalley_runtime") {
+    } else if target_matches(target, "vibevalley_oar") || target_matches(target, "vibevalley_agent") || target_matches(target, "vibevalley_machine") {
         2
-    } else if target.starts_with("vibevalley_core") {
+    } else if target_matches(target, "vibevalley_core") {
         3
-    } else if target.starts_with("vibevalley_git") {
+    } else if target_matches(target, "vibevalley_git") {
         4
-    } else if target.starts_with("vibevalley_files") {
+    } else if target_matches(target, "vibevalley_files") {
         5
-    } else if target.starts_with("vibevalley_rich") {
+    } else if target_matches(target, "vibevalley_rich") {
         6
     } else {
         7

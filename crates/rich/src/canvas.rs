@@ -4,6 +4,7 @@
 //! output in a bounded LRU cache, and mounts it via `image(ImageSrc::svg_markup(&svg).size(...))`
 //! so all card text and labels rasterize crisply (NEVER `element::svg`).
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -12,8 +13,8 @@ use crate::engine::canvas::{
 };
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
 
-use crate::cache::{CacheStats, LruCache, hash_str};
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
 use crate::theme::{AdaptiveUi, DIAGRAM_FONT_SANS};
@@ -173,7 +174,7 @@ type CanvasAsyncSlot = Option<(u64, CanvasCacheEntry)>;
 
 fn canvas_cache() -> &'static Mutex<LruCache<CanvasCacheKey, CanvasCacheEntry>> {
     static CACHE: OnceLock<Mutex<LruCache<CanvasCacheKey, CanvasCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(CANVAS_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(CANVAS_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 fn canvas_cache_hash(data: &str, dark: bool, show_grid: bool, padding_bits: u32) -> u64 {

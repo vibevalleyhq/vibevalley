@@ -1,5 +1,5 @@
+use vibevalley_oar::{Event, EventKind, SubagentStatus as ObservedStatus};
 use vibevalley_protocol::{Session, SessionSubagents, SubagentStatus, SubagentStep, SubagentStepStatus, SubagentThread, SubagentWait};
-use vibevalley_runtime::oar::{Event, EventKind, SubagentStatus as ObservedStatus};
 
 use super::journal::tool_detail;
 
@@ -32,10 +32,7 @@ pub(super) fn observe(session: &Session, run: &str, root: &str, event: &Event) -
     match &event.kind {
         EventKind::TurnStarted { .. } if event.agent_path.is_empty() => {}
         EventKind::TurnFinished { reason, .. } if event.agent_path.is_empty() => {
-            if matches!(
-                reason,
-                vibevalley_runtime::oar::StopReason::Error | vibevalley_runtime::oar::StopReason::Aborted
-            ) {
+            if matches!(reason, vibevalley_oar::StopReason::Error | vibevalley_oar::StopReason::Aborted) {
                 summary.disconnected_at.get_or_insert(at);
             }
             summary.waits.clear();
@@ -51,9 +48,9 @@ pub(super) fn observe(session: &Session, run: &str, root: &str, event: &Event) -
                 .map(|s| SubagentStep {
                     step: bounded(&s.step),
                     status: match s.status {
-                        vibevalley_runtime::oar::SubagentPlanStatus::Pending => SubagentStepStatus::Pending,
-                        vibevalley_runtime::oar::SubagentPlanStatus::InProgress => SubagentStepStatus::InProgress,
-                        vibevalley_runtime::oar::SubagentPlanStatus::Completed => SubagentStepStatus::Completed,
+                        vibevalley_oar::SubagentPlanStatus::Pending => SubagentStepStatus::Pending,
+                        vibevalley_oar::SubagentPlanStatus::InProgress => SubagentStepStatus::InProgress,
+                        vibevalley_oar::SubagentPlanStatus::Completed => SubagentStepStatus::Completed,
                     },
                 })
                 .collect::<Vec<_>>();
@@ -192,13 +189,13 @@ fn wire_status(status: ObservedStatus) -> SubagentStatus {
 
 pub(super) async fn read_back_async<'a, F>(summary: &mut SessionSubagents, mut read: F, confirmed_at: impl Fn() -> i64) -> bool
 where
-    F: for<'b> FnMut(&'b str, Option<&'b str>) -> vibevalley_runtime::BoxFuture<'b, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::SubagentSnapshot>>,
+    F: for<'b> FnMut(&'b str, Option<&'b str>) -> vibevalley_oar::BoxFuture<'b, vibevalley_oar::Result<vibevalley_oar::SubagentSnapshot>>,
 {
     let mut changed = false;
     for thread in &mut summary.threads {
         let snapshot = match read(&thread.thread_id, thread.turn_id.as_deref()).await {
             Ok(snapshot) => snapshot,
-            Err(vibevalley_runtime::oar::AgentError::Unsupported { .. } | vibevalley_runtime::oar::AgentError::Io(_)) => break,
+            Err(vibevalley_oar::AgentError::Unsupported { .. } | vibevalley_oar::AgentError::Io(_)) => break,
             Err(_) => continue,
         };
         let before = thread.clone();
@@ -261,7 +258,7 @@ mod tests {
                     let turn = turn.map(str::to_owned);
                     Box::pin(async move {
                         if id == "unavailable" {
-                            return Err(vibevalley_runtime::oar::AgentError::Protocol("thread unavailable".into()));
+                            return Err(vibevalley_oar::AgentError::Protocol("thread unavailable".into()));
                         }
                         let expected_turn = match id.as_str() {
                             "observed" => Some("turn-a"),
@@ -269,7 +266,7 @@ mod tests {
                             _ => None,
                         };
                         assert_eq!(turn.as_deref(), expected_turn);
-                        Ok(vibevalley_runtime::oar::SubagentSnapshot {
+                        Ok(vibevalley_oar::SubagentSnapshot {
                             parent_thread_id: Some("root".into()),
                             agent_name: Some(format!("/root/{id}")),
                             status: Some(if id == "done" { ObservedStatus::Running } else { ObservedStatus::Completed }),

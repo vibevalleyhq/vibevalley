@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{AppContext as _, Context, Entity, Focusable as _, PathPromptOptions, Subscription, Window};
 use serde_json::{Value, json};
+use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::PaneKind;
 
 use crate::host::percent_decode;

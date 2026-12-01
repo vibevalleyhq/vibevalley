@@ -9,6 +9,7 @@ use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
 use super::{Manager, note_type_of, q, refused};
+use crate::context::ApiResultExt as _;
 
 fn sanitize_export_stem(id: &str) -> String {
     let cleaned: String = id
@@ -97,7 +98,7 @@ pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest
         })
     })
     .await
-    .map_err(|e| ApiError::new(BizCode::InternalError, format!("html export worker failed: {e}")))?;
+    .internal_ctx("html export worker failed")?;
 
     let home_dir = live_note_dir
         .parent()

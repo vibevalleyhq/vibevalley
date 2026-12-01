@@ -5,15 +5,16 @@
 //! `image(ImageSrc::svg_markup(&svg).size(...))` so `nsh_core::svg::rasterize` preserves all
 //! `<text>` labels at retina DPI (NEVER `element::svg`, which drops `<text>` nodes).
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use vibevalley_i18n::t;
+use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
 use vibevalley_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
 
-use crate::cache::{CacheStats, LruCache, hash_str};
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
 use crate::highlight::run_offloaded;
@@ -59,7 +60,7 @@ type DiagramAsyncSlot = Option<(u64, DiagramCacheEntry)>;
 
 fn diagram_cache() -> &'static Mutex<LruCache<DiagramCacheKey, DiagramCacheEntry>> {
     static CACHE: OnceLock<Mutex<LruCache<DiagramCacheKey, DiagramCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(DIAGRAM_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(DIAGRAM_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 fn sanitize_max_width(max_width: Option<f32>) -> Option<u32> {

@@ -1,4 +1,5 @@
-import type { VdpScenario } from "../dsl.ts";
+import type { VdpScenario } from "@vibevalley/vdp";
+
 import { agentPlayScenario } from "./agent-play.ts";
 import { baseInteractionScenario } from "./base-interaction.ts";
 import { chatSessionScenario } from "./chat-session.ts";

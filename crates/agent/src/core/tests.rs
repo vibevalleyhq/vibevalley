@@ -162,7 +162,7 @@ impl BrainProvider for FixedBrainProvider {
 
 #[tokio::test]
 async fn doc_specs_roundtrip_and_inbox_compat() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     store
         .write_async(|tx| {
             Box::pin(async move {
@@ -345,7 +345,7 @@ fn pipeline_convert_to_llm_preserves_cache_reasoning_and_tool_pairing() {
 
 #[tokio::test]
 async fn engine_runs_parallel_safe_tools_in_one_batch() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let scheduler = Scheduler::new(store.clone(), 8);
     let client = Arc::new(ScriptedClient::new());
     client.push_ok(Completion {
@@ -439,7 +439,7 @@ async fn engine_unsafe_effect_sandwich_blocks_reexecution_with_git_status() -> c
     Command::new("git").args(["init", "-q"]).current_dir(dir.path()).status().await.unwrap();
     std::fs::write(dir.path().join("dirty.txt"), "uncommitted\n").unwrap();
 
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let scheduler = Scheduler::new(store.clone(), 4);
     let client = Arc::new(ScriptedClient::new());
     let exec_count = Arc::new(AtomicUsize::new(0));
@@ -492,7 +492,7 @@ async fn engine_unsafe_effect_sandwich_blocks_reexecution_with_git_status() -> c
 
 #[tokio::test]
 async fn engine_tool_join_steering_skips_remaining_calls_and_pairs_ids() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let scheduler = Scheduler::new(store.clone(), 4);
     let client = Arc::new(ScriptedClient::new());
     client.push_ok(Completion {
@@ -617,7 +617,7 @@ impl Extension for RetryOnceExtension {
 
 #[tokio::test]
 async fn engine_yield_retry_and_follow_up_settle_together() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let scheduler = Scheduler::new(store.clone(), 4);
     let client = Arc::new(ScriptedClient::new());
     client.push_ok(Completion {
@@ -684,7 +684,7 @@ async fn engine_yield_retry_and_follow_up_settle_together() -> crate::durable::R
 
 #[tokio::test]
 async fn engine_context_overflow_retries_after_compaction() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let scheduler = Scheduler::new(store.clone(), 4);
     let client = Arc::new(ScriptedClient::new());
     client.push_fn(|_, _| Err(BrainError::ContextOverflow("too long".into())));
@@ -757,7 +757,7 @@ impl Extension for DenyWriteToolExtension {
 
 #[tokio::test]
 async fn engine_run_codemode_tool_shares_before_tool_hooks() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let scheduler = Scheduler::new(store.clone(), 4);
     let exec_calls = Arc::new(AtomicUsize::new(0));
     let mut brain = Brain::new(Arc::new(ScriptedClient::new()), "deepseek-chat", "sys");
@@ -806,7 +806,7 @@ async fn unset_budget_and_allowed_governance_do_not_open_write_transactions() ->
     use crate::extensions::budget::{BudgetExtension, check_budget_if_configured};
     use crate::extensions::governance::GovernanceExtension;
 
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     store
         .write_async(|tx| {
             Box::pin(async move {

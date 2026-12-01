@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 
 import { z } from "zod";
 
-import { ShellStateSchema, VdpWsClient, waitForVdpEndpoint } from "./vdp-client.ts";
+import { ShellStateSchema, VdpWsClient, waitForVdpEndpoint } from "@vibevalley/vdp";
 
 const ProjectRow = z.object({ id: z.union([z.number(), z.string()]) });
 

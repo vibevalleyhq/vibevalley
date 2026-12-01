@@ -79,7 +79,7 @@ impl Extension for SampleExtension {
 
 #[tokio::test]
 async fn harness_worker_prompt_fork_and_standin_recovery() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let harness = Harness::from_store(store.clone(), Arc::new(WorkersOnly));
     harness.register_extension(Arc::new(SampleExtension));
     harness.recover().await?;
@@ -179,7 +179,7 @@ async fn harness_worker_prompt_fork_and_standin_recovery() -> crate::durable::Re
 
 #[tokio::test]
 async fn harness_abort_cancels_active_generation_and_settles_unanswered() -> crate::durable::Result<()> {
-    let store = Store::memory()?;
+    let store = Store::sqlite_memory().await?;
     let harness = Harness::workers_only(store.clone());
     harness.recover().await?;
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -13,7 +14,7 @@ use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use vibevalley_mcp::{ContentBlock, ToolCallResult, ToolDef, scrub_tool_result};
+use vibevalley_mcp::{ContentBlock, ToolCallResult, scrub_tool_result};
 use vibevalley_protocol::{
     AttachmentUpload, Secret, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpInputResult,
     VdpMouseButton, VdpMouseEventKind, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpShellNavigateParams, VdpShellResizeParams,
@@ -21,45 +22,40 @@ use vibevalley_protocol::{
     VdpWireMessage, home,
 };
 
-use super::{decode_args, format_api_error, non_empty_trimmed, tool_def};
+use super::{ExternalTool, format_api_error, non_empty_trimmed};
 use crate::agent::tool::ToolRegistry;
 
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VdpOverrideArgs {
+    /// Optional VibeValley home directory override containing debug.json.
     #[serde(default)]
     home: Option<String>,
+    /// Optional loopback VDP port override (1..65535).
     #[serde(default)]
     port: Option<u16>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct VdpTargetArgs<P> {
+    #[serde(flatten)]
+    params: P,
+    #[serde(flatten)]
+    target: VdpOverrideArgs,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VdpDiscoverArgs {
+    /// Optional extra VibeValley home directories to scan for debug.json.
     #[serde(default)]
     extra_homes: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct VdpNavigateArgs {
-    route: String,
-    #[serde(flatten)]
-    target: VdpOverrideArgs,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct VdpResizeArgs {
-    width: f32,
-    height: f32,
-    #[serde(flatten)]
-    target: VdpOverrideArgs,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum ThemeMode {
     Light,
@@ -67,59 +63,41 @@ enum ThemeMode {
     Toggle,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VdpThemeArgs {
+    /// Target theme mode.
     mode: ThemeMode,
     #[serde(flatten)]
     target: VdpOverrideArgs,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct VdpUiQueryArgs {
-    #[serde(default)]
-    test_id: Option<String>,
-    #[serde(default)]
-    text: Option<String>,
-    #[serde(default)]
-    role: Option<String>,
-    #[serde(default)]
-    view: Option<String>,
-    #[serde(flatten)]
-    target: VdpOverrideArgs,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct VdpUiPressArgs {
-    test_id: String,
-    #[serde(default)]
-    view: Option<String>,
-    #[serde(flatten)]
-    target: VdpOverrideArgs,
-}
-
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VdpScreenshotArgs {
+    /// Capture target surface (default shell).
     #[serde(default)]
     target: Option<VdpScreenshotTarget>,
+    /// Optional capture width.
     #[serde(default)]
     width: Option<u32>,
+    /// Optional capture height.
     #[serde(default)]
     height: Option<u32>,
+    /// Optional destination path to save the decoded PNG file.
     #[serde(default)]
     out_path: Option<String>,
+    /// When true, upload the captured PNG via attachment.create and include attachmentId in the summary.
     #[serde(default)]
     upload_attachment: bool,
+    /// Optional filename when uploadAttachment is true (default screenshot.png).
     #[serde(default)]
     attachment_name: Option<String>,
     #[serde(flatten)]
     vdp: VdpOverrideArgs,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum InputKind {
     Key,
@@ -127,184 +105,123 @@ enum InputKind {
     Click,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VdpInputArgs {
+    /// Input event kind.
     kind: InputKind,
+    /// Keystroke descriptor when kind is 'key' (e.g. cmd-k, enter, escape).
     #[serde(default)]
     keys: Option<String>,
+    /// UTF-8 text to type when kind is 'type'.
     #[serde(default)]
     text: Option<String>,
+    /// Logical X coordinate when kind is 'click'.
     #[serde(default)]
     x: Option<f32>,
+    /// Logical Y coordinate when kind is 'click'.
     #[serde(default)]
     y: Option<f32>,
+    /// Use right mouse button instead of left when kind is 'click'.
     #[serde(default)]
     right: bool,
     #[serde(flatten)]
     target: VdpOverrideArgs,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct VdpCallArgs {
+    /// VDP JSON-RPC method name (e.g. Page.getMetrics, UI.getTree, Server.slice).
     method: String,
+    /// Optional JSON params object.
     #[serde(default)]
     params: Option<Value>,
+    /// Optional attached VDP target session id.
     #[serde(default)]
     session_id: Option<String>,
     #[serde(flatten)]
     target: VdpOverrideArgs,
 }
 
-pub(super) fn tool_definitions() -> Vec<ToolDef> {
-    let vdp_target_props = || {
-        json!({
-            "home": { "type": "string", "description": "Optional VibeValley home directory override containing debug.json." },
-            "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Optional loopback VDP port override." }
-        })
-    };
-
-    let merge_vdp_props = |mut props: serde_json::Map<String, Value>| -> Value {
-        if let Value::Object(target_map) = vdp_target_props() {
-            props.extend(target_map);
-        }
-        Value::Object(props)
-    };
-
+pub(super) fn tool_definitions() -> Vec<ExternalTool> {
     vec![
-        tool_def(
+        external_tool!(
             "vv_vdp_discover",
+            "vdp.discover",
             "Discover running local debuggable VibeValley instances (never returns auth tokens).",
-            json!({
-                "type": "object",
-                "properties": {
-                    "extraHomes": {
-                        "type": "array",
-                        "items": { "type": "string" },
-                        "description": "Optional extra VibeValley home directories to scan for debug.json."
-                    }
-                }
-            }),
+            VdpDiscoverArgs,
+            tool_vdp_discover
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_targets",
+            "vdp.Target.list",
             "List live inspectable VDP targets (shell, view:*, diorama, webview, server) on a running VibeValley app.",
-            json!({
-                "type": "object",
-                "properties": vdp_target_props()
-            }),
+            VdpOverrideArgs,
+            tool_vdp_targets
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_state",
+            "vdp.Shell.getState",
             "Get live Shell.getState snapshot (active route, theme, window bounds, panes) from a running VibeValley app.",
-            json!({
-                "type": "object",
-                "properties": vdp_target_props()
-            }),
+            VdpOverrideArgs,
+            tool_vdp_state
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_navigate",
+            "vdp.Shell.navigate",
             "Navigate the live VibeValley desktop app to a route (e.g. /issues, /library, /farm, /chat, /settings).",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "route": { "type": "string", "description": "Target route path (e.g. /issues, /library, /farm)." }
-                })).expect("static schema")),
-                "required": ["route"]
-            }),
+            VdpTargetArgs<VdpShellNavigateParams>,
+            tool_vdp_navigate
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_resize",
+            "vdp.Shell.resize",
             "Resize the live VibeValley desktop window in logical pixels.",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "width": { "type": "number", "exclusiveMinimum": 0, "description": "Target window width in logical pixels." },
-                    "height": { "type": "number", "exclusiveMinimum": 0, "description": "Target window height in logical pixels." }
-                })).expect("static schema")),
-                "required": ["width", "height"]
-            }),
+            VdpTargetArgs<VdpShellResizeParams>,
+            tool_vdp_resize
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_theme",
+            "vdp.Shell.setTheme",
             "Switch or toggle the live VibeValley desktop theme.",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "mode": { "type": "string", "enum": ["light", "dark", "toggle"], "description": "Target theme mode." }
-                })).expect("static schema")),
-                "required": ["mode"]
-            }),
+            VdpThemeArgs,
+            tool_vdp_theme
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_ui_query",
+            "vdp.UI.query",
             "Query mounted UI nodes and measured layout bounds by testId, text substring, or semantic role.",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "testId": { "type": "string", "description": "Exact or matching testID." },
-                    "text": { "type": "string", "description": "Text substring to match." },
-                    "role": { "type": "string", "description": "Semantic/accessibility role." },
-                    "view": { "type": "string", "description": "Optional view id (e.g. workbench)." }
-                })).expect("static schema"))
-            }),
+            VdpTargetArgs<VdpUiQueryParams>,
+            tool_vdp_ui_query
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_ui_press",
+            "vdp.UI.press",
             "Press a mounted UI element in the live app by its testID without needing pixel coordinates.",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "testId": { "type": "string", "description": "Element testID to press." },
-                    "view": { "type": "string", "description": "Optional view id (e.g. workbench)." }
-                })).expect("static schema")),
-                "required": ["testId"]
-            }),
+            VdpTargetArgs<VdpUiPressParams>,
+            tool_vdp_ui_press
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_screenshot",
+            "vdp.Page.captureScreenshot",
             "Capture a live PNG screenshot via Page.captureScreenshot, optionally save to outPath and/or upload as a VibeValley attachment, and return both an inline image block and a text summary.",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "target": { "type": "string", "enum": ["shell", "webview"], "description": "Capture target surface (default shell)." },
-                    "width": { "type": "integer", "minimum": 1, "description": "Optional capture width." },
-                    "height": { "type": "integer", "minimum": 1, "description": "Optional capture height." },
-                    "outPath": { "type": "string", "description": "Optional destination path to save the decoded PNG file." },
-                    "uploadAttachment": { "type": "boolean", "description": "When true, upload the captured PNG via attachment.create and include attachmentId in the summary." },
-                    "attachmentName": { "type": "string", "description": "Optional filename when uploadAttachment is true (default screenshot.png)." }
-                })).expect("static schema"))
-            }),
+            VdpScreenshotArgs,
+            tool_vdp_screenshot
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_input",
+            "vdp.Input.dispatch",
             "Inject keyboard or mouse input into the live VibeValley window.",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "kind": { "type": "string", "enum": ["key", "type", "click"], "description": "Input event kind." },
-                    "keys": { "type": "string", "description": "Keystroke descriptor when kind is 'key' (e.g. cmd-k, enter, escape)." },
-                    "text": { "type": "string", "description": "UTF-8 text to type when kind is 'type'." },
-                    "x": { "type": "number", "description": "Logical X coordinate when kind is 'click'." },
-                    "y": { "type": "number", "description": "Logical Y coordinate when kind is 'click'." },
-                    "right": { "type": "boolean", "description": "Use right mouse button instead of left when kind is 'click'." }
-                })).expect("static schema")),
-                "required": ["kind"]
-            }),
+            VdpInputArgs,
+            tool_vdp_input
         ),
-        tool_def(
+        external_tool!(
             "vv_vdp_call",
+            "vdp.call",
             "Send a raw VDP JSON-RPC 2.0 command (escape hatch for any VDP method).",
-            json!({
-                "type": "object",
-                "properties": merge_vdp_props(serde_json::from_value(json!({
-                    "method": { "type": "string", "description": "VDP JSON-RPC method name (e.g. Page.getMetrics, UI.getTree, Server.slice)." },
-                    "params": { "type": "object", "description": "Optional JSON params object." },
-                    "sessionId": { "type": "string", "description": "Optional attached VDP target session id." }
-                })).expect("static schema")),
-                "required": ["method"]
-            }),
+            VdpCallArgs,
+            tool_vdp_call
         ),
     ]
 }
@@ -506,11 +423,7 @@ where
     redact_vdp_result(res, &secrets)
 }
 
-pub(super) async fn tool_vdp_discover(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpDiscoverArgs = match decode_args("vv_vdp_discover", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_discover(tools: &ToolRegistry, server_home: Option<&Path>, _tool_name: &'static str, args: VdpDiscoverArgs) -> ToolCallResult {
     let mut extra: Vec<PathBuf> = args
         .extra_homes
         .into_iter()
@@ -534,11 +447,7 @@ pub(super) async fn tool_vdp_discover(tools: &ToolRegistry, server_home: Option<
     )
 }
 
-pub(super) async fn tool_vdp_targets(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpOverrideArgs = match decode_args("vv_vdp_targets", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_targets(tools: &ToolRegistry, server_home: Option<&Path>, _tool_name: &'static str, args: VdpOverrideArgs) -> ToolCallResult {
     with_vdp_ws(tools, server_home, &args, |mut ws| async move {
         match ws.call_typed::<VdpTargetListResult>(&VdpCommand::TargetList, DEFAULT_RPC_TIMEOUT).await {
             Ok(res) => Ok((ToolCallResult::json(&res), ws)),
@@ -548,11 +457,7 @@ pub(super) async fn tool_vdp_targets(tools: &ToolRegistry, server_home: Option<&
     .await
 }
 
-pub(super) async fn tool_vdp_state(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpOverrideArgs = match decode_args("vv_vdp_state", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_state(tools: &ToolRegistry, server_home: Option<&Path>, _tool_name: &'static str, args: VdpOverrideArgs) -> ToolCallResult {
     with_vdp_ws(tools, server_home, &args, |mut ws| async move {
         match ws.call_command(&VdpCommand::ShellGetState, DEFAULT_RPC_TIMEOUT).await {
             Ok(val) => Ok((ToolCallResult::json(&val), ws)),
@@ -562,14 +467,15 @@ pub(super) async fn tool_vdp_state(tools: &ToolRegistry, server_home: Option<&Pa
     .await
 }
 
-pub(super) async fn tool_vdp_navigate(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpNavigateArgs = match decode_args("vv_vdp_navigate", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let route = args.route.trim().to_string();
+async fn tool_vdp_navigate(
+    tools: &ToolRegistry,
+    server_home: Option<&Path>,
+    tool_name: &'static str,
+    args: VdpTargetArgs<VdpShellNavigateParams>,
+) -> ToolCallResult {
+    let route = args.params.route.trim().to_string();
     if route.is_empty() {
-        return ToolCallResult::error("vv_vdp_navigate requires a non-empty route");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty route"));
     }
     with_vdp_ws(tools, server_home, &args.target, |mut ws| async move {
         let cmd = VdpCommand::ShellNavigate(VdpShellNavigateParams { route });
@@ -581,19 +487,19 @@ pub(super) async fn tool_vdp_navigate(tools: &ToolRegistry, server_home: Option<
     .await
 }
 
-pub(super) async fn tool_vdp_resize(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpResizeArgs = match decode_args("vv_vdp_resize", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    if !args.width.is_finite() || !args.height.is_finite() || args.width <= 0.0 || args.height <= 0.0 {
-        return ToolCallResult::error("vv_vdp_resize requires positive finite width and height");
+async fn tool_vdp_resize(
+    tools: &ToolRegistry,
+    server_home: Option<&Path>,
+    tool_name: &'static str,
+    args: VdpTargetArgs<VdpShellResizeParams>,
+) -> ToolCallResult {
+    let width = args.params.width;
+    let height = args.params.height;
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return ToolCallResult::error(format!("{tool_name} requires positive finite width and height"));
     }
     with_vdp_ws(tools, server_home, &args.target, |mut ws| async move {
-        let cmd = VdpCommand::ShellResize(VdpShellResizeParams {
-            width: args.width,
-            height: args.height,
-        });
+        let cmd = VdpCommand::ShellResize(VdpShellResizeParams { width, height });
         match ws.call_command(&cmd, DEFAULT_RPC_TIMEOUT).await {
             Ok(val) => Ok((ToolCallResult::json(&val), ws)),
             Err(err) => Err((err, ws)),
@@ -602,11 +508,7 @@ pub(super) async fn tool_vdp_resize(tools: &ToolRegistry, server_home: Option<&P
     .await
 }
 
-pub(super) async fn tool_vdp_theme(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpThemeArgs = match decode_args("vv_vdp_theme", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_theme(tools: &ToolRegistry, server_home: Option<&Path>, _tool_name: &'static str, args: VdpThemeArgs) -> ToolCallResult {
     let dark = match args.mode {
         ThemeMode::Dark => Some(true),
         ThemeMode::Light => Some(false),
@@ -622,17 +524,18 @@ pub(super) async fn tool_vdp_theme(tools: &ToolRegistry, server_home: Option<&Pa
     .await
 }
 
-pub(super) async fn tool_vdp_ui_query(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpUiQueryArgs = match decode_args("vv_vdp_ui_query", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_ui_query(
+    tools: &ToolRegistry,
+    server_home: Option<&Path>,
+    _tool_name: &'static str,
+    args: VdpTargetArgs<VdpUiQueryParams>,
+) -> ToolCallResult {
     with_vdp_ws(tools, server_home, &args.target, |mut ws| async move {
         let cmd = VdpCommand::UiQuery(VdpUiQueryParams {
-            test_id: non_empty_trimmed(args.test_id),
-            text: non_empty_trimmed(args.text),
-            role: non_empty_trimmed(args.role),
-            view: non_empty_trimmed(args.view),
+            test_id: non_empty_trimmed(args.params.test_id),
+            text: non_empty_trimmed(args.params.text),
+            role: non_empty_trimmed(args.params.role),
+            view: non_empty_trimmed(args.params.view),
         });
         match ws.call_typed::<VdpUiQueryResult>(&cmd, DEFAULT_RPC_TIMEOUT).await {
             Ok(res) => Ok((ToolCallResult::json(&res), ws)),
@@ -642,19 +545,15 @@ pub(super) async fn tool_vdp_ui_query(tools: &ToolRegistry, server_home: Option<
     .await
 }
 
-pub(super) async fn tool_vdp_ui_press(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpUiPressArgs = match decode_args("vv_vdp_ui_press", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let test_id = args.test_id.trim().to_string();
+async fn tool_vdp_ui_press(tools: &ToolRegistry, server_home: Option<&Path>, tool_name: &'static str, args: VdpTargetArgs<VdpUiPressParams>) -> ToolCallResult {
+    let test_id = args.params.test_id.trim().to_string();
     if test_id.is_empty() {
-        return ToolCallResult::error("vv_vdp_ui_press requires a non-empty testId");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty testId"));
     }
     with_vdp_ws(tools, server_home, &args.target, |mut ws| async move {
         let cmd = VdpCommand::UiPress(VdpUiPressParams {
             test_id,
-            view: non_empty_trimmed(args.view),
+            view: non_empty_trimmed(args.params.view),
         });
         match ws.call_typed::<VdpUiPressResult>(&cmd, DEFAULT_RPC_TIMEOUT).await {
             Ok(res) => Ok((ToolCallResult::json(&res), ws)),
@@ -664,11 +563,7 @@ pub(super) async fn tool_vdp_ui_press(tools: &ToolRegistry, server_home: Option<
     .await
 }
 
-pub(super) async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpScreenshotArgs = match decode_args("vv_vdp_screenshot", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _tool_name: &'static str, args: VdpScreenshotArgs) -> ToolCallResult {
     let out_path = non_empty_trimmed(args.out_path).map(PathBuf::from);
     let upload_attachment = args.upload_attachment;
     let attachment_name = non_empty_trimmed(args.attachment_name)
@@ -759,15 +654,11 @@ pub(super) async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Optio
     )
 }
 
-pub(super) async fn tool_vdp_input(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpInputArgs = match decode_args("vv_vdp_input", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_input(tools: &ToolRegistry, server_home: Option<&Path>, tool_name: &'static str, args: VdpInputArgs) -> ToolCallResult {
     let cmd = match args.kind {
         InputKind::Key => {
             let Some(keys) = non_empty_trimmed(args.keys) else {
-                return ToolCallResult::error("vv_vdp_input with kind='key' requires non-empty 'keys'");
+                return ToolCallResult::error(format!("{tool_name} with kind='key' requires non-empty 'keys'"));
             };
             VdpCommand::InputDispatchKey(VdpDispatchKeyParams { keys })
         }
@@ -804,14 +695,10 @@ pub(super) async fn tool_vdp_input(tools: &ToolRegistry, server_home: Option<&Pa
     .await
 }
 
-pub(super) async fn tool_vdp_call(tools: &ToolRegistry, server_home: Option<&Path>, raw_args: Value) -> ToolCallResult {
-    let args: VdpCallArgs = match decode_args("vv_vdp_call", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_vdp_call(tools: &ToolRegistry, server_home: Option<&Path>, tool_name: &'static str, args: VdpCallArgs) -> ToolCallResult {
     let method = args.method.trim().to_string();
     if method.is_empty() {
-        return ToolCallResult::error("vv_vdp_call requires a non-empty method");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty method"));
     }
     let params = args.params.filter(|v| !v.is_null()).unwrap_or_else(|| json!({}));
     let session_id = non_empty_trimmed(args.session_id);

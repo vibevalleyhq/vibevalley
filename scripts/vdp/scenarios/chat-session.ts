@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineScenario } from "../dsl.ts";
+import { defineScenario } from "@vibevalley/vdp";
 
 const WorkspaceSessionSchema = z.object({
   id: z.string().min(1),

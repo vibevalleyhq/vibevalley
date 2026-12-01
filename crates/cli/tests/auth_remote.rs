@@ -95,7 +95,7 @@ impl MockServer {
             }
         });
 
-        let (url, _guard) = vibevalley_runtime::rt::block_on(async move {
+        let (url, _guard) = vibevalley_kit::rt::block_on(async move {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let cancel = CancellationToken::new();

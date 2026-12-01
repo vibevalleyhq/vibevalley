@@ -790,7 +790,7 @@ mod tests {
 
     #[tokio::test]
     async fn settle_immediately_wakes_sleeping_task_without_polling() -> Result<()> {
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let scheduler = Scheduler::new(store.clone(), 4);
         scheduler.register("waiter", "wait", |tc| async move {
             if tc.signal.as_ref().is_some_and(|s| s.signal_name == "pi.submission_settled") {
@@ -841,7 +841,7 @@ mod tests {
 
     #[tokio::test]
     async fn settle_before_sleep_wakes_task_immediately_upon_sleeping() -> Result<()> {
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let scheduler = Scheduler::new(store.clone(), 4);
         let (tx_ready, mut rx_ready) = mpsc::unbounded_channel();
         let (tx_go, rx_go) = mpsc::unbounded_channel();
@@ -898,7 +898,7 @@ mod tests {
 
     #[tokio::test]
     async fn abort_tree_terminates_children_before_parent() -> Result<()> {
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         store
             .write_async(|tx| {
                 Box::pin(async move {

@@ -1,7 +1,7 @@
 # 帮工
 
-帮工是「一个档案（`Agent`）干一件活」：会话（`Session`）和它的每一轮（`Run`）、工作目录、农机的执行和轨迹。Rust 版里这些在服务端的 `work/session`：`Sessions` 雇帮工、跑每一轮、私聊、带话和叫停，另有 `session.*` 端点、轨迹和工单观察流；它由工单板（`work/issue` 的 `Board`）叫来，一轮的汇报经 `Ledger` 写回工单，起草的一轮和每轮之后的排队交回工单板（`Rounds`）。
-- 处理工单时画成地里的小动物，处理私聊时关联频道，工作区直连对话可挂在本地目录或无目录自由启动（`cwd: Option<PathBuf>`）；外部农机经 `vibevalley-runtime::oar` 驱动（Claude Code、Codex、Antigravity、OpenCode、Grok、Kimi、CodeBuddy、Qwen Code、Qoder 等），VibeValley 自己的 agent 是 oar 里的 `vibevalley` 农机。
+帮工是「一个档案（`Agent`）干一件活」：会话（`Session`）和它的每一轮（`Run`）、工作目录、农机的执行和轨迹。Rust 版里这些在服务端的 `runtime/session`：`Sessions` 雇帮工、跑每一轮、私聊、带话和叫停，另有 `session.*` 端点、轨迹和工单观察流；它由工单板（`issue` 的 `Board`）叫来，一轮的汇报经 `Ledger` 写回工单，起草的一轮和每轮之后的排队交回工单板（`Rounds`）。
+- 处理工单时画成地里的小动物，处理私聊时关联频道，工作区直连对话可挂在本地目录或无目录自由启动（`cwd: Option<PathBuf>`）；外部农机经 `vibevalley_oar` 驱动（Claude Code、Codex、Antigravity、OpenCode、Grok、Kimi、CodeBuddy、Qwen Code、Qoder 等），VibeValley 自己的 agent 是 oar 里的 `vibevalley` 农机。
 - 一次触发到一次汇报是一轮 `Run`；一个 `Session` 可跨越多次 `Run` 与重启。
 
 ## 管什么，不管什么
@@ -27,7 +27,7 @@
 
 每个 `oar-voyage/3` JSONL 文件先写头，再写带序号、厂商会话 ID、轮次跨度和子 agent 路径的记录。原生进程帧、控制回执和生命周期标记分开存放。消费者可从已有序号订阅后续记录；同一路径重开时续写文件序号。[运行时接口](crates/oar/src/lib.rs) · [记录格式](crates/oar/src/voyage.rs)
 
-`cargo test -p vibevalley-runtime` 使用真实子进程离线回放三类协议。样本中的响应和有序事件由 Go 基线 `a2c1851ab` 的 `pkg/oar/replaytest` 与实际驱动生成。验收逐条核对八种农机的帧类型、子 agent 路径和事件内容，另测恢复缺少用量基线、压缩期间排队、撤回、子会话限额和记录读回。[跨实现对照](crates/runtime/tests/oar/go_drivers.rs) · [生命周期](crates/runtime/tests/oar/lifecycle.rs)
+`cargo test -p vibevalley-oar` 使用真实子进程离线回放三类协议。样本中的响应和有序事件由 Go 基线 `a2c1851ab` 的 `pkg/oar/replaytest` 与实际驱动生成。验收逐条核对八种农机的帧类型、子 agent 路径和事件内容，另测恢复缺少用量基线、压缩期间排队、撤回、子会话限额和记录读回。[跨实现对照](crates/oar/tests/oar/go_drivers.rs) · [生命周期](crates/oar/tests/oar/lifecycle.rs)
 
 ## 工作区对话里驱动 Claude Code
 
@@ -46,7 +46,7 @@
 
 服务端按业务轮次和厂商线程保存摘要。`session.get` 和核心帧返回当前摘要，`issue.run.list` 返回各轮的摘要。工作日志保留最近 240 步。用户重开工单后仍可查看已移出日志的子任务。[服务端归约](crates/server/src/runtime/session/subagent.rs) · [重启回归](crates/server/tests/session/subagent_progress.rs)
 
-创建者取自派出事件或线程元数据。等待记录以等待者和调用标识区分。Codex 等待协作邮箱时可以省略目标。此时工作台显示「等待协作消息」。厂商只提供路径时，工作台显示路径。计划步骤和终态取自厂商事件。[真实 CLI 通知样本](crates/runtime/tests/fixtures/codex-0.170.0-collaboration.json)
+创建者取自派出事件或线程元数据。等待记录以等待者和调用标识区分。Codex 等待协作邮箱时可以省略目标。此时工作台显示「等待协作消息」。厂商只提供路径时，工作台显示路径。计划步骤和终态取自厂商事件。[真实 CLI 通知样本](crates/oar/tests/fixtures/codex-0.170.0-collaboration.json)
 
 服务意外退出后，摘要保留最后观测时间和服务发现连接中断的时间。续接同一厂商根线程后，服务按子线程标识和原轮次标识补读。未匹配的子轮继续显示原记录。补读的终态不会补出缺失的中间活动。
 
@@ -108,4 +108,4 @@
 - `crates/server/tests/issue_board.rs`、`crates/server/tests/issue_family.rs`、`crates/server/tests/multi_helper.rs`：开工、提问、失败、打断与续上、排队与上限、重启、静默、权限放行、自动只读审查、`@<agent>` 协同与单写锁交接，并通过 `TurnGate`（[support/mod.rs](crates/server/tests/support/mod.rs)）确定性卡住并放行帮工轮次。
 - `crates/server/tests/session.rs`、`crates/server/tests/session/workspace.rs`：轨迹的流式步骤、子 agent 的步骤、落盘读回、`issue.watch` / `session.watch` 与工作区直连会话全链路（权限、交互提问、在线改配、重启续接、与工单板并发隔离）。
 - `crates/server/tests/mcp.rs`：`/mcp` 帮工门。
-- `crates/oar/src/tests.rs`、`crates/runtime/tests/antigravity_acp.rs`、`crates/runtime/tests/antigravity_swarm.rs`、`crates/runtime/tests/live.rs`：各家农机、Antigravity ACP 与 Swarm 旁路（离线单元、模拟 stdio 协议测试、只读旁路边界测试及 `#[ignore]` 实机冒烟）。
+- `crates/oar/src/tests.rs`、`crates/oar/tests/antigravity_acp.rs`、`crates/oar/tests/antigravity_swarm.rs`、`crates/oar/tests/live.rs`：各家农机、Antigravity ACP 与 Swarm 旁路（离线单元、模拟 stdio 协议测试、只读旁路边界测试及 `#[ignore]` 实机冒烟）。

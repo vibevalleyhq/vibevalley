@@ -16,7 +16,7 @@ import type {
   SessionWatchEvent,
   Transport,
 } from "@vibevalley/protocol";
-import { VibeValleyApi } from "@vibevalley/protocol";
+import { reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 import {
   createHttpRemoteTransport,
@@ -95,7 +95,7 @@ function sameRequestList<T extends { readonly requestId: string }>(a: readonly T
   return a === b || (a.length === b.length && a.every((item, i) => item.requestId === b[i]?.requestId));
 }
 
-export const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+export const errorMessage = reasonOfError;
 
 export function hapticNotification(kind: HapticNotification): void {
   try {

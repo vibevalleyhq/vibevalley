@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use vibevalley_oar::Registry;
 use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, PublishPlatform, PullRequestState};
-use vibevalley_runtime::oar::Registry;
 
 use super::publish::{Answer, HostRun, Publisher};
 use super::service::Pull;
@@ -25,7 +25,7 @@ async fn test_context(dir: &Path) -> Arc<Context> {
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         http.clone(),
         http,
     ))
@@ -103,7 +103,7 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = test_context(dir.path()).await;
     let mut reg = Registry::new();
-    reg.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+    reg.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let board = Board::open_standalone_async(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
         .await
         .unwrap();

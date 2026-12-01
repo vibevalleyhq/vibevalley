@@ -154,7 +154,7 @@ interface BlockItemProps {
 }
 
 const menuPopupClass = `min-w-52 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
-const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+import { menuRowClass } from "../../../design/MenuRow";
 const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
 
 const MAX_MEDIA_ROW_COLUMNS = 4;
@@ -1074,7 +1074,7 @@ export function BlockItem(props: BlockItemProps) {
               <MenuItem
                 testID={`doc-menu-insert-before-${props.block.id}`}
                 onSelect={() => props.onInsertBefore?.(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
-                class={menuItemClass}
+                class={menuRowClass}
               >
                 <Icon name="add" size={13} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertBefore")}</Text>
@@ -1083,13 +1083,13 @@ export function BlockItem(props: BlockItemProps) {
             <MenuItem
               testID={`doc-menu-insert-after-${props.block.id}`}
               onSelect={() => props.onInsertAfter(props.block.id, { id: makeBlockId(), type: "prose", text: "" })}
-              class={menuItemClass}
+              class={menuRowClass}
             >
               <Icon name="add" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertAfter")}</Text>
             </MenuItem>
             <If when={childCount() > 0}>
-              <MenuItem testID={`doc-menu-fold-${props.block.id}`} onSelect={() => setChildrenCollapsed(!childrenCollapsed())} class={menuItemClass}>
+              <MenuItem testID={`doc-menu-fold-${props.block.id}`} onSelect={() => setChildrenCollapsed(!childrenCollapsed())} class={menuRowClass}>
                 <Icon name={childrenCollapsed() ? "next" : "choose"} size={13} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">
                   {childrenCollapsed() ? t("web.note.doc.expandChildren") : t("web.note.doc.collapseChildren")}
@@ -1109,7 +1109,7 @@ export function BlockItem(props: BlockItemProps) {
                           props.onUpdateBlock(props.block.id, { ...props.block, level: lv() });
                         }
                       }}
-                      class={menuItemClass}
+                      class={menuRowClass}
                     >
                       <Icon name="edit" size={13} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-xs text-ink">{`H${lv()}`}</Text>
@@ -1128,7 +1128,7 @@ export function BlockItem(props: BlockItemProps) {
                       });
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="reply" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.attributionPlaceholder")}</Text>
@@ -1146,7 +1146,7 @@ export function BlockItem(props: BlockItemProps) {
                       });
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="add" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
@@ -1162,7 +1162,7 @@ export function BlockItem(props: BlockItemProps) {
                           props.onUpdateBlock(props.block.id, setColumnsCount(props.block, n()));
                         }
                       }}
-                      class={menuItemClass}
+                      class={menuRowClass}
                     >
                       <Icon name="sidebar" size={13} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsCount", { n: n() })}</Text>
@@ -1176,7 +1176,7 @@ export function BlockItem(props: BlockItemProps) {
                       props.onUpdateBlock(props.block.id, resetColumnsRatio(props.block));
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="refresh" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsResetRatio")}</Text>
@@ -1185,7 +1185,7 @@ export function BlockItem(props: BlockItemProps) {
                   <MenuItem
                     testID={`doc-columns-menu-unstack-${props.block.id}`}
                     onSelect={() => props.onUnstackColumns?.(props.block.id)}
-                    class={menuItemClass}
+                    class={menuRowClass}
                   >
                     <Icon name="indent" size={13} tone="muted" />
                     <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.columnsUnstack")}</Text>
@@ -1203,7 +1203,7 @@ export function BlockItem(props: BlockItemProps) {
                       });
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="add" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.add")}</Text>
@@ -1220,7 +1220,7 @@ export function BlockItem(props: BlockItemProps) {
                       });
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="notes" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.speakerNotesPlaceholder")}</Text>
@@ -1234,7 +1234,7 @@ export function BlockItem(props: BlockItemProps) {
                       props.onUpdateBlock(props.block.id, addTableRow(props.block));
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="add" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
@@ -1246,7 +1246,7 @@ export function BlockItem(props: BlockItemProps) {
                       props.onUpdateBlock(props.block.id, addTableColumn(props.block));
                     }
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name="add" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
@@ -1263,7 +1263,7 @@ export function BlockItem(props: BlockItemProps) {
                     const next = turnBlockInto(props.block, opt().type, { headingLevel: opt().headingLevel });
                     props.onUpdateBlock(props.block.id, next);
                   }}
-                  class={menuItemClass}
+                  class={menuRowClass}
                 >
                   <Icon name={opt().icon} size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
@@ -1275,15 +1275,15 @@ export function BlockItem(props: BlockItemProps) {
             </Each>
             <MenuSeparator class="my-1 h-px bg-line" />
             <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupActions")}</Text>
-            <MenuItem testID={`doc-menu-up-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "up")} class={menuItemClass}>
+            <MenuItem testID={`doc-menu-up-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "up")} class={menuRowClass}>
               <Icon name="moveUp" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
             </MenuItem>
-            <MenuItem testID={`doc-menu-down-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "down")} class={menuItemClass}>
+            <MenuItem testID={`doc-menu-down-${props.block.id}`} onSelect={() => props.onMoveBlock(props.block.id, "down")} class={menuRowClass}>
               <Icon name="moveDown" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.moveDown")}</Text>
             </MenuItem>
-            <MenuItem testID={`doc-menu-dup-${props.block.id}`} onSelect={() => props.onDuplicateBlock(props.block.id)} class={menuItemClass}>
+            <MenuItem testID={`doc-menu-dup-${props.block.id}`} onSelect={() => props.onDuplicateBlock(props.block.id)} class={menuRowClass}>
               <Icon name="copy" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.duplicate")}</Text>
             </MenuItem>
@@ -1294,7 +1294,7 @@ export function BlockItem(props: BlockItemProps) {
                   const title = extractBlockTitle(props.block);
                   void props.onCreateIssueFromBlock?.(title, props.block.id);
                 }}
-                class={menuItemClass}
+                class={menuRowClass}
               >
                 <Icon name="issues" size={13} tone="accent" />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.convertToIssue")}</Text>

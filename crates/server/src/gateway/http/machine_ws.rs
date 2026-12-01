@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use vibevalley_protocol::{BizCode, MachinePing, MachinePong, MachineWireError, MachineWireFrame};
 
-use crate::gateway::api::{MachineConnection, RemoteDeviceIdentity, Server, SharedMachineBus};
+use crate::gateway::api::{MachineConnection, RemoteDeviceIdentity, Server, ServerExt as _, SharedMachineBus};
 
 use super::auth::MachineAuth;
 use super::shared::{HttpState, refuse};

@@ -1,5 +1,7 @@
 //! `vv_note_*`, `vv_doc_*`, and `vv_base_*` external MCP tool handlers.
 
+use std::path::Path;
+
 use base64::Engine as _;
 use serde_json::{Value, json};
 use vibevalley_core::collab::CommitMeta;
@@ -9,16 +11,16 @@ use vibevalley_mcp::{ContentBlock, ToolCallResult};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     EntityKind, EntityLinkListRequest, EntityRef, LinkOrigin, NoteAssetImportRequest, NoteCard, NoteCoverSetRequest, NoteDocAppendBlockRequest,
-    NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteListRequest, NoteRequest,
-    NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteVersionRequest, RelationKind, SuggestionChange, SuggestionStatus,
+    NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest,
+    NoteGetInput, NoteListRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteVersionRequest, RelationKind,
+    SuggestionChange, SuggestionStatus,
 };
 
 use super::note_defs::{
-    BaseCreateArgs, BaseRowMutateArgs, BaseRunAgentColumnArgs, BaseSchemaMutateArgs, BaseUpsertRowArgs, BaseViewArgs, BaseViewMutateArgs, DocAppendBlockArgs,
-    DocViewArgs, EntityLinkCreateArgs, EntityLinkDeleteArgs, NoteAssetImportArgs, NoteCoverSetArgs, NoteCreateArgs, NoteGetArgs, NoteLinkListArgs,
-    NoteListArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs, SuggestAction,
+    EntityLinkCreateArgs, EntityLinkDeleteArgs, NoteCreateArgs, NoteListArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs,
+    SuggestAction,
 };
-use super::{ReadMode, decode_args, format_api_error, image_dimensions, is_multimodal_image_mime, issue_ref, non_empty_trimmed, write_exported_file_async};
+use super::{ReadMode, format_api_error, image_dimensions, is_multimodal_image_mime, issue_ref, non_empty_trimmed, write_exported_file_async};
 use crate::agent::tool::ToolRegistry;
 use crate::issue::NewIssue;
 use crate::note::base::ExecutedAgentCellOutcome;
@@ -123,11 +125,7 @@ async fn announce_note_card(
     Some(msg.number.to_string())
 }
 
-pub(super) async fn tool_note_list(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteListArgs = match decode_args("vv_note_list", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_list(tools: &ToolRegistry, _server_home: Option<&Path>, _tool_name: &'static str, args: NoteListArgs) -> ToolCallResult {
     let channel = match non_empty_trimmed(args.channel) {
         Some(ch) => match tools.chat.place_of_async(&crate::channel::local_user_id(), &ch).await {
             Ok(resolved) => Some(resolved),
@@ -150,14 +148,10 @@ pub(super) async fn tool_note_list(tools: &ToolRegistry, raw_args: Value) -> Too
     }
 }
 
-pub(super) async fn tool_note_get(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteGetArgs = match decode_args("vv_note_get", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_get(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteGetInput) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_note_get requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let files_in = NoteFileListRequest { id: id.clone(), prefix: None };
     let (note_res, files_res, sug_res) = tokio::join!(
@@ -206,14 +200,10 @@ pub(super) async fn tool_note_get(tools: &ToolRegistry, raw_args: Value) -> Tool
     ToolCallResult::json(&payload)
 }
 
-pub(super) async fn tool_note_create(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteCreateArgs = match decode_args("vv_note_create", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_create(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteCreateArgs) -> ToolCallResult {
     let title = args.title.trim().to_string();
     if title.is_empty() {
-        return ToolCallResult::error("vv_note_create requires a non-empty title");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty title"));
     }
     if let Some(files) = &args.files {
         if files.is_empty() {
@@ -276,14 +266,10 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, raw_args: Value) -> T
     ToolCallResult::json(&created)
 }
 
-pub(super) async fn tool_note_read(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteReadArgs = match decode_args("vv_note_read", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_read(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteReadArgs) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_note_read requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let path = non_empty_trimmed(args.path);
     let prefix = non_empty_trimmed(args.prefix);
@@ -417,14 +403,10 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, raw_args: Value) -> Too
     }
 }
 
-pub(super) async fn tool_note_write(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteWriteArgs = match decode_args("vv_note_write", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_write(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteWriteArgs) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_note_write requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let origin = resolve_origin(args.origin);
     let summary = non_empty_trimmed(args.summary);
@@ -536,14 +518,10 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, raw_args: Value) -> To
     }
 }
 
-pub(super) async fn tool_note_patch(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NotePatchArgs = match decode_args("vv_note_patch", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_patch(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NotePatchArgs) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_note_patch requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let has_patch = args.patch.is_some();
     let has_text_edit = args.find.is_some() || args.append.is_some() || args.prepend.is_some();
@@ -655,14 +633,10 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, raw_args: Value) -> To
     }
 }
 
-pub(super) async fn tool_note_suggest(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteSuggestArgs = match decode_args("vv_note_suggest", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteSuggestArgs) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_note_suggest requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
 
     match args.action {
@@ -749,14 +723,10 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, raw_args: Value) -> 
     }
 }
 
-pub(super) async fn tool_note_tree_move(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteTreeMoveArgs = match decode_args("vv_note_tree_move", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_note_tree_move(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteTreeMoveArgs) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_note_tree_move requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let req = NoteTreeMoveRequest {
         id,
@@ -789,36 +759,29 @@ async fn resolve_external_entity_ref(tools: &ToolRegistry, kind: EntityKind, raw
     Ok(EntityRef::from_parts(kind, resolved))
 }
 
-pub(super) async fn tool_note_link_list(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    tool_entity_link_list(tools, raw_args).await
-}
-
-pub(super) async fn tool_entity_link_list(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteLinkListArgs = match decode_args("vv_entity_link_list", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let resolved = match resolve_external_entity_ref(tools, args.entity_kind, &args.entity_id).await {
+pub(super) async fn tool_entity_link_list(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    _tool_name: &'static str,
+    mut req: EntityLinkListRequest,
+) -> ToolCallResult {
+    let resolved = match resolve_external_entity_ref(tools, req.entity_kind, &req.entity_id).await {
         Ok(r) => r,
         Err(msg) => return ToolCallResult::error(msg),
     };
-    let req = EntityLinkListRequest {
-        entity_kind: args.entity_kind,
-        entity_id: resolved.id().to_owned(),
-        kind: args.kind,
-        origin: args.origin,
-    };
+    req.entity_id = resolved.id().to_owned();
     match tools.ctx.service.link.list_for_entity(&req).await {
         Ok(links) => ToolCallResult::json(&links),
         Err(err) => ToolCallResult::error(err.to_string()),
     }
 }
 
-pub(super) async fn tool_entity_link_create(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: EntityLinkCreateArgs = match decode_args("vv_entity_link_create", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_entity_link_create(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    _tool_name: &'static str,
+    args: EntityLinkCreateArgs,
+) -> ToolCallResult {
     let clean_kind = args.kind.trim().to_ascii_lowercase().replace('-', "_");
     if let Err(err) = reject_hard_blocker_relation_name(&clean_kind) {
         return ToolCallResult::error(err.to_string());
@@ -848,11 +811,12 @@ pub(super) async fn tool_entity_link_create(tools: &ToolRegistry, raw_args: Valu
     }
 }
 
-pub(super) async fn tool_entity_link_delete(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: EntityLinkDeleteArgs = match decode_args("vv_entity_link_delete", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_entity_link_delete(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    _tool_name: &'static str,
+    args: EntityLinkDeleteArgs,
+) -> ToolCallResult {
     let source = match resolve_external_entity_ref(tools, args.source_kind, &args.source_id).await {
         Ok(s) => s,
         Err(msg) => return ToolCallResult::error(msg),
@@ -870,14 +834,10 @@ pub(super) async fn tool_entity_link_delete(tools: &ToolRegistry, raw_args: Valu
     }
 }
 
-pub(super) async fn tool_doc_view(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: DocViewArgs = match decode_args("vv_doc_view", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+pub(super) async fn tool_doc_view(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: NoteDocViewRequest) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_doc_view requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     match tools.note.doc_view_async(&id).await {
         Ok(view) => ToolCallResult::json(&view),
@@ -885,215 +845,167 @@ pub(super) async fn tool_doc_view(tools: &ToolRegistry, raw_args: Value) -> Tool
     }
 }
 
-pub(super) async fn tool_doc_append_block(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: DocAppendBlockArgs = match decode_args("vv_doc_append_block", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_doc_append_block requires a non-empty id");
+pub(super) async fn tool_doc_append_block(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: NoteDocAppendBlockRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let origin = resolve_origin(args.origin);
+    let origin = resolve_origin(req.origin.take());
     let maker = external_maker(&origin);
-    let req = NoteDocAppendBlockRequest {
-        id,
-        block: args.block,
-        after_block_id: non_empty_trimmed(args.after_block_id),
-        origin: Some(origin),
-    };
+    req.after_block_id = non_empty_trimmed(req.after_block_id);
+    req.origin = Some(origin);
     match tools.note.doc_append_block_async(&maker, &req).await {
         Ok(view) => ToolCallResult::json(&view),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_create(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseCreateArgs = match decode_args("vv_base_create", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let title = args.title.trim().to_string();
-    if title.is_empty() {
-        return ToolCallResult::error("vv_base_create requires a non-empty title");
+pub(super) async fn tool_base_create(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, mut req: BaseCreateRequest) -> ToolCallResult {
+    req.title = req.title.trim().to_string();
+    if req.title.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty title"));
     }
     let maker = external_maker(DEFAULT_MCP_ORIGIN);
-    let channel = match non_empty_trimmed(args.channel) {
+    req.channel = match non_empty_trimmed(req.channel.take()) {
         Some(ch) => match tools.chat.place_of_async(&maker.from, &ch).await {
             Ok(resolved) => Some(resolved),
             Err(err) => return ToolCallResult::error(format_api_error(&err)),
         },
         None => None,
     };
-    let issue = match non_empty_trimmed(args.issue) {
+    req.issue = match non_empty_trimmed(req.issue.take()) {
         Some(i) => match tools.issue.get_async(&issue_ref(&i)).await {
             Ok(found) => Some(found.id),
             Err(err) => return ToolCallResult::error(format_api_error(&err)),
         },
         None => None,
     };
-    let req = BaseCreateRequest {
-        title,
-        template: args.template,
-        decoration: args.decoration,
-        sheets: args.sheets,
-        parent_id: non_empty_trimmed(args.parent_id),
-        in_tree: args.in_tree,
-        channel,
-        issue,
-        announce: args.announce,
-    };
+    req.parent_id = non_empty_trimmed(req.parent_id);
     match tools.note.base_create_async(&maker, &req).await {
         Ok(res) => ToolCallResult::json(&res),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_schema_mutate(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseSchemaMutateArgs = match decode_args("vv_base_schema_mutate", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_base_schema_mutate requires a non-empty id");
+pub(super) async fn tool_base_schema_mutate(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: BaseColumnMutateRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let origin = resolve_origin(args.origin);
+    let origin = resolve_origin(req.origin.take());
     let maker = external_maker(&origin);
-    let req = BaseColumnMutateRequest {
-        id,
-        sheet_id: non_empty_trimmed(args.sheet_id),
-        op: args.op,
-        column: args.column,
-        column_id: non_empty_trimmed(args.column_id),
-        column_ids: args.column_ids,
-        origin: Some(origin),
-    };
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.column_id = non_empty_trimmed(req.column_id);
+    req.origin = Some(origin);
     match tools.note.base_column_mutate_async(&maker, &req).await {
         Ok(snap) => ToolCallResult::json(&snap),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_view_mutate(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseViewMutateArgs = match decode_args("vv_base_view_mutate", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_base_view_mutate requires a non-empty id");
+pub(super) async fn tool_base_view_mutate(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: BaseViewMutateRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let origin = resolve_origin(args.origin);
+    let origin = resolve_origin(req.origin.take());
     let maker = external_maker(&origin);
-    let req = BaseViewMutateRequest {
-        id,
-        sheet_id: non_empty_trimmed(args.sheet_id),
-        op: args.op,
-        view: args.view,
-        view_id: non_empty_trimmed(args.view_id),
-        sheet_decoration: args.sheet_decoration,
-        origin: Some(origin),
-    };
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.view_id = non_empty_trimmed(req.view_id);
+    req.origin = Some(origin);
     match tools.note.base_view_mutate_async(&maker, &req).await {
         Ok(snap) => ToolCallResult::json(&snap),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_row_mutate(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseRowMutateArgs = match decode_args("vv_base_row_mutate", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_base_row_mutate requires a non-empty id");
+pub(super) async fn tool_base_row_mutate(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: BaseRowMutateRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let origin = resolve_origin(args.origin);
+    let origin = resolve_origin(req.origin.take());
     let maker = external_maker(&origin);
-    let req = BaseRowMutateRequest {
-        id,
-        sheet_id: non_empty_trimmed(args.sheet_id),
-        op: args.op,
-        rows: args.rows,
-        row_ids: args.row_ids,
-        origin: Some(origin),
-    };
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.origin = Some(origin);
     match tools.note.base_row_mutate_async(&maker, &req).await {
         Ok(snap) => ToolCallResult::json(&snap),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_view(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseViewArgs = match decode_args("vv_base_view", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_base_view requires a non-empty id");
+pub(super) async fn tool_base_view(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, mut req: BaseViewRequest) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let req = BaseViewRequest {
-        query: None,
-        id,
-        sheet_id: non_empty_trimmed(args.sheet_id),
-        view_id: non_empty_trimmed(args.view_id),
-    };
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.view_id = non_empty_trimmed(req.view_id);
     match tools.note.base_view_async(&req).await {
         Ok(snap) => ToolCallResult::json(&snap),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_upsert_row(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseUpsertRowArgs = match decode_args("vv_base_upsert_row", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_base_upsert_row requires a non-empty id");
+pub(super) async fn tool_base_upsert_row(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: BaseUpsertRowRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let origin = resolve_origin(args.origin);
+    let origin = resolve_origin(req.origin.take());
     let maker = external_maker(&origin);
-    let req = BaseUpsertRowRequest {
-        id,
-        sheet_id: non_empty_trimmed(args.sheet_id),
-        row_id: non_empty_trimmed(args.row_id),
-        cells: args.cells,
-        clear_cells: Vec::new(),
-        origin: Some(origin),
-    };
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.row_id = non_empty_trimmed(req.row_id);
+    req.origin = Some(origin);
     match tools.note.base_upsert_row_async(&maker, &req).await {
         Ok(snap) => ToolCallResult::json(&snap),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_base_run_agent_column(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: BaseRunAgentColumnArgs = match decode_args("vv_base_run_agent_column", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_base_run_agent_column requires a non-empty id");
+pub(super) async fn tool_base_run_agent_column(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: BaseRunAgentColumnRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let column_id = args.column_id.trim().to_string();
-    if column_id.is_empty() {
-        return ToolCallResult::error("vv_base_run_agent_column requires a non-empty columnId");
+    req.column_id = req.column_id.trim().to_string();
+    if req.column_id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty columnId"));
     }
-    let origin = resolve_origin(args.origin);
+    let origin = resolve_origin(req.origin.take());
     let maker = external_maker(&origin);
-    let req = BaseRunAgentColumnRequest {
-        id,
-        sheet_id: non_empty_trimmed(args.sheet_id),
-        column_id,
-        row_ids: args.row_ids,
-        origin: Some(origin),
-    };
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.origin = Some(origin);
     let plan = match tools.note.prepare_base_agent_column_async(&req).await {
         Ok(p) => p,
         Err(err) => return ToolCallResult::error(format_api_error(&err)),
@@ -1140,59 +1052,33 @@ pub(super) async fn tool_base_run_agent_column(tools: &ToolRegistry, raw_args: V
     }
 }
 
-pub(super) async fn tool_note_asset_import(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteAssetImportArgs = match decode_args("vv_note_asset_import", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_note_asset_import requires a non-empty id");
+pub(super) async fn tool_note_asset_import(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: NoteAssetImportRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let req = NoteAssetImportRequest {
-        id,
-        source_path: args.source_path,
-        attachment_id: args.attachment_id,
-        media_job_id: args.media_job_id,
-        url: args.url,
-        target_path: args.target_path,
-        append_media_block: args.append_media_block,
-        after_block_id: args.after_block_id,
-        set_as_cover: args.set_as_cover,
-        focal_y: args.focal_y,
-        source: args.source,
-        prompt: args.prompt,
-        caption: args.caption,
-        origin: Some(resolve_origin(args.origin)),
-    };
+    req.origin = Some(resolve_origin(req.origin.take()));
     match tools.note.import_asset_async(&req).await {
         Ok(res) => ToolCallResult::json(&res),
         Err(err) => ToolCallResult::error(format_api_error(&err)),
     }
 }
 
-pub(super) async fn tool_note_cover_set(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: NoteCoverSetArgs = match decode_args("vv_note_cover_set", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
-    let id = args.id.trim().to_string();
-    if id.is_empty() {
-        return ToolCallResult::error("vv_note_cover_set requires a non-empty id");
+pub(super) async fn tool_note_cover_set(
+    tools: &ToolRegistry,
+    _server_home: Option<&Path>,
+    tool_name: &'static str,
+    mut req: NoteCoverSetRequest,
+) -> ToolCallResult {
+    req.id = req.id.trim().to_string();
+    if req.id.is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
-    let req = NoteCoverSetRequest {
-        id,
-        seq: args.seq,
-        mime: args.mime,
-        data: args.data,
-        width: args.width,
-        height: args.height,
-        asset_path: args.asset_path,
-        focal_y: args.focal_y,
-        source: args.source,
-        prompt: args.prompt,
-        clear: args.clear,
-    };
     match tools.note.set_cover_async(&req).await {
         Ok(Some(cover)) => ToolCallResult::json(&cover),
         Ok(None) => ToolCallResult::json(&json!({ "cleared": true, "cover": null })),

@@ -16,14 +16,14 @@ struct TestServer {
 impl Drop for TestServer {
     fn drop(&mut self) {
         if let Some(app) = self.app.take() {
-            vibevalley_runtime::rt::block_on(app.close());
+            vibevalley_kit::rt::block_on(app.close());
         }
     }
 }
 
 fn spawn_server() -> TestServer {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
+    let mut registry = vibevalley_oar::Registry::new();
     registry.register(vibevalley_server::fake::runtime::helper());
     let starters = [
         "fullstack",
@@ -42,7 +42,7 @@ fn spawn_server() -> TestServer {
     ];
     let work = dir.path().join("work");
     std::fs::create_dir_all(work.join("repos")).unwrap();
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         starters: starters.iter().map(|s| s.to_string()).collect(),
         work_root: work,

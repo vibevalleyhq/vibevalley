@@ -530,17 +530,6 @@
     "justNow": "just now",
     "reviewAfterFailedCheck": "Review the fix, then complete the issue to rerun the check"
   },
-  "shortcuts": {
-    "title": "Keyboard shortcuts",
-    "new": "New issue",
-    "next": "Select next",
-    "previous": "Select previous",
-    "peek": "Peek at the selected issue",
-    "open": "Open the selected issue",
-    "status": "Change status in the detail",
-    "palette": "Command palette",
-    "help": "Show shortcuts"
-  },
   "new": {
     "title": "New issue",
     "card": "New issue",

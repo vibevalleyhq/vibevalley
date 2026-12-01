@@ -16,8 +16,9 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use vibevalley_core::{Clock as CoreClock, SharedClock, SliceMask};
+use vibevalley_core::SliceMask;
 use vibevalley_kit::Kit;
+use vibevalley_kit::core::time::SharedClock;
 use vibevalley_protocol::Millis;
 
 pub use api::{
@@ -25,8 +26,8 @@ pub use api::{
     MachineConnection, Mcp, RemoteAuth, RemoteDeviceIdentity, SharedFaultGate, SharedHostDebug, SharedLiveVoice, SharedMachineBus, SharedMcp, SharedRemoteAuth,
     dispatch_mcp_message_async, dispatch_mcp_tunnel_async, refusal,
 };
-pub use error::{AsyncRequestKeys, LookIn, internal, missing, refused};
-pub use feed::{SliceFeed, SliceFrame, SliceSubscription, StateFeed, encode_slice};
+pub use error::{ApiResultExt, AsyncRequestKeys, LookIn, internal, internal_ctx, missing, refused, refused_t};
+pub use feed::{SliceFeed, SliceFrame, SliceSubscription, StateFeed, TypedSlice, encode_slice};
 pub use http::{
     Fetch, FetchError, Http, PublicBytes, PublicDownload, PublicDownloadError, ReadError, Request, Response, install_tls, read_max, read_max_until,
 };
@@ -44,22 +45,6 @@ pub fn now() -> Millis {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis().min(Millis::MAX as u128) as Millis)
         .unwrap_or(0)
-}
-
-struct CoreClockAdapter(SharedClock);
-
-impl vibevalley_kit::core::time::Clock for CoreClockAdapter {
-    fn now_ms(&self) -> i64 {
-        self.0.now_ms()
-    }
-}
-
-struct KitClockAdapter(vibevalley_kit::core::time::SharedClock);
-
-impl CoreClock for KitClockAdapter {
-    fn now_ms(&self) -> Millis {
-        self.0.now_ms()
-    }
 }
 
 /// Shared L0 execution context passed to server domain services, replacing
@@ -89,7 +74,7 @@ impl Context {
         http: Arc<dyn Fetch>,
         download: Arc<dyn Fetch>,
     ) -> Self {
-        let kit = Arc::new(Kit::from_parts(Arc::new(CoreClockAdapter(clock.clone())), task.clone()));
+        let kit = Arc::new(Kit::from_parts(clock.clone(), task.clone()));
         Self {
             kit,
             service,
@@ -115,7 +100,7 @@ impl Context {
         download: Arc<dyn Fetch>,
     ) -> Self {
         let task = kit.task.clone();
-        let clock: SharedClock = Arc::new(KitClockAdapter(kit.clock.clone()));
+        let clock = kit.clock.clone();
         Self {
             kit,
             service,
@@ -178,7 +163,7 @@ mod tests {
         let service = Service::open(dir.path()).await.unwrap();
         let outbox = Arc::new(Outbox::new(service.clone()));
 
-        let core_clock = Arc::new(vibevalley_core::ManualClock::new(1_700_000_000_000));
+        let core_clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(1_700_000_000_000));
         let ctx = Context::new(
             service.clone(),
             TaskGroup::new(),

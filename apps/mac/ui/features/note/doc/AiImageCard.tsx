@@ -8,6 +8,7 @@ import { Checkbox } from "../../../design/Checkbox";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { toast } from "../../../design/toasts";
+import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { useAttachmentUrl } from "../../../infra/attachmentFile";
 import { useOpsSlice } from "../../../infra/frame";
@@ -53,9 +54,13 @@ export function AiImageCard(props: AiImageCardProps) {
   const autoImport = signal(false);
   const setAsCoverDefault = signal(untracked(() => props.defaultSetAsCover === true));
   const submitting = signal(false);
-  const importing = signal(false);
   const importedDone = signal(false);
   const errorMsg = signal<string | undefined>(undefined);
+  const importAct = createAct((msg) => {
+    errorMsg.set(msg);
+    toast(msg, "bad");
+  });
+  const importing = importAct.busy;
   const activeJobId = signal<string | undefined>(undefined);
   const polledJob = signal<MediaImageJob | undefined>(undefined);
 
@@ -139,9 +144,8 @@ export function AiImageCard(props: AiImageCardProps) {
   const handleImport = async (opts: { readonly appendBlock: boolean; readonly setAsCover: boolean }) => {
     const job = untracked(liveJob);
     if (!job || job.phase !== "ready" || untracked(importing)) return;
-    importing.set(true);
     errorMsg.set(undefined);
-    try {
+    await importAct.run(async () => {
       const res = await api.note.asset.import({
         id: props.note.id,
         mediaJobId: job.id,
@@ -157,13 +161,7 @@ export function AiImageCard(props: AiImageCardProps) {
       void queries.invalidate({ prefix: ["notes"] });
       toast(opts.setAsCover && !opts.appendBlock ? t("web.note.cover.saved") : t("web.note.aiImage.imported"));
       props.onImported?.(res);
-    } catch (err) {
-      const msg = reasonOf(err);
-      errorMsg.set(msg);
-      toast(msg, "bad");
-    } finally {
-      importing.set(false);
-    }
+    });
   };
 
   effect(() => {

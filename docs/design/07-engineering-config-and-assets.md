@@ -27,7 +27,7 @@
 
 ## 7.3 Papertrails 资产同步管线
 
-全部原始素材、3D 纸雕编译脚本与生成管线存放在同级独立仓库 `vibevalley-assets` 中，制作规范在该仓的 `docs/PAPERCRAFT_QUALITY.md`。`bash design/sync-assets.sh --all` 编译材质、渲染横竖母图、裁切角色与场景，再同步成品至本仓。
+全部原始素材、3D 纸雕编译脚本与生成管线存放在同级独立仓库 `vibevalley-assets` 中，制作规范在该仓的 `vibevalley-assets/docs/PAPERCRAFT_QUALITY.md`。`bash design/sync-assets.sh --all` 编译材质、渲染横竖母图、裁切角色与场景，再同步成品至本仓。
 
 | 资产门类 | 源目录与同步脚本 | 成品输出位置与消费方式 |
 | --- | --- | --- |

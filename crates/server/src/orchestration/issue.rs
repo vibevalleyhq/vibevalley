@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
-use vibevalley_core::Clock;
 use vibevalley_i18n::t;
+use vibevalley_kit::core::time::Clock;
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BacklogTriageConfirmInput, Caller, HumanPauseSource, Issue, IssueFilter, IssueHistory, IssueRefineInput, IssueRequest,
     IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueWatch, LiveEvent, Session, SessionId, SliceKind, Subscription, subscriptions,

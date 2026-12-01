@@ -9,6 +9,10 @@ const LINK = /\]\(([^)\s]+)\)/gu;
 /** A path with a folder and a source file's extension; files in the user's home (`orchestrator/orchestrator.jsonl`) have none of these. */
 const CODE_PATH = /`((?:\.\.?\/)*[\w-][\w.-]*\/[\w./-]+\.(?:ts|tsx|css|swift|sql|json|yaml|sh|py|gz|rs|toml))`/gu;
 
+/** A repository-rooted file or directory path in inline code (`crates/server/src/gateway/http`). */
+const REPO_PATH = /`((?:crates|apps|packages|scripts|xtask|docs|\.agents)\/[\w./-]+)`/gu;
+const BUILD_DIR_PATH = /\/(?:build|build-shell|dist|node_modules)\/?$/u;
+
 /** A script a command block runs (`vpx scripts/release/verify-server.ts …`): from the root, or from inside a package. */
 const RUN_PATH = /\bvpx\s+((?:[\w-][\w.-]*\/)+[\w.-]+\.ts)\b/gu;
 
@@ -67,6 +71,14 @@ for (const file of files) {
       if (file.startsWith("crates/server/assets/") && path.startsWith("structure/")) continue;
       if (!inRepo(path.replace(/^(\.\.?\/)+/u, "")) && !existsSync(resolve(dirname(resolve(root, file)), path)))
         broken.push(`${file}:${i + 1}: \`${path}\` is not in the repository`);
+    }
+    for (const match of line.matchAll(REPO_PATH)) {
+      const raw = match[1] ?? "";
+      const path = raw.replace(/\/+$/u, "");
+      if (BUILD_DIR_PATH.test(raw)) continue;
+      if (!existsSync(resolve(root, path))) {
+        broken.push(`${file}:${i + 1}: \`${raw}\` is not in the repository`);
+      }
     }
   }
 }
