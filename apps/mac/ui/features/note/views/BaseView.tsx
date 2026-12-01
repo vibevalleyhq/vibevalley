@@ -43,7 +43,7 @@ import { createEffect } from "../../../infra/solid";
 import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
 import { NoteMediaProvider } from "../doc/resolveMediaSrc";
 import { VisualReviewLightbox } from "../doc/VisualReviewLightbox";
-import { BaseCellControl, type BaseCellNavDirection } from "./BaseCell";
+import { BASE_CELL_INSET, BaseCellControl, type BaseCellNavDirection } from "./BaseCell";
 import { BaseDecorationBanner, BaseGalleryCard } from "./BaseGalleryCard";
 import {
   baseCellAsText,
@@ -146,7 +146,7 @@ export function BaseView(props: BaseViewProps) {
     return dst !== undefined && dst !== src ? dst : undefined;
   });
 
-  let estimatedRowHeight = 36;
+  let estimatedRowHeight = 32;
   const colLayouts = new Map<string, BoxBounds>();
   const laneLayouts = new Map<string, BoxBounds>();
 
@@ -471,7 +471,7 @@ export function BaseView(props: BaseViewProps) {
     const cols = columns();
     const live = liveColWidths();
     const rawWidths = cols.map((col) => live.get(col.id) ?? columnWidthPx(col));
-    const chromeWidth = 40 + 64 + 18;
+    const chromeWidth = 40 + 64 + 26;
     const rawColsTotal = rawWidths.reduce((sum, w) => sum + w, 0);
     const rawTotal = chromeWidth + rawColsTotal;
     const avail = tableViewportWidth();
@@ -490,7 +490,7 @@ export function BaseView(props: BaseViewProps) {
     }
 
     if (live.size === 0 && avail !== undefined && avail > 200 && rawTotal > avail) {
-      const leadingPx = 40 + 16;
+      const leadingPx = 40 + 24;
       let acc = leadingPx;
       let fitCount = 0;
       for (let i = 0; i < rawWidths.length; i++) {
@@ -527,7 +527,7 @@ export function BaseView(props: BaseViewProps) {
   });
 
   const colWidthOf = (col: BaseColumn): number => resolvedColumnWidths().get(col.id) ?? columnWidthPx(col);
-  const totalTableWidth = computed(() => 40 + 64 + 16 + (props.onMutateColumn ? 96 : 0) + columns().reduce((sum, col) => sum + colWidthOf(col), 0));
+  const totalTableWidth = computed(() => 40 + 64 + 24 + (props.onMutateColumn ? 96 : 0) + columns().reduce((sum, col) => sum + colWidthOf(col), 0));
   const BOARD_LANE_WIDTH = 256;
   const BOARD_GAP = 12;
   const boardOverflows = computed(() => {
@@ -806,7 +806,7 @@ export function BaseView(props: BaseViewProps) {
               <If when={viewKind() === "table"}>
                 <>
                   <VdpAnchor testId="base-table-view" role="region" />
-                  <Scroll testID="base-table-view" class="min-h-0 flex-1" contentClass="p-3 gap-2">
+                  <Scroll testID="base-table-view" class="min-h-0 flex-1" contentClass="pb-3">
                     <If when={filteredRows().length > 0} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
                       <View
                         class="relative w-full"
@@ -816,10 +816,10 @@ export function BaseView(props: BaseViewProps) {
                         }}
                       >
                         <Scroll horizontal testID="base-table-scroll" class="w-full" contentClass={`min-w-full flex-row ${tableOverflows() ? "pr-6" : ""}`}>
-                          <View class="overflow-hidden rounded-lg border border-line bg-page" style={{ minWidth: totalTableWidth() }}>
-                            <View class="flex-row items-center border-b border-line bg-side px-2 py-1.5">
-                              <View class="w-10 shrink-0 items-center justify-center">
-                                <Text class="font-mono text-2xs font-semibold text-faint">#</Text>
+                          <View class="bg-page" style={{ minWidth: totalTableWidth() }}>
+                            <View class="min-h-7 flex-row items-center border-b border-line bg-page px-3">
+                              <View class="w-10 shrink-0 justify-center">
+                                <Text class="text-2xs text-faint">#</Text>
                               </View>
                               <Each of={columns()} key={(col) => col.id}>
                                 {(col) => {
@@ -883,16 +883,24 @@ export function BaseView(props: BaseViewProps) {
                                     },
                                   });
 
+                                  // The name starts on the cell inset like the values below it (numbers end on it), and the kind icon
+                                  // sits at the far end, so it never pushes the name off the column's edge.
+                                  const alignsEnd = () => col().kind === "number";
                                   const headerTrigger = (
                                     <View
                                       role="button"
                                       testID={`base-col-header-${col().id}`}
-                                      class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover"
+                                      class={`h-6 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
                                     >
-                                      <Icon name={columnKindIcon(col().kind)} size={12} tone="muted" />
-                                      <Text class="min-w-0 truncate text-xs font-semibold text-ink">
+                                      <If when={alignsEnd()}>
+                                        <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
+                                      </If>
+                                      <Text class={`min-w-0 flex-1 truncate text-xs font-medium text-muted ${alignsEnd() ? "text-right" : ""}`}>
                                         {`${col().name}${col().constraints?.required === true ? " *" : ""}`}
                                       </Text>
+                                      <If when={!alignsEnd()}>
+                                        <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
+                                      </If>
                                     </View>
                                   );
 
@@ -908,7 +916,7 @@ export function BaseView(props: BaseViewProps) {
                                         });
                                       }}
                                       class={`relative shrink-0 grow-0 flex-row items-center justify-between gap-1 overflow-hidden px-1.5 ${
-                                        isFrozen() ? "sticky left-0 z-10 border-r border-line bg-side" : ""
+                                        isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
                                       } ${dropColTargetId() === col().id && draggingColId() !== col().id ? "bg-selected" : ""}`}
                                       style={{ width: colWidthOf(col()) }}
                                     >
@@ -946,7 +954,7 @@ export function BaseView(props: BaseViewProps) {
                               </Each>
                             </View>
 
-                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={36}>
+                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={32}>
                               {(row, idx) => {
                                 const selected = () => isRowSelected(row().id);
                                 const isDropTarget = () => isRowDropTarget(row().id);
@@ -979,29 +987,29 @@ export function BaseView(props: BaseViewProps) {
                                     onLayout={(e) => {
                                       if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
                                     }}
-                                    class={`group relative flex-row items-center border-t border-line px-2 py-1 ${
+                                    class={`group relative min-h-8 flex-row items-center border-t border-line px-3 ${
                                       selected() ? "bg-selected" : "bg-page hover:bg-hover"
                                     } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
                                   >
-                                    <View class="relative w-10 shrink-0 flex-row items-center justify-center">
-                                      <If when={props.onMutateRow !== undefined}>
-                                        <View
-                                          testID={`base-row-drag-${row().id}`}
-                                          {...rowDragPan.panHandlers}
-                                          class="absolute top-1 left-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
-                                        >
-                                          <Icon name="more" size={11} tone="faint" />
-                                        </View>
-                                      </If>
+                                    <View class="relative w-10 shrink-0 flex-row items-center">
                                       <View
                                         role="button"
                                         testID={`base-row-open-${row().id}`}
                                         onPress={() => selectedRowId.set(row().id)}
-                                        class="flex-1 items-center justify-center rounded-xs py-1 hover:bg-selected"
+                                        class="h-6 min-w-0 flex-1 justify-center rounded-xs hover:bg-selected"
                                       >
                                         <VdpAnchor testId={`base-row-open-${row().id}`} role="button" onPress={() => selectedRowId.set(row().id)} />
                                         <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
                                       </View>
+                                      <If when={props.onMutateRow !== undefined}>
+                                        <View
+                                          testID={`base-row-drag-${row().id}`}
+                                          {...rowDragPan.panHandlers}
+                                          class="absolute top-1 right-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
+                                        >
+                                          <Icon name="more" size={11} tone="faint" />
+                                        </View>
+                                      </If>
                                     </View>
 
                                     <Each of={columns()} key={(col) => col.id}>
@@ -1045,7 +1053,7 @@ export function BaseView(props: BaseViewProps) {
                                       }}
                                     </Each>
 
-                                    <View class="pointer-events-auto absolute top-1 right-1.5 z-20 flex-row items-center gap-1 rounded-sm bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
+                                    <View class="pointer-events-auto absolute top-1.5 right-1.5 z-20 flex-row items-center gap-1 rounded-sm bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
                                       <If when={row().noteId}>
                                         <Icon name="notes" size={12} tone="accent" />
                                       </If>
@@ -1079,9 +1087,9 @@ export function BaseView(props: BaseViewProps) {
                               {/* Until a column has a summary the row stays blank; hovering a cell offers one. */}
                               <View
                                 testID="base-table-summary"
-                                class={`flex-row items-center border-t border-line px-2 py-1.5 ${summaries().length > 0 ? "bg-side" : ""}`}
+                                class={`min-h-8 flex-row items-center border-t border-line px-3 ${summaries().length > 0 ? "bg-side" : ""}`}
                               >
-                                <View class="w-10 shrink-0 items-center justify-center">
+                                <View class="w-10 shrink-0 justify-center">
                                   <If when={summaries().length > 0}>
                                     <Text class="text-2xs font-semibold text-muted">Σ</Text>
                                   </If>
@@ -1093,7 +1101,7 @@ export function BaseView(props: BaseViewProps) {
                                       <View
                                         role="button"
                                         testID={`base-summary-cell-${col().id}`}
-                                        class="group relative h-6 w-full justify-center rounded-sm px-1.5 hover:bg-hover focus-visible:bg-hover"
+                                        class={`group relative h-6 w-full justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover focus-visible:bg-hover`}
                                       >
                                         <If
                                           when={sum()}
@@ -1165,7 +1173,7 @@ export function BaseView(props: BaseViewProps) {
                         <If when={tableOverflows()}>
                           <View
                             testID="base-table-overflow-fade"
-                            class="pointer-events-none absolute top-px right-0 bottom-px w-4 rounded-r-lg opacity-45"
+                            class="pointer-events-none absolute top-0 right-0 bottom-0 w-4 opacity-45"
                             style={{ backgroundColor: mix("page", 0.55) }}
                           />
                         </If>

@@ -2734,6 +2734,7 @@ export const catalogs = {
         noBeforeAsset: "暂无对比前素材",
         noAfterAsset: "暂无对比后素材",
         previewTitle: "沙箱预览",
+        previewEmpty: "{entry} 还没有内容。让 Agent 写入这个文件，或在右上角改成别的入口。",
         selectBase: "选择多维库",
         selectIssue: "选择工单",
         issuesTitle: "工单 ({n})",
@@ -2763,6 +2764,9 @@ export const catalogs = {
         diagramCopySource: "复制源码",
         diagramEditSplit: "编辑图谱",
         diagramPreviewError: "语法有误，保留上次有效渲染",
+        diagramEmpty: "还没有图谱源码，点右上角编辑。",
+        kpiDelta: "变化量",
+        kpiTones: { info: "中性", ok: "向好", warn: "留意", bad: "变差" },
         baseRowsAll: "全部行",
         baseRowsLimit: "显示 {n} 行",
         reviewTemplateTitle: "问题—解法—三态视觉走查表",
@@ -7510,6 +7514,7 @@ export const catalogs = {
         noBeforeAsset: "No before asset",
         noAfterAsset: "No after asset",
         previewTitle: "Sandbox Preview",
+        previewEmpty: "Nothing at {entry} yet. Ask an agent to write it, or point the entry elsewhere from the top right.",
         selectBase: "Select a Base note",
         selectIssue: "Select an issue",
         issuesTitle: "Issues ({n})",
@@ -7539,6 +7544,9 @@ export const catalogs = {
         diagramCopySource: "Copy source",
         diagramEditSplit: "Edit diagram",
         diagramPreviewError: "Syntax error; showing last valid render",
+        diagramEmpty: "No diagram source yet. Edit it from the top right.",
+        kpiDelta: "Change",
+        kpiTones: { info: "Neutral", ok: "Better", warn: "Watch", bad: "Worse" },
         baseRowsAll: "All rows",
         baseRowsLimit: "{n} rows",
         reviewTemplateTitle: "Visual Review Matrix",
@@ -12456,6 +12464,7 @@ export interface Messages {
   "web.note.doc.descOptional": undefined;
   "web.note.doc.diagramCopySource": undefined;
   "web.note.doc.diagramEditSplit": undefined;
+  "web.note.doc.diagramEmpty": undefined;
   "web.note.doc.diagramFitView": undefined;
   "web.note.doc.diagramPreviewError": undefined;
   "web.note.doc.duplicate": undefined;
@@ -12471,6 +12480,11 @@ export interface Messages {
   "web.note.doc.issueListFilter": undefined;
   "web.note.doc.issuesTitle": { readonly n: string | number };
   "web.note.doc.italic": undefined;
+  "web.note.doc.kpiDelta": undefined;
+  "web.note.doc.kpiTones.bad": undefined;
+  "web.note.doc.kpiTones.info": undefined;
+  "web.note.doc.kpiTones.ok": undefined;
+  "web.note.doc.kpiTones.warn": undefined;
   "web.note.doc.link": undefined;
   "web.note.doc.listItemPlaceholder": undefined;
   "web.note.doc.mathDisplay": undefined;
@@ -12487,6 +12501,7 @@ export interface Messages {
   "web.note.doc.orderedList": undefined;
   "web.note.doc.outline": undefined;
   "web.note.doc.presenter": undefined;
+  "web.note.doc.previewEmpty": { readonly entry: string | number };
   "web.note.doc.previewTitle": undefined;
   "web.note.doc.quotePlaceholder": undefined;
   "web.note.doc.repoFilter": undefined;

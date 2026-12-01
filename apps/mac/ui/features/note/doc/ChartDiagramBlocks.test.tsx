@@ -69,10 +69,12 @@ test("ChartBlockView and DiagramBlockView interactive quick-bars, split editor, 
   });
 
   expect(app.count("id:doc-chart-b_chart")).toBe(1);
-  expect(app.count("id:doc-chart-title-b_chart")).toBe(1);
+  // The chart draws its own title; the title field lives in the editor, not as a second header above the chart.
+  expect(app.count("id:doc-chart-title-b_chart")).toBe(0);
   expect(app.count("id:doc-chart-kind-b_chart-line")).toBe(0);
   await app.press("id:doc-chart-edit-b_chart");
   expect(app.count("id:doc-chart-editor-b_chart")).toBe(1);
+  expect(app.count("id:doc-chart-title-b_chart")).toBe(1);
   await app.press("id:doc-chart-kind-b_chart-line");
   await app.press("id:doc-chart-add-series-b_chart");
   await app.press("id:doc-chart-expand-b_chart");
@@ -85,7 +87,7 @@ test("ChartBlockView and DiagramBlockView interactive quick-bars, split editor, 
   expect(app.count("id:rich-preview-modal")).toBe(0);
 
   // DiagramBlockView wires onPress to RichPreviewModal (25%-400% + Fit view) and opens live split editor.
-  await app.press("id:doc-diagram-b_diagram >> id:diagram-expand");
+  await app.press("id:doc-diagram-expand-b_diagram");
   expect(app.count("id:rich-preview-modal")).toBe(1);
   expect(app.count("id:rich-preview-fit-view")).toBe(1);
 

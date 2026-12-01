@@ -6,7 +6,7 @@ import type { DocBlock, DocView, Issue, IssueId, Note, NoteId } from "@vibevalle
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Empty, Kbd } from "../../design/layout";
-import { mix, tone } from "../../design/tone";
+import { mix } from "../../design/tone";
 import { reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { useBoardSlice } from "../../infra/frame";
@@ -109,18 +109,18 @@ function PresenterSlideBlock(props: {
       <If when={props.block.type === "callout" ? props.block : undefined}>
         {(blk) => {
           const visual = () => calloutVisualOf(blk().tone);
-          const bgStyle = () => (visual().mixToken !== undefined ? { backgroundColor: mix(visual().mixToken ?? "water", 0.12) } : undefined);
+          const tint = () => visual().tint;
           return (
             <View
               testID={`presenter-block-callout-${blk().id}`}
-              class={`flex-row gap-3 overflow-hidden rounded-lg border border-line p-3 ${visual().bgClass}`}
-              style={bgStyle()}
+              class="flex-row overflow-hidden rounded-sm"
+              style={{ backgroundColor: tint() !== undefined ? mix(tint()?.token ?? "ink", (tint()?.part ?? 0) * 1.5) : "transparent" }}
             >
-              <View class="w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: tone(visual().iconTone) }} />
-              <View class="min-w-0 flex-1 gap-1">
+              <View class={`w-[3px] shrink-0 self-stretch ${visual().barClass}`} />
+              <View class="min-w-0 flex-1 gap-1 py-3 pr-4 pl-3.5">
                 <View class="flex-row items-center gap-2">
                   <Icon name={visual().icon} size={16} tone={visual().iconTone} />
-                  <If when={blk().title}>{(title) => <Text class={`min-w-0 flex-1 text-lg font-semibold ${visual().textClass}`}>{title()}</Text>}</If>
+                  <If when={blk().title}>{(title) => <Text class="min-w-0 flex-1 text-lg font-semibold text-ink">{title()}</Text>}</If>
                 </View>
                 <If when={blk().text.trim() !== ""}>
                   <InlineRichText

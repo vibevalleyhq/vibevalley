@@ -10,6 +10,7 @@ import { IconButton } from "../../../design/IconButton";
 import { api, reasonOf } from "../../../infra/api";
 import { onCleanup } from "../../../infra/solid";
 import { VdpAnchor } from "../../../infra/vdpProbe";
+import { LinkCard } from "./LinkCard";
 
 type EmbedBlockData = Extract<DocBlock, { type: "embed" }>;
 
@@ -132,7 +133,8 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
   };
 
   return (
-    <View testID={`doc-embed-${props.block.id}`} class="group relative min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-3">
+    // No frame of its own: the card, the post or the player inside is the block's single hairline.
+    <View testID={`doc-embed-${props.block.id}`} class="relative min-w-0 gap-1.5">
       <VdpAnchor testId={`doc-embed-${props.block.id}`} role="region" />
 
       <If when={loading()}>
@@ -302,45 +304,42 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
       </If>
 
       <If when={provider() !== "twitter" && !isVideoProvider()}>
-        <View testID={`doc-embed-card-${props.block.id}`} class="min-w-0 gap-2 rounded-md border border-line bg-page p-2.5">
-          <View class="flex-row items-start gap-2.5">
-            <View class="min-w-0 flex-1 gap-1">
-              <View class="flex-row items-center gap-1.5">
-                <If when={props.block.meta?.faviconUrl} else={<Icon name="web" size={13} tone="accent" />}>
-                  {(fav) => <Image src={fav()} accessibilityLabel={providerLabel(provider())} class="h-3.5 w-3.5 shrink-0 rounded-xs object-contain" />}
-                </If>
-                <Text class="truncate font-mono text-2xs text-muted">{props.block.meta?.siteName ?? domainOf(canonicalUrl())}</Text>
-              </View>
-              <Text class="truncate text-sm font-semibold text-ink">{props.block.meta?.title ?? canonicalUrl()}</Text>
-              <If when={props.block.meta?.description}>{(desc) => <Text class="line-clamp-2 text-xs text-muted">{desc()}</Text>}</If>
-            </View>
-            <If when={props.block.meta?.thumbnailUrl}>
-              {(thumb) => (
-                <Image
-                  src={thumb()}
-                  accessibilityLabel={props.block.meta?.title ?? canonicalUrl()}
-                  class="h-16 w-24 shrink-0 rounded-sm border border-line object-cover"
-                />
-              )}
-            </If>
-          </View>
-          <View class="flex-row items-center justify-between gap-2 border-t border-line pt-1.5">
-            <Text class="min-w-0 flex-1 truncate font-mono text-2xs text-faint">{canonicalUrl()}</Text>
-            <View class="shrink-0 flex-row items-center gap-1">
-              <Button size="compact" tone="quiet" testID={`doc-embed-refresh-${props.block.id}`} onPress={() => void refreshMetadata()}>
-                {t("web.note.embed.refreshMeta")}
-              </Button>
+        <LinkCard
+          testID={`doc-embed-card-${props.block.id}`}
+          pressTestID={`doc-embed-card-open-${props.block.id}`}
+          title={props.block.meta?.title ?? canonicalUrl()}
+          domain={props.block.meta?.siteName ?? domainOf(canonicalUrl())}
+          description={props.block.meta?.description}
+          faviconUrl={props.block.meta?.faviconUrl}
+          thumbnailUrl={props.block.meta?.thumbnailUrl}
+          caption={props.block.caption}
+          onOpen={openExternalLink}
+          actions={
+            <>
+              <IconButton
+                icon="refresh"
+                size={12}
+                label={t("web.note.embed.refreshMeta")}
+                onClick={() => void refreshMetadata()}
+                testid={`doc-embed-refresh-${props.block.id}`}
+              />
               <VdpAnchor testId={`doc-embed-open-${props.block.id}`} role="button" />
-              <Button size="compact" tone="quiet" testID={`doc-embed-open-${props.block.id}`} onPress={openExternalLink}>
-                {t("web.note.embed.openExternal")}
-              </Button>
-            </View>
-          </View>
-        </View>
+              <IconButton
+                icon="open"
+                size={12}
+                label={t("web.note.embed.openExternal")}
+                onClick={openExternalLink}
+                testid={`doc-embed-open-${props.block.id}`}
+              />
+            </>
+          }
+        />
       </If>
 
       <If when={errorText()}>{(err) => <Text class="text-2xs text-berry">{err()}</Text>}</If>
-      <If when={props.block.caption}>{(cap) => <Text class="text-2xs text-muted">{cap()}</Text>}</If>
+      <If when={provider() === "twitter" || isVideoProvider() ? props.block.caption : undefined}>
+        {(cap) => <Text class="text-2xs text-muted">{cap()}</Text>}
+      </If>
     </View>
   );
 }

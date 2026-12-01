@@ -86,8 +86,12 @@ export function outerBlockSpacingClass(block: DocBlock, prevBlock?: DocBlock): s
         return "mt-3 mb-0.5";
     }
   }
-  if ((block.type === "todo" && prevBlock.type === "todo") || (block.type === "list" && prevBlock.type === "list")) {
+  if (block.type === "todo" && prevBlock.type === "todo") {
     return "mt-0";
+  }
+  // Adjacent lists of one kind read as one list; a bulleted list next to a numbered one is a new paragraph.
+  if (block.type === "list" && prevBlock.type === "list") {
+    return block.ordered === prevBlock.ordered ? "mt-0" : "mt-3";
   }
   if (prevBlock.type === "heading") {
     return "mt-1";

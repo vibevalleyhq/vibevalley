@@ -9,6 +9,7 @@ import { Chart } from "../../../design/code/Chart";
 import { Diagram, type DiagramNodePressEvent } from "../../../design/code/Diagram";
 import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
+import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { RichPreviewModal, type RichPreviewPayload } from "../../../design/RichPreviewModal";
 import { ready, useQuery } from "../../../infra/query";
@@ -17,6 +18,7 @@ import { VdpAnchor } from "../../../infra/vdpProbe";
 import { useNotes } from "../NoteCard";
 import { noteBaseQuery } from "../store";
 import { baseCellAsText } from "../views/baseModel";
+import { BlockFrame } from "./BlockFrame";
 import { buildChartSpecJson, updateKpiItem } from "./docOps";
 
 type KpiBlockData = Extract<DocBlock, { type: "kpi" }>;
@@ -24,7 +26,9 @@ type ChartBlockData = Extract<DocBlock, { type: "chart" }>;
 type DiagramBlockData = Extract<DocBlock, { type: "diagram" }>;
 
 const CHART_KINDS = ["bar", "line", "area"] as const;
-const KPI_TONE_OPTIONS = ["good", "warn", "bad", "neutral"] as const;
+// The model's format (crates/server/assets/note/types/doc/references/format.md) names these four.
+const KPI_TONE_OPTIONS = ["info", "ok", "warn", "bad"] as const;
+type KpiTone = (typeof KPI_TONE_OPTIONS)[number];
 
 /** Parses pasted CSV or TSV text into chart category labels and numeric series. */
 export function parseChartCsvTsv(raw: string):
@@ -116,20 +120,31 @@ export function aggregateBaseRowsToChart(
   };
 }
 
-function kpiToneLook(tone: string | undefined): { readonly bg: string; readonly text: string } {
+function kpiDeltaTextClass(tone: string | undefined): string {
   switch (tone) {
     case "ok":
     case "good":
-      return { bg: "bg-ok-soft", text: "text-ok-ink" };
+      return "text-ok-ink";
     case "bad":
     case "danger":
-      return { bg: "bg-bad-soft", text: "text-berry" };
+      return "text-berry";
     case "warn":
-      return { bg: "bg-warn-soft", text: "text-warn-ink" };
-    case "info":
-      return { bg: "bg-selected", text: "text-accent" };
+      return "text-warn-ink";
     default:
-      return { bg: "bg-page", text: "text-muted" };
+      return "text-muted";
+  }
+}
+
+function kpiToneLabel(tone: KpiTone): string {
+  switch (tone) {
+    case "info":
+      return t("web.note.doc.kpiTones.info");
+    case "ok":
+      return t("web.note.doc.kpiTones.ok");
+    case "warn":
+      return t("web.note.doc.kpiTones.warn");
+    case "bad":
+      return t("web.note.doc.kpiTones.bad");
   }
 }
 
@@ -145,21 +160,15 @@ function chartKindLabel(kind: string): string {
 }
 
 export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onUpdate: (next: KpiBlockData) => void }) {
-  const gridClass = () => {
-    const len = props.block.items.length;
-    if (len <= 1) return "grid grid-cols-1 gap-2.5";
-    if (len === 2 || len === 4) return "grid grid-cols-1 gap-2.5 sm:grid-cols-2";
-    return "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3";
-  };
-
   return (
     <View testID={`doc-kpi-${props.block.id}`} class="relative min-w-0 py-1">
-      <View class={gridClass()}>
+      <View class="min-w-0 flex-row flex-wrap gap-y-3">
         <Each of={props.block.items} key={(_, idx) => String(idx)}>
           {(item, idx) => {
-            const deltaLook = () => kpiToneLook(item().tone);
+            const hasDelta = () => (item().delta ?? "").trim() !== "";
             return (
-              <View class="min-w-0 gap-1 overflow-hidden rounded-md border border-line bg-side p-2.5">
+              // Figures sit on the page itself; a hairline between them is the only separation.
+              <View class={`group/kpi min-w-32 flex-1 gap-0.5 pr-4 ${idx() > 0 ? "border-l border-line pl-4" : ""}`}>
                 <Input
                   value={item().label}
                   placeholder={t("web.note.doc.titleOptional")}
@@ -167,9 +176,9 @@ export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onU
                   scrollbar={false}
                   submitBehavior="submit"
                   onChange={(e) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { label: e.value }) })}
-                  class="min-w-0 w-full bg-transparent px-0 py-0 text-2xs font-medium text-muted placeholder:text-faint"
+                  class="min-w-0 w-full bg-transparent px-0 py-0 text-xs text-muted placeholder:text-faint"
                 />
-                <View class="min-w-0 max-w-full flex-row flex-wrap items-baseline gap-1.5">
+                <View class="min-w-0 max-w-full flex-row flex-wrap items-baseline gap-2">
                   <Input
                     value={item().value}
                     placeholder="0"
@@ -177,7 +186,7 @@ export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onU
                     scrollbar={false}
                     submitBehavior="submit"
                     onChange={(e) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { value: e.value }) })}
-                    class="min-w-12 shrink-0 bg-transparent px-0 py-0 text-xl font-semibold text-ink tabular-nums placeholder:text-faint"
+                    class="min-w-12 shrink-0 bg-transparent px-0 py-0 text-2xl font-semibold text-ink tabular-nums placeholder:text-faint"
                   />
                   <Popover
                     placement="bottom"
@@ -188,15 +197,21 @@ export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onU
                       <View
                         role="button"
                         testID={`doc-kpi-delta-${props.block.id}-${idx()}`}
-                        class={`min-w-0 max-w-full shrink rounded-xs px-1.5 py-0.5 hover:opacity-85 ${deltaLook().bg}`}
+                        accessibilityLabel={t("web.note.doc.kpiDelta")}
+                        // With no delta there is nothing to show: the trigger stays an empty slot until hovered or focused.
+                        class={`-ml-1 min-w-0 max-w-full shrink rounded-xs px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus ${
+                          hasDelta() ? "" : "opacity-0 group-hover/kpi:opacity-100 focus-visible:opacity-100"
+                        }`}
                       >
-                        <Text class={`text-2xs font-medium tabular-nums ${deltaLook().text}`}>{item().delta || "+0%"}</Text>
+                        <If when={hasDelta()} else={<Icon name="add" size={12} tone="faint" />}>
+                          <Text class={`text-xs font-medium tabular-nums ${kpiDeltaTextClass(item().tone)}`}>{item().delta ?? ""}</Text>
+                        </If>
                       </View>
                     }
                   >
                     <TextInput
                       value={item().delta ?? ""}
-                      placeholder="+0%"
+                      placeholder={t("web.note.doc.kpiDelta")}
                       onInput={(v) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { delta: v || undefined }) })}
                     />
                     <View class="flex-row flex-wrap gap-1">
@@ -204,10 +219,10 @@ export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onU
                         {(toneKey) => (
                           <Button
                             size="compact"
-                            tone={(item().tone ?? "neutral") === toneKey() ? "primary" : "quiet"}
+                            tone={item().tone === toneKey() ? "primary" : "quiet"}
                             onPress={() => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { tone: toneKey() }) })}
                           >
-                            {toneKey()}
+                            {kpiToneLabel(toneKey())}
                           </Button>
                         )}
                       </Each>
@@ -339,18 +354,9 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
   });
 
   return (
-    <View testID={`doc-chart-${props.block.id}`} class="group relative min-w-0 gap-1.5 rounded-lg border border-line bg-side p-2.5">
+    // The chart draws its own frame and title, so the block adds no second card around it.
+    <View testID={`doc-chart-${props.block.id}`} class="group relative min-w-0 gap-2">
       <VdpAnchor testId={`doc-chart-${props.block.id}`} role="figure" />
-      <View class="min-w-0 flex-row items-center justify-between gap-2 pr-44">
-        <Input
-          testID={`doc-chart-title-${props.block.id}`}
-          value={props.block.title ?? ""}
-          placeholder={t("web.note.doc.titleOptional")}
-          submitBehavior="submit"
-          onChange={(e) => props.onUpdate({ ...props.block, title: e.value.trim() ? e.value : undefined })}
-          class="min-w-0 flex-1 bg-transparent px-1 py-0.5 text-xs font-semibold text-ink placeholder:text-faint"
-        />
-      </View>
       <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
         <IconButton icon="enlarge" size={14} label={t("web.base.rich.expand")} onClick={openModal} testid={`doc-chart-expand-${props.block.id}`} />
         <IconButton
@@ -362,10 +368,16 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
         />
       </View>
 
-      <Chart spec={specJson()} title={props.block.title} showTitle={false} class="my-0" />
+      <Chart spec={specJson()} title={props.block.title} class="my-0" />
 
       <If when={editing()}>
-        <View testID={`doc-chart-editor-${props.block.id}`} class="gap-2.5 border-t border-line pt-2.5">
+        <View testID={`doc-chart-editor-${props.block.id}`} class="gap-2.5 pt-1">
+          <TextInput
+            testID={`doc-chart-title-${props.block.id}`}
+            value={props.block.title ?? ""}
+            placeholder={t("web.note.doc.titleOptional")}
+            onInput={(v) => props.onUpdate({ ...props.block, title: v.trim() ? v : undefined })}
+          />
           <View class="flex-row items-center gap-1">
             <Each of={CHART_KINDS} key={(kind) => kind}>
               {(kind) => (
@@ -543,71 +555,87 @@ export function DiagramBlockView(props: { readonly block: DiagramBlockData; read
   };
 
   return (
-    <View testID={`doc-diagram-${props.block.id}`} class="group relative min-w-0 gap-1.5 py-0.5">
+    <View class="min-w-0">
       <VdpAnchor testId={`doc-diagram-${props.block.id}`} role="figure" />
-      <If when={titleText()}>{(title) => <Text class="truncate pr-20 text-xs font-medium text-muted">{title()}</Text>}</If>
-      <View class="absolute top-0.5 right-0.5 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-        <IconButton icon="enlarge" size={14} label={t("web.base.rich.expand")} onClick={openModal} testid={`doc-diagram-expand-${props.block.id}`} />
-        <IconButton
-          icon="edit"
-          size={14}
-          label={t("web.note.doc.diagramEditSplit")}
-          onClick={() => editing.set(!editing())}
-          testid={`doc-diagram-edit-${props.block.id}`}
-        />
-      </View>
-
-      <If when={editing()} else={<Diagram source={props.block.source} interactive onPress={openModal} onNodePress={handleNodePress} class="my-0" />}>
-        <View testID={`doc-diagram-split-${props.block.id}`} class="gap-2 rounded-lg border border-line bg-side p-2.5">
-          <View class="flex-row items-center justify-between gap-2">
-            <View class="min-w-0 flex-1">
-              <TextInput
-                value={props.block.title ?? ""}
-                placeholder={t("web.note.doc.titleOptional")}
-                onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
-              />
+      <BlockFrame
+        testID={`doc-diagram-${props.block.id}`}
+        icon="branch"
+        title={titleText() ?? t("web.note.doc.slash.diagram.label")}
+        source="mermaid"
+        empty={props.block.source.trim() === "" && !editing() ? t("web.note.doc.diagramEmpty") : undefined}
+        actions={
+          <>
+            <IconButton icon="enlarge" size={14} label={t("web.base.rich.expand")} onClick={openModal} testid={`doc-diagram-expand-${props.block.id}`} />
+            <IconButton
+              icon="edit"
+              size={14}
+              label={t("web.note.doc.diagramEditSplit")}
+              onClick={() => editing.set(!editing())}
+              testid={`doc-diagram-edit-${props.block.id}`}
+            />
+          </>
+        }
+      >
+        <If
+          when={editing()}
+          else={
+            // Inline the diagram is a plain picture (the native interactive mode brings its own header and border);
+            // pressing it opens the zoomable preview, where nodes and their links respond.
+            <View role="button" accessibilityLabel={t("web.base.rich.expand")} onPress={openModal} class="min-w-0 items-center">
+              <Diagram source={props.block.source} class="my-0" />
             </View>
-            <Button size="compact" tone="quiet" onPress={() => editing.set(false)}>
-              {t("web.base.lightbox.close")}
-            </Button>
+          }
+        >
+          <View testID={`doc-diagram-split-${props.block.id}`} class="gap-2">
+            <View class="flex-row items-center justify-between gap-2">
+              <View class="min-w-0 flex-1">
+                <TextInput
+                  value={props.block.title ?? ""}
+                  placeholder={t("web.note.doc.titleOptional")}
+                  onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
+                />
+              </View>
+              <Button size="compact" tone="quiet" onPress={() => editing.set(false)}>
+                {t("web.base.lightbox.close")}
+              </Button>
+            </View>
+            <View class="flex-row flex-wrap gap-2.5">
+              <View class="min-w-60 flex-1 gap-1.5">
+                <Editor
+                  testID={`doc-diagram-editor-${props.block.id}`}
+                  value={props.block.source}
+                  language="markdown"
+                  placeholder="flowchart LR..."
+                  minRows={6}
+                  maxRows={16}
+                  lineNumbers={false}
+                  folding={false}
+                  scrollBeyondLastLine={false}
+                  softWrap
+                  onChange={(e) => props.onUpdate({ ...props.block, source: e.value })}
+                  class="w-full rounded-sm border border-line bg-page"
+                />
+                <If when={previewError()}>
+                  {(err) => (
+                    <Text testID={`doc-diagram-preview-error-${props.block.id}`} class="px-0.5 text-2xs text-berry">
+                      {`${t("web.note.doc.diagramPreviewError")}: ${err()}`}
+                    </Text>
+                  )}
+                </If>
+              </View>
+              <View class={`min-w-60 flex-1 ${previewError() ? "opacity-50" : "opacity-100"}`}>
+                <Diagram
+                  source={previewError() ? lastValidSource() : props.block.source}
+                  interactive
+                  onPress={openModal}
+                  onNodePress={handleNodePress}
+                  class="my-0"
+                />
+              </View>
+            </View>
           </View>
-          <View class="flex-row flex-wrap gap-2.5">
-            <View class="min-w-60 flex-1 gap-1.5">
-              <Editor
-                testID={`doc-diagram-editor-${props.block.id}`}
-                value={props.block.source}
-                language="markdown"
-                placeholder="flowchart LR..."
-                minRows={6}
-                maxRows={16}
-                lineNumbers={false}
-                folding={false}
-                scrollBeyondLastLine={false}
-                softWrap
-                onChange={(e) => props.onUpdate({ ...props.block, source: e.value })}
-                class="w-full rounded-sm border border-line bg-page"
-              />
-              <If when={previewError()}>
-                {(err) => (
-                  <Text testID={`doc-diagram-preview-error-${props.block.id}`} class="rounded-sm bg-bad-soft px-2 py-1 text-2xs text-berry">
-                    {`${t("web.note.doc.diagramPreviewError")}: ${err()}`}
-                  </Text>
-                )}
-              </If>
-            </View>
-            <View class={`min-w-60 flex-1 rounded-md border border-line bg-page p-2 ${previewError() ? "opacity-50" : "opacity-100"}`}>
-              <Diagram
-                source={previewError() ? lastValidSource() : props.block.source}
-                interactive
-                onPress={openModal}
-                onNodePress={handleNodePress}
-                class="my-0"
-              />
-            </View>
-          </View>
-        </View>
-      </If>
-
+        </If>
+      </BlockFrame>
       <RichPreviewModal payload={preview()} onClose={() => preview.set(undefined)} minZoom={25} maxZoom={400} />
     </View>
   );

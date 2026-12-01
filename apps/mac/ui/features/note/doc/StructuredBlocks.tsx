@@ -27,10 +27,12 @@ import {
   cycleTableAlignment,
   DEFAULT_TABLE_COL_WIDTH,
   DEFAULT_TABLE_ROW_HEIGHT,
+  effectiveTableAlignment,
   extractTocEntries,
   insertColumnAt,
   insertTableColumnAt,
   insertTableRowAt,
+  isNumericTableColumn,
   makeBlockId,
   MIN_TABLE_COL_WIDTH,
   MIN_TABLE_ROW_HEIGHT,
@@ -42,10 +44,12 @@ import {
   resetColumnsRatio,
   setColumnsCount,
   setColumnsRatioPreset,
+  tableContentWeights,
   updateColumnWidthRatios,
   updateTableCell,
   updateTableHeader,
 } from "./docOps";
+import { LinkCard } from "./LinkCard";
 import { RichInlineField, type RichInlineFieldRef } from "./RichInlineField";
 
 type ToggleBlockData = Extract<DocBlock, { type: "toggle" }>;
@@ -107,8 +111,9 @@ export function ToggleBlockView(props: {
           onOpenIssue={props.onOpenIssue}
         />
       </View>
+      {/* Body text and children start on the title's edge: 10px + 1px rule + 15px = the 20px button + 6px gap. */}
       <If when={!isCollapsed()}>
-        <View testID={`doc-toggle-body-${props.block.id}`} class="mt-1 ml-3 min-w-0 gap-1 border-l border-line pl-4">
+        <View testID={`doc-toggle-body-${props.block.id}`} class="mt-1 ml-2.5 min-w-0 gap-1 border-l border-line pl-[15px]">
           <RichInlineField
             testID={`doc-toggle-text-${props.block.id}`}
             blockId={props.block.id}
@@ -145,81 +150,90 @@ export function CalloutBlockView(props: {
 }) {
   const toneOpen = signal(false);
   const visual = () => calloutVisualOf(props.block.tone);
-  const bgStyle = () => (visual().mixToken !== undefined ? { backgroundColor: mix(visual().mixToken ?? "water", 0.14) } : undefined);
+  const tint = () => visual().tint;
 
+  // A 3px rule and a faint ground; no border, so stacked callouts read as notes in the text, not a column of cards.
   return (
-    <View testID={`doc-callout-${props.block.id}`} class={`min-w-0 gap-1.5 rounded-lg border border-line p-3 ${visual().bgClass}`} style={bgStyle()}>
-      <View class="min-w-0 flex-row items-start gap-2">
-        <Popover
-          open={toneOpen()}
-          onOpenChange={(e) => toneOpen.set(e.open)}
-          placement="bottom"
-          align="start"
-          offset={4}
-          popupClass="flex-row items-center gap-1 rounded-lg border border-line bg-elevated p-1 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-callout-tone-trigger-${props.block.id}`}
-              accessibilityLabel={visual().label}
-              tooltip={<Bubble text={visual().label} />}
-              class="h-6 w-6 shrink-0 items-center justify-center rounded-xs hover:bg-hover"
-            >
-              <Icon name={visual().icon} size={16} tone={visual().iconTone} />
-            </View>
-          }
-        >
-          <Each of={CALLOUT_TONES} key={(toneKey) => toneKey}>
-            {(toneKey) => {
-              const active = () => visual().tone === toneKey();
-              return (
-                <View
-                  role="button"
-                  focusable={false}
-                  testID={`doc-callout-tone-${toneKey()}-${props.block.id}`}
-                  onPress={() => {
-                    props.onUpdate({ ...props.block, tone: toneKey() });
-                    toneOpen.set(false);
-                  }}
-                  class={`rounded-xs px-2 py-1 ${active() ? "bg-selected" : "hover:bg-hover"}`}
-                >
-                  <Text class={`text-2xs font-medium ${active() ? "text-ink" : "text-muted"}`}>{calloutToneLabel(toneKey())}</Text>
-                </View>
-              );
-            }}
-          </Each>
-        </Popover>
+    <View
+      testID={`doc-callout-${props.block.id}`}
+      class="min-w-0 flex-row overflow-hidden rounded-sm"
+      style={{ backgroundColor: tint() !== undefined ? mix(tint()?.token ?? "ink", tint()?.part ?? 0) : "transparent" }}
+    >
+      <View class={`w-[3px] shrink-0 self-stretch ${visual().barClass}`} />
+      {/* 3px rule + 9px = the 12px inner edge every framed block's text starts on. */}
+      <View class="min-w-0 flex-1 gap-0.5 py-2 pr-3 pl-[9px]">
+        <View class="min-w-0 flex-row items-start gap-1">
+          <Popover
+            open={toneOpen()}
+            onOpenChange={(e) => toneOpen.set(e.open)}
+            placement="bottom"
+            align="start"
+            offset={4}
+            popupClass="flex-row items-center gap-1 rounded-lg border border-line bg-elevated p-1 shadow-float"
+            trigger={
+              <View
+                role="button"
+                testID={`doc-callout-tone-trigger-${props.block.id}`}
+                accessibilityLabel={visual().label}
+                tooltip={<Bubble text={visual().label} />}
+                class="-ml-1 size-5 shrink-0 items-center justify-center rounded-xs hover:bg-hover"
+              >
+                <Icon name={visual().icon} size={14} tone={visual().iconTone} />
+              </View>
+            }
+          >
+            <Each of={CALLOUT_TONES} key={(toneKey) => toneKey}>
+              {(toneKey) => {
+                const active = () => visual().tone === toneKey();
+                return (
+                  <View
+                    role="button"
+                    focusable={false}
+                    testID={`doc-callout-tone-${toneKey()}-${props.block.id}`}
+                    onPress={() => {
+                      props.onUpdate({ ...props.block, tone: toneKey() });
+                      toneOpen.set(false);
+                    }}
+                    class={`rounded-xs px-2 py-1 ${active() ? "bg-selected" : "hover:bg-hover"}`}
+                  >
+                    <Text class={`text-2xs font-medium ${active() ? "text-ink" : "text-muted"}`}>{calloutToneLabel(toneKey())}</Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </Popover>
+          <RichInlineField
+            testID={`doc-callout-title-${props.block.id}`}
+            blockId={props.block.id}
+            value={props.block.title ?? ""}
+            placeholder={visual().label}
+            notes={props.notes}
+            issues={props.issues}
+            enterBehavior="submit"
+            lineHeightPx={20}
+            class="min-w-0 flex-1"
+            contentClass="px-0.5 py-0"
+            textClass="w-full min-w-0 text-sm font-semibold leading-5 text-ink"
+            onFocus={props.onFocus}
+            onUpdate={(nextTitle) => props.onUpdate({ ...props.block, title: nextTitle || undefined })}
+            onOpenNote={props.onOpenNote}
+            onOpenIssue={props.onOpenIssue}
+          />
+        </View>
         <RichInlineField
-          testID={`doc-callout-title-${props.block.id}`}
+          testID={`doc-callout-text-${props.block.id}`}
           blockId={props.block.id}
-          value={props.block.title ?? ""}
-          placeholder={visual().label}
+          value={props.block.text}
+          placeholder={t("web.note.doc.calloutPlaceholder")}
           notes={props.notes}
           issues={props.issues}
-          enterBehavior="submit"
-          lineHeightPx={20}
-          class="min-w-0 flex-1"
-          contentClass="px-0.5 py-0"
-          textClass={`w-full min-w-0 text-sm font-semibold leading-5 ${visual().textClass}`}
+          focusRequest={props.focusRequest}
           onFocus={props.onFocus}
-          onUpdate={(nextTitle) => props.onUpdate({ ...props.block, title: nextTitle || undefined })}
+          onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
           onOpenNote={props.onOpenNote}
           onOpenIssue={props.onOpenIssue}
         />
       </View>
-      <RichInlineField
-        testID={`doc-callout-text-${props.block.id}`}
-        blockId={props.block.id}
-        value={props.block.text}
-        placeholder={t("web.note.doc.calloutPlaceholder")}
-        notes={props.notes}
-        issues={props.issues}
-        focusRequest={props.focusRequest}
-        onFocus={props.onFocus}
-        onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
-        onOpenNote={props.onOpenNote}
-        onOpenIssue={props.onOpenIssue}
-      />
     </View>
   );
 }
@@ -320,15 +334,22 @@ export function CodeBlockView(props: {
   );
 }
 
-function alignTextClass(align: string | undefined): string {
+function alignTextClass(align: "left" | "center" | "right"): string {
   switch (align) {
     case "center":
       return "text-center";
     case "right":
       return "text-right";
-    default:
+    case "left":
       return "text-left";
   }
+}
+
+/** The first column starts on the page's text edge and the last ends on its right edge; the rest keep 12px apart. */
+function tableCellPadClass(colIdx: number, colCount: number): string {
+  const left = colIdx === 0 ? "pl-0" : "pl-3";
+  const right = colIdx === colCount - 1 ? "pr-0" : "pr-3";
+  return `${left} ${right}`;
 }
 
 export function TableBlockView(props: {
@@ -369,7 +390,14 @@ export function TableBlockView(props: {
   const isColSelected = (col: number) => activeSelection()?.col === col;
   const isRowSelected = (row: number) => activeSelection()?.row === row;
 
-  const displayedColWidths = computed(() => computeTableColumnWidths(props.block.headers.length, draftWidths() ?? props.block.columnWidths, containerWidth()));
+  const contentWeights = computed(() => tableContentWeights(props.block.headers, props.block.rows));
+  const numericCols = computed(() => props.block.headers.map((_, colIdx) => isNumericTableColumn(props.block.rows, colIdx)));
+  const alignOf = (colIdx: number) => effectiveTableAlignment(props.block.alignments?.[colIdx], numericCols()[colIdx] === true);
+  const cellTextClass = (colIdx: number) => `${alignTextClass(alignOf(colIdx))} ${numericCols()[colIdx] === true ? "tabular-nums" : ""}`;
+
+  const displayedColWidths = computed(() =>
+    computeTableColumnWidths(props.block.headers.length, draftWidths() ?? props.block.columnWidths, containerWidth(), undefined, undefined, contentWeights()),
+  );
 
   const colWidthOf = (colIdx: number): number => displayedColWidths()[colIdx] ?? DEFAULT_TABLE_COL_WIDTH;
 
@@ -378,7 +406,7 @@ export function TableBlockView(props: {
       return { width: colWidthOf(colIdx) };
     }
     const raw = draftWidths()?.[colIdx] ?? props.block.columnWidths?.[colIdx];
-    const weight = typeof raw === "number" && raw >= MIN_TABLE_COL_WIDTH ? raw : 1;
+    const weight = typeof raw === "number" && raw >= MIN_TABLE_COL_WIDTH ? raw : (contentWeights()[colIdx] ?? 1);
     return { flexGrow: weight, flexShrink: 1, flexBasis: 0, minWidth: MIN_TABLE_COL_WIDTH };
   };
 
@@ -500,20 +528,21 @@ export function TableBlockView(props: {
     <View
       testID={`doc-table-${props.block.id}`}
       onLayout={(e) => {
-        const inner = Math.max(0, Math.round(e.bounds.size.width) - 2);
+        const inner = Math.max(0, Math.round(e.bounds.size.width));
         if (Math.abs(inner - untracked(containerWidth)) > 1) {
           containerWidth.set(inner);
         }
       }}
       class="group/table relative w-full min-w-0"
     >
-      <View class="w-full min-w-0 overflow-hidden rounded-md border border-line bg-page">
+      {/* Rules between rows and a stronger one under the header; no box, so cell text keeps the page's left edge. */}
+      <View class="w-full min-w-0 overflow-hidden">
         <Scroll horizontal scrollbar={false} class="w-full min-w-0" contentClass="flex-row">
           <View style={containerWidth() > 0 ? { minWidth: totalTableWidth() } : undefined} class="w-full">
             <View
               onLayout={(e) => rowMeasuredHeights.set(0, Math.round(e.bounds.size.height))}
               style={rowMinHeightOf(0) !== undefined ? { minHeight: rowMinHeightOf(0) } : undefined}
-              class="relative flex-row border-b border-line bg-side"
+              class="relative flex-row border-b border-line-strong"
             >
               <Each of={props.block.headers} key={(_, colIdx) => String(colIdx)}>
                 {(header, colIdx) => {
@@ -531,7 +560,7 @@ export function TableBlockView(props: {
                         <View
                           style={colStyleOf(colIdx())}
                           // Centered: a header made of inline code has a shorter line box and would sit higher than its neighbours.
-                          class={`group relative min-w-0 shrink-0 justify-center border-r border-line px-2 py-1.5 last:border-r-0 ${selectedCol() ? "bg-selected" : ""}`}
+                          class={`group relative min-w-0 shrink-0 justify-center py-1.5 ${tableCellPadClass(colIdx(), props.block.headers.length)} ${selectedCol() ? "bg-selected" : ""}`}
                         >
                           <RichInlineField
                             ref={(el) => {
@@ -545,8 +574,8 @@ export function TableBlockView(props: {
                             issues={props.issues}
                             enterBehavior="submit"
                             lineHeightPx={20}
-                            contentClass="px-0.5 py-0"
-                            textClass={`w-full min-w-0 text-xs font-semibold leading-5 text-ink ${alignTextClass(props.block.alignments?.[colIdx()])}`}
+                            contentClass="px-0 py-0"
+                            textClass={`w-full min-w-0 text-xs font-semibold leading-5 text-ink ${alignTextClass(alignOf(colIdx()))}`}
                             onFocus={() => {
                               selectCell(-1, colIdx());
                               props.onFocus?.();
@@ -672,7 +701,7 @@ export function TableBlockView(props: {
                                   if (!cellActive()) focusCell(rowIdx(), colIdx());
                                 }}
                                 style={colStyleOf(colIdx())}
-                                class={`relative min-w-0 shrink-0 overflow-hidden border-r border-line px-2 py-1.5 last:border-r-0 ${cellActive() ? "bg-selected" : ""}`}
+                                class={`relative min-w-0 shrink-0 overflow-hidden py-1.5 ${tableCellPadClass(colIdx(), props.block.headers.length)} ${cellActive() ? "bg-selected" : ""}`}
                               >
                                 <RichInlineField
                                   ref={(el) => {
@@ -686,8 +715,8 @@ export function TableBlockView(props: {
                                   issues={props.issues}
                                   enterBehavior="submit"
                                   lineHeightPx={20}
-                                  contentClass="px-0.5 py-0.5"
-                                  textClass={`w-full min-w-0 text-xs leading-5 text-ink ${alignTextClass(props.block.alignments?.[colIdx()])}`}
+                                  contentClass="px-0 py-0.5"
+                                  textClass={`w-full min-w-0 text-xs leading-5 text-ink ${cellTextClass(colIdx())}`}
                                   onFocus={() => {
                                     selectCell(rowIdx(), colIdx());
                                     props.onFocus?.();
@@ -882,84 +911,74 @@ export function BookmarkBlockView(props: { readonly block: BookmarkBlockData; re
   };
 
   return (
-    <View testID={`doc-bookmark-${props.block.id}`} class="group relative min-w-0 rounded-lg border border-line bg-side p-3">
-      <View
-        role="button"
-        testID={`doc-bookmark-open-${props.block.id}`}
-        onPress={() => {
-          if (props.block.url.trim()) {
-            void host.openExternal(props.block.url);
-          } else {
-            inspectorOpen.set(true);
-          }
-        }}
-        class="min-w-0 gap-1 rounded-sm pr-24 hover:opacity-85"
-      >
-        <View class="min-w-0 flex-row items-center gap-1.5">
-          <View class="h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-ok-soft">
-            <Icon name="link" size={12} tone="accent" />
-          </View>
-          <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{props.block.title || props.block.url || t("web.note.doc.bookmarkEdit")}</Text>
-        </View>
-        <If when={props.block.description}>{(desc) => <Text class="line-clamp-2 text-xs text-muted">{desc()}</Text>}</If>
-        <If when={props.block.url.trim().length > 0}>
-          <Text class="truncate font-mono text-2xs text-faint">{domainOf(props.block.url)}</Text>
-        </If>
-      </View>
-
-      <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-        <If when={props.block.url.trim().length > 0}>
-          <Button size="compact" tone="quiet" testID={`doc-bookmark-upgrade-${props.block.id}`} onPress={upgradeToEmbed}>
-            {t("web.note.embed.upgradeCard")}
-          </Button>
-          <IconButton
-            icon="open"
-            size={12}
-            label={t("web.note.doc.bookmarkOpen")}
-            onClick={() => void host.openExternal(props.block.url)}
-            testid={`doc-bookmark-ext-${props.block.id}`}
-          />
-        </If>
-        <Popover
-          open={inspectorOpen()}
-          onOpenChange={(e) => inspectorOpen.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-bookmark-edit-${props.block.id}`}
-              accessibilityLabel={t("web.note.doc.bookmarkEdit")}
-              tooltip={<Bubble text={t("web.note.doc.bookmarkEdit")} />}
-              class="rounded-xs p-1 hover:bg-hover"
-            >
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
-        >
-          <TextInput
-            testID={`doc-bookmark-url-${props.block.id}`}
-            value={props.block.url}
-            placeholder="https://..."
-            onInput={(v) => props.onUpdate({ ...props.block, url: v })}
-          />
-          <TextInput
-            testID={`doc-bookmark-title-${props.block.id}`}
-            value={props.block.title ?? ""}
-            placeholder={t("web.note.doc.titleOptional")}
-            onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
-          />
-          <TextInput
-            testID={`doc-bookmark-desc-${props.block.id}`}
-            value={props.block.description ?? ""}
-            placeholder={t("web.note.doc.descOptional")}
-            onInput={(v) => props.onUpdate({ ...props.block, description: v || undefined })}
-          />
-        </Popover>
-      </View>
-    </View>
+    <LinkCard
+      testID={`doc-bookmark-${props.block.id}`}
+      pressTestID={`doc-bookmark-open-${props.block.id}`}
+      title={props.block.title || props.block.url || t("web.note.doc.bookmarkEdit")}
+      domain={props.block.url.trim() ? domainOf(props.block.url) : undefined}
+      description={props.block.description}
+      onOpen={() => {
+        if (props.block.url.trim()) {
+          void host.openExternal(props.block.url);
+        } else {
+          inspectorOpen.set(true);
+        }
+      }}
+      actions={
+        <>
+          <If when={props.block.url.trim().length > 0}>
+            <Button size="compact" tone="quiet" testID={`doc-bookmark-upgrade-${props.block.id}`} onPress={upgradeToEmbed}>
+              {t("web.note.embed.upgradeCard")}
+            </Button>
+            <IconButton
+              icon="open"
+              size={12}
+              label={t("web.note.doc.bookmarkOpen")}
+              onClick={() => void host.openExternal(props.block.url)}
+              testid={`doc-bookmark-ext-${props.block.id}`}
+            />
+          </If>
+          <Popover
+            open={inspectorOpen()}
+            onOpenChange={(e) => inspectorOpen.set(e.open)}
+            placement="bottom"
+            align="end"
+            offset={6}
+            popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
+            trigger={
+              <View
+                role="button"
+                testID={`doc-bookmark-edit-${props.block.id}`}
+                accessibilityLabel={t("web.note.doc.bookmarkEdit")}
+                tooltip={<Bubble text={t("web.note.doc.bookmarkEdit")} />}
+                class="rounded-xs p-1 hover:bg-hover"
+              >
+                <Icon name="edit" size={13} tone="muted" />
+              </View>
+            }
+          >
+            <TextInput
+              testID={`doc-bookmark-url-${props.block.id}`}
+              value={props.block.url}
+              placeholder="https://..."
+              onInput={(v) => props.onUpdate({ ...props.block, url: v })}
+            />
+            <TextInput
+              testID={`doc-bookmark-title-${props.block.id}`}
+              value={props.block.title ?? ""}
+              placeholder={t("web.note.doc.titleOptional")}
+              onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
+            />
+            <TextInput
+              testID={`doc-bookmark-desc-${props.block.id}`}
+              value={props.block.description ?? ""}
+              placeholder={t("web.note.doc.descOptional")}
+              onInput={(v) => props.onUpdate({ ...props.block, description: v || undefined })}
+            />
+          </Popover>
+        </>
+      }
+    />
   );
 }
 
@@ -1032,7 +1051,8 @@ export function TocBlockView(props: {
 export { MathBlockView } from "./MathBlockView";
 
 const MIN_COLUMN_WIDTH_PX = 160;
-const SPLITTER_WIDTH_PX = 8;
+// Wide enough for the next column's children to hang their drag handles in it, as the page's own gutter does.
+const SPLITTER_WIDTH_PX = 32;
 const STACK_BREAKPOINT_PX = 640;
 
 function ColumnPaneBox(props: {
@@ -1213,7 +1233,7 @@ export function ColumnsBlockView(props: {
                   testId={`doc-column-pane-${props.block.id}-${colIdx()}`}
                   onLayout={(bounds) => props.onColumnLayout?.(colIdx(), bounds)}
                   style={paneStyle()}
-                  class={`group/colpane relative min-w-0 gap-0 rounded-md px-1 py-0.5 ${isDropTarget() ? "border border-accent bg-water/10" : "border border-transparent"}`}
+                  class={`group/colpane relative min-w-0 gap-0 rounded-md py-0.5 ${isDropTarget() ? "border border-accent bg-selected" : "border border-transparent"}`}
                 >
                   <View class="absolute top-0 right-0 z-10 flex-row items-center gap-0.5 opacity-0 group-hover/colpane:opacity-100 focus-within:opacity-100">
                     <Menu
@@ -1313,7 +1333,7 @@ export function ColumnsBlockView(props: {
                         baseRatios: props.block.columns.map((c) => c.widthRatio ?? 1),
                       });
                     }}
-                    class="w-2 shrink-0 self-stretch items-center justify-center"
+                    class="w-8 shrink-0 self-stretch items-center justify-center"
                   >
                     <View
                       class={`h-full w-px ${
