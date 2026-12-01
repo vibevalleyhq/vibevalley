@@ -7,9 +7,9 @@ use vibevalley_core::{brief, compare, note, repo, rules, tool_preview, trajector
 
 use crate::issue_chip;
 use vibevalley_protocol::{
-    ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment,
-    CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview,
-    WikiSegment,
+    ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
+    CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect,
+    SessionEventType, ToolPreview, WikiSegment,
 };
 
 use crate::wire::Wire;
