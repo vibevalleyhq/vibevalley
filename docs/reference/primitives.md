@@ -75,6 +75,7 @@
 | `formatDurationMs` | `base/format.ts` |  |
 | `tookText` | `base/format.ts` |  |
 | `durationText` | `base/format.ts` | Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). |
+| `clockText` | `base/format.ts` | A moment's hour and minute, 24-hour (`09:05`). |
 | `wallClockText` | `base/format.ts` |  |
 | `numberText` | `base/format.ts` | A whole number without its .0, as the server writes ids and counts. |
 | `momentText` | `base/format.ts` | A moment as a date and a time of day. |
