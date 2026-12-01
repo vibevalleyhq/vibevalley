@@ -151,7 +151,7 @@ test("IssueThread renders image thumbnails, video/audio/file attachments, and op
 function acceptanceSnapshot(noteId: NoteId): BaseViewSnapshot {
   return {
     noteId,
-    sheets: [{ id: "sheet1", name: "Acceptance", rowCount: 1 }],
+    sheets: [{ id: "sheet1", name: "验收表", rowCount: 1 }],
     activeSheetId: "sheet1",
     activeViewId: "v_table",
     activeViewKind: "table",
