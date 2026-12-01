@@ -2548,6 +2548,8 @@ export const HostGitPanelFrame = z.object({
   branches: z.exactOptional(z.array(HostGitBranch)),
   worktrees: z.exactOptional(z.array(HostGitWorktree)),
   log: z.exactOptional(z.array(HostGitCommit)),
+  added: z.exactOptional(z.number()),
+  removed: z.exactOptional(z.number()),
   error: z.exactOptional(z.string()),
   busy: z.boolean(),
 }) satisfies Codec<T.HostGitPanelFrame>;

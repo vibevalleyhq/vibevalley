@@ -206,6 +206,9 @@ pub struct HostGitPanelFrame {
     pub branches: Option<Vec<HostGitBranch>>,
     pub worktrees: Option<Vec<HostGitWorktree>>,
     pub log: Option<Vec<HostGitCommit>>,
+    /// Lines the uncommitted changes add and remove against `HEAD`.
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
     pub error: Option<String>,
     pub busy: bool,
 }

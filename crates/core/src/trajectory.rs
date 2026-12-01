@@ -929,7 +929,7 @@ fn summarize_activity(run: &[ActivityStep], end_time: i64) -> ActivitySummary {
     }
 }
 
-/// Groups consecutive intermediate steps into an `Activity` cluster when 2+ appear back-to-back.
+/// Groups consecutive intermediate steps into an `Activity` cluster: a run of 2+, or a lone tool call.
 pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
     group_chat_steps_from(steps, 0).0
 }
@@ -952,7 +952,8 @@ pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Ve
         let end_idx = first_idx + buf.len() - 1;
         let trailing = end_idx + 1 == steps.len();
         starts.push(first_idx);
-        if buf.len() == 1 {
+        // A lone tool call is still a group, so one command reads like the runs around it; a lone thought stays a step.
+        if buf.len() == 1 && first.step.r#type != SessionEventType::ToolCall {
             items.push(ChatFeedItem::Step {
                 key: format!("s:{}", first.step.seq),
                 step: first.step.clone(),
@@ -1838,7 +1839,7 @@ mod tests {
             panic!("outer group");
         };
         assert_eq!(children.iter().map(|c| c.step.seq).collect::<Vec<_>>(), vec![2, 3]);
-        assert!(matches!(&items[1], ChatFeedItem::Step { step, .. } if step.seq == 4));
+        assert!(matches!(&items[1], ChatFeedItem::Activity { steps, .. } if steps.len() == 1 && steps[0].step.seq == 4));
     }
 
     #[test]

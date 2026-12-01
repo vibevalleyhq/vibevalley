@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Entity, Subscription};
 use vibevalley_files::{FileIndex, Watcher};
-use vibevalley_git::{Branch, Commit, Status, Worktree};
+use vibevalley_git::{Branch, Commit, LineChanges, Status, Worktree};
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::HostedView;
@@ -24,6 +24,7 @@ pub struct ProjectView {
     pub worktrees: Vec<Worktree>,
     pub worktree_activity: HashMap<PathBuf, frames::WorktreeActivity>,
     pub log: Vec<Commit>,
+    pub lines: Option<LineChanges>,
     pub git_error: Option<String>,
     pub git_busy: bool,
     pub index: Option<Arc<FileIndex>>,

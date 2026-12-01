@@ -250,19 +250,38 @@
             "trailing": false
           },
           {
-            "key": "s:6",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 6,
-              "text": "6.1",
-              "time": 1700000006000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 106,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 106,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 0,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": true
           }
@@ -362,20 +381,39 @@
         "from": 2,
         "items": [
           {
-            "durationMs": 3000,
-            "key": "s:6",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 6,
-              "text": "6.1",
-              "time": 1700000006000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 106,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 106,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": false
           },
@@ -937,20 +975,39 @@
             "trailing": false
           },
           {
-            "durationMs": 3000,
-            "key": "s:6",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 6,
-              "text": "6.1",
-              "time": 1700000006000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 106,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 106,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": false
           },
@@ -1147,20 +1204,39 @@
             "trailing": false
           },
           {
-            "durationMs": 3000,
-            "key": "s:6",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 6,
-              "text": "6.1",
-              "time": 1700000006000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 106,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 106,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": false
           },
@@ -1393,20 +1469,39 @@
             "trailing": false
           },
           {
-            "durationMs": 3000,
-            "key": "s:6",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 6,
-              "text": "6.1",
-              "time": 1700000006000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 106,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 106,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": false
           },
@@ -2268,19 +2363,38 @@
             "trailing": false
           },
           {
-            "key": "s:29",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 29,
-              "text": "29.1",
-              "time": 1700000029000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 129,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:29",
+            "kind": "activity",
+            "steps": [
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 29,
+                  "text": "29.1",
+                  "time": 1700000029000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 129,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 0,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000029000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": true
           }
@@ -2337,20 +2451,39 @@
         "from": 8,
         "items": [
           {
-            "durationMs": 1000,
-            "key": "s:29",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 29,
-              "text": "29.1",
-              "time": 1700000029000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 129,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:29",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 29,
+                  "text": "29.1",
+                  "time": 1700000029000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 129,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000029000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": false
           },
@@ -2510,20 +2643,39 @@
             "trailing": false
           },
           {
-            "durationMs": 1000,
-            "key": "s:29",
-            "kind": "step",
-            "step": {
-              "revision": 1,
-              "seq": 29,
-              "text": "29.1",
-              "time": 1700000029000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 129,
-                "output": 10
-              },
-              "type": "tool/call"
+            "key": "g:29",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 29,
+                  "text": "29.1",
+                  "time": 1700000029000,
+                  "tokens": {
+                    "cacheRead": 50,
+                    "input": 129,
+                    "output": 10
+                  },
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000029000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
             },
             "trailing": false
           },
@@ -2829,20 +2981,39 @@
         "trailing": false
       },
       {
-        "durationMs": 3000,
-        "key": "s:6",
-        "kind": "step",
-        "step": {
-          "revision": 1,
-          "seq": 6,
-          "text": "6.1",
-          "time": 1700000006000,
-          "tokens": {
-            "cacheRead": 50,
-            "input": 106,
-            "output": 10
-          },
-          "type": "tool/call"
+        "key": "g:6",
+        "kind": "activity",
+        "steps": [
+          {
+            "durationMs": 3000,
+            "step": {
+              "revision": 1,
+              "seq": 6,
+              "text": "6.1",
+              "time": 1700000006000,
+              "tokens": {
+                "cacheRead": 50,
+                "input": 106,
+                "output": 10
+              },
+              "type": "tool/call"
+            }
+          }
+        ],
+        "summary": {
+          "commandCount": 0,
+          "durationMs": 3000,
+          "editCount": 0,
+          "editedFiles": [],
+          "failedCount": 0,
+          "otherToolCount": 1,
+          "readCount": 0,
+          "runningCount": 1,
+          "searchCount": 0,
+          "startedAt": 1700000006000,
+          "thinkingCount": 0,
+          "totalSteps": 1,
+          "totalTools": 1
         },
         "trailing": false
       },
@@ -2970,20 +3141,39 @@
         "trailing": false
       },
       {
-        "durationMs": 1000,
-        "key": "s:29",
-        "kind": "step",
-        "step": {
-          "revision": 1,
-          "seq": 29,
-          "text": "29.1",
-          "time": 1700000029000,
-          "tokens": {
-            "cacheRead": 50,
-            "input": 129,
-            "output": 10
-          },
-          "type": "tool/call"
+        "key": "g:29",
+        "kind": "activity",
+        "steps": [
+          {
+            "durationMs": 1000,
+            "step": {
+              "revision": 1,
+              "seq": 29,
+              "text": "29.1",
+              "time": 1700000029000,
+              "tokens": {
+                "cacheRead": 50,
+                "input": 129,
+                "output": 10
+              },
+              "type": "tool/call"
+            }
+          }
+        ],
+        "summary": {
+          "commandCount": 0,
+          "durationMs": 1000,
+          "editCount": 0,
+          "editedFiles": [],
+          "failedCount": 0,
+          "otherToolCount": 1,
+          "readCount": 0,
+          "runningCount": 1,
+          "searchCount": 0,
+          "startedAt": 1700000029000,
+          "thinkingCount": 0,
+          "totalSteps": 1,
+          "totalTools": 1
         },
         "trailing": false
       },

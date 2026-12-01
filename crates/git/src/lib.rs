@@ -60,7 +60,14 @@ pub struct StatusEntry {
     pub worktree: Change,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// Lines the uncommitted changes to tracked files add and remove, staged or not, against `HEAD`; binary files count as none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LineChanges {
+    pub added: u32,
+    pub removed: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
     /// `None` when HEAD is detached.
     pub branch: Option<String>,

@@ -421,6 +421,8 @@ export function ToolCallCard(props: {
     if (m !== undefined) return `${m.server} · ${m.tool}`;
     return todo() !== undefined ? t("web.shell.chat.todoToolLabel") : (props.step.actionText ?? props.step.tool ?? "");
   };
+  // A plain action with something to show says what it is by its icon; plans, MCP calls and checklists keep their names.
+  const iconSays = () => plan() === undefined && mcp() === undefined && todo() === undefined && details().headline !== "";
   const embedded = () => props.embedded === true;
   const running = () => props.step.ok === undefined;
   const denied = () => props.denied === true;
@@ -452,6 +454,7 @@ export function ToolCallCard(props: {
         <View
           role="button"
           testID={`chat-tool-toggle-${props.step.seq}`}
+          accessibilityLabel={label()}
           accessibilityState={{ expanded: open() }}
           onPress={() => setToggled(!open())}
           class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
@@ -467,10 +470,10 @@ export function ToolCallCard(props: {
             size={embedded() ? 12 : 14}
             tone={iconTone()}
           />
-          <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
-          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : running() ? "text-muted" : "text-faint"}`}>
-            {details().headline}
-          </Text>
+          <If when={!iconSays()}>
+            <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
+          </If>
+          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : "text-muted"}`}>{details().headline}</Text>
           <View class="shrink-0 flex-row items-center gap-1.5">
             <If when={edit()}>{(e) => <LineCounts added={e().added} removed={e().removed} />}</If>
             <If when={command()?.shell}>
@@ -480,7 +483,7 @@ export function ToolCallCard(props: {
                 </View>
               )}
             </If>
-            <If when={!running() && command()?.exitCode !== undefined}>
+            <If when={!running() && (command()?.exitCode ?? 0) !== 0}>
               <ExitChip code={command()?.exitCode ?? 0} />
             </If>
             <If when={running()} else={<DurationPill durationMs={props.durationMs} />}>
@@ -492,7 +495,9 @@ export function ToolCallCard(props: {
             >
               <Dot tone="water" size={6} ring={false} />
             </If>
-            <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : running() ? "text-water" : "text-faint"}`}>{statusText()}</Text>
+            <If when={running() || denied() || failed()}>
+              <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : "text-water"}`}>{statusText()}</Text>
+            </If>
           </View>
         </View>
         <If when={target()}>

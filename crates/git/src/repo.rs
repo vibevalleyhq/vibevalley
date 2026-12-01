@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cmd::{Cmd, block_on, failure, nul_list, path_bytes, path_from_bytes, split_nul};
 use crate::diff::{self, ParsedFile};
 use crate::read;
-use crate::{Branch, Change, Commit, DiffTarget, FileDiff, GitError, Hunk, LineKind, MergeCheck, Repo, Result, Snapshot, Status, Worktree, status};
+use crate::{Branch, Change, Commit, DiffTarget, FileDiff, GitError, Hunk, LineChanges, LineKind, MergeCheck, Repo, Result, Snapshot, Status, Worktree, status};
 
 const SNAPSHOT_REFS: &str = "refs/vibevalley/snapshots";
 const PATHSPEC_STDIN: [&str; 2] = ["--pathspec-from-file=-", "--pathspec-file-nul"];
@@ -578,6 +578,27 @@ impl Repo {
             },
         };
         self.log_of_async(&["--end-of-options", &rev], skip, limit).await
+    }
+
+    /// What `git diff HEAD --numstat` adds up to; none before the first commit.
+    pub async fn line_changes_async(&self) -> Result<LineChanges> {
+        if self.head_async().await?.is_none() {
+            return Ok(LineChanges::default());
+        }
+        let out = self.git("diff").args(["--numstat", "HEAD", "--"]).read().run_async().await?;
+        let mut sum = LineChanges::default();
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let mut cols = line.split('\t');
+            let (Some(added), Some(removed)) = (cols.next(), cols.next()) else { continue };
+            sum.added = sum.added.saturating_add(added.parse().unwrap_or(0));
+            sum.removed = sum.removed.saturating_add(removed.parse().unwrap_or(0));
+        }
+        Ok(sum)
+    }
+
+    /// Synchronous wrapper around [`Repo::line_changes_async`].
+    pub fn line_changes(&self) -> Result<LineChanges> {
+        block_on(self.line_changes_async())
     }
 
     pub fn log(&self, rev: Option<&str>, skip: usize, limit: usize) -> Result<Vec<Commit>> {

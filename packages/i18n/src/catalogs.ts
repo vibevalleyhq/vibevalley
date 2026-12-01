@@ -4529,6 +4529,9 @@ export const catalogs = {
         sendDisabledEmpty: "输入内容或添加文件后发送",
         composerHints: "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · ↑ 编辑上一条",
         steerHints: "Enter 插入引导 · Esc 停止",
+        branchLines: "未提交改动 +{added} −{removed}",
+        branchClean: "没有未提交的改动",
+        branchLastCommit: "上次提交 {ago}",
         emptyExample1: "解释一下这个模块的工作原理",
         emptyExample2: "排查并修复潜在的边界问题",
         emptyExample3: "为最近的改动补充单元测试",
@@ -9344,6 +9347,9 @@ export const catalogs = {
         sendDisabledEmpty: "Type a message or attach a file to send",
         composerHints: "Enter send · Shift+Enter newline · / commands · @ files · ↑ edit last",
         steerHints: "Enter steer · Esc stop",
+        branchLines: "Uncommitted +{added} −{removed}",
+        branchClean: "No uncommitted changes",
+        branchLastCommit: "Last commit {ago}",
         emptyExample1: "Explain how this module works",
         emptyExample2: "Find and fix any edge-case bugs",
         emptyExample3: "Write unit tests for recent changes",
@@ -13855,6 +13861,9 @@ export interface Messages {
   "web.shell.chat.activitySteps": { readonly n: string | number };
   "web.shell.chat.activityThinking": { readonly n: string | number };
   "web.shell.chat.attachFile": undefined;
+  "web.shell.chat.branchClean": undefined;
+  "web.shell.chat.branchLastCommit": { readonly ago: string | number };
+  "web.shell.chat.branchLines": { readonly added: string | number; readonly removed: string | number };
   "web.shell.chat.chooseModel": undefined;
   "web.shell.chat.compactFailed": { readonly why: string | number };
   "web.shell.chat.compacted": undefined;

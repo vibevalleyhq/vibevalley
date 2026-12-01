@@ -11,6 +11,7 @@ import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreview
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
+import type { ComposerBranch } from "./chat/BranchChip";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
 import {
@@ -144,6 +145,19 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const turnDurations = computed(() => computeTurnDurations(shownSteps()));
   const mentionFiles = computed(() => flattenTreeFiles(filesFrame()?.items ?? []));
   const currentBranch = computed(() => gitFrame()?.branch);
+  const composerBranch = computed((): ComposerBranch | undefined => {
+    const git = gitFrame();
+    const name = git?.branch;
+    if (git == null || name === undefined) return undefined;
+    const newest = git.log?.[0];
+    return {
+      name,
+      path: git.worktrees?.find((w) => w.current)?.path ?? (cwd || undefined),
+      added: git.added,
+      removed: git.removed,
+      lastCommitAt: newest === undefined ? undefined : newest.time * 1000,
+    };
+  });
   const feedItems = computed((): readonly ChatFeedItem[] => {
     const base = chat().feedItems;
     const local = localSteps();
@@ -650,14 +664,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
               </View>
             )}
           </If>
-          <If when={currentBranch()}>
-            {(branch) => (
-              <View testID="chat-pane-branch" class="max-w-32 flex-row items-center gap-1 rounded-sm bg-side px-1.5 py-0.5">
-                <Icon name="branch" size={10} tone="muted" />
-                <Text class="truncate font-mono text-2xs text-muted">{branch()}</Text>
-              </View>
-            )}
-          </If>
         </View>
       </View>
 
@@ -735,6 +741,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         swarmOpen={swarmOpen()}
         onToggleSwarm={() => swarmOpen.set(!swarmOpen())}
         telemetry={telemetry()}
+        branch={composerBranch()}
         telemetryOpen={telemetryOpen()}
         onTelemetryOpenChange={(open) => telemetryOpen.set(open)}
         permissionMode={permissionMode()}

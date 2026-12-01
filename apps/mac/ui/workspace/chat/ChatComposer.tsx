@@ -24,6 +24,7 @@ import type {
 import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { thoughtLabel, TodoProgressPanel } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
+import { BranchChip, type ComposerBranch } from "./BranchChip";
 import { applyMention, classifyChatError, errorCategoryLabel, filterMentionFiles, mentionQuery, type MentionFileItem } from "./chatHelpers";
 import { MentionMenu } from "./MentionMenu";
 import { type SlashAction, type SlashItem, slashItems, slashQuery } from "./slash";
@@ -95,6 +96,8 @@ export function ChatComposer(props: {
   readonly swarmOpen: boolean;
   readonly onToggleSwarm: () => void;
   readonly telemetry: ChatTelemetry;
+  /** The branch and worktree the chat works in, shown at the bottom left. */
+  readonly branch?: ComposerBranch | undefined;
   readonly telemetryOpen: boolean;
   readonly onTelemetryOpenChange: (open: boolean) => void;
   readonly permissionMode: SessionPermissionMode;
@@ -351,8 +354,6 @@ export function ChatComposer(props: {
             >
               <Icon name="attach" size={15} tone="muted" />
             </View>
-            {dictate?.control()}
-
             <Menu
               open={modelMenuOpen()}
               onOpenChange={(e) => modelMenuOpen.set(e.open)}
@@ -512,12 +513,7 @@ export function ChatComposer(props: {
               )}
             </If>
 
-            <TelemetryPopover
-              telemetry={props.telemetry}
-              currentRuntime={props.currentRuntime}
-              open={props.telemetryOpen}
-              onOpenChange={props.onTelemetryOpenChange}
-            />
+            {dictate?.control()}
 
             <If when={props.effectivePhase === "working"}>
               <View
@@ -551,9 +547,20 @@ export function ChatComposer(props: {
         </View>
       </View>
 
-      <Text testID="chat-composer-hints" class="px-1 text-2xs text-faint">
-        {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
-      </Text>
+      <View testID="chat-composer-footer" class="flex-row items-center gap-2 px-1">
+        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+          <TelemetryPopover
+            telemetry={props.telemetry}
+            currentRuntime={props.currentRuntime}
+            open={props.telemetryOpen}
+            onOpenChange={props.onTelemetryOpenChange}
+          />
+          <If when={props.branch}>{(b) => <BranchChip branch={b()} />}</If>
+        </View>
+        <Text testID="chat-composer-hints" class="min-w-0 shrink truncate text-right text-2xs text-faint">
+          {props.effectivePhase === "working" ? t("web.shell.chat.steerHints") : t("web.shell.chat.composerHints")}
+        </Text>
+      </View>
     </View>
   );
 }

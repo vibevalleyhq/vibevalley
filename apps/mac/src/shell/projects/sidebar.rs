@@ -152,6 +152,7 @@ impl Shell {
                 worktree_activity: &pv.worktree_activity,
                 current_root: pv.repo_root.as_deref(),
                 log: &pv.log,
+                lines: pv.lines,
                 error: pv.git_error.as_deref(),
                 busy: pv.git_busy,
             }),

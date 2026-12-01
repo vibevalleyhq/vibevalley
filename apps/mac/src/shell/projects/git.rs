@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Window};
 use vibevalley_files::{FsChange, Watcher};
-use vibevalley_git::{Branch, Commit, Repo, Status, Worktree};
+use vibevalley_git::{Branch, Commit, LineChanges, Repo, Status, Worktree};
 use vibevalley_workspace::ProjectId;
 
 use crate::hosted::frames;
@@ -20,6 +20,7 @@ type GitSnapshot = (
     Vec<Worktree>,
     HashMap<PathBuf, frames::WorktreeActivity>,
     Vec<Commit>,
+    Option<LineChanges>,
 );
 
 impl Shell {
@@ -70,6 +71,7 @@ impl Shell {
                 let branches = repo.branches().unwrap_or_default();
                 let worktrees = repo.worktrees().unwrap_or_default();
                 let log = repo.log(None, 0, 50).unwrap_or_default();
+                let lines = repo.line_changes().ok();
                 let mut worktree_activity = HashMap::new();
                 if worktrees.len() > 1 {
                     let cur_root = repo.root().to_path_buf();
@@ -114,7 +116,7 @@ impl Shell {
                         worktree_activity.insert(w.path.clone(), act);
                     }
                 }
-                Ok(Some((repo, status, branches, worktrees, worktree_activity, log)))
+                Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines)))
             },
             move |s, result, cx| {
                 let Some(pv) = s.workspace.projects.get_mut(&id) else { return };
@@ -123,7 +125,7 @@ impl Shell {
                 }
                 pv.git_busy = false;
                 match result {
-                    Ok(Some((repo, status, branches, worktrees, worktree_activity, log))) => {
+                    Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines))) => {
                         pv.tones = frames::path_tones(repo.root(), &status);
                         pv.repo_root = Some(repo.root().to_path_buf());
                         pv.status = Some(status);
@@ -131,6 +133,7 @@ impl Shell {
                         pv.worktrees = worktrees;
                         pv.worktree_activity = worktree_activity;
                         pv.log = log;
+                        pv.lines = lines;
                         pv.git_error = None;
                     }
                     Ok(None) => {

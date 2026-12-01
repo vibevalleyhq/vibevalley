@@ -425,9 +425,14 @@ release channel:
 package-mac *args:
     vpx scripts/release/package.ts {{ args }}
 
+# Next local alpha: picks its own version, builds into ~/.vibevalley-alpha/updates, and the installed app updates from there
+[group('release')]
+alpha *args:
+    vpx scripts/release/alpha.ts {{ args }}
+
 [group('release')]
 package-alpha:
-    vpx scripts/release/package.ts --profile alpha --fast --no-dmg --no-zip
+    vpx scripts/release/alpha.ts
 
 [group('release')]
 package-alpha-dmg:
