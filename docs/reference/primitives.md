@@ -121,6 +121,10 @@
 | `channelName` | `channelMeta.ts` | Display name of a channel (title for direct messages, name or title otherwise). |
 | `channelLabel` | `channelMeta.ts` | Prefixed channel label (`#name` for channels/threads, title for direct messages). |
 | `topsOf` | `channelMeta.ts` | The open named channels, in the sidebar order the collab slice sends them in. |
+| `formatDictateElapsed` | `dictation.ts` | Minutes and seconds since dictation started, as the recording timer shows it. |
+| `joinDictated` | `dictation.ts` | What has been heard so far: the settled words, then the words still being recognized. |
+| `spliceDictated` | `dictation.ts` | The text with the dictated words put between `before` and `after`, and the caret right after them. |
+| `createDictation` | `dictation.ts` | Dictation into one text box through the host's speech recognition; polls it while active and stops when the owner ends. |
 | `walkBlocks` | `docBlocks.ts` | Visits every `DocBlock` in pre-order, parents before their `children`. |
 | `mapBlocks` | `docBlocks.ts` | Transforms every `DocBlock` bottom-up through `children`, copying only the branches whose blocks change. |
 | `findBlockById` | `docBlocks.ts` | Finds the first `DocBlock` matching `id` anywhere in the block tree. |
