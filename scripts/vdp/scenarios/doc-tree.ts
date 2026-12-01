@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "../dsl.ts";
+import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "@vibevalley/vdp";
 
 // #330 the block tree on the real app: nested bulleted and numbered lists, a todo with sub-todos, a toggle with
 // children and two columns, each child one indent step in, in both themes.
