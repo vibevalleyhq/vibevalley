@@ -10,6 +10,14 @@ test("CompareReviewer starts at the first pending row, switches modes and groups
   await app.waitFor("id:base-cell-compare-r2-c_compare");
   expect(app.texts()).toContain("+1");
 
+  // A focused gallery card shows the before while Space is held.
+  expect(app.count("id:base-gallery-compare-before-r2")).toBe(0);
+  for (let i = 0; i < 6 && !app.shows("id:base-gallery-compare-focus-r2 >> :focus"); i++) await app.keyboard.press("tab");
+  await app.keyboard.press("space");
+  await app.waitFor("id:base-gallery-compare-before-r2");
+  await app.wait(700);
+  await app.waitFor("id:base-gallery-compare-before-r2", { state: "gone" });
+
   await app.press("id:bench-open");
   await app.waitFor("id:compare-reviewer");
   // Rows without shots are skipped; r1 passed already, so review starts at r2.

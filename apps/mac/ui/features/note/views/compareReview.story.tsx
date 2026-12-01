@@ -12,7 +12,7 @@ import { QueryProvider } from "../../../infra/query";
 import { pageRegistry, RegistryContext } from "../../../infra/state/atom";
 import { setLink } from "../../../infra/transport";
 import { CompareReviewer } from "./CompareReviewer";
-import { CompareThumbs } from "./CompareShots";
+import { CompareHoldCover, CompareThumbs } from "./CompareShots";
 
 setLocale("en");
 
@@ -91,6 +91,9 @@ function Bench() {
             }`}</Text>
             <View class="w-48">
               <CompareThumbs rowId="r2" colId="c_compare" cell={rows()[1]?.cells.c_compare} noteId={NOTE} onOpen={() => open.set(true)} />
+            </View>
+            <View class="relative h-28 w-48">
+              <CompareHoldCover rowId="r2" pair={pair("Light")} noteId={NOTE} onPress={() => log.set("card:r2")} />
             </View>
             <Button testID="bench-open" onPress={() => open.set(true)}>
               open

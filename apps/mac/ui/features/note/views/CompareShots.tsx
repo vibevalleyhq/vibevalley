@@ -1,4 +1,4 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -7,6 +7,8 @@ import type { BaseCellValue, ComparePair, NoteId } from "@vibevalley/protocol";
 import { Icon } from "../../../design/Icon";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
+
+const SPACE_RELEASE_MS = 600;
 
 /** The before/after pairs a `compare` cell holds. */
 export const compareShotsOf = (cell: BaseCellValue | undefined): readonly ComparePair[] => (cell?._tag === "compare" ? cell.shots : []);
@@ -85,30 +87,60 @@ export function CompareHoldCover(props: {
   readonly onPress: () => void;
 }) {
   const holding = signal(false);
+  const focused = signal(false);
   const before = computed(() => props.pair.before ?? "");
+  // The keyboard reports no key-up: a held Space repeats, so the before stays while repeats keep coming and goes once
+  // they stop for longer than the first repeat's delay.
+  let release: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    if (!focused()) return;
+    const unbind = keymap.bind(
+      "space",
+      () => {
+        if (untracked(before) === "") return;
+        holding.set(true);
+        if (release !== undefined) clearTimeout(release);
+        release = setTimeout(() => holding.set(false), SPACE_RELEASE_MS);
+      },
+      { forFocus: true, repeat: true },
+    );
+    return () => {
+      unbind();
+      if (release !== undefined) clearTimeout(release);
+      holding.set(false);
+    };
+  });
   return (
-    <Press
-      testID={`base-gallery-compare-${props.rowId}`}
-      accessibilityLabel={t("web.note.compareReview.holdHint")}
-      onPress={() => props.onPress()}
-      onPressDown={() => holding.set(before() !== "")}
-      onPressUp={() => holding.set(false)}
+    <View
+      focusable
+      testID={`base-gallery-compare-focus-${props.rowId}`}
+      onFocus={() => focused.set(true)}
+      onBlur={() => focused.set(false)}
       class="absolute inset-0"
     >
-      <View class="absolute inset-0">
-        <Shot src={props.pair.after} noteId={props.noteId} label={t("web.note.compareReview.after")} class="h-full w-full" />
-      </View>
-      <If when={holding()}>
-        <View testID={`base-gallery-compare-before-${props.rowId}`} class="absolute inset-0">
-          <Shot src={before()} noteId={props.noteId} label={t("web.note.compareReview.before")} class="h-full w-full" />
+      <Press
+        testID={`base-gallery-compare-${props.rowId}`}
+        accessibilityLabel={t("web.note.compareReview.holdHint")}
+        onPress={() => props.onPress()}
+        onPressDown={() => holding.set(before() !== "")}
+        onPressUp={() => holding.set(false)}
+        class="absolute inset-0"
+      >
+        <View class="absolute inset-0">
+          <Shot src={props.pair.after} noteId={props.noteId} label={t("web.note.compareReview.after")} class="h-full w-full" />
         </View>
-      </If>
-      <View class="pointer-events-none absolute top-2 left-2 rounded-sm bg-ink/70 px-1.5 py-px">
-        <Text class="text-2xs font-semibold text-paper">{holding() ? t("web.note.compareReview.before") : t("web.note.compareReview.after")}</Text>
-      </View>
-      <View class="pointer-events-none absolute bottom-2 left-2 rounded-sm bg-ink/70 px-1.5 py-px">
-        <Text class="text-2xs text-paper">{props.pair.label}</Text>
-      </View>
-    </Press>
+        <If when={holding()}>
+          <View testID={`base-gallery-compare-before-${props.rowId}`} class="absolute inset-0">
+            <Shot src={before()} noteId={props.noteId} label={t("web.note.compareReview.before")} class="h-full w-full" />
+          </View>
+        </If>
+        <View class="pointer-events-none absolute top-2 left-2 rounded-sm bg-ink/70 px-1.5 py-px">
+          <Text class="text-2xs font-semibold text-paper">{holding() ? t("web.note.compareReview.before") : t("web.note.compareReview.after")}</Text>
+        </View>
+        <View class="pointer-events-none absolute bottom-2 left-2 rounded-sm bg-ink/70 px-1.5 py-px">
+          <Text class="text-2xs text-paper">{props.pair.label}</Text>
+        </View>
+      </Press>
+    </View>
   );
 }
