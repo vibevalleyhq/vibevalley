@@ -104,12 +104,17 @@ export function MessageList(props: {
       if (!at || n === undefined || !f.ready) return undefined;
       if (f.messages.some((m) => m.number === n)) return `here:${at}:${n}`;
       const first = f.messages[0]?.number;
-      return !f.complete && first !== undefined && first > n ? `older:${at}:${first}` : undefined;
+      // A failed read changes the step, so the walk back goes on after a pause instead of stopping silently.
+      return !f.complete && first !== undefined && first > n ? `older:${at}:${first}:${f.error === undefined ? "" : "failed"}` : undefined;
     },
     (step) => {
       if (!step) return;
-      const [what = "", at = "", n = ""] = step.split(":");
-      if (what === "older") return void followed.loadOlder(at);
+      const [what = "", at = "", n = "", failed = ""] = step.split(":");
+      if (what === "older") {
+        if (failed === "") return void followed.loadOlder(at);
+        const again = setTimeout(() => void followed.loadOlder(at), olderRetryMs);
+        return () => clearTimeout(again);
+      }
       const index = untracked(items).findIndex((item) => item.message.number === Number(n) && item.message.channel === at);
       if (index >= 0) setTimeout(() => log?.scrollToIndex({ index, viewPosition: 0.5 }), 0);
       lit.set(Number(n));
@@ -404,6 +409,8 @@ function PendingLines(props: { channel: string | undefined; messages: readonly C
 const searchWaitMs = 200;
 /** Scrolled to within this of the top, the page before is read. */
 const olderPx = 120;
+/** A page that could not be read on the way to a pointed-at message is asked again after this. */
+const olderRetryMs = 2_000;
 /** Scrolled up this far from the newest, the way back shows. */
 const awayPx = 240;
 const litMs = 2500;
