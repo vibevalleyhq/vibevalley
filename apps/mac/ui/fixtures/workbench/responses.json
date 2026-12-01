@@ -415,10 +415,6 @@
       "missingSessions": []
     }
   ],
-  "game.achievement.list": {
-    "items": [],
-    "standings": []
-  },
   "agent.list": [
     {
       "code": "O-01",
@@ -3236,7 +3232,8 @@
   },
   "attachment.file": {
     "path": "/Users/farmer/.vibevalley/attachments/login.png",
-    "type": "image/png"
+    "type": "image/png",
+    "name": "login.png"
   },
   "host.readFile": {
     "data": "aGVsbG8=",
