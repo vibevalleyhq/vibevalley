@@ -15,8 +15,8 @@ setLocale("en");
 
 // The host's recognizer: it hears "check" then "the logs" while listening, and settles on both when stopped.
 let active = false;
-const listening = { phase: "listening", micLevel: 0.6, text: "check", partial: "the logs", problem: null };
-const settled = { phase: "idle", micLevel: 0, text: "check the logs", partial: "", problem: null };
+const listening = { phase: "listening" as const, micLevel: 0.6, text: "check", partial: "the logs", problem: null };
+const settled = { phase: "idle" as const, micLevel: 0, text: "check the logs", partial: "", problem: null };
 setLink(
   fixtureTransport({
     state: scenarios.typical.state,
