@@ -243,7 +243,11 @@
       }
      ]
     }
-   ]
+   ],
+   "chat": {
+    "missing": "deepseekKey",
+    "ready": false
+   }
   },
   {
    "revision": 4537,
@@ -269,7 +273,11 @@
    "vision": null,
    "understanding": null,
    "speech": null,
-   "scenePolicies": []
+   "scenePolicies": [],
+   "chat": {
+    "missing": "deepseekKey",
+    "ready": false
+   }
   }
  ],
  "ProviderConnectionUpdate": [
