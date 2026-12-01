@@ -149,7 +149,9 @@ fn oslog_layer_maps_categories_levels_and_emits_events() {
 
     assert_eq!(oslog_category_index("vibevalley_mac::shell"), 0);
     assert_eq!(oslog_category_index("vibevalley_server::hub"), 1);
-    assert_eq!(oslog_category_index("vibevalley_runtime::oar"), 2);
+    assert_eq!(oslog_category_index("vibevalley_oar::codex"), 2);
+    assert_eq!(oslog_category_index("vibevalley_agent::engine"), 2);
+    assert_eq!(oslog_category_index("vibevalley_machine::remote"), 2);
     assert_eq!(oslog_category_index("other::crate"), 7);
     assert_eq!(oslog_type_for(&tracing::Level::ERROR), OS_LOG_TYPE_ERROR);
     assert_eq!(oslog_type_for(&tracing::Level::WARN), OS_LOG_TYPE_DEFAULT);

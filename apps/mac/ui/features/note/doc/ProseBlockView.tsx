@@ -5,8 +5,8 @@ import type { DocBlock, EmbedDisplayMode, Issue, IssueId, Note, NoteId } from "@
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import { api } from "../../../infra/api";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import {
   createDefaultBlock,
@@ -239,17 +239,16 @@ export function ProseBlockView(props: {
       testID={`doc-prose-${props.block.id}`}
       class="relative min-w-0"
     >
-      <View testID={`doc-prose-rich-${props.block.id}`} class="min-w-0">
-        <VdpAnchor
-          testId={`doc-prose-rich-${props.block.id}`}
-          role="region"
-          text={() => props.block.text}
-          getRef={() => anchorRef}
-          onPress={() => {
-            props.onFocus();
-            fieldRef?.focus("end");
-          }}
-        />
+      <Pressable
+        role="region"
+        testID={`doc-prose-rich-${props.block.id}`}
+        text={() => props.block.text}
+        onPress={() => {
+          props.onFocus();
+          fieldRef?.focus("end");
+        }}
+        class="min-w-0"
+      >
         <RichInlineField
           ref={(api) => {
             fieldRef = api;
@@ -308,7 +307,7 @@ export function ProseBlockView(props: {
           onOpenIssue={props.onOpenIssue}
           onEditorTelemetry={props.onEditorTelemetry}
         />
-      </View>
+      </Pressable>
 
       <If when={showUrlConvertStrip()}>
         <View

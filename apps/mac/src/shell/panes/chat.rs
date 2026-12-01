@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{AppContext as _, Context, Window};
 use serde_json::json;
+use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::{PaneKind, ProjectId, TabId};
 
 use super::super::Shell;

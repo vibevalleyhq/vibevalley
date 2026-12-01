@@ -4,6 +4,7 @@ import { ContextMenu, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../../design/Icon";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { api, background } from "../../infra/api";
@@ -127,7 +128,7 @@ export function NewAtMenu(props: { menuKey: string; name: string; path: string; 
           props.ctx.setFold(props.foldKey, true);
           act({ type: "new_chat_at", path: props.path });
         }}
-        class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+        class={menuRowClass}
       >
         <Icon name="chat" size={13} tone="muted" />
         <Text class="text-sm text-ink">{t("web.shell.sidebar.newChatHere")}</Text>
@@ -138,7 +139,7 @@ export function NewAtMenu(props: { menuKey: string; name: string; path: string; 
           props.ctx.setFold(props.foldKey, true);
           act({ type: "new_terminal_at", path: props.path });
         }}
-        class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+        class={menuRowClass}
       >
         <Icon name="terminal" size={13} tone="muted" />
         <Text class="text-sm text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>

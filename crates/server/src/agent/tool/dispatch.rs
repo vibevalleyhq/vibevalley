@@ -404,9 +404,9 @@ pub struct Held {
     pub route: Arc<ArcSwap<Route>>,
 }
 
-impl vibevalley_runtime::agent::Tool for Held {
-    fn spec(&self) -> vibevalley_runtime::agent::ToolSpec {
-        vibevalley_runtime::agent::ToolSpec {
+impl vibevalley_agent::Tool for Held {
+    fn spec(&self) -> vibevalley_agent::ToolSpec {
+        vibevalley_agent::ToolSpec {
             name: self.tool.words.name.clone(),
             description: self.tool.words.description.clone(),
             parameters: self.tool.words.parameters.clone(),
@@ -417,27 +417,27 @@ impl vibevalley_runtime::agent::Tool for Held {
         self.tool.replay_safe()
     }
 
-    fn execute<'a>(&'a self, args: &'a Value) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::agent::ToolOutput> {
+    fn execute<'a>(&'a self, args: &'a Value) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::ToolOutput> {
         let tool = self.tool.clone();
         let tools = self.tools.clone();
         let route = (**self.route.load()).clone();
         let raw_json = args.to_string();
         Box::pin(async move {
             match tool.run_async(&tools, &Who::Orchestrator(route), &raw_json).await {
-                Ok(text) => vibevalley_runtime::agent::ToolOutput::ok(text),
-                Err(why) => vibevalley_runtime::agent::ToolOutput::error(why),
+                Ok(text) => vibevalley_agent::ToolOutput::ok(text),
+                Err(why) => vibevalley_agent::ToolOutput::error(why),
             }
         })
     }
 }
 
 /// The orchestrator's tools for its loop.
-pub fn held(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>) -> Vec<Box<dyn vibevalley_runtime::agent::Tool>> {
+pub fn held(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
     held_for(tools, route, None)
 }
 
 /// The orchestrator's tools filtered by `agent`'s enabled toolsets and `can` narrowing.
-pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>, agent: Option<&Agent>) -> Vec<Box<dyn vibevalley_runtime::agent::Tool>> {
+pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>, agent: Option<&Agent>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
     orchestrator()
         .into_iter()
         .filter(|t| toolset::allows(agent, &t.words.op, &t.words.name, toolset::Role::Orchestrator))
@@ -446,7 +446,7 @@ pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>, agent: O
                 tool,
                 tools: tools.clone(),
                 route: route.clone(),
-            }) as Box<dyn vibevalley_runtime::agent::Tool>
+            }) as Box<dyn vibevalley_agent::Tool>
         })
         .collect()
 }

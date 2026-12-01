@@ -11,9 +11,9 @@ use vibevalley_protocol::{BizCode, Caller, Envelope, NoteType};
 use vibevalley_server::Server as _;
 
 fn start(dir: &std::path::Path) -> vibevalley_server::App {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -148,7 +148,7 @@ fn directory_notes_all_4_types_guides_versions_and_refusals() {
     assert_eq!(code(call("note.get", json!({ "id": id }))), BizCode::NoteNotFound.code());
     assert!(!dir.path().join("note").join(&id).exists());
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn note_tree_move_links_doc_blocks_and_base_agent_column_work_end_to_end() {
     assert_eq!(row1["cells"]["c_agent"]["_tag"], "agentRun");
     assert_eq!(row1["cells"]["c_agent"]["status"], "spawned");
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -328,7 +328,7 @@ fn collab_suggestions_presence_and_history_work_for_notes() {
 
     let (sub_id, mut rx) = hub.subscribe("note.presence.follow", json!({ "id": id })).unwrap();
     let recv = |rx: &mut tokio::sync::mpsc::Receiver<Value>| {
-        vibevalley_runtime::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await })
+        vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await })
             .unwrap()
             .unwrap()
     };
@@ -354,7 +354,7 @@ fn collab_suggestions_presence_and_history_work_for_notes() {
     assert_eq!(up["peer"]["id"], "p1");
     hub.unsubscribe(sub_id);
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -559,5 +559,5 @@ fn non_destructive_media_annotations_and_review_checklist_bidirectional_sync_end
     let m_links = ok(call("note.link.list", json!({ "entityKind": "note", "entityId": media_id })));
     assert!(m_links["outgoing"].as_array().unwrap().iter().any(|l| l["targetId"] == issue_id));
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }

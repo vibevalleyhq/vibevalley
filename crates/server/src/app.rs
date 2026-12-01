@@ -41,7 +41,7 @@ use crate::voice::{Parts as VoiceParts, Voice};
 pub struct TestInternals<'a> {
     pub ctx: &'a Arc<Context>,
     pub service: &'a Arc<Service>,
-    pub registry: &'a Arc<vibevalley_runtime::oar::Registry>,
+    pub registry: &'a Arc<vibevalley_oar::Registry>,
     pub setting: &'a Arc<Setting>,
     pub provider: &'a Arc<Provider>,
     pub storage: &'a Arc<Storage>,

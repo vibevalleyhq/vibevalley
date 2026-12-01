@@ -37,8 +37,6 @@ export const chatSay = defineIntent<Said, void>({
   send: (body, key) => api.channel.message.send({ ...body, sendKey: key }),
   confirmed: (intent) => arrived(intent.key, followed.get(intent.input.id).messages),
   watch: (body, changed) => followed.subscribe(body.id, changed),
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 interface PendingLine {

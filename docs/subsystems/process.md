@@ -22,7 +22,7 @@
 | `scripts/audit/oxlint-plugin.ts`、`deadcode.ts`、`patrol.ts` 与 `xtask/src/{boundaries,ratchets,arch_audit}.rs` | 仓库自定义 lint 规则、`arch-audit` 边界与并发棘轮、`knip` 死代码检查、确定性巡检扫描与台账工具（`just patrol`） |
 | `xtask/src/{trace,map,deps,ssot}.rs`、`xtask/src/qa/` | 纯 Rust 零新依赖跨层导航/SSOT 巡检与 QA 门禁套件（`crap`、`dry`、`mutate`、`uml`、`viewer`） |
 | `scripts/release/regression.ts`、`verify-server.ts` | PR 回归测试修改门禁、启动隔离沙箱服务端 |
-| `justfile` 与 `xtask/`（`xtask/src/flow/`） | 每个命令一个原子，`cargo xtask flow` 把它们编排成 `just check`、`just pr`、`just gen` 等视图（分阶段、按道并行、按改动裁剪、复用通过过的步骤）；`just rust-loom`（四个并发内核模型检验）、`just gen-protocol-check`（TS 契约）、`just patrol`（确定性传感器巡检） |
+| `justfile` 与 `xtask/`（`xtask/src/flow/`） | 每个命令一个原子，`cargo xtask flow` 把它们编排成两级门禁：`just check` / `just pr`（快速按改动裁剪的小门禁：分阶段、按道并行、按 crate 裁剪 `rust-clippy` 与 `rust-fmt`，不跑 `rust-nextest`，复用通过过的步骤）与 `just release-check`（全量无裁剪的大门禁：含 `rust-nextest default`、`rust-doctest`、沙箱与全套审计），另有 `just gen`、`just rust-loom`、`just gen-protocol-check`、`just patrol` |
 | `scripts/audit/comment-review.ts` | 调用模型审查新增注释 |
 | `.agents/skills/` | 仓库 skills（含 `vv-governance/references/{interrogate,blast-radius,benchmark-checklist}.md` 与 `vv-patrol/`；`.claude/skills` 软链至此） |
 | `design/sync-assets.sh`、`design/diorama.sh` | 从独立 `vibevalley-assets` 仓同步 Papertrails 纸雕、品牌、图标、头像、引擎与官网轻量产物并重生成 macOS 通道图标 |
@@ -36,7 +36,7 @@
 - **报错信息给出改法**：自定义 lint 规则与门禁报错应包含原因、`Fix:` 改法与 `See` 参考文件路径（`scripts/audit/oxlint-plugin.test.ts` 检查），`xtask` 跨层导航与 SSOT 工具统一输出处方式 `--json`（`rule`、`file`、`line`、`symbol`、`why`、`fix_hint`）。
 - **静态门禁按语言分**：Rust 靠类型、clippy（`-D warnings`）和测试（`just check --only rust`）；TS 靠严格的 TypeScript（tsrs）和 oxlint 插件（`vp check`），`apps/mac/ui` 靠 nsh 的类型检查（`mac-nsh-check`，`vp check` 的 lint 不扫它）。Rust 上的约束写成类型、clippy 规则或测试。
 - **质量指标报告而不设机械行数门槛**：已落地原生 `cargo xtask crap`、`dry`、`mutate`、`uml` 与 `ssot`（均仅支持 Rust + TypeScript/TSX，通过 Policy / Topology IR / `.metrics/` 三层隔离并共享 `(namespace, name, visibility)` 主键）；**明确放弃**外部 `ast-grep`、`jscpd`、`dependency-cruiser` 以及对文件行数、函数行数或 `3:1` 重构比例设机械硬门槛（真实稳定性与结构隐患直接按具体问题追踪，如 `#35`）。
-- **两层虚拟时钟与定向 `loom` 模型检验**：单调异步超时测试通过 `tokio/test-util`（仅限 `[dev-dependencies]`）与 `rt::current_or_global_handle()` 在 `#[tokio::test(start_paused = true)]` 下确定性推进，日历与挂钟期限通过 `Clock` / `ManualClock`（[clock.rs](crates/core/src/clock.rs)）注入，集成测试通过 `TurnGate`（[support/mod.rs](crates/server/tests/support/mod.rs)）同步轮次，替代测试中的 `std::thread::sleep` 轮询；四处纯原子并发内核（`SliceWakeGate`、`AcpTurnMachine`、`SessionGenerationTable`、`TeardownGate`）在独立子模块通过 `just rust-loom` 穷举线程交错，不侵入业务模块。
+- **两层虚拟时钟与定向 `loom` 模型检验**：单调异步超时测试通过 `tokio/test-util`（仅限 `[dev-dependencies]`）与 `rt::current_or_global_handle()` 在 `#[tokio::test(start_paused = true)]` 下确定性推进，日历与挂钟期限通过 `Clock` / `ManualClock`（[time/mod.rs](crates/kit/src/core/time/mod.rs)）注入，集成测试通过 `TurnGate`（[support/mod.rs](crates/server/tests/support/mod.rs)）同步轮次，替代测试中的 `std::thread::sleep` 轮询；四处纯原子并发内核（`SliceWakeGate`、`AcpTurnMachine`、`SessionGenerationTable`、`TeardownGate`）在独立子模块通过 `just rust-loom` 穷举线程交错，不侵入业务模块。
 - **死代码零容忍，回归测试受保护**：`just deadcode` 拦截未使用导出与依赖。修改或删除 `regression: ` 测试，或 `fix/` 分支未补回归测试，须在 PR 正文 `## Regression` 说明（`scripts/release/regression.ts` 检查）。
 - **两败验前提、复盘结构化优先漏斗与实证审查**：执行会话在同一门禁基于同一前提连败 2 次须停手证伪前提本身，并遵守先减后加与按可验证单元排序提交（注入于 `crates/server/assets/orchestrator/prompts.json`）；复盘教训凡能写成类型/`xtask`/lint/测试的一律建单补静态防线，禁止堆砌进 `AGENTS.md`；高危评审与性能优化按 [interrogate](.agents/skills/vv-governance/references/interrogate.md)（仅保留附真实失败命令的缺陷）、[blast-radius](.agents/skills/vv-governance/references/blast-radius.md)（证明唯一安全支点事实）与 [benchmark-checklist](.agents/skills/vv-governance/references/benchmark-checklist.md)（必答 `Why not double?`、A/B 交替 ≥5 次中位数与 7 句性能口诀）执行。
 - **自然对话 + 活文档锚定与快慢双轨**：需求在频道自然对话中对齐后，先在工单关联活文档（`body_note_id` 对应的 `doc` 或 `base` 笔记）改出 3–8 行目标、非目标与 `criteria` 再派工，不靠冗长静态提示词；探索原型走 `spike/*` 快轨分支（仅带走结论与窄契约，原型代码不合入 `main`），生产改动按窄切片稳轨推进（单 Checkpoint ≤ 15 文件）。
@@ -84,7 +84,7 @@
 ## 和谁打交道
 
 - **根目录 `AGENTS.md` 与 `docs/`**：由 `just check --only docs,gen` 校验链接、路径、用语表和生成文档同步。
-- **CI 与 Git Hooks**：提交前跑 `vp check --fix --deny-warnings`；CI 的 `check` job 跑 `vp check`、文档检查、`scripts/` 的测试、`deadcode` 和 `scripts/release/regression.ts`；Rust 工作区和原生页面由合并前本机的 `just pr` 检查，CI 不再起 macOS 机器。
+- **CI 与 Git Hooks**：提交前跑 `vp check --fix --deny-warnings`；CI 的 `check` job 跑 `vp check`、文档检查、`scripts/` 的测试、`deadcode` 和 `scripts/release/regression.ts`；Rust 工作区和原生页面由提 PR 前本机的 `just pr`（快速按改动裁剪）及发版前 `just release-check`（全量门禁）检查，CI 不再起 macOS 机器。
 - **验收 Skill**：`.agents/skills/vv-acceptance/` 提供隔离服务端沙箱（`scripts/release/verify-server.ts`）与实机验证分册。
 
 ## 为什么这样

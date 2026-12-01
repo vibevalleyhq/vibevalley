@@ -130,7 +130,7 @@ async fn llm_summarizer_formats_structured_summary_and_file_ops() {
 
 #[tokio::test]
 async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     store
         .write_async(|tx| {
             Box::pin(async move {

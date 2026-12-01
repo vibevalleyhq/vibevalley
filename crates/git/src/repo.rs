@@ -128,10 +128,6 @@ impl Repo {
         &self.root
     }
 
-    pub(crate) fn from_root(root: PathBuf) -> Self {
-        Repo { root }
-    }
-
     pub(crate) fn git(&self, subcommand: &str) -> Cmd<'_> {
         Cmd::new(&self.root, subcommand)
     }
@@ -692,10 +688,6 @@ impl Repo {
         Ok(())
     }
 
-    pub fn delete_branch(&self, branch: &str) -> Result<()> {
-        block_on(self.delete_branch_async(branch))
-    }
-
     /// Deletes `branch` when every commit on it is already reachable from `into`.
     pub async fn delete_branch_if_merged_async(&self, branch: &str, into: &str) -> Result<bool> {
         if !self.branch_exists_async(branch).await? || self.has_unmerged_async(branch, into).await? {
@@ -704,10 +696,6 @@ impl Repo {
         check_rev("branch", branch)?;
         self.git("branch").args(["-D", "--"]).arg(branch).run_async().await?;
         Ok(true)
-    }
-
-    pub fn delete_branch_if_merged(&self, branch: &str, into: &str) -> Result<bool> {
-        block_on(self.delete_branch_if_merged_async(branch, into))
     }
 
     pub async fn show_file_async(&self, rev: Option<&str>, path: &Path) -> Result<Vec<u8>> {
@@ -775,10 +763,6 @@ impl Repo {
         Ok(Repo { root })
     }
 
-    pub fn worktree_add_on(&self, path: &Path, branch: &str) -> Result<Repo> {
-        block_on(self.worktree_add_on_async(path, branch))
-    }
-
     pub async fn worktree_remove_async(&self, path: &Path, force: bool) -> Result<()> {
         let mut cmd = self.git("worktree").arg("remove");
         if force {
@@ -795,10 +779,6 @@ impl Repo {
     pub async fn worktree_prune_async(&self) -> Result<()> {
         self.git("worktree").arg("prune").run_async().await?;
         Ok(())
-    }
-
-    pub fn worktree_prune(&self) -> Result<()> {
-        block_on(self.worktree_prune_async())
     }
 
     pub async fn merge_check_async(&self, branch: &str) -> Result<MergeCheck> {
@@ -949,10 +929,6 @@ impl Repo {
         Ok(self.git("write-tree").env("GIT_INDEX_FILE", &temp.path).run_async().await?.text())
     }
 
-    pub fn worktree_tree(&self) -> Result<String> {
-        block_on(self.worktree_tree_async())
-    }
-
     pub async fn tree_id_async(&self, rev: &str) -> Result<String> {
         check_rev("rev-parse", rev)?;
         self.rev_parse_async(&format!("{rev}^{{tree}}"))
@@ -968,10 +944,6 @@ impl Repo {
         check_rev("merge-base", a)?;
         check_rev("merge-base", b)?;
         Ok(self.git("merge-base").args([a, b]).read().run_async().await?.text())
-    }
-
-    pub fn merge_base(&self, a: &str, b: &str) -> Result<String> {
-        block_on(self.merge_base_async(a, b))
     }
 
     /// Files changed on `HEAD` since it forked from `base`.
@@ -997,19 +969,11 @@ impl Repo {
         }
     }
 
-    pub fn has_unmerged(&self, branch: &str, into: &str) -> Result<bool> {
-        block_on(self.has_unmerged_async(branch, into))
-    }
-
     pub async fn commits_between_async(&self, from: &str, to: &str) -> Result<usize> {
         check_rev("rev-list", from)?;
         check_rev("rev-list", to)?;
         let out = self.git("rev-list").arg("--count").arg(format!("{from}..{to}")).read().run_async().await?;
         Ok(out.text().parse().unwrap_or(0))
-    }
-
-    pub fn commits_between(&self, from: &str, to: &str) -> Result<usize> {
-        block_on(self.commits_between_async(from, to))
     }
 
     pub async fn check_ref_format_async(&self, refname: &str) -> Result<bool> {
@@ -1031,10 +995,6 @@ impl Repo {
         }
     }
 
-    pub fn contains_commit(&self, branch: &str, commit: &str) -> Result<bool> {
-        block_on(self.contains_commit_async(branch, commit))
-    }
-
     pub async fn retain_review_async(&self, base: &str, tree: &str) -> Result<()> {
         let base = self.require_commit_async("review", base).await?;
         let tree = self.tree_id_async(tree).await?;
@@ -1046,10 +1006,6 @@ impl Repo {
             .run_async()
             .await?;
         Ok(())
-    }
-
-    pub fn retain_review(&self, base: &str, tree: &str) -> Result<()> {
-        block_on(self.retain_review_async(base, tree))
     }
 
     pub async fn snapshot_async(&self, label: &str) -> Result<String> {

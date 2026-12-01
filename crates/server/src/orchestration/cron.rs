@@ -298,9 +298,9 @@ impl CronWorkflow {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use vibevalley_core::{Clock, ManualClock};
+    use vibevalley_kit::core::time::{Clock, ManualClock};
+    use vibevalley_oar::Registry;
     use vibevalley_protocol::{ConnectorID, CronWhenEvery, CronWhenOnce};
-    use vibevalley_runtime::oar::Registry;
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
@@ -409,7 +409,9 @@ mod tests {
     async fn scheduled_digest_cron_summarizes_issues_and_delivers_offline_without_orchestrator() {
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).await.unwrap();
-        let clock = Arc::new(ManualClock::new(vibevalley_core::Clock::now_ms(&vibevalley_core::SystemClock) - 15 * 60 * 1000));
+        let clock = Arc::new(ManualClock::new(
+            vibevalley_kit::core::time::Clock::now_ms(&vibevalley_kit::core::time::SystemClock) - 15 * 60 * 1000,
+        ));
         let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
         let ctx = Arc::new(Context::new(
             service.clone(),

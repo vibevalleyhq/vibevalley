@@ -27,12 +27,12 @@ use vibevalley_cli::machine_agent::session::{EVENT_RING_CAPACITY, EventRingBuffe
 use vibevalley_cli::machine_agent::{
     MACHINE_AUTH_FILE, MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret, load_machine_auth, machine_ws_url, save_machine_auth,
 };
+use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
+use vibevalley_oar::{Event, EventKind, McpServer, Registry};
 use vibevalley_protocol::{
     MachineHello, MachineHelloAck, MachineInputKind, MachineMcpResponse, MachinePing, MachinePlatform, MachineSessionAttach, MachineSessionEvent,
     MachineSessionInput, MachineSessionOpen, MachineSessionRespond, MachineWireFrame,
 };
-use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_runtime::oar::{Event, EventKind, McpServer, Registry};
 
 type WsStream = tokio_tungstenite::WebSocketStream<TcpStream>;
 
@@ -199,7 +199,7 @@ fn machine_agent_ring_buffer_and_idempotency() {
 
 #[test]
 fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs() {
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let workdir = tempfile::tempdir().unwrap();
@@ -382,7 +382,7 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
 
 #[test]
 fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let workdir = tempfile::tempdir().unwrap();
@@ -401,7 +401,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
                 .map(|(_, v)| v.clone())
                 .ok_or_else(|| "missing authorization header on local McpServer".to_string())?;
 
-            let (status, body) = vibevalley_runtime::rt::block_on(async {
+            let (status, body) = vibevalley_kit::rt::block_on(async {
                 let http = reqwest::Client::builder().no_proxy().build().unwrap();
                 let resp = http
                     .post(url)
@@ -538,7 +538,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
 
 #[test]
 fn machine_agent_directoryless_and_explicit_workdir_session_open() {
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let tmp = tempfile::tempdir().unwrap();
         let workdir = tmp.path().join("machine-work");
         let explicit_dir = tmp.path().join("project-a");
@@ -798,7 +798,7 @@ fn cli_machine_list_and_machine_up_pair_exchange_persistence_and_ephemeral() {
         .route("/api/v1/machine/ws", get(handle_mock_ws))
         .fallback(handle_mock_http)
         .with_state(cp);
-    let (server_url, _server_guard) = vibevalley_runtime::rt::block_on(async move {
+    let (server_url, _server_guard) = vibevalley_kit::rt::block_on(async move {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
@@ -974,7 +974,7 @@ fn cli_machine_list_and_machine_up_pair_exchange_persistence_and_ephemeral() {
 
 #[test]
 fn local_mcp_proxy_status_codes_limits_and_cleanup() {
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         use tokio::sync::mpsc;
         use vibevalley_cli::machine_agent::TransportSlot;
         use vibevalley_cli::machine_agent::mcp_proxy::{LocalMcpProxy, PendingMcpMap, resolve_mcp_response};

@@ -10,6 +10,8 @@ import {
   type Spent,
 } from "@vibevalley/protocol";
 
+import { type RunStatusBadge, sessionActivityAt, sessionStatusBadge } from "../../infra/state/sessionStatus";
+
 export type RunsScope = "all" | "active" | "orchestrator" | "worker";
 
 export const runsScopes: readonly RunsScope[] = ["all", "active", "orchestrator", "worker"];
@@ -33,8 +35,6 @@ export type RunEntry =
       readonly repo?: string | undefined;
       readonly active: boolean;
     };
-
-export type RunStatusBadge = "working" | "listening" | "resting" | "done" | "failed" | "interrupted" | "closed" | "unavailable";
 
 export interface BuildRunsInput {
   readonly orchestrators: readonly Agent[];
@@ -99,30 +99,11 @@ export function runActivityAt(entry: RunEntry): number {
     case "orchestrator": {
       const live = entry.live;
       if (!live) return 0;
-      switch (live.phase._tag) {
-        case "working":
-          return live.phase.since;
-        case "closed":
-          return live.phase.at;
-        case "resting":
-        case "done":
-        case "failed":
-          return live.lastRun?.at ?? live.hiredAt;
-      }
-      break;
+      return sessionActivityAt(live.phase, live.lastRun?.at, live.hiredAt);
     }
     case "worker": {
       const phase = entry.live?.phase ?? entry.session.phase;
-      switch (phase._tag) {
-        case "working":
-          return phase.since;
-        case "closed":
-          return phase.at;
-        case "resting":
-        case "done":
-        case "failed":
-          return entry.live?.lastRun?.at ?? entry.session.lastRun?.at ?? entry.session.hiredAt;
-      }
+      return sessionActivityAt(phase, entry.live?.lastRun?.at ?? entry.session.lastRun?.at, entry.session.hiredAt);
     }
   }
 }
@@ -133,32 +114,12 @@ export function runStatusOf(entry: RunEntry): RunStatusBadge {
       if (entry.ready === false) return "unavailable";
       const phase = entry.live?.phase;
       if (!phase) return "listening";
-      switch (phase._tag) {
-        case "working":
-          return "working";
-        case "resting":
-        case "done":
-        case "failed":
-        case "closed":
-          return "listening";
-      }
-      break;
+      return phase._tag === "working" ? "working" : "listening";
     }
     case "worker": {
       const phase = entry.live?.phase ?? entry.session.phase;
       const lastOutcome = entry.live?.lastRun?.outcome ?? entry.session.lastRun?.outcome;
-      switch (phase._tag) {
-        case "working":
-          return "working";
-        case "failed":
-          return "failed";
-        case "closed":
-          return "closed";
-        case "done":
-          return lastOutcome === "interrupted" ? "interrupted" : "done";
-        case "resting":
-          return lastOutcome === "interrupted" ? "interrupted" : "resting";
-      }
+      return sessionStatusBadge(phase, lastOutcome);
     }
   }
 }

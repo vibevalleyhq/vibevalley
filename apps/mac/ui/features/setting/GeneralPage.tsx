@@ -22,6 +22,7 @@ import { Toggle } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { Tip } from "../../design/Tip";
 import { toast } from "../../design/toasts";
+import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { ready, useAgents } from "../../infra/query";
 import { setStart, StartValues, usePrefs } from "../../infra/state/prefs";
@@ -182,7 +183,8 @@ export function GeneralGroups() {
   const compactStyle = signal<HostIslandCompactStyle>("avatarsAndAction");
   const redactDetails = signal(false);
   const agentPolicies = signal<Record<string, HostIslandAgentPolicy>>({});
-  const islandBusy = signal(false);
+  const islandAct = createAct(() => {});
+  const islandBusy = islandAct.busy;
 
   const applyIslandSettings = (data: HostIslandSettings) => {
     islandEnabled.set(data.islandEnabled);
@@ -199,16 +201,15 @@ export function GeneralGroups() {
   const patchIsland = async (patch: HostIslandPayload, rollback: () => void) => {
     if (untracked(islandBusy)) return;
     if (!host.available()) return;
-    islandBusy.set(true);
-    try {
-      applyIslandSettings(await api.host.island(patch));
-    } catch (err) {
-      if (err instanceof VibeValleyApiError && err.bizCode === BizCode.RouteNotFound) return;
-      rollback();
-      toast(reasonOf(err), "bad");
-    } finally {
-      islandBusy.set(false);
-    }
+    await islandAct.run(async () => {
+      try {
+        applyIslandSettings(await api.host.island(patch));
+      } catch (err) {
+        if (err instanceof VibeValleyApiError && err.bizCode === BizCode.RouteNotFound) return;
+        rollback();
+        toast(reasonOf(err), "bad");
+      }
+    });
   };
 
   const toggleIsland = (next: boolean) => {

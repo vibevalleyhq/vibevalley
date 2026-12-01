@@ -1091,7 +1091,7 @@ mod tests {
 
     use parking_lot::Mutex;
     use tokio_util::sync::CancellationToken;
-    use vibevalley_core::ManualClock;
+    use vibevalley_kit::core::time::ManualClock;
     use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin};
 
     use super::*;

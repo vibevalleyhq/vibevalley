@@ -3,9 +3,8 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { RunMemory } from "@vibevalley/vdp";
-
 import {
+  type RunMemory,
   createWsVdpDriver,
   discoverVdpEndpoint,
   ensureUiBundlesBuilt,
@@ -17,8 +16,12 @@ import {
   type ReviewTheme,
   VdpWsClient,
   withVdpWsSandbox,
-} from "../release/vdp-client.ts";
-import { formatPerfSummary, runScenarios, type VdpScenario, writeScenarioArtifacts } from "./dsl.ts";
+  formatPerfSummary,
+  runScenarios,
+  type VdpScenario,
+  writeScenarioArtifacts,
+} from "@vibevalley/vdp";
+
 import { DEFAULT_LEAK_THRESHOLD_MB, formatLeak, largestTraceSteps, processMemoryProbe, readProcessFootprint, type ProcessFootprint } from "./memory.ts";
 import { listScenarios, SCENARIOS } from "./scenarios/index.ts";
 import { createLeaksScenario } from "./scenarios/leaks.ts";

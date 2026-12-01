@@ -1,6 +1,6 @@
 //! `vibevalley-eval`: optional developer binary for durable trace export, inspection, replay, and eval suites.
 //!
-//! Built only with `--features eval` so the default `vibevalley` HTTP CLI does not link `vibevalley-runtime`.
+//! Built only with `--features eval` so the default `vibevalley` HTTP CLI does not link `vibevalley-agent`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
+use vibevalley_agent::OpenAiClient;
+use vibevalley_agent::ai::types::ModelClient;
+use vibevalley_agent::durable::{ExportOptions, Store, read_telemetry_jsonl};
+use vibevalley_agent::eval::{EvalRunner, EvalSuite, ReplaySpec, analyze_store, export_html, render_timeline, resolve_root_conversation, run_replay};
 use vibevalley_cli::{Done, Failure, Output, exit, no_dry_run, run_cli_async};
-use vibevalley_runtime::agent::OpenAiClient;
-use vibevalley_runtime::agent::ai::types::ModelClient;
-use vibevalley_runtime::agent::durable::{ExportOptions, Store, read_telemetry_jsonl};
-use vibevalley_runtime::agent::eval::{EvalRunner, EvalSuite, ReplaySpec, analyze_store, export_html, render_timeline, resolve_root_conversation, run_replay};
 
 /// Durable trajectory export, inspection, replay, and evaluation runner.
 #[derive(Debug, Parser)]

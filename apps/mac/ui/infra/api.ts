@@ -1,12 +1,11 @@
 import { t } from "@vibevalley/i18n";
-import { type Missing, VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
-import { type ApiErrorKind, BIZ_CODE_META, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
+import { isApiErrorRetryable, type Missing, newSendKey, reasonOfError, VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
+import { type ApiErrorKind, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
 
-import { messageOf } from "./base/format";
 import { transport } from "./transport";
 
 /** The server could not be reached at all. */
-export class ApiConnectionError extends Error {
+class ApiConnectionError extends Error {
   override readonly name = "ApiConnectionError";
   constructor(cause: unknown) {
     super(t("web.base.unreachable"), { cause });
@@ -34,11 +33,12 @@ export const api = VibeValleyApi.over(async (op, input) => {
 });
 
 /** What a refusal says, for a toast or an inline line. */
-export const reasonOf = (e: unknown) => (e instanceof VibeValleyApiError ? e.reason : messageOf(e));
+export const reasonOf = reasonOfError;
 
 /** The fault a refusal or connection failure carries. */
 export function faultOf(e: unknown): UiFault {
   if (e instanceof VibeValleyApiError) {
+    const retryable = isApiErrorRetryable(e);
     if (e.tag !== undefined) {
       return {
         ...(e.bizCode !== undefined ? { bizCode: e.bizCode } : {}),
@@ -47,23 +47,18 @@ export function faultOf(e: unknown): UiFault {
         ...(e.error?.next ? { next: e.error.next } : {}),
         ...(e.error?.settings ? { settings: e.error.settings } : {}),
         ...(e.error?.fix ? { fix: e.error.fix } : {}),
-        retryable: e.bizCode !== undefined ? BIZ_CODE_META[e.bizCode].retryable : e.tag === "VoiceCallFailed" || e.status >= 500,
+        retryable,
       };
     }
-    return {
-      tag: "Client",
-      reason: e.reason,
-      retryable: e.status >= 500 || e.status === 408 || e.status === 429,
-    };
+    return { tag: "Client", reason: e.reason, retryable };
   }
   if (e instanceof ApiConnectionError) {
     return { tag: "Network", reason: e.message, retryable: true };
   }
-  return { tag: "Client", reason: messageOf(e), retryable: false };
+  return { tag: "Client", reason: reasonOfError(e), retryable: false };
 }
 
-/** A client's key for one send: a retry with the same key is the same message, said once. */
-export const newSendKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+export { newSendKey };
 
 /** Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. */
 export async function sha256Hex(text: string): Promise<string> {

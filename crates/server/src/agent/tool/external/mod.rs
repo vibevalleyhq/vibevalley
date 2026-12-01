@@ -1,7 +1,35 @@
 //! External MCP tool definitions and dispatch (`vv_*` tools on `POST /mcp`).
 //!
-//! Replaces the retired `vibevalley mcp` stdio proxy by serving all 43 `vv_*` tools
+//! Replaces the retired `vibevalley mcp` stdio proxy by serving all 45 `vv_*` tools
 //! directly from `vibevalley-server`'s Streamable HTTP endpoint over typed domain services.
+//! Each tool is declared once via `external_tool!` with its canonical op, description,
+//! `schemars`-derived input schema, and typed handler.
+
+macro_rules! external_tool {
+    ($name:expr, $op:expr, $desc:expr, $args:ty, $handler:path) => {{
+        fn call<'a>(
+            tools: &'a crate::agent::tool::ToolRegistry,
+            server_home: Option<&'a std::path::Path>,
+            name: &'static str,
+            raw_args: serde_json::Value,
+        ) -> crate::BoxFuture<'a, vibevalley_mcp::ToolCallResult> {
+            Box::pin(async move {
+                let args: $args = match $crate::agent::tool::external::decode_args(name, raw_args) {
+                    Ok(a) => a,
+                    Err(res) => return res,
+                };
+                $handler(tools, server_home, name, args).await
+            })
+        }
+        $crate::agent::tool::external::ExternalTool {
+            name: $name,
+            op: $op,
+            description: $desc,
+            schema: vibevalley_protocol::mcp_input_schema::<$args>,
+            call,
+        }
+    }};
+}
 
 mod agent;
 mod issue;
@@ -12,22 +40,43 @@ mod util;
 mod vdp;
 
 use std::path::Path;
+use std::sync::LazyLock;
 
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use vibevalley_mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::ApiError;
 
+use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
 pub(super) use util::{ReadMode, image_dimensions, is_multimodal_image_mime, write_exported_file_async};
 
-pub(super) fn tool_def(name: &str, description: &str, input_schema: Value) -> ToolDef {
-    ToolDef {
-        name: name.to_owned(),
-        description: description.to_owned(),
-        input_schema,
-    }
+pub(super) struct ExternalTool {
+    pub name: &'static str,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub op: &'static str,
+    pub description: &'static str,
+    pub schema: fn() -> Value,
+    pub call: for<'a> fn(&'a ToolRegistry, Option<&'a Path>, &'static str, Value) -> BoxFuture<'a, ToolCallResult>,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct IdArgs {
+    /// Target resource id.
+    pub id: String,
+}
+
+static EXTERNAL_TOOLS: LazyLock<Vec<ExternalTool>> = LazyLock::new(|| {
+    let mut defs = agent::tool_definitions();
+    defs.extend(issue::tool_definitions());
+    defs.extend(media::tool_definitions());
+    defs.extend(note_defs::tool_definitions());
+    defs.extend(vdp::tool_definitions());
+    defs
+});
 
 pub(super) fn non_empty_trimmed(raw: Option<String>) -> Option<String> {
     raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
@@ -52,66 +101,21 @@ pub(super) fn issue_ref(raw: &str) -> String {
     trimmed.to_owned()
 }
 
-/// Returns all 43 external `vv_*` MCP tool definitions.
+/// Returns all 45 external `vv_*` MCP tool definitions.
 pub fn external_tool_definitions() -> Vec<ToolDef> {
-    let mut defs = agent::tool_definitions();
-    defs.extend(issue::tool_definitions());
-    defs.extend(media::tool_definitions());
-    defs.extend(note_defs::tool_definitions());
-    defs.extend(vdp::tool_definitions());
-    defs
+    EXTERNAL_TOOLS
+        .iter()
+        .map(|t| ToolDef {
+            name: t.name.to_owned(),
+            description: t.description.to_owned(),
+            input_schema: (t.schema)(),
+        })
+        .collect()
 }
 
-/// Returns whether `name` is one of the 42 external `vv_*` tools served on `POST /mcp`.
+/// Returns whether `name` is one of the 45 external `vv_*` tools served on `POST /mcp`.
 pub fn is_external_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "vv_agent_list"
-            | "vv_agent_register"
-            | "vv_issue_list"
-            | "vv_issue_get"
-            | "vv_issue_create"
-            | "vv_issue_update"
-            | "vv_issue_comment"
-            | "vv_attachment_upload"
-            | "vv_attachment_read"
-            | "vv_media_image_create"
-            | "vv_media_job_get"
-            | "vv_note_list"
-            | "vv_note_get"
-            | "vv_note_create"
-            | "vv_note_read"
-            | "vv_note_write"
-            | "vv_note_patch"
-            | "vv_note_suggest"
-            | "vv_note_tree_move"
-            | "vv_note_link_list"
-            | "vv_entity_link_list"
-            | "vv_entity_link_create"
-            | "vv_entity_link_delete"
-            | "vv_note_asset_import"
-            | "vv_note_cover_set"
-            | "vv_doc_view"
-            | "vv_doc_append_block"
-            | "vv_base_create"
-            | "vv_base_view"
-            | "vv_base_schema_mutate"
-            | "vv_base_view_mutate"
-            | "vv_base_row_mutate"
-            | "vv_base_upsert_row"
-            | "vv_base_run_agent_column"
-            | "vv_vdp_discover"
-            | "vv_vdp_targets"
-            | "vv_vdp_state"
-            | "vv_vdp_navigate"
-            | "vv_vdp_resize"
-            | "vv_vdp_theme"
-            | "vv_vdp_ui_query"
-            | "vv_vdp_ui_press"
-            | "vv_vdp_screenshot"
-            | "vv_vdp_input"
-            | "vv_vdp_call"
-    )
+    EXTERNAL_TOOLS.iter().any(|t| t.name == name)
 }
 
 /// Executes an external `vv_*` MCP tool directly against server domain services.
@@ -121,52 +125,126 @@ pub async fn call_external_tool_async(tools: &ToolRegistry, server_home: Option<
         Ok(v) => v,
         Err(err) => return ToolCallResult::error(format!("invalid JSON arguments for {name}: {err}")),
     };
-    match name {
-        "vv_agent_list" => agent::tool_agent_list(tools, args).await,
-        "vv_agent_register" => agent::tool_agent_register(tools, args).await,
-        "vv_issue_list" => issue::tool_issue_list(tools, args).await,
-        "vv_issue_get" => issue::tool_issue_get(tools, args).await,
-        "vv_issue_create" => issue::tool_issue_create(tools, args).await,
-        "vv_issue_update" => issue::tool_issue_update(tools, args).await,
-        "vv_issue_comment" => issue::tool_issue_comment(tools, args).await,
-        "vv_attachment_upload" => issue::tool_attachment_upload(tools, args).await,
-        "vv_attachment_read" => issue::tool_attachment_read(tools, args).await,
-        "vv_media_image_create" => media::tool_media_image_create(tools, args).await,
-        "vv_media_job_get" => media::tool_media_job_get(tools, args).await,
-        "vv_note_list" => note::tool_note_list(tools, args).await,
-        "vv_note_get" => note::tool_note_get(tools, args).await,
-        "vv_note_create" => note::tool_note_create(tools, args).await,
-        "vv_note_read" => note::tool_note_read(tools, args).await,
-        "vv_note_write" => note::tool_note_write(tools, args).await,
-        "vv_note_patch" => note::tool_note_patch(tools, args).await,
-        "vv_note_suggest" => note::tool_note_suggest(tools, args).await,
-        "vv_note_tree_move" => note::tool_note_tree_move(tools, args).await,
-        "vv_note_link_list" => note::tool_note_link_list(tools, args).await,
-        "vv_entity_link_list" => note::tool_entity_link_list(tools, args).await,
-        "vv_entity_link_create" => note::tool_entity_link_create(tools, args).await,
-        "vv_entity_link_delete" => note::tool_entity_link_delete(tools, args).await,
-        "vv_note_asset_import" => note::tool_note_asset_import(tools, args).await,
-        "vv_note_cover_set" => note::tool_note_cover_set(tools, args).await,
-        "vv_doc_view" => note::tool_doc_view(tools, args).await,
-        "vv_doc_append_block" => note::tool_doc_append_block(tools, args).await,
-        "vv_base_create" => note::tool_base_create(tools, args).await,
-        "vv_base_view" => note::tool_base_view(tools, args).await,
-        "vv_base_schema_mutate" => note::tool_base_schema_mutate(tools, args).await,
-        "vv_base_view_mutate" => note::tool_base_view_mutate(tools, args).await,
-        "vv_base_row_mutate" => note::tool_base_row_mutate(tools, args).await,
-        "vv_base_upsert_row" => note::tool_base_upsert_row(tools, args).await,
-        "vv_base_run_agent_column" => note::tool_base_run_agent_column(tools, args).await,
-        "vv_vdp_discover" => vdp::tool_vdp_discover(tools, server_home, args).await,
-        "vv_vdp_targets" => vdp::tool_vdp_targets(tools, server_home, args).await,
-        "vv_vdp_state" => vdp::tool_vdp_state(tools, server_home, args).await,
-        "vv_vdp_navigate" => vdp::tool_vdp_navigate(tools, server_home, args).await,
-        "vv_vdp_resize" => vdp::tool_vdp_resize(tools, server_home, args).await,
-        "vv_vdp_theme" => vdp::tool_vdp_theme(tools, server_home, args).await,
-        "vv_vdp_ui_query" => vdp::tool_vdp_ui_query(tools, server_home, args).await,
-        "vv_vdp_ui_press" => vdp::tool_vdp_ui_press(tools, server_home, args).await,
-        "vv_vdp_screenshot" => vdp::tool_vdp_screenshot(tools, server_home, args).await,
-        "vv_vdp_input" => vdp::tool_vdp_input(tools, server_home, args).await,
-        "vv_vdp_call" => vdp::tool_vdp_call(tools, server_home, args).await,
-        _ => ToolCallResult::error(format!("unknown tool: {name}")),
+    match EXTERNAL_TOOLS.iter().find(|t| t.name == name) {
+        Some(tool) => (tool.call)(tools, server_home, tool.name, args).await,
+        None => ToolCallResult::error(format!("unknown tool: {name}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use serde_json::Value;
+    use vibevalley_protocol::{AgentExecutionMode, AgentRole, BaseMutateOp, EntityKind, IssueStatus, MediaImageFormat, NoteType, Priority};
+
+    use super::{EXTERNAL_TOOLS, external_tool_definitions, is_external_tool};
+
+    fn collect_enum_values<'a>(schema: &'a Value, root: &'a Value, prop: &str) -> Vec<&'a str> {
+        let Some(prop_val) = schema.get("properties").and_then(|p| p.get(prop)) else {
+            return Vec::new();
+        };
+        if let Some(arr) = prop_val.get("enum").and_then(Value::as_array) {
+            return arr.iter().filter_map(Value::as_str).collect();
+        }
+        if let Some(ref_path) = prop_val.get("$ref").and_then(Value::as_str)
+            && let Some(def_name) = ref_path.strip_prefix("#/$defs/")
+            && let Some(arr) = root
+                .get("$defs")
+                .and_then(|d| d.get(def_name))
+                .and_then(|s| s.get("enum"))
+                .and_then(Value::as_array)
+        {
+            return arr.iter().filter_map(Value::as_str).collect();
+        }
+        for key in ["anyOf", "oneOf"] {
+            if let Some(variants) = prop_val.get(key).and_then(Value::as_array) {
+                for v in variants {
+                    if let Some(arr) = v.get("enum").and_then(Value::as_array) {
+                        return arr.iter().filter_map(Value::as_str).collect();
+                    }
+                    if let Some(ref_path) = v.get("$ref").and_then(Value::as_str)
+                        && let Some(def_name) = ref_path.strip_prefix("#/$defs/")
+                        && let Some(arr) = root
+                            .get("$defs")
+                            .and_then(|d| d.get(def_name))
+                            .and_then(|s| s.get("enum"))
+                            .and_then(Value::as_array)
+                    {
+                        return arr.iter().filter_map(Value::as_str).collect();
+                    }
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    #[test]
+    fn all_tools_declare_unique_name_op_and_object_schema() {
+        assert_eq!(EXTERNAL_TOOLS.len(), 45);
+        let mut names = HashSet::new();
+        for tool in EXTERNAL_TOOLS.iter() {
+            assert!(tool.name.starts_with("vv_"), "unexpected tool name: {}", tool.name);
+            assert!(names.insert(tool.name), "duplicate tool name: {}", tool.name);
+            assert!(!tool.op.is_empty(), "tool {} must declare an op", tool.name);
+            assert!(!tool.description.is_empty(), "tool {} must have a description", tool.name);
+            assert!(is_external_tool(tool.name));
+            let schema = (tool.schema)();
+            assert_eq!(
+                schema.get("type").and_then(Value::as_str),
+                Some("object"),
+                "tool {} schema must be object",
+                tool.name
+            );
+            assert!(schema.get("properties").is_some(), "tool {} schema must have properties", tool.name);
+        }
+        assert_eq!(external_tool_definitions().len(), 45);
+    }
+
+    #[test]
+    fn derived_enum_values_match_protocol_all_variants() {
+        let defs = external_tool_definitions();
+        let find = |name: &str| defs.iter().find(|d| d.name == name).unwrap();
+
+        let issue_list = &find("vv_issue_list").input_schema;
+        let expected_statuses: Vec<&str> = IssueStatus::ALL.into_iter().map(IssueStatus::as_str).collect();
+        assert_eq!(collect_enum_values(issue_list, issue_list, "status"), expected_statuses);
+
+        let issue_create = &find("vv_issue_create").input_schema;
+        let expected_priorities: Vec<&str> = Priority::ALL.into_iter().map(Priority::as_str).collect();
+        assert_eq!(collect_enum_values(issue_create, issue_create, "priority"), expected_priorities);
+
+        let agent_list = &find("vv_agent_list").input_schema;
+        let expected_roles: Vec<&str> = AgentRole::ALL.into_iter().map(AgentRole::as_str).collect();
+        let expected_modes: Vec<&str> = AgentExecutionMode::ALL.into_iter().map(AgentExecutionMode::as_str).collect();
+        assert_eq!(collect_enum_values(agent_list, agent_list, "role"), expected_roles);
+        assert_eq!(collect_enum_values(agent_list, agent_list, "mode"), expected_modes);
+
+        let media_create = &find("vv_media_image_create").input_schema;
+        assert_eq!(
+            collect_enum_values(media_create, media_create, "format"),
+            vec![MediaImageFormat::Text.as_str(), MediaImageFormat::Layout.as_str()]
+        );
+
+        let note_create = &find("vv_note_create").input_schema;
+        let expected_note_types: Vec<&str> = NoteType::ALL.into_iter().map(NoteType::as_str).collect();
+        assert_eq!(collect_enum_values(note_create, note_create, "noteType"), expected_note_types);
+
+        let link_list = &find("vv_entity_link_list").input_schema;
+        let expected_entities: Vec<&str> = EntityKind::ALL.into_iter().map(EntityKind::as_str).collect();
+        assert_eq!(collect_enum_values(link_list, link_list, "entityKind"), expected_entities);
+
+        let base_row_mutate = &find("vv_base_row_mutate").input_schema;
+        let expected_ops: Vec<&str> = BaseMutateOp::ALL
+            .into_iter()
+            .map(|o| match o {
+                BaseMutateOp::Add => "add",
+                BaseMutateOp::Update => "update",
+                BaseMutateOp::Delete => "delete",
+                BaseMutateOp::Reorder => "reorder",
+                BaseMutateOp::Upsert => "upsert",
+            })
+            .collect();
+        assert_eq!(collect_enum_values(base_row_mutate, base_row_mutate, "op"), expected_ops);
     }
 }

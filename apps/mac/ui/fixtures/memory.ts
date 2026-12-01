@@ -1,12 +1,27 @@
 // The memory panels' answers (fakeHost answers by op, so every profile reads
 // the same list): what helpers did, notes by repo (Memory.stories' kept and
 // fading notes), the farm's own and an outside source, the next recall.
-import type { MemoryList, RecallPreview, SessionId } from "@vibevalley/protocol";
+import type { Memory, MemoryList, RecallPreview, SessionId } from "@vibevalley/protocol";
+
+import type { FixtureResponses } from "../infra/fixtures";
 
 const now = Date.now();
 const day = 86_400_000;
 const hour = 3_600_000;
 const sid = (id: string) => id as SessionId;
+
+const createdMemory: Memory = {
+  id: "m-note-1",
+  agent: "laozhou",
+  kind: "note",
+  text: "这个仓库的测试用 vp test；不要开 next dev。",
+  author: "user",
+  repo: "vibevalley",
+  at: now - 3 * day,
+  recalled: 4,
+  recalledAt: now - day,
+  fading: false,
+};
 
 const memories: MemoryList = {
   memories: [
@@ -82,9 +97,9 @@ const recall: RecallPreview = {
   limit: 1200,
 };
 
-export const responses: Record<string, unknown> = {
+export const responses: FixtureResponses = {
   "memory.list": memories,
   "memory.recall": recall,
-  "memory.create": memories.memories[1],
+  "memory.create": createdMemory,
   "memory.delete": null,
 };

@@ -331,6 +331,16 @@ export function useDesignHost(): ResolvedDesignHost {
   return DesignHostContext();
 }
 
+/** Registers a design primitive with the VDP probe when enabled and `testId` is non-empty; zero-cost no-op when off. */
+export function useDesignProbe(getTestId: () => string | undefined, build: () => Omit<DesignProbeNode, "testId">): boolean {
+  const designHost = useDesignHost();
+  if (!designHost.isProbeEnabled()) return false;
+  const testId = untracked(getTestId);
+  if (testId === undefined || testId === "") return false;
+  designHost.useProbe({ testId, ...build() });
+  return true;
+}
+
 export function useDesignAttachmentUrl(id: () => string): () => string | undefined {
   const file = useDesignHost().useAttachmentFile(id);
   return () => {

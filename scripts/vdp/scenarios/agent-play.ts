@@ -1,13 +1,6 @@
-import { z } from "zod";
+import { defineScenario, playAgentCanvasSession, playAgentDocSession } from "@vibevalley/vdp";
 
-import { defineScenario, playAgentCanvasSession, playAgentDocSession } from "../dsl.ts";
 import { seedNoteShowcase } from "../fixtures/note.ts";
-
-const CreatedNoteSchema = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  seq: z.number().int().min(0),
-});
 
 export const agentPlayScenario = defineScenario({
   id: "agent-play",
@@ -48,16 +41,12 @@ export const agentPlayScenario = defineScenario({
       ],
     };
 
-    const docNote = await v.rpc(
-      "note.create",
-      {
-        title: "网关限流与新人入职双人实时协同文档",
-        noteType: "doc",
-        sortOrder: 8,
-        content: JSON.stringify(docInitial, null, 2),
-      },
-      CreatedNoteSchema,
-    );
+    const docNote = await v.rpc("note.create", {
+      title: "网关限流与新人入职双人实时协同文档",
+      noteType: "doc",
+      sortOrder: 8,
+      content: JSON.stringify(docInitial, null, 2),
+    });
 
     const canvasBaseElements = {
       ag_title: {
@@ -104,16 +93,12 @@ export const agentPlayScenario = defineScenario({
       elements: canvasBaseElements,
     };
 
-    const canvasNote = await v.rpc(
-      "note.create",
-      {
-        title: "12 月新员工入职与研发环境协同白板",
-        noteType: "canvas",
-        sortOrder: 9,
-        content: JSON.stringify(canvasInitial, null, 2),
-      },
-      CreatedNoteSchema,
-    );
+    const canvasNote = await v.rpc("note.create", {
+      title: "12 月新员工入职与研发环境协同白板",
+      noteType: "canvas",
+      sortOrder: 9,
+      content: JSON.stringify(canvasInitial, null, 2),
+    });
 
     await v.record("agent-collab-play", { label: "Multi-Agent Doc Co-Editing & Progressive Whiteboard Drawing", fps: 4 }, async (recorder) => {
       await v.nav(`/notes/${docNote.id}`);

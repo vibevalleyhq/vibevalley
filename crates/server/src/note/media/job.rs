@@ -1333,7 +1333,7 @@ mod tests {
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service)),
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             vendor,
             download,
         ));

@@ -3,14 +3,13 @@ import { expect, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { type DocBlock, LOCAL_USER_PARTICIPANT, NOTE_TYPE_SPECS, NOTE_TYPES, NoteTypeValues } from "@vibevalley/protocol";
+import { type DocBlock, NOTE_TYPE_SPECS, NOTE_TYPES, NoteTypeValues } from "@vibevalley/protocol";
 
-import { tone } from "../../design/tone";
+import { formatGenUiAction } from "../../design/code/GenUi";
 import { decodeBase64Utf8 } from "../../infra/attachment";
-import { formatGenUiAction, setCoreBridgeForTest } from "../../infra/rich";
+import { setCoreBridgeForTest } from "../../infra/rich";
 import { buildDocFromMarkdown, entryPathOf, inferNoteFromName, noteSuffixOf } from "./html";
 import { noteTypeIcon, noteTypeLabel } from "./NoteCard";
-import { presenceHighlightCommand } from "./shell";
 import { elapsedText, presenterHref, presenterOf, stepped } from "./slides";
 
 test("covers all 3+1 NoteType metadata entries, labels, icons, suffixes, and entry paths", () => {
@@ -95,34 +94,6 @@ test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallbac
   expect(buildDocFromMarkdown("Launch", "Hello", { fallbackTitle: false })).toEqual({
     version: 1,
     blocks: [{ id: "b1", type: "prose", text: "Hello" }],
-  });
-});
-
-test("presenceHighlightCommand filters local user, scopes by path, and normalizes highlight colors", () => {
-  const cmd = presenceHighlightCommand(
-    [
-      { id: LOCAL_USER_PARTICIPANT, name: "Me", kind: "highlight", selector: "#local", updatedAt: 1 },
-      {
-        id: "session:1",
-        name: "老周",
-        color: "coral",
-        kind: "highlight",
-        selector: ".kpi-card",
-        status: "核对指标",
-        path: "structure/doc.json",
-        updatedAt: 2,
-      },
-      { id: "session:2", name: "小美", color: "#2f9d8f", kind: "cursor", x: 120, y: 80, w: 64, h: 32, path: "structure/other.json", updatedAt: 3 },
-      { id: "session:3", name: "助手", color: "teal", kind: "selection", x: 10, y: 20, updatedAt: 4 },
-    ],
-    { path: "structure/doc.json" },
-  );
-  expect(cmd).toEqual({
-    vibevalley: "presence-highlight",
-    items: [
-      { id: "session:1", name: "老周", color: tone("accent"), selector: ".kpi-card", status: "核对指标" },
-      { id: "session:3", name: "助手", color: tone("leaf"), x: 10, y: 20 },
-    ],
   });
 });
 

@@ -38,7 +38,7 @@ fn attachment_key(id: &str) -> String {
 }
 
 fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::AttachmentRefused, text)
+    crate::context::refused(BizCode::AttachmentRefused, text)
 }
 
 fn no_attachment(id: &str) -> ApiError {
@@ -374,7 +374,7 @@ mod tests {
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service)),
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));

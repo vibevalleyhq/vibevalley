@@ -16,7 +16,6 @@ pub mod cache;
 pub mod core;
 #[cfg(feature = "db-sql")]
 pub mod db;
-#[cfg(any(feature = "net-client", feature = "net-gateway"))]
 pub mod net;
 pub mod queue;
 pub mod rt;

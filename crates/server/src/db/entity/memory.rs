@@ -1,12 +1,14 @@
 use sea_orm::entity::prelude::*;
 
+use crate::db::enums::{DbActorKind, DbMemoryKind};
+
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "memory")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: String,
     pub agent: String,
-    pub kind: String,
+    pub kind: DbMemoryKind,
     pub scope: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub title: Option<String>,
@@ -14,7 +16,7 @@ pub struct Model {
     pub body: String,
     pub repo: Option<String>,
     pub session: Option<String>,
-    pub author: String,
+    pub author: DbActorKind,
     pub importance: i64,
     pub replaced_by: Option<String>,
     pub created_at: i64,

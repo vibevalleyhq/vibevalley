@@ -63,7 +63,6 @@
       "copyReport": "复制复盘 Markdown 报告",
       "copiedReport": "已复制复盘报告",
       "copiedToast": "复盘 Markdown 报告已复制到剪贴板",
-      "copyFailed": "未能复制复盘报告到剪贴板",
       "retry": "重试",
       "empty": "这个时间窗口内暂无工单记录。",
       "kpi": {

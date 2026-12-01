@@ -7,7 +7,8 @@ import { Button } from "../../design/Button";
 import { Field, TextInput } from "../../design/Field";
 import { Banner } from "../../design/layout";
 import { Tag } from "../../design/Tag";
-import { api, reasonOf } from "../../infra/api";
+import { createAct } from "../../infra/act";
+import { api } from "../../infra/api";
 import { DISCONNECT_TOPICS, formatBytes, LATENCY_PRESETS_MS } from "./format";
 import { CopyButton, SectionHeader } from "./shared";
 
@@ -21,11 +22,13 @@ export function LabOverridesTab(props: { overrides: () => DebugOverrideConfig; o
   const sliceDelayMs = signal(initial.sliceDelayMs);
   const targetFilter = signal(initial.targetFilter ?? "");
   const disconnectTopic = signal(initial.disconnectTopic ?? "");
-  const saving = signal(false);
   const feedback = signal<{ tone: "ok" | "bad"; text: string } | undefined>(undefined);
-  const exporting = signal(false);
+  const saveAct = createAct((msg) => feedback.set({ tone: "bad", text: t("web.devtools.status.error", { reason: msg }) }));
+  const saving = saveAct.busy;
   const bundleResult = signal<DebugBundleResult | undefined>(undefined);
   const bundleError = signal<string | undefined>(undefined);
+  const exportAct = createAct((msg) => bundleError.set(t("web.devtools.status.error", { reason: msg })));
+  const exporting = exportAct.busy;
 
   let lastSyncedKey = overrideKey(initial);
 
@@ -41,9 +44,8 @@ export function LabOverridesTab(props: { overrides: () => DebugOverrideConfig; o
   });
 
   const persist = async (next: DebugOverrideConfig, message: string) => {
-    saving.set(true);
     feedback.set(undefined);
-    try {
+    await saveAct.run(async () => {
       const saved = await api.debug.override.set(next);
       lastSyncedKey = overrideKey(saved);
       rpcDelayMs.set(saved.rpcDelayMs);
@@ -52,11 +54,7 @@ export function LabOverridesTab(props: { overrides: () => DebugOverrideConfig; o
       disconnectTopic.set(saved.disconnectTopic ?? "");
       props.onUpdated(saved);
       feedback.set({ tone: "ok", text: message });
-    } catch (e) {
-      feedback.set({ tone: "bad", text: t("web.devtools.status.error", { reason: reasonOf(e) }) });
-    } finally {
-      saving.set(false);
-    }
+    });
   };
 
   const buildConfig = (override?: Partial<DebugOverrideConfig>): DebugOverrideConfig => {
@@ -95,16 +93,10 @@ export function LabOverridesTab(props: { overrides: () => DebugOverrideConfig; o
   };
 
   const exportBundle = async () => {
-    exporting.set(true);
     bundleError.set(undefined);
-    try {
-      const res = await api.debug.bundle.export();
-      bundleResult.set(res);
-    } catch (e) {
-      bundleError.set(t("web.devtools.status.error", { reason: reasonOf(e) }));
-    } finally {
-      exporting.set(false);
-    }
+    await exportAct.run(async () => {
+      bundleResult.set(await api.debug.bundle.export());
+    });
   };
 
   const presetLabel = (ms: number) => (ms === 0 ? "0 ms" : `+${ms} ms`);

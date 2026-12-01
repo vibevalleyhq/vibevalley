@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{Value, json};
-use vibevalley_protocol::{BizCode, Caller};
-use vibevalley_runtime::oar::{
+use vibevalley_oar::{
     BoxFuture, Capabilities, ChildToolCall, ChildTranscriptStep, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation,
     InteractionDecision, InteractionOption, ModelInfo, PermissionDecision, PermissionMode, Registry, Runtime, Session, SessionOptions, SessionStatus,
     StopReason, SwarmMember, SwarmMemberState, SwarmMessage, SwarmPlan, SwarmPlanThread, SwarmSnapshot, Usage, voyage,
 };
+use vibevalley_protocol::{BizCode, Caller};
 use vibevalley_server::gateway::api::Server;
 use vibevalley_server::{App, Config, create_app};
 
@@ -67,7 +67,7 @@ struct MockLog {
 
 struct MockRuntime {
     id: String,
-    commands: Vec<vibevalley_runtime::oar::SlashCommand>,
+    commands: Vec<vibevalley_oar::SlashCommand>,
     config_reply: Arc<Mutex<ConfigReply>>,
     turns: Arc<Mutex<VecDeque<MockTurn>>>,
     log: Arc<Mutex<MockLog>>,
@@ -81,7 +81,7 @@ impl MockRuntime {
         Self::with_commands(id, turns, vec![])
     }
 
-    fn with_commands(id: &str, turns: Vec<MockTurn>, commands: Vec<vibevalley_runtime::oar::SlashCommand>) -> (Arc<Self>, Arc<Mutex<MockLog>>) {
+    fn with_commands(id: &str, turns: Vec<MockTurn>, commands: Vec<vibevalley_oar::SlashCommand>) -> (Arc<Self>, Arc<Mutex<MockLog>>) {
         let log = Arc::new(Mutex::new(MockLog::default()));
         let rt = Arc::new(Self {
             id: id.into(),
@@ -128,7 +128,7 @@ impl Runtime for MockRuntime {
         })
     }
 
-    fn list_models(&self) -> BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
         Box::pin(async {
             Ok(vec![
                 ModelInfo {
@@ -149,7 +149,7 @@ impl Runtime for MockRuntime {
         })
     }
 
-    fn open(&self, opts: SessionOptions) -> BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
         Box::pin(async move {
             self.log.lock().unwrap().opened.push(opts.clone());
             let vendor_id = opts.resume.clone().unwrap_or_else(|| "agy-vendor-1".into());
@@ -241,7 +241,7 @@ impl Session for MockSession {
         _arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-    ) -> BoxFuture<'a, vibevalley_runtime::oar::Result<ControlOutcome>> {
+    ) -> BoxFuture<'a, vibevalley_oar::Result<ControlOutcome>> {
         Box::pin(async move {
             Ok(ControlOutcome {
                 action,
@@ -291,7 +291,7 @@ impl Session for MockSession {
         rx
     }
 
-    fn prompt(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn prompt(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             let text = content
                 .iter()
@@ -535,7 +535,7 @@ impl Session for MockSession {
                     });
                     self.emit(EventKind::ToolImages {
                         id: "read-1".into(),
-                        images: vec![vibevalley_runtime::oar::ImageData {
+                        images: vec![vibevalley_oar::ImageData {
                             media_type: "image/png".into(),
                             data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4o6GBFTEMLQkAe3tLAfuiUfAAAAAASUVORK5CYII=".into(),
                         }],
@@ -581,18 +581,18 @@ impl Session for MockSession {
         })
     }
 
-    fn steer(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn steer(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().steers.push(content);
             Ok(())
         })
     }
 
-    fn queue(&self, _content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn queue(&self, _content: Vec<ContentBlock>) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
-    fn abort(&self) -> BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn abort(&self) -> BoxFuture<'_, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().aborts += 1;
             if let Some(tx) = self.abort_waiter.lock().unwrap().take() {
@@ -602,7 +602,7 @@ impl Session for MockSession {
         })
     }
 
-    fn respond_permission<'a>(&'a self, request_id: &'a str, decision: PermissionDecision) -> BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+    fn respond_permission<'a>(&'a self, request_id: &'a str, decision: PermissionDecision) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().permissions.push((request_id.into(), decision.clone()));
             if let Some((expected, tx)) = self.perm_waiter.lock().unwrap().take()
@@ -614,7 +614,7 @@ impl Session for MockSession {
         })
     }
 
-    fn respond_interaction<'a>(&'a self, request_id: &'a str, decision: InteractionDecision) -> BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+    fn respond_interaction<'a>(&'a self, request_id: &'a str, decision: InteractionDecision) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             self.log.lock().unwrap().interactions.push((request_id.into(), decision.clone()));
             if let Some((expected, tx)) = self.inter_waiter.lock().unwrap().take()
@@ -631,7 +631,7 @@ impl Session for MockSession {
         model: Option<&'a str>,
         effort: Option<&'a str>,
         permission_mode: Option<PermissionMode>,
-    ) -> BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+    ) -> BoxFuture<'a, vibevalley_oar::Result<()>> {
         Box::pin(async move {
             self.log
                 .lock()
@@ -640,11 +640,11 @@ impl Session for MockSession {
                 .push((model.map(String::from), effort.map(String::from), permission_mode));
             match self.config_reply.lock().unwrap().clone() {
                 ConfigReply::Applied => Ok(()),
-                ConfigReply::Unsupported => Err(vibevalley_runtime::oar::AgentError::Unsupported {
+                ConfigReply::Unsupported => Err(vibevalley_oar::AgentError::Unsupported {
                     option: "set_config".into(),
                     reason: "takes it at launch".into(),
                 }),
-                ConfigReply::Refused(why) => Err(vibevalley_runtime::oar::AgentError::Rejected(format!("set_model_failed: {why}"))),
+                ConfigReply::Refused(why) => Err(vibevalley_oar::AgentError::Rejected(format!("set_model_failed: {why}"))),
             }
         })
     }
@@ -660,7 +660,7 @@ impl Session for MockSession {
 fn start_with(home: &Path, runtime: Arc<MockRuntime>) -> App {
     let mut registry = Registry::new();
     registry.register(runtime);
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -672,7 +672,7 @@ fn start_with(home: &Path, runtime: Arc<MockRuntime>) -> App {
 }
 
 fn recv_timeout(rx: &mut tokio::sync::mpsc::Receiver<Value>, wait: Duration) -> Option<Value> {
-    vibevalley_runtime::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await })
+    vibevalley_kit::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await })
         .ok()
         .flatten()
 }
@@ -825,7 +825,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     }
 
     // Verify `afterSeq` filtering on a second `session.watch` subscription.
-    vibevalley_runtime::rt::block_on(server.test_internals().runtime.trajectory().flush_async(true));
+    vibevalley_kit::rt::block_on(server.test_internals().runtime.trajectory().flush_async(true));
     let all_page = call("session.event.list", json!({ "id": sid })).data.unwrap();
     let all_arr = all_page["events"].as_array().unwrap();
     assert!(all_arr.len() >= 3, "{all_page}");
@@ -922,7 +922,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     server.router().unsubscribe(sub);
 
     // 9. Restart server and verify persisted config + history + lazy resume on `session.send`!
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
     drop(server);
 
     let (rt2, log2) = MockRuntime::new(
@@ -954,7 +954,7 @@ fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_a
     assert_eq!(log2.lock().unwrap().opened[0].resume.as_deref(), Some("agy-vendor-1"));
     assert_eq!(log2.lock().unwrap().opened[0].permission_mode, PermissionMode::Bypass);
     reopened.router().unsubscribe(sub3);
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -971,7 +971,7 @@ fn workspace_plan_mode_multi_select_questions_commands_compaction_and_config_err
             MockTurn::ProposePlan { request_id: "plan-2".into() },
             MockTurn::AskToppings { request_id: "ask-1#0".into() },
         ],
-        vec![vibevalley_runtime::oar::SlashCommand {
+        vec![vibevalley_oar::SlashCommand {
             name: "deploy-check".into(),
             description: "Run the deploy checklist".into(),
             argument_hint: "<env>".into(),
@@ -1167,8 +1167,8 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     );
     let mut registry = Registry::new();
     registry.register(rt);
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let server = vibevalley_runtime::rt::block_on(create_app(Config {
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let server = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -1246,9 +1246,9 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
         crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.phase.is_working())
     });
 
-    let mut helper = vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
     assert_eq!(call("repo.create", json!({ "name": "farm" })).biz_code, 0);
     let issue = call("issue.create", json!({ "title": "parallel work", "repo": "farm", "agent": helper.id }))
         .data
@@ -1256,7 +1256,7 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     let issue_id = issue["id"].as_str().unwrap().to_string();
     assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
     let worker_sess = until("issue session starts alongside workspace session", || {
-        let issues = vibevalley_runtime::rt::block_on(server.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(server.test_internals().board.issues_async()).unwrap_or_default();
         crate::support::board_sessions(server.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(issue_id.as_str()))
@@ -1270,14 +1270,14 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     assert_eq!(wrong.biz_code, BizCode::SessionRefused.code());
 
     // Dismissing the workspace session emits `missing` to `session.watch`.
-    vibevalley_runtime::rt::block_on(server.test_internals().runtime.session_engine().dismiss_async(&sid)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().runtime.session_engine().dismiss_async(&sid)).unwrap();
     let miss = recv_until(&mut rx, "missing event after dismiss", |v| {
         v["kind"] == "missing" && v["session"] == sid.as_str()
     });
     assert_eq!(miss["session"], sid.as_str());
 
     server.router().unsubscribe(sub);
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
 }
 
 #[test]
@@ -1484,7 +1484,7 @@ fn workspace_session_swarm_watch_deltas_dedup_and_child_transcript() {
     assert_eq!(missing_sess.biz_code, BizCode::SessionNotFound.code());
 
     server.router().unsubscribe(sub);
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
 }
 
 #[test]
@@ -1526,7 +1526,7 @@ fn workspace_session_title_updates_dedup_and_persists_across_restart() {
     );
 
     server.router().unsubscribe(sub);
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
     drop(server);
 
     // Persisted title survives restart before the runtime is reopened.
@@ -1538,7 +1538,7 @@ fn workspace_session_title_updates_dedup_and_persists_across_restart() {
     assert_eq!(state2["kind"], "state");
     assert_eq!(state2["title"], "Refactor Workspace Titles");
     reopened.router().unsubscribe(sub2);
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -1642,7 +1642,7 @@ fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on
     assert!(switched_state["effort"].is_null(), "watch state retained stale effort: {switched_state}");
 
     server.router().unsubscribe(sub);
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
     drop(server);
 
     // Persisted workspace meta retains the cleared effort across restart.
@@ -1655,7 +1655,7 @@ fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on
     assert_eq!(state2["model"], "gemini-pro-orchestrator-neon");
     assert!(state2["effort"].is_null(), "persisted state retained stale effort: {state2}");
     reopened.router().unsubscribe(sub2);
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -1697,7 +1697,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     assert!(bundle.farm.view.plots.is_empty());
     assert!(bundle.farm.progress.as_ref().is_none_or(|p| p.agents.is_empty()));
     assert!(
-        vibevalley_runtime::rt::block_on(server.test_internals().agent.memory.list_async("antigravity"))
+        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_async("antigravity"))
             .unwrap()
             .is_empty()
     );
@@ -1707,7 +1707,7 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
 
     // Attach a ContextRef::Note binding dynamically to the User session and persist across restart.
     let binding = vibevalley_protocol::ContextRef::Note { id: "n-1".into() };
-    let attached_data = vibevalley_runtime::rt::block_on(server.test_internals().runtime.session_engine().attach_binding_async(
+    let attached_data = vibevalley_kit::rt::block_on(server.test_internals().runtime.session_engine().attach_binding_async(
         vibevalley_protocol::SessionBindingInput {
             id: sid.clone(),
             binding: binding.clone(),
@@ -1719,13 +1719,13 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     assert!(!crate::support::board_session(server.test_internals().board, &sid).unwrap().is_board_worker());
 
     // Binding persists across server restart; detaching removes it cleanly.
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
     drop(server);
     let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
     let reopened = start_with(home.path(), rt2);
     let persisted = crate::support::board_session(reopened.test_internals().board, &sid).unwrap();
     assert_eq!(persisted.bindings, vec![binding.clone()]);
-    let detached_data = vibevalley_runtime::rt::block_on(
+    let detached_data = vibevalley_kit::rt::block_on(
         reopened
             .test_internals()
             .runtime
@@ -1739,5 +1739,5 @@ fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
     let closed = reopened.router().call_as(Caller::User, "session.closeWorkspace", json!({ "id": sid }));
     assert_eq!(closed.biz_code, 0, "{}", closed.message);
     assert!(crate::support::board_session(reopened.test_internals().board, &sid).is_none());
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }

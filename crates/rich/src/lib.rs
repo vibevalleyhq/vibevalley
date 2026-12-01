@@ -14,7 +14,6 @@
 //!   [`VvChart`] (backed by `vibevalley-chart`), [`VvGenUi`] (backed by `vibevalley-genui`),
 //!   [`VvIcon`] (static reicon vector registry), and [`VvWhiteboard`].
 
-pub mod cache;
 pub mod canvas;
 pub mod chart;
 mod chart_hit;
@@ -46,7 +45,6 @@ pub mod wire;
 
 use nsh_core::element::Registry;
 
-pub use cache::CacheStats;
 pub use canvas::{
     ASYNC_CANVAS_BYTE_THRESHOLD, CanvasRenderError, RenderedCanvas, VvCanvas, VvCanvasElement, VvCanvasProps, canvas_cache_stats, clear_canvas_cache,
     render_canvas, should_offload_canvas, vv_canvas, vv_canvas_palette,
@@ -91,6 +89,7 @@ pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, Svg
 pub use theme::{
     AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, UiPalette, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme,
 };
+pub use vibevalley_kit::cache::CacheStats;
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
     VvWhiteboard, VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardElement, VvWhiteboardEvent, VvWhiteboardExportEvent,

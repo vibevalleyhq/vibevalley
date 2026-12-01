@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
+use vibevalley_oar::{Installation, Registry, Runtime};
 use vibevalley_protocol::{Deliverable, Issue, LOCAL_MACHINE_ID, Session};
-use vibevalley_runtime::oar::{Installation, Registry, Runtime};
 
 /// Execution modes for issue-bound helper sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +108,7 @@ pub struct Drive {
     pub env: Vec<(String, String)>,
     pub persona: Option<Persona>,
     pub effort: Option<String>,
-    pub mcp_servers: Vec<vibevalley_runtime::oar::McpServer>,
+    pub mcp_servers: Vec<vibevalley_oar::McpServer>,
     pub disallowed_tools: Vec<String>,
 }
 

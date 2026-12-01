@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::support::{execute_sql, inspect_db};
 use serde_json::json;
+use vibevalley_oar::Registry;
+use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_protocol::{MessageKind, Outcome};
-use vibevalley_runtime::oar::Registry;
-use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_server::runtime::MailboxStatus;
 use vibevalley_server::{App, Config, create_app};
 
@@ -57,9 +57,9 @@ fn launch(home: &Path, window: &str) -> (App, vibevalley_server::gateway::http::
             }
             Ok(vec![
                 Step::text(summary),
-                Step::Emit(vibevalley_runtime::oar::EventKind::TurnFinished {
-                    reason: vibevalley_runtime::oar::StopReason::Completed,
-                    usage: vibevalley_runtime::oar::Usage {
+                Step::Emit(vibevalley_oar::EventKind::TurnFinished {
+                    reason: vibevalley_oar::StopReason::Completed,
+                    usage: vibevalley_oar::Usage {
                         input_tokens: Some(12),
                         output_tokens: Some(4),
                         cost_usd: None,
@@ -69,7 +69,7 @@ fn launch(home: &Path, window: &str) -> (App, vibevalley_server::gateway::http::
             ])
         })),
     )));
-    let server = vibevalley_runtime::rt::block_on(create_app(Config {
+    let server = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -90,7 +90,7 @@ fn issue_thread(server: &App) -> (String, String) {
 }
 
 fn count_notes(server: &App, thread: &str, summary: &str) -> usize {
-    vibevalley_runtime::rt::block_on(server.test_internals().channel.history_async(thread, None, None))
+    vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(thread, None, None))
         .unwrap()
         .iter()
         .filter(|m| m.kind == MessageKind::Report && m.text == summary)
@@ -98,7 +98,7 @@ fn count_notes(server: &App, thread: &str, summary: &str) -> usize {
 }
 
 fn reply_id(server: &App, thread: &str, key: &str) -> String {
-    let messages = vibevalley_runtime::rt::block_on(server.test_internals().channel.history_async(thread, None, None)).unwrap();
+    let messages = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(thread, None, None)).unwrap();
     let mut matches = messages.iter().filter(|m| m.send_key.as_deref() == Some(key));
     let id = matches.next().expect("reply persisted").id.clone();
     assert!(matches.next().is_none(), "duplicate chat reply: {key}");
@@ -137,35 +137,30 @@ fn regression_replies_and_reports_across_process_exit() {
         let url = listener.url();
         if window == "message" {
             call(&url, "repo.create", json!({"name":"demo"}));
-            let mut profile = vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+            let mut profile = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
             profile.runtime = "scripted".into();
             profile.name = "Worker".into();
-            vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.save_async(profile)).unwrap();
+            vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(profile)).unwrap();
             let issue = call(&url, "issue.create", json!({"title":"Write a file","repo":"demo","agent":"Worker"}));
             call(&url, "issue.status.update", json!({"id": issue["id"],"status":"todo"}));
             let (issue, thread) = issue_thread(&server);
             until(&server, "first report", || (count_notes(&server, &thread, "initial") == 1).then_some(()));
             // Hold the issue dispatcher before accepting the next chat write, leaving its delivery pending in SQLite.
-            vibevalley_runtime::rt::block_on(server.test_internals().issue_chat.close_async());
+            vibevalley_kit::rt::block_on(server.test_internals().issue_chat.close_async());
             comment(&url, &issue, FOLLOW_UP);
             assert!(
-                vibevalley_runtime::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
+                vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
                     .unwrap()
                     .iter()
                     .any(|m| m.send_key.as_deref() == Some(FOLLOW_UP))
             );
-            assert_eq!(
-                vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(&issue))
-                    .unwrap()
-                    .len(),
-                1
-            );
+            assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 1);
             std::process::exit(81);
         }
         let (issue, thread) = issue_thread(&server);
         if matches!(window.as_str(), "report" | "posted") {
             let run = until(&server, "settled reply", || {
-                vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(&issue))
+                vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue))
                     .unwrap()
                     .into_iter()
                     .find(|r| r.summary == FOLLOW_UP)
@@ -173,7 +168,7 @@ fn regression_replies_and_reports_across_process_exit() {
             assert_eq!(run.outcome, Some(Outcome::Completed));
             let request = reply_id(&server, &thread, FOLLOW_UP);
             assert!(run.heard.contains(&request));
-            let entries = vibevalley_runtime::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&run.session)).unwrap();
+            let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&run.session)).unwrap();
             let sub = entries
                 .iter()
                 .find(|m| m.source_message_id.as_deref() == Some(request.as_str()))
@@ -181,7 +176,7 @@ fn regression_replies_and_reports_across_process_exit() {
             assert_eq!(sub.status, MailboxStatus::Done);
             assert_eq!(sub.result.as_deref(), Some(run.id.as_str()));
             let mut db = inspect_db(&Path::new(&home).join("server.db"));
-            let unsettled_reports: i64 = vibevalley_runtime::rt::block_on(
+            let unsettled_reports: i64 = vibevalley_kit::rt::block_on(
                 sqlx::query_scalar("SELECT COUNT(*) FROM outbox_item WHERE topic = 'work.session.reported' AND status != 'done'").fetch_one(&mut db),
             )
             .unwrap();
@@ -198,12 +193,7 @@ fn regression_replies_and_reports_across_process_exit() {
         assert_eq!(window, "git");
         until(&server, "replayed report", || (count_notes(&server, &thread, FOLLOW_UP) == 1).then_some(()));
         comment(&url, &issue, FOLLOW_UP);
-        assert_eq!(
-            vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(&issue))
-                .unwrap()
-                .len(),
-            2
-        );
+        assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 2);
         comment(&url, &issue, UNKNOWN);
         until(&server, "scripted helper exits after the Git commit", || None::<()>);
     }
@@ -234,7 +224,7 @@ fn regression_replies_and_reports_across_process_exit() {
         "CREATE TRIGGER hold_recovery_ins BEFORE INSERT ON session_run WHEN NEW.needs_reconciliation=1 BEGIN SELECT RAISE(ABORT,'recovery held'); END;
          CREATE TRIGGER hold_recovery_upd BEFORE UPDATE ON session_run WHEN NEW.needs_reconciliation=1 BEGIN SELECT RAISE(ABORT,'recovery held'); END;",
     );
-    let failed = vibevalley_runtime::rt::block_on(create_app(Config {
+    let failed = vibevalley_kit::rt::block_on(create_app(Config {
         probe_runtimes: false,
         tick_crons: false,
         link_previews: false,
@@ -250,7 +240,7 @@ fn regression_replies_and_reports_across_process_exit() {
         comment(&url, &issue, text);
         reply_id(&server, &thread, text);
     }
-    let runs = vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap();
+    let runs = vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap();
     assert_eq!(runs.len(), 3);
     assert_eq!(runs[2].outcome, Some(Outcome::Interrupted));
     let wire = call(&url, "issue.run.list", json!({"id":issue}));
@@ -275,7 +265,7 @@ fn regression_replies_and_reports_across_process_exit() {
 
     let request = reply_id(&server, &thread, UNKNOWN);
     assert!(runs[2].heard.contains(&request));
-    let entries = vibevalley_runtime::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&runs[2].session)).unwrap();
+    let entries = vibevalley_kit::rt::block_on(server.test_internals().runtime.mailbox_entries_async(&runs[2].session)).unwrap();
     let unknown = entries
         .iter()
         .find(|m| m.source_message_id.as_deref() == Some(request.as_str()))
@@ -284,7 +274,7 @@ fn regression_replies_and_reports_across_process_exit() {
     assert_eq!(unknown.result.as_deref(), Some(runs[2].id.as_str()));
     assert_eq!(count_notes(&server, &thread, FOLLOW_UP), 1);
     assert_eq!(count_notes(&server, &thread, UNKNOWN), 0);
-    let history = vibevalley_runtime::rt::block_on(server.test_internals().channel.history_async(&thread, None, None)).unwrap();
+    let history = vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None)).unwrap();
     let confirmed = history.iter().find(|m| m.kind == MessageKind::Report && m.text == FOLLOW_UP).unwrap();
     assert_eq!(confirmed.spent.as_ref().map(|s| s.tokens), Some(16));
     assert!(runs[2].spent.is_none(), "interrupted before its receipt");
@@ -298,5 +288,5 @@ fn regression_replies_and_reports_across_process_exit() {
     for summary in [FOLLOW_UP, UNKNOWN] {
         assert_eq!(git_log.lines().filter(|s| *s == summary).count(), 1);
     }
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
 }

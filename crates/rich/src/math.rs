@@ -8,6 +8,7 @@
 //! exact intrinsic dimensions and zero remounting of sibling components.
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::element::Painter;
@@ -16,8 +17,8 @@ use nsh_core::{Point, Points, SvgPaint};
 use ratex_font::FontId;
 use ratex_layout::{LayoutOptions, layout, to_display_list, validate_layout};
 use ratex_types::{Color as TexColor, DisplayItem, DisplayList, MathStyle, PathCommand};
+use vibevalley_kit::cache::{LruCache, hash_str};
 
-use crate::cache::{LruCache, hash_str};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 
 /// Math axis height above baseline in ems (KaTeX's 0.25), used to center inline formulas on x-height.
@@ -57,7 +58,7 @@ struct FormulaKey {
 
 fn formula_cache() -> &'static Mutex<LruCache<FormulaKey, Option<Arc<DisplayList>>>> {
     static CACHE: OnceLock<Mutex<LruCache<FormulaKey, Option<Arc<DisplayList>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(FORMULA_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(FORMULA_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 fn formula_hash(tex: &str, display: bool) -> u64 {

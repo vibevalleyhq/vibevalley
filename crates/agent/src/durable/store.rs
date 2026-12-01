@@ -10,8 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::storage::{
-    BoxFuture, DbTx, JsonlOptions, JsonlStorage, MemoryStorage, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp,
-    WriteOutcome,
+    BoxFuture, DbTx, JsonlOptions, JsonlStorage, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
 };
 use super::telemetry::{NoopTelemetrySink, TelemetryEvent, TelemetrySink};
 use super::{CommitStats, Document, DocumentEvent, Error, Result};
@@ -91,24 +90,12 @@ impl Store {
         Ok(Self::from_backend(Arc::new(SeaOrmStorage::sqlite_memory().await?)))
     }
 
-    pub fn memory() -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(MemoryStorage::new())))
-    }
-
-    pub fn memory_with_clock(clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(MemoryStorage::with_clock(clock))))
-    }
-
     pub fn jsonl(dir: &Path) -> Result<Self> {
         Ok(Self::from_backend(Arc::new(JsonlStorage::open(dir)?)))
     }
 
     pub fn jsonl_with_options(dir: &Path, opts: JsonlOptions) -> Result<Self> {
         Ok(Self::from_backend(Arc::new(JsonlStorage::open_with_options(dir, opts)?)))
-    }
-
-    pub fn jsonl_with_clock(dir: &Path, opts: JsonlOptions, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
-        Ok(Self::from_backend(Arc::new(JsonlStorage::open_with_clock(dir, opts, clock)?)))
     }
 
     pub fn jsonl_read_only(dir: &Path) -> Result<Self> {

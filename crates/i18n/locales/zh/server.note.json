@@ -1,7 +1,6 @@
 {
   "noTitle": "笔记要有个标题",
   "longTitle": "标题太长了，最多 {max} 个字",
-  "badKind": "认不得 {kind} 这种笔记，只认 {kinds}",
   "missing": "没有 {id} 这篇笔记",
   "noVersion": "「{title}」没有第 {version} 稿，最新是第 {latest} 稿",
   "made": "做了「{title}」",

@@ -168,7 +168,7 @@ impl ActorKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum AgentRole {
     #[serde(rename = "orchestrator")]

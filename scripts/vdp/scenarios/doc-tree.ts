@@ -1,11 +1,7 @@
-import { z } from "zod";
-
-import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "../dsl.ts";
+import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "@vibevalley/vdp";
 
 // #330 the block tree on the real app: nested bulleted and numbered lists, a todo with sub-todos, a toggle with
 // children and two columns, each child one indent step in, in both themes.
-
-const CreatedNoteSchema = z.object({ id: z.string().min(1), seq: z.number().int().min(0) });
 
 const TREE_DOC = {
   version: 1,
@@ -100,7 +96,7 @@ export const docTreeScenario = defineScenario({
   description:
     "Doc block tree (#330): nested bulleted and numbered lists, todo with sub-todos, toggle with children and two columns, one indent step per level, numbers from Rust",
   async run(v) {
-    const note = await v.rpc("note.create", { title: "Release checklist", noteType: "doc", content: JSON.stringify(TREE_DOC, null, 2) }, CreatedNoteSchema);
+    const note = await v.rpc("note.create", { title: "Release checklist", noteType: "doc", content: JSON.stringify(TREE_DOC, null, 2) });
     await v.resize(1180, 960);
 
     for (const theme of ["light", "dark"] as const) {

@@ -4,10 +4,9 @@ use std::sync::Arc;
 
 use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-use vibevalley_protocol::{Millis, RemoteDeviceSummary, RemotePlatform};
+use vibevalley_protocol::{Millis, RemoteDeviceSummary};
 
 use super::with_write_tx;
-use crate::db::column::{db_word, read_db_word};
 use crate::db::entity::remote_device;
 use crate::db::{Database, DbResult};
 
@@ -15,7 +14,7 @@ fn summary_from_model(row: remote_device::Model) -> RemoteDeviceSummary {
     RemoteDeviceSummary {
         id: row.id,
         name: row.name,
-        platform: read_db_word(row.platform).unwrap_or(RemotePlatform::Other),
+        platform: row.platform.into(),
         scope: row.scope,
         created_at: row.created_at,
         last_seen_at: row.last_seen_at,
@@ -34,11 +33,10 @@ impl RemoteService {
     }
 
     pub(crate) async fn insert_device(&self, device: &RemoteDeviceSummary, token_hash: &str) -> DbResult<()> {
-        let platform = db_word(&device.platform)?;
         remote_device::ActiveModel {
             id: Set(device.id.clone()),
             name: Set(device.name.clone()),
-            platform: Set(platform),
+            platform: Set(device.platform.into()),
             token_hash: Set(token_hash.to_owned()),
             scope: Set(device.scope.clone()),
             created_at: Set(device.created_at),

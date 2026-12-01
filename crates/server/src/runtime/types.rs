@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use vibevalley_oar::PermissionMode;
 use vibevalley_protocol::{ApiError, Outcome};
-use vibevalley_runtime::oar::PermissionMode;
 
 use crate::service::DbError;
 
@@ -10,9 +10,9 @@ use crate::service::DbError;
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
     #[error("durable: {0}")]
-    Durable(#[from] vibevalley_runtime::agent::durable::Error),
+    Durable(#[from] vibevalley_agent::durable::Error),
     #[error("agent: {0}")]
-    Agent(#[from] vibevalley_runtime::oar::AgentError),
+    Agent(#[from] vibevalley_oar::AgentError),
     #[error("store: {0}")]
     Store(#[from] DbError),
     #[error("{0}")]
@@ -79,7 +79,7 @@ pub enum Step {
     /// Words sent to the agent (`asked`), with the attachment ids of the images sent along.
     Asked { text: String, attachments: Vec<String> },
     /// What the agent did.
-    Agent(vibevalley_runtime::oar::Event),
+    Agent(vibevalley_oar::Event),
     /// Images a finished tool call `call` (of the agent at `from`) returned, kept as attachments.
     ToolImages {
         call: String,

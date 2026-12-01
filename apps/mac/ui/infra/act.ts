@@ -1,17 +1,10 @@
 import { t } from "@vibevalley/i18n";
-import { VibeValleyApiError } from "@vibevalley/protocol";
+import { type Act, createActCore } from "@vibevalley/protocol/ui";
 
-import { faultOf, reasonOf } from "./api";
-import type { Submission } from "./form";
-import { type Accessor, createSignal } from "./solid";
+import { createSignal } from "./solid";
 import { linkIn, useRegistry } from "./state/atom";
 
-export interface Act {
-  readonly busy: Accessor<boolean>;
-  /** The result, or undefined once it was refused and said so. */
-  readonly run: <T>(f: () => Promise<T>) => Promise<T | undefined>;
-  readonly attempt: <T>(f: () => Promise<T>) => Promise<Submission<T>>;
-}
+export type { Act };
 
 let defaultReporter: (reason: string) => void = () => {};
 
@@ -25,33 +18,12 @@ export function createAct(say: (reason: string) => void = (reason) => defaultRep
   const registry = useRegistry();
   // A count, not a flag: of two runs at once, the first to end does not clear the other's busy.
   const [running, setRunning] = createSignal(0);
-  const attempt = async <T>(f: () => Promise<T>): Promise<Submission<T>> => {
-    if (linkIn(registry) === "lost") {
-      const message = t("web.base.intent.offline");
-      say(message);
-      return { kind: "rejected", message };
-    }
-    setRunning((n) => n + 1);
-    try {
-      return { kind: "accepted", receipt: await f() };
-    } catch (error) {
-      const message = reasonOf(error);
-      say(message);
-      const fault = faultOf(error);
-      return error instanceof VibeValleyApiError &&
-        ((error.tag !== undefined && error.tag !== "InternalError" && error.tag !== "BadGateway") || [400, 401, 403, 404, 409, 422].includes(error.status))
-        ? { kind: "rejected", message: fault.reason }
-        : { kind: "unknown", message: t("web.base.form.deliveryUnknown") };
-    } finally {
-      setRunning((n) => n - 1);
-    }
-  };
-  return {
+  return createActCore({
+    trackRunning: (delta) => setRunning((n) => n + delta),
     busy: () => running() > 0,
-    attempt,
-    run: async (f) => {
-      const result = await attempt(f);
-      return result.kind === "accepted" ? result.receipt : undefined;
-    },
-  };
+    isOffline: () => linkIn(registry) === "lost",
+    say,
+    offlineMessage: t("web.base.intent.offline"),
+    unknownMessage: t("web.base.form.deliveryUnknown"),
+  });
 }

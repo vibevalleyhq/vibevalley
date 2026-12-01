@@ -1793,6 +1793,86 @@ function statusComparison(node: AstNode, op: string, context: Context): { subjec
   return { subject: context.sourceCode.getText(other), word: lit.value };
 }
 
+function jsxAttrValueKey(attr: ESTree.JSXAttribute, context: Context): string | undefined {
+  if (!attr.value) return undefined;
+  if (attr.value.type === "Literal" && typeof attr.value.value === "string") return JSON.stringify(attr.value.value);
+  if (attr.value.type === "JSXExpressionContainer") {
+    const expr = attr.value.expression;
+    if (expr.type === "Literal" && typeof expr.value === "string") return JSON.stringify(expr.value);
+    return context.sourceCode.getText(expr).replaceAll(/\s+/gu, " ").trim();
+  }
+  return undefined;
+}
+
+function findJsxAttr(el: ESTree.JSXOpeningElement, names: readonly string[]): ESTree.JSXAttribute | undefined {
+  for (const attr of el.attributes) {
+    if (attr.type === "JSXAttribute" && attr.name.type === "JSXIdentifier" && names.includes(attr.name.name)) return attr;
+  }
+  return undefined;
+}
+
+const vdpAnchorNoOnPress = defineRule({
+  meta: {
+    messages: {
+      noOnPress: says(
+        "`<VdpAnchor>` must not carry its own `onPress` handler (it duplicates and can drift from the real control's `onPress`)",
+        "use an interactive design primitive (`<Button>`, `<Pressable>`, `<IconButton>`, etc.) with `testID` so VDP invokes the component's own `onPress`",
+        "apps/mac/ui/design/layout.tsx",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (jsxOpeningTagName(node) !== "VdpAnchor") return;
+        const onPressAttr = findJsxAttr(node, ["onPress"]);
+        if (onPressAttr) context.report({ node: onPressAttr, messageId: "noOnPress" });
+      },
+    };
+  },
+});
+
+const vdpAnchorNoDuplicateTestId = defineRule({
+  meta: {
+    messages: {
+      duplicate: says(
+        "`<VdpAnchor testId={{id}}>` duplicates a parent or sibling element's `testID`",
+        "remove the redundant `<VdpAnchor>` and rely on the interactive/region primitive (`<Button>`, `<Pressable>`, `<Scroll>`, `<Slider>`, etc.) to register its `testID`",
+        "apps/mac/ui/design/layout.tsx",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (jsxOpeningTagName(node) !== "VdpAnchor") return;
+        const anchorAttr = findJsxAttr(node, ["testId", "testID"]);
+        const anchorKey = anchorAttr ? jsxAttrValueKey(anchorAttr, context) : undefined;
+        if (!anchorAttr || !anchorKey) return;
+
+        const jsxEl = node.parent;
+        const container = jsxEl.type === "JSXElement" ? jsxEl.parent : undefined;
+        if (container?.type === "JSXElement") {
+          const parentAttr = findJsxAttr(container.openingElement, ["testID", "testid", "triggerTestId", "toggleTestID"]);
+          if (parentAttr && jsxAttrValueKey(parentAttr, context) === anchorKey) {
+            context.report({ node: anchorAttr, messageId: "duplicate", data: { id: anchorKey } });
+            return;
+          }
+        }
+        const siblings = container?.type === "JSXElement" || container?.type === "JSXFragment" ? container.children : [];
+        for (const child of siblings) {
+          if (child === jsxEl || child.type !== "JSXElement") continue;
+          const sibAttr = findJsxAttr(child.openingElement, ["testID", "testid", "triggerTestId", "toggleTestID"]);
+          if (sibAttr && jsxAttrValueKey(sibAttr, context) === anchorKey) {
+            context.report({ node: anchorAttr, messageId: "duplicate", data: { id: anchorKey } });
+            return;
+          }
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "vibevalley" },
   rules: {
@@ -1827,5 +1907,7 @@ export default definePlugin({
     "icon-button-needs-tooltip": iconButtonNeedsTooltip,
     "no-bridge-stringify-boomerang": noBridgeStringifyBoomerang,
     "no-hardcoded-closed-statuses": noHardcodedClosedStatuses,
+    "vdp-anchor-no-onpress": vdpAnchorNoOnPress,
+    "vdp-anchor-no-duplicate-testid": vdpAnchorNoDuplicateTestId,
   },
 });

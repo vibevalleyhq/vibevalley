@@ -152,8 +152,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use vibevalley_oar::Registry;
     use vibevalley_protocol::{IssueStatus, Locale};
-    use vibevalley_runtime::oar::Registry;
 
     use crate::context::{Context, Http, LiveState, Outbox, StateFeed, TaskGroup};
     use crate::issue::{Board, BoardConfig, NewIssue};
@@ -170,7 +170,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             http.clone(),
             http,
         ));

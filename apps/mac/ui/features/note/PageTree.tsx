@@ -6,6 +6,7 @@ import { type Note, NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/p
 
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
@@ -248,11 +249,7 @@ export function PageTree(props: PageTreeProps) {
         >
           <Each of={NOTE_TYPES} key={(nt) => nt}>
             {(nt) => (
-              <MenuItem
-                testID={`page-tree-add-root-${nt()}`}
-                onSelect={() => createPage(nt())}
-                class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
-              >
+              <MenuItem testID={`page-tree-add-root-${nt()}`} onSelect={() => createPage(nt())} class={menuRowClass}>
                 <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
               </MenuItem>
@@ -447,7 +444,7 @@ function PageTreeRow(props: {
           <Submenu
             offset={4}
             trigger={
-              <View testID={`page-tree-add-child-${props.row.note.id}`} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover">
+              <View testID={`page-tree-add-child-${props.row.note.id}`} class={menuRowClass}>
                 <Icon name="add" size={13} tone="muted" />
                 <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.newChild")}</Text>
                 <Icon name="expand" size={10} tone="muted" />
@@ -460,7 +457,7 @@ function PageTreeRow(props: {
                   testID={`page-tree-add-child-${props.row.note.id}-${nt()}`}
                   disabled={props.busy}
                   onSelect={() => props.onCreateChild(props.row.note.id, nt())}
-                  class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                  class={menuRowClass}
                 >
                   <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
@@ -474,7 +471,7 @@ function PageTreeRow(props: {
               testID={`page-tree-move-root-${props.row.note.id}`}
               disabled={props.busy}
               onSelect={() => props.onMoveToRoot(props.row.note.id)}
-              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+              class={menuRowClass}
             >
               <Icon name="back" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveToRoot")}</Text>
@@ -485,7 +482,7 @@ function PageTreeRow(props: {
             <Submenu
               offset={4}
               trigger={
-                <View testID={`page-tree-reparent-${props.row.note.id}`} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover">
+                <View testID={`page-tree-reparent-${props.row.note.id}`} class={menuRowClass}>
                   <Icon name="indent" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.title")}</Text>
                   <Icon name="expand" size={10} tone="muted" />
@@ -498,7 +495,7 @@ function PageTreeRow(props: {
                     testID={`page-tree-reparent-${props.row.note.id}-${cand().id}`}
                     disabled={props.busy}
                     onSelect={() => props.onMoveUnder(props.row.note.id, cand().id)}
-                    class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                    class={menuRowClass}
                   >
                     <Icon name={noteIcon(cand())} size={12} tone="muted" />
                     <Text class="min-w-0 flex-1 truncate text-xs text-ink">{cand().title}</Text>
@@ -516,7 +513,7 @@ function PageTreeRow(props: {
                   testID={`page-tree-move-up-${props.row.note.id}`}
                   disabled={props.busy}
                   onSelect={() => props.onReorder(props.row, -1)}
-                  class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                  class={menuRowClass}
                 >
                   <Icon name="moveUp" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.prev")}</Text>
@@ -527,7 +524,7 @@ function PageTreeRow(props: {
                   testID={`page-tree-move-down-${props.row.note.id}`}
                   disabled={props.busy}
                   onSelect={() => props.onReorder(props.row, 1)}
-                  class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                  class={menuRowClass}
                 >
                   <Icon name="moveDown" size={13} tone="muted" />
                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.next")}</Text>

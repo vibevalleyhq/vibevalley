@@ -13,6 +13,28 @@ export function ago(at: number, now: number) {
   return t("web.base.time.daysAgo", { d: Math.floor(s / 86400) });
 }
 
+export function since(at: number, now: number) {
+  const minutes = Math.max(0, (now - at) / 60_000);
+  if (minutes < 2) return t("web.base.time.justNow");
+  if (minutes < 60) return t("web.base.time.minutesAgo", { m: Math.round(minutes) });
+  const hours = minutes / 60;
+  if (hours < 24) return t("web.base.time.hoursAgo", { h: Math.round(hours) });
+  const days = hours / 24;
+  if (days < 45) return t("web.base.time.daysAgo", { d: Math.round(days) });
+  if (days < 365) return t("web.base.time.monthsAgo", { m: Math.round(days / 30) });
+  return t("web.base.time.yearsAgo", { y: (days / 365).toFixed(1) });
+}
+
+export function formatDurationMs(ms: number | undefined): string | undefined {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
+  if (ms < 1_000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`;
+  const totalSeconds = Math.floor(ms / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}m ${seconds}s`;
+}
+
 export function tookText(ms: number) {
   const s = Math.round(ms / 1000);
   if (s < 60) return t("web.base.time.seconds", { s });
@@ -72,9 +94,6 @@ export const big = (n: number, digits: number) => t("web.base.big", { n: current
 
 export const spentText = (spent: Spent) =>
   [...(spent.cny !== undefined ? [t("web.base.money.about", { yuan: yuan(spent.cny) })] : []), `${wan(spent.tokens)} token`].join(" · ");
-
-/** What a thrown or rejected value says: an Error's message, anything else as text. */
-export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. */
 export function roughSpanText(ms: number) {

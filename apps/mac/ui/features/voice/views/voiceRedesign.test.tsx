@@ -14,7 +14,7 @@ async function mountVoiceSettings(
   const locale = options.locale ?? "en";
   setLocale(locale);
   const fake = fakeHost(scenarios.typical, {
-    route: options.route ?? "/settings/models/voice",
+    route: options.route ?? "/settings/voice",
     locale,
     ...(options.motion ? { motion: options.motion } : {}),
   });

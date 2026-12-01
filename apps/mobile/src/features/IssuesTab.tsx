@@ -6,6 +6,7 @@ import {
   ISSUE_SCOPE_STATUSES,
   ISSUE_STATUS_TONES,
   IssueScopeValues,
+  newSendKey,
   type DeliveryReceipt,
   type Issue,
   type IssueScope,
@@ -17,7 +18,9 @@ import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
 import { EmptyPanel, FieldInput, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, useTimeout, type TagTone } from "../design/ui";
 import { WidgetMarkdownText } from "../design/WidgetCard";
-import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
+import { createAct } from "../infra/act";
+import { createMobileIssueStatusIntents } from "../infra/intent";
+import { hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 
 const FILTERS = IssueScopeValues;
 
@@ -76,8 +79,16 @@ export function IssuesTab(props: {
   const filter = signal<IssueScope>("all");
   const searchQuery = signal("");
   const commentDrafts = signal<Readonly<Record<string, string>>>({});
-  const busy = signal(false);
   const actionError = signal<string | undefined>(undefined);
+  const act = createAct({
+    isOffline: () => props.session.connectionState() !== "connected",
+    say: (msg) => {
+      actionError.set(msg);
+      hapticNotification("error");
+    },
+  });
+  const busy = act.busy;
+  const statusIntents = createMobileIssueStatusIntents(() => props.session);
   const copiedIssueId = signal<string | undefined>(undefined);
   const resetCopied = useTimeout();
   const isDual = computed(() => props.layout().mode === "dual_pane");
@@ -138,55 +149,42 @@ export function IssuesTab(props: {
 
   const updateStatus = async (issueId: string, status: IssueStatus) => {
     if (untracked(busy)) return;
-    busy.set(true);
     actionError.set(undefined);
-    try {
-      await props.session.api.issue.status.update({ id: issueId, status });
+    await act.run(async () => {
+      const end = await statusIntents.send({ id: issueId, status }).done;
+      if (end?.phase === "failed") {
+        statusIntents.drop(end.key);
+        actionError.set(end.fault.reason);
+        hapticNotification("error");
+        return;
+      }
       hapticImpact("light");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      busy.set(false);
-    }
+    });
   };
 
   const submitReview = async (issueId: string, pass: boolean) => {
     if (untracked(busy)) return;
-    busy.set(true);
     actionError.set(undefined);
-    try {
+    await act.run(async () => {
       const notes = (untracked(commentDrafts)[issueId] ?? "").trim();
       const payload = notes ? { id: issueId, pass, text: notes } : { id: issueId, pass };
       await props.session.api.issue.review(payload);
       if (notes) setCommentDraft(issueId, "");
       hapticNotification(pass ? "success" : "warning");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      busy.set(false);
-    }
+    });
   };
 
   const submitComment = async (issueId: string) => {
     const text = (untracked(commentDrafts)[issueId] ?? "").trim();
     if (text === "" || untracked(busy)) return;
     setCommentDraft(issueId, "");
-    busy.set(true);
     actionError.set(undefined);
-    const rollback = (message: string) => {
-      actionError.set(message);
-      hapticNotification("error");
-      if ((untracked(commentDrafts)[issueId] ?? "") === "") setCommentDraft(issueId, text);
-    };
-    try {
-      await props.session.api.issue.comment.create({ id: issueId, text });
+    const sendKey = newSendKey();
+    const res = await act.attempt(() => props.session.api.issue.comment.create({ id: issueId, text, sendKey }));
+    if (res.kind === "accepted") {
       hapticImpact("light");
-    } catch (err: unknown) {
-      rollback(errorMessage(err));
-    } finally {
-      busy.set(false);
+    } else if ((untracked(commentDrafts)[issueId] ?? "") === "") {
+      setCommentDraft(issueId, text);
     }
   };
 

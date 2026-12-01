@@ -92,7 +92,7 @@ function mountProviderHost(route: string, locale: "en" | "zh", initial?: Provide
 }
 
 test("ModelProvidersPage lists unconfigured providers compactly, connects deepseek, and persists a second connection", async () => {
-  const { fake, getCurrent } = mountProviderHost("/settings/models/providers", "en");
+  const { fake, getCurrent } = mountProviderHost("/settings/providers", "en");
 
   const app = await open("../../app/main.tsx", {
     width: 1200,

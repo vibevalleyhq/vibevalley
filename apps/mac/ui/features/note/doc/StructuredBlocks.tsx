@@ -64,7 +64,7 @@ type ColumnsBlockData = Extract<DocBlock, { type: "columns" }>;
 type PageBreakBlockData = Extract<DocBlock, { type: "pageBreak" }>;
 
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
-const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+import { menuRowClass } from "../../../design/MenuRow";
 
 export function ToggleBlockView(props: {
   readonly block: ToggleBlockData;
@@ -311,7 +311,7 @@ export function CodeBlockView(props: {
         >
           <Each of={CODE_LANGUAGES} key={(lang) => lang}>
             {(lang) => (
-              <MenuItem onSelect={() => props.onUpdate({ ...props.block, language: lang() })} class={menuItemClass}>
+              <MenuItem onSelect={() => props.onUpdate({ ...props.block, language: lang() })} class={menuRowClass}>
                 <Text class="min-w-0 flex-1 font-mono text-xs text-ink">{lang()}</Text>
                 <If when={(props.block.language || "plaintext") === lang()}>
                   <Icon name="check" size={12} tone="accent" />
@@ -593,7 +593,7 @@ export function TableBlockView(props: {
                       <MenuItem
                         testID={`doc-table-align-${props.block.id}-${colIdx()}`}
                         onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
-                        class={menuItemClass}
+                        class={menuRowClass}
                       >
                         <Icon name="indent" size={12} tone="muted" />
                         <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
@@ -601,7 +601,7 @@ export function TableBlockView(props: {
                       <MenuItem
                         testID={`doc-table-ins-col-left-${props.block.id}-${colIdx()}`}
                         onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx()))}
-                        class={menuItemClass}
+                        class={menuRowClass}
                       >
                         <Icon name="add" size={12} tone="muted" />
                         <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addCol"))}</Text>
@@ -609,7 +609,7 @@ export function TableBlockView(props: {
                       <MenuItem
                         testID={`doc-table-ins-col-${props.block.id}-${colIdx()}`}
                         onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
-                        class={menuItemClass}
+                        class={menuRowClass}
                       >
                         <Icon name="add" size={12} tone="muted" />
                         <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
@@ -618,7 +618,7 @@ export function TableBlockView(props: {
                         <MenuItem
                           testID={`doc-table-col-left-${props.block.id}-${colIdx()}`}
                           onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() - 1))}
-                          class={menuItemClass}
+                          class={menuRowClass}
                         >
                           <Icon name="previous" size={12} tone="muted" />
                           <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColLeft")}</Text>
@@ -628,17 +628,17 @@ export function TableBlockView(props: {
                         <MenuItem
                           testID={`doc-table-col-right-${props.block.id}-${colIdx()}`}
                           onSelect={() => props.onUpdate(moveTableColumn(props.block, colIdx(), colIdx() + 1))}
-                          class={menuItemClass}
+                          class={menuRowClass}
                         >
                           <Icon name="next" size={12} tone="muted" />
                           <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableMoveColRight")}</Text>
                         </MenuItem>
                       </If>
-                      <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) + 48)} class={menuItemClass}>
+                      <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) + 48)} class={menuRowClass}>
                         <Icon name="enlarge" size={12} tone="muted" />
                         <Text class="min-w-0 flex-1 text-xs text-ink">+48px</Text>
                       </MenuItem>
-                      <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) - 48)} class={menuItemClass}>
+                      <MenuItem onSelect={() => setColumnWidth(colIdx(), colWidthOf(colIdx()) - 48)} class={menuRowClass}>
                         <Icon name="minus" size={12} tone="muted" />
                         <Text class="min-w-0 flex-1 text-xs text-ink">-48px</Text>
                       </MenuItem>
@@ -763,7 +763,7 @@ export function TableBlockView(props: {
                                 props.onUpdate(insertTableRowAt(props.block, rowIdx()));
                                 focusCell(rowIdx(), colIdx());
                               }}
-                              class={menuItemClass}
+                              class={menuRowClass}
                             >
                               <Icon name="add" size={12} tone="muted" />
                               <Text class="min-w-0 flex-1 text-xs text-ink">{stripLeadingPlus(t("web.note.doc.addRow"))}</Text>
@@ -775,7 +775,7 @@ export function TableBlockView(props: {
                                 props.onUpdate(insertTableRowAt(props.block, targetRow));
                                 focusCell(targetRow, colIdx());
                               }}
-                              class={menuItemClass}
+                              class={menuRowClass}
                             >
                               <Icon name="add" size={12} tone="muted" />
                               <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertRowBelow")}</Text>
@@ -784,7 +784,7 @@ export function TableBlockView(props: {
                               <MenuItem
                                 testID={`doc-table-row-up-${props.block.id}-${rowIdx()}`}
                                 onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() - 1))}
-                                class={menuItemClass}
+                                class={menuRowClass}
                               >
                                 <Icon name="moveUp" size={12} tone="muted" />
                                 <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveUp")}</Text>
@@ -794,7 +794,7 @@ export function TableBlockView(props: {
                               <MenuItem
                                 testID={`doc-table-row-down-${props.block.id}-${rowIdx()}`}
                                 onSelect={() => props.onUpdate(moveTableRow(props.block, rowIdx(), rowIdx() + 1))}
-                                class={menuItemClass}
+                                class={menuRowClass}
                               >
                                 <Icon name="moveDown" size={12} tone="muted" />
                                 <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.moveDown")}</Text>
@@ -814,7 +814,7 @@ export function TableBlockView(props: {
                             <MenuItem
                               testID={`doc-table-cell-align-${props.block.id}-${rowIdx()}-${colIdx()}`}
                               onSelect={() => props.onUpdate(cycleTableAlignment(props.block, colIdx()))}
-                              class={menuItemClass}
+                              class={menuRowClass}
                             >
                               <Icon name="indent" size={12} tone="muted" />
                               <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableAlign")}</Text>
@@ -822,7 +822,7 @@ export function TableBlockView(props: {
                             <MenuItem
                               testID={`doc-table-cell-ins-col-${props.block.id}-${rowIdx()}-${colIdx()}`}
                               onSelect={() => props.onUpdate(insertTableColumnAt(props.block, colIdx() + 1))}
-                              class={menuItemClass}
+                              class={menuRowClass}
                             >
                               <Icon name="add" size={12} tone="muted" />
                               <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.tableInsertColAfter")}</Text>
@@ -1256,7 +1256,7 @@ export function ColumnsBlockView(props: {
                         <MenuItem
                           testID={`doc-column-insert-left-${props.block.id}-${colIdx()}`}
                           onSelect={() => props.onUpdate(insertColumnAt(props.block, colIdx()))}
-                          class={menuItemClass}
+                          class={menuRowClass}
                         >
                           <Icon name="add" size={12} tone="muted" />
                           <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.columnsInsertLeft")}</Text>
@@ -1264,7 +1264,7 @@ export function ColumnsBlockView(props: {
                         <MenuItem
                           testID={`doc-column-insert-right-${props.block.id}-${colIdx()}`}
                           onSelect={() => props.onUpdate(insertColumnAt(props.block, colIdx() + 1))}
-                          class={menuItemClass}
+                          class={menuRowClass}
                         >
                           <Icon name="add" size={12} tone="muted" />
                           <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.columnsInsertRight")}</Text>
@@ -1273,7 +1273,7 @@ export function ColumnsBlockView(props: {
                       <MenuItem
                         testID={`doc-column-reset-ratio-${props.block.id}-${colIdx()}`}
                         onSelect={() => props.onUpdate(resetColumnsRatio(props.block))}
-                        class={menuItemClass}
+                        class={menuRowClass}
                       >
                         <Icon name="refresh" size={12} tone="muted" />
                         <Text class="min-w-0 flex-1 text-xs text-ink">{t("web.note.doc.columnsResetRatio")}</Text>

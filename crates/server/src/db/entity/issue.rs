@@ -1,6 +1,36 @@
 use sea_orm::entity::prelude::*;
+use serde::{Deserialize, Serialize};
+use vibevalley_protocol::{
+    ActorRef, Assignment, Attachment, CodeReview, Conflict, CriterionCheck, DeliveryReceipt, Finding, IssueAnswer, IssueConstraints, IssueId, IssueLastRun,
+    IssueMandate, IssueRefining, ProjectCheckReceipt, Question,
+};
 
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+use crate::db::column::DbJson;
+use crate::db::enums::{DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbPriority};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredDeliveryEvidence {
+    #[serde(default)]
+    pub(crate) reviews: Vec<CodeReview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) check: Option<ProjectCheckReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) merged_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) receipt: Option<DeliveryReceipt>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredAutoReview {
+    #[serde(flatten)]
+    pub(crate) rest: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) refining: Option<IssueRefining>,
+}
+
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "issue")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
@@ -11,55 +41,55 @@ pub struct Model {
     pub title: String,
     pub repo: Option<String>,
     pub machine_id: Option<String>,
-    pub priority: String,
-    pub status: String,
+    pub priority: DbPriority,
+    pub status: DbIssueStatus,
     pub rank: Option<i64>,
-    pub deliver: String,
+    pub deliver: DbDeliverable,
     pub parent: Option<String>,
     pub created_at: i64,
     pub queued_at: Option<i64>,
     pub closed_at: Option<i64>,
     pub reviewed_at: Option<i64>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub canceled: Option<String>,
+    pub canceled: Option<DbIssueCanceled>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub delivered: Option<String>,
+    pub delivered: Option<DbLanding>,
     #[sea_orm(column_type = "Text")]
-    pub mandate: String,
+    pub mandate: DbJson<IssueMandate>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub constraints: Option<String>,
+    pub constraints: Option<DbJson<IssueConstraints>>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub conflict: Option<String>,
+    pub conflict: Option<DbJson<Conflict>>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub last_run: Option<String>,
+    pub last_run: Option<DbJson<IssueLastRun>>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub answer: Option<String>,
+    pub answer: Option<DbJson<IssueAnswer>>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub delivery_evidence: Option<String>,
+    pub delivery_evidence: Option<DbJson<StoredDeliveryEvidence>>,
     #[sea_orm(column_type = "Text")]
-    pub blocked_by: String,
+    pub blocked_by: DbJson<Vec<IssueId>>,
     #[sea_orm(column_type = "Text")]
-    pub criteria: String,
+    pub criteria: DbJson<Vec<String>>,
     #[sea_orm(column_type = "Text")]
-    pub checks: String,
+    pub checks: DbJson<Vec<CriterionCheck>>,
     #[sea_orm(column_type = "Text")]
-    pub findings: String,
+    pub findings: DbJson<Vec<Finding>>,
     #[sea_orm(column_type = "Text")]
-    pub questions: String,
+    pub questions: DbJson<Vec<Question>>,
     #[sea_orm(column_type = "Text")]
-    pub assignments: String,
+    pub assignments: DbJson<Vec<Assignment>>,
     #[sea_orm(column_type = "Text")]
-    pub attachments: String,
+    pub attachments: DbJson<Vec<Attachment>>,
     #[sea_orm(column_type = "Text")]
-    pub tags_json: String,
+    pub tags_json: DbJson<Vec<String>>,
     pub start_at: Option<i64>,
     pub due_at: Option<i64>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub owner: Option<String>,
+    pub owner: Option<DbJson<ActorRef>>,
     #[sea_orm(column_type = "Text")]
     pub body_note_id: String,
     #[sea_orm(column_type = "Text", nullable)]
-    pub auto_review: Option<String>,
+    pub auto_review: Option<DbJson<StoredAutoReview>>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

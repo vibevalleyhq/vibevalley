@@ -1,4 +1,5 @@
-import { defineScenario } from "../dsl.ts";
+import { defineScenario } from "@vibevalley/vdp";
+
 import { seedNoteShowcase } from "../fixtures/note.ts";
 
 export const noteScenario = defineScenario({

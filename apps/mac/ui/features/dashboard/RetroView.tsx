@@ -1,15 +1,15 @@
-import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type IssueRetroReport, type IssueStatus, type RetroBreakdownBucket, type RetroWindow, RetroWindowValues } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { useCopy } from "../../design/copy";
 import { Banner, Empty, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Tag, type TagTone } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { api, reasonOf } from "../../infra/api";
-import { useTimeout } from "../../infra/base/timer";
 import { useBoardSlice } from "../../infra/frame";
 import { defineQuery, ready, retryRead, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
@@ -140,8 +140,7 @@ function BreakdownCard(props: {
 
 export function RetroView() {
   const window = signal<RetroWindow>("7d");
-  const copied = signal(false);
-  const scheduleResetCopied = useTimeout();
+  const { copied, copy } = useCopy({ onCopied: () => toast(t("web.base.dashboard.retro.copiedToast"), "info") });
   const queryClient = useQueryClient();
   const board = useBoardSlice();
   const agents = useAgents();
@@ -171,17 +170,7 @@ export function RetroView() {
   const copyReport = () => {
     const current = report();
     if (!current) return;
-    const markdown = formatRetroMarkdown(current, agentName);
-    void Clipboard.writeText(markdown).then(
-      () => {
-        copied.set(true);
-        toast(t("web.base.dashboard.retro.copiedToast"), "info");
-        scheduleResetCopied(() => copied.set(false), 1500);
-      },
-      () => {
-        toast(t("web.base.dashboard.retro.copyFailed"), "bad");
-      },
-    );
+    copy(formatRetroMarkdown(current, agentName));
   };
 
   return (

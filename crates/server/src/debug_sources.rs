@@ -7,14 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use serde_json::json;
+use vibevalley_agent::durable::ExportOptions;
 use vibevalley_core::collab::{CollabDoc, DEFAULT_PRESENCE_TTL_MS, encode_frontiers, encode_version_vector};
 use vibevalley_core::projection::{InboxInput, project_inbox};
+use vibevalley_oar::set_observer;
 use vibevalley_protocol::{
     ApiError, BizCode, DebugCollabClock, DebugCollabNoteState, DebugCollabPresence, DebugRuntimeSummary, DebugTrajectoryKind, NoteListRequest,
     NotePresenceUpdateRequest, SessionEvent,
 };
-use vibevalley_runtime::agent::durable::ExportOptions;
-use vibevalley_runtime::oar::set_observer;
 
 use crate::agent::Agent;
 use crate::channel::Chat;
@@ -95,7 +95,7 @@ impl DebugDataSource for ServerDebugSources {
         self.runtime.trajectory().open_session_ids()
     }
 
-    fn system_prompt_async<'a>(&'a self, session_id: &'a str, kind: DebugTrajectoryKind) -> vibevalley_runtime::agent::durable::BoxFuture<'a, Option<String>> {
+    fn system_prompt_async<'a>(&'a self, session_id: &'a str, kind: DebugTrajectoryKind) -> vibevalley_agent::durable::BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             match kind {
                 DebugTrajectoryKind::IssueSession | DebugTrajectoryKind::WorkspaceChat => None,
@@ -193,11 +193,11 @@ impl DebugDataSource for ServerDebugSources {
             let extras = self.ctx.service.session.extras().await.unwrap_or_default();
             let mut candidates = vec![
                 session_id.to_string(),
-                vibevalley_runtime::agent::harness::worker_conversation(session_id),
+                vibevalley_agent::harness::worker_conversation(session_id),
                 format!("issue:{session_id}"),
             ];
             if let Some(vendor) = extras.get(session_id).and_then(|e| e.agent_session.as_deref()) {
-                candidates.push(vibevalley_runtime::agent::harness::worker_conversation(vendor));
+                candidates.push(vibevalley_agent::harness::worker_conversation(vendor));
                 candidates.push(vendor.to_string());
             }
 

@@ -15,7 +15,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/agent/orchestrator/` | `Orchestrator`：每个助手档案一个 `vibevalley-runtime::agent` 的持久对话（数据库队列与 `Harness`，并配置 `record_to` 写出 `<家目录>/records/<id>.jsonl` 的 `oar-voyage/3` 记录），消费频道异步投递与未指定档案的定时任务，拼现状、跑一轮、把回复写回频道 |
+| `crates/server/src/agent/orchestrator/` | `Orchestrator`：每个助手档案一个 `vibevalley_agent` 的持久对话（数据库队列与 `Harness`，并配置 `record_to` 写出 `<家目录>/records/<id>.jsonl` 的 `oar-voyage/3` 记录），消费频道异步投递与未指定档案的定时任务，拼现状、跑一轮、把回复写回频道 |
 | `crates/server/src/agent/orchestrator/` 的 `words.rs` | 对助手说的话：来源头、现状与增量、长汇报截断；提示在 `crates/server/assets/orchestrator/prompts.json`（含 `Base` 与强类型 `DocBlock` 选型指引、`ketchup` + `Attention` 汇报协议、执行会话两败验前提/先减后加/有序单元纪律，以及回复内 `chart` 与 `genui` 块规范） |
 | `crates/server/src/agent/tool/` | 助手和帮工共用的工具：每个工具一个参数结构体，宽松解析写一处，按调用者分支；工具名、说明与 JSON Schema 在 `crates/server/assets/tools/orchestrator.json`、`crates/server/assets/tools/helper.json` |
 | `crates/server/src/agent/tool/` 的 `issue.rs`、`chat.rs`、`content.rs`、`plan.rs`、`memory.rs` | 按领域分的工具：工单与帮工、频道、3+1 `Note` 目录化与实时协同（创建、版本快照、`note_doc_*` 24 块文档、`note_base_*` 多维表与 Agent 列、人机建议、`note_type_list` / `note_type_read` 渐进披露指南）与媒体库/媒体任务、仓库与定时任务、记性 |
@@ -58,11 +58,11 @@
 
 - **频道（`channel/`）**：异步消费频道投递与启动时未结算的 `channel_delivery`；回复经 `channel::Service` 写回。
 - **工单、笔记与定时任务（`issue/`、`note/`、`cron/`）**：经工具调用各扁平域服务；笔记创建与多人/多 Agent 共编统一走 3+1 原语目录化存储与 Loro 实时协同层（动工前按需读取 `note_type_read` / `skill://note/<type>/references/format.md`，多维台账优先用 `base` 与 `note_base_upsert_row`，方案与验收正文优先用 `note_doc_append_block` 增量追加强类型块，修改人类编辑区通过建议分流）；指派给助手的工单跑完后进 `in_review` 等用户点头。
-- **自研 agent 与记性（`vibevalley-runtime::agent`、`agent/memory/`）**：对话、模型调用与压缩在 `vibevalley-runtime::agent`（[VibeValley 自己的 agent](docs/subsystems/brain.md)）；记性工具读写档案的记忆。
+- **自研 agent 与记性（`vibevalley_agent`、`agent/memory/`）**：对话、模型调用与压缩在 `vibevalley_agent`（[VibeValley 自己的 agent](docs/subsystems/brain.md)）；记性工具读写档案的记忆。
 
 ## 为什么这样
 
-- **编排策略与对话循环分离**：对话循环、压缩在 `vibevalley-runtime::agent`，`agent/orchestrator/` 只管来源分发、现状拼装与工具绑定。
+- **编排策略与对话循环分离**：对话循环、压缩在 `vibevalley_agent`，`agent/orchestrator/` 只管来源分发、现状拼装与工具绑定。
 - **工具对齐协议接口，不起别名**：保证 HTTP、CLI、助手和帮工对同一件事使用完全相同的名字与参数校验。
 - **代码硬拦未授权合并，不靠提示词防注入**：在工具里按当轮是否有用户原话拦截工单修改与合并，防止帮工汇报中的提示注入触发合并或花钱。
 - **调研记成 `deliver: answer` 工单交给帮工，助手不读代码**：避免读取大量代码撑爆助手常驻对话上下文并破坏前缀缓存。

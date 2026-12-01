@@ -29,10 +29,15 @@ default:
 check *args:
     cargo xtask flow run check {{ args }}
 
-# Everything a pull request needs.
+# Fast scoped PR gate: `check` plus `deadcode` when touched.
 [group('flow')]
 pr *args:
     cargo xtask flow run pr {{ args }}
+
+# Full release gate: every gate step unscoped, full nextest profile, all audits and doc checks.
+[group('flow')]
+release-check *args:
+    cargo xtask flow run release-check {{ args }}
 
 # What CI runs on Linux.
 [group('flow')]
@@ -86,8 +91,18 @@ rust-fmt:
     cargo fmt --all --check
 
 [group('rust')]
-rust-clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
+rust-clippy packages="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -z "{{ packages }}" ]]; then
+        cargo clippy --workspace --all-targets -- -D warnings
+    else
+        pkgs=()
+        for p in {{ packages }}; do
+            pkgs+=(-p "$p")
+        done
+        cargo clippy "${pkgs[@]}" --all-targets -- -D warnings
+    fi
 
 # `profile` is a .config/nextest.toml profile; `filter` a nextest filterset.
 [group('rust')]

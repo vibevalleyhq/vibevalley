@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vibevalley_core::{Clock, ManualClock, SharedClock};
+use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
+use vibevalley_kit::core::time::{Clock, ManualClock, SharedClock};
+use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
+use vibevalley_oar::{McpServer, Registry};
 use vibevalley_protocol::{BizCode, Caller, IssueStageKind, IssueStatus};
-use vibevalley_runtime::agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
-use vibevalley_runtime::oar::scripted::{Script, ScriptedRuntime, Step};
-use vibevalley_runtime::oar::{McpServer, Registry};
 use vibevalley_server::{App, Config, create_app};
 
 struct Model(Mutex<VecDeque<Completion>>);
@@ -20,7 +20,7 @@ impl ModelClient for Model {
         &'a self,
         _: &'a ChatRequest,
         on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::agent::Result<Completion>> {
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_agent::Result<Completion>> {
         let answer = self.0.lock().unwrap().pop_front().unwrap_or_else(|| answer(None));
         if let Some(text) = &answer.message.content {
             on(Delta::Text(text.clone()));
@@ -89,9 +89,9 @@ fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
         if reply.get("error").is_some() || !reply["result"].is_object() || reply["result"]["isError"] == true { return Err(reply.to_string()); }
         Ok(vec![
             Step::text(format!("committed {file}")),
-            Step::Emit(vibevalley_runtime::oar::EventKind::TurnFinished {
-                reason: vibevalley_runtime::oar::StopReason::Completed,
-                usage: vibevalley_runtime::oar::Usage {
+            Step::Emit(vibevalley_oar::EventKind::TurnFinished {
+                reason: vibevalley_oar::StopReason::Completed,
+                usage: vibevalley_oar::Usage {
                     input_tokens: Some(30),
                     output_tokens: Some(12),
                     cost_usd: Some(0.001),
@@ -117,15 +117,15 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = Arc::new(Model(Mutex::new(VecDeque::new())));
-    let server = vibevalley_runtime::rt::block_on(create_app(config(dir.path(), model.clone(), clock.clone()))).unwrap();
+    let server = vibevalley_kit::rt::block_on(create_app(config(dir.path(), model.clone(), clock.clone()))).unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
     server.set_mcp_url(format!("{url}/mcp"));
     call(&url, "repo.create", json!({ "name": "demo" }));
-    let mut helper = vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Worker".into();
-    vibevalley_runtime::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let issue = call(&url, "issue.create", json!({ "title": "Write a file", "repo": "demo", "agent": "Worker" }));
     let id = issue["id"].as_str().unwrap().to_string();
     call(&url, "issue.status.update", json!({ "id": id, "status": "todo" }));
@@ -141,14 +141,14 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     assert!(!dir.path().join("worktrees").exists());
     let thread = until(&server, "issue thread", || server.test_internals().channel.issue_thread_id(&id));
     until(&server, "report in issue thread", || {
-        vibevalley_runtime::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
+        vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
             .unwrap()
             .iter()
             .any(|m| m.text.contains("committed round-1.txt"))
             .then_some(())
     });
     until(&server, "report memory stored", || {
-        vibevalley_runtime::rt::block_on(server.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()))
+        vibevalley_kit::rt::block_on(server.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()))
             .unwrap()
             .iter()
             .any(|m| m.text == "The mainline uses real git")
@@ -199,12 +199,12 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
 
     let draft_id = draft["id"].as_str().unwrap();
     assert!(
-        vibevalley_runtime::rt::block_on(server.test_internals().board.runs_async(draft_id))
+        vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(draft_id))
             .unwrap()
             .is_empty(),
         "completed draft session leaves no worker run trace"
     );
-    let pre_msgs = vibevalley_runtime::rt::block_on(server.test_internals().channel.issue_messages_async(draft_id)).unwrap();
+    let pre_msgs = vibevalley_kit::rt::block_on(server.test_internals().channel.issue_messages_async(draft_id)).unwrap();
     assert!(
         pre_msgs.iter().any(|m| m.text == "For the implementer"),
         "pre-hire comment remains in primary thread for implementer: {pre_msgs:?}"
@@ -240,9 +240,9 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         json!({ "name": "Scheduled task", "text": "Write a scheduled file", "agent": "Worker", "repo": "demo", "when": { "kind": "once", "at": clock.now_ms() + 100 } }),
     );
     clock.advance(Duration::from_millis(150));
-    vibevalley_runtime::rt::block_on(server.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(server.test_internals().orchestration.cron.tick_async());
     let scheduled = until(&server, "cron dispatched", || {
-        vibevalley_runtime::rt::block_on(
+        vibevalley_kit::rt::block_on(
             server
                 .test_internals()
                 .orchestration
@@ -255,9 +255,9 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     until(&server, "cron reported", || {
         crate::support::board_issue(server.test_internals().board, &scheduled.id).filter(|i| i.stage.state == IssueStageKind::Reviewing)
     });
-    vibevalley_runtime::rt::block_on(server.test_internals().orchestration.cron.tick_async());
+    vibevalley_kit::rt::block_on(server.test_internals().orchestration.cron.tick_async());
     assert_eq!(
-        vibevalley_runtime::rt::block_on(
+        vibevalley_kit::rt::block_on(
             server
                 .test_internals()
                 .orchestration
@@ -269,28 +269,25 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         .count(),
         1
     );
-    vibevalley_runtime::rt::block_on(server.close());
+    vibevalley_kit::rt::block_on(server.close());
     drop(listener);
     drop(server);
 
-    let reopened = vibevalley_runtime::rt::block_on(create_app(config(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms()))))).unwrap();
+    let reopened = vibevalley_kit::rt::block_on(create_app(config(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms()))))).unwrap();
     assert_eq!(
         crate::support::board_issue(reopened.test_internals().board, &id).unwrap().status,
         IssueStatus::Done
     );
-    assert_eq!(
-        vibevalley_runtime::rt::block_on(reopened.test_internals().board.runs_async(&id)).unwrap().len(),
-        2
-    );
+    assert_eq!(vibevalley_kit::rt::block_on(reopened.test_internals().board.runs_async(&id)).unwrap().len(), 2);
     assert!(
-        vibevalley_runtime::rt::block_on(reopened.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()),)
+        vibevalley_kit::rt::block_on(reopened.test_internals().agent.memory.list_async(worker.profile.as_deref().unwrap()),)
             .unwrap()
             .iter()
             .any(|m| m.text == "The mainline uses real git")
     );
-    assert!(vibevalley_runtime::rt::block_on(reopened.test_internals().runtime.past_session_async(&session)).is_some());
+    assert!(vibevalley_kit::rt::block_on(reopened.test_internals().runtime.past_session_async(&session)).is_some());
     assert!(
-        vibevalley_runtime::rt::block_on(reopened.test_internals().channel.history_async(&thread, None, None))
+        vibevalley_kit::rt::block_on(reopened.test_internals().channel.history_async(&thread, None, None))
             .unwrap()
             .iter()
             .any(|m| m.text == "Add the second file")
@@ -299,7 +296,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         crate::support::board_issue(reopened.test_internals().board, &scheduled.id).unwrap().stage.state,
         IssueStageKind::Reviewing
     );
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 mod recovery;

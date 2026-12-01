@@ -1,6 +1,10 @@
 use sea_orm::entity::prelude::*;
+use vibevalley_protocol::CronWhen;
 
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+use crate::db::column::DbJson;
+use crate::db::enums::DbActorKind;
+
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "cron")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
@@ -12,12 +16,12 @@ pub struct Model {
     pub agent: Option<String>,
     pub repo: Option<String>,
     pub issue_id: Option<String>,
-    pub spec: String,
+    pub spec: DbJson<CronWhen>,
     pub tz: String,
     pub enabled: bool,
     pub created_at: i64,
     pub last_run: Option<i64>,
-    pub set_by: String,
+    pub set_by: DbActorKind,
     pub pending: bool,
 }
 

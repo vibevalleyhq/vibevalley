@@ -1,7 +1,6 @@
 {
   "noTitle": "A note needs a title",
   "longTitle": "The title is too long: at most {max} characters",
-  "badKind": "No note of kind {kind}: only {kinds}",
   "missing": "There is no note {id}",
   "noVersion": "\"{title}\" has no version {version}; the latest is {latest}",
   "made": "Made \"{title}\"",

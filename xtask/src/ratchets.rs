@@ -248,7 +248,6 @@ fn is_thread_sleep_zeroed_zone(path: &str) -> bool {
         || path.starts_with("apps/mac/src/")
         || path.starts_with("crates/kit/")
         || path.starts_with("crates/cli/src/")
-        || path.starts_with("crates/runtime/src/")
         || path.starts_with("crates/core/")
         || path.starts_with("crates/git/")
         || path.starts_with("crates/protocol/")
@@ -329,7 +328,7 @@ fn check_pollster(file: &SourceFile, stripped_code: &str) -> Vec<RatchetViolatio
             file: file.path.clone(),
             line,
             message: format!("`pollster` is forbidden in crates/ and apps/mac/ ({})", index.snippet_at(line)),
-            fix: "Remove `pollster` from Cargo.toml and Rust code; use `vibevalley_runtime::rt::block_on` at sync boundaries or convert callers to async (`ServerDoor`).".to_owned(),
+            fix: "Remove `pollster` from Cargo.toml and Rust code; use `vibevalley_kit::rt::block_on` at sync boundaries or convert callers to async (`ServerDoor`).".to_owned(),
             see: CONCURRENCY_DOC,
             details: Vec::new(),
         });
@@ -366,10 +365,7 @@ fn check_mac_rt_handle(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetVio
     let index = LineIndex::new(&file.text);
     let mut seen_line = BTreeSet::new();
     let mut violations = Vec::new();
-    for offset in find_prefixed_call_matches(stripped_rust, "vibevalley_runtime::", "rt::handle", false)
-        .into_iter()
-        .chain(find_word_matches(stripped_rust, "vibevalley_kit::rt::handle"))
-    {
+    for offset in find_prefixed_call_matches(stripped_rust, "vibevalley_kit::", "rt::handle", false) {
         let line = index.line_at(offset);
         if !seen_line.insert(line) {
             continue;
@@ -379,7 +375,7 @@ fn check_mac_rt_handle(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetVio
             file: file.path.clone(),
             line,
             message: format!("`rt::handle` is forbidden in `apps/mac/src/` ({})", index.snippet_at(line)),
-            fix: "Use async `Server::call_with_async` or GPUI `cx.spawn` instead of reaching for `vibevalley_runtime::rt::handle`.".to_owned(),
+            fix: "Use async `Server::call_with_async` or GPUI `cx.spawn` instead of reaching for `vibevalley_kit::rt::handle`.".to_owned(),
             see: CONCURRENCY_DOC,
             details: Vec::new(),
         });
@@ -864,7 +860,6 @@ fn check_singular_server_store_names(file: &SourceFile, non_test_code: &str) -> 
 
 fn is_bespoke_key_lock_crate_src(path: &str) -> bool {
     (path.starts_with("crates/server/src/")
-        || path.starts_with("crates/runtime/src/")
         || path.starts_with("crates/oar/src/")
         || path.starts_with("crates/agent/src/")
         || path.starts_with("crates/machine/src/"))
@@ -897,10 +892,7 @@ fn collect_server_block_on_sites(files: &[SourceFile], excluded_targets: &BTreeS
         let index = LineIndex::new(&file.text);
         let mut seen_line = BTreeSet::new();
         let mut file_sites = Vec::new();
-        for offset in find_prefixed_call_matches(&non_test_code, "vibevalley_runtime::", "rt::block_on", true)
-            .into_iter()
-            .chain(find_prefixed_call_matches(&non_test_code, "", "vibevalley_kit::rt::block_on", true))
-        {
+        for offset in find_prefixed_call_matches(&non_test_code, "vibevalley_kit::", "rt::block_on", true) {
             let line = index.line_at(offset);
             if seen_line.insert(line) {
                 file_sites.push(BlockOnSite {
@@ -1297,7 +1289,7 @@ mod tests {
         let files = vec![
             sf("crates/server/Cargo.toml", "[dependencies]\npollster = \"0.4\"\n"),
             sf("apps/mac/Cargo.toml", "[dependencies]\npollster.workspace = true\n"),
-            sf("crates/runtime/src/lib.rs", "pub fn run() { pollster::block_on(async {}); }\n"),
+            sf("crates/kit/src/lib.rs", "pub fn run() { pollster::block_on(async {}); }\n"),
             sf(
                 "apps/mac/src/shell/mod.rs",
                 "#[cfg(test)]\nmod tests { fn t() { let _ = pollster::block_on(async { 1 }); } }\n",
@@ -1310,7 +1302,7 @@ mod tests {
             vec![
                 "no-pollster@apps/mac/Cargo.toml:2",
                 "no-pollster@apps/mac/src/shell/mod.rs:2",
-                "no-pollster@crates/runtime/src/lib.rs:1",
+                "no-pollster@crates/kit/src/lib.rs:1",
                 "no-pollster@crates/server/Cargo.toml:2",
             ]
         );
@@ -1347,7 +1339,7 @@ mod tests {
                 "fn retry() { std::thread::sleep(std::time::Duration::from_secs(1)); }\n",
             ),
             sf(
-                "crates/runtime/src/oar/scripted.rs",
+                "crates/kit/src/rt.rs",
                 "fn step() { std::thread::sleep(std::time::Duration::from_millis(1)); }\n",
             ),
         ];
@@ -1358,7 +1350,7 @@ mod tests {
             vec![
                 "no-thread-sleep-in-zeroed-zones@apps/mac/src/hosted/mod.rs:2",
                 "no-thread-sleep-in-zeroed-zones@crates/cli/src/domains/work/issue.rs:1",
-                "no-thread-sleep-in-zeroed-zones@crates/runtime/src/oar/scripted.rs:1",
+                "no-thread-sleep-in-zeroed-zones@crates/kit/src/rt.rs:1",
                 "no-thread-sleep-in-zeroed-zones@crates/server/tests/issue.rs:1",
             ]
         );
@@ -1387,17 +1379,14 @@ mod tests {
     #[test]
     fn no_mac_rt_handle_allows_current_or_global_handle() {
         let files = vec![
-            sf(
-                "apps/mac/src/island.rs",
-                "fn spawn_bad() { vibevalley_runtime::rt::handle().spawn(async {}); }\n",
-            ),
+            sf("apps/mac/src/island.rs", "fn spawn_bad() { vibevalley_kit::rt::handle().spawn(async {}); }\n"),
             sf(
                 "apps/mac/src/hosted/remote.rs",
-                "use vibevalley_runtime::rt;\nfn spawn_bad2() { rt::handle().spawn(async {}); }\n",
+                "use vibevalley_kit::rt;\nfn spawn_bad2() { rt::handle().spawn(async {}); }\n",
             ),
             sf(
                 "apps/mac/src/live_voice.rs",
-                "fn spawn_ok() { vibevalley_runtime::rt::current_or_global_handle().spawn(async {}); }\n",
+                "fn spawn_ok() { vibevalley_kit::rt::current_or_global_handle().spawn(async {}); }\n",
             ),
         ];
         let violations = audit_rust_ratchets(&files, None);
@@ -1484,15 +1473,15 @@ mod tests {
         assert_eq!(SERVER_BLOCK_ON_CEILING, 0);
 
         let files = vec![
-            sf("crates/server/src/main.rs", "fn main() { vibevalley_runtime::rt::block_on(async {}); }\n"),
+            sf("crates/server/src/main.rs", "fn main() { vibevalley_kit::rt::block_on(async {}); }\n"),
             sf(
                 "crates/server/src/db/mod.rs",
-                "pub fn a() { vibevalley_runtime::rt::block_on(async {}); }\npub fn b() { rt::block_on(async {}); }\n// rt::block_on(ignored_comment)\n#[cfg(test)]\nmod tests { fn c() { vibevalley_runtime::rt::block_on(async {}); } }",
+                "pub fn a() { vibevalley_kit::rt::block_on(async {}); }\npub fn b() { rt::block_on(async {}); }\n// rt::block_on(ignored_comment)\n#[cfg(test)]\nmod tests { fn c() { vibevalley_kit::rt::block_on(async {}); } }",
             ),
             sf("crates/server/src/transport/http/mod.rs", "#[cfg(test)]\nmod tests;\n"),
             sf(
                 "crates/server/src/transport/http/tests.rs",
-                "fn test_only() { vibevalley_runtime::rt::block_on(async {}); }\n",
+                "fn test_only() { vibevalley_kit::rt::block_on(async {}); }\n",
             ),
         ];
 
@@ -1509,7 +1498,7 @@ mod tests {
         assert_eq!(
             violations[0].details,
             vec![
-                "crates/server/src/db/mod.rs:1: pub fn a() { vibevalley_runtime::rt::block_on(async {}); }",
+                "crates/server/src/db/mod.rs:1: pub fn a() { vibevalley_kit::rt::block_on(async {}); }",
                 "crates/server/src/db/mod.rs:2: pub fn b() { rt::block_on(async {}); }",
             ]
         );

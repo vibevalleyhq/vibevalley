@@ -10,22 +10,26 @@ use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, Update,
 };
-use vibevalley_protocol::{Attachment, LibraryFileKind, LibraryItem, LibraryListRequest, LibraryOrigin, LibrarySort, Suggestion};
+use vibevalley_protocol::{
+    Attachment, LibraryFileKind, LibraryItem, LibraryListRequest, LibraryOrigin, LibraryOriginKind, LibrarySort, NotePreview, NoteType, Suggestion,
+    SuggestionStatus,
+};
 
 use super::with_write_tx;
-use crate::db::column::{db_json, read_db_json, read_db_word};
+use crate::db::column::{DbJson, db_json, read_db_json};
 use crate::db::entity::{attachment, entity_link, media_job, media_library_item, note, note_change, note_collab, note_suggestion, note_version};
+use crate::db::enums::{DbEntityKind, DbLibraryOriginKind, DbNoteChangeKind, DbNoteType, DbSuggestionStatus};
 use crate::db::{Database, DbResult, Tx};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NoteRow {
     pub(crate) id: String,
     pub(crate) title: String,
-    pub(crate) note_type: String,
+    pub(crate) note_type: NoteType,
     pub(crate) parent_id: Option<String>,
     pub(crate) sort_order: i64,
     pub(crate) in_tree: bool,
-    pub(crate) preview_json: Option<String>,
+    pub(crate) preview: Option<NotePreview>,
     pub(crate) by_id: String,
     pub(crate) by_name: String,
     pub(crate) version: i64,
@@ -40,16 +44,16 @@ impl From<note::Model> for NoteRow {
         Self {
             id: r.id,
             title: r.title,
-            note_type: r.note_type,
+            note_type: r.note_type.into(),
             parent_id: r.parent_id,
             sort_order: r.sort_order,
             in_tree: r.in_tree,
-            preview_json: r.preview_json,
+            preview: r.preview_json.map(DbJson::into_inner),
             by_id: r.by_id,
             by_name: r.by_name,
             version: r.version,
             seq: r.seq,
-            human_touched_paths: serde_json::from_str(&r.human_touched_paths).unwrap_or_default(),
+            human_touched_paths: r.human_touched_paths.into_inner(),
             created_at: r.created_at,
             updated_at: r.updated_at,
         }
@@ -60,11 +64,11 @@ impl From<note::Model> for NoteRow {
 pub(crate) struct NewNote {
     pub(crate) id: String,
     pub(crate) title: String,
-    pub(crate) note_type: String,
+    pub(crate) note_type: NoteType,
     pub(crate) parent_id: Option<String>,
     pub(crate) sort_order: i64,
     pub(crate) in_tree: bool,
-    pub(crate) preview_json: Option<String>,
+    pub(crate) preview: Option<NotePreview>,
     pub(crate) by_id: String,
     pub(crate) by_name: String,
     pub(crate) version: i64,
@@ -156,7 +160,7 @@ impl From<media_job::Model> for MediaJobRow {
 #[derive(Debug, FromQueryResult)]
 struct LibraryQueryRow {
     attachment_id: String,
-    origin: String,
+    origin: DbJson<LibraryOrigin>,
     added_at: i64,
     last_at: i64,
     name: String,
@@ -164,11 +168,11 @@ struct LibraryQueryRow {
     size: i64,
 }
 
-fn origin_kind(o: &LibraryOrigin) -> &'static str {
+fn origin_kind(o: &LibraryOrigin) -> LibraryOriginKind {
     match o {
-        LibraryOrigin::Generated { .. } => "generated",
-        LibraryOrigin::Uploaded { .. } => "uploaded",
-        LibraryOrigin::Fetched { .. } => "fetched",
+        LibraryOrigin::Generated { .. } => LibraryOriginKind::Generated,
+        LibraryOrigin::Uploaded { .. } => LibraryOriginKind::Uploaded,
+        LibraryOrigin::Fetched { .. } => LibraryOriginKind::Fetched,
     }
 }
 
@@ -180,7 +184,7 @@ fn library_item_from_row(row: LibraryQueryRow) -> LibraryItem {
             r#type: row.content_type,
             size: row.size,
         },
-        origin: serde_json::from_str(&row.origin).unwrap_or(LibraryOrigin::Uploaded { channel: None, message: None }),
+        origin: row.origin.into_inner(),
         added_at: row.added_at,
         last_at: row.last_at,
     }
@@ -212,8 +216,8 @@ fn media_type_condition(media_type: &str) -> SimpleExpr {
         .into()
 }
 
-fn decode_stored_suggestion(row: note_suggestion::Model) -> DbResult<StoredSuggestion> {
-    Ok(StoredSuggestion {
+fn decode_stored_suggestion(row: note_suggestion::Model) -> StoredSuggestion {
+    StoredSuggestion {
         wire: Suggestion {
             id: row.id,
             note_id: row.note_id,
@@ -221,8 +225,8 @@ fn decode_stored_suggestion(row: note_suggestion::Model) -> DbResult<StoredSugge
             author: row.author,
             base_rev: row.at_rev,
             base_hash: row.base_hash,
-            change: read_db_json(row.change)?,
-            status: read_db_word(row.status)?,
+            change: row.change.into_inner(),
+            status: row.status.into(),
             created_at: row.created_at,
             resolved_at: row.resolved_at,
             resolved_by: row.resolved_by,
@@ -232,7 +236,7 @@ fn decode_stored_suggestion(row: note_suggestion::Model) -> DbResult<StoredSugge
             end_offset: row.end_offset.and_then(|n| u32::try_from(n).ok()),
         },
         origin: row.origin,
-    })
+    }
 }
 
 async fn get_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<NoteRow>> {
@@ -249,10 +253,10 @@ async fn update_note_field_impl<C: ConnectionTrait, V: Into<sea_orm::Value>>(db:
     Ok(())
 }
 
-async fn list_notes_impl<C: ConnectionTrait>(db: &C, note_type: Option<&str>, limit: Option<u64>) -> DbResult<Vec<NoteRow>> {
+async fn list_notes_impl<C: ConnectionTrait>(db: &C, note_type: Option<NoteType>, limit: Option<u64>) -> DbResult<Vec<NoteRow>> {
     let mut query = note::Entity::find().filter(note::Column::InTree.eq(true));
     if let Some(ty) = note_type {
-        query = query.filter(note::Column::NoteType.eq(ty));
+        query = query.filter(note::Column::NoteType.eq(DbNoteType::from(ty)));
     }
     let mut query = query
         .order_by_asc(note::Column::SortOrder)
@@ -264,13 +268,13 @@ async fn list_notes_impl<C: ConnectionTrait>(db: &C, note_type: Option<&str>, li
     Ok(query.all(db).await?.into_iter().map(NoteRow::from).collect())
 }
 
-async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: &str, source_id: &str, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
+async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: DbEntityKind, source_id: &str, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
     let linked_ids: Vec<String> = entity_link::Entity::find()
         .select_only()
         .column(entity_link::Column::TargetId)
         .filter(entity_link::Column::SourceKind.eq(source_kind))
         .filter(entity_link::Column::SourceId.eq(source_id))
-        .filter(entity_link::Column::TargetKind.eq("note"))
+        .filter(entity_link::Column::TargetKind.eq(DbEntityKind::Note))
         .into_tuple::<String>()
         .all(db)
         .await?;
@@ -281,7 +285,7 @@ async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: &str, s
     for chunk in linked_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
         let mut q = note::Entity::find().filter(note::Column::Id.is_in(chunk.iter().cloned()));
         if let Some(ty) = note_type {
-            q = q.filter(note::Column::NoteType.eq(ty));
+            q = q.filter(note::Column::NoteType.eq(DbNoteType::from(ty)));
         }
         let rows = q.all(db).await?;
         out.extend(rows.into_iter().map(NoteRow::from));
@@ -299,16 +303,16 @@ async fn add_impl<C: ConnectionTrait>(db: &C, params: NewNote) -> DbResult<()> {
     note::ActiveModel {
         id: Set(params.id),
         title: Set(params.title),
-        note_type: Set(params.note_type),
+        note_type: Set(params.note_type.into()),
         parent_id: Set(params.parent_id),
         sort_order: Set(params.sort_order),
         in_tree: Set(params.in_tree),
-        preview_json: Set(params.preview_json),
+        preview_json: Set(params.preview.map(DbJson)),
         by_id: Set(params.by_id),
         by_name: Set(params.by_name),
         version: Set(params.version),
         seq: Set(0),
-        human_touched_paths: Set("[]".into()),
+        human_touched_paths: Set(DbJson(Vec::new())),
         created_at: Set(params.created_at),
         updated_at: Set(params.created_at),
     }
@@ -358,12 +362,12 @@ async fn add_suggestion_impl<C: ConnectionTrait>(db: &C, s: &StoredSuggestion) -
         origin: Set(s.origin.clone()),
         at_rev: Set(s.wire.base_rev),
         base_hash: Set(s.wire.base_hash.clone()),
-        change: Set(db_json(&s.wire.change)?),
+        change: Set(DbJson(s.wire.change.clone())),
         cursor_start: Set(s.wire.cursor_start.clone()),
         cursor_end: Set(s.wire.cursor_end.clone()),
         start_offset: Set(s.wire.start_offset.map(i64::from)),
         end_offset: Set(s.wire.end_offset.map(i64::from)),
-        status: Set("open".into()),
+        status: Set(DbSuggestionStatus::Open),
         created_at: Set(s.wire.created_at),
         resolved_at: Set(None),
         resolved_by: Set(None),
@@ -373,28 +377,24 @@ async fn add_suggestion_impl<C: ConnectionTrait>(db: &C, s: &StoredSuggestion) -
     Ok(())
 }
 
-async fn resolve_suggestion_impl<C: ConnectionTrait>(db: &C, id: &str, status: &str, at: i64, by: &str) -> DbResult<()> {
+async fn resolve_suggestion_impl<C: ConnectionTrait>(db: &C, id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> {
     Update::many(note_suggestion::Entity)
-        .col_expr(note_suggestion::Column::Status, Expr::value(status))
+        .col_expr(note_suggestion::Column::Status, Expr::value(DbSuggestionStatus::from(status)))
         .col_expr(note_suggestion::Column::ResolvedAt, Expr::value(Some(at)))
         .col_expr(note_suggestion::Column::ResolvedBy, Expr::value(Some(by.to_owned())))
         .filter(note_suggestion::Column::Id.eq(id))
-        .filter(note_suggestion::Column::Status.eq("open"))
+        .filter(note_suggestion::Column::Status.eq(DbSuggestionStatus::Open))
         .exec(db)
         .await?;
     Ok(())
 }
 
 async fn stored_suggestion_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<StoredSuggestion>> {
-    note_suggestion::Entity::find_by_id(id.to_owned())
-        .one(db)
-        .await?
-        .map(decode_stored_suggestion)
-        .transpose()
+    Ok(note_suggestion::Entity::find_by_id(id.to_owned()).one(db).await?.map(decode_stored_suggestion))
 }
 
 async fn stored_suggestions_impl<C: ConnectionTrait>(db: &C, note_id: &str, limit: i64) -> DbResult<Vec<StoredSuggestion>> {
-    note_suggestion::Entity::find()
+    Ok(note_suggestion::Entity::find()
         .filter(note_suggestion::Column::NoteId.eq(note_id))
         .order_by_asc(note_suggestion::Column::CreatedAt)
         .order_by_asc(note_suggestion::Column::Id)
@@ -403,7 +403,7 @@ async fn stored_suggestions_impl<C: ConnectionTrait>(db: &C, note_id: &str, limi
         .await?
         .into_iter()
         .map(decode_stored_suggestion)
-        .collect()
+        .collect())
 }
 
 async fn collab_snapshot_impl<C: ConnectionTrait>(db: &C, note_id: &str) -> DbResult<Option<Vec<u8>>> {
@@ -457,10 +457,10 @@ async fn add_file_change_impl<C: ConnectionTrait>(
     note_change::ActiveModel {
         note_id: Set(note_id.into()),
         seq: Set(seq),
-        kind: Set("files".into()),
+        kind: Set(DbNoteChangeKind::Files),
         batch_id: Set(frontiers.map(str::to_owned)),
         actor: Set(actor.into()),
-        targets: Set(db_json(&paths)?),
+        targets: Set(DbJson(paths.to_vec())),
         payload: Set(db_json(&deleted)?),
         created_at: Set(created_at),
     }
@@ -472,7 +472,7 @@ async fn add_file_change_impl<C: ConnectionTrait>(
 async fn file_changes_after_impl<C: ConnectionTrait>(db: &C, note_id: &str, seq: i64, limit: i64) -> DbResult<Vec<FileChangeRow>> {
     note_change::Entity::find()
         .filter(note_change::Column::NoteId.eq(note_id))
-        .filter(note_change::Column::Kind.eq("files"))
+        .filter(note_change::Column::Kind.eq(DbNoteChangeKind::Files))
         .filter(note_change::Column::Seq.gt(seq))
         .order_by_asc(note_change::Column::Seq)
         .limit(u64::try_from(limit).unwrap_or(0))
@@ -484,7 +484,7 @@ async fn file_changes_after_impl<C: ConnectionTrait>(db: &C, note_id: &str, seq:
                 seq: r.seq,
                 frontiers: r.batch_id,
                 actor: r.actor,
-                paths: read_db_json(r.targets)?,
+                paths: r.targets.into_inner(),
                 deleted: read_db_json(r.payload)?,
             })
         })
@@ -539,22 +539,22 @@ impl NoteService {
         get_impl(self.db.read_conn(), id).await
     }
 
-    pub(crate) async fn list_in_channel(&self, channel_id: &str, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
-        list_linked_notes_impl(self.db.read_conn(), "channel", channel_id, note_type).await
+    pub(crate) async fn list_in_channel(&self, channel_id: &str, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
+        list_linked_notes_impl(self.db.read_conn(), DbEntityKind::Channel, channel_id, note_type).await
     }
 
-    pub(crate) async fn list_for_issue(&self, issue_id: &str, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
-        list_linked_notes_impl(self.db.read_conn(), "issue", issue_id, note_type).await
+    pub(crate) async fn list_for_issue(&self, issue_id: &str, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
+        list_linked_notes_impl(self.db.read_conn(), DbEntityKind::Issue, issue_id, note_type).await
     }
 
-    pub(crate) async fn list_children(&self, parent_id: Option<&str>, note_type: Option<&str>) -> DbResult<Vec<NoteRow>> {
+    pub(crate) async fn list_children(&self, parent_id: Option<&str>, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
         let mut query = note::Entity::find();
         query = match parent_id {
             Some(pid) => query.filter(note::Column::ParentId.eq(pid)),
             None => query.filter(note::Column::ParentId.is_null()).filter(note::Column::InTree.eq(true)),
         };
         if let Some(ty) = note_type {
-            query = query.filter(note::Column::NoteType.eq(ty));
+            query = query.filter(note::Column::NoteType.eq(DbNoteType::from(ty)));
         }
         let rows = query
             .order_by_asc(note::Column::SortOrder)
@@ -565,7 +565,7 @@ impl NoteService {
         Ok(rows.into_iter().map(NoteRow::from).collect())
     }
 
-    pub(crate) async fn list(&self, note_type: Option<&str>, limit: i64) -> DbResult<Vec<NoteRow>> {
+    pub(crate) async fn list(&self, note_type: Option<NoteType>, limit: i64) -> DbResult<Vec<NoteRow>> {
         list_notes_impl(self.db.read_conn(), note_type, Some(u64::try_from(limit).unwrap_or(0))).await
     }
 
@@ -613,8 +613,8 @@ impl NoteService {
         update_note_field_impl(tx, id, note::Column::InTree, in_tree, at).await
     }
 
-    pub(crate) async fn set_preview_json_in_tx(&self, tx: &Tx, id: &str, preview_json: Option<&str>, at: i64) -> DbResult<()> {
-        update_note_field_impl(tx, id, note::Column::PreviewJson, preview_json.map(str::to_owned), at).await
+    pub(crate) async fn set_preview_in_tx(&self, tx: &Tx, id: &str, preview: Option<&NotePreview>, at: i64) -> DbResult<()> {
+        update_note_field_impl(tx, id, note::Column::PreviewJson, preview.cloned().map(DbJson), at).await
     }
 
     pub(crate) async fn set_parent_order_in_tx(&self, tx: &Tx, id: &str, parent_id: Option<&str>, sort_order: i64, at: i64) -> DbResult<Result<(), String>> {
@@ -689,11 +689,11 @@ impl NoteService {
         add_suggestion_impl(self.db.write_conn(), suggestion).await
     }
 
-    pub(crate) async fn resolve_suggestion(&self, id: &str, status: &str, at: i64, by: &str) -> DbResult<()> {
+    pub(crate) async fn resolve_suggestion(&self, id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> {
         resolve_suggestion_impl(self.db.write_conn(), id, status, at, by).await
     }
 
-    pub(crate) async fn resolve_suggestion_in_tx(&self, tx: &Tx, id: &str, status: &str, at: i64, by: &str) -> DbResult<()> {
+    pub(crate) async fn resolve_suggestion_in_tx(&self, tx: &Tx, id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> {
         resolve_suggestion_impl(tx, id, status, at, by).await
     }
 
@@ -741,7 +741,7 @@ impl NoteService {
             .select_only()
             .columns([note_change::Column::NoteId, note_change::Column::Payload])
             .filter(note_change::Column::Seq.eq(0))
-            .filter(note_change::Column::Kind.eq("files"))
+            .filter(note_change::Column::Kind.eq(DbNoteChangeKind::Files))
             .filter(note_change::Column::Actor.eq("migration"))
             .into_tuple()
             .all(self.db.read_conn())
@@ -752,7 +752,7 @@ impl NoteService {
         note_change::Entity::delete_many()
             .filter(note_change::Column::NoteId.eq(note_id))
             .filter(note_change::Column::Seq.eq(0))
-            .filter(note_change::Column::Kind.eq("files"))
+            .filter(note_change::Column::Kind.eq(DbNoteChangeKind::Files))
             .filter(note_change::Column::Actor.eq("migration"))
             .exec(tx)
             .await?;
@@ -768,23 +768,23 @@ impl NoteService {
         if added.is_empty() {
             return Ok(());
         }
-        let Some(raw) = note::Entity::find_by_id(note_id.to_owned())
+        let Some(existing) = note::Entity::find_by_id(note_id.to_owned())
             .select_only()
             .column(note::Column::HumanTouchedPaths)
-            .into_tuple::<String>()
+            .into_tuple::<DbJson<Vec<String>>>()
             .one(tx)
             .await?
         else {
             return Ok(());
         };
-        let mut set: BTreeSet<String> = read_db_json::<Vec<String>>(raw)?.into_iter().collect();
+        let mut set: BTreeSet<String> = existing.into_inner().into_iter().collect();
         let before = set.len();
         for path in added {
             set.insert(path.clone());
         }
         if set.len() != before {
             let updated: Vec<String> = set.into_iter().collect();
-            super::update_col_by_id::<note::Entity, _, _>(tx, note::Column::Id, note_id, note::Column::HumanTouchedPaths, db_json(&updated)?).await?;
+            super::update_col_by_id::<note::Entity, _, _>(tx, note::Column::Id, note_id, note::Column::HumanTouchedPaths, DbJson(updated)).await?;
         }
         Ok(())
     }
@@ -854,7 +854,7 @@ impl NoteService {
         let model = media_library_item::ActiveModel {
             attachment_id: Set(attachment_id.into()),
             kind: Set(origin_kind(origin).into()),
-            origin: Set(db_json(origin)?),
+            origin: Set(DbJson(origin.clone())),
             added_at: Set(at),
             last_at: Set(at),
             source_job_id: Set(None),
@@ -895,7 +895,7 @@ impl NoteService {
         let model = media_library_item::ActiveModel {
             attachment_id: Set(attachment_id.into()),
             kind: Set(origin_kind(origin).into()),
-            origin: Set(db_json(origin)?),
+            origin: Set(DbJson(origin.clone())),
             added_at: Set(at),
             last_at: Set(at),
             source_job_id: Set(Some(source_job_id.into())),
@@ -911,7 +911,7 @@ impl NoteService {
     pub(crate) async fn list_library_items(&self, req: &LibraryListRequest, limit: u64) -> DbResult<Vec<LibraryItem>> {
         let mut query = library_item_select();
         if let Some(kind) = req.origin {
-            query.and_where(Expr::col((media_library_item::Entity, media_library_item::Column::Kind)).eq(kind.as_str()));
+            query.and_where(Expr::col((media_library_item::Entity, media_library_item::Column::Kind)).eq(DbLibraryOriginKind::from(kind)));
         }
         if let Some(media_type) = req.r#type {
             match media_type {

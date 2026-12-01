@@ -9,10 +9,13 @@ use super::step::{ALL, Lane, Resource, Stage, StepId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum View {
-    /// The everyday gate: static checks, Rust with the fast nextest profile, desktop TS and docs.
+    /// The everyday gate: fast scoped checks, `rust-fmt` + scoped `rust-clippy` (no `rust-nextest`), desktop, mobile and docs.
     Check,
-    /// Everything a pull request needs: `check` plus mobile, the full nextest profile and deadcode.
+    /// Fast scoped PR gate: `check` plus `deadcode`.
     Pr,
+    /// Full release gate: every gate step unscoped, full nextest profile (`default`), doctests, sandbox and all audits.
+    #[value(name = "release-check")]
+    Release,
     /// What CI runs on Linux: no Rust compile and no native pages.
     Ci,
     /// Every generator writes its files.
@@ -28,6 +31,7 @@ impl View {
         match self {
             View::Check => "check",
             View::Pr => "pr",
+            View::Release => "release-check",
             View::Ci => "ci",
             View::Gen => "gen",
             View::GenCheck => "gen-check",
@@ -39,8 +43,9 @@ impl View {
         let spec = id.spec();
         let gate = !matches!(spec.lane, Lane::Fix | Lane::Site) && spec.stage != Stage::Slow && !is_writer(id);
         match self {
-            View::Check => gate && !matches!(spec.lane, Lane::Mobile) && id != StepId::Deadcode,
-            View::Pr => gate,
+            View::Check => is_fast_gate(id),
+            View::Pr => is_fast_gate(id) || id == StepId::Deadcode,
+            View::Release => gate,
             View::Ci => {
                 gate && !id.needs_nsh()
                     && match spec.lane {
@@ -61,7 +66,6 @@ impl View {
     /// The arguments a view passes to a parameterized atom.
     pub fn args(self, id: StepId) -> Vec<String> {
         match (self, id) {
-            (View::Check, StepId::RustNextest) => vec!["fast".to_owned()],
             (_, StepId::RustNextest) => vec!["default".to_owned()],
             _ => Vec::new(),
         }
@@ -87,26 +91,63 @@ fn is_writer(id: StepId) -> bool {
     id.writes() && id.spec().lane != Lane::Fix
 }
 
+/// Fast-gate steps: the full gate minus `rust-nextest`, doctests, release binaries, heavy audits, stale-names, and deadcode.
+fn is_fast_gate(id: StepId) -> bool {
+    let spec = id.spec();
+    let gate = !matches!(spec.lane, Lane::Fix | Lane::Site) && spec.stage != Stage::Slow && !is_writer(id);
+    gate && !matches!(
+        id,
+        StepId::RustNextest
+            | StepId::RustDoctest
+            | StepId::BuildServerFake
+            | StepId::BuildCli
+            | StepId::VerifyServerTest
+            | StepId::AuditRatchets
+            | StepId::AuditArch
+            | StepId::AuditUml
+            | StepId::AuditDepsUi
+            | StepId::AuditDepsBudget
+            | StepId::AuditRustSsot
+            | StepId::DocsStaleNames
+            | StepId::Deadcode
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn pr_is_check_plus_mobile_and_deadcode() {
+    fn check_is_subset_of_pr_which_is_subset_of_release() {
         let check = View::Check.steps();
         let pr = View::Pr.steps();
+        let release = View::Release.steps();
         assert!(check.is_subset(&pr));
-        let extra: BTreeSet<_> = pr.difference(&check).copied().collect();
-        let expected: BTreeSet<_> = [
-            StepId::Deadcode,
-            StepId::MobileNshCheck,
-            StepId::MobileBuild,
-            StepId::MobileTests,
-            StepId::MobileLint,
+        assert!(pr.is_subset(&release));
+        let pr_extra: BTreeSet<_> = pr.difference(&check).copied().collect();
+        assert_eq!(pr_extra, [StepId::Deadcode].into_iter().collect());
+        let release_extra: BTreeSet<_> = release.difference(&pr).copied().collect();
+        let expected_release_extra: BTreeSet<_> = [
+            StepId::RustNextest,
+            StepId::RustDoctest,
+            StepId::BuildServerFake,
+            StepId::BuildCli,
+            StepId::VerifyServerTest,
+            StepId::AuditRatchets,
+            StepId::AuditArch,
+            StepId::AuditUml,
+            StepId::AuditDepsUi,
+            StepId::AuditDepsBudget,
+            StepId::AuditRustSsot,
+            StepId::DocsStaleNames,
         ]
         .into_iter()
         .collect();
-        assert_eq!(extra, expected);
+        assert_eq!(release_extra, expected_release_extra);
+        assert!(!check.contains(&StepId::RustNextest));
+        assert!(!pr.contains(&StepId::RustNextest));
+        assert!(release.contains(&StepId::RustNextest));
+        assert_eq!(View::Release.args(StepId::RustNextest), vec!["default"]);
     }
 
     #[test]
@@ -119,7 +160,9 @@ mod tests {
         }
         assert!(View::Ci.steps().contains(&StepId::AuditContract));
         assert!(!View::Ci.steps().contains(&StepId::BuildServerFake));
-        assert!(View::Check.steps().contains(&StepId::VerifyServerTest));
+        assert!(!View::Check.steps().contains(&StepId::VerifyServerTest));
+        assert!(!View::Pr.steps().contains(&StepId::VerifyServerTest));
+        assert!(View::Release.steps().contains(&StepId::VerifyServerTest));
     }
 
     #[test]

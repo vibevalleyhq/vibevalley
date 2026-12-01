@@ -11,7 +11,7 @@ fn main() {
         ..vibevalley_server::Config::under(dir)
     };
     let home = config.home.clone();
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(config)).expect("the server");
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config)).expect("the server");
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).expect("listen");
     app.set_mcp_url(format!("{}/mcp", listener.url()));
     let _announced = vibevalley_server::home::announce(&home, &listener.url()).expect("server.json");

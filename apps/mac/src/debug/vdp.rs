@@ -28,7 +28,7 @@ use vibevalley_protocol::{
     VdpNotification, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetAttachResult, VdpTargetListResult, VdpUiBounds, VdpUiCall,
     VdpUiDumpLayoutParams, VdpUiDumpLayoutResult, VdpUiInspectAtResult, VdpUiNode, VdpUiQueryParams, VdpUiRequest, VdpVersionInfo,
 };
-use vibevalley_server::gateway::bridge::{CallerContext, Server as BridgeServer};
+use vibevalley_server::gateway::bridge::{CallerContext, Server as BridgeServer, ServerExt as _};
 
 use crate::shell::Shell;
 pub(crate) use crate::vdp_bus::{BoxFuture, VdpDispatcher, now_millis, ui_requests};

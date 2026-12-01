@@ -6,9 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use tokio::sync::broadcast;
+use vibevalley_agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
+use vibevalley_oar::Registry;
 use vibevalley_protocol::{Phase, ProviderScene};
-use vibevalley_runtime::agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
-use vibevalley_runtime::oar::Registry;
 
 use crate::agent::{Agent, Profile};
 use crate::channel::{ChannelMessageEvent, Chat};
@@ -100,8 +100,8 @@ pub(crate) async fn seed_starter_issues_on_boot(config: &Config, setting: &Setti
 
 pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, execution: SharedExecution, model: Option<Arc<dyn ModelClient>>) -> Registry {
     let mut registry = Registry::new();
-    for r in vibevalley_runtime::oar::default_runtimes().list() {
-        if r.id() != vibevalley_runtime::agent::runtime::ID && r.id() != "scripted" {
+    for r in vibevalley_oar::default_runtimes().list() {
+        if r.id() != vibevalley_agent::runtime::ID && r.id() != "scripted" {
             registry.register(r.clone());
         }
     }
@@ -314,7 +314,7 @@ mod tests {
             Arc::new(LiveState::new()),
             outbox,
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));

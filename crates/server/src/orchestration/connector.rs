@@ -36,7 +36,7 @@ use crate::setting::Setting;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::ConnectorRefused, text)
+    crate::context::refused(BizCode::ConnectorRefused, text)
 }
 
 fn internal_db(e: DbError) -> ApiError {

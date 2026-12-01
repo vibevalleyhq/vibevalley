@@ -1,5 +1,7 @@
 import { keymap, PanResponder, signal, untracked, View, type ViewRef } from "nsh";
 
+import { useDesignProbe } from "./host";
+
 export interface SliderProps {
   readonly value: number;
   readonly min: number;
@@ -86,6 +88,15 @@ export function Slider(props: SliderProps) {
   };
 
   keymap.bind({ left: () => nudge(-1), right: () => nudge(1) }, { passThrough: true });
+
+  useDesignProbe(
+    () => props.testid,
+    () => ({
+      role: "slider",
+      text: () => props.label,
+      getRef: () => trackRef,
+    }),
+  );
 
   const thumbSize = 14;
   const thumbLeft = () => Math.round(ratio() * Math.max(0, trackWidth() - thumbSize));

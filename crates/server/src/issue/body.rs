@@ -21,7 +21,7 @@ use crate::service::note::{NewNote, NewVersion};
 struct BuiltDocArtifacts {
     doc_json: String,
     manifest_json: String,
-    preview_json: String,
+    preview: vibevalley_protocol::NotePreview,
     summary: String,
     links: Vec<NoteLinkRef>,
     collab_snapshot: Vec<u8>,
@@ -47,7 +47,6 @@ fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, at: i64) -> R
     files.insert("structure/doc.json".to_owned(), doc_json.as_bytes().to_vec());
     let preview = extract_note_preview(NoteType::Doc, &files);
     let summary = summary_from_note_preview(&preview);
-    let preview_json = serde_json::to_string(&preview).map_err(|e| BoardError::Other(e.to_string()))?;
     let links = extract_doc_links(&blocks);
 
     let collab = CollabDoc::new();
@@ -72,7 +71,7 @@ fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, at: i64) -> R
     Ok(BuiltDocArtifacts {
         doc_json,
         manifest_json,
-        preview_json,
+        preview,
         summary,
         links,
         collab_snapshot,
@@ -117,11 +116,11 @@ impl Board {
         let new_note = NewNote {
             id: note_id.clone(),
             title: title.to_owned(),
-            note_type: "doc".to_owned(),
+            note_type: NoteType::Doc,
             parent_id: None,
             sort_order: 0,
             in_tree: false,
-            preview_json: Some(built.preview_json),
+            preview: Some(built.preview),
             by_id: "user:self".to_owned(),
             by_name: vibevalley_i18n::t("server.channel.name.user", &[]),
             version: 1,
@@ -269,7 +268,7 @@ impl Board {
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let nid_tx = note_id.to_owned();
-        let preview_tx = built.preview_json.clone();
+        let preview_tx = built.preview.clone();
         let update_title = (!row.in_tree && row.title != title).then(|| title.to_owned());
         svc.transaction::<_, DbError>(move |tx| {
             Box::pin(async move {
@@ -296,7 +295,7 @@ impl Board {
                 if let Some(new_title) = update_title {
                     svc_tx.note.rename_in_tx(tx, &nid_tx, &new_title, at).await?;
                 }
-                svc_tx.note.set_preview_json_in_tx(tx, &nid_tx, Some(&preview_tx), at).await?;
+                svc_tx.note.set_preview_in_tx(tx, &nid_tx, Some(&preview_tx), at).await?;
                 svc_tx.note.set_seq_in_tx(tx, &nid_tx, new_seq, at).await?;
                 svc_tx.note.clear_legacy_markdown_seed_in_tx(tx, &nid_tx).await?;
                 let links_tx = built.links;

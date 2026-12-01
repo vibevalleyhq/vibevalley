@@ -12478,10 +12478,12 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-git",
+ "vibevalley-kit",
+ "vibevalley-oar",
  "vibevalley-protocol",
- "vibevalley-runtime",
  "vibevalley-server",
  "which",
 ]
@@ -12555,6 +12557,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "vibevalley-kit",
 ]
 
 [[package]]
@@ -12734,6 +12737,7 @@ dependencies = [
 name = "vibevalley-protocol"
 version = "0.1.0"
 dependencies = [
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "serde_with",
@@ -12792,34 +12796,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vibevalley-runtime"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-util",
- "jiff 1.0.3",
- "nix 0.32.0",
- "parking_lot",
- "proptest",
- "reqwest",
- "sea-orm",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
- "vibevalley-agent",
- "vibevalley-git",
- "vibevalley-kit",
- "vibevalley-machine",
- "vibevalley-mcp",
- "vibevalley-oar",
- "vibevalley-protocol",
-]
-
-[[package]]
 name = "vibevalley-server"
 version = "0.1.0"
 dependencies = [
@@ -12844,6 +12820,7 @@ dependencies = [
  "reqwest",
  "roxmltree 0.21.2",
  "rustls",
+ "schemars 1.2.3",
  "sea-orm",
  "sea-orm-migration",
  "sea-query",
@@ -12864,15 +12841,17 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-export",
  "vibevalley-files",
  "vibevalley-git",
  "vibevalley-i18n",
  "vibevalley-kit",
+ "vibevalley-machine",
  "vibevalley-mcp",
+ "vibevalley-oar",
  "vibevalley-protocol",
- "vibevalley-runtime",
  "vibevalley-server",
  "zip",
 ]

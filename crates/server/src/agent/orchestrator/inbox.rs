@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
+use vibevalley_agent::durable;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{InboxFrom, InboxFromRuntime, InboxItem, InboxKind, InboxTarget, InboxTargetRuntime, InboxWords};
-use vibevalley_runtime::agent::durable;
 
 use crate::context::Context;
 
@@ -113,7 +113,10 @@ impl Projection {
         if retired {
             self.alerts.remove(&scope_key);
         } else {
-            let parsed: RuntimeInboxDoc = serde_json::from_value(d.state.clone()).unwrap_or_default();
+            let parsed: RuntimeInboxDoc = serde_json::from_value(d.state.clone()).unwrap_or_else(|err| {
+                tracing::error!(scope_kind = %d.scope_kind, scope_id = %d.scope_id, error = %err, "failed to decode RuntimeInboxDoc");
+                RuntimeInboxDoc::default()
+            });
             let mut items = vec![];
             for (n, alert) in parsed.items.into_iter().enumerate() {
                 if alert.kind == "permission_park" {

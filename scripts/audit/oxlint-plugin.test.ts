@@ -675,6 +675,33 @@ tester.run("no-hardcoded-closed-statuses", rule("no-hardcoded-closed-statuses"),
   ],
 });
 
+tester.run("vdp-anchor-no-onpress", rule("vdp-anchor-no-onpress"), {
+  valid: [{ code: "const v = <VdpAnchor testId='doc-embed-1' role='region' />;", filename: "a.tsx" }],
+  invalid: [
+    {
+      code: "const v = <VdpAnchor testId='doc-cover-add' role='button' onPress={() => open()} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "noOnPress" }],
+    },
+  ],
+});
+
+tester.run("vdp-anchor-no-duplicate-testid", rule("vdp-anchor-no-duplicate-testid"), {
+  valid: [{ code: "const v = <View testID='outer'><VdpAnchor testId='inner' role='region' /></View>;", filename: "a.tsx" }],
+  invalid: [
+    {
+      code: "const v = <View testID='doc-cover-add'><VdpAnchor testId='doc-cover-add' role='button' /></View>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "duplicate" }],
+    },
+    {
+      code: "const v = <><VdpAnchor testId='base-table-view' role='region' /><Scroll testID='base-table-view' /></>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "duplicate" }],
+    },
+  ],
+});
+
 describe("the stringify boomerang allowlist", () => {
   it("stays permanently empty (zero-ceiling ratchet)", () => {
     expect([...stringifyBoomerangAllowed]).toEqual([]);

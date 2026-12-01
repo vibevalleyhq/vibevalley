@@ -567,7 +567,8 @@ async fn collect_note_attachment_refs_async(backend: &Arc<dyn StorageBackend>) -
 mod tests {
     use std::time::Duration;
 
-    use vibevalley_core::{ManualClock, SliceMask};
+    use vibevalley_core::SliceMask;
+    use vibevalley_kit::core::time::ManualClock;
     use vibevalley_protocol::{Attachment, Issue, MediaInputKind, MediaInputRequest};
 
     use super::*;
@@ -971,11 +972,11 @@ mod tests {
                             NewNote {
                                 id: "note-ret".into(),
                                 title: "Ret Note".into(),
-                                note_type: "doc".into(),
+                                note_type: vibevalley_protocol::NoteType::Doc,
                                 parent_id: None,
                                 sort_order: 0,
                                 in_tree: true,
-                                preview_json: None,
+                                preview: None,
                                 by_id: "user".into(),
                                 by_name: "User".into(),
                                 version: 1,
@@ -1083,8 +1084,8 @@ mod tests {
     #[tokio::test]
     async fn debug_snapshot_exposes_outbox_dead_letters_and_debug_kit_replays() {
         let dir = tempfile::tempdir().unwrap();
-        let mut registry = vibevalley_runtime::oar::Registry::new();
-        registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
         let app = crate::create_app(crate::Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,

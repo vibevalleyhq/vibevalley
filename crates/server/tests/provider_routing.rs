@@ -6,8 +6,8 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use serde_json::json;
+use vibevalley_agent::{OpenAiDialect, Price, ProviderEndpoint, SearchProviderKind, model_price};
 use vibevalley_protocol::{BizCode, ProviderConnectionAdapter, ProviderScene, ProviderUpdate, ProviderVerifyRequest, WebSearchEngine};
-use vibevalley_runtime::agent::{OpenAiDialect, Price, ProviderEndpoint, SearchProviderKind, model_price};
 use vibevalley_server::context::http::{Fetch, FetchError, Request, Response};
 use vibevalley_server::provider::{Provider, connections_over};
 use vibevalley_server::setting::{Setting, SettingConfig};
@@ -19,7 +19,7 @@ fn mock_fetch(handler: impl Fn(Request) -> Result<Response, FetchError> + Send +
 #[test]
 fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
@@ -142,7 +142,7 @@ fn resolve_routed_plan_covers_all_adapters_and_priority_tiers() {
 #[test]
 fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),
@@ -269,7 +269,7 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
 #[test]
 fn web_search_settings_update_redaction_and_scene_policy_retention() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(SettingConfig {
             home: dir.path().into(),
             work_root: dir.path().into(),

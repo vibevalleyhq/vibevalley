@@ -3,19 +3,19 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Value, json};
+use serde_json::json;
 use vibevalley_core::note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_core::note::is_text_mime;
-use vibevalley_mcp::{ContentBlock, ToolCallResult, ToolDef};
+use vibevalley_mcp::ContentBlock;
+use vibevalley_mcp::ToolCallResult;
 use vibevalley_protocol::{
     ActorRef, AppliedIssue, AttachmentUpload, Issue, IssueFilter, IssueRequest, IssueStatus, IssueStatusUpdateInput, IssueUpdate, IssueUpdateInput, JsNumber,
     NoteSuggestionCreateInput, NoteUpdateRequest, Priority, SuggestionChange,
 };
 
-use super::{
-    ReadMode, decode_args, format_api_error, image_dimensions, is_multimodal_image_mime, issue_ref, non_empty_trimmed, tool_def, write_exported_file_async,
-};
+use super::{ExternalTool, ReadMode, format_api_error, image_dimensions, is_multimodal_image_mime, issue_ref, non_empty_trimmed, write_exported_file_async};
 use crate::agent::tool::ToolRegistry;
 use crate::channel::Saying;
 
@@ -87,266 +87,228 @@ where
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct IssueListArgs {
+    /// Filter by issue status.
     #[serde(default)]
     status: Option<IssueStatus>,
+    /// Filter by repository name.
     #[serde(default)]
     repo: Option<String>,
+    /// Filter by assigned agent profile id or name.
     #[serde(default)]
     agent: Option<String>,
+    /// Optional title/description substring filter.
     #[serde(default)]
     text: Option<String>,
+    /// Include closed (done/canceled) issues.
     #[serde(default)]
     closed: Option<bool>,
+    /// Maximum number of issues to return (1..200, default 50).
     #[serde(default)]
     limit: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct IssueGetArgs {
+    /// Issue number (e.g. '12' or '#12') or issue id.
     #[serde(deserialize_with = "deserialize_issue_id")]
     id: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct IssueCreateArgs {
+    /// Concise issue title.
     title: String,
+    /// Detailed Markdown description (supports [[note:...]] wikilinks, lists, code, tables), repro steps, or visual findings.
     #[serde(default)]
     description: Option<String>,
+    /// Optional existing NoteId to bind zero-copy as this issue's collaborative body note.
     #[serde(default)]
     body_note_id: Option<String>,
+    /// Issue priority level.
     #[serde(default)]
     priority: Option<Priority>,
+    /// Optional target status after creation (server defaults to backlog).
     #[serde(default)]
     status: Option<IssueStatus>,
+    /// Optional repository name.
     #[serde(default)]
     repo: Option<String>,
+    /// Optional assigned agent profile id.
     #[serde(default)]
     agent: Option<String>,
+    /// Optional parent issue number (e.g. '10' or '#10') or issue id.
     #[serde(default, deserialize_with = "deserialize_optional_issue_id")]
     parent: Option<String>,
+    /// Optional blocker issue numbers or ids.
     #[serde(default, deserialize_with = "deserialize_optional_issue_id_list")]
     blocked_by: Option<Vec<String>>,
+    /// Optional issue tags (e.g. ['UX', 'MCP']).
     #[serde(default)]
     tags: Option<Vec<String>>,
+    /// Optional planned start timestamp in Unix milliseconds.
     #[serde(default)]
     start_at: Option<JsNumber>,
+    /// Optional target due timestamp in Unix milliseconds.
     #[serde(default)]
     due_at: Option<JsNumber>,
+    /// Optional acceptance criteria list.
     #[serde(default)]
     criteria: Option<Vec<String>>,
+    /// Optional uploaded attachment ids.
     #[serde(default)]
     attachments: Option<Vec<String>>,
+    /// Optional final owner reference ({ kind: 'user' | 'agent', id }); use `vv_agent_list` or `vv_agent_register` for teammate ids. Defaults to local user 'self'.
     #[serde(default)]
     owner: Option<ActorRef>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct IssueUpdateArgs {
+    /// Issue number (e.g. '12' or '#12') or issue id.
     #[serde(deserialize_with = "deserialize_issue_id")]
     id: String,
+    /// Updated title.
     #[serde(default)]
     title: Option<String>,
+    /// Updated Markdown description (supports [[note:...]] wikilinks). For existing collaborative body docs, agent updates create a reviewable note_suggestion.
     #[serde(default)]
     description: Option<String>,
+    /// Optional target status transition.
     #[serde(default)]
     status: Option<IssueStatus>,
+    /// Updated priority.
     #[serde(default)]
     priority: Option<Priority>,
+    /// Updated repository name.
     #[serde(default)]
     repo: Option<String>,
+    /// Updated assigned agent profile id.
     #[serde(default)]
     agent: Option<String>,
+    /// Updated parent issue number/id, or empty string '' to clear parent.
     #[serde(default, deserialize_with = "deserialize_optional_issue_id")]
     parent: Option<String>,
+    /// Replacement blocker issue numbers or ids, or empty array [] to clear blockers.
     #[serde(default, deserialize_with = "deserialize_optional_issue_id_list")]
     blocked_by: Option<Vec<String>>,
+    /// Replacement issue tags list.
     #[serde(default)]
     tags: Option<Vec<String>>,
+    /// Updated planned start timestamp in Unix milliseconds (0 clears it).
     #[serde(default)]
     start_at: Option<JsNumber>,
+    /// Updated target due timestamp in Unix milliseconds (0 clears it).
     #[serde(default)]
     due_at: Option<JsNumber>,
+    /// Replacement acceptance criteria list.
     #[serde(default)]
     criteria: Option<Vec<String>>,
+    /// Replacement uploaded attachment ids.
     #[serde(default)]
     attachments: Option<Vec<String>>,
+    /// Updated final owner reference ({ kind: 'user' | 'agent', id }) (see `vv_agent_list`/`vv_agent_register`), or empty id '' to clear owner.
     #[serde(default)]
     owner: Option<ActorRef>,
+    /// Optional comment attached to a status transition.
     #[serde(default)]
     comment: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct IssueCommentArgs {
+    /// Issue number (e.g. '12' or '#12') or issue id (alias: 'id').
     #[serde(alias = "id", deserialize_with = "deserialize_issue_id")]
     issue_id: String,
+    /// Comment body text (Markdown, including [[note:...]] wikilinks and ```compare blocks).
     text: String,
+    /// Optional uploaded attachment ids to attach to the comment.
     #[serde(default)]
     attachments: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct AttachmentUploadArgs {
+    /// Local file path to read and upload.
     path: String,
+    /// Optional display filename override.
     #[serde(default)]
     name: Option<String>,
+    /// Optional MIME type override (inferred from extension when omitted).
     #[serde(default)]
     mime: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct AttachmentReadArgs {
+    /// Attachment id (SHA-256 hex).
     id: String,
+    /// Optional local path to atomically write raw attachment bytes without returning inline base64.
     #[serde(default)]
     export_to_path: Option<String>,
+    /// Read mode (`auto`, `text`, or `image`).
     #[serde(default)]
     mode: Option<ReadMode>,
 }
 
-pub(super) fn tool_definitions() -> Vec<ToolDef> {
+pub(super) fn tool_definitions() -> Vec<ExternalTool> {
     vec![
-        tool_def(
+        external_tool!(
             "vv_issue_list",
+            "issue.list",
             "List issues on the target VibeValley board with optional status, repo, or assigned agent filters.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "in_review", "done", "canceled"], "description": "Filter by issue status." },
-                    "repo": { "type": "string", "description": "Filter by repository name." },
-                    "agent": { "type": "string", "description": "Filter by assigned agent profile id or name." },
-                    "text": { "type": "string", "description": "Optional title/description substring filter." },
-                    "closed": { "type": "boolean", "description": "Include closed (done/canceled) issues." },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum number of issues to return (default 50)." }
-                }
-            }),
+            IssueListArgs,
+            tool_issue_list
         ),
-        tool_def(
+        external_tool!(
             "vv_issue_get",
+            "issue.get",
             "Read full details of a VibeValley issue, including description summary, required bodyNoteId (collaborative Doc note), acceptance criteria, questions, findings, and stage. Use vv_doc_view / vv_note_read / vv_note_suggest against bodyNoteId for rich block-level reading and reviewable edits.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "id": { "type": "string", "description": "Issue number (e.g. '12' or '#12') or issue id." }
-                },
-                "required": ["id"]
-            }),
+            IssueGetArgs,
+            tool_issue_get
         ),
-        tool_def(
+        external_tool!(
             "vv_issue_create",
+            "issue.create",
             "Create a new issue directly on the VibeValley board. Every issue owns a collaborative 24-block Doc body note (`bodyNoteId`); pass an existing Doc NoteId via `bodyNoteId` to promote a spec note zero-copy, or omit it to create an embedded Doc seeded from `description` Markdown.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "title": { "type": "string", "description": "Concise issue title." },
-                    "description": { "type": "string", "description": "Detailed Markdown description (supports [[note:...]] wikilinks, lists, code, tables), repro steps, or visual findings." },
-                    "bodyNoteId": { "type": "string", "description": "Optional existing NoteId to bind zero-copy as this issue's collaborative body note." },
-                    "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low"], "description": "Issue priority level." },
-                    "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "in_review", "done", "canceled"], "description": "Optional target status after creation (server defaults to backlog)." },
-                    "repo": { "type": "string", "description": "Optional repository name." },
-                    "agent": { "type": "string", "description": "Optional assigned agent profile id." },
-                    "parent": { "type": "string", "description": "Optional parent issue number (e.g. '10' or '#10') or issue id." },
-                    "blockedBy": { "type": "array", "items": { "type": "string" }, "description": "Optional blocker issue numbers or ids." },
-                    "tags": { "type": "array", "items": { "type": "string" }, "description": "Optional issue tags (e.g. ['UX', 'MCP'])." },
-                    "startAt": { "type": "number", "description": "Optional planned start timestamp in Unix milliseconds." },
-                    "dueAt": { "type": "number", "description": "Optional target due timestamp in Unix milliseconds." },
-                    "criteria": { "type": "array", "items": { "type": "string" }, "description": "Optional acceptance criteria list." },
-                    "attachments": { "type": "array", "items": { "type": "string" }, "description": "Optional uploaded attachment ids." },
-                    "owner": {
-                        "type": "object",
-                        "properties": {
-                            "kind": { "type": "string", "enum": ["user", "agent"] },
-                            "id": { "type": "string" }
-                        },
-                        "required": ["kind", "id"],
-                        "additionalProperties": false,
-                        "description": "Optional final owner reference ({ kind: 'user' | 'agent', id }); use `vv_agent_list` or `vv_agent_register` for teammate ids. Defaults to local user 'self'."
-                    }
-                },
-                "required": ["title"]
-            }),
+            IssueCreateArgs,
+            tool_issue_create
         ),
-        tool_def(
+        external_tool!(
             "vv_issue_update",
+            "issue.update",
             "Update an existing VibeValley issue's title, description, priority, repo, agent, owner, parent, tags, startAt, dueAt, criteria, attachments, or transition its status. Agent description updates are diverted into a reviewable note_suggestion on its bodyNoteId Doc instead of overwriting user blocks; for structured block edits, prefer vv_doc_append_block / vv_note_suggest on bodyNoteId.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "id": { "type": "string", "description": "Issue number (e.g. '12' or '#12') or issue id." },
-                    "title": { "type": "string", "description": "Updated title." },
-                    "description": { "type": "string", "description": "Updated Markdown description (supports [[note:...]] wikilinks). For existing collaborative body docs, agent updates create a reviewable note_suggestion." },
-                    "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "in_review", "done", "canceled"], "description": "Optional target status transition." },
-                    "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low"], "description": "Updated priority." },
-                    "repo": { "type": "string", "description": "Updated repository name." },
-                    "agent": { "type": "string", "description": "Updated assigned agent profile id." },
-                    "owner": {
-                        "type": "object",
-                        "properties": {
-                            "kind": { "type": "string", "enum": ["user", "agent"] },
-                            "id": { "type": "string" }
-                        },
-                        "required": ["kind", "id"],
-                        "additionalProperties": false,
-                        "description": "Updated final owner reference ({ kind: 'user' | 'agent', id }) (see `vv_agent_list`/`vv_agent_register`), or empty id '' to clear owner."
-                    },
-                    "parent": { "type": "string", "description": "Updated parent issue number/id, or empty string '' to clear parent." },
-                    "blockedBy": { "type": "array", "items": { "type": "string" }, "description": "Replacement blocker issue numbers or ids, or empty array [] to clear blockers." },
-                    "tags": { "type": "array", "items": { "type": "string" }, "description": "Replacement issue tags list." },
-                    "startAt": { "type": "number", "description": "Updated planned start timestamp in Unix milliseconds (0 clears it)." },
-                    "dueAt": { "type": "number", "description": "Updated target due timestamp in Unix milliseconds (0 clears it)." },
-                    "criteria": { "type": "array", "items": { "type": "string" }, "description": "Replacement acceptance criteria list." },
-                    "attachments": { "type": "array", "items": { "type": "string" }, "description": "Replacement uploaded attachment ids." },
-                    "comment": { "type": "string", "description": "Optional comment attached to a status transition." }
-                },
-                "required": ["id"]
-            }),
+            IssueUpdateArgs,
+            tool_issue_update
         ),
-        tool_def(
+        external_tool!(
             "vv_issue_comment",
+            "channel.message.send",
             "Post a comment (supports rich Markdown, [[note:...]] note wikilinks, ```compare blocks, and uploaded attachment ids) to a VibeValley issue thread.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "issueId": { "type": "string", "description": "Issue number (e.g. '12' or '#12') or issue id (alias: 'id')." },
-                    "text": { "type": "string", "description": "Comment body text (Markdown, including [[note:...]] wikilinks and ```compare blocks)." },
-                    "attachments": { "type": "array", "items": { "type": "string" }, "description": "Optional uploaded attachment ids to attach to the comment." }
-                },
-                "required": ["issueId", "text"]
-            }),
+            IssueCommentArgs,
+            tool_issue_comment
         ),
-        tool_def(
+        external_tool!(
             "vv_attachment_upload",
+            "attachment.create",
             "Read a local file (e.g. before/after PNG screenshot) from disk and upload it via attachment.create, returning { id, name, type, size }.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": "Local file path to read and upload." },
-                    "name": { "type": "string", "description": "Optional display filename override." },
-                    "mime": { "type": "string", "description": "Optional MIME type override (inferred from extension when omitted)." }
-                },
-                "required": ["path"]
-            }),
+            AttachmentUploadArgs,
+            tool_attachment_upload
         ),
-        tool_def(
+        external_tool!(
             "vv_attachment_read",
+            "attachment.read",
             "Read a stored attachment by id. Image attachments return multimodal `ContentBlock::Image` + metadata unless `mode='text'` or `exportToPath` is set.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "id": { "type": "string", "description": "Attachment id (SHA-256 hex)." },
-                    "exportToPath": { "type": "string", "description": "Optional local path to atomically write raw attachment bytes without returning inline base64." },
-                    "mode": { "type": "string", "enum": ["auto", "text", "image"], "description": "Read mode (`auto`, `text`, or `image`)." }
-                },
-                "required": ["id"]
-            }),
+            AttachmentReadArgs,
+            tool_attachment_read
         ),
     ]
 }
@@ -384,11 +346,7 @@ fn guess_mime(path: &Path) -> &'static str {
     }
 }
 
-pub(super) async fn tool_issue_list(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: IssueListArgs = match decode_args("vv_issue_list", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_issue_list(tools: &ToolRegistry, _server_home: Option<&Path>, _tool_name: &'static str, args: IssueListArgs) -> ToolCallResult {
     let limit = args.limit.unwrap_or(50).clamp(1, 200);
     let agent_filter = non_empty_trimmed(args.agent);
     let filter = IssueFilter {
@@ -415,14 +373,10 @@ pub(super) async fn tool_issue_list(tools: &ToolRegistry, raw_args: Value) -> To
     }
 }
 
-pub(super) async fn tool_issue_get(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: IssueGetArgs = match decode_args("vv_issue_get", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_issue_get(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: IssueGetArgs) -> ToolCallResult {
     let id = issue_ref(&args.id);
     if id.is_empty() {
-        return ToolCallResult::error("vv_issue_get requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     match tools.issue.get_async(&id).await {
         Ok(issue) => ToolCallResult::json(&issue),
@@ -430,14 +384,10 @@ pub(super) async fn tool_issue_get(tools: &ToolRegistry, raw_args: Value) -> Too
     }
 }
 
-pub(super) async fn tool_issue_create(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: IssueCreateArgs = match decode_args("vv_issue_create", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_issue_create(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: IssueCreateArgs) -> ToolCallResult {
     let title = args.title.trim().to_string();
     if title.is_empty() {
-        return ToolCallResult::error("vv_issue_create requires a non-empty title");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty title"));
     }
     let request = IssueRequest {
         title,
@@ -492,14 +442,10 @@ pub(super) async fn tool_issue_create(tools: &ToolRegistry, raw_args: Value) -> 
     }
 }
 
-pub(super) async fn tool_issue_update(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: IssueUpdateArgs = match decode_args("vv_issue_update", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_issue_update(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: IssueUpdateArgs) -> ToolCallResult {
     let id = issue_ref(&args.id);
     if id.is_empty() {
-        return ToolCallResult::error("vv_issue_update requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let title = non_empty_trimmed(args.title);
     let mut description = args.description;
@@ -672,15 +618,11 @@ pub(super) async fn tool_issue_update(tools: &ToolRegistry, raw_args: Value) -> 
     }
 }
 
-pub(super) async fn tool_issue_comment(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: IssueCommentArgs = match decode_args("vv_issue_comment", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_issue_comment(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: IssueCommentArgs) -> ToolCallResult {
     let id = issue_ref(&args.issue_id);
     let text = args.text.trim().to_string();
     if id.is_empty() || text.is_empty() {
-        return ToolCallResult::error("vv_issue_comment requires non-empty issueId and text");
+        return ToolCallResult::error(format!("{tool_name} requires non-empty issueId and text"));
     }
     let attachments: Vec<String> = args.attachments.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
 
@@ -745,14 +687,10 @@ pub(super) async fn tool_issue_comment(tools: &ToolRegistry, raw_args: Value) ->
     }
 }
 
-pub(super) async fn tool_attachment_upload(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: AttachmentUploadArgs = match decode_args("vv_attachment_upload", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_attachment_upload(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: AttachmentUploadArgs) -> ToolCallResult {
     let path_str = args.path.trim();
     if path_str.is_empty() {
-        return ToolCallResult::error("vv_attachment_upload requires a non-empty path");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty path"));
     }
     let file = PathBuf::from(path_str);
     let bytes = match tokio::fs::read(&file).await {
@@ -774,14 +712,10 @@ pub(super) async fn tool_attachment_upload(tools: &ToolRegistry, raw_args: Value
     }
 }
 
-pub(super) async fn tool_attachment_read(tools: &ToolRegistry, raw_args: Value) -> ToolCallResult {
-    let args: AttachmentReadArgs = match decode_args("vv_attachment_read", raw_args) {
-        Ok(a) => a,
-        Err(res) => return res,
-    };
+async fn tool_attachment_read(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: AttachmentReadArgs) -> ToolCallResult {
     let id = args.id.trim().to_string();
     if id.is_empty() {
-        return ToolCallResult::error("vv_attachment_read requires a non-empty id");
+        return ToolCallResult::error(format!("{tool_name} requires a non-empty id"));
     }
     let att = match tools.storage.by_id_async(&id).await {
         Ok(Some(found)) => found,

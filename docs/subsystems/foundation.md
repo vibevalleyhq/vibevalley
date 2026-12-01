@@ -25,9 +25,9 @@
 | `crates/server/src/` 与 `crates/server/src/{orchestration,gateway}/` | 扁平单数深业务域（`runtime/`、`agent/`、`issue/`、`note/`、`channel/`、`connector/`、`cron/`、`voice/`、`machine/`、`debug/`、`game.rs`、`fake/`，基础能力 `setting.rs`、`provider.rs`、`repo/`）、L4 应用编排层 `orchestration/`（跨领域工作流，深业务域不反引编排层）与外部接入网关 `gateway/{api,bridge,http,remote}`（零业务域导入） |
 | `crates/protocol/src/contract/`、`crates/protocol/src/home.rs` | 线上类型（含 5 域切片、`FarmFrame`、`debug.rs`、`vdp.rs`、[remote.rs](crates/protocol/src/contract/remote.rs) 与 `host.rs` 壳协议，`ts-rs` 写出 `packages/protocol` 的 `*.gen.ts`，`just gen-protocol-check` 查最新）与家目录约定（`server.json`、语言及进程级缓存的本机设备名 `computer_name()`） |
 | `crates/mcp/src/` | 纯协议包 `vibevalley-mcp`：`protocol.rs`（`PROTOCOL_STATELESS` / `PROTOCOL_LEGACY` / `-32020`）、`stateless.rs`（`McpHandler`、SEP-2575 `server/discover` 与 `_meta`、SEP-2243 `HttpHeaders`）、`skills.rs`（SEP-2640 `skill://note/*`、`skills/list`、`skills/get`）、`config.rs`（`McpServerConfig`）与 `redact.rs`（密钥脱敏）；严格不包含任何编码 agent 探测或安装逻辑 |
-| `crates/core/src/` | 纯规则中心：`reduce`、`SliceMask` 与按域切片投影、状态派生、收件箱、依赖、挂钟抽象 [clock.rs](crates/core/src/clock.rs)（`Clock` / `ManualClock`）、定时任务（`cron/`）、笔记内核（`note/`） |
+| `crates/core/src/` | 纯规则中心：`reduce`、`SliceMask` 与按域切片投影、状态派生、收件箱、依赖、定时任务（`cron/`）、笔记内核（`note/`） |
 | `crates/kit/src/` | Ring 0 通用基础框架（`vibevalley-kit`，`default=[]`，零工作区依赖、零 ORM 实体、零可变全局状态）：`rt/` 进程级共享 Tokio 运行时（`vibevalley_kit::rt`）、`core/`（`Clock`/`ManualClock`/`Secret`/`RetryPolicy`/UTF-16/`ErrorClass`/`DirtyMask`）、`sync/`（`loom` 垫片、`KeyLock`、`FlightGroup`、`WakeGate`、`AsyncTeardownGate`）、`cache/`（`NonZeroUsize` `LruCache`/`TtlCache`/`ReadThrough`）、`trace/`、`task/`（`TaskGroup`/`Ticker`/`CronExpr`/`QuotaPool`/`DirLease`）、`queue/`（`KeyedLane`/`BatchCoalescer`/`BoundedSink`/事务性 `outbox`）及按需特性 `storage`、`db`、`net` |
-| `crates/runtime/src/` | 门面重导出 `vibevalley_kit::rt`、`crates/oar/` 驱动、`crates/machine/` 执行机与自研 `crates/agent/` 持久对话引擎（`execution.db`） |
+| `crates/kit/src/rt/mod.rs` | 进程级共享 Tokio 运行时（`vibevalley_kit::rt`），配合 `crates/oar/`、`crates/machine/` 与 `crates/agent/` 各自独立 crate |
 | `crates/rich/`、`crates/engines/{onig,pele,shiki,export}` | 原生富内容组件与内部引擎（`canvas`、`chart`、`genui`、`pinyin`）及底层正则/高亮/图谱引擎；`export` 把 `doc` 笔记画成自包含可打印 HTML，不依赖 UI，服务端直接用 |
 | `apps/mac/crates/workspace/src/store/mod.rs` | 原生应用外壳的 `state.db`（SQLite）：项目、终端与布局；连同 `diorama`、`terminal` 共 3 个桌面支撑 crate |
 | `crates/i18n/src/lib.rs`、`crates/i18n/locales/` | 消息格式与词典；词典构建时编进去，前端 `web.*` 词典挂在可选特性 `web` 下（仅 `crates/rich` 开启） |
@@ -62,9 +62,9 @@
 - **统一结构化日志**：`crates/server/src/log/` 与根 `Cargo.toml` 声明工作区 `tracing` 与 `tracing-subscriber`；`vibevalley-server` 与 `vibevalley-mac` 启动调用 `log::init` 读取 `VIBEVALLEY_LOG`／`RUST_LOG`（未设且 `VIBEVALLEY_DEBUG=1` 时默认 `info`，否则 `warn`）。
 - **钥匙是 `Secret`**：`settings.json` 里的钥匙与 `S3Backend` 凭据读成 `Secret`（`crates/server/src/setting.rs`），打印只出提示。
 - **拒绝带 `BizCode`**：对调用方的拒绝是 `ApiError`（带 `bizCode` 与 `next`），网关写成全信封；模块内部可分辨的失败是 `thiserror` 的 enum；预期的结果（合进去或冲突）返回 enum，不当错误。
-- **共享异步底座与单一运行时**：全进程共享唯一多线程 Tokio 运行时 `vibevalley_runtime::rt`（工作线程 `vibevalley-io-{n}`，初始化即安装 `rustls` `ring` 提供方，无 `pollster` 依赖）。`Router`（`router.rs`）对全部 `EndpointId` / `NativeEndpointId` 做编译期穷尽分发并直接调用各域异步处理函数；热读插槽用 `arc-swap`，全局互斥锁用 `parking_lot`（无毒化），重试退避用 `backon`。后台异步与阻塞任务分别经 `TaskGroup` 与 `log::spawn_traced` / `spawn_blocking_traced` 管理，停机统一在 `App::close()` 中异步排空；超时的外部子进程统一使用 `run_command_with_timeout`（`tokio::process::Command` + `.kill_on_drop(true)` + `tokio::time::timeout`），批量多目标外呼以 `JoinSet` + `Semaphore` 有界并发。
+- **共享异步底座与单一运行时**：全进程共享唯一多线程 Tokio 运行时 `vibevalley_kit::rt`（工作线程 `vibevalley-io-{n}`，初始化即安装 `rustls` `ring` 提供方，无 `pollster` 依赖）。`Router`（`router.rs`）对全部 `EndpointId` / `NativeEndpointId` 做编译期穷尽分发并直接调用各域异步处理函数；热读插槽用 `arc-swap`，全局互斥锁用 `parking_lot`（无毒化），重试退避用 `backon`。后台异步与阻塞任务分别经 `TaskGroup` 与 `log::spawn_traced` / `spawn_blocking_traced` 管理，停机统一在 `App::close()` 中异步排空；超时的外部子进程统一使用 `run_command_with_timeout`（`tokio::process::Command` + `.kill_on_drop(true)` + `tokio::time::timeout`），批量多目标外呼以 `JoinSet` + `Semaphore` 有界并发。
 - **无条件 `trace_id` 与 `tracing::Span` 传播**：`Router` 在调用方未传入非零 `trace_id` 时无条件分配单调非零标识并建立请求 span（跨 `spawn_traced` 与 `spawn_blocking_traced` 自动延续），使服务端模块、`sqlx`、macOS `OsLogLayer` 与 `oar-voyage/3` 记录自动关联。
-- **两层确定性虚拟时钟与定向 `loom` 内核检验**：单调异步计时器经 [runtime.rs](crates/kit/src/rt/runtime.rs) 的 `vibevalley_kit::rt::current_or_global_handle()` 派发（生产回落全局 `vibevalley-io` 运行时，`#[tokio::test(start_paused = true)]` 下附着当前线程测试时钟，统一使用 `tokio::time::Instant`，`tokio/test-util` 仅限 `[dev-dependencies]`）；挂钟与日历期限逻辑（`cron`、`remote`、`media`、`patrol`）注入 `Clock` / `ManualClock`（[clock.rs](crates/core/src/clock.rs)）。真正依赖原子内存序的并发内核（`WakeGate`、`TeardownGate`、`AcpTurnMachine`、`SessionGenerationTable`）抽离至独立子模块并通过 `just rust-loom`（`--features loom`）做穷举交错模型检验，业务模块中不出现 `#[cfg(loom)]`。
+- **两层确定性虚拟时钟与定向 `loom` 内核检验**：单调异步计时器经 [runtime.rs](crates/kit/src/rt/runtime.rs) 的 `vibevalley_kit::rt::current_or_global_handle()` 派发（生产回落全局 `vibevalley-io` 运行时，`#[tokio::test(start_paused = true)]` 下附着当前线程测试时钟，统一使用 `tokio::time::Instant`，`tokio/test-util` 仅限 `[dev-dependencies]`）；挂钟与日历期限逻辑（`cron`、`remote`、`media`、`patrol`）注入 `Clock` / `ManualClock`（[time/mod.rs](crates/kit/src/core/time/mod.rs)）。真正依赖原子内存序的并发内核（`WakeGate`、`TeardownGate`、`AcpTurnMachine`、`SessionGenerationTable`）抽离至独立子模块并通过 `just rust-loom`（`--features loom`）做穷举交错模型检验，业务模块中不出现 `#[cfg(loom)]`。
 
 ### 契约、规则和数据库
 
@@ -76,7 +76,7 @@
 - **工单结算与持久执行共用写事务**：账本把工单事实、轮次和待投递结果写入调用方的 `SeaORM` `DatabaseTransaction`（经 `DbTx` 桥接持久执行存储）。一次业务写入占用一个保存点。外层批次提交成功后，服务才发布订阅通知。保存点回滚只撤销这一次写入。[事务](crates/agent/src/durable/store.rs) · [工单账本](crates/server/src/game.rs)
 - **宿主 `state.db` 同用 SeaORM + SeaQuery**：宿主桌面独占存储（[宿主调用点](apps/mac/crates/workspace/src/store/mod.rs)）通过实体目录与 SeaQuery DDL（[schema.rs](apps/mac/crates/workspace/src/store/schema.rs)）建表与迁移（保留 `PRAGMA user_version = 1` 兼容），由 `cargo test -p vibevalley-workspace` 校验。
 
-**提交耗时。** 在同一台 Apple Silicon Mac 上，release 构建用临时 WAL 库测量文档写入。每个并发线程写自己的文档 60 次，等待每次提交回执。两种驱动交错运行 11 轮。表中为各轮总延迟 p95 的中位数，单位为微秒。这个负载只覆盖持久写入。执行 `cargo run --release -p vibevalley-runtime --example commit_latency` 可分别看到进入回调、执行回调和等待回执的耗时。[基准程序](crates/runtime/examples/commit_latency.rs)
+**提交耗时。** 在同一台 Apple Silicon Mac 上，release 构建用临时 WAL 库测量文档写入。每个并发线程写自己的文档 60 次，等待每次提交回执。两种驱动交错运行 11 轮。表中为各轮总延迟 p95 的中位数，单位为微秒。这个负载只覆盖持久写入。执行 `cargo run --release -p vibevalley-agent --example commit_latency` 可分别看到进入回调、执行回调和等待回执的耗时。[基准程序](crates/agent/examples/commit_latency.rs)
 
 | 并发写者 | 原 rusqlite 批提交 | SQLx 批提交 |
 | --- | --- | --- |
@@ -93,7 +93,7 @@
 | 层 | 入口 | 位置 |
 |---|---|---|
 | 规则 | 纯函数 | 各 crate 的 `#[cfg(test)]`（如 `crates/core/src/core.rs`、`crates/core/src/scenario.rs`） |
-| 模块 | 模块的类型、真 git、脚本农机（`vibevalley-runtime::oar` 的 `scripted`）、脚本模型 | `crates/server/tests/issue_board.rs`、`crates/server/tests/*.rs` |
+| 模块 | 模块的类型、真 git、脚本农机（`vibevalley_oar` 的 `scripted`）、脚本模型 | `crates/server/tests/issue_board.rs`、`crates/server/tests/*.rs` |
 | 服务端整体 | 起真的 `vibevalley-server`、经 HTTP | `crates/server/tests/start.rs`、`crates/cli/tests/cli.rs` |
 | 页面 | `nsh/test`，样例的 `Transport` | `apps/mac/ui/app/*.test.tsx`、`apps/mac/ui/features/*/*.test.ts` |
 | 纸雕场景 | 切片映射、开场资源与 `vibevalley-diorama` 单测 | `apps/mac/src/diorama/`、`apps/mac/crates/diorama/` |
@@ -125,7 +125,7 @@
 - **独立 `vibevalley-mcp`（不塞进 `crates/protocol`，不含编码 agent 探测/安装）**：放弃把第三方开放 MCP 传输层和 `skill://` 解析放进 `crates/protocol`（避免污染前后端契约边界与拖慢无关 crate 编译），放弃引入碎片化的外部第三方 MCP SDK crate，也严格禁止把各编码 agent 探测/安装写进 `crates/mcp`（后者统一归属 OAR `crates/oar/src/`，`crates/mcp` 只提供纯 `McpServerConfig` 契约）。
 - **零新依赖原生 `xtask` 导航与 QA 套件**：放弃引入 `syn`、`oxc_parser` 或外部 CLI（`ast-grep`、`jscpd`、`dependency-cruiser`、Python/Clojure 原工具），复用 `rust_scan.rs` 与纯 `std` 词法分析器保持秒级编译与跨端统一诊断格式；UML 查看器使用独立 `std::net::TcpListener` 单页服务，避免把离线工程分析视图耦合进 `apps/mac`。
 - **服务端与宿主统一采用 SeaORM + SeaQuery**：单机用户无需外部数据库即可运行 SQLite WAL；服务端通过 `Database` 的 SeaORM 实体与异步查询同时支持 `--database-url` PostgreSQL 部署，桌面宿主 `state.db` 亦去除 `sqlc`/`sqlx` 生成器依赖，全部迁移至纯 Rust SeaORM + SeaQuery。
-- **共享单一运行时与薄 `Router` 直委**：全部端点走异步 `Router` 编译期穷尽分发，全进程共用 `vibevalley_runtime::rt` 与 `TaskGroup`，避免为每个模块拆独立运行时导致跨运行时 `PoolConnection` 析构异常。
+- **共享单一运行时与薄 `Router` 直委**：全部端点走异步 `Router` 编译期穷尽分发，全进程共用 `vibevalley_kit::rt` 与 `TaskGroup`，避免为每个模块拆独立运行时导致跨运行时 `PoolConnection` 析构异常。
 - **定向隔离 `loom`、不引入重型模拟网络栈**：`loom` 仅包裹四个纯原子并发内核而不侵入业务异步任务；以单宿主控制面为主，暂不引入 `turmoil` 整套网络模拟栈。
 - **对模型的话保持中文、不进词典**：避免双份提示调优与评测漂移。
 

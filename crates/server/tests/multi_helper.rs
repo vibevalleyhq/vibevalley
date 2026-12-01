@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vibevalley_oar::scripted::Script;
+use vibevalley_oar::{Capabilities, ContentBlock, Installation, McpServer, ModelInfo, PermissionMode, Registry, Runtime, Session, SessionOptions};
 use vibevalley_protocol::{
     Agent, AgentRole, Build, Caller, ExecutionPolicy, Head, IssueMandate, IssueStageKind as StageKind, IssueStatus, Look, PersonaMode, SessionPermissionMode,
     Toolset,
 };
-use vibevalley_runtime::oar::scripted::Script;
-use vibevalley_runtime::oar::{Capabilities, ContentBlock, Installation, McpServer, ModelInfo, PermissionMode, Registry, Runtime, Session, SessionOptions};
 
 use crate::support::{self, HookRuntime, block_on, quick, wait_until_transition};
 
@@ -122,9 +122,9 @@ impl Runtime for InteractiveRuntime {
         "InteractiveTest"
     }
     fn capabilities(&self) -> Capabilities {
-        vibevalley_runtime::oar::scripted::ScriptedRuntime::new(&self.id, Script::new()).capabilities()
+        vibevalley_oar::scripted::ScriptedRuntime::new(&self.id, Script::new()).capabilities()
     }
-    fn installation(&self) -> vibevalley_runtime::BoxFuture<'_, Installation> {
+    fn installation(&self) -> vibevalley_oar::BoxFuture<'_, Installation> {
         Box::pin(async {
             Installation::Available {
                 version: None,
@@ -132,10 +132,10 @@ impl Runtime for InteractiveRuntime {
             }
         })
     }
-    fn list_models(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Vec<ModelInfo>>> {
+    fn list_models(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Vec<ModelInfo>>> {
         Box::pin(async { Ok(vec![]) })
     }
-    fn open(&self, opts: SessionOptions) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<Arc<dyn Session>>> {
+    fn open(&self, opts: SessionOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<Arc<dyn Session>>> {
         let opens = self.opens.clone();
         let turns = self.turns.clone();
         let action = self.action.clone();
@@ -153,7 +153,7 @@ impl Runtime for InteractiveRuntime {
                 .unwrap()
                 .join("reports")
                 .join(record.with_extension("json").file_name().unwrap());
-            let inner = vibevalley_runtime::oar::scripted::ScriptedRuntime::new(&id, quick()).open(opts.clone()).await?;
+            let inner = vibevalley_oar::scripted::ScriptedRuntime::new(&id, quick()).open(opts.clone()).await?;
             Ok(Arc::new(InteractiveSession {
                 inner,
                 opts,
@@ -174,29 +174,29 @@ struct InteractiveSession {
 }
 
 impl Session for InteractiveSession {
-    fn records(&self) -> Vec<vibevalley_runtime::oar::voyage::Record> {
+    fn records(&self) -> Vec<vibevalley_oar::voyage::Record> {
         self.inner.records()
     }
-    fn subscribe_records(&self, after: Option<u64>) -> tokio::sync::mpsc::Receiver<vibevalley_runtime::oar::voyage::Record> {
+    fn subscribe_records(&self, after: Option<u64>) -> tokio::sync::mpsc::Receiver<vibevalley_oar::voyage::Record> {
         self.inner.subscribe_records(after)
     }
     fn control<'a>(
         &'a self,
-        action: vibevalley_runtime::oar::ControlAction,
+        action: vibevalley_oar::ControlAction,
         arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::ControlOutcome>> {
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<vibevalley_oar::ControlOutcome>> {
         self.inner.control(action, arg, input_id, span_id)
     }
     fn control_with<'a>(
         &'a self,
-        action: vibevalley_runtime::oar::ControlAction,
+        action: vibevalley_oar::ControlAction,
         arg: &'a str,
         input_id: &'a str,
         span_id: &'a str,
-        opts: vibevalley_runtime::oar::TurnOptions,
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<vibevalley_runtime::oar::ControlOutcome>> {
+        opts: vibevalley_oar::TurnOptions,
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<vibevalley_oar::ControlOutcome>> {
         self.inner.control_with(action, arg, input_id, span_id, opts)
     }
     fn id(&self) -> String {
@@ -205,20 +205,16 @@ impl Session for InteractiveSession {
     fn runtime_id(&self) -> &str {
         self.inner.runtime_id()
     }
-    fn status(&self) -> vibevalley_runtime::oar::SessionStatus {
+    fn status(&self) -> vibevalley_oar::SessionStatus {
         self.inner.status()
     }
-    fn events(&self) -> tokio::sync::mpsc::Receiver<vibevalley_runtime::oar::Event> {
+    fn events(&self) -> tokio::sync::mpsc::Receiver<vibevalley_oar::Event> {
         self.inner.events()
     }
-    fn prompt(&self, content: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
-        self.prompt_with(content, vibevalley_runtime::oar::TurnOptions::default())
+    fn prompt(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
+        self.prompt_with(content, vibevalley_oar::TurnOptions::default())
     }
-    fn prompt_with(
-        &self,
-        content: Vec<ContentBlock>,
-        turn_opts: vibevalley_runtime::oar::TurnOptions,
-    ) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn prompt_with(&self, content: Vec<ContentBlock>, turn_opts: vibevalley_oar::TurnOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         let prompt = content
             .iter()
             .filter_map(|b| match b {
@@ -238,33 +234,29 @@ impl Session for InteractiveSession {
             inner.prompt_with(content, turn_opts).await
         })
     }
-    fn steer(&self, content: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn steer(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.steer(content)
     }
-    fn queue(&self, content: Vec<ContentBlock>) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn queue(&self, content: Vec<ContentBlock>) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.queue(content)
     }
-    fn queue_with(
-        &self,
-        content: Vec<ContentBlock>,
-        opts: vibevalley_runtime::oar::TurnOptions,
-    ) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn queue_with(&self, content: Vec<ContentBlock>, opts: vibevalley_oar::TurnOptions) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.queue_with(content, opts)
     }
     fn respond_permission<'a>(
         &'a self,
         request_id: &'a str,
-        decision: vibevalley_runtime::oar::PermissionDecision,
-    ) -> vibevalley_runtime::BoxFuture<'a, vibevalley_runtime::oar::Result<()>> {
+        decision: vibevalley_oar::PermissionDecision,
+    ) -> vibevalley_oar::BoxFuture<'a, vibevalley_oar::Result<()>> {
         self.inner.respond_permission(request_id, decision)
     }
-    fn abort(&self) -> vibevalley_runtime::BoxFuture<'_, vibevalley_runtime::oar::Result<()>> {
+    fn abort(&self) -> vibevalley_oar::BoxFuture<'_, vibevalley_oar::Result<()>> {
         self.inner.abort()
     }
     fn resume_id(&self) -> Option<String> {
         self.inner.resume_id()
     }
-    fn dispose(&self) -> vibevalley_runtime::BoxFuture<'_, ()> {
+    fn dispose(&self) -> vibevalley_oar::BoxFuture<'_, ()> {
         self.inner.dispose()
     }
     fn signal_dispose(&self) {
@@ -359,7 +351,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -436,7 +428,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     }
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -474,7 +466,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -546,7 +538,7 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     assert_eq!(rev_rt.turns.load(Ordering::SeqCst), 1);
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -601,7 +593,7 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(collab_rt.clone());
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -680,5 +672,5 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     assert_eq!(coder_rt.prompts.lock().unwrap().len(), 1);
 
     drop(listener);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

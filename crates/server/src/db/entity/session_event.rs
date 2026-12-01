@@ -1,6 +1,9 @@
 use sea_orm::entity::prelude::*;
+use vibevalley_protocol::SessionEvent;
 
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+use crate::db::column::DbJson;
+
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "session_event")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
@@ -10,7 +13,7 @@ pub struct Model {
     pub run_id: Option<String>,
     pub event_type: Option<String>,
     #[sea_orm(column_type = "Text")]
-    pub payload: String,
+    pub payload: DbJson<SessionEvent>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

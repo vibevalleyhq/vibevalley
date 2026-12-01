@@ -6,11 +6,11 @@ use std::sync::{Arc, Weak};
 use arc_swap::ArcSwap;
 use parking_lot::Mutex;
 use tokio::sync::{Notify, mpsc};
+use vibevalley_agent::extensions::governance::Permissions;
+use vibevalley_agent::{ModelClient, RoutedModelClient};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ExecutionPolicy, NoticeLevel, ORCHESTRATOR_RUNTIME, ProviderConnectionAdapter, ProviderScene, Session, SessionController};
-use vibevalley_runtime::agent::extensions::governance::Permissions;
-use vibevalley_runtime::agent::{ModelClient, RoutedModelClient};
 
 use super::execution::{Execution, PendingExecution};
 use super::inbox::RuntimeInboxObserver;
@@ -113,7 +113,7 @@ pub struct Parts {
 
 impl Orchestrator {
     /// Starts projecting durable `pi.inbox` alerts into `ctx.live` and `SliceMask::INBOX`.
-    pub async fn start_inbox_observer(&self) -> vibevalley_runtime::agent::durable::Result<()> {
+    pub async fn start_inbox_observer(&self) -> vibevalley_agent::durable::Result<()> {
         RuntimeInboxObserver::start_async(self.execution.store(), &self.ctx).await
     }
 

@@ -583,13 +583,17 @@ test("all 4 tabs exercise Inbox approve/deny/answer, Channels history+follow+sen
   await app.press("id:issue-move-done");
   await app.waitUntil(() => app.requests().some((r) => r.url === `${BASE}/api/v1/issue/status/update`));
   const moveReq = app.requests().find((r) => r.url === `${BASE}/api/v1/issue/status/update`);
-  expect(JSON.parse(moveReq?.body ?? "{}")).toEqual({ id: "issue-1", status: "done" });
+  const { requestKey: moveKey, ...moveRest }: Record<string, unknown> = JSON.parse(moveReq?.body ?? "{}");
+  expect(moveRest).toEqual({ id: "issue-1", status: "done" });
+  expect(typeof moveKey).toBe("string");
 
   await app.type("id:issue-comment-input", "Ship it!");
   await app.press("id:issue-comment-send");
   await app.waitUntil(() => app.requests().some((r) => r.url === `${BASE}/api/v1/issue/comment/create`));
   const commentReq = app.requests().find((r) => r.url === `${BASE}/api/v1/issue/comment/create`);
-  expect(JSON.parse(commentReq?.body ?? "{}")).toEqual({ id: "issue-1", text: "Ship it!" });
+  const { sendKey: commentKey, ...commentRest }: Record<string, unknown> = JSON.parse(commentReq?.body ?? "{}");
+  expect(commentRest).toEqual({ id: "issue-1", text: "Ship it!" });
+  expect(typeof commentKey).toBe("string");
 
   await app.press("id:issue-review-approve");
   await app.waitUntil(() => app.requests().some((r) => r.url === `${BASE}/api/v1/issue/review`));
@@ -1499,7 +1503,9 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
   await app.press("id:inbox-accept-inbox-review-1");
   await app.waitUntil(() => app.requests().some((r) => r.url === `${BASE}/api/v1/issue/status/update`));
   const acceptReq = app.requests().find((r) => r.url === `${BASE}/api/v1/issue/status/update`);
-  expect(JSON.parse(acceptReq?.body ?? "{}")).toEqual({ id: "issue-1", status: "done" });
+  const { requestKey: acceptKey, ...acceptRest }: Record<string, unknown> = JSON.parse(acceptReq?.body ?? "{}");
+  expect(acceptRest).toEqual({ id: "issue-1", status: "done" });
+  expect(typeof acceptKey).toBe("string");
   expect(app.shows("id:inbox-tab")).toBe(true);
   expect(app.count("id:issues-tab")).toBe(0);
 
@@ -1522,13 +1528,17 @@ test("InboxTab inline quick actions complete review accept/reject and retry/resu
   await app.press("id:inbox-retry-inbox-fix-1");
   await app.waitUntil(() => app.requests().filter((r) => r.url === `${BASE}/api/v1/issue/status/update`).length === 2);
   const retryReq = app.requests().filter((r) => r.url === `${BASE}/api/v1/issue/status/update`)[1];
-  expect(JSON.parse(retryReq?.body ?? "{}")).toEqual({ id: "issue-2", status: "todo" });
+  const { requestKey: retryKey, ...retryRest }: Record<string, unknown> = JSON.parse(retryReq?.body ?? "{}");
+  expect(retryRest).toEqual({ id: "issue-2", status: "todo" });
+  expect(typeof retryKey).toBe("string");
   expect(app.shows("id:inbox-tab")).toBe(true);
 
   // 4. Resume on `interrupted` card resolves issue via session binding and moves to todo.
   await app.press("id:inbox-resume-inbox-int-1");
   await app.waitUntil(() => app.requests().filter((r) => r.url === `${BASE}/api/v1/issue/status/update`).length === 3);
   const resumeReq = app.requests().filter((r) => r.url === `${BASE}/api/v1/issue/status/update`)[2];
-  expect(JSON.parse(resumeReq?.body ?? "{}")).toEqual({ id: "issue-3", status: "todo" });
+  const { requestKey: resumeKey, ...resumeRest }: Record<string, unknown> = JSON.parse(resumeReq?.body ?? "{}");
+  expect(resumeRest).toEqual({ id: "issue-3", status: "todo" });
+  expect(typeof resumeKey).toBe("string");
   expect(app.shows("id:inbox-tab")).toBe(true);
 });

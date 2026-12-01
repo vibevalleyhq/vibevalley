@@ -63,7 +63,6 @@
       "copyReport": "Copy Retro Markdown Report",
       "copiedReport": "Copied Retro Report",
       "copiedToast": "Retro Markdown report copied to clipboard",
-      "copyFailed": "Could not copy retro report to clipboard",
       "retry": "Retry",
       "empty": "No issues recorded in this time window.",
       "kpi": {

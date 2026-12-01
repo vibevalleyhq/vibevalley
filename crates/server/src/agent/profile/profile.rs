@@ -30,7 +30,7 @@ static BUILT_IN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/assets/agent")
 const TEMPLATE_FILES: [&str; 4] = ["agent.json", "agent.en.json", "persona.md", "persona.en.md"];
 
 fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::AgentRefused, text)
+    crate::context::refused(BizCode::AgentRefused, text)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -343,11 +343,11 @@ async fn read_user_skills_async(home: &Path) -> Vec<Skill> {
         let Ok(text) = tokio::fs::read_to_string(dir.join("SKILL.md")).await else {
             continue;
         };
-        let head = vibevalley_runtime::agent::resources::skills::front_matter(&text);
+        let head = vibevalley_agent::resources::skills::front_matter(&text);
         out.push(Skill {
             name: head.get("name").filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| id.clone()),
             description: head.get("description").cloned().unwrap_or_default(),
-            body: vibevalley_runtime::agent::resources::skills::skill_body(&text),
+            body: vibevalley_agent::resources::skills::skill_body(&text),
             built_in: None,
             id,
         });
@@ -535,11 +535,11 @@ pub fn built_in_skills() -> Vec<Skill> {
         .filter_map(|id| {
             let read = |f: &str| BUILT_IN.get_file(format!("skills/{id}/{f}")).and_then(|f| f.contents_utf8());
             let text = (if en { read("SKILL.en.md") } else { None }).or_else(|| read("SKILL.md"))?;
-            let head = vibevalley_runtime::agent::resources::skills::front_matter(text);
+            let head = vibevalley_agent::resources::skills::front_matter(text);
             Some(Skill {
                 name: head.get("name").cloned().unwrap_or_else(|| id.clone()),
                 description: head.get("description").cloned().unwrap_or_default(),
-                body: vibevalley_runtime::agent::resources::skills::skill_body(text),
+                body: vibevalley_agent::resources::skills::skill_body(text),
                 built_in: Some(true),
                 id,
             })

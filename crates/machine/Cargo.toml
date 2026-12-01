@@ -3,12 +3,10 @@ name = "vibevalley-machine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "VibeValley execution-layer Machine abstraction, lock-free MachineRegistry, remote OAR proxy, and ephemeral container sandboxes"
+description = "VibeValley execution-layer Machine abstraction, lock-free MachineRegistry, and remote OAR proxy"
 
 [features]
 default = []
-# Experimental ephemeral container sandbox adapters (Docker / Apple Containers), pending server orchestration wiring.
-sandbox = []
 # Test-only model checking (cargo xtask loom); never enable in release binaries.
 loom = ["dep:loom", "vibevalley-kit/loom"]
 

@@ -9,6 +9,7 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { SkeletonLines } from "../design/Skeleton";
 import { Bubble } from "../design/Tip";
+import { createAct } from "../infra/act";
 import { useManagedWorkAgents } from "../infra/agents";
 import { api, newSendKey, reasonOf } from "../infra/api";
 import { useBoardSlice, useCollabSlice, useFarmSlice, useIssue, useSession } from "../infra/frame";
@@ -104,8 +105,9 @@ function Sow(props: { initialWords?: string; initialWho?: string }) {
   const repos = useRepos();
   const who = signal(untracked(() => props.initialWho ?? ""));
   const words = signal(untracked(() => props.initialWords ?? ""));
-  const busy = signal(false);
   const error = signal("");
+  const act = createAct((msg) => error.set(msg));
+  const busy = act.busy;
   const seeds = signal<RepoTemplates | undefined>(undefined);
   const kind = signal("");
   const collab = useCollabSlice();
@@ -130,9 +132,8 @@ function Sow(props: { initialWords?: string; initialWho?: string }) {
     if (!draft && !id) return;
     const agent = who();
     editsKept.set(false);
-    busy.set(true);
     error.set("");
-    try {
+    await act.run(async () => {
       if (draft) {
         const result = await writeIssue(input, agent, repo, writeKey.for(input, agent, repo));
         writeKey.used();
@@ -153,11 +154,7 @@ function Sow(props: { initialWords?: string; initialWho?: string }) {
         if (words().trim() === input && who() === agent) close();
         else editsKept.set(true);
       }
-    } catch (e) {
-      error.set(reasonOf(e));
-    } finally {
-      busy.set(false);
-    }
+    });
   };
   return (
     <Shell title={t("web.farm.panel.sow", { plot: hasStation ? station + 1 : 1 })} icon="add">
@@ -242,8 +239,9 @@ function Sow(props: { initialWords?: string; initialWho?: string }) {
 
 function Work(props: { kind: string; issue: () => Issue }) {
   const words = signal("");
-  const busy = signal(false);
   const error = signal("");
+  const workAct = createAct((msg) => error.set(msg));
+  const busy = workAct.busy;
   const { session: targetSession, issue: targetIssue } = readFarmFormParams();
   const slot = useSession(() => targetSession);
   const target = useIssue(() => targetIssue);
@@ -262,19 +260,18 @@ function Work(props: { kind: string; issue: () => Issue }) {
       error.set(t("web.farm.water.moved"));
       return;
     }
-    busy.set(true);
-    try {
-      if (!submission || submission.act !== act || submission.text !== text) submission = { act, text, key: newSendKey() };
-      const approved = shown ? await approveShownChanges(issue, shown) : undefined;
-      await perform(issue, action, text, submission.key, approved?.revision);
-      close();
-    } catch (e) {
-      error.set(reasonOf(e));
-      if (shown?.revision && sinceTree() !== shown.revision.tree) sinceTree.set(shown.revision.tree);
-      else if (shown) await changes.refetch();
-    } finally {
-      busy.set(false);
-    }
+    await workAct.run(async () => {
+      try {
+        if (!submission || submission.act !== act || submission.text !== text) submission = { act, text, key: newSendKey() };
+        const approved = shown ? await approveShownChanges(issue, shown) : undefined;
+        await perform(issue, action, text, submission.key, approved?.revision);
+        close();
+      } catch (e) {
+        if (shown?.revision && sinceTree() !== shown.revision.tree) sinceTree.set(shown.revision.tree);
+        else if (shown) await changes.refetch();
+        throw e;
+      }
+    });
   };
   const name = () => slot()?.name ?? (props.issue().assignments[0]?.agent || `#${props.issue().number}`);
   const actionKeys = () => props.issue().stage.acts.map((a) => a.act);

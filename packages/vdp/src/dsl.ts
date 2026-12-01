@@ -3,6 +3,11 @@ import { basename, dirname, resolve } from "node:path";
 
 import { z } from "zod";
 
+import { type Op, type OpInput, type OpResult } from "@vibevalley/protocol";
+import { endpoints } from "@vibevalley/protocol/api";
+
+const endpointResultCodecs = new Map<string, (typeof endpoints)[number]["result"]>(endpoints.flatMap((ep) => (ep.result ? [[ep.op, ep.result] as const] : [])));
+
 import {
   countUiTreeNodes,
   extractShellErrors,
@@ -351,9 +356,8 @@ export class VdpScenarioContext {
     this.tracePoints.push({ step, footprintMB: Math.round(sample.footprintMB), heapMB: Math.round(sample.heapMB) });
   }
 
-  async rpc(method: string, params?: Record<string, unknown>): Promise<unknown>;
-  async rpc<T>(method: string, params: Record<string, unknown> | undefined, schema: z.ZodType<T>): Promise<T>;
-  async rpc<T>(method: string, params?: Record<string, unknown>, schema?: z.ZodType<T>): Promise<unknown> {
+  async rpc<K extends Op>(method: K, ...args: OpInput<K> extends undefined ? [params?: OpInput<K>] : [params: OpInput<K>]): Promise<OpResult<K>> {
+    const params = args[0];
     const raw = await this.transport.call("Server.invoke", {
       method,
       ...(params !== undefined ? { params } : {}),
@@ -366,6 +370,7 @@ export class VdpScenarioContext {
       throw new Error(`Server RPC ${method} failed (bizCode=${parsed.data.bizCode}): ${parsed.data.message}`);
     }
     this.trace(`rpc:${method}`);
+    const schema = endpointResultCodecs.get(method);
     if (schema !== undefined) {
       const decoded = schema.safeParse(parsed.data.data);
       if (!decoded.success) {

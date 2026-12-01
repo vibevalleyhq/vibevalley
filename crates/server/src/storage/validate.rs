@@ -3,11 +3,10 @@
 
 use std::path::Path;
 
-use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, MediaInputKind, MediaInputRequest};
 
 fn refused(key: &str) -> ApiError {
-    ApiError::new(BizCode::MediaRefused, t(&format!("server.media.{key}"), &[]))
+    crate::context::refused_t(BizCode::MediaRefused, &format!("server.media.{key}"), &[])
 }
 
 pub(crate) fn declared(r: &MediaInputRequest) -> Result<(), ApiError> {

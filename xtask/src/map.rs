@@ -7,8 +7,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::rust_scan::{
-    LineIndex, SourceFile, is_excluded_by_cfg_test, is_ident_char, is_ident_start, normalize_posix_path, strip_cfg_test_and_collect_excluded,
-    strip_rust_comments_and_literals, walk_matching_files,
+    LineIndex, RustToken as Tok, RustTokenKind as TokKind, SourceFile, is_excluded_by_cfg_test, normalize_posix_path, strip_cfg_test_and_collect_excluded,
+    strip_rust_comments_and_literals, tokenize_rust, walk_matching_files,
 };
 
 const USAGE: &str = "\
@@ -149,19 +149,6 @@ pub struct MapReport {
     pub files: Vec<FileSurface>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum TokKind {
-    Ident,
-    Punct,
-}
-
-#[derive(Debug, Clone)]
-struct Tok {
-    kind: TokKind,
-    text: String,
-    offset: usize,
-}
-
 #[derive(Debug, Clone)]
 enum ScopeKind {
     Module,
@@ -184,68 +171,6 @@ fn compute_pub_per_kloc(pub_count: usize, non_test_loc: usize) -> f64 {
 
 fn count_non_test_code_lines(non_test_code: &str) -> usize {
     non_test_code.split('\n').filter(|line| !line.trim().is_empty()).count()
-}
-
-fn tokenize_rust(code: &str) -> Vec<Tok> {
-    let bytes = code.as_bytes();
-    let len = bytes.len();
-    let mut tokens = Vec::new();
-    let mut i = 0usize;
-
-    while i < len {
-        let b = bytes[i];
-        if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
-            i += 1;
-            continue;
-        }
-        if b == b'r' && bytes.get(i + 1) == Some(&b'#') && bytes.get(i + 2).copied().is_some_and(is_ident_start) {
-            let start = i;
-            i += 2;
-            while i < len && is_ident_char(bytes[i]) {
-                i += 1;
-            }
-            tokens.push(Tok {
-                kind: TokKind::Ident,
-                text: code[start + 2..i].to_owned(),
-                offset: start,
-            });
-            continue;
-        }
-        if is_ident_start(b) {
-            let start = i;
-            i += 1;
-            while i < len && is_ident_char(bytes[i]) {
-                i += 1;
-            }
-            tokens.push(Tok {
-                kind: TokKind::Ident,
-                text: code[start..i].to_owned(),
-                offset: start,
-            });
-            continue;
-        }
-        let two = bytes.get(i + 1).map(|&next| [b, next]);
-        if let Some(pair) = two
-            && matches!(&pair, b"::" | b"=>" | b"->" | b"&&" | b"||")
-        {
-            tokens.push(Tok {
-                kind: TokKind::Punct,
-                text: std::str::from_utf8(&pair).expect("ASCII pair").to_owned(),
-                offset: i,
-            });
-            i += 2;
-            continue;
-        }
-        let ch = code[i..].chars().next().expect("valid UTF-8 at token boundary");
-        tokens.push(Tok {
-            kind: TokKind::Punct,
-            text: ch.to_string(),
-            offset: i,
-        });
-        i += ch.len_utf8();
-    }
-
-    tokens
 }
 
 fn parse_visibility(tokens: &[Tok], pub_idx: usize) -> (Visibility, usize) {

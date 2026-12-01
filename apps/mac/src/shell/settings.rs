@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use gpui::{Context, MouseButton, MouseMoveEvent, Window};
+use vibevalley_protocol::{BoardSlice, OpsSlice, SessionsSlice};
+use vibevalley_server::gateway::bridge::ServerExt as _;
 
 use crate::hosted::HostedView;
 use crate::panes::PaneEntity;
@@ -161,9 +163,9 @@ impl Shell {
                     if let Some(ready) = server.ready_async() {
                         ready.await;
                     }
-                    let mut board_rx = server.subscribe_board_typed();
-                    let mut sessions_rx = server.subscribe_sessions_typed();
-                    let mut ops_rx = server.subscribe_ops_typed();
+                    let mut board_rx = server.subscribe_typed::<BoardSlice>();
+                    let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
+                    let mut ops_rx = server.subscribe_typed::<OpsSlice>();
                     let mut live_rx = server.subscribe_live();
 
                     let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();

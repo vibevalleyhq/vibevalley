@@ -46,10 +46,13 @@ function ControlPlaneConnectionSection() {
   const codeDraft = signal("");
   const tokenDraft = signal("");
   const labelDraft = signal("");
-  const busy = signal(false);
   const errorText = signal<string | undefined>(undefined);
 
   let alive = true;
+  const act = createAct((msg) => {
+    if (alive) errorText.set(msg);
+  });
+  const busy = act.busy;
 
   const refreshConnection = async () => {
     try {
@@ -86,9 +89,8 @@ function ControlPlaneConnectionSection() {
 
   const onSave = async () => {
     if (!canSave()) return;
-    busy.set(true);
     errorText.set(undefined);
-    try {
+    await act.run(async () => {
       const url = urlDraft().trim();
       const trimmedLabel = labelDraft().trim();
       const input: ConnectionSaveRequest =
@@ -109,27 +111,18 @@ function ControlPlaneConnectionSection() {
       codeDraft.set("");
       tokenDraft.set("");
       editing.set(false);
-    } catch (err) {
-      if (alive) errorText.set(reasonOf(err));
-    } finally {
-      if (alive) busy.set(false);
-    }
+    });
   };
 
   const onReset = async () => {
     if (busy()) return;
-    busy.set(true);
     errorText.set(undefined);
-    try {
+    await act.run(async () => {
       const snapshot = await api.host.connectionReset();
       if (!alive) return;
       conn.set(snapshot);
       editing.set(false);
-    } catch (err) {
-      if (alive) errorText.set(reasonOf(err));
-    } finally {
-      if (alive) busy.set(false);
-    }
+    });
   };
 
   const isRemote = computed(() => conn().activeMode === "remote");

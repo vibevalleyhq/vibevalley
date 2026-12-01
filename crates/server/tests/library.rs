@@ -10,9 +10,9 @@ use vibevalley_server::note::library::AddedBy;
 use vibevalley_server::{App, Config, context::Context, create_app};
 
 fn start(dir: &std::path::Path) -> App {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         tick_crons: false,
@@ -138,7 +138,7 @@ fn takes_an_item_out_but_keeps_the_file() {
         call("library.item.delete", json!({ "id": kept["id"] })).biz_code,
         BizCode::LibraryNotFound.code()
     );
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn refuses_what_does_not_name_one_public_source_or_is_not_the_callers_to_give() 
     }
     asks.push((req(json!({ "path": "a.png" })), helper.clone()));
     for (r, by) in &asks {
-        let e = vibevalley_runtime::rt::block_on(library.add_async(r, by)).expect_err("refused");
+        let e = vibevalley_kit::rt::block_on(library.add_async(r, by)).expect_err("refused");
         assert_eq!(e.biz_code, BizCode::LibraryRefused, "{r:?}: {}", e.message);
     }
 
@@ -181,13 +181,13 @@ fn refuses_what_does_not_name_one_public_source_or_is_not_the_callers_to_give() 
         session: None,
         dir: Some(work.path().into()),
     };
-    let item = vibevalley_runtime::rt::block_on(library.add_async(&req(json!({ "path": "plan.md" })), &inside)).unwrap();
+    let item = vibevalley_kit::rt::block_on(library.add_async(&req(json!({ "path": "plan.md" })), &inside)).unwrap();
     assert_eq!((item.attachment.name.as_str(), item.attachment.r#type.as_str()), ("plan.md", "text/markdown"));
     assert_eq!(
         serde_json::to_value(&item.origin).unwrap(),
         json!({ "kind": "fetched", "agent": "lab", "from": { "path": "plan.md" } })
     );
-    let e = vibevalley_runtime::rt::block_on(library.add_async(&req(json!({ "path": "../../etc/hosts" })), &inside)).expect_err("outside");
+    let e = vibevalley_kit::rt::block_on(library.add_async(&req(json!({ "path": "../../etc/hosts" })), &inside)).expect_err("outside");
     assert_eq!(e.biz_code, BizCode::LibraryRefused);
 }
 
@@ -208,7 +208,7 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
         assert_eq!(added["attachment"], file);
         ids.push(id);
     }
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
     crate::support::execute_sql(&mut db, "update media_library_item set last_at = 10");
     drop(db);
@@ -238,10 +238,10 @@ fn regression_library_sort_filter_and_attachment_identity_survive_reopen() {
     ok(s.router().call_as(Caller::User, "library.item.delete", json!({"id":ids[1]})));
     assert!(list(json!({"text":"Alpha"})).is_empty());
     assert_eq!(
-        std::fs::read(vibevalley_runtime::rt::block_on(s.test_internals().storage.file_async(&ids[1])).unwrap().path).unwrap(),
+        std::fs::read(vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(&ids[1])).unwrap().path).unwrap(),
         b"a"
     );
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -282,5 +282,5 @@ fn regression_library_observes_edited_message_attachments() {
     assert_eq!(restored[0]["origin"]["channel"], general.as_str());
     assert_eq!(restored[0]["origin"]["message"], message_id.as_str());
     assert!(restored[0]["lastAt"].as_i64().unwrap() >= first_last_at);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

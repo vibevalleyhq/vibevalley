@@ -1,3 +1,16 @@
+export { type Act, createActCore } from "./act";
+export {
+  bySeq,
+  createIntentRunner,
+  type Intent,
+  type IntentFault,
+  type IntentLink,
+  type Intents,
+  normalizeIntentKind,
+  type NormalizedIntentKind,
+  sendReplacing,
+  type Sent,
+} from "./intent";
 export { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "./media";
 
 /** Shared tiered motion durations (ms) enforced across desktop (`apps/mac/ui`) and mobile (`apps/mobile`). */

@@ -7,7 +7,8 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Banner } from "../../design/layout";
 import { Tag } from "../../design/Tag";
-import { api, reasonOf } from "../../infra/api";
+import { createAct } from "../../infra/act";
+import { api } from "../../infra/api";
 import { useInterval } from "../../infra/base/timer";
 import { onSettled } from "../../infra/solid";
 import { formatJson } from "./format";
@@ -36,9 +37,10 @@ export type { AttachedRemoteVdp } from "./remoteVdpModel";
 
 export function RemoteVdpPanel(props: { visible: () => boolean; onConnectionChange?: ((conn: AttachedRemoteVdp | undefined) => void) | undefined }) {
   const instances = signal<readonly VdpEndpointInfo[]>([]);
-  const scanning = signal(false);
-  const attaching = signal(false);
   const error = signal<string | undefined>(undefined);
+  const scanAct = createAct((msg) => error.set(msg));
+  const scanning = scanAct.busy;
+  const attaching = signal(false);
   const feedback = signal<string | undefined>(undefined);
 
   const manualPort = signal("");
@@ -85,15 +87,10 @@ export function RemoteVdpPanel(props: { visible: () => boolean; onConnectionChan
 
   const discover = async () => {
     if (untracked(scanning)) return;
-    scanning.set(true);
     error.set(undefined);
-    try {
+    await scanAct.run(async () => {
       instances.set(await api.host.vdpDiscover({}));
-    } catch (err) {
-      error.set(reasonOf(err));
-    } finally {
-      scanning.set(false);
-    }
+    });
   };
 
   const refreshAttached = async (conn: AttachedRemoteVdp): Promise<boolean> => {

@@ -14,7 +14,6 @@ import { IconButton } from "../../../design/IconButton";
 import { RichPreviewModal, type RichPreviewPayload } from "../../../design/RichPreviewModal";
 import { ready, useQuery } from "../../../infra/query";
 import { richNative } from "../../../infra/rich";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 import { useNotes } from "../NoteCard";
 import { noteBaseQuery } from "../store";
 import { baseCellAsText } from "../views/baseModel";
@@ -356,7 +355,6 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
   return (
     // The chart draws its own frame and title, so the block adds no second card around it.
     <View testID={`doc-chart-${props.block.id}`} class="group relative min-w-0 gap-2">
-      <VdpAnchor testId={`doc-chart-${props.block.id}`} role="figure" />
       <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
         <IconButton icon="enlarge" size={14} label={t("web.base.rich.expand")} onClick={openModal} testid={`doc-chart-expand-${props.block.id}`} />
         <IconButton
@@ -556,7 +554,6 @@ export function DiagramBlockView(props: { readonly block: DiagramBlockData; read
 
   return (
     <View class="min-w-0">
-      <VdpAnchor testId={`doc-diagram-${props.block.id}`} role="figure" />
       <BlockFrame
         testID={`doc-diagram-${props.block.id}`}
         icon="branch"

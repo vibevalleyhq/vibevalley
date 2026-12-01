@@ -78,10 +78,10 @@ impl DbError {
         ApiError::new(BizCode::InternalError, self.to_string())
     }
 
-    pub fn into_durable_error(self) -> vibevalley_runtime::agent::durable::Error {
+    pub fn into_durable_error(self) -> vibevalley_agent::durable::Error {
         match self {
-            Self::Driver(err) => vibevalley_runtime::agent::durable::Error::Db(err),
-            Self::SchemaMismatch(report) => vibevalley_runtime::agent::durable::Error::Db(DbErr::Custom(report.to_string())),
+            Self::Driver(err) => vibevalley_agent::durable::Error::Db(err),
+            Self::SchemaMismatch(report) => vibevalley_agent::durable::Error::Db(DbErr::Custom(report.to_string())),
         }
     }
 }

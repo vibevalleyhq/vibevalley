@@ -23,7 +23,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [repo.md](docs/subsystems/repo.md) | 仓库：工作目录、worktree、检查、本地合并、GitHub 检测、提交统计 |
 | [note.md](docs/subsystems/note.md) | Note：3+1 原语（`doc`、`base`、`canvas`、`media`）、目录化存储、`PageTree` 层级树、24 块协作文档、多维数据库 `Base`、双向图谱与 Loro 实时协同 |
 | [channel.md](docs/subsystems/channel.md) | 频道：默认频道、私聊、消息和事件、工单串、纯受众与环路刹车、持久投递 |
-| [brain.md](docs/subsystems/brain.md) | VibeValley 自己的 agent（`vibevalley-runtime::agent`）：模型请求、循环、对话文件、压缩、工具、技能、记性、自己的任务 |
+| [brain.md](docs/subsystems/brain.md) | VibeValley 自己的 agent（`vibevalley_agent`）：模型请求、循环、对话文件、压缩、工具、技能、记性、自己的任务 |
 | [orchestrator.md](docs/subsystems/orchestrator.md) | 助手：收什么话、现状、工具与 `vv://` 资源读取、谁能让它合并、巡查、评测 |
 | [memory.md](docs/subsystems/memory.md) | 记性：想起、记下、主动查、外面的来源 |
 | [voice.md](docs/subsystems/voice.md) | 语音：MOSS Live 原生实时通话、`Voice::speak` 与人设设置 |

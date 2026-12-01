@@ -33,9 +33,6 @@ export const reactionSet = defineIntent<ReactionMark, ChatMessage>({
     return m !== undefined && reacted(m, i.input.emoji) === i.input.on;
   },
   watch: (r, changed) => followed.subscribe(r.channel, changed),
-  // Idempotent set: safe to replay on reconnect.
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 export const pinSet = defineIntent<PinMark, ChatMessage>({
@@ -45,8 +42,6 @@ export const pinSet = defineIntent<PinMark, ChatMessage>({
     return m !== undefined && (m.pinned !== undefined) === i.input.on;
   },
   watch: (p, changed) => followed.subscribe(p.channel, changed),
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 export interface ArchiveMark {
@@ -74,16 +69,12 @@ const readMark = defineIntent<ReadMark, void, "collab">({
   slice: "collab",
   send: (r) => api.channel.markRead({ id: r.channel, number: r.number }),
   confirmed: (collab, i) => (channelIn(collab, i.input.channel)?.read ?? 0) >= i.input.number,
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 export const unreadMark = defineIntent<ReadMark, void, "collab">({
   slice: "collab",
   send: (r) => api.channel.markUnread({ id: r.channel, number: r.number }),
   confirmed: (collab, i) => (channelIn(collab, i.input.channel)?.read ?? 0) <= unreadUpTo(i.input.number),
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 const sameChannel = (a: ReadMark, b: ReadMark) => a.channel === b.channel;
@@ -137,16 +128,12 @@ export const archiveSet = defineIntent<ArchiveMark, void, "collab">({
     const c = channelIn(collab, i.input.id);
     return c !== undefined && (c.archived !== undefined) === i.input.on;
   },
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 export const notifySet = defineIntent<NotifyMark, void, "collab">({
   slice: "collab",
   send: (n) => api.channel.notify.set({ id: n.id, notify: n.notify }),
   confirmed: (collab, i) => (channelIn(collab, i.input.id)?.notify ?? "all") === i.input.notify,
-  whileLost: "queue",
-  timeoutMs: 20_000,
 });
 
 export function setMark<I, R>(intents: Intents<I, R>, input: I, same: (a: I, b: I) => boolean, say: (reason: string) => void) {

@@ -1,7 +1,8 @@
 import type { TextStyle } from "nsh";
 
-import { t } from "@vibevalley/i18n";
 import type { HostGitFileRow, HostGitPanelFrame, HostGitWorktree } from "@vibevalley/protocol";
+
+import { ago } from "../../infra/base/format";
 
 export const autoDirection: TextStyle = { writingDirection: "auto" };
 
@@ -38,17 +39,14 @@ export interface WorktreesSectionCtx {
   readonly startRemove: (w: GitWorktree, force: boolean) => void;
 }
 
-export function formatCommitTime(epochSec: number): string {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const diff = nowSec - epochSec;
-  if (diff >= 0 && diff < 60) return t("web.shell.git.justNow");
-  if (diff >= 60 && diff < 3600) return t("web.shell.git.minutesAgo", { n: Math.floor(diff / 60) });
-  if (diff >= 3600 && diff < 86400) return t("web.shell.git.hoursAgo", { n: Math.floor(diff / 3600) });
-  if (diff >= 86400 && diff < 86400 * 7) return t("web.shell.git.daysAgo", { n: Math.floor(diff / 86400) });
-  const d = new Date(epochSec * 1000);
+export function formatCommitTime(epochSec: number, nowMs = Date.now()): string {
+  const atMs = epochSec * 1000;
+  const diffSec = (nowMs - atMs) / 1000;
+  if (diffSec >= 0 && diffSec < 86400 * 7) return ago(atMs, nowMs);
+  const d = new Date(atMs);
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
-  if (d.getFullYear() === new Date().getFullYear()) return `${mm}-${dd}`;
+  if (d.getFullYear() === new Date(nowMs).getFullYear()) return `${mm}-${dd}`;
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 

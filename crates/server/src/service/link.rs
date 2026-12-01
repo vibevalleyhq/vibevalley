@@ -17,6 +17,7 @@ use vibevalley_protocol::{
 
 use super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
 use crate::db::entity::{channel, channel_message, entity_link, issue, note};
+use crate::db::enums::{DbEntityKind, DbNoteType, DbRelationKind};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 const ENTITY_LINK_BATCH_ROWS: usize = batch_chunk_rows(9);
@@ -32,12 +33,12 @@ fn synthetic_link_id(source_kind: &str, source_id: &str, kind: &str, target_kind
 
 fn canonical_active_model(link: &CanonicalLink) -> entity_link::ActiveModel {
     entity_link::ActiveModel {
-        source_kind: Set(link.source.entity_kind().as_str().to_owned()),
+        source_kind: Set(link.source.entity_kind().into()),
         source_id: Set(link.source.id().to_owned()),
-        kind: Set(link.kind.as_str().to_owned()),
-        target_kind: Set(link.target.entity_kind().as_str().to_owned()),
+        kind: Set(link.kind.into()),
+        target_kind: Set(link.target.entity_kind().into()),
         target_id: Set(link.target.id().to_owned()),
-        origin: Set(link.origin.as_str().to_owned()),
+        origin: Set(link.origin.into()),
         reason: Set(link.reason.clone()),
         created_by: Set(link.created_by.clone()),
         created_at: Set(link.created_at),
@@ -394,16 +395,16 @@ impl EntityLinkService {
     }
 
     pub(crate) async fn list_links_by_kind(&self, kind: RelationKind) -> DbResult<Vec<(String, String, String)>> {
-        let rows: Vec<(String, String, String)> = entity_link::Entity::find()
+        let rows: Vec<(DbEntityKind, String, String)> = entity_link::Entity::find()
             .select_only()
             .columns([entity_link::Column::SourceKind, entity_link::Column::SourceId, entity_link::Column::TargetId])
-            .filter(entity_link::Column::Kind.eq(kind.as_str()))
+            .filter(entity_link::Column::Kind.eq(DbRelationKind::from(kind)))
             .order_by_asc(entity_link::Column::CreatedAt)
             .order_by_asc(entity_link::Column::TargetId)
             .into_tuple()
             .all(self.db.read_conn())
             .await?;
-        Ok(rows)
+        Ok(rows.into_iter().map(|(sk, sid, tid)| (sk.as_str().to_owned(), sid, tid)).collect())
     }
 
     pub(crate) async fn helper_session_ids_for_issues(&self, issue_ids: &[String]) -> DbResult<Vec<String>> {
@@ -564,34 +565,30 @@ impl EntityLinkService {
             };
 
         for row in &outgoing_rows {
-            if let Some(tk) = EntityKind::parse(&row.target_kind) {
-                collect_target(
-                    tk,
-                    &row.target_id,
-                    &mut needed_notes,
-                    &mut needed_issues,
-                    &mut needed_issue_nums,
-                    &mut needed_channels,
-                );
-            }
+            collect_target(
+                row.target_kind.into(),
+                &row.target_id,
+                &mut needed_notes,
+                &mut needed_issues,
+                &mut needed_issue_nums,
+                &mut needed_channels,
+            );
         }
         for row in &backlink_rows {
-            if let Some(sk) = EntityKind::parse(&row.source_kind) {
-                collect_target(
-                    sk,
-                    &row.source_id,
-                    &mut needed_notes,
-                    &mut needed_issues,
-                    &mut needed_issue_nums,
-                    &mut needed_channels,
-                );
-            }
+            collect_target(
+                row.source_kind.into(),
+                &row.source_id,
+                &mut needed_notes,
+                &mut needed_issues,
+                &mut needed_issue_nums,
+                &mut needed_channels,
+            );
         }
 
         let mut resolved_notes: HashMap<String, (String, Option<NoteType>)> = HashMap::with_capacity(needed_notes.len());
         let note_ids: Vec<String> = needed_notes.into_iter().collect();
         for chunk in note_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, String)> = note::Entity::find()
+            let rows: Vec<(String, String, DbNoteType)> = note::Entity::find()
                 .select_only()
                 .columns([note::Column::Id, note::Column::Title, note::Column::NoteType])
                 .filter(note::Column::Id.is_in(chunk.iter().cloned()))
@@ -599,7 +596,7 @@ impl EntityLinkService {
                 .all(self.db.read_conn())
                 .await?;
             for (id, title, note_type) in rows {
-                resolved_notes.insert(id, (title, NoteType::parse(&note_type)));
+                resolved_notes.insert(id, (title, Some(note_type.into())));
             }
         }
 
@@ -673,17 +670,17 @@ impl EntityLinkService {
             }
         };
 
-        let to_wire = |r: entity_link::Model, for_target: bool| -> Option<EntityLink> {
-            let sk = EntityKind::parse(&r.source_kind)?;
-            let tk = EntityKind::parse(&r.target_kind)?;
-            let rel = RelationKind::parse(&r.kind)?;
-            let origin = LinkOrigin::parse(&r.origin).unwrap_or(LinkOrigin::Explicit);
+        let to_wire = |r: entity_link::Model, for_target: bool| -> EntityLink {
+            let sk: EntityKind = r.source_kind.into();
+            let tk: EntityKind = r.target_kind.into();
+            let rel: RelationKind = r.kind.into();
+            let origin: LinkOrigin = r.origin.into();
             let (title, note_type) = if for_target {
                 resolve_meta(tk, &r.target_id)
             } else {
                 resolve_meta(sk, &r.source_id)
             };
-            Some(EntityLink {
+            EntityLink {
                 id: synthetic_link_id(sk.as_str(), &r.source_id, rel.as_str(), tk.as_str(), &r.target_id),
                 source_kind: sk,
                 source_id: r.source_id,
@@ -696,12 +693,12 @@ impl EntityLinkService {
                 title,
                 note_type,
                 created_at: r.created_at,
-            })
+            }
         };
 
         Ok(EntityLinkListResult {
-            outgoing: outgoing_rows.into_iter().filter_map(|r| to_wire(r, true)).collect(),
-            backlinks: backlink_rows.into_iter().filter_map(|r| to_wire(r, false)).collect(),
+            outgoing: outgoing_rows.into_iter().map(|r| to_wire(r, true)).collect(),
+            backlinks: backlink_rows.into_iter().map(|r| to_wire(r, false)).collect(),
         })
     }
 }
@@ -732,8 +729,8 @@ async fn load_issue_links_map<C: ConnectionTrait>(
             .await?;
 
         for row in out_rows {
-            match RelationKind::parse(&row.kind) {
-                Some(RelationKind::Related) if row.target_kind == EntityKind::Issue.as_str() => {
+            match (row.kind.into(), row.target_kind.into()) {
+                (RelationKind::Related, EntityKind::Issue) => {
                     let rel = IssueRelation {
                         kind: IssueRelationKind::Related,
                         issue: row.target_id,
@@ -743,7 +740,7 @@ async fn load_issue_links_map<C: ConnectionTrait>(
                         entry.push(rel);
                     }
                 }
-                Some(RelationKind::Duplicate) if row.target_kind == EntityKind::Issue.as_str() => {
+                (RelationKind::Duplicate, EntityKind::Issue) => {
                     let rel = IssueRelation {
                         kind: IssueRelationKind::Duplicate,
                         issue: row.target_id,
@@ -753,11 +750,11 @@ async fn load_issue_links_map<C: ConnectionTrait>(
                         entry.push(rel);
                     }
                 }
-                Some(RelationKind::PrimaryProject) if row.target_kind == EntityKind::Project.as_str() => {
+                (RelationKind::PrimaryProject, EntityKind::Project) => {
                     primary_projects.insert(row.source_id.clone(), row.target_id.clone());
                     projects_map.entry(row.source_id).or_default().insert(row.target_id);
                 }
-                Some(RelationKind::InProject) if row.target_kind == EntityKind::Project.as_str() => {
+                (RelationKind::InProject, EntityKind::Project) => {
                     projects_map.entry(row.source_id).or_default().insert(row.target_id);
                 }
                 _ => {}
@@ -773,10 +770,10 @@ async fn load_issue_links_map<C: ConnectionTrait>(
             .await?;
 
         for row in back_rows {
-            if row.source_kind != EntityKind::Issue.as_str() {
+            if EntityKind::from(row.source_kind) != EntityKind::Issue {
                 continue;
             }
-            let kind = if row.kind == RelationKind::Duplicate.as_str() {
+            let kind = if RelationKind::from(row.kind) == RelationKind::Duplicate {
                 IssueRelationKind::Duplicate
             } else {
                 IssueRelationKind::Related

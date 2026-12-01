@@ -12,7 +12,7 @@
 
 ## 在哪
 
-`crates/agent/src/` 按单向依赖分为 12 个模块（下层不回引上层，`vibevalley-runtime::oar` 零依赖本 crate）：
+`crates/agent/src/` 按单向依赖分为 12 个模块（下层不回引上层，`vibevalley_oar` 零依赖本 crate）：
 
 | 位置 | 职责 |
 |---|---|
@@ -74,7 +74,7 @@
 ## 为什么这样
 
 - **以 Durable SQLite 为唯一执行底座，单向分层**：用 12 个单向分层的模块替代早年平铺的 `conversation.jsonl` 与硬耦合 `generation/` 循环；扩展通过 `Extension` 钩子与 `DocSpec` 接入核心状态机，互不污染全局上下文与权限边界。
-- **反转 OAR 依赖并隔离实验能力**：`vibevalley-runtime::oar` 不再依赖 `vibevalley-runtime::agent`，外部农机、Code Mode 与树分支以 `ExperimentFlags` 按需挂载。
+- **反转 OAR 依赖并隔离实验能力**：`vibevalley_oar` 不再依赖 `vibevalley_agent`，外部农机、Code Mode 与树分支以 `ExperimentFlags` 按需挂载。
 - **三协议族收拢多厂商而不为每家写独立运行时**：13 家对话供应商分别归入 `OpenAiCompat`（11 种方言）、`Anthropic` Messages 与 `Gemini` generateContent 三套协议实现，共享 SSE 流式折叠、故障转移、`CancelToken` 取消与动态价目发现，避免为每家模型商维护重复的循环与重试代码。
 - **三层联网 Deep Search 独立于供应商绑定**：`web_search`、`web_fetch`（SSRF 校验）与 `deep_search` 通过 `SearchResolver` 实时读取搜索引擎配置，可配合任意对话模型使用，不把联网能力锁死在单一厂商内置搜索上。
 
@@ -86,9 +86,9 @@
 ## 怎么验证
 
 - `crates/agent/src/tests.rs`：工具调用、SQLite 转写恢复、权限/预算/验收/帮手扩展、任务图、技能与记性、DeepSeek 流解析与价目、编码工具。
-- `crates/runtime/tests/crash_recovery.rs`：真 SQLite 关库重开九类崩溃恢复回归（`generate`、`ReplayPolicy::Safe` / `restart_limit` / `memo`、`ReplayPolicy::Unsafe` + `git status`、`steer` / `follow_up`、`spawn_agent` / `tree_spend` / `abort_tree`、`oar_run`、`pi.codemode`、`compaction` / `file_ops` / 过期 `base_head`、`grader` / `StandIn`）。
-- `crates/runtime/tests/oar_codemode.rs`：人 → OAR、内置 Agent → OAR（策略/花费/深度/并发/级联取消）、Code Mode 组合本地工具 + OAR 及 `ExperimentFlags::default()` 零挂载。
-- `crates/runtime/tests/runtime.rs`：`vibevalley` 农机能力、模型目录、SQLite 崩溃恢复、Plan 只读工具、`ask` 审批闭环、`steer` 插话与 subagent 事件转发。
-- `crates/runtime/tests/mcp.rs`、`tests/codemode_parity.rs`、`tests/durable_parity.rs`、`tests/storage_conformance.rs`、`tests/eval_harness.rs`：MCP 客户端、Code Mode、持久调度器对账、`SeaOrmStorage` / `MemoryStorage` / `JsonlStorage` / 自定义后端一致性，以及 `pi.durable.*` 遥测、`TaskGraph`、SQLite→JSONL 导出/切片、L2 切片重放与 L3 A/B 评测归因回归。
+- `crates/agent/tests/crash_recovery.rs`：真 SQLite 关库重开九类崩溃恢复回归（`generate`、`ReplayPolicy::Safe` / `restart_limit` / `memo`、`ReplayPolicy::Unsafe` + `git status`、`steer` / `follow_up`、`spawn_agent` / `tree_spend` / `abort_tree`、`oar_run`、`pi.codemode`、`compaction` / `file_ops` / 过期 `base_head`、`grader` / `StandIn`）。
+- `crates/agent/tests/oar_codemode.rs`：人 → OAR、内置 Agent → OAR（策略/花费/深度/并发/级联取消）、Code Mode 组合本地工具 + OAR 及 `ExperimentFlags::default()` 零挂载。
+- `crates/agent/tests/runtime.rs`：`vibevalley` 农机能力、模型目录、SQLite 崩溃恢复、Plan 只读工具、`ask` 审批闭环、`steer` 插话与 subagent 事件转发。
+- `crates/agent/tests/mcp.rs`、`tests/codemode_parity.rs`、`tests/durable_parity.rs`、`tests/storage_conformance.rs`、`tests/eval_harness.rs`：MCP 客户端、Code Mode、持久调度器对账、`SeaOrmStorage` / `MemoryStorage` / `JsonlStorage` / 自定义后端一致性，以及 `pi.durable.*` 遥测、`TaskGraph`、SQLite→JSONL 导出/切片、L2 切片重放与 L3 A/B 评测归因回归。
 - `crates/cli/tests/cli.rs`：`vibevalley eval export/inspect/replay/run` 与 SQLite → JSONL → HTML 离线端到端检查。
 - `crates/server/tests/orchestrator.rs`：助手在测试农场上照脚本回答。

@@ -1,7 +1,8 @@
 // Written by write.sh and validated by fixtures.test.ts; VIBEVALLEY_FAKE_SERVER reads this directory.
-import type { AchievementList, Agent, Issue, SliceBundle } from "@vibevalley/protocol";
+import type { Agent, Issue, SliceBundle } from "@vibevalley/protocol";
 
 import { min, now, sampleIssue as issue, sampleSession as session, working } from "../features/issue/model/issue.samples";
+import type { FixtureResponses } from "../infra/fixtures";
 import { responses as agentsResponses } from "./agents";
 import { responses as assetResponses } from "./assets";
 import { sampleBoardSlice, sampleHistory } from "./board";
@@ -87,10 +88,9 @@ export const state: SliceBundle = {
 const agent = (id: string, name: string, code = "W-01"): Agent =>
   ({ id, code, name, role: "worker", mode: "managed", enabled: true, runtime: "claude", look: {}, description: "" }) as unknown as Agent;
 
-/** `{ op: data }` as vibevalley_bridge::fake reads responses.json. */
-export const responses: Record<string, unknown> = {
+/** `{ op: data }` as crates/server/src/gateway/bridge/fake.rs reads responses.json. */
+export const responses: FixtureResponses = {
   "issue.history.list": sampleHistory(issues, sessions),
-  "game.achievement.list": { items: [], standings: [] } satisfies AchievementList,
   "agent.list": [agent("laozhou", "老周", "W-01"), agent("xiaolin", "小林", "W-02")],
   "agent.template.list": [],
   "repo.list": [],

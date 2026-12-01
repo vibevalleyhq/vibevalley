@@ -23,14 +23,16 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
+import { Pressable } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
+import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { docListOrdinals } from "../../infra/rich";
-import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
+import { isVdpEnabled, useVdpNode } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
 import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
 import { BlockItem, type BlockEditorProbeSnapshot, type BlockEditorTelemetryPatch, type FocusRequest } from "./doc/BlockItem";
@@ -1118,7 +1120,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                           ...(opt().headingLevel !== undefined ? { headingLevel: opt().headingLevel } : {}),
                         })
                       }
-                      class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+                      class={menuRowClass}
                     >
                       <Icon name={opt().icon} size={13} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-xs text-ink">{slashCommandLabel(opt().key)}</Text>
@@ -1455,9 +1457,8 @@ export function BlockDocView(props: BlockDocViewProps) {
 
       <If when={backlinksCount() > 0 || outgoingCount() > 0}>
         <>
-          <VdpAnchor testId="doc-links-panel" role="region" />
           <View class={`pr-1 ${contentInsetClass()}`}>
-            <View testID="doc-links-panel" class={`${embedded() ? "mt-5 pt-4" : "mt-10 pt-6"} gap-3 border-t border-line`}>
+            <Pressable role="region" testID="doc-links-panel" class={`${embedded() ? "mt-5 pt-4" : "mt-10 pt-6"} gap-3 border-t border-line`}>
               <View
                 role="button"
                 testID="doc-links-toggle"
@@ -1488,7 +1489,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                   </If>
                 </View>
               </If>
-            </View>
+            </Pressable>
           </View>
         </>
       </If>
@@ -1547,16 +1548,15 @@ export function BlockDocView(props: BlockDocViewProps) {
                 {(entry) => {
                   const active = () => highlightedBlockId() === entry().blockId || focusedBlockId() === entry().blockId;
                   return (
-                    <View
+                    <Pressable
                       role="button"
                       testID={`doc-outline-item-${entry().blockId}`}
                       onPress={() => scrollToOutlineBlock(entry().blockId)}
                       class="w-full min-w-0 rounded-sm py-0.5 pr-1 hover:bg-hover"
                       style={{ paddingLeft: Math.max(0, entry().level - 1) * 10 }}
                     >
-                      <VdpAnchor testId={`doc-outline-item-${entry().blockId}`} role="button" onPress={() => scrollToOutlineBlock(entry().blockId)} />
                       <Text class={`w-full truncate text-2xs font-medium ${active() ? "text-accent" : "text-faint hover:text-ink"}`}>{entry().text}</Text>
-                    </View>
+                    </Pressable>
                   );
                 }}
               </Each>

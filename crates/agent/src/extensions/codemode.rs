@@ -244,7 +244,7 @@ mod tests {
 
     #[tokio::test]
     async fn run_code_dispatches_and_enforces_governance_inside_sandbox() -> durable::Result<()> {
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let harness = Harness::from_store(store, Arc::new(WorkersOnly));
         harness.register_extension(Arc::new(CodeModeExtension::default()));
         harness.register_extension(Arc::new(GovernanceExtension::new(Permissions {

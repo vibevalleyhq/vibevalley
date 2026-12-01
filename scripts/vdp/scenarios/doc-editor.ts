@@ -1,36 +1,47 @@
-import { z } from "zod";
+import type { NoteId } from "@vibevalley/protocol";
+import { defineScenario, flattenLayoutDump, type VdpScenarioContext, type VdpUiBounds } from "@vibevalley/vdp";
 
-import { defineScenario, flattenLayoutDump, type VdpScenarioContext, type VdpUiBounds } from "../dsl.ts";
 import { seedNoteShowcase } from "../fixtures/note.ts";
 
-const CreatedNoteSchema = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  seq: z.number().int().min(0),
-});
+interface BlockEditorProbe {
+  readonly focusedBlockId: string | null;
+  readonly activeTestId: string | null;
+  readonly value: string;
+  readonly selection: { readonly start: number; readonly end: number } | null;
+  readonly caretBounds: VdpUiBounds | null;
+  readonly caretPageBounds: VdpUiBounds | null;
+}
 
-const CaretRectSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
-});
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
-const BlockEditorProbeSchema = z.object({
-  focusedBlockId: z.string().nullable(),
-  activeTestId: z.string().nullable(),
-  value: z.string(),
-  selection: z
-    .object({
-      start: z.number().int().nonnegative(),
-      end: z.number().int().nonnegative(),
-    })
-    .nullable(),
-  caretBounds: CaretRectSchema.nullable(),
-  caretPageBounds: CaretRectSchema.nullable(),
-});
+function parseBounds(value: unknown): VdpUiBounds | null {
+  if (value === null) return null;
+  if (isRecord(value) && typeof value.x === "number" && typeof value.y === "number" && typeof value.width === "number" && typeof value.height === "number") {
+    return { x: value.x, y: value.y, width: value.width, height: value.height };
+  }
+  throw new Error("Invalid caret bounds in doc-editor-probe");
+}
 
-type BlockEditorProbe = z.infer<typeof BlockEditorProbeSchema>;
+function parseEditorProbe(raw: unknown): BlockEditorProbe {
+  if (!isRecord(raw) || typeof raw.value !== "string") {
+    throw new Error("Invalid doc-editor-probe payload");
+  }
+  const focusedBlockId = raw.focusedBlockId === null || typeof raw.focusedBlockId === "string" ? raw.focusedBlockId : null;
+  const activeTestId = raw.activeTestId === null || typeof raw.activeTestId === "string" ? raw.activeTestId : null;
+  const sel = raw.selection;
+  const selection =
+    sel === null ? null : isRecord(sel) && typeof sel.start === "number" && typeof sel.end === "number" ? { start: sel.start, end: sel.end } : null;
+  return {
+    focusedBlockId,
+    activeTestId,
+    value: raw.value,
+    selection,
+    caretBounds: parseBounds(raw.caretBounds ?? null),
+    caretPageBounds: parseBounds(raw.caretPageBounds ?? null),
+  };
+}
 
 async function readBounds(v: VdpScenarioContext, testId: string): Promise<VdpUiBounds> {
   const res = await v.query({ testId });
@@ -48,12 +59,12 @@ async function readEditorProbe(v: VdpScenarioContext): Promise<BlockEditorProbe>
     throw new Error("doc-editor-probe returned empty text");
   }
   const parsedJson: unknown = JSON.parse(rawText);
-  return BlockEditorProbeSchema.parse(parsedJson);
+  return parseEditorProbe(parsedJson);
 }
 
 async function publishEditorCursor(
   v: VdpScenarioContext,
-  noteId: string,
+  noteId: NoteId,
   opts: { readonly blockId: string; readonly status: string; readonly offset?: number | undefined },
 ): Promise<void> {
   await v.rpc("note.presence.update", {
@@ -95,80 +106,76 @@ export const docEditorScenario = defineScenario({
     const p2Text = "Verify token lock metrics before rollout window opens";
     const richText = `关联后端方案 [[note:${showcase.childPageId}|OAuth2 限流规范]] 与入职清单 [[note:${showcase.onboardingDocId}|12月新员工入职]]，工单 [[issue:${showcase.issueIds[1] ?? showcase.issueIds[0]}|#2 防重放锁]] 零偏移切换。`;
 
-    const editorNote = await v.rpc(
-      "note.create",
-      {
-        title: "版本发布与新员工入职联合验收文档",
-        noteType: "doc",
-        sortOrder: 5,
-        content: JSON.stringify(
-          {
-            version: 1,
-            blocks: [
-              { id: "ed_h1", type: "heading", level: 1, text: "网关上线与 12 月入职联合检查单" },
-              { id: "ed_p1", type: "prose", text: p1Text },
-              { id: "ed_p2", type: "prose", text: p2Text },
-              { id: "ed_md", type: "prose", text: "11 月考勤与网关限流核对" },
-              {
-                id: "ed_wrap",
-                type: "prose",
-                text: "core-gateway/crates/oauth2_rotation/src/refresh_lock/sliding_window_rate_limit_handler_with_postgres_idle_pool_metrics_exporter_2026_q4.rs",
-              },
-              { id: "ed_rich", type: "prose", text: richText },
-              { id: "ed_list", type: "bulleted", text: "确认 6 位新同学笔记本资产码与门禁开通" },
-              {
-                id: "ed_list_2",
-                type: "bulleted",
-                text: "合并 Refresh Token 防重放锁与控制台 429 提示",
-                children: [{ id: "ed_list_2a", type: "bulleted", text: "控制台 429 横幅文案过审" }],
-              },
-              { id: "ed_num_1", type: "numbered", text: "周四 20:00 灰度发布" },
-              { id: "ed_num_2", type: "numbered", text: "周五 15:00 新人开发机联调" },
-              { id: "ed_todo", type: "todo", checked: false, text: "周四前完成差旅报销单据抽检并发布 360 绩效通知" },
-              {
-                id: "ed_callout",
-                type: "callout",
-                tone: "info",
-                title: "跨部门上线与入职窗口",
-                text: "周四 20:00 执行网关灰度发布；周五 15:00 完成四楼东区 6 台新人开发机联调。",
-              },
-              {
-                id: "ed_cols",
-                type: "columns",
-                children: [
-                  {
-                    id: "ed_col0",
-                    type: "column",
-                    widthRatio: 1,
-                    children: [{ id: "ed_col0_p", type: "prose", text: "左栏：灰度放量指标与 OAuth2 Token 锁监控正常。" }],
-                  },
-                  {
-                    id: "ed_col1",
-                    type: "column",
-                    widthRatio: 1.5,
-                    children: [{ id: "ed_col1_p", type: "prose", text: "右栏：新人设备已贴资产码，门禁权限同步完成。" }],
-                  },
-                ],
-              },
-              {
-                id: "ed_table",
-                type: "table",
-                headers: ["事项", "负责人", "状态"],
-                alignments: ["left", "left", "center"],
-                rows: [
-                  ["Refresh Token 防重放锁", "沈括", "评审中"],
-                  ["首批 6 台 M4 Pro 发放", "顾言", "已贴码"],
-                  ["新员工一对一导师匹配", "苏晴", "已完成"],
-                ],
-              },
-            ],
-          },
-          null,
-          2,
-        ),
-      },
-      CreatedNoteSchema,
-    );
+    const editorNote = await v.rpc("note.create", {
+      title: "版本发布与新员工入职联合验收文档",
+      noteType: "doc",
+      sortOrder: 5,
+      content: JSON.stringify(
+        {
+          version: 1,
+          blocks: [
+            { id: "ed_h1", type: "heading", level: 1, text: "网关上线与 12 月入职联合检查单" },
+            { id: "ed_p1", type: "prose", text: p1Text },
+            { id: "ed_p2", type: "prose", text: p2Text },
+            { id: "ed_md", type: "prose", text: "11 月考勤与网关限流核对" },
+            {
+              id: "ed_wrap",
+              type: "prose",
+              text: "core-gateway/crates/oauth2_rotation/src/refresh_lock/sliding_window_rate_limit_handler_with_postgres_idle_pool_metrics_exporter_2026_q4.rs",
+            },
+            { id: "ed_rich", type: "prose", text: richText },
+            { id: "ed_list", type: "bulleted", text: "确认 6 位新同学笔记本资产码与门禁开通" },
+            {
+              id: "ed_list_2",
+              type: "bulleted",
+              text: "合并 Refresh Token 防重放锁与控制台 429 提示",
+              children: [{ id: "ed_list_2a", type: "bulleted", text: "控制台 429 横幅文案过审" }],
+            },
+            { id: "ed_num_1", type: "numbered", text: "周四 20:00 灰度发布" },
+            { id: "ed_num_2", type: "numbered", text: "周五 15:00 新人开发机联调" },
+            { id: "ed_todo", type: "todo", checked: false, text: "周四前完成差旅报销单据抽检并发布 360 绩效通知" },
+            {
+              id: "ed_callout",
+              type: "callout",
+              tone: "info",
+              title: "跨部门上线与入职窗口",
+              text: "周四 20:00 执行网关灰度发布；周五 15:00 完成四楼东区 6 台新人开发机联调。",
+            },
+            {
+              id: "ed_cols",
+              type: "columns",
+              children: [
+                {
+                  id: "ed_col0",
+                  type: "column",
+                  widthRatio: 1,
+                  children: [{ id: "ed_col0_p", type: "prose", text: "左栏：灰度放量指标与 OAuth2 Token 锁监控正常。" }],
+                },
+                {
+                  id: "ed_col1",
+                  type: "column",
+                  widthRatio: 1.5,
+                  children: [{ id: "ed_col1_p", type: "prose", text: "右栏：新人设备已贴资产码，门禁权限同步完成。" }],
+                },
+              ],
+            },
+            {
+              id: "ed_table",
+              type: "table",
+              headers: ["事项", "负责人", "状态"],
+              alignments: ["left", "left", "center"],
+              rows: [
+                ["Refresh Token 防重放锁", "沈括", "评审中"],
+                ["首批 6 台 M4 Pro 发放", "顾言", "已贴码"],
+                ["新员工一对一导师匹配", "苏晴", "已完成"],
+              ],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    });
 
     try {
       await v.nav(`/notes/${editorNote.id}`);

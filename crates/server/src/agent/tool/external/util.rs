@@ -4,7 +4,7 @@ use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 use vibevalley_mcp::ToolCallResult;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ReadMode {
     Auto,

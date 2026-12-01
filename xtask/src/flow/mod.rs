@@ -128,8 +128,9 @@ fn select(root: &Path, args: &RunArgs) -> Result<Selection, String> {
     }
     chosen.retain(|id| !matches(*id, &args.skip));
 
-    let scoped = args.view == View::Check && !args.all;
+    let scoped = matches!(args.view, View::Check | View::Pr) && !args.all;
     let mut why: BTreeMap<StepId, String> = BTreeMap::new();
+    let mut clippy_args = args.view.args(StepId::RustClippy);
     let mut nextest_args = args.view.args(StepId::RustNextest);
     if scoped {
         let changed = scope::changed_files(root, &args.base)?;
@@ -142,8 +143,14 @@ fn select(root: &Path, args: &RunArgs) -> Result<Selection, String> {
         for id in &needed {
             why.entry(*id).or_insert_with(|| "another selected step needs it".to_owned());
         }
-        if why.contains_key(&StepId::RustNextest) {
-            nextest_args.push(scope::nextest_filter(root, &changed)?);
+        if why.contains_key(&StepId::RustClippy) || why.contains_key(&StepId::RustNextest) {
+            let changed_rust = scope::changed_rust_packages(root, &changed)?;
+            if why.contains_key(&StepId::RustClippy) && !changed_rust.all && !changed_rust.packages.is_empty() {
+                clippy_args.push(changed_rust.packages.join(" "));
+            }
+            if why.contains_key(&StepId::RustNextest) {
+                nextest_args.push(scope::nextest_filter_from(&changed_rust));
+            }
         }
     } else {
         for id in &chosen {
@@ -154,10 +161,10 @@ fn select(root: &Path, args: &RunArgs) -> Result<Selection, String> {
     let steps = why
         .into_iter()
         .map(|(id, reason)| {
-            let a = if id == StepId::RustNextest {
-                nextest_args.clone()
-            } else {
-                args.view.args(id)
+            let a = match id {
+                StepId::RustClippy => clippy_args.clone(),
+                StepId::RustNextest => nextest_args.clone(),
+                _ => args.view.args(id),
             };
             (id, a, reason)
         })

@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import type { NoteId } from "@vibevalley/protocol";
+
 import type { VdpScenarioContext } from "./dsl.ts";
 import type { VdpRecorder } from "./recorder.ts";
 
@@ -35,7 +37,7 @@ export interface AgentCanvasPlayStep {
 async function publishAgentPresence(
   v: VdpScenarioContext,
   opts: {
-    readonly noteId: string;
+    readonly noteId: NoteId;
     readonly actor: AgentActorProfile;
     readonly kind: "cursor" | "selection";
     readonly path: string;
@@ -72,7 +74,7 @@ async function publishAgentPresence(
 export async function playAgentDocSession(
   v: VdpScenarioContext,
   opts: {
-    readonly noteId: string;
+    readonly noteId: NoteId;
     readonly actor: AgentActorProfile;
     readonly steps: readonly AgentDocPlayStep[];
     readonly recorder?: VdpRecorder | undefined;
@@ -130,7 +132,7 @@ export async function playAgentDocSession(
 export async function playAgentCanvasSession(
   v: VdpScenarioContext,
   opts: {
-    readonly noteId: string;
+    readonly noteId: NoteId;
     readonly actor: AgentActorProfile;
     readonly steps: readonly AgentCanvasPlayStep[];
     readonly recorder?: VdpRecorder | undefined;

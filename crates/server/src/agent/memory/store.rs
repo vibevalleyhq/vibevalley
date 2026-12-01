@@ -29,7 +29,7 @@ fn db_failed(e: DbError) -> ApiError {
 }
 
 fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::MemoryRefused, text)
+    crate::context::refused(BizCode::MemoryRefused, text)
 }
 
 /// Who writes a note: the user, an orchestrator, or a session (kept with it).

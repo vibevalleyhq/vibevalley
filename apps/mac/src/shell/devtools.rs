@@ -5,6 +5,8 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowHandle, WindowOptions, div, px, size,
 };
 use serde_json::json;
+use vibevalley_protocol::SessionsSlice;
+use vibevalley_server::gateway::bridge::ServerExt as _;
 
 use crate::hosted::{BridgeHub, HostedEvent, HostedView, ShellDebugHandle};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
@@ -218,7 +220,7 @@ impl Shell {
                         }
                         let (active_sessions, latest_seq) = bridge
                             .server()
-                            .subscribe_sessions_typed()
+                            .subscribe_typed::<SessionsSlice>()
                             .map(|rx| {
                                 let slice = rx.borrow();
                                 (slice.sessions.len() as u32, slice.seq)

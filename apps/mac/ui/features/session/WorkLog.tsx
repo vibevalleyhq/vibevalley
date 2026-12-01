@@ -1,19 +1,18 @@
-import { Clipboard, computed, Scroll, signal, Text, View, type JSX } from "nsh";
+import { computed, Scroll, signal, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionEvent, SessionTrajectoryProjection } from "@vibevalley/protocol";
 
+import { useCopySlot } from "../../design/copy";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
 import { Markdown } from "../../design/Markdown";
 import { motionClass } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
-import { toast } from "../../design/toasts";
 import { mix, tone } from "../../design/tone";
 import { useNow } from "../../infra/base/dom";
 import { ago, tookText } from "../../infra/base/format";
-import { useTimeout } from "../../infra/base/timer";
 import { createEffect } from "../../infra/solid";
 import { createSessionProjection } from "./events";
 import {
@@ -396,26 +395,15 @@ function WorkLogCopyButton(props: { testID: string; copied: boolean; onCopy: () 
 
 function ToolStep(props: { step: SessionEvent; now: number; readableInput?: string | undefined }) {
   const open = signal(false);
-  const copiedSlot = signal<"input" | "output" | undefined>(undefined);
-  const resetCopy = useTimeout();
+  const { copied: copiedSlot, copy: copyPayload, reset: resetCopied } = useCopySlot<"input" | "output">({ toast: true });
   createEffect(
     () => props.step.seq,
     () => {
       open.set(false);
-      copiedSlot.set(undefined);
+      resetCopied();
     },
     { defer: true },
   );
-  const copyPayload = (slot: "input" | "output", value: string) => {
-    void Clipboard.writeText(value).then(
-      () => {
-        copiedSlot.set(slot);
-        resetCopy(() => copiedSlot.set(undefined), 1500);
-        toast(t("web.base.rich.copied"));
-      },
-      () => undefined,
-    );
-  };
   const farm = computed(() => farmToolText(props.step.text));
   const kind = () => (farm() ? t("web.session.log.farm") : (props.step.actionText ?? ""));
   const input = computed(() => props.readableInput ?? props.step.input?.trim() ?? "");

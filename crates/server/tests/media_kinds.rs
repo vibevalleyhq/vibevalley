@@ -77,9 +77,9 @@ impl Network {
     }
 }
 fn start(dir: &std::path::Path, network: &Network) -> App {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         media_network: Some((network.vendor.clone(), network.download.clone())),
         probe_runtimes: false,
@@ -121,7 +121,7 @@ fn bind(s: &App, key: &str) -> i64 {
 fn input(s: &App, kind: &str, mime: &str, name: &str, bytes: Vec<u8>) -> String {
     let made = ok(s, "media.input.create", json!({"kind":kind,"mime":mime,"name":name,"size":bytes.len()}));
     let id = made["id"].as_str().unwrap().to_string();
-    vibevalley_runtime::rt::block_on(s.test_internals().storage.media_input.upload_async(&id, Box::new(Cursor::new(bytes)))).unwrap();
+    vibevalley_kit::rt::block_on(s.test_internals().storage.media_input.upload_async(&id, Box::new(Cursor::new(bytes)))).unwrap();
     id
 }
 fn sample(s: &App) -> String {
@@ -170,7 +170,7 @@ fn understanding(id: &str, revision: i64, input: &str, prompt: &str) -> Value {
     json!({"id":id,"connection":"moss","revision":revision,"inputs":[input],"prompt":prompt,"allowUpload":true,"maxOutputTokens":512})
 }
 type Tools = (
-    Vec<Box<dyn vibevalley_runtime::agent::Tool>>,
+    Vec<Box<dyn vibevalley_agent::Tool>>,
     Arc<arc_swap::ArcSwap<vibevalley_server::agent::tool::Route>>,
 );
 fn tools(s: &App, channel: &str) -> Tools {
@@ -197,7 +197,7 @@ fn a_dialogue_and_a_designed_voice_are_followed_kept_and_released() {
     let ready = wait(&s, "talk", "ready");
     assert_eq!((&ready["format"], &ready["contentType"]), (&json!("wav"), &json!("audio/wav")));
     assert_eq!(ready["metadata"]["sampleRate"].as_f64(), Some(24000.0));
-    assert!(vibevalley_runtime::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap())).is_ok());
+    assert!(vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap())).is_ok());
     // The same request is the same job; another under its id is refused; nothing is asked of the vendor twice.
     assert_eq!(ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."))["phase"], "ready");
     refused(&s, "media.dialogue.create", dialogue("talk", revision, "Something else."));
@@ -216,7 +216,7 @@ fn a_dialogue_and_a_designed_voice_are_followed_kept_and_released() {
     assert_eq!((&released["canRelease"], &released["previewInput"]), (&json!(false), &Value::Null));
     assert!(released.get("attachment").is_none());
     assert!(ok(&s, "media.input.list", Value::Null).as_array().unwrap().iter().all(|i| i["id"] != preview));
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn an_unknown_audio_answer_is_not_asked_again_and_a_failed_download_retries_alon
     ok(&s, "media.job.download", json!({"id":"fetch"}));
     wait(&s, "fetch", "ready");
     assert_eq!(network.count("POST /audio/voice/generations"), 1);
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn followed_audio_tasks_resume_by_hand_and_after_a_restart_without_being_asked_a
     for id in ["talk", "voice", "words"] {
         assert_eq!(ok(&s, "media.job.get", json!({"id":id}))["phase"], "generating");
     }
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     let reopened = start(dir.path(), &network);
     assert!(wait(&reopened, "talk", "ready")["attachment"]["id"].is_string());
     assert!(wait(&reopened, "voice", "ready")["attachment"]["id"].is_string());
@@ -270,7 +270,7 @@ fn followed_audio_tasks_resume_by_hand_and_after_a_restart_without_being_asked_a
     assert_eq!(network.count("POST /audio/voice/generations"), 1);
     assert_eq!(network.count("POST /audio/transcriptions"), 1);
     assert_eq!((network.count("POST /files"), network.count("DELETE /files/")), (1, 1));
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -316,11 +316,11 @@ fn a_voice_is_cloned_once_from_the_users_sample() {
     // A restart in the middle never clones again: the voice may or may not exist.
     ok(&s, "media.clone.create", clone("cut", "[clone:hold]"));
     network.until("POST /audio/voices", 4);
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     let reopened = start(dir.path(), &network);
     assert_eq!(wait(&reopened, "cut", "unknown")["canResume"], false);
     assert_eq!(network.count("POST /audio/voices"), 4);
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn a_transcript_comes_by_task_or_by_stream_and_the_upload_is_deleted_after() {
     assert_eq!(cut["result"]["text"], "First synthetic speaker.");
     assert_eq!(cut["canResume"], false);
     refused(&s, "media.audio.resume", json!({"id":"cut"}));
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn a_vendor_file_that_would_not_go_is_cleaned_when_asked_again() {
     let cleaned = ok(&s, "media.audio.cleanup", json!({"id":"words"}));
     assert_eq!((&cleaned["canCleanup"], &cleaned["problem"]), (&json!(false), &json!("")));
     assert_eq!(network.count("DELETE /files/"), 2);
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -445,7 +445,7 @@ fn understanding_uploads_asks_once_and_deletes_what_it_uploaded() {
     let stuck = until(&s, "stuck", "a blocked cleanup", |j| j["cleanup"] == "blocked");
     assert_eq!((&stuck["phase"], &stuck["canCleanup"]), (&json!("ready"), &json!(true)));
     assert_eq!(ok(&s, "media.understanding.cleanup", json!({"id":"stuck"}))["cleanup"], "done");
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -467,7 +467,7 @@ fn understanding_cut_by_a_restart_is_unknown_and_cleans_when_asked() {
     let mut approved = understanding("waiting", revision, &image, "Describe.");
     approved["channel"] = json!(channel);
     assert_eq!(ok(&s, "media.understanding.authorize", approved)["phase"], "authorized");
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     let reopened = start(dir.path(), &network);
     let cut = wait(&reopened, "cut", "unknown");
     assert_eq!((&cut["cleanup"], &cut["canCleanup"]), (&json!("pending"), &json!(true)));
@@ -476,7 +476,7 @@ fn understanding_cut_by_a_restart_is_unknown_and_cleans_when_asked() {
     assert_eq!(ok(&reopened, "media.understanding.cleanup", json!({"id":"cut"}))["cleanup"], "done");
     assert!(deletable(&reopened, &image));
     assert_eq!((network.count("POST /responses"), network.count("DELETE /files/")), (1, 1));
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -504,24 +504,24 @@ fn an_orchestrator_makes_audio_and_starts_understanding_only_with_the_users_word
     let (tools, route) = tools(&s, "elsewhere");
     let tool = |name: &str| tools.iter().find(|t| t.spec().name == name).unwrap();
     let start = tool("media_understanding_start");
-    assert!(vibevalley_runtime::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
+    assert!(vibevalley_kit::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
     route.rcu(|r| {
         let mut next = (**r).clone();
         next.user = true;
         next
     });
-    assert!(vibevalley_runtime::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
+    assert!(vibevalley_kit::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
     assert_eq!(ok(&s, "media.job.get", json!({"id":"look"}))["phase"], "authorized");
     route.rcu(|r| {
         let mut next = (**r).clone();
         next.channel = channel.clone();
         next
     });
-    let started = vibevalley_runtime::rt::block_on(start.execute(&json!({"id":"look"})));
+    let started = vibevalley_kit::rt::block_on(start.execute(&json!({"id":"look"})));
     assert!(!started.is_error, "{}", started.text);
     let done = until(&s, "look", "ready and cleaned", |j| j["phase"] == "ready" && j["cleanup"] == "done");
     assert_eq!(done["source"], json!({"kind":"orchestrator","agent":"orchestrator","channel":channel}));
-    assert!(!vibevalley_runtime::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
+    assert!(!vibevalley_kit::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
     assert_eq!((network.count("POST /files"), network.count("POST /responses")), (1, 1));
 
     // An approval the user withdraws lets go of its inputs and can no longer be started.
@@ -531,7 +531,7 @@ fn an_orchestrator_makes_audio_and_starts_understanding_only_with_the_users_word
     assert!(!deletable(&s, &image));
     assert_eq!(ok(&s, "media.job.cancel", json!({"id":"withdrawn"}))["cleanup"], "done");
     assert!(deletable(&s, &image));
-    assert!(!vibevalley_runtime::rt::block_on(start.execute(&json!({"id":"withdrawn"}))).is_error);
+    assert!(!vibevalley_kit::rt::block_on(start.execute(&json!({"id":"withdrawn"}))).is_error);
     assert_eq!(ok(&s, "media.job.get", json!({"id":"withdrawn"}))["phase"], "canceled");
 
     let talk = tool("media_dialogue_create");
@@ -540,19 +540,19 @@ fn an_orchestrator_makes_audio_and_starts_understanding_only_with_the_users_word
         next.user = false;
         next
     });
-    assert!(vibevalley_runtime::rt::block_on(talk.execute(&dialogue("talk", revision, "Hello there."))).is_error);
+    assert!(vibevalley_kit::rt::block_on(talk.execute(&dialogue("talk", revision, "Hello there."))).is_error);
     route.rcu(|r| {
         let mut next = (**r).clone();
         next.user = true;
         next
     });
-    let asked = vibevalley_runtime::rt::block_on(talk.execute(&dialogue("talk", revision, "Hello there.")));
+    let asked = vibevalley_kit::rt::block_on(talk.execute(&dialogue("talk", revision, "Hello there.")));
     assert!(!asked.is_error, "{}", asked.text);
     assert_eq!(wait(&s, "talk", "ready")["source"]["kind"], "orchestrator");
-    let voice = vibevalley_runtime::rt::block_on(tool("media_voice_design_create").execute(&design("voice", revision, "A short line.")));
+    let voice = vibevalley_kit::rt::block_on(tool("media_voice_design_create").execute(&design("voice", revision, "A short line.")));
     assert!(!voice.is_error, "{}", voice.text);
     assert_eq!(wait(&s, "voice", "ready")["source"]["agent"], "orchestrator");
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -565,8 +565,8 @@ fn regression_job_admission_rolls_back_input_pins_without_a_second_write() {
     let image = picture(&s);
     let mut approved = understanding("atomic", revision, &image, "Describe");
     approved["channel"] = json!(s.test_internals().channel.default_channel());
-    let mut db = vibevalley_runtime::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("server.db")).connect()).unwrap();
-    vibevalley_runtime::rt::block_on(
+    let mut db = vibevalley_kit::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("server.db")).connect()).unwrap();
+    vibevalley_kit::rt::block_on(
         sqlx::raw_sql(
             "CREATE TRIGGER reject_job BEFORE INSERT ON media_job BEGIN SELECT RAISE(ABORT,'job store failed'); END;
          CREATE TRIGGER reject_unpin BEFORE DELETE ON media_input_pin BEGIN SELECT RAISE(ABORT,'storage unavailable'); END;",
@@ -577,7 +577,7 @@ fn regression_job_admission_rolls_back_input_pins_without_a_second_write() {
     refused(&s, "media.understanding.authorize", approved.clone());
     assert!(deletable(&s, &image));
     refused(&s, "media.job.get", json!({"id":"atomic"}));
-    vibevalley_runtime::rt::block_on(sqlx::raw_sql("DROP TRIGGER reject_job; DROP TRIGGER reject_unpin;").execute(&mut db)).unwrap();
+    vibevalley_kit::rt::block_on(sqlx::raw_sql("DROP TRIGGER reject_job; DROP TRIGGER reject_unpin;").execute(&mut db)).unwrap();
 
     std::thread::scope(|scope| {
         let duplicate = scope.spawn(|| ok(&s, "media.understanding.authorize", approved.clone()));
@@ -594,5 +594,5 @@ fn regression_job_admission_rolls_back_input_pins_without_a_second_write() {
     assert_eq!(network.count("POST /files"), 0);
     ok(&s, "media.job.cancel", json!({"id":"atomic"}));
     assert!(deletable(&s, &image));
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }

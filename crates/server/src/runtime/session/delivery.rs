@@ -1,5 +1,5 @@
+use vibevalley_agent::durable::{Result as DurableResult, Store, SubmissionStatus, Tx};
 use vibevalley_protocol::{Millis, Outcome, Session, SessionController};
-use vibevalley_runtime::agent::durable::{Result as DurableResult, Store, SubmissionStatus, Tx};
 
 use super::engine::SessionEngine;
 use crate::runtime::Result;
@@ -8,13 +8,13 @@ use crate::service::session::{SessionExtra, SessionService};
 
 impl SessionEngine {
     pub(super) async fn graded_output_async(&self, session: &Session, extra: &SessionExtra) -> Result<Option<String>> {
-        if session.runtime != vibevalley_runtime::agent::runtime::ID {
+        if session.runtime != vibevalley_agent::runtime::ID {
             return Ok(None);
         }
         let (Some(run), Some(vendor)) = (&extra.run, &extra.agent_session) else {
             return Ok(None);
         };
-        let conv = vibevalley_runtime::agent::harness::worker_conversation(vendor);
+        let conv = vibevalley_agent::harness::worker_conversation(vendor);
         let req = format!("work:{run}");
         Ok(self
             .0
@@ -52,7 +52,7 @@ pub(crate) async fn interrupt_on_reopen(
             run.ended_at = Some(at);
             run.outcome = Some(Outcome::Interrupted);
             run.summary = summary.into();
-            if !drafting && session.controller == SessionController::IssueBoard && session.runtime != vibevalley_runtime::agent::runtime::ID {
+            if !drafting && session.controller == SessionController::IssueBoard && session.runtime != vibevalley_agent::runtime::ID {
                 run.needs_reconciliation = true;
             }
             session_svc.put_run_in_tx(tx.transaction(), &run).await.map_err(DbError::into_durable_error)?;

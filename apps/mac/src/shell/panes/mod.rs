@@ -1,6 +1,6 @@
 mod chat;
 mod create;
-mod hooks;
+pub(super) mod hooks;
 mod navigation;
 mod policy;
 mod terminal;

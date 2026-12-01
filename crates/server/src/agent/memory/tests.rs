@@ -18,7 +18,7 @@ fn test_context(service: Arc<Service>) -> Arc<Context> {
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        vibevalley_core::system_clock(),
+        vibevalley_kit::core::time::system_clock(),
         Arc::new(Http),
         Arc::new(PublicDownload),
     ))
@@ -29,7 +29,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
     let home = tempfile::tempdir().unwrap();
     let service = Service::open(home.path()).await.unwrap();
     let ctx = test_context(service.clone());
-    let registry = Arc::new(vibevalley_runtime::oar::Registry::new());
+    let registry = Arc::new(vibevalley_oar::Registry::new());
     let profile = Profile::open_async(ctx.clone(), home.path(), &[], registry, false).await.unwrap();
     let memories = Memory::open(ctx.clone(), profile);
     memories.register_outbox();
@@ -110,7 +110,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
 async fn verify_memory_dual_db(service: Arc<Service>, home: &std::path::Path, expected_backend: DbBackend) {
     assert_eq!(service.backend(), expected_backend);
     let ctx = test_context(service);
-    let registry = Arc::new(vibevalley_runtime::oar::Registry::new());
+    let registry = Arc::new(vibevalley_oar::Registry::new());
     let profile = Profile::open_async(ctx.clone(), home, &[], registry, false).await.unwrap();
     let memories = Memory::open(ctx.clone(), profile);
 

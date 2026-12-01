@@ -9,6 +9,7 @@
 pub(crate) mod column;
 mod database;
 pub(crate) mod entity;
+pub(crate) mod enums;
 pub mod error;
 pub mod metrics;
 pub mod migration;

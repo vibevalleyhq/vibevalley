@@ -118,11 +118,11 @@ fn png() -> Vec<u8> {
 }
 
 fn start(dir: &std::path::Path, backend: Arc<Backend>) -> vibevalley_server::App {
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let vendor: Arc<dyn Fetch> = Arc::new(VendorFetch(backend.clone()));
     let download: Arc<dyn Fetch> = Arc::new(DownloadFetch(backend));
-    let started = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         media_network: Some((vendor, download)),
         probe_runtimes: false,
@@ -189,7 +189,7 @@ fn generation_is_idempotent_download_retries_without_generating_again_and_librar
     assert_eq!(backend.downloads.load(Ordering::SeqCst), 2);
     assert_eq!(
         std::fs::read(
-            vibevalley_runtime::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap()))
+            vibevalley_kit::rt::block_on(s.test_internals().storage.file_async(ready["attachment"]["id"].as_str().unwrap()))
                 .unwrap()
                 .path
         )
@@ -203,7 +203,7 @@ fn generation_is_idempotent_download_retries_without_generating_again_and_librar
     assert_eq!(items[0]["origin"]["job"], "one");
     assert!(!serde_json::to_string(&ready).unwrap().contains("signed=secret"));
     ok(&s, "library.item.delete", json!({"id": ready["attachment"]["id"]}));
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     let reopened = start(dir.path(), backend.clone());
     assert_eq!(wait(&reopened, "one", "ready")["attachment"], ready["attachment"]);
     ok(&reopened, "media.image.create", request("one"));
@@ -234,7 +234,7 @@ fn generation_is_idempotent_download_retries_without_generating_again_and_librar
     assert_eq!(after_barrier.as_array().unwrap().len(), 1, "deleted job must not reappear: {after_barrier}");
     ok(&reopened, "library.item.delete", json!({ "id": barrier["id"] }));
     assert_eq!(ok(&reopened, "library.item.list", json!({})), json!([]));
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
     let bytes = std::fs::read(dir.path().join("server.db")).unwrap();
     assert!(!String::from_utf8_lossy(&bytes).contains("never-persist-this-key"));
 }
@@ -254,12 +254,12 @@ fn cancel_releases_execution_slot_and_admission_is_bounded() {
     assert_eq!(wait(&s, "j0", "canceled")["canCancel"], false);
     ok(&s, "media.image.create", request("replacement"));
     let time = Instant::now();
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     assert!(time.elapsed() < Duration::from_secs(2));
     let reopened = start(dir.path(), backend);
     wait(&reopened, "j1", "unknown");
     wait(&reopened, "j2", "canceled");
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -272,13 +272,13 @@ fn canceled_download_can_retry_and_restart_resumes_download_without_regeneration
     assert_eq!(ok(&s, "media.job.cancel", json!({"id":"retry"}))["canRetryDownload"], true);
     ok(&s, "media.job.download", json!({"id":"retry"}));
     wait(&s, "retry", "downloading");
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
     let fresh = Backend::new("ok");
     let reopened = start(dir.path(), fresh.clone());
     wait(&reopened, "retry", "ready");
     assert_eq!(fresh.generations.load(Ordering::SeqCst), 0);
     assert_eq!(fresh.downloads.load(Ordering::SeqCst), 1);
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn known_rejections_and_unknown_results_stay_distinct() {
         assert_eq!(j["canRetryDownload"], false);
         assert_eq!(b.downloads.load(Ordering::SeqCst), 0);
         assert_ne!(s.router().call("media.job.download", json!({"id":"job"})).biz_code, 0);
-        vibevalley_runtime::rt::block_on(s.close());
+        vibevalley_kit::rt::block_on(s.close());
     }
 }
 
@@ -313,7 +313,7 @@ fn image_request_refinements_prevent_submission() {
         assert_ne!(s.router().call("media.image.create", r).biz_code, 0);
     }
     assert_eq!(b.generations.load(Ordering::SeqCst), 0);
-    vibevalley_runtime::rt::block_on(s.close());
+    vibevalley_kit::rt::block_on(s.close());
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() 
     }));
     let tools = held(&s.test_internals().agent.tool, &route);
     let tool = tools.iter().find(|t| t.spec().name == "media_image_create").unwrap();
-    assert!(vibevalley_runtime::rt::block_on(tool.execute(&request("asked"))).is_error);
+    assert!(vibevalley_kit::rt::block_on(tool.execute(&request("asked"))).is_error);
     assert_eq!(ok(&s, "media.job.list", Value::Null), json!([]));
     route.store(Arc::new(Route {
         agent: "orchestrator".into(),
@@ -338,7 +338,7 @@ fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() 
         user: true,
         ..Route::default()
     }));
-    let result = vibevalley_runtime::rt::block_on(tool.execute(&request("asked")));
+    let result = vibevalley_kit::rt::block_on(tool.execute(&request("asked")));
     assert!(!result.is_error, "{}", result.text);
     let ready = wait(&s, "asked", "ready");
     assert_eq!(ready["source"], json!({"kind":"orchestrator","agent":"orchestrator","channel":channel}));
@@ -352,8 +352,8 @@ fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() 
             .count();
         (made == 1).then_some(())
     });
-    assert!(!vibevalley_runtime::rt::block_on(tool.execute(&request("asked"))).is_error);
-    vibevalley_runtime::rt::block_on(s.close());
+    assert!(!vibevalley_kit::rt::block_on(tool.execute(&request("asked"))).is_error);
+    vibevalley_kit::rt::block_on(s.close());
     let reopened = start(dir.path(), Backend::new("ok"));
     let messages = ok(&reopened, "channel.message.list", json!({"id":channel}));
     assert_eq!(
@@ -365,5 +365,5 @@ fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() 
             .count(),
         1
     );
-    vibevalley_runtime::rt::block_on(reopened.close());
+    vibevalley_kit::rt::block_on(reopened.close());
 }

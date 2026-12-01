@@ -1,12 +1,7 @@
-import { z } from "zod";
-
-import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "../dsl.ts";
+import type { NoteId } from "@vibevalley/protocol";
+import { defineScenario, type VdpScenarioContext, type VdpUiBounds } from "@vibevalley/vdp";
 
 // #224 doc regressions: what loading shows, which keys a pending suggestion takes, and which way its diff reads.
-
-const CreatedNoteSchema = z.object({ id: z.string().min(1), seq: z.number().int().min(0) });
-const SuggestionSchema = z.object({ id: z.string().min(1), status: z.string() });
-const SuggestionListSchema = z.array(SuggestionSchema);
 
 const BEFORE = "Rotate the refresh token before the rollout window opens.";
 const AFTER = "Rotate the refresh token after the canary passes.";
@@ -47,8 +42,8 @@ async function textOf(v: VdpScenarioContext, testId: string): Promise<string> {
   return textIn((await v.query({ testId })).nodes);
 }
 
-async function openSuggestions(v: VdpScenarioContext, noteId: string): Promise<number> {
-  const list = await v.rpc("note.suggestion.list", { id: noteId }, SuggestionListSchema);
+async function openSuggestions(v: VdpScenarioContext, noteId: NoteId): Promise<number> {
+  const list = await v.rpc("note.suggestion.list", { id: noteId });
   return list.filter((s) => s.status === "open").length;
 }
 
@@ -61,21 +56,13 @@ export const docInteractionScenario = defineScenario({
     await v.resize(v.viewport.width, v.viewport.height);
     await v.theme(theme);
 
-    const note = await v.rpc(
-      "note.create",
-      { title: "Doc interaction regressions", noteType: "doc", content: JSON.stringify(docOf(BEFORE), null, 2) },
-      CreatedNoteSchema,
-    );
-    const suggestion = await v.rpc(
-      "note.suggestion.create",
-      {
-        id: note.id,
-        path: "structure/doc.json",
-        baseRev: note.seq,
-        change: { content: JSON.stringify(docOf(AFTER), null, 2), summary: "Wait for the canary before rotating" },
-      },
-      SuggestionSchema,
-    );
+    const note = await v.rpc("note.create", { title: "Doc interaction regressions", noteType: "doc", content: JSON.stringify(docOf(BEFORE), null, 2) });
+    const suggestion = await v.rpc("note.suggestion.create", {
+      id: note.id,
+      path: "structure/doc.json",
+      baseRev: note.seq,
+      change: { content: JSON.stringify(docOf(AFTER), null, 2), summary: "Wait for the canary before rotating" },
+    });
 
     // D1.1: until the structure arrives the page shows a skeleton, never the blank-doc "add a block" button.
     await v.nav(`/notes/${note.id}`);

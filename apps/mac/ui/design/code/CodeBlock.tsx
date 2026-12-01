@@ -1,25 +1,17 @@
 // Fenced code block backed by native Rust `vibevalley/rich` (`VvCodeBlock` via
 // vibevalley-shiki + vibevalley-onig), with a lightweight `<Text>` fallback for
 // stock `nsh test` (zero `<Editor readOnly>`).
-import { cleanup, Clipboard, computed, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
+import { useCopy } from "../copy";
 import { useDesignHost, type DesignCodeCopyEvent } from "../host";
 import { Icon } from "../Icon";
 import { Bubble } from "../Tip";
 import { mix } from "../tone";
 
 const defaultFoldLines = 16;
-
-function useTimeout(): (fn: () => void, ms: number) => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(timer));
-  return (fn, ms) => {
-    clearTimeout(timer);
-    timer = setTimeout(fn, ms);
-  };
-}
 
 export interface CodeBlockProps {
   code: string;
@@ -54,18 +46,11 @@ function CodeBlockFallback(props: CodeBlockProps) {
   const foldAt = () => props.foldLines ?? defaultFoldLines;
   const lines = computed(() => props.code.split("\n").length);
   const folded = signal(true);
-  const copied = signal(false);
-  const later = useTimeout();
+  const { copied, copy: writeCopy } = useCopy({
+    onCopied: () => props.onCopy?.({ code: props.code, language: props.language ?? null }),
+  });
   const long = computed(() => foldAt() > 0 && lines() > foldAt());
-  const copy = () => {
-    const code = props.code;
-    const language = props.language ?? null;
-    void Clipboard.writeText(code).then(() => {
-      copied.set(true);
-      props.onCopy?.({ code, language });
-      later(() => copied.set(false), 1500);
-    });
-  };
+  const copy = () => writeCopy(props.code);
   return (
     <View testID="code-block" class={`my-2 rounded-md ${props.class ?? ""}`} style={{ backgroundColor: mix("ink", 0.06) }}>
       <View class="flex-row items-center gap-2 pt-1 pr-1 pl-3">

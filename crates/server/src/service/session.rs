@@ -13,11 +13,16 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
 use vibevalley_kit::cache::LruCache;
-use vibevalley_protocol::{Run, Session, SessionEvent, SessionPermissionMode, SessionSubagents, SessionTelemetry};
+use vibevalley_protocol::{
+    ContextRef, ExecutionPolicy, LastRun, Phase, Run, RunTrigger, Session, SessionEvent, SessionPermissionMode, SessionSubagents, SessionTelemetry, Spent,
+    ToolConnection,
+};
 
 use super::{batch_chunk_rows, with_write_tx};
-use crate::db::column::{db_json, db_word, read_db_json, read_db_word};
+use crate::db::column::DbJson;
 use crate::db::entity::{session, session_event, session_mailbox, session_run};
+use crate::db::enums::{DbAgentRole, DbMissing, DbOutcome, DbSessionController, DbSessionPermissionMode};
+pub use crate::db::enums::{MailboxSource, MailboxStatus};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,27 +39,6 @@ pub(crate) struct SessionExtra {
     pub(crate) base: Option<String>,
     #[serde(default)]
     pub(crate) run: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailboxSource {
-    WorkspaceUser,
-    ChannelDirect,
-    ChannelOrchestrator,
-    IssueComment,
-    /// Durable passive context written for `wakes: false` deliveries; drained on next `wakes: true` turn.
-    PassiveContext,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailboxStatus {
-    Pending,
-    Claimed,
-    Done,
-    Failed,
-    Withdrawn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,94 +58,94 @@ pub struct MailboxEntry {
 #[derive(FromQueryResult)]
 struct SessionQueryRow {
     id: String,
-    controller: String,
-    role: Option<String>,
+    controller: DbSessionController,
+    role: Option<DbAgentRole>,
     name: String,
     profile: Option<String>,
     runtime: String,
     brief: String,
     cwd: Option<String>,
-    policy: String,
-    bindings: String,
+    policy: DbJson<ExecutionPolicy>,
+    bindings: DbJson<Vec<ContextRef>>,
     hired_at: i64,
     runs: i64,
-    last_run: Option<String>,
-    spent: Option<String>,
-    tool_connections: Option<String>,
+    last_run: Option<DbJson<LastRun>>,
+    spent: Option<DbJson<Spent>>,
+    tool_connections: Option<DbJson<Vec<ToolConnection>>>,
     machine: Option<String>,
-    phase: String,
+    phase: DbJson<Phase>,
 }
 
 #[derive(FromQueryResult)]
 struct RunQueryRow {
     id: String,
     session: String,
-    triggered_by: String,
-    heard: String,
+    triggered_by: DbJson<RunTrigger>,
+    heard: DbJson<Vec<String>>,
     started_at: i64,
     ended_at: Option<i64>,
-    outcome: Option<String>,
+    outcome: Option<DbOutcome>,
     summary: String,
-    spent: Option<String>,
-    subagents: Option<String>,
+    spent: Option<DbJson<Spent>>,
+    subagents: Option<DbJson<SessionSubagents>>,
     needs_reconciliation: bool,
-    fix: Option<String>,
+    fix: Option<DbMissing>,
 }
 
-fn read_session(r: SessionQueryRow, subagents: Option<String>) -> DbResult<Session> {
-    Ok(Session {
+fn read_session(r: SessionQueryRow, subagents: Option<SessionSubagents>) -> Session {
+    Session {
         id: r.id,
-        controller: read_db_word(r.controller)?,
-        role: r.role.map(read_db_word).transpose()?,
+        controller: r.controller.into(),
+        role: r.role.map(Into::into),
         name: r.name,
         profile: r.profile,
         runtime: r.runtime,
         brief: r.brief,
         cwd: r.cwd,
-        policy: read_db_json(r.policy)?,
-        bindings: read_db_json(r.bindings)?,
+        policy: r.policy.into_inner(),
+        bindings: r.bindings.into_inner(),
         hired_at: r.hired_at,
         runs: r.runs,
-        last_run: r.last_run.map(read_db_json).transpose()?,
-        spent: r.spent.map(read_db_json).transpose()?,
-        subagents: subagents.map(read_db_json).transpose()?,
-        tool_connections: r.tool_connections.map(read_db_json).transpose()?,
+        last_run: r.last_run.map(DbJson::into_inner),
+        spent: r.spent.map(DbJson::into_inner),
+        subagents,
+        tool_connections: r.tool_connections.map(DbJson::into_inner),
         telemetry: None,
         machine: r.machine,
-        phase: read_db_json(r.phase)?,
-    })
+        phase: r.phase.into_inner(),
+    }
 }
 
-fn read_run(r: RunQueryRow) -> DbResult<Run> {
-    Ok(Run {
+fn read_run(r: RunQueryRow) -> Run {
+    Run {
         id: r.id,
         session: r.session,
         summary: r.summary,
         started_at: r.started_at,
         ended_at: r.ended_at,
-        triggered_by: read_db_json(r.triggered_by)?,
-        heard: read_db_json(r.heard)?,
-        outcome: r.outcome.map(read_db_word).transpose()?,
-        spent: r.spent.map(read_db_json).transpose()?,
-        subagents: r.subagents.map(read_db_json).transpose()?,
+        triggered_by: r.triggered_by.into_inner(),
+        heard: r.heard.into_inner(),
+        outcome: r.outcome.map(Into::into),
+        spent: r.spent.map(DbJson::into_inner),
+        subagents: r.subagents.map(DbJson::into_inner),
         needs_reconciliation: r.needs_reconciliation,
-        fix: r.fix.map(read_db_word).transpose()?,
-    })
+        fix: r.fix.map(Into::into),
+    }
 }
 
-fn read_mailbox_row(r: session_mailbox::Model) -> DbResult<MailboxEntry> {
-    Ok(MailboxEntry {
+fn read_mailbox_row(r: session_mailbox::Model) -> MailboxEntry {
+    MailboxEntry {
         id: r.id,
         session_id: r.session_id,
         idempotency_key: r.idempotency_key,
-        source: read_db_word(r.source)?,
+        source: r.source,
         source_message_id: r.source_message_id,
         payload: r.payload,
-        status: read_db_word(r.status)?,
+        status: r.status,
         created_at: r.created_at,
         updated_at: r.updated_at,
         result: r.result,
-    })
+    }
 }
 
 fn session_select(departed: bool, id: Option<&str>) -> SelectStatement {
@@ -197,7 +181,7 @@ fn session_select(departed: bool, id: Option<&str>) -> SelectStatement {
     q
 }
 
-async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[String]) -> DbResult<HashMap<String, String>> {
+async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[String]) -> DbResult<HashMap<String, SessionSubagents>> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -213,9 +197,9 @@ async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[S
             .to_owned();
         let mut out = HashMap::new();
         if let Some(row) = db.query_one(&stmt).await?
-            && let Some(summary) = row.try_get::<Option<String>>("", "subagent_summary")?
+            && let Some(summary) = row.try_get::<Option<DbJson<SessionSubagents>>>("", "subagent_summary")?
         {
-            out.insert(ids[0].clone(), summary);
+            out.insert(ids[0].clone(), summary.into_inner());
         }
         return Ok(out);
     }
@@ -242,8 +226,8 @@ async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[S
             .to_owned();
         for row in db.query_all(&stmt).await? {
             let session_id: String = row.try_get("", "session")?;
-            let summary: String = row.try_get("", "subagent_summary")?;
-            out.insert(session_id, summary);
+            let summary: DbJson<SessionSubagents> = row.try_get("", "subagent_summary")?;
+            out.insert(session_id, summary.into_inner());
         }
     }
     Ok(out)
@@ -290,13 +274,13 @@ async fn all_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Session>> {
         .collect::<DbResult<_>>()?;
     let ids: Vec<String> = parsed.iter().map(|row| row.id.clone()).collect();
     let mut subagents = latest_subagents_for_sessions_impl(db, &ids).await?;
-    parsed
+    Ok(parsed
         .into_iter()
         .map(|row| {
             let sub = subagents.remove(&row.id);
             read_session(row, sub)
         })
-        .collect()
+        .collect())
 }
 
 async fn find_by_departed_impl<C: ConnectionTrait>(db: &C, id: &str, departed: bool) -> DbResult<Option<Session>> {
@@ -307,28 +291,28 @@ async fn find_by_departed_impl<C: ConnectionTrait>(db: &C, id: &str, departed: b
     let parsed = SessionQueryRow::from_query_result(&row, "").map_err(DbError::from)?;
     let mut subagents = latest_subagents_for_sessions_impl(db, std::slice::from_ref(&parsed.id)).await?;
     let sub = subagents.remove(&parsed.id);
-    read_session(parsed, sub).map(Some)
+    Ok(Some(read_session(parsed, sub)))
 }
 
 async fn put_impl<C: ConnectionTrait>(db: &C, s: &Session, departed: bool) -> DbResult<()> {
     let model = session::ActiveModel {
         id: Set(s.id.clone()),
-        controller: Set(db_word(&s.controller)?),
-        role: Set(s.role.as_ref().map(db_word).transpose()?),
+        controller: Set(s.controller.into()),
+        role: Set(s.role.map(Into::into)),
         name: Set(s.name.clone()),
         profile: Set(s.profile.clone()),
         runtime: Set(s.runtime.clone()),
         brief: Set(s.brief.clone()),
         cwd: Set(s.cwd.clone()),
-        policy: Set(db_json(&s.policy)?),
-        bindings: Set(db_json(&s.bindings)?),
+        policy: Set(DbJson(s.policy.clone())),
+        bindings: Set(DbJson(s.bindings.clone())),
         hired_at: Set(s.hired_at),
         runs: Set(s.runs),
-        last_run: Set(s.last_run.as_ref().map(db_json).transpose()?),
-        spent: Set(s.spent.as_ref().map(db_json).transpose()?),
-        tool_connections: Set(s.tool_connections.as_ref().map(db_json).transpose()?),
+        last_run: Set(s.last_run.clone().map(DbJson)),
+        spent: Set(s.spent.clone().map(DbJson)),
+        tool_connections: Set(s.tool_connections.clone().map(DbJson)),
         machine: Set(s.machine.clone()),
-        phase: Set(db_json(&s.phase)?),
+        phase: Set(DbJson(s.phase.clone())),
         departed: Set(departed),
         ..Default::default()
     };
@@ -359,7 +343,7 @@ async fn put_impl<C: ConnectionTrait>(db: &C, s: &Session, departed: bool) -> Db
 
 async fn put_subagents_impl<C: ConnectionTrait>(db: &C, summary: &SessionSubagents) -> DbResult<()> {
     Update::many(session_run::Entity)
-        .col_expr(session_run::Column::SubagentSummary, Expr::value(Some(db_json(summary)?)))
+        .col_expr(session_run::Column::SubagentSummary, Expr::value(Some(DbJson(summary.clone()))))
         .filter(session_run::Column::Id.eq(&summary.run))
         .exec(db)
         .await?;
@@ -376,18 +360,15 @@ async fn config_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<Se
             session::Column::Effort,
             session::Column::PermissionMode,
         ])
-        .into_tuple::<(Option<String>, Option<String>, Option<String>, Option<String>)>()
+        .into_tuple::<(Option<String>, Option<String>, Option<String>, Option<DbSessionPermissionMode>)>()
         .one(db)
         .await?;
-    row.map(|(title, model, effort, permission_mode)| {
-        Ok(SessionConfig {
-            title,
-            model,
-            effort,
-            permission_mode: permission_mode.map(read_db_word).transpose()?,
-        })
-    })
-    .transpose()
+    Ok(row.map(|(title, model, effort, permission_mode)| SessionConfig {
+        title,
+        model,
+        effort,
+        permission_mode: permission_mode.map(Into::into),
+    }))
 }
 
 async fn configs_impl<C: ConnectionTrait>(db: &C) -> DbResult<HashMap<String, SessionConfig>> {
@@ -400,7 +381,7 @@ async fn configs_impl<C: ConnectionTrait>(db: &C) -> DbResult<HashMap<String, Se
             session::Column::Effort,
             session::Column::PermissionMode,
         ])
-        .into_tuple::<(String, Option<String>, Option<String>, Option<String>, Option<String>)>()
+        .into_tuple::<(String, Option<String>, Option<String>, Option<String>, Option<DbSessionPermissionMode>)>()
         .all(db)
         .await?;
     let mut out = HashMap::new();
@@ -412,7 +393,7 @@ async fn configs_impl<C: ConnectionTrait>(db: &C) -> DbResult<HashMap<String, Se
                     title,
                     model,
                     effort,
-                    permission_mode: permission_mode.map(read_db_word).transpose()?,
+                    permission_mode: permission_mode.map(Into::into),
                 },
             );
         }
@@ -421,7 +402,7 @@ async fn configs_impl<C: ConnectionTrait>(db: &C) -> DbResult<HashMap<String, Se
 }
 
 async fn put_config_impl<C: ConnectionTrait>(db: &C, id: &str, cfg: &SessionConfig) -> DbResult<()> {
-    let permission_mode = cfg.permission_mode.as_ref().map(db_word).transpose()?;
+    let permission_mode = cfg.permission_mode.map(DbSessionPermissionMode::from);
     Update::many(session::Entity)
         .col_expr(session::Column::Title, Expr::value(cfg.title.clone()))
         .col_expr(session::Column::Model, Expr::value(cfg.model.clone()))
@@ -499,7 +480,7 @@ async fn run_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<Run>>
     stmt.and_where(Expr::col((Alias::new("r"), session_run::Column::Id)).eq(id));
     db.query_one(&stmt)
         .await?
-        .map(|row| RunQueryRow::from_query_result(&row, "").map_err(DbError::from).and_then(read_run))
+        .map(|row| RunQueryRow::from_query_result(&row, "").map_err(DbError::from).map(read_run))
         .transpose()
 }
 
@@ -514,7 +495,7 @@ async fn runs_for_sessions_impl<C: ConnectionTrait>(db: &C, session_ids: &[Strin
         stmt.and_where(Expr::col((r_alias.clone(), session_run::Column::Session)).is_in(chunk.iter().cloned()));
         let rows = db.query_all(&stmt).await?;
         for row in rows {
-            all.push(RunQueryRow::from_query_result(&row, "").map_err(DbError::from).and_then(read_run)?);
+            all.push(read_run(RunQueryRow::from_query_result(&row, "").map_err(DbError::from)?));
         }
     }
     all.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.id.len().cmp(&b.id.len())).then(a.id.cmp(&b.id)));
@@ -525,15 +506,15 @@ async fn put_run_impl<C: ConnectionTrait>(db: &C, r: &Run) -> DbResult<()> {
     let model = session_run::ActiveModel {
         id: Set(r.id.clone()),
         session: Set(r.session.clone()),
-        triggered_by: Set(db_json(&r.triggered_by)?),
-        heard: Set(db_json(&r.heard)?),
+        triggered_by: Set(DbJson(r.triggered_by.clone())),
+        heard: Set(DbJson(r.heard.clone())),
         started_at: Set(r.started_at),
         ended_at: Set(r.ended_at),
-        outcome: Set(r.outcome.as_ref().map(db_word).transpose()?),
+        outcome: Set(r.outcome.map(Into::into)),
         summary: Set(r.summary.clone()),
-        spent: Set(r.spent.as_ref().map(db_json).transpose()?),
+        spent: Set(r.spent.clone().map(DbJson)),
         needs_reconciliation: Set(r.needs_reconciliation),
-        fix: Set(r.fix.as_ref().map(db_word).transpose()?),
+        fix: Set(r.fix.map(Into::into)),
         ..Default::default()
     };
     let on_conflict = OnConflict::column(session_run::Column::Id)
@@ -565,12 +546,13 @@ async fn upsert_events_batch_impl<C: ConnectionTrait>(db: &C, writes: &[(String,
 
     // Deduplicate `(session_id, seq)` within a batch while preserving `COALESCE(excluded.run_id, existing.run_id)`
     // semantics so PostgreSQL never hits "ON CONFLICT DO UPDATE command cannot affect row a second time".
+    type SessionEventWriteRow<'a> = (&'a str, i64, Option<String>, String, DbJson<SessionEvent>);
     let mut index_by_key: HashMap<(&str, i64), usize> = HashMap::with_capacity(total_events);
-    let mut rows: Vec<(&str, i64, Option<String>, String, String)> = Vec::with_capacity(total_events);
+    let mut rows: Vec<SessionEventWriteRow<'_>> = Vec::with_capacity(total_events);
     for (session_id, events) in writes {
         for e in events {
-            let event_type = db_word(&e.r#type)?;
-            let payload = db_json(e)?;
+            let event_type = e.r#type.as_str().to_owned();
+            let payload = DbJson(e.clone());
             let key = (session_id.as_str(), e.seq);
             if let Some(&idx) = index_by_key.get(&key) {
                 let existing = &mut rows[idx];
@@ -639,10 +621,10 @@ async fn enqueue_mailbox_impl<C: ConnectionTrait>(
     let model = session_mailbox::ActiveModel {
         session_id: Set(session_id.to_owned()),
         idempotency_key: Set(idempotency_key.to_owned()),
-        source: Set(db_word(&source)?),
+        source: Set(source),
         source_message_id: Set(source_message_id.map(str::to_owned)),
         payload: Set(payload.to_owned()),
-        status: Set("pending".to_owned()),
+        status: Set(MailboxStatus::Pending),
         created_at: Set(at),
         updated_at: Set(at),
         result: Set(None),
@@ -657,15 +639,15 @@ async fn enqueue_mailbox_impl<C: ConnectionTrait>(
         .one(db)
         .await?
         .ok_or_else(|| DbError::not_found(format!("mailbox entry {idempotency_key} missing")))?;
-    read_mailbox_row(row)
+    Ok(read_mailbox_row(row))
 }
 
-async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_key: &str, to_status: &str, at: i64) -> DbResult<bool> {
+async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_key: &str, to_status: MailboxStatus, at: i64) -> DbResult<bool> {
     let res = Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(to_status))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::IdempotencyKey.eq(idempotency_key))
-        .filter(session_mailbox::Column::Status.eq("pending"))
+        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
         .exec(db)
         .await?;
     Ok(res.rows_affected > 0)
@@ -673,10 +655,10 @@ async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_
 
 async fn withdraw_mailbox_by_message_impl<C: ConnectionTrait>(db: &C, message_id: &str, at: i64) -> DbResult<u64> {
     let res = Update::many(session_mailbox::Entity)
-        .col_expr(session_mailbox::Column::Status, Expr::value("withdrawn"))
+        .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Withdrawn))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::SourceMessageId.eq(message_id))
-        .filter(session_mailbox::Column::Status.eq("pending"))
+        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
         .exec(db)
         .await?;
     Ok(res.rows_affected)
@@ -687,22 +669,22 @@ async fn claim_next_mailbox_impl<C: ConnectionTrait>(db: &C, session_id: &str, a
         .column(session_mailbox::Column::Id)
         .from(session_mailbox::Entity)
         .and_where(session_mailbox::Column::SessionId.eq(session_id))
-        .and_where(session_mailbox::Column::Status.eq("pending"))
+        .and_where(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
         .order_by(session_mailbox::Column::Id, Order::Asc)
         .limit(1)
         .to_owned();
     let rows = Update::many(session_mailbox::Entity)
-        .col_expr(session_mailbox::Column::Status, Expr::value("claimed"))
+        .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Claimed))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::Id.in_subquery(next_id_subquery))
-        .filter(session_mailbox::Column::Status.eq("pending"))
+        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
         .exec_with_returning(db)
         .await?;
-    rows.into_iter().next().map(read_mailbox_row).transpose()
+    Ok(rows.into_iter().next().map(read_mailbox_row))
 }
 
 async fn settle_mailbox_impl<C: ConnectionTrait>(db: &C, id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> {
-    let status = db_word(&if ok { MailboxStatus::Done } else { MailboxStatus::Failed })?;
+    let status = if ok { MailboxStatus::Done } else { MailboxStatus::Failed };
     Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(status))
         .col_expr(session_mailbox::Column::Result, Expr::value(result.map(str::to_owned)))
@@ -714,28 +696,27 @@ async fn settle_mailbox_impl<C: ConnectionTrait>(db: &C, id: i64, ok: bool, resu
 }
 
 async fn list_mailbox_impl<C: ConnectionTrait>(db: &C, session_id: &str) -> DbResult<Vec<MailboxEntry>> {
-    session_mailbox::Entity::find()
+    Ok(session_mailbox::Entity::find()
         .filter(session_mailbox::Column::SessionId.eq(session_id))
         .order_by_asc(session_mailbox::Column::Id)
         .all(db)
         .await?
         .into_iter()
         .map(read_mailbox_row)
-        .collect()
+        .collect())
 }
 
 async fn drain_passive_context_impl<C: ConnectionTrait>(db: &C, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
-    let source = db_word(&MailboxSource::PassiveContext)?;
     let mut rows = Update::many(session_mailbox::Entity)
-        .col_expr(session_mailbox::Column::Status, Expr::value("done"))
+        .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Done))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::SessionId.eq(session_id))
-        .filter(session_mailbox::Column::Source.eq(source))
-        .filter(session_mailbox::Column::Status.eq("pending"))
+        .filter(session_mailbox::Column::Source.eq(MailboxSource::PassiveContext))
+        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
         .exec_with_returning(db)
         .await?;
     rows.sort_by_key(|r| r.id);
-    rows.into_iter().map(read_mailbox_row).collect()
+    Ok(rows.into_iter().map(read_mailbox_row).collect())
 }
 
 const TELEMETRY_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(512).expect("non-zero capacity");
@@ -913,15 +894,15 @@ impl SessionService {
         if let Some(seq) = before_seq {
             query = query.filter(session_event::Column::Seq.lt(seq));
         }
-        let mut rows = query
+        let mut rows: Vec<SessionEvent> = query
             .order_by_desc(session_event::Column::Seq)
             .limit(u64::try_from(limit).unwrap_or(0))
-            .into_tuple::<String>()
+            .into_tuple::<DbJson<SessionEvent>>()
             .all(self.db.read_conn())
             .await?
             .into_iter()
-            .map(read_db_json)
-            .collect::<DbResult<Vec<_>>>()?;
+            .map(DbJson::into_inner)
+            .collect();
         rows.reverse();
         Ok(rows)
     }
@@ -935,16 +916,16 @@ impl SessionService {
     }
 
     pub(crate) async fn list_events_after(&self, session_id: &str, run_id: &str, after_seq: i64, limit: i64) -> DbResult<Vec<SessionEvent>> {
-        event_payload_query(session_id, run_id)
+        Ok(event_payload_query(session_id, run_id)
             .filter(session_event::Column::Seq.gt(after_seq))
             .order_by_asc(session_event::Column::Seq)
             .limit(u64::try_from(limit).unwrap_or(0))
-            .into_tuple::<String>()
+            .into_tuple::<DbJson<SessionEvent>>()
             .all(self.db.read_conn())
             .await?
             .into_iter()
-            .map(read_db_json)
-            .collect()
+            .map(DbJson::into_inner)
+            .collect())
     }
 
     pub(crate) async fn telemetry_for_session(&self, session_id: &str) -> DbResult<Option<SessionTelemetry>> {
@@ -967,11 +948,11 @@ impl SessionService {
                     .filter(session_event::Column::SessionId.eq(session_id))
                     .filter(session_event::Column::EventType.is_in(TELEMETRY_EVENT_TYPES))
                     .order_by_asc(session_event::Column::Seq)
-                    .into_tuple::<String>()
+                    .into_tuple::<DbJson<SessionEvent>>()
                     .all(self.db.read_conn()),
             )
             .await?;
-        let events = rows.into_iter().map(read_db_json).collect::<DbResult<Vec<SessionEvent>>>()?;
+        let events: Vec<SessionEvent> = rows.into_iter().map(DbJson::into_inner).collect();
         let folded = fold_session_telemetry(&events);
         let mut cache = self.telemetry_cache.lock();
         if cache.generation == read_gen {
@@ -1026,11 +1007,11 @@ impl SessionService {
                 .filter(session_event::Column::EventType.is_in(TELEMETRY_EVENT_TYPES))
                 .order_by_asc(session_event::Column::SessionId)
                 .order_by_asc(session_event::Column::Seq)
-                .into_tuple::<(String, String)>()
+                .into_tuple::<(String, DbJson<SessionEvent>)>()
                 .all(self.db.read_conn())
                 .await?;
             for (session_id, payload) in rows {
-                let event: SessionEvent = read_db_json(payload)?;
+                let event = payload.into_inner();
                 let mut candidate = fetched.get(&session_id).cloned().unwrap_or_default();
                 if apply_session_telemetry(&mut candidate, &event) {
                     fetched.insert(session_id, candidate);
@@ -1075,7 +1056,7 @@ impl SessionService {
     }
 
     pub(crate) async fn withdraw_mailbox(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
-        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, "withdrawn", at).await
+        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, MailboxStatus::Withdrawn, at).await
     }
 
     pub(crate) async fn withdraw_mailbox_by_message(&self, message_id: &str, at: i64) -> DbResult<u64> {
@@ -1087,7 +1068,7 @@ impl SessionService {
     }
 
     pub(crate) async fn claim_mailbox_by_key(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
-        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, "claimed", at).await
+        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, MailboxStatus::Claimed, at).await
     }
 
     pub(crate) async fn settle_mailbox(&self, id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> {
@@ -1103,27 +1084,25 @@ impl SessionService {
     }
 
     pub(crate) async fn has_pending_issue_comments(&self, session_id: &str) -> DbResult<bool> {
-        let source = db_word(&MailboxSource::IssueComment)?;
         let count = session_mailbox::Entity::find()
             .filter(session_mailbox::Column::SessionId.eq(session_id))
-            .filter(session_mailbox::Column::Source.eq(source))
-            .filter(session_mailbox::Column::Status.eq("pending"))
+            .filter(session_mailbox::Column::Source.eq(MailboxSource::IssueComment))
+            .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
             .count(self.db.read_conn())
             .await?;
         Ok(count > 0)
     }
 
     pub(crate) async fn claim_pending_issue_comments(&self, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
-        let source = db_word(&MailboxSource::IssueComment)?;
         let rows = Update::many(session_mailbox::Entity)
-            .col_expr(session_mailbox::Column::Status, Expr::value("claimed"))
+            .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Claimed))
             .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
             .filter(session_mailbox::Column::SessionId.eq(session_id))
-            .filter(session_mailbox::Column::Source.eq(source))
-            .filter(session_mailbox::Column::Status.eq("pending"))
+            .filter(session_mailbox::Column::Source.eq(MailboxSource::IssueComment))
+            .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
             .exec_with_returning(self.db.write_conn())
             .await?;
-        let mut entries: Vec<MailboxEntry> = rows.into_iter().map(read_mailbox_row).collect::<DbResult<_>>()?;
+        let mut entries: Vec<MailboxEntry> = rows.into_iter().map(read_mailbox_row).collect();
         entries.sort_by_key(|e| e.id);
         Ok(entries)
     }
@@ -1134,10 +1113,10 @@ impl SessionService {
         }
         for chunk in ids.chunks(super::MAX_SQL_BIND_PARAMS) {
             Update::many(session_mailbox::Entity)
-                .col_expr(session_mailbox::Column::Status, Expr::value("pending"))
+                .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Pending))
                 .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
                 .filter(session_mailbox::Column::Id.is_in(chunk.iter().copied()))
-                .filter(session_mailbox::Column::Status.eq("claimed"))
+                .filter(session_mailbox::Column::Status.eq(MailboxStatus::Claimed))
                 .exec(self.db.write_conn())
                 .await?;
         }
@@ -1153,7 +1132,7 @@ impl SessionService {
             let ids: Vec<i64> = session_mailbox::Entity::find()
                 .select_only()
                 .column(session_mailbox::Column::Id)
-                .filter(session_mailbox::Column::Status.is_not_in(["pending", "claimed"]))
+                .filter(session_mailbox::Column::Status.is_not_in([MailboxStatus::Pending, MailboxStatus::Claimed]))
                 .filter(session_mailbox::Column::UpdatedAt.lt(before_ms))
                 .order_by_asc(session_mailbox::Column::Id)
                 .limit(limit)

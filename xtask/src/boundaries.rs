@@ -5,7 +5,8 @@ use std::path::Path;
 
 use crate::rust_scan::{
     LineIndex, RustPathRef as PathRef, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test, is_ident_char, is_snake_case_module_name,
-    strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, tokenize_rust, walk_matching_files,
+    strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_rust_comments_keep_strings as strip_comments_keep_strings, tokenize_rust,
+    walk_matching_files,
 };
 
 const TOPOLOGY_DOC: &str = "docs/architecture.md";
@@ -326,8 +327,6 @@ const FORBIDDEN_KIT_WORKSPACE_CRATES: &[&str] = &[
     "vibevalley_i18n",
     "vibevalley-server",
     "vibevalley_server",
-    "vibevalley-runtime",
-    "vibevalley_runtime",
     "vibevalley-oar",
     "vibevalley_oar",
     "vibevalley-machine",
@@ -669,65 +668,6 @@ fn check_no_db_outside_service(file_path: &str, refs: &[PathRef], index: &LineIn
             });
         }
     }
-}
-
-fn strip_comments_keep_strings(code: &str) -> String {
-    let bytes = code.as_bytes();
-    let len = bytes.len();
-    let mut out = Vec::with_capacity(len);
-    let mut i = 0usize;
-
-    while i < len {
-        let ch = bytes[i];
-        if ch == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            while i < len && bytes[i] != b'\n' {
-                out.push(b' ');
-                i += 1;
-            }
-            continue;
-        }
-        if ch == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            out.push(b' ');
-            out.push(b' ');
-            i += 2;
-            let mut depth = 1usize;
-            while i < len && depth > 0 {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    depth += 1;
-                    out.extend_from_slice(b"  ");
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    depth -= 1;
-                    out.extend_from_slice(b"  ");
-                    i += 2;
-                } else {
-                    out.push(if bytes[i] == b'\n' { b'\n' } else { b' ' });
-                    i += 1;
-                }
-            }
-            continue;
-        }
-        if ch == b'"' {
-            out.push(b'"');
-            i += 1;
-            while i < len {
-                let b = bytes[i];
-                out.push(b);
-                i += 1;
-                if b == b'\\' && i < len {
-                    out.push(bytes[i]);
-                    i += 1;
-                } else if b == b'"' {
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push(ch);
-        i += 1;
-    }
-
-    String::from_utf8(out).expect("comment stripper preserves valid UTF-8")
 }
 
 fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {

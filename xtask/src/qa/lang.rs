@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::qa::{FormInfo, FormKind, Lang, Visibility, normalize_posix_path, stable_hash_hex, to_rel_posix};
-use crate::rust_scan::{LineIndex, is_cfg_test_predicate, is_ident_char, is_ident_start};
+use crate::rust_scan::{LineIndex, is_cfg_test_predicate, is_ident_char, is_ident_start, next_char_len};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,22 +115,6 @@ impl LineTracker {
 
     fn col_at(&self, byte_offset: usize) -> usize {
         byte_offset.saturating_sub(self.line_start_byte) + 1
-    }
-}
-
-fn next_char_len(bytes: &[u8], idx: usize) -> usize {
-    if idx >= bytes.len() {
-        return 0;
-    }
-    let first = bytes[idx];
-    if first < 0x80 {
-        1
-    } else if first & 0b1110_0000 == 0b1100_0000 {
-        2.min(bytes.len() - idx)
-    } else if first & 0b1111_0000 == 0b1110_0000 {
-        3.min(bytes.len() - idx)
-    } else {
-        4.min(bytes.len() - idx)
     }
 }
 

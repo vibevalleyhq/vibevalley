@@ -1,5 +1,5 @@
 //! The orchestrator: one assistant per orchestrator profile, each a durable
-//! conversation on `vibevalley-runtime::agent` holding the farm's tools.
+//! conversation on `vibevalley-agent` holding the farm's tools.
 //! Subscribes to orchestrator-targeted dispatches from `Chat`; crons for no
 //! profile come to it too. Before each input it is shown the time and the farm
 //! (`situation`), or what changed since; its words are said in the place it

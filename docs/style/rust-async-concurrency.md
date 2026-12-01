@@ -6,7 +6,7 @@
 
 ### 单一共享运行时
 
-进程全局唯一的 Tokio 多线程运行时由 [runtime.rs](crates/kit/src/rt/runtime.rs)（`vibevalley_kit::rt`，`vibevalley_runtime::rt` 重导出）维护（工作线程名为 `vibevalley-io-<n>`，线程数读取 `VIBEVALLEY_IO_WORKERS` 并钳位在 `1–16`，缺省按硬件并发数钳位在 `2–4`）。工作区不应引入额外异步执行器或 `pollster`，跨同步/异步边界统一通过 `vibevalley_kit::rt` 暴露的四项原语协作：
+进程全局唯一的 Tokio 多线程运行时由 [runtime.rs](crates/kit/src/rt/runtime.rs)（`vibevalley_kit::rt`，`vibevalley_kit::rt` 重导出）维护（工作线程名为 `vibevalley-io-<n>`，线程数读取 `VIBEVALLEY_IO_WORKERS` 并钳位在 `1–16`，缺省按硬件并发数钳位在 `2–4`）。工作区不应引入额外异步执行器或 `pollster`，跨同步/异步边界统一通过 `vibevalley_kit::rt` 暴露的四项原语协作：
 
 | 原语 | 职责 | 适用边界 |
 |---|---|---|
@@ -23,7 +23,7 @@
 
 ### `apps/mac/src` 零 `rt::handle`
 
-桌面宿主 `apps/mac/src/` 不应直接调用 `vibevalley_runtime::rt::handle()` 或 `rt::spawn()` 绕过服务端生命周期。GPUI 界面后台动作应经 `cx.background_executor()` 调度，服务端请求统一通过 `Server::call_with_async` 或桌面桥接发出，保证关闭窗口与退出应用时无脱管后台任务。
+桌面宿主 `apps/mac/src/` 不应直接调用 `vibevalley_kit::rt::handle()` 或 `rt::spawn()` 绕过服务端生命周期。GPUI 界面后台动作应经 `cx.background_executor()` 调度，服务端请求统一通过 `Server::call_with_async` 或桌面桥接发出，保证关闭窗口与退出应用时无脱管后台任务。
 
 GPUI 执行器（`cx.spawn`、`cx.background_spawn`、`background_executor().spawn`、`window.spawn`）轮询的 future 不在 Tokio 上下文里：其中直接 await 的 Tokio I/O（计时器、`tokio::process`、`tokio::fs`、`tokio::net`、`reqwest`、sqlx 连接池）会 panic 并终止应用。这类部分包进 `vibevalley_kit::rt::on_runtime(..)`；GPUI 里的等待用 `cx.background_executor().timer(..)`。`Server` 的四个异步入口（Router 与 `RemoteServer` 的实现）已自带 `on_runtime`，可以直接 await。`no-tokio-io-in-gpui-task` 棘轮拦住写在 GPUI 任务里的直接调用；经别的 async 函数间接调用的，需在该函数或调用处包好。
 
@@ -87,9 +87,9 @@ GPUI 执行器（`cx.spawn`、`cx.background_spawn`、`background_executor().spa
 | 层次 | 机制 | 覆盖对象 | 测试写法 |
 |---|---|---|---|
 | Layer 1（单调异步计时） | `#[tokio::test(start_paused = true)]` + `rt::current_or_global_handle()` + `tokio::time::Instant` | 超时、退避重试、心跳、切片去抖、`AbortWatchdog`、会话静默计时 | 用 `tokio::time::advance(dur).await` 瞬时推进；结束前调用 `hub.close_async().await` 与模块 `close_async().await` |
-| Layer 2（墙钟与日历时间） | [clock.rs](crates/core/src/clock.rs) `Clock` trait、`SystemClock`、`ManualClock`（经 `ServerConfig.clock` 注入） | `cron` 调度、`remote` 配对过期、`media` 输入/任务 TTL、工单巡查、游戏记录 | 测试构造 `Arc::new(ManualClock::new(...))`，调用 `set()` / `advance()` 确定性越过时间窗 |
+| Layer 2（墙钟与日历时间） | [time/mod.rs](crates/kit/src/core/time/mod.rs) `Clock` trait、`SystemClock`、`ManualClock`（经 `ServerConfig.clock` 注入） | `cron` 调度、`remote` 配对过期、`media` 输入/任务 TTL、工单巡查、游戏记录 | 测试构造 `Arc::new(ManualClock::new(...))`，调用 `set()` / `advance()` 确定性越过时间窗 |
 
-- **`tokio/test-util` 隔离**：`tokio` 的 `"test-util"` 特性仅允许声明在各 crate 的 `[dev-dependencies]` 中（如 [crates/server/Cargo.toml](crates/server/Cargo.toml) 与 [crates/runtime/Cargo.toml](crates/runtime/Cargo.toml)），不可进入 `[workspace.dependencies]` 污染生产构建。
+- **`tokio/test-util` 隔离**：`tokio` 的 `"test-util"` 特性仅允许声明在各 crate 的 `[dev-dependencies]` 中（如 [crates/server/Cargo.toml](crates/server/Cargo.toml) 与 [crates/oar/Cargo.toml](crates/oar/Cargo.toml)），不可进入 `[workspace.dependencies]` 污染生产构建。
 - **防止虚拟时钟测试退出死锁**：在 `#[tokio::test(start_paused = true)]` 的 `CurrentThread` 运行时中，`Hub` 与模块后台任务附着在同一测试运行时上。测试末尾不应直接触发同步 `Hub::close()` 或 `EventBus::drop()` 里的 `rt::block_on`（会阻塞唯一测试线程导致无法驱动被 `await` 的后台任务），应显式 `await` `close_async()`。
 - **禁用 `std::thread::sleep` 与裸 TCP Mock**：单元测试与集成测试不应使用 `std::thread::sleep` 等待异步结果收敛；HTTP 桩统一使用进程内 `axum::Router` + `TcpListener::bind("127.0.0.1:0")` + `CancellationToken::drop_guard()`（见 [http.rs](crates/server/src/context/http.rs) 的 `spawn_mock`）。
 
@@ -97,23 +97,23 @@ GPUI 执行器（`cx.spawn`、`cx.background_spawn`、`background_executor().spa
 
 ### `--features loom` 与 `[profile.loom]`
 
-根 [Cargo.toml](Cargo.toml) 定义 `[profile.loom]`（`inherits = "dev"`、`opt-level = 2`、`debug = false`、`incremental = true`），[crates/runtime/Cargo.toml](crates/runtime/Cargo.toml) 与 [crates/server/Cargo.toml](crates/server/Cargo.toml) 定义可选特性 `loom = ["dep:loom"]`。日常通过 `just rust-loom` 运行全量模型检验（`just rust-loom <package>` 只跑一个包）。
+根 [Cargo.toml](Cargo.toml) 定义 `[profile.loom]`（`inherits = "dev"`、`opt-level = 2`、`debug = false`、`incremental = true`），[crates/oar/Cargo.toml](crates/oar/Cargo.toml)、[crates/kit/Cargo.toml](crates/kit/Cargo.toml)、[crates/machine/Cargo.toml](crates/machine/Cargo.toml) 与 [crates/server/Cargo.toml](crates/server/Cargo.toml) 定义可选特性 `loom = ["dep:loom"]`。日常通过 `just rust-loom` 运行全量模型检验（`just rust-loom <package>` 只跑一个包）。
 
-- **为何不用全局 `--cfg loom`**：工作区 `Cargo.lock` 传递引入的 `event-listener` 会在全局 `RUSTFLAGS="--cfg loom"` 下激活其内部 `cfg(loom)` 编译分支并与非 loom 依赖树冲突；使用显式 Cargo feature `--features loom` 可将模型检验精确限定在 `vibevalley-runtime` 与 `vibevalley-server`。
+- **为何不用全局 `--cfg loom`**：工作区 `Cargo.lock` 传递引入的 `event-listener` 会在全局 `RUSTFLAGS="--cfg loom"` 下激活其内部 `cfg(loom)` 编译分支并与非 loom 依赖树冲突；使用显式 Cargo feature `--features loom` 可将模型检验精确限定在指定 crate。
 - **零侵入垫片与状态空间上界**：`#[cfg(feature = "loom")]` 仅允许出现在 [crates/oar/src/loom_sync.rs](crates/oar/src/loom_sync.rs)、[crates/oar/src/loom_sync.rs](crates/oar/src/loom_sync.rs) 及各内核文件的 `mod loom_models` 测试子模块中，业务代码保持零条件编译。每个模型只包含最小原子状态与 2–3 条线程；三线程竞争模型应设置 `builder.preemption_bound = Some(2)` 防止状态空间爆炸。
 
 ### 四个状态机内核范式
 
 | 内核 | 位置 | 同步原语与核心不变量 |
 |---|---|---|
-| `TeardownGate` | [teardown_gate.rs](crates/machine/src/teardown_gate.rs) | `ARMED -> TERMINATING -> TERMINATED` 三态门 + `RollbackGuard`：并发调用不重复执行关闭闭包，正在关闭时不提前返回 `Ok`，失败或 unwind 时回滚 `ARMED` 并唤醒等待者 |
+| `AsyncTeardownGate` | [gate/mod.rs](crates/kit/src/sync/gate/mod.rs) | `ARMED -> TERMINATING -> TERMINATED` 三态门 + `RollbackGuard`：并发调用不重复执行关闭闭包，正在关闭时不提前返回 `Ok`，失败或 unwind 时回滚 `ARMED` 并唤醒等待者 |
 | `AcpTurnMachine` | [turn_state.rs](crates/oar/src/acp/turn_state.rs) | 单字 `AtomicU64` 位压缩状态（`REPLAYING_BIT`、`ABORT_WANTED_BIT`、`DETACHED_BIT` 与低位 `in_flight`）：通过单一 `cas_update` 保证 `prompt` 完成、分离 `usage_update` 与 `abort`/`Cancel` 交错下 `TurnFinished` 精确触发一次且计数永不下溢 |
 | `SliceWakeGate` | [slice_wake.rs](crates/server/src/context/feed.rs) | 无锁全局提交 `seq`、6 域切片单调水位 `dirty_seqs: [AtomicI64; 6]`（`store_max` CAS 推进）与 `pending_mask: AtomicU8`（仅 `0 -> 非零` 触发 `Notify`），确保跨线程零丢失唤醒与切片序号永不倒退 |
 | `SessionGenerationTable` | [gen_table.rs](crates/server/src/runtime/session/gen_table.rs) | 互斥锁内原子递增分配 `generation` 并安装会话句柄，旧泵退出时调用 `remove_if_current(id, generation)` 校验代次，杜绝旧泵误逐新会话与句柄泄漏/双释放 |
 
 ## 原生富内容离线程卸载
 
-`crates/rich` 中的计算密集型组件（[code_block.rs](crates/rich/src/code_block.rs) 的 `VvCodeBlock` 语法高亮、[diagram.rs](crates/rich/src/diagram.rs) 的 `VvDiagram` Mermaid 渲染、[canvas.rs](crates/rich/src/canvas.rs) 的 `VvCanvas` 与 [chart.rs](crates/rich/src/chart.rs) 的 `VvChart`）对未命中 `LruCache::get_by`（[cache.rs](crates/rich/src/cache.rs)，命中时按借用切片比对、零堆键分配）缓存的负载统一经 [highlight.rs](crates/rich/src/highlight.rs) 的 `run_offloaded`（在 Tokio 上下文中走 `Handle::spawn_blocking`，否则派发至共享 2 线程 `vv-rich-offload` 后台池并支持 panic 恢复）与 `AtomicU64` 代次取消守卫移出 GPUI UI 线程：
+`crates/rich` 中的计算密集型组件（[code_block.rs](crates/rich/src/code_block.rs) 的 `VvCodeBlock` 语法高亮、[diagram.rs](crates/rich/src/diagram.rs) 的 `VvDiagram` Mermaid 渲染、[canvas.rs](crates/rich/src/canvas.rs) 的 `VvCanvas` 与 [chart.rs](crates/rich/src/chart.rs) 的 `VvChart`）对未命中 `LruCache::get_by`（[lru/mod.rs](crates/kit/src/cache/lru/mod.rs)，命中时按借用切片比对、零堆键分配）缓存的负载统一经 [highlight.rs](crates/rich/src/highlight.rs) 的 `run_offloaded`（在 Tokio 上下文中走 `Handle::spawn_blocking`，否则派发至共享 2 线程 `vv-rich-offload` 后台池并支持 panic 恢复）与 `AtomicU64` 代次取消守卫移出 GPUI UI 线程：
 
 - 超过阈值（如 `ASYNC_HIGHLIGHT_BYTE_THRESHOLD = 4_096`、`ASYNC_HIGHLIGHT_LINE_THRESHOLD = 120`、`ASYNC_CANVAS_BYTE_THRESHOLD = 4_096`、`ASYNC_CHART_BYTE_THRESHOLD = 4_096`）的未缓存高亮、Mermaid `vibevalley-pele`、JSON Canvas 与 `vibevalley-chart` 排版不得在 GPUI 主线程同步阻塞，首帧应先渲染纯文本或占位视图，后台计算完成后按 `generation` / `latest_gen` 校验并局部刷新 `Signal`。
 - 禁止在 [highlight.rs](crates/rich/src/highlight.rs) 之外调用 `tokio::runtime::Handle::try_current()` 并在失败分支静默回退到同步执行：GPUI UI 线程本身并不处于 Tokio 运行时内，该回退会把重计算直接拉回 UI 主线程造成掉帧；后台卸载统一经 `run_offloaded` 稳定派发。

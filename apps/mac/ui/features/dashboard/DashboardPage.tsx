@@ -7,7 +7,7 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { PageHeader, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
-import { CountPill, Dot, type DotTone } from "../../design/Tag";
+import { CountPill, Dot } from "../../design/Tag";
 import { useOrchestrators } from "../../infra/agents";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
@@ -16,7 +16,7 @@ import { ready, useAgents, useQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { waitingOnUser } from "../inbox";
-import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, type RunStatusBadge, runStatusOf } from "../session";
+import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, runStatusOf, statusMeta } from "../session";
 import { KpiCard } from "./Kpi";
 import { MorningDigestPanel } from "./MorningDigestPanel";
 import { RetroView } from "./RetroView";
@@ -31,24 +31,6 @@ function tabPath(tab: DashboardTab): string {
       return "/dashboard/retro";
     case "runs":
       return "/dashboard/runs";
-  }
-}
-
-function statusDot(badge: RunStatusBadge): DotTone {
-  switch (badge) {
-    case "working":
-      return "water";
-    case "listening":
-    case "done":
-      return "leaf";
-    case "resting":
-    case "interrupted":
-    case "unavailable":
-      return "wheat";
-    case "failed":
-      return "berry";
-    case "closed":
-      return "idle";
   }
 }
 
@@ -271,7 +253,7 @@ function DashboardOverview() {
                     class={`flex-row items-center justify-between gap-3 px-4 py-2.5 hover:bg-hover ${i() > 0 ? "border-t border-line" : ""}`}
                   >
                     <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                      <Dot tone={statusDot(badge())} size={7} ring={false} />
+                      <Dot tone={statusMeta(badge()).dot} size={7} ring={false} />
                       <Text class="truncate text-sm font-medium text-ink">{entryTitle(entry())}</Text>
                       <Text class="truncate text-xs text-muted">{t(`web.session.hub.status.${badge()}`)}</Text>
                     </View>

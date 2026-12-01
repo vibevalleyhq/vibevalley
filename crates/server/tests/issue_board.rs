@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use crate::support::*;
 use vibevalley_core::Move;
+use vibevalley_oar::scripted::{Script, Step};
+use vibevalley_oar::{PermissionMode, Runtime, StopReason};
 use vibevalley_protocol::{Deliverable, DeliveryReceipt, IssueCanceled, IssueStageKind as StageKind, IssueStatus, Landing, Outcome, Phase, StuckReason};
-use vibevalley_runtime::oar::scripted::{Script, Step};
-use vibevalley_runtime::oar::{PermissionMode, Runtime, StopReason};
 use vibevalley_server::issue::{Board, BoardError, NewIssue};
 
 fn new(title: &str, repo: Option<&Path>) -> NewIssue {

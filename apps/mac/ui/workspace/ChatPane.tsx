@@ -4,13 +4,13 @@ import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
 import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
+import { formatGenUiAction } from "../design/code/GenUi";
 import { TextInput } from "../design/Field";
 import { Icon } from "../design/Icon";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
-import { formatGenUiAction } from "../infra/rich";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
 import {

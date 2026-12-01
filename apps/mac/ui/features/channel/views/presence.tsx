@@ -37,12 +37,12 @@ export function sessionPhaseText(h: SessionView, now: number) {
   return h.phase._tag === "working" && h.phase.quietSince !== undefined ? words.replaceAll("{span}", span(now - h.phase.quietSince)) : words;
 }
 
-export type DotTone = "leaf" | "berry" | "wheat";
+export type DotTone = "water" | "leaf" | "berry" | "wheat";
 
 export function phaseDot(p: Phase): DotTone {
   switch (p._tag) {
     case "working":
-      return "leaf";
+      return "water";
     case "failed":
       return "berry";
     case "done":

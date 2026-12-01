@@ -3,12 +3,12 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
+use vibevalley_oar::{ControlAction, ControlStatus};
 use vibevalley_protocol::{
     ApiError, BizCode, LiveEvent, Session, SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionEventListInput, SessionEventPage,
     SessionOpenWorkspaceInput, SessionRespondInteractionInput, SessionRespondPermissionInput, SessionSendInput, SessionSetConfigInput, SessionWatchEvent,
     SessionWatchPayload, SessionWorkspace, SliceKind,
 };
-use vibevalley_runtime::oar::{ControlAction, ControlStatus};
 
 use super::engine::SessionEngine;
 use super::types::{helper_ref, session_error};
@@ -120,7 +120,7 @@ impl SessionEngine {
         self.extra(id)
             .agent_session
             .filter(|vendor| !vendor.trim().is_empty())
-            .map(|vendor| vibevalley_runtime::agent::harness::worker_conversation(&vendor))
+            .map(|vendor| vibevalley_agent::harness::worker_conversation(&vendor))
     }
 
     pub(crate) async fn watch_session_async(&self, input: SessionWatchPayload, sink: crate::context::Sink) -> Result<(), ApiError> {

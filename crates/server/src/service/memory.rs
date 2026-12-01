@@ -7,8 +7,8 @@ use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, 
 use vibevalley_protocol::{ActorKind, Memory, MemoryKind};
 
 use super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
-use crate::db::column::{db_word, read_db_word};
 use crate::db::entity::memory;
+use crate::db::enums::{DbActorKind, DbMemoryKind};
 use crate::db::{Database, DbResult, Tx};
 
 #[derive(Debug, Clone)]
@@ -30,9 +30,9 @@ fn read_memory(row: memory::Model) -> Memory {
     Memory {
         id: row.id,
         agent: row.agent,
-        kind: read_db_word(row.kind).unwrap_or(MemoryKind::Note),
+        kind: row.kind.into(),
         text: row.body,
-        author: read_db_word(row.author).unwrap_or(ActorKind::System),
+        author: row.author.into(),
         repo: row.repo,
         session: row.session,
         at: row.created_at,
@@ -72,7 +72,7 @@ async fn list_all_active_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Memory
 
 async fn list_farm_profiles_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Memory>> {
     let rows = memory::Entity::find()
-        .filter(memory::Column::Kind.eq(db_word(&MemoryKind::Profile)?))
+        .filter(memory::Column::Kind.eq(DbMemoryKind::Profile))
         .filter(memory::Column::Scope.eq("farm"))
         .filter(memory::Column::ReplacedBy.is_null())
         .order_by_desc(memory::Column::Importance)
@@ -85,7 +85,7 @@ async fn list_farm_profiles_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Mem
 
 async fn list_active_scope_impl<C: ConnectionTrait>(db: &C, agent: &str, kind: MemoryKind, scope: &str, repo: Option<&str>) -> DbResult<Vec<Memory>> {
     let mut query = memory::Entity::find()
-        .filter(memory::Column::Kind.eq(db_word(&kind)?))
+        .filter(memory::Column::Kind.eq(DbMemoryKind::from(kind)))
         .filter(memory::Column::Scope.eq(scope))
         .filter(memory::Column::ReplacedBy.is_null());
     if scope != "farm" {
@@ -102,28 +102,28 @@ async fn list_active_scope_impl<C: ConnectionTrait>(db: &C, agent: &str, kind: M
 const MEMORY_BATCH_ROWS: usize = batch_chunk_rows(15);
 const MEMORY_IN_CHUNK_SIZE: usize = MAX_SQL_BIND_PARAMS - 4;
 
-fn memory_active_model(entry: &NewMemory) -> DbResult<memory::ActiveModel> {
-    Ok(memory::ActiveModel {
+fn memory_active_model(entry: &NewMemory) -> memory::ActiveModel {
+    memory::ActiveModel {
         id: Set(entry.id.clone()),
         agent: Set(entry.agent.clone()),
-        kind: Set(db_word(&entry.kind)?),
+        kind: Set(entry.kind.into()),
         scope: Set(entry.scope.clone()),
         title: Set(entry.title.clone()),
         body: Set(entry.body.clone()),
         repo: Set(entry.repo.clone()),
         session: Set(entry.session.clone()),
-        author: Set(db_word(&entry.author)?),
+        author: Set(entry.author.into()),
         importance: Set(entry.importance),
         replaced_by: Set(None),
         created_at: Set(entry.created_at),
         updated_at: Set(entry.created_at),
         recalled: Set(0),
         recalled_at: Set(None),
-    })
+    }
 }
 
 async fn insert_impl<C: ConnectionTrait>(db: &C, entry: &NewMemory) -> DbResult<()> {
-    memory_active_model(entry)?.insert(db).await?;
+    memory_active_model(entry).insert(db).await?;
     Ok(())
 }
 
@@ -132,7 +132,7 @@ async fn insert_many_impl<C: ConnectionTrait>(db: &C, entries: &[NewMemory]) -> 
         return Ok(());
     }
     for chunk in entries.chunks(MEMORY_BATCH_ROWS) {
-        let models: Vec<memory::ActiveModel> = chunk.iter().map(memory_active_model).collect::<DbResult<_>>()?;
+        let models: Vec<memory::ActiveModel> = chunk.iter().map(memory_active_model).collect();
         memory::Entity::insert_many(models).exec_without_returning(db).await?;
     }
     Ok(())
@@ -158,8 +158,8 @@ async fn mark_replaced_by_impl<C: ConnectionTrait>(db: &C, ids: &[String], repla
 async fn delete_agent_notes_impl<C: ConnectionTrait>(db: &C, agent: &str) -> DbResult<u64> {
     let res = memory::Entity::delete_many()
         .filter(memory::Column::Agent.eq(agent))
-        .filter(memory::Column::Kind.eq("note"))
-        .filter(memory::Column::Author.ne("user"))
+        .filter(memory::Column::Kind.eq(DbMemoryKind::Note))
+        .filter(memory::Column::Author.ne(DbActorKind::User))
         .exec(db)
         .await?;
     Ok(res.rows_affected)
@@ -194,13 +194,13 @@ async fn upsert_issue_memory_impl<C: ConnectionTrait>(db: &C, entry: &NewMemory)
     let model = memory::ActiveModel {
         id: Set(entry.id.clone()),
         agent: Set(entry.agent.clone()),
-        kind: Set(db_word(&MemoryKind::Issue)?),
+        kind: Set(DbMemoryKind::Issue),
         scope: Set(entry.scope.clone()),
         title: Set(entry.title.clone()),
         body: Set(entry.body.clone()),
         repo: Set(entry.repo.clone()),
         session: Set(entry.session.clone()),
-        author: Set(db_word(&entry.author)?),
+        author: Set(entry.author.into()),
         importance: Set(entry.importance),
         replaced_by: Set(None),
         created_at: Set(entry.created_at),

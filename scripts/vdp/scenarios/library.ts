@@ -1,4 +1,5 @@
-import { defineScenario } from "../dsl.ts";
+import { defineScenario } from "@vibevalley/vdp";
+
 import { seedNoteShowcase } from "../fixtures/note.ts";
 
 export const libraryScenario = defineScenario({
@@ -23,8 +24,8 @@ export const libraryScenario = defineScenario({
     await v.assertLayoutChecks(`library-grid-${primaryTheme}`);
     await v.shot(`library-grid-${primaryTheme}`, { label: `Library & Notes Grid (${primaryTheme})`, settleMs: 80 });
 
-    await v.wait(`library-card-${seeded.docId}`);
-    await v.press(`library-card-${seeded.docId}`);
+    await v.wait(`library-note-${seeded.docId}`);
+    await v.press(`library-note-${seeded.docId}`);
     await v.waitRoute(`/notes/${seeded.docId}`);
     await v.wait("note-block-doc-view");
   },

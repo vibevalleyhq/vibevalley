@@ -13,8 +13,8 @@ use parking_lot::RwLock;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
-use vibevalley_core::{SharedClock, system_clock};
-use vibevalley_protocol::{ApiError, BizCode, ConnectorID, Millis, Outcome, Spent};
+use vibevalley_kit::core::time::{SharedClock, system_clock};
+use vibevalley_protocol::{ApiError, ConnectorID, Millis, Outcome, Spent};
 
 use super::api::BoxFuture;
 use super::task::TaskGroup;
@@ -107,7 +107,8 @@ impl OutboxEvent {
             }),
             Self::ConnectorNotify(notify) => serde_json::to_string(notify),
         };
-        res.map_err(|e| ApiError::new(BizCode::InternalError, format!("outbox payload serialize failed: {e}")))
+        use crate::context::ApiResultExt as _;
+        res.internal_ctx("outbox payload serialize failed")
     }
 }
 
@@ -545,7 +546,7 @@ mod tests {
             .write_dirty(move |tx| {
                 Box::pin(async move {
                     outbox_c.enqueue_in_tx_at(tx, "channel.deliver", r#"{"id":"never"}"#, 1_000).await?;
-                    Err(ApiError::new(BizCode::InternalError, "abort tx"))
+                    Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "abort tx"))
                 })
             })
             .await;
@@ -718,7 +719,7 @@ mod tests {
     #[tokio::test]
     async fn with_clock_timestamps_enqueues_and_register_replaces_existing_handler() {
         let (_dir, service) = test_service().await;
-        let clock = Arc::new(vibevalley_core::ManualClock::new(42_000));
+        let clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(42_000));
         let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
 
         let first_calls = Arc::new(AtomicUsize::new(0));
@@ -769,7 +770,7 @@ mod tests {
         use std::sync::atomic::AtomicBool;
 
         let (_dir, service) = test_service().await;
-        let clock = Arc::new(vibevalley_core::ManualClock::new(10_000));
+        let clock = Arc::new(vibevalley_kit::core::time::ManualClock::new(10_000));
         let outbox = Arc::new(
             Outbox::with_config(
                 service.clone(),
@@ -881,7 +882,7 @@ mod tests {
                         repo: None,
                     };
                     outbox_rb.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await?;
-                    Err(ApiError::new(BizCode::InternalError, "rollback"))
+                    Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "rollback"))
                 })
             })
             .await;

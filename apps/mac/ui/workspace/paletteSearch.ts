@@ -7,6 +7,7 @@ import type { IconName } from "../design/icons";
 import { singleLine } from "../infra/base/format";
 import { matches, spelled } from "../infra/base/search";
 import { noteTypeLabel } from "../infra/state/contentNav";
+import { sessionActivityAt, sessionStatusBadge, sessionStatusLabel } from "../infra/state/sessionStatus";
 
 export interface PaletteEntryInput extends CommandItem {
   readonly detail?: string | undefined;
@@ -138,33 +139,9 @@ function issueStatusLabel(status: Issue["status"]): string {
   return t(`shared.status.${status}`);
 }
 
-function runStatusLabel(session: Session | SessionView): string {
-  switch (session.phase._tag) {
-    case "working":
-      return t("web.session.hub.status.working");
-    case "failed":
-      return t("web.session.hub.status.failed");
-    case "closed":
-      return t("web.session.hub.status.closed");
-    case "done":
-      return session.lastRun?.outcome === "interrupted" ? t("web.session.hub.status.interrupted") : t("web.session.hub.status.done");
-    case "resting":
-      return session.lastRun?.outcome === "interrupted" ? t("web.session.hub.status.interrupted") : t("web.session.hub.status.resting");
-  }
-}
+const runStatusLabel = (session: Session | SessionView): string => sessionStatusLabel(sessionStatusBadge(session.phase, session.lastRun?.outcome));
 
-function runActivityAt(session: Session | SessionView): number {
-  switch (session.phase._tag) {
-    case "working":
-      return session.phase.since;
-    case "closed":
-      return session.phase.at;
-    case "resting":
-    case "done":
-    case "failed":
-      return session.lastRun?.at ?? session.hiredAt;
-  }
-}
+const runActivityAt = (session: Session | SessionView): number => sessionActivityAt(session.phase, session.lastRun?.at, session.hiredAt);
 
 function toCommandItem(item: PaletteEntryInput): CommandItem {
   const extra = extraKeywordsForCommand(item.id);

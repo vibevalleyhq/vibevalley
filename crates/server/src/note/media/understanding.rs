@@ -360,7 +360,7 @@ mod tests {
 
     use serde_json::json;
     use tokio_util::sync::CancellationToken;
-    use vibevalley_core::ManualClock;
+    use vibevalley_kit::core::time::ManualClock;
     use vibevalley_protocol::{MediaInputRequest, MediaUnderstandingPhase, ProviderUpdate};
 
     use super::*;

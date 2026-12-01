@@ -417,6 +417,6 @@ fn machine_contract_types_runtime_ref_and_routing_fields_round_trip() {
     assert_eq!(ep.module, "machine");
     assert_eq!(ep.can, &[Caller::User, Caller::Remote]);
     assert_eq!(ep.input, None);
-    assert_eq!(ep.result, Some("Vec<MachineInfo>"));
+    assert_eq!(ep.result.map(|s| s.replace(' ', "")).as_deref(), Some("Vec<MachineInfo>"));
     assert_eq!(<ops::MachineList as Op>::NAME, "machine.list");
 }

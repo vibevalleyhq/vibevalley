@@ -1,20 +1,14 @@
-//! Pure Rust in-memory `StorageBackend` implementation (`MemoryStorage`).
-//! Also provides the deterministic `MemoryState` / `MemoryTx` model shared with `JsonlStorage`.
+//! Deterministic `MemoryState` / `MemoryTx` model shared with `JsonlStorage`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 
-use futures_util::FutureExt as _;
 use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::Mutex as AsyncMutex;
 
-use super::live::{DocKey, LiveHub};
-use super::{BoxFuture, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
-use crate::durable::{
-    CommitStats, Conversation, Document, DocumentEvent, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, now_ms,
-};
+use super::live::DocKey;
+use super::{BoxFuture, StorageRead, StorageWrite};
+use crate::durable::{Conversation, Document, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -1027,105 +1021,5 @@ impl StorageWrite for MemoryTx<'_> {
     }
     fn consume_first_signal_async<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(std::future::ready(self.consume_first_signal(task_id, name, now_ms)))
-    }
-}
-
-struct MemoryInner {
-    state: AsyncMutex<MemoryState>,
-    hub: LiveHub,
-}
-
-#[derive(Clone)]
-pub struct MemoryStorage(Arc<MemoryInner>);
-
-impl MemoryStorage {
-    pub fn new() -> Self {
-        Self::with_clock(now_ms)
-    }
-
-    pub fn with_clock(clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
-        Self(Arc::new(MemoryInner {
-            state: AsyncMutex::new(MemoryState::default()),
-            hub: LiveHub::new(Arc::new(clock)),
-        }))
-    }
-}
-
-impl Default for MemoryStorage {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl StorageBackend for MemoryStorage {
-    fn kind(&self) -> &'static str {
-        "memory"
-    }
-
-    fn now_ms(&self) -> i64 {
-        self.0.hub.now_ms()
-    }
-
-    fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let state = self.0.state.lock().await;
-            if self.0.hub.is_closed() {
-                return Err(Error::Closed);
-            }
-            let reader = MemoryRead(&state);
-            op.call(&reader).await
-        })
-    }
-
-    fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut state = self.0.state.lock().await;
-            if self.0.hub.is_closed() {
-                return Err(Error::Closed);
-            }
-            self.0.hub.record_request();
-            let now = self.0.hub.now_ms();
-            let staging = MemoryTx::new(&mut state, false);
-            let outcome = std::panic::AssertUnwindSafe(op.call(&staging, &staging, None, now)).catch_unwind().await;
-            match outcome {
-                Ok(Ok(write_outcome)) => {
-                    self.0.hub.record_commit_and_publish(write_outcome.events, write_outcome.tasks_changed);
-                    Ok(())
-                }
-                Ok(Err(err)) => {
-                    staging.rollback();
-                    self.0.hub.record_failure();
-                    Err(err)
-                }
-                Err(panic) => {
-                    staging.rollback();
-                    self.0.hub.record_failure();
-                    drop(state);
-                    std::panic::resume_unwind(panic)
-                }
-            }
-        })
-    }
-
-    fn stats(&self) -> CommitStats {
-        self.0.hub.stats()
-    }
-
-    fn subscribe_documents(&self) -> Result<tokio::sync::mpsc::UnboundedReceiver<DocumentEvent>> {
-        self.0.hub.subscribe_documents()
-    }
-
-    fn subscribe_tasks(&self) -> Result<tokio::sync::mpsc::Receiver<()>> {
-        self.0.hub.subscribe_tasks()
-    }
-
-    fn close(&self) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move {
-            if self.0.hub.is_closed() {
-                return Ok(());
-            }
-            self.0.hub.mark_closed();
-            Ok(())
-        })
     }
 }

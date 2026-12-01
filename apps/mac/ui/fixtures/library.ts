@@ -2,7 +2,9 @@
 // carries (VibeValley's LibraryPage and panel stories): a generated picture,
 // an uploaded recording and a fetched page, one job of every kind, and a
 // MOSS account with every use bound.
-import type { LibraryItem, MediaJob, ProviderVoiceListing } from "@vibevalley/protocol";
+import type { LibraryItem, MediaAudioJob, MediaImageJob, MediaSpeechJob, MediaUnderstandingJob, ProviderVoiceListing } from "@vibevalley/protocol";
+
+import type { FixtureResponses } from "../infra/fixtures";
 
 const min = 60_000;
 const now = Date.now();
@@ -47,7 +49,7 @@ const audio = {
   canRelease: false,
 } as const;
 
-export const mediaJobs: MediaJob[] = [
+export const mediaJobs: [MediaImageJob, MediaImageJob, MediaSpeechJob, MediaAudioJob, MediaAudioJob, MediaUnderstandingJob] = [
   {
     kind: "image",
     id: "job-image",
@@ -206,9 +208,9 @@ const voices: ProviderVoiceListing = {
   nextCursor: null,
 };
 
-export const responses: Record<string, unknown> = {
-  "library.item.list": (payload: unknown) => {
-    const text = (payload as { text?: string } | null)?.text ?? "";
+export const responses: FixtureResponses = {
+  "library.item.list": (payload) => {
+    const text = payload.text ?? "";
     return libraryItems.filter((item) => item.attachment.name.includes(text));
   },
   "library.item.add": libraryItems[0],

@@ -9,4 +9,4 @@
 mod service;
 
 pub use service::{MACHINE_HEARTBEAT_MS, Machine, MachineBusAdapter};
-pub use vibevalley_runtime::machine::{RemoteDispatchMeta, RemoteMachine, RemoteRuntime, RemoteSession};
+pub use vibevalley_machine::{RemoteDispatchMeta, RemoteMachine, RemoteRuntime, RemoteSession};

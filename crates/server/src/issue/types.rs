@@ -5,11 +5,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use vibevalley_core::{Refusal, SliceMask, derive_issues};
+use vibevalley_oar::StopReason;
 use vibevalley_protocol::{
     ApiError, Assignment, Conflict, CriterionCheck, Deliverable, DeliveryReceipt, Execution, Finding, HumanPause, Issue, IssueAnswer, IssueCanceled,
     IssueMandate, Landing, Millis, Outcome, PullRequest, Question, Session,
 };
-use vibevalley_runtime::oar::StopReason;
 
 use crate::runtime::{Report, ReportQuestion, ReportStatus, RuntimeConfig, RuntimeError};
 use crate::service::DbError;
@@ -22,7 +22,7 @@ pub type BoardConfig = RuntimeConfig;
 #[derive(Debug, thiserror::Error)]
 pub enum BoardError {
     #[error("durable: {0}")]
-    Durable(#[from] vibevalley_runtime::agent::durable::Error),
+    Durable(#[from] vibevalley_agent::durable::Error),
     #[error("no issue {0}")]
     NoIssue(String),
     #[error("move refused: {0:?}")]
@@ -34,7 +34,7 @@ pub enum BoardError {
     #[error("another VibeValley process holds the board ({0})")]
     Busy(PathBuf),
     #[error("agent: {0}")]
-    Agent(#[from] vibevalley_runtime::oar::AgentError),
+    Agent(#[from] vibevalley_oar::AgentError),
     #[error("store: {0}")]
     Store(#[from] DbError),
     #[error("{0}")]

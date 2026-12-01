@@ -11,7 +11,7 @@ use crate::core::engine::{BrainProvider, Engine, KIND, Request};
 use crate::core::events::Brain;
 use crate::core::extension::Extension;
 use crate::core::pipeline::PromptSection;
-use crate::durable::{Entry, JsonlOptions, Result, Scheduler, Store, Submission, SubmissionStatus, Task, TaskGraph, TaskStatus, TelemetrySink, Tx};
+use crate::durable::{Entry, Result, Scheduler, Store, Submission, SubmissionStatus, Task, TaskGraph, TaskStatus, TelemetrySink, Tx};
 use crate::resources::prompts::assemble_system_prompt;
 use vibevalley_oar::BoxFuture;
 
@@ -29,23 +29,8 @@ pub struct Harness {
 }
 
 impl Harness {
-    pub async fn open(path: &Path, provider: Arc<dyn BrainProvider>) -> Result<Self> {
-        let store = Store::open(path).await?;
-        Ok(Self::from_store(store, provider))
-    }
-
     pub fn open_jsonl(dir: &Path, provider: Arc<dyn BrainProvider>) -> Result<Self> {
         let store = Store::jsonl(dir)?;
-        Ok(Self::from_store(store, provider))
-    }
-
-    pub fn open_jsonl_with_options(dir: &Path, opts: JsonlOptions, provider: Arc<dyn BrainProvider>) -> Result<Self> {
-        let store = Store::jsonl_with_options(dir, opts)?;
-        Ok(Self::from_store(store, provider))
-    }
-
-    pub fn memory(provider: Arc<dyn BrainProvider>) -> Result<Self> {
-        let store = Store::memory()?;
         Ok(Self::from_store(store, provider))
     }
 

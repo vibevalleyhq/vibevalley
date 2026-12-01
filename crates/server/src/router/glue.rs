@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vibevalley_core::SliceMask;
+use vibevalley_oar::{Registry, set_observer};
 use vibevalley_protocol::{ApiError, BizCode, Caller, Health, Op, ParticipantId, RepoTemplates, SayRequest, SessionSendInput, ops};
-use vibevalley_runtime::oar::{Registry, set_observer};
 
 use crate::agent::{Agent, Profile};
 use crate::channel::Chat;

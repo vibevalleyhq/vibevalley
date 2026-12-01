@@ -9,7 +9,7 @@ import { TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { Slider } from "../../../design/Slider";
 import { jsonBool, jsonNum, jsonStr, parseJsonObject } from "../../../infra/base/json";
-import { VdpAnchor } from "../../../infra/vdpProbe";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { buildDollyWebViewHtml, DOLLY_TEMPLATES } from "../dolly/dollyWebRuntime";
 
 type MotionSceneBlockData = Extract<DocBlock, { type: "motionScene" }>;
@@ -73,6 +73,11 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
   const rate = signal<PlaybackRate>(1);
   const editing = signal(false);
   let webViewRef: WebViewRef | undefined;
+  useVdpNode({
+    testId: untracked(() => `doc-dolly-webview-${props.block.id}`),
+    role: "region",
+    getRef: () => webViewRef,
+  });
 
   const isDark = computed(() => colorScheme() === "dark");
   const looping = computed(() => props.block.loopPlayback ?? true);
@@ -155,8 +160,6 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
 
   return (
     <View testID={`doc-dolly-block-${props.block.id}`} class="min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-2.5">
-      <VdpAnchor testId={`doc-dolly-block-${props.block.id}`} role="region" />
-
       <View class="min-w-0 flex-row items-center justify-between gap-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <Icon name="play" size={14} tone="accent" />
@@ -180,7 +183,6 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
       </If>
 
       <View class="overflow-hidden rounded-md border border-line bg-page">
-        <VdpAnchor testId={`doc-dolly-webview-${props.block.id}`} role="region" />
         <WebView
           ref={(el) => {
             webViewRef = el;
@@ -205,7 +207,6 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
           {t("web.note.dolly.replay")}
         </Button>
         <View class="min-w-28 flex-1">
-          <VdpAnchor testId={`doc-dolly-scrub-${props.block.id}`} role="slider" />
           <Slider
             testid={`doc-dolly-scrub-${props.block.id}`}
             label="Timeline"

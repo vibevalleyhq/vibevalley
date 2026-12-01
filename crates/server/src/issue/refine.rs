@@ -3,8 +3,8 @@
 //! which go onto the issue when its round ends.
 
 use vibevalley_core::Refusal;
+use vibevalley_oar::StopReason;
 use vibevalley_protocol::{IssueStatus, Outcome, RunTriggerKind};
-use vibevalley_runtime::oar::StopReason;
 
 use super::board::Board;
 use super::store::{BoardError, IssueChange, Result};

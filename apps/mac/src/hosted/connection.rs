@@ -139,16 +139,7 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
     Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
 
-pub fn is_loopback_url(url: &str) -> bool {
-    let Ok(parsed) = Url::parse(url) else {
-        return false;
-    };
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    let unbracketed = host.trim_start_matches('[').trim_end_matches(']');
-    unbracketed.eq_ignore_ascii_case("localhost") || unbracketed.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
-}
+pub use vibevalley_kit::net::is_loopback_url;
 
 fn non_empty_trimmed(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)

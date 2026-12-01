@@ -1,8 +1,8 @@
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::canvas::Drawing;
-
-use crate::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
 
 const SVG_DRAWING_CACHE_CAPACITY: usize = 64;
 
@@ -189,7 +189,7 @@ struct SvgDrawingKey {
 
 fn svg_drawing_cache() -> &'static Mutex<LruCache<SvgDrawingKey, Option<Arc<Drawing>>>> {
     static CACHE: OnceLock<Mutex<LruCache<SvgDrawingKey, Option<Arc<Drawing>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(SVG_DRAWING_CACHE_CAPACITY)))
+    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(SVG_DRAWING_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
 pub fn cached_svg_drawing(svg: &str) -> Option<Arc<Drawing>> {
@@ -198,7 +198,7 @@ pub fn cached_svg_drawing(svg: &str) -> Option<Arc<Drawing>> {
         svg: svg.to_owned(),
     };
     if let Some(cached) = svg_drawing_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
-        return cached;
+        return cached.clone();
     }
     let parsed = nsh_core::svg::drawing(svg).ok().map(Arc::new);
     svg_drawing_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, parsed.clone());

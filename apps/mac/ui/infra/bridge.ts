@@ -1,4 +1,4 @@
-// Rust side: crates/server/src/transport/bridge, apps/mac/src/hosted; action and event names must match there.
+// Rust side: crates/server/src/gateway/bridge, apps/mac/src/hosted; action and event names must match there.
 import { cleanup, host, signal, type Signal } from "nsh";
 
 import {

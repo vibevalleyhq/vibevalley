@@ -8,14 +8,10 @@ use vibevalley_i18n::t;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Cron, CronRequest, Millis, NoticeLevel, Preview};
 
 use crate::context::Context;
-use crate::context::error::{LookIn, missing};
+use crate::context::error::{LookIn, missing, refused};
 use crate::service::internal_db;
 
 pub const DEFAULT_CHANNEL: &str = "general";
-
-fn refused(text: String) -> ApiError {
-    ApiError::new(BizCode::CronRefused, text)
-}
 
 /// `$TZ` when it names a zone, else the system's.
 fn local_zone() -> String {
@@ -152,11 +148,11 @@ impl Scheduler {
         let rules = vibevalley_core::cron_request_to_rules(&req);
         let problem = vibevalley_core::cron::cron_problem(&rules, at);
         if !problem.is_empty() {
-            return Err(refused(problem));
+            return Err(refused(BizCode::CronRefused, problem));
         }
         let repo = req.repo.as_deref().unwrap_or("").trim().to_string();
         if agent.is_some() && repo.is_empty() && channel_repo.is_empty() {
-            return Err(refused(t("server.cron.noRepo", &[("channel", channel_name.into())])));
+            return Err(refused(BizCode::CronRefused, t("server.cron.noRepo", &[("channel", channel_name.into())])));
         }
         let pending = vibevalley_core::cron::needs_ok(&rules, by == ActorKind::User);
         let cron = Cron {

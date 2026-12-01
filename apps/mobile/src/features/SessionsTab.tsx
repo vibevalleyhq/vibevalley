@@ -19,6 +19,7 @@ import {
   useTimeout,
   type TagTone,
 } from "../design/ui";
+import { createAct } from "../infra/act";
 import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 
 interface OptimisticSessionEvent {
@@ -91,11 +92,17 @@ export function SessionsTab(props: {
 }) {
   const promptDrafts = signal<Readonly<Record<string, string>>>({});
   const searchQuery = signal("");
-  const sending = signal(false);
-  const stopping = signal(false);
   const busyAction = signal<string | undefined>(undefined);
   const interactionDrafts = signal<Readonly<Record<string, string>>>({});
   const actionError = signal<string | undefined>(undefined);
+  const sayError = (msg: string) => {
+    actionError.set(msg);
+    hapticNotification("error");
+  };
+  const sendAct = createAct({ isOffline: () => props.session.connectionState() !== "connected", say: sayError });
+  const stopAct = createAct({ isOffline: () => props.session.connectionState() !== "connected", say: sayError });
+  const sending = sendAct.busy;
+  const stopping = stopAct.busy;
   const copiedSessionId = signal<string | undefined>(undefined);
   const resetCopied = useTimeout();
   const pendingEvents = signal<readonly OptimisticSessionEvent[]>([]);
@@ -263,41 +270,26 @@ export function SessionsTab(props: {
     };
 
     setPromptDraft(id, "");
-    sending.set(true);
     actionError.set(undefined);
     pendingEvents.update((prev) => [...prev, { sessionId: id, knownSeqs, event: optEvent }]);
 
-    const rollback = (message: string) => {
-      pendingEvents.update((prev) => prev.filter((item) => item.event.seq !== seq));
-      actionError.set(message);
-      hapticNotification("error");
-      if ((untracked(promptDrafts)[id] ?? "") === "") setPromptDraft(id, text);
-    };
-
-    try {
-      await props.session.api.session.send({ id, text });
+    const res = await sendAct.attempt(() => props.session.api.session.send({ id, text }));
+    if (res.kind === "accepted") {
       hapticImpact("light");
-    } catch (err: unknown) {
-      rollback(errorMessage(err));
-    } finally {
-      sending.set(false);
+    } else {
+      pendingEvents.update((prev) => prev.filter((item) => item.event.seq !== seq));
+      if ((untracked(promptDrafts)[id] ?? "") === "") setPromptDraft(id, text);
     }
   };
 
   const stopSession = async () => {
     const id = untracked(props.selectedSessionId);
     if (id === undefined || untracked(stopping)) return;
-    stopping.set(true);
     actionError.set(undefined);
-    try {
+    await stopAct.run(async () => {
       await props.session.api.session.stop({ id });
       hapticNotification("warning");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      stopping.set(false);
-    }
+    });
   };
 
   const respondPermission = async (requestId: string, decision: SessionPermissionDecision) => {

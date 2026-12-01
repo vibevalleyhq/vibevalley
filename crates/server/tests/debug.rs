@@ -11,16 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use vibevalley_agent::durable::Store;
+use vibevalley_agent::eval::{ReplaySpec, analyze_store};
 use vibevalley_core::SliceMask;
+use vibevalley_oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Record as VoyageRecord, Writer as VoyageWriter};
+use vibevalley_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver, Registry, StopReason, Usage as OarUsage};
 use vibevalley_protocol::{
     BizCode, Caller, DebugBundleResult, DebugOverrideConfig, DebugSnapshot, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTrajectoryDetail,
     DebugTrajectoryExportResult, DebugTrajectoryKind, DebugTrajectorySummary, EventTokens, Execution, ExecutionPolicy, Issue, Phase, Session, SessionAction,
     SessionController, SliceKind,
 };
-use vibevalley_runtime::agent::durable::Store;
-use vibevalley_runtime::agent::eval::{ReplaySpec, analyze_store};
-use vibevalley_runtime::oar::voyage::{Header as VoyageHeader, Kind as VoyageKind, Record as VoyageRecord, Writer as VoyageWriter};
-use vibevalley_runtime::oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver, Registry, StopReason, Usage as OarUsage};
 use vibevalley_server::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, HostDebugBridge, InvokeObserver};
 use vibevalley_server::runtime::Step;
 use vibevalley_server::{App, Config, create_app};
@@ -33,8 +33,8 @@ fn start_server(dir: &Path, debug_enabled: bool, deepseek_key: &str) -> App {
 
 fn start_server_with_host(dir: &Path, debug_enabled: bool, deepseek_key: &str, host_debug: Option<Arc<dyn HostDebugBridge>>) -> App {
     let mut registry = Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -104,7 +104,7 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
     assert!(!started.test_internals().debug.is_enabled());
     assert!(!started.router().has_observer(), "disabled server must not attach observer");
     assert!(!started.router().has_fault_gate(), "disabled server must not attach fault gate");
-    assert!(!vibevalley_runtime::oar::has_observer(), "disabled server must not attach global oar observer");
+    assert!(!vibevalley_oar::has_observer(), "disabled server must not attach global oar observer");
 
     let cases: [(&str, Value); 7] = [
         ("debug.snapshot", json!({})),
@@ -133,7 +133,7 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
     }
 
     let weak = Arc::downgrade(started.router());
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
     drop(started);
     assert_eq!(weak.strong_count(), 0, "Router dropped cleanly without Arc cycle");
 }
@@ -185,7 +185,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
     assert!(started.test_internals().debug.is_enabled());
     assert!(started.router().has_observer());
     assert!(started.router().has_fault_gate());
-    assert!(vibevalley_runtime::oar::has_observer());
+    assert!(vibevalley_oar::has_observer());
 
     let call_ctx = CallerContext {
         caller: Caller::User,
@@ -222,7 +222,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
         },
     );
 
-    vibevalley_runtime::rt::block_on(started.test_internals().runtime.trajectory().step_async(
+    vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().step_async(
         "sess-secret",
         "",
         Step::Asked {
@@ -230,7 +230,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
             attachments: vec![],
         },
     ));
-    vibevalley_runtime::rt::block_on(started.test_internals().runtime.trajectory().flush_async(true));
+    vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().flush_async(true));
     let mut vrec = VoyageRecord::new(VoyageKind::Frame, "sess-secret".into(), 1_732_000_000_700);
     vrec.seq = 0;
     vrec.frame_type = "text_delta".into();
@@ -319,8 +319,8 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
         }
     }
 
-    vibevalley_runtime::rt::block_on(started.close());
-    assert!(!vibevalley_runtime::oar::has_observer());
+    vibevalley_kit::rt::block_on(started.close());
+    assert!(!vibevalley_oar::has_observer());
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     let dir = tempfile::tempdir().unwrap();
     let started = start_server(dir.path(), true, "");
     // Detach the process-global OarObserver and clear startup events so concurrent suite tests do not perturb ring counts.
-    vibevalley_runtime::oar::set_observer(None);
+    vibevalley_oar::set_observer(None);
     assert_eq!(started.router().call_as(Caller::User, "debug.timeline.clear", json!({})).biz_code, 0);
     let collector = started.test_internals().debug.collector();
 
@@ -401,7 +401,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
     assert!(cleared.events.is_empty());
     assert_eq!(cleared.dropped, 0);
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn fault_gate_delays_normal_ops_without_delaying_or_recording_debug_ops() {
     assert_eq!(gate.delay_ms("server.health.get"), 0);
     assert_eq!(gate.delay_ms("slice:board"), 0);
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     );
     ws_session.cwd = Some("/tmp/repo-farm".into());
 
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         started
             .test_internals()
             .service
@@ -548,7 +548,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     });
 
     let traj = started.test_internals().runtime.trajectory();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         traj.step_async("sess-issue-1", "", Step::RunStarted { run: "run-1".into() }).await;
         traj.step_async(
             "sess-issue-1",
@@ -576,7 +576,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
             &[],
         );
     });
-    vibevalley_runtime::rt::block_on(traj.flush_async(true));
+    vibevalley_kit::rt::block_on(traj.flush_async(true));
 
     let big_raw = format!(r#"{{"step_type":17,"code":"QUOTA_EXHAUSTED","pad":"{}"}}"#, "z".repeat(5000));
     let mut r0 = VoyageRecord::new(VoyageKind::Frame, "sess-issue-1".into(), 1_732_000_000_150);
@@ -587,7 +587,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     r0.raw = big_raw.into_bytes();
     write_voyage_file(&dir.path().join("issues/records/sess-issue-1.jsonl"), "claude", "sess-issue-1", &[r0]);
 
-    vibevalley_runtime::rt::block_on(traj.step_async(
+    vibevalley_kit::rt::block_on(traj.step_async(
         "sess-ws-1",
         "",
         Step::Asked {
@@ -595,7 +595,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
             attachments: vec![],
         },
     ));
-    vibevalley_runtime::rt::block_on(traj.flush_async(true));
+    vibevalley_kit::rt::block_on(traj.flush_async(true));
     let mut ws_rec = VoyageRecord::new(VoyageKind::Frame, "sess-ws-1".into(), 1_732_000_000_250);
     ws_rec.seq = 0;
     ws_rec.frame_type = "error".into();
@@ -754,14 +754,14 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     let replay_spec: ReplaySpec = serde_json::from_str(&replay_raw).unwrap();
     assert_eq!(replay_spec.source_path, export_out);
     assert_eq!(replay_spec.conversation_id.as_deref(), Some(exported.conversation_id.as_str()));
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let store = Store::open_any_read_only(Path::new(&exported.dir)).await.unwrap();
         let metrics = analyze_store(&store, &exported.conversation_id, &[]).await.unwrap();
         assert!(metrics.entry_count >= 1);
         let _ = store.close().await;
     });
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -819,5 +819,5 @@ fn state_cache_inspects_live_loro_frontiers_and_ephemeral_presence() {
     let serialized = serde_json::to_string(&snap.state_cache.collab).unwrap();
     assert!(!serialized.contains("sk-collab-secret-token"), "leaked secret in collab snapshot: {serialized}");
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }

@@ -1,9 +1,10 @@
-import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, host, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { RepoActivity as RepoActivityData, RepoLanguages as RepoLanguagesData } from "@vibevalley/protocol";
 
+import { useCopy } from "../design/copy";
 import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
 import { homeRelativePath, middleEllipsis } from "../design/textOverflow";
@@ -64,11 +65,10 @@ function MetaRow(props: { label: string; value: string; mono?: boolean; toneClas
 }
 
 export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => void }) {
-  const copied = signal(false);
+  const { copied, copy } = useCopy();
   const activity = signal<RepoActivityData | null>(null);
   const languages = signal<RepoLanguagesData | null>(null);
 
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let loadedRepoName: string | null = null;
   let fetchSeq = 0;
 
@@ -76,7 +76,6 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
 
   cleanup(() => {
     fetchSeq += 1;
-    if (copyTimer !== undefined) clearTimeout(copyTimer);
   });
 
   effect(() => {
@@ -102,16 +101,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
 
   const topLanguages = computed(() => languageShares(languages()?.languages ?? [], 4));
 
-  const copyPath = () => {
-    void Clipboard.writeText(props.repo.path).then(
-      () => {
-        copied.set(true);
-        if (copyTimer !== undefined) clearTimeout(copyTimer);
-        copyTimer = setTimeout(() => copied.set(false), 1500);
-      },
-      () => undefined,
-    );
-  };
+  const copyPath = () => copy(props.repo.path);
 
   return (
     <View testID="workspace-repo-detail" class="flex-1 bg-side">

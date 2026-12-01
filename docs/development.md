@@ -103,7 +103,7 @@ CI 只在 Linux 上运行：PR 标题与正文、`vp check`、文档检查、脚
 
 命令行是 `crates/cli`（二进制 `vibevalley`），仓库内用 `cargo run -p vibevalley-cli -- <命令>` 运行。目标地址按 `--server` / `VIBEVALLEY_SERVER` > `$VIBEVALLEY_HOME/auth.json`（`0600`）> 当前发布通道家目录 `server.json`（未记录时回落通道默认端口：`dev` 为 `http://127.0.0.1:8790`，正式版为 `http://127.0.0.1:8787`）解析，Bearer 令牌按 `--token` / `VIBEVALLEY_REMOTE_TOKEN` > 与目标匹配的 `auth.json` 附带。
 
-- **设计原则**：强类型 `clap`（英文 `--help`），纯 HTTP 客户端（不链接 `vibevalley-runtime`），按服务端五大业务域分目录（`crates/cli/src/domains/{work,team,collab,content,infra}`），路径为 `<资源> [<子资源>] <动词>`，不替服务端做决定；离线轨迹评测独立为可选二进制 `vibevalley-eval`（`cargo run -p vibevalley-cli --features eval --bin vibevalley-eval -- …`）。
+- **设计原则**：强类型 `clap`（英文 `--help`），纯 HTTP 客户端（不链接 `vibevalley-agent`），按服务端业务域分目录（`crates/cli/src/domains/`），路径为 `<资源> [<子资源>] <动词>`，不替服务端做决定；离线轨迹评测独立为可选二进制 `vibevalley-eval`（`cargo run -p vibevalley-cli --features eval --bin vibevalley-eval -- …`）。
 - **工单**：`issue list|show|watch|create|edit|status|comment|review|diff|timeline|delete`。`issue show --watch` 等待直到需要用户决策或结清，`issue watch [--follow]` 流式输出工单与轨迹事件（加 `--json` 输出 JSONL）。
 - **其余**：`work`（`session` 含 `events`、`repo` 含 `pr submit`、`cron`）、`team`（`agent`、`orchestrator open|stop|approval list|resolve`、`runtime`、`memory`）、`collab`（`channel` 含 `create|delete|pin|message`、`chat` 经 HTTP 与频道助手对话）、`content`（`note` 含 `doc-view|doc-append|base-view|base-upsert|base-run|file|suggestion|history|type`、`library`、`media job|input`、`attachment`）、`infra`（`auth login|whoami|status|logout`、`remote status|enable|disable|code|revoke`、`state [--watch]`、`setting get|update|validate`、`doctor`）。
 - **输出与试跑**：默认输出单行短文本（首词为后续命令要用的 ID 或编号），全局 `--json` 输出协议原始结构。试跑由协议 `ENDPOINTS` 的 `dry_run` 单源驱动，无试跑的写命令传 `--dry-run` 返回 `NoDryRun`（退出码 `2`）。

@@ -99,7 +99,7 @@ fn a_sub_agents_steps_go_under_their_call() {
 }
 
 fn test_ctx(home: &std::path::Path) -> Arc<Context> {
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let service = Service::open(home).await.unwrap();
         Arc::new(Context::new(
             service.clone(),
@@ -107,7 +107,7 @@ fn test_ctx(home: &std::path::Path) -> Arc<Context> {
             Arc::new(LiveState::new()),
             Arc::new(Outbox::new(service)),
             Arc::new(StateFeed::new()),
-            vibevalley_core::system_clock(),
+            vibevalley_kit::core::time::system_clock(),
             Arc::new(Http),
             Arc::new(PublicDownload),
         ))
@@ -127,8 +127,8 @@ fn a_log_is_kept_read_back_and_only_grows() {
         j.tool_ended("c1", "a\nb", true, &[]);
         j.run_ended("r7", vibevalley_protocol::Outcome::Completed);
     });
-    vibevalley_runtime::rt::block_on(tr.finish_async("w1"));
-    let kept = vibevalley_runtime::rt::block_on(tr.events_async("w1", None)).unwrap();
+    vibevalley_kit::rt::block_on(tr.finish_async("w1"));
+    let kept = vibevalley_kit::rt::block_on(tr.events_async("w1", None)).unwrap();
     let types: Vec<String> = kept
         .iter()
         .map(|s| {
@@ -141,21 +141,21 @@ fn a_log_is_kept_read_back_and_only_grows() {
         .collect();
     assert_eq!(types, ["run/start:", "user/message:", "tool/call:", "tool/result:a\nb", "run/end:"]);
     assert_eq!(kept[2].action_text.as_deref(), Some("跑命令"));
-    assert_eq!(vibevalley_runtime::rt::block_on(tr.events_async("w1", Some("r7"))).unwrap().len(), 5);
-    assert_eq!(vibevalley_runtime::rt::block_on(tr.events_async("w1", Some("r8"))).unwrap().len(), 0);
-    assert!(vibevalley_runtime::rt::block_on(tr.events_async("../w1", None)).is_none());
+    assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r7"))).unwrap().len(), 5);
+    assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r8"))).unwrap().len(), 0);
+    assert!(vibevalley_kit::rt::block_on(tr.events_async("../w1", None)).is_none());
     tr.with_log("w1", |j| {
         j.said("还没说完", &[]);
         j.note(vibevalley_protocol::SessionEventType::RunError, "停了", &[]);
     });
-    vibevalley_runtime::rt::block_on(tr.finish_async("w1"));
-    let after = vibevalley_runtime::rt::block_on(tr.events_async("w1", None)).unwrap();
+    vibevalley_kit::rt::block_on(tr.finish_async("w1"));
+    let after = vibevalley_kit::rt::block_on(tr.events_async("w1", None)).unwrap();
     assert_eq!(&after[..5], &kept[..]);
     assert_eq!(after.len(), 7);
 
-    vibevalley_runtime::rt::block_on(tr.forget_async("w1"));
-    assert!(vibevalley_runtime::rt::block_on(tr.events_async("w1", None)).is_none());
-    vibevalley_runtime::rt::block_on(tr.close_async());
+    vibevalley_kit::rt::block_on(tr.forget_async("w1"));
+    assert!(vibevalley_kit::rt::block_on(tr.events_async("w1", None)).is_none());
+    vibevalley_kit::rt::block_on(tr.close_async());
 }
 
 #[test]
@@ -168,12 +168,12 @@ fn a_grown_step_is_pushed_once() {
         j.said("好", &[]);
         j.said("的", &[]);
     });
-    let got = vibevalley_runtime::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), live.recv()).await.unwrap().unwrap() });
+    let got = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), live.recv()).await.unwrap().unwrap() });
     let vibevalley_protocol::LiveEvent::Event(e) = got else { panic!("{got:?}") };
     assert_eq!((e.id.as_str(), e.activity.text.as_str()), ("w9", "好的"));
-    let second = vibevalley_runtime::rt::block_on(async { tokio::time::timeout(Duration::from_millis(500), live.recv()).await });
+    let second = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_millis(500), live.recv()).await });
     assert!(second.is_err());
-    vibevalley_runtime::rt::block_on(tr.close_async());
+    vibevalley_kit::rt::block_on(tr.close_async());
 }
 
 fn until<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
@@ -184,9 +184,9 @@ fn until<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
 fn a_sent_issue_is_logged_listed_and_watched() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..Config::under(dir.path())
@@ -194,9 +194,9 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call("issue.create", json!({ "title": "say hello", "repo": "farm", "agent": helper.id }))
         .data
@@ -204,7 +204,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let id = issue["id"].as_str().unwrap().to_string();
 
     let (sub, mut rows) = router.subscribe("issue.watch", json!({ "id": id })).unwrap();
-    let first: serde_json::Value = vibevalley_runtime::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), rows.recv()).await })
+    let first: serde_json::Value = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), rows.recv()).await })
         .unwrap()
         .unwrap();
     assert_eq!(first["kind"], "state");
@@ -212,7 +212,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
 
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "the session to rest with its run ended", || {
-        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
@@ -239,7 +239,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !(kinds.iter().any(|k| k == "history") && kinds.iter().any(|k| k == "state")) {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let row = vibevalley_runtime::rt::block_on(async { tokio::time::timeout(remaining, rows.recv()).await })
+        let row = vibevalley_kit::rt::block_on(async { tokio::time::timeout(remaining, rows.recv()).await })
             .ok()
             .flatten()
             .expect("the watch to show the session");
@@ -249,16 +249,16 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     router.unsubscribe(sub);
     let missing = router.subscribe("issue.watch", json!({ "id": "i999" }));
     assert_eq!(missing.err().unwrap().biz_code, vibevalley_protocol::BizCode::IssueNotFound.code());
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn session_telemetry_rolls_up_without_migrations() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..Config::under(dir.path())
@@ -266,9 +266,9 @@ fn session_telemetry_rolls_up_without_migrations() {
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call("issue.create", json!({ "title": "collect telemetry", "repo": "farm", "agent": helper.id }))
         .data
@@ -277,7 +277,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
 
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "the session to rest with its run ended", || {
-        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
@@ -292,7 +292,7 @@ fn session_telemetry_rolls_up_without_migrations() {
 
     // Append additional LlmUsage + LlmRetry + RunError events, then restart App to verify DB rollup with zero migrations.
     let tr = Trajectory::open(app.ctx().clone());
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         tr.prepare_async(&session.id).await;
         tr.with_log(&session.id, |j| {
             j.usage(
@@ -313,11 +313,11 @@ fn session_telemetry_rolls_up_without_migrations() {
         });
         tr.close_async().await;
     });
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 
-    let mut registry2 = vibevalley_runtime::oar::Registry::new();
-    registry2.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app2: App = vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry2 = vibevalley_oar::Registry::new();
+    registry2.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app2: App = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry2)),
         probe_runtimes: false,
         ..Config::under(dir.path())
@@ -337,16 +337,16 @@ fn session_telemetry_rolls_up_without_migrations() {
 
     let got = router2.call_as(Caller::User, "session.get", json!({ "id": session.id })).data.unwrap();
     assert_eq!(got["telemetry"], listed[0]["telemetry"]);
-    vibevalley_runtime::rt::block_on(app2.close());
+    vibevalley_kit::rt::block_on(app2.close());
 }
 
 #[test]
 fn session_compact_and_run_code_respect_runtime_capabilities() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_runtime::rt::block_on(create_app(Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..Config::under(dir.path())
@@ -355,9 +355,9 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
 
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
-    let helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     call("repo.create", json!({ "name": "farm" })).data.unwrap();
     let issue = call(
         "issue.create",
@@ -369,7 +369,7 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     call("issue.status.update", json!({ "id": id, "status": "todo" })).data.unwrap();
 
     let session = crate::support::wait_until_live(app.ctx(), Duration::from_secs(20), "scripted helper to finish", || {
-        let issues = vibevalley_runtime::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
+        let issues = vibevalley_kit::rt::block_on(app.test_internals().board.issues_async()).unwrap_or_default();
         let s = crate::support::board_sessions(app.test_internals().board)
             .into_iter()
             .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(id.as_str()))?;
@@ -387,7 +387,7 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let missing = call("session.compact", json!({ "id": "w404" }));
     assert_eq!(missing.biz_code, vibevalley_protocol::BizCode::SessionNotFound.code());
 
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[path = "session/subagent_progress.rs"]

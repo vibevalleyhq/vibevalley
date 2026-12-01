@@ -13,7 +13,7 @@ import {
   resolveVdpCargoBuildArgs,
   VdpWsClient,
   type VdpDriver,
-} from "./vdp-client.ts";
+} from "@vibevalley/vdp";
 
 describe("vdp-client", () => {
   it("builds only vibevalley-mac with shot feature for WS VDP runs", () => {

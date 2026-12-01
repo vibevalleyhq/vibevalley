@@ -23,7 +23,7 @@ fn file(home: &Path) -> Value {
 }
 
 fn app(home: &Path) -> App {
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    vibevalley_kit::rt::block_on(create_app(Config {
         home: home.to_path_buf(),
         work_root: home.join("work"),
         version: "test".into(),
@@ -71,16 +71,16 @@ fn a_key_saved_here_wins_over_the_configurations_and_only_its_end_is_shown() {
     assert_eq!(cleared["deepseekApiKey"], json!({ "source": "config", "hint": "…0000" }));
     assert!(file(dir.path()).get("deepseekApiKey").is_none());
     // Read again from the file.
-    let again = vibevalley_runtime::rt::block_on(Setting::open_async(config(dir.path())));
+    let again = vibevalley_kit::rt::block_on(Setting::open_async(config(dir.path())));
     assert_eq!(again.status().locale, vibevalley_protocol::Locale::En);
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn legacy_top_level_deepseek_key_folds_into_unified_providers_on_open() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("settings.json"), r#"{"deepseekApiKey":"sk-legacy-5678"}"#).unwrap();
-    let setting = vibevalley_runtime::rt::block_on(Setting::open_async(SettingConfig {
+    let setting = vibevalley_kit::rt::block_on(Setting::open_async(SettingConfig {
         home: dir.path().to_path_buf(),
         work_root: dir.path().join("work"),
         version: "test".into(),
@@ -102,7 +102,7 @@ fn nothing_is_saved_when_something_cannot_be_right() {
     assert!(!dir.path().join("settings.json").exists());
     let problem = call(&app, "setting.validate", json!({ "voice": { "persona": "  " } }));
     assert!(!problem["data"]["problem"].as_str().unwrap().is_empty());
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -119,13 +119,13 @@ fn the_voice_keeps_only_what_differs_from_its_defaults() {
     let reset = call(&app, "setting.update", json!({ "voice": before["voiceDefaults"] }))["data"].clone();
     assert_eq!(reset["voice"], reset["voiceDefaults"]);
     assert!(file(dir.path()).get("voice").is_none());
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn readiness_follows_moss_providers_and_hides_keys() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(config(dir.path())).await;
         let status = serde_json::to_value(setting.status()).unwrap();
         assert_eq!(status["readiness"]["live"], json!({ "ready": false, "missing": "mossAccount" }));
@@ -221,7 +221,7 @@ fn user_profile_persists_merges_and_clears_fields() {
     let refused = call(&app, "setting.update", json!({ "profile": { "displayName": too_long } }));
     assert_eq!(refused["bizCode"], 700007);
 
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
     let debug_cfg = format!("{:?}", cfg.github_token);
     assert!(!debug_cfg.contains("ghp_from_config_0000"), "Secret Debug must mask github_token");
 
-    let app = vibevalley_runtime::rt::block_on(create_app(cfg)).unwrap();
+    let app = vibevalley_kit::rt::block_on(create_app(cfg)).unwrap();
     let before = call(&app, "setting.get", Value::Null)["data"].clone();
     assert_eq!(before["githubToken"], json!({ "source": "config", "hint": "…0000" }));
     assert!(!before.to_string().contains("ghp_from_config"));
@@ -258,13 +258,13 @@ fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
     assert_eq!(cleared["githubToken"], json!({ "source": "config", "hint": "…0000" }));
     assert!(file(dir.path()).get("githubToken").is_none());
 
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn non_deepseek_chat_provider_unlocks_orchestrator_readiness_even_unbound() {
     let dir = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(SettingConfig {
             home: dir.path().to_path_buf(),
             work_root: dir.path().join("work"),

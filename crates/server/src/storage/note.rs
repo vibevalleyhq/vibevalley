@@ -187,7 +187,7 @@ fn is_safe_cover_file(file: &str) -> bool {
 }
 
 fn refused(text: impl Into<String>) -> ApiError {
-    ApiError::new(BizCode::NoteRefused, text.into())
+    crate::context::refused(BizCode::NoteRefused, text)
 }
 
 fn missing_note_or_file(title: &str, path: &str) -> ApiError {

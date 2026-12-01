@@ -36,7 +36,7 @@ fn with_isolated_home() -> (HomeGuard<'static>, tempfile::TempDir) {
 fn app(dir: &std::path::Path) -> App {
     let work = dir.join("work");
     std::fs::create_dir_all(work.join("repos")).unwrap();
-    vibevalley_runtime::rt::block_on(create_app(Config {
+    vibevalley_kit::rt::block_on(create_app(Config {
         work_root: work,
         probe_runtimes: false,
         tick_crons: false,
@@ -147,7 +147,7 @@ fn runtime_mcp_project_scoped_install_git_exclude_and_legacy_global_cleanup() {
     let bad_host = serde_json::to_value(started.router().call("runtime.mcp.install", json!({ "host": "unknown" }))).unwrap();
     assert_eq!(bad_host["bizCode"], 100001);
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }
 
 #[test]
@@ -257,5 +257,5 @@ fn runtime_mcp_server_crud_and_probe_populate_inventory_for_hosts() {
     assert_eq!(removed["bizCode"], 0, "{removed}");
     assert!(removed["data"]["servers"].as_array().unwrap().is_empty());
 
-    vibevalley_runtime::rt::block_on(started.close());
+    vibevalley_kit::rt::block_on(started.close());
 }

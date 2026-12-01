@@ -650,35 +650,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             speaker_notes,
             version,
             output,
-        } => match format {
-            NoteExportFormatArg::Html => {
-                let res = client
-                    .ask::<ops::NoteExportHtml>(&NoteExportHtmlRequest {
-                        id: note,
-                        version,
-                        preset: Some(preset.into()),
-                        include_speaker_notes: speaker_notes.then_some(true),
-                        print: None,
-                    })
-                    .await?;
-                if let Some(out_path) = output {
-                    let (bytes, _) = client.get_bytes(&res.url).await?;
-                    std::fs::write(&out_path, &bytes)
-                        .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
-                }
-                client.output.show(&res, |r| format!("{}  {}B", r.path, r.bytes));
-                Ok(())
-            }
-            NoteExportFormatArg::Md => {
-                let content = client.ask::<ops::NoteContentGet>(&NoteReadRequest { id: note, version }).await?;
-                if let Some(out_path) = output {
-                    std::fs::write(&out_path, content.content.as_bytes())
-                        .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
-                }
-                client.output.show(&content, |c| c.content.clone());
-                Ok(())
-            }
-        },
+        } => run_export(client, note, format, preset, speaker_notes, version, output).await,
         NoteAction::Create {
             title,
             note_type,
@@ -882,221 +854,277 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 .mutate::<ops::NoteCoverSet>("note cover", &request, |_| format!("updated cover {id}"))
                 .await
         }
-        NoteAction::Type(cmd) => match cmd.action {
-            NoteTypeAction::List => {
-                let types = client.ask::<ops::NoteTypeList>(&()).await?;
-                client.output.show(&types, |list| {
-                    list.iter()
-                        .map(|t| line(&[t.r#type.as_str(), &t.entry, &t.title]))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
-                Ok(())
-            }
-            NoteTypeAction::Read { note_type, reference } => {
-                let guide = client
-                    .ask::<ops::NoteTypeRead>(&NoteTypeReadRequest {
-                        r#type: note_type.into(),
-                        reference,
-                    })
-                    .await?;
-                client.output.show(&guide, |g| g.content.clone());
-                Ok(())
-            }
-        },
-        NoteAction::File(cmd) => match cmd.action {
-            NoteFileAction::List { note, prefix } => {
-                let listing = client.ask::<ops::NoteFileList>(&NoteFileListRequest { id: note, prefix }).await?;
-                client.output.show(&listing, |res| {
-                    res.files
-                        .iter()
-                        .map(|f| line(&[&f.path, &f.mime, &format!("{}B", f.size), &f.hash]))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
-                Ok(())
-            }
-            NoteFileAction::Get { note, path, version } => {
-                let file = client.ask::<ops::NoteFileGet>(&NoteFileGetRequest { id: note, path, version }).await?;
-                client.output.show(&file, |f| f.content.clone());
-                Ok(())
-            }
-            NoteFileAction::Write {
-                note,
-                path,
-                content,
-                encoding,
-                mime,
-                expected_hash,
-                origin,
-                summary,
-                announce,
-            } => {
-                let loaded = read_text_input(&content)?;
-                let request = NoteFileWriteRequest {
+        NoteAction::Type(cmd) => run_type(client, cmd).await,
+        NoteAction::File(cmd) => run_file(client, cmd).await,
+        NoteAction::Suggestion(cmd) => run_suggestion(client, cmd).await,
+        NoteAction::History(cmd) => run_history(client, cmd).await,
+    }
+}
+
+async fn run_export(
+    client: &Client,
+    note: String,
+    format: NoteExportFormatArg,
+    preset: NoteExportPresetArg,
+    speaker_notes: bool,
+    version: Option<i64>,
+    output: Option<PathBuf>,
+) -> Done {
+    match format {
+        NoteExportFormatArg::Html => {
+            let res = client
+                .ask::<ops::NoteExportHtml>(&NoteExportHtmlRequest {
                     id: note,
-                    files: vec![NoteFileWriteItem {
-                        path,
-                        content: loaded,
-                        encoding: encoding.map(Into::into),
-                        mime,
-                        expected_hash,
-                    }],
-                    origin,
-                    summary,
-                    announce: announce.then_some(true),
-                };
-                client.mutate::<ops::NoteFileWrite>("note file write", &request, write_text).await
+                    version,
+                    preset: Some(preset.into()),
+                    include_speaker_notes: speaker_notes.then_some(true),
+                    print: None,
+                })
+                .await?;
+            if let Some(out_path) = output {
+                let (bytes, _) = client.get_bytes(&res.url).await?;
+                std::fs::write(&out_path, &bytes)
+                    .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
             }
-            NoteFileAction::Batch {
-                note,
-                files,
-                origin,
-                summary,
-                announce,
-            } => {
-                let parsed: Vec<NoteFileWriteItem> = read_json_input(&files)?;
-                let request = NoteFileWriteRequest {
-                    id: note,
-                    files: parsed,
-                    origin,
-                    summary,
-                    announce: announce.then_some(true),
-                };
-                client.mutate::<ops::NoteFileWrite>("note file batch", &request, write_text).await
+            client.output.show(&res, |r| format!("{}  {}B", r.path, r.bytes));
+            Ok(())
+        }
+        NoteExportFormatArg::Md => {
+            let content = client.ask::<ops::NoteContentGet>(&NoteReadRequest { id: note, version }).await?;
+            if let Some(out_path) = output {
+                std::fs::write(&out_path, content.content.as_bytes())
+                    .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
             }
-            NoteFileAction::Delete { note, path, origin, summary } => {
-                let request = NoteFileDeleteRequest {
-                    id: note,
+            client.output.show(&content, |c| c.content.clone());
+            Ok(())
+        }
+    }
+}
+
+async fn run_type(client: &Client, cmd: NoteTypeCmd) -> Done {
+    match cmd.action {
+        NoteTypeAction::List => {
+            let types = client.ask::<ops::NoteTypeList>(&()).await?;
+            client.output.show(&types, |list| {
+                list.iter()
+                    .map(|t| line(&[t.r#type.as_str(), &t.entry, &t.title]))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+            Ok(())
+        }
+        NoteTypeAction::Read { note_type, reference } => {
+            let guide = client
+                .ask::<ops::NoteTypeRead>(&NoteTypeReadRequest {
+                    r#type: note_type.into(),
+                    reference,
+                })
+                .await?;
+            client.output.show(&guide, |g| g.content.clone());
+            Ok(())
+        }
+    }
+}
+
+async fn run_file(client: &Client, cmd: NoteFileCmd) -> Done {
+    match cmd.action {
+        NoteFileAction::List { note, prefix } => {
+            let listing = client.ask::<ops::NoteFileList>(&NoteFileListRequest { id: note, prefix }).await?;
+            client.output.show(&listing, |res| {
+                res.files
+                    .iter()
+                    .map(|f| line(&[&f.path, &f.mime, &format!("{}B", f.size), &f.hash]))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+            Ok(())
+        }
+        NoteFileAction::Get { note, path, version } => {
+            let file = client.ask::<ops::NoteFileGet>(&NoteFileGetRequest { id: note, path, version }).await?;
+            client.output.show(&file, |f| f.content.clone());
+            Ok(())
+        }
+        NoteFileAction::Write {
+            note,
+            path,
+            content,
+            encoding,
+            mime,
+            expected_hash,
+            origin,
+            summary,
+            announce,
+        } => {
+            let loaded = read_text_input(&content)?;
+            let request = NoteFileWriteRequest {
+                id: note,
+                files: vec![NoteFileWriteItem {
                     path,
-                    origin,
-                    summary,
-                };
-                client.mutate::<ops::NoteFileDelete>("note file delete", &request, delete_text).await
+                    content: loaded,
+                    encoding: encoding.map(Into::into),
+                    mime,
+                    expected_hash,
+                }],
+                origin,
+                summary,
+                announce: announce.then_some(true),
+            };
+            client.mutate::<ops::NoteFileWrite>("note file write", &request, write_text).await
+        }
+        NoteFileAction::Batch {
+            note,
+            files,
+            origin,
+            summary,
+            announce,
+        } => {
+            let parsed: Vec<NoteFileWriteItem> = read_json_input(&files)?;
+            let request = NoteFileWriteRequest {
+                id: note,
+                files: parsed,
+                origin,
+                summary,
+                announce: announce.then_some(true),
+            };
+            client.mutate::<ops::NoteFileWrite>("note file batch", &request, write_text).await
+        }
+        NoteFileAction::Delete { note, path, origin, summary } => {
+            let request = NoteFileDeleteRequest {
+                id: note,
+                path,
+                origin,
+                summary,
+            };
+            client.mutate::<ops::NoteFileDelete>("note file delete", &request, delete_text).await
+        }
+    }
+}
+
+async fn run_suggestion(client: &Client, cmd: NoteSuggestionCmd) -> Done {
+    match cmd.action {
+        NoteSuggestionAction::List { note } => {
+            let list = client.ask::<ops::NoteSuggestionList>(&NoteSuggestionListInput { id: note }).await?;
+            client
+                .output
+                .show(&list, |items| items.iter().map(suggestion_line).collect::<Vec<_>>().join("\n"));
+            Ok(())
+        }
+        NoteSuggestionAction::Create {
+            note,
+            path,
+            base_rev,
+            base_hash,
+            content,
+            patch,
+            target,
+            delete,
+            summary,
+        } => {
+            let content = content.as_deref().map(read_text_input).transpose()?;
+            let patch = patch.as_deref().map(read_text_input).transpose()?;
+            if content.is_none() && patch.is_none() && !delete {
+                return Err(Failure::usage("MissingArgument", "provide --content, --patch, or --delete"));
             }
-        },
-        NoteAction::Suggestion(cmd) => match cmd.action {
-            NoteSuggestionAction::List { note } => {
-                let list = client.ask::<ops::NoteSuggestionList>(&NoteSuggestionListInput { id: note }).await?;
-                client
-                    .output
-                    .show(&list, |items| items.iter().map(suggestion_line).collect::<Vec<_>>().join("\n"));
-                Ok(())
-            }
-            NoteSuggestionAction::Create {
-                note,
+            let request = NoteSuggestionCreateInput {
+                id: note,
                 path,
                 base_rev,
                 base_hash,
-                content,
-                patch,
-                target,
-                delete,
-                summary,
-            } => {
-                let content = content.as_deref().map(read_text_input).transpose()?;
-                let patch = patch.as_deref().map(read_text_input).transpose()?;
-                if content.is_none() && patch.is_none() && !delete {
-                    return Err(Failure::usage("MissingArgument", "provide --content, --patch, or --delete"));
-                }
-                let request = NoteSuggestionCreateInput {
-                    id: note,
-                    path,
-                    base_rev,
-                    base_hash,
-                    change: SuggestionChange {
-                        content,
-                        patch,
-                        target,
-                        delete: delete.then_some(true),
-                        summary,
+                change: SuggestionChange {
+                    content,
+                    patch,
+                    target,
+                    delete: delete.then_some(true),
+                    summary,
+                },
+                cursor_start: None,
+                cursor_end: None,
+                start_offset: None,
+                end_offset: None,
+            };
+            client
+                .mutate::<ops::NoteSuggestionCreate>("note suggestion create", &request, suggestion_line)
+                .await
+        }
+        NoteSuggestionAction::Accept { note, suggestion } => {
+            client
+                .mutate::<ops::NoteSuggestionAccept>("note suggestion accept", &NoteSuggestionAcceptInput { id: note, suggestion }, suggestion_line)
+                .await
+        }
+        NoteSuggestionAction::Reject { note, suggestion } => {
+            client
+                .mutate::<ops::NoteSuggestionReject>("note suggestion reject", &NoteSuggestionAcceptInput { id: note, suggestion }, suggestion_line)
+                .await
+        }
+    }
+}
+
+async fn run_history(client: &Client, cmd: NoteHistoryCmd) -> Done {
+    match cmd.action {
+        NoteHistoryAction::List { note, limit } => {
+            let entries = client.ask::<ops::NoteHistoryList>(&NoteHistoryListRequest { id: note, limit }).await?;
+            client.output.show(&entries, |list| {
+                list.iter()
+                    .map(|e| line(&[&e.frontiers, &e.origin, &e.author, e.summary.as_deref().unwrap_or("")]))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+            Ok(())
+        }
+        NoteHistoryAction::Preview { note, frontiers } => {
+            let preview = client
+                .ask::<ops::NoteHistoryPreview>(&NoteHistoryPreviewRequest { id: note, frontiers })
+                .await?;
+            client.output.show(&preview, |p| {
+                p.files
+                    .iter()
+                    .map(|f| line(&[&f.path, &f.mime, &format!("{}B", f.size)]))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+            Ok(())
+        }
+        NoteHistoryAction::Restore { note, frontiers, note_text } => {
+            client
+                .mutate::<ops::NoteHistoryRestore>(
+                    "note history restore",
+                    &NoteHistoryRestoreRequest {
+                        id: note,
+                        frontiers,
+                        note: note_text,
                     },
-                    cursor_start: None,
-                    cursor_end: None,
-                    start_offset: None,
-                    end_offset: None,
-                };
-                client
-                    .mutate::<ops::NoteSuggestionCreate>("note suggestion create", &request, suggestion_line)
-                    .await
-            }
-            NoteSuggestionAction::Accept { note, suggestion } => {
-                client
-                    .mutate::<ops::NoteSuggestionAccept>("note suggestion accept", &NoteSuggestionAcceptInput { id: note, suggestion }, suggestion_line)
-                    .await
-            }
-            NoteSuggestionAction::Reject { note, suggestion } => {
-                client
-                    .mutate::<ops::NoteSuggestionReject>("note suggestion reject", &NoteSuggestionAcceptInput { id: note, suggestion }, suggestion_line)
-                    .await
-            }
-        },
-        NoteAction::History(cmd) => match cmd.action {
-            NoteHistoryAction::List { note, limit } => {
-                let entries = client.ask::<ops::NoteHistoryList>(&NoteHistoryListRequest { id: note, limit }).await?;
-                client.output.show(&entries, |list| {
-                    list.iter()
-                        .map(|e| line(&[&e.frontiers, &e.origin, &e.author, e.summary.as_deref().unwrap_or("")]))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
-                Ok(())
-            }
-            NoteHistoryAction::Preview { note, frontiers } => {
-                let preview = client
-                    .ask::<ops::NoteHistoryPreview>(&NoteHistoryPreviewRequest { id: note, frontiers })
-                    .await?;
-                client.output.show(&preview, |p| {
-                    p.files
-                        .iter()
-                        .map(|f| line(&[&f.path, &f.mime, &format!("{}B", f.size)]))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
-                Ok(())
-            }
-            NoteHistoryAction::Restore { note, frontiers, note_text } => {
-                client
-                    .mutate::<ops::NoteHistoryRestore>(
-                        "note history restore",
-                        &NoteHistoryRestoreRequest {
-                            id: note,
-                            frontiers,
-                            note: note_text,
-                        },
-                        note_line,
-                    )
-                    .await
-            }
-            NoteHistoryAction::Fork {
-                note,
-                frontiers,
-                title,
-                channel,
-            } => {
-                client
-                    .mutate::<ops::NoteHistoryFork>(
-                        "note history fork",
-                        &NoteHistoryForkRequest {
-                            id: note,
-                            frontiers,
-                            title,
-                            channel,
-                        },
-                        note_line,
-                    )
-                    .await
-            }
-            NoteHistoryAction::UndoOrigin { note, origin } => {
-                client
-                    .mutate::<ops::NoteHistoryUndoOrigin>("note history undo-origin", &NoteHistoryUndoOriginRequest { id: note, origin }, note_line)
-                    .await
-            }
-            NoteHistoryAction::Compact { note } => {
-                client
-                    .mutate::<ops::NoteHistoryCompact>("note history compact", &NoteHistoryCompactRequest { id: note }, note_line)
-                    .await
-            }
-        },
+                    note_line,
+                )
+                .await
+        }
+        NoteHistoryAction::Fork {
+            note,
+            frontiers,
+            title,
+            channel,
+        } => {
+            client
+                .mutate::<ops::NoteHistoryFork>(
+                    "note history fork",
+                    &NoteHistoryForkRequest {
+                        id: note,
+                        frontiers,
+                        title,
+                        channel,
+                    },
+                    note_line,
+                )
+                .await
+        }
+        NoteHistoryAction::UndoOrigin { note, origin } => {
+            client
+                .mutate::<ops::NoteHistoryUndoOrigin>("note history undo-origin", &NoteHistoryUndoOriginRequest { id: note, origin }, note_line)
+                .await
+        }
+        NoteHistoryAction::Compact { note } => {
+            client
+                .mutate::<ops::NoteHistoryCompact>("note history compact", &NoteHistoryCompactRequest { id: note }, note_line)
+                .await
+        }
     }
 }

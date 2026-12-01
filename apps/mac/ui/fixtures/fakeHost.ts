@@ -3,6 +3,7 @@ import type { OpenOptions } from "nsh/test";
 
 import { SliceKindValues, type SliceBundle, type SliceKind, type HostAppletInstallPayload, type NoteAppletInfo } from "@vibevalley/protocol";
 
+import type { FixtureResponses } from "../infra/fixtures";
 import type { SliceMap } from "../infra/transport";
 
 type App = {
@@ -47,11 +48,11 @@ export interface FakeHost {
   end(app: App, name: string): Promise<void>;
 }
 
-export function fakeHost(fixture: { state: SliceBundle; responses: Record<string, unknown> }, params: Record<string, unknown> = {}): FakeHost {
+export function fakeHost(fixture: { state: SliceBundle; responses: FixtureResponses }, params: Record<string, unknown> = {}): FakeHost {
   const queue: [string, unknown][] = [];
   const calls: { op: string; payload: unknown }[] = [];
   const acts: { type: string; [key: string]: unknown }[] = [];
-  const responses: Record<string, unknown> = { ...fixture.responses };
+  const responses = new Map<string, unknown>(Object.entries(fixture.responses));
   let state: SliceBundle = fixture.state;
   const sliceRevs: Record<SliceKind, number> = { board: 0, sessions: 0, collab: 0, inbox: 0, ops: 0, farm: 0 };
   const watchedSlices = new Set<SliceKind>();
@@ -89,8 +90,8 @@ export function fakeHost(fixture: { state: SliceBundle; responses: Record<string
   };
   const answer = (op: string, payload: unknown): unknown => {
     if (op === "health") return { bizCode: 0, message: "ok", data: null };
-    const hasOverride = op in responses;
-    const r = hasOverride ? responses[op] : defaultHostAnswers[op];
+    const hasOverride = responses.has(op);
+    const r = hasOverride ? responses.get(op) : defaultHostAnswers[op];
     if (r === undefined) return { bizCode: 100005, message: `the fake server has no answer for ${op}` };
     const v = typeof r === "function" ? (r as (p: unknown) => unknown)(payload) : r;
     return v !== null && typeof v === "object" && "bizCode" in v ? v : { bizCode: 0, message: "ok", data: v };
@@ -171,7 +172,7 @@ export function fakeHost(fixture: { state: SliceBundle; responses: Record<string
       return acts;
     },
     respond: (op, value) => {
-      responses[op] = value;
+      responses.set(op, value);
     },
     defer: (op) => {
       deferredOps.add(op);

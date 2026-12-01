@@ -212,9 +212,9 @@ test("RemoteAccessPage: disabled -> enable -> pair/QR/copy -> revoke device -> d
   expect(app.count("id:remote-url-row")).toBe(0);
 });
 
-test("SettingsPage: legacy /settings/integrations/remote redirects, search words, nav entries, and action error banner", async () => {
+test("SettingsPage: /settings/remote search words, nav entries, and action error banner", async () => {
   setLocale("en");
-  const { app, fake } = await mountSettings("/settings/integrations/remote", (f) => {
+  const { app, fake } = await mountSettings("/settings/remote", (f) => {
     f.respond("remote.status", () => ({
       enabled: false,
       listening: false,

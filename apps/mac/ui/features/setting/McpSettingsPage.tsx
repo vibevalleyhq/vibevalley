@@ -1,10 +1,11 @@
-import { Clipboard, computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { McpHostId, McpHostInfo, McpInstallStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Checkbox } from "../../design/Checkbox";
+import { useCopy } from "../../design/copy";
 import { RuntimeIcon } from "../../design/domain/RuntimeIcon";
 import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
 import { Select } from "../../design/Field";
@@ -77,6 +78,7 @@ function McpHostRow(props: {
   onUninstall: (id: McpHostId) => void;
 }) {
   const detailsOpen = signal(false);
+  const { copy: copySnippet } = useCopy({ toast: t("web.setting.mcp.copiedSnippet") });
   const badge = computed(() => statusTagMeta(props.host.status));
   const snippet = computed(() => props.host.httpSnippet ?? "");
   const isInstalled = computed(() => props.host.status.kind === "installed");
@@ -175,12 +177,7 @@ function McpHostRow(props: {
                   size={14}
                   testid={`mcp-copy-${props.host.id}`}
                   label={t("web.setting.mcp.copySnippet")}
-                  onClick={() =>
-                    void Clipboard.writeText(snippet()).then(
-                      () => toast(t("web.setting.mcp.copiedSnippet")),
-                      () => undefined,
-                    )
-                  }
+                  onClick={() => copySnippet(snippet())}
                 />
               </View>
             </View>

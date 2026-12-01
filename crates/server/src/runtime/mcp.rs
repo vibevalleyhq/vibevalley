@@ -1,19 +1,19 @@
 //! `runtime.mcp.*` & `runtime.mcpServer.*` endpoints delegating host probing and
-//! configuration management strictly to OAR (`vibevalley_runtime::oar::mcp_install`).
+//! configuration management strictly to OAR (`vibevalley_oar::mcp_install`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use vibevalley_mcp::McpServerConfig;
+use vibevalley_oar::mcp_install::{
+    HostMcpConfig, HostMcpServer, HostMcpTransport, McpHostId as OarMcpHostId, McpHostReport, McpInstallError, McpInstallState, cleanup_legacy_global_mcp_host,
+    detect_legacy_global_mcp_hosts, host_mcp_config_path, install_project_mcp_host, list_host_mcp_servers, list_project_mcp_hosts, remove_host_mcp_server,
+    render_mcp_snippet, resolve_project_repo_root, set_host_mcp_server_enabled, uninstall_project_mcp_host, upsert_host_mcp_entry,
+};
 use vibevalley_protocol::home::default_port;
 use vibevalley_protocol::{
     ApiError, BizCode, McpHostId, McpHostInfo, McpInstallInput, McpInstallStatus, McpListInput, McpListResult, McpServerEntry, McpServerListInput,
     McpServerListResult, McpServerRemoveInput, McpServerSaveInput, McpServerToggleInput, McpServerTransportKind, McpUninstallInput,
-};
-use vibevalley_runtime::oar::mcp_install::{
-    HostMcpConfig, HostMcpServer, HostMcpTransport, McpHostId as OarMcpHostId, McpHostReport, McpInstallError, McpInstallState, cleanup_legacy_global_mcp_host,
-    detect_legacy_global_mcp_hosts, host_mcp_config_path, install_project_mcp_host, list_host_mcp_servers, list_project_mcp_hosts, remove_host_mcp_server,
-    render_mcp_snippet, resolve_project_repo_root, set_host_mcp_server_enabled, uninstall_project_mcp_host, upsert_host_mcp_entry,
 };
 
 use super::Runtime;

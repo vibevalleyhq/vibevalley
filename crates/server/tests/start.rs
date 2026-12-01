@@ -10,9 +10,9 @@ use vibevalley_protocol::Caller;
 fn a_repo_is_made_by_name_and_an_issue_names_it() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..vibevalley_server::Config::under(dir.path())
@@ -51,10 +51,10 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     // regression: with no agent, todo is a plain lane move, not a refused start.
     let tracked = call("issue.status.previewUpdate", json!({ "id": unassigned, "status": "todo" }));
     assert_eq!(tracked.biz_code, 0, "{}", tracked.message);
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();
-    let helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let assigned = call("issue.create", json!({ "title": "say hi", "repo": "farm", "agent": "小帮手" }));
     let assigned = assigned.data.unwrap_or_else(|| panic!("{}", assigned.message));
     assert_eq!(assigned["assignments"][0]["agent"], helper.id.as_str());
@@ -64,7 +64,7 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     assert!(does["does"][0].as_str().unwrap().contains("小帮手"), "{does}");
     let sent = call("issue.status.update", json!({ "id": id, "status": "todo" }));
     assert!(sent.data.is_some(), "{}", sent.message);
-    let issue = vibevalley_runtime::rt::block_on(app.test_internals().board.issue_async(&id)).unwrap().unwrap();
+    let issue = vibevalley_kit::rt::block_on(app.test_internals().board.issue_async(&id)).unwrap().unwrap();
     let session = crate::support::board_sessions(app.test_internals().board)
         .into_iter()
         .find(|s| Some(&s.id) == issue.latest_session_id())
@@ -100,15 +100,15 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
         call("repo.template.list", json!({ "id": "nope" })).biz_code,
         vibevalley_protocol::BizCode::RepoNotFound.code()
     );
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
 fn a_closed_farm_opens_again_in_the_same_process() {
     let dir = tempfile::tempdir().unwrap();
     let config = || {
-        let mut registry = vibevalley_runtime::oar::Registry::new();
-        registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
         vibevalley_server::Config {
             registry: Some(Arc::new(registry)),
             probe_runtimes: false,
@@ -117,14 +117,14 @@ fn a_closed_farm_opens_again_in_the_same_process() {
             ..vibevalley_server::Config::under(dir.path())
         }
     };
-    let first = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(config())).unwrap();
+    let first = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config())).unwrap();
     let made = first.router().call_as(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
     assert_eq!(made.biz_code, 0, "{}", made.message);
-    vibevalley_runtime::rt::block_on(first.close());
-    let second = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(config())).expect("the board's lock was let go");
+    vibevalley_kit::rt::block_on(first.close());
+    let second = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config())).expect("the board's lock was let go");
     let list = second.router().call_as(Caller::User, "issue.list", json!({})).data.unwrap();
     assert!(list.to_string().contains("kept across a reopen"), "{list}");
-    vibevalley_runtime::rt::block_on(second.close());
+    vibevalley_kit::rt::block_on(second.close());
 }
 
 #[test]
@@ -132,9 +132,9 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let work = dir.path().join("work");
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         home,
         work_root: work.clone(),
         version: "9.8.7-test".into(),
@@ -180,7 +180,7 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     );
 
     let weak = Arc::downgrade(app.router());
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
     drop(app);
     assert_eq!(weak.strong_count(), 0, "Router still held by strong Arc cycle after App::close + drop");
 }
@@ -188,9 +188,9 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
 #[test]
 fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         orchestrator_listens: false,
@@ -203,15 +203,15 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let repo = call("repo.create", json!({ "name": "handover-repo" }));
     assert_eq!(repo.biz_code, 0, "{}", repo.message);
 
-    let mut alpha = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     alpha.runtime = "scripted".into();
     alpha.name = "Alpha".into();
-    let alpha = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(alpha)).unwrap();
+    let alpha = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(alpha)).unwrap();
 
-    let mut beta = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     beta.runtime = "scripted".into();
     beta.name = "Beta".into();
-    let beta = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(beta)).unwrap();
+    let beta = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(beta)).unwrap();
 
     let created = call("issue.create", json!({ "title": "first title", "repo": "handover-repo", "agent": "Alpha" }))
         .data
@@ -259,7 +259,7 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     crate::support::wait_until_transition(app.ctx(), std::time::Duration::from_secs(10), "handover issue InReview", || {
         crate::support::board_issue(app.test_internals().board, &work_id).filter(|i| i.status == vibevalley_protocol::IssueStatus::InReview)
     });
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }
 
 #[test]
@@ -295,9 +295,9 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
             .success()
     );
 
-    let mut registry = vibevalley_runtime::oar::Registry::new();
-    registry.register(Arc::new(vibevalley_runtime::oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_runtime::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
+    let mut registry = vibevalley_oar::Registry::new();
+    registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
         registry: Some(Arc::new(registry)),
         probe_runtimes: false,
         ..vibevalley_server::Config::under(dir.path())
@@ -324,10 +324,10 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
     let activity = call("repo.activity.get", json!({ "id": "external-service" })).data.unwrap();
     assert_eq!(activity["total"], 1);
 
-    let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
+    let mut helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Helper".into();
-    let _helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
+    let _helper = vibevalley_kit::rt::block_on(app.test_internals().agent.profile.store.save_async(helper)).unwrap();
 
     let created = call(
         "issue.create",
@@ -348,5 +348,5 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
     assert_eq!(unmounted.biz_code, 0, "{}", unmounted.message);
     assert!(ext_repo.exists(), "unmounting must never delete user external folder");
 
-    vibevalley_runtime::rt::block_on(app.close());
+    vibevalley_kit::rt::block_on(app.close());
 }

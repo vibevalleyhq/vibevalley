@@ -11,22 +11,11 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
-use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, OpsSlice, SessionsSlice};
 use vibevalley_server::SliceSubscription;
 use vibevalley_server::gateway::api::{BoxFuture, GatewayPorts, refusal};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, LiveEvent, Server, SliceKind};
 
 type ReadyNotifier = Arc<Mutex<Option<watch::Sender<bool>>>>;
-
-/// Forwards the typed slice subscriptions to the attached server so the embedded
-/// router's zero-JSON feeds reach in-process consumers; `None` until attached.
-macro_rules! delegate_typed {
-    ($($name:ident: $ty:ty),* $(,)?) => {
-        $(fn $name(&self) -> Option<watch::Receiver<Arc<$ty>>> {
-            self.cell.get().and_then(|s| s.$name())
-        })*
-    };
-}
 
 #[derive(Clone)]
 pub struct LateServer {
@@ -107,39 +96,43 @@ impl LateServer {
         }
         late
     }
-}
 
-impl Server for LateServer {
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+    /// Forwards an async call immediately if attached, otherwise awaits startup readiness.
+    fn forward_when_ready<T, F, Fut, D>(self: Arc<Self>, call: F, fallback: D) -> BoxFuture<'static, T>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<dyn Server>) -> Fut + Send + 'static,
+        Fut: Future<Output = T> + Send + 'static,
+        D: FnOnce() -> T + Send + 'static,
+    {
         if let Some(inner) = self.cell.get() {
-            return Arc::clone(inner).call_with_async(ctx, op, payload);
+            return Box::pin(call(Arc::clone(inner)));
         }
         Box::pin(async move {
             let mut ready = self.ready.clone();
             let _ = ready.wait_for(|is_ready| *is_ready).await;
             match self.cell.get() {
-                Some(inner) => Arc::clone(inner).call_with_async(ctx, op, payload).await,
-                None => refusal(BizCode::ServiceUnavailable, "server unavailable before startup completed"),
+                Some(inner) => call(Arc::clone(inner)).await,
+                None => fallback(),
             }
         })
+    }
+}
+
+impl Server for LateServer {
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        self.forward_when_ready(
+            move |inner| inner.call_with_raw(ctx, op, payload),
+            || refusal(BizCode::ServiceUnavailable, "server unavailable before startup completed"),
+        )
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
         self.cell.get().map_or_else(|| Arc::<str>::from("null"), |s| s.slice_snapshot_json(slice))
     }
 
-    fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        if let Some(inner) = self.cell.get() {
-            return Arc::clone(inner).slice_snapshot_json_async(slice);
-        }
-        Box::pin(async move {
-            let mut ready = self.ready.clone();
-            let _ = ready.wait_for(|is_ready| *is_ready).await;
-            match self.cell.get() {
-                Some(inner) => Arc::clone(inner).slice_snapshot_json_async(slice).await,
-                None => Arc::<str>::from("null"),
-            }
-        })
+    fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
+        self.forward_when_ready(move |inner| inner.slice_snapshot_json_raw(slice), || Arc::<str>::from("null"))
     }
 
     fn ready_async(&self) -> Option<Pin<Box<dyn Future<Output = ()> + Send>>> {
@@ -156,27 +149,12 @@ impl Server for LateServer {
         self.cell.get().and_then(|s| s.subscribe_slice(slice))
     }
 
-    delegate_typed! {
-        subscribe_board_typed: BoardSlice,
-        subscribe_sessions_typed: SessionsSlice,
-        subscribe_collab_typed: CollabSlice,
-        subscribe_inbox_typed: InboxSlice,
-        subscribe_ops_typed: OpsSlice,
-        subscribe_farm_typed: FarmFrame,
+    fn subscribe_typed_raw(&self, slice: SliceKind) -> Option<Box<dyn std::any::Any + Send + Sync>> {
+        self.cell.get().and_then(|s| s.subscribe_typed_raw(slice))
     }
 
-    fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
-        if let Some(inner) = self.cell.get() {
-            return Arc::clone(inner).subscribe_slice_async(slice);
-        }
-        Box::pin(async move {
-            let mut ready = self.ready.clone();
-            let _ = ready.wait_for(|is_ready| *is_ready).await;
-            match self.cell.get() {
-                Some(inner) => Arc::clone(inner).subscribe_slice_async(slice).await,
-                None => None,
-            }
-        })
+    fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
+        self.forward_when_ready(move |inner| inner.subscribe_slice_raw(slice), || None)
     }
 
     fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
@@ -249,23 +227,17 @@ impl Server for LateServer {
         self.cell.get().and_then(|s| s.subscribe_live())
     }
 
-    fn subscribe_with_async(
+    #[allow(clippy::result_large_err)]
+    fn subscribe_with_raw(
         self: Arc<Self>,
         ctx: CallerContext,
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        if let Some(inner) = self.cell.get() {
-            return Arc::clone(inner).subscribe_with_async(ctx, name, payload);
-        }
-        Box::pin(async move {
-            let mut ready = self.ready.clone();
-            let _ = ready.wait_for(|is_ready| *is_ready).await;
-            match self.cell.get() {
-                Some(inner) => Arc::clone(inner).subscribe_with_async(ctx, name, payload).await,
-                None => Err(refusal(BizCode::ServiceUnavailable, "server unavailable before startup completed")),
-            }
-        })
+        self.forward_when_ready(
+            move |inner| inner.subscribe_with_raw(ctx, name, payload),
+            || Err(refusal(BizCode::ServiceUnavailable, "server unavailable before startup completed")),
+        )
     }
 
     fn unsubscribe(&self, id: u64) {
@@ -295,6 +267,7 @@ mod tests {
     use serde_json::json;
     use tokio::sync::Notify;
     use vibevalley_protocol::Issue;
+    use vibevalley_server::gateway::api::ServerExt;
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
     use vibevalley_server::gateway::bridge::{Bridge as BridgeHub, ClientIdentity, ClientKind, ClientRpc, Outlet};
 
@@ -389,8 +362,8 @@ mod tests {
     }
 
     impl Server for FastPathOnlyServer {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            Arc::clone(&self.inner).call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            Arc::clone(&self.inner).call_with_raw(ctx, op, payload)
         }
 
         fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -411,14 +384,14 @@ mod tests {
             rx
         }
 
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
             Box::pin(async move {
-                let res = Arc::clone(&self.inner).subscribe_with_async(ctx, name, payload).await;
+                let res = Arc::clone(&self.inner).subscribe_with_raw(ctx, name, payload).await;
                 self.on_subscribe.notify_waiters();
                 res
             })
@@ -491,14 +464,15 @@ mod tests {
 
     #[test]
     fn typed_slices_are_absent_before_attach_and_forwarded_after() {
+        use vibevalley_protocol::{BoardSlice, FarmFrame, SessionsSlice};
         let late = LateServer::new();
-        assert!(late.subscribe_board_typed().is_none());
-        assert!(late.subscribe_farm_typed().is_none());
+        assert!(late.subscribe_typed::<BoardSlice>().is_none());
+        assert!(late.subscribe_typed::<FarmFrame>().is_none());
         late.attach(Arc::new(FakeServer::from_bundle(empty_bundle(9))));
         vibevalley_kit::rt::block_on(async {
-            let board = late.subscribe_board_typed().expect("typed board after attach");
+            let board = late.subscribe_typed::<BoardSlice>().expect("typed board after attach");
             assert_eq!(board.borrow().seq, 9);
-            let sessions = late.subscribe_sessions_typed().expect("typed sessions after attach");
+            let sessions = late.subscribe_typed::<SessionsSlice>().expect("typed sessions after attach");
             assert_eq!(sessions.borrow().seq, 9);
         });
     }
@@ -570,8 +544,8 @@ mod tests {
     struct AsyncCallOnlyServer(Arc<FakeServer>);
 
     impl Server for AsyncCallOnlyServer {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-            Arc::clone(&self.0).call_with_async(ctx, op, payload)
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            Arc::clone(&self.0).call_with_raw(ctx, op, payload)
         }
 
         fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -582,13 +556,13 @@ mod tests {
             self.0.live()
         }
 
-        fn subscribe_with_async(
+        fn subscribe_with_raw(
             self: Arc<Self>,
             ctx: CallerContext,
             name: String,
             payload: Value,
         ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-            Arc::clone(&self.0).subscribe_with_async(ctx, name, payload)
+            Arc::clone(&self.0).subscribe_with_raw(ctx, name, payload)
         }
 
         fn unsubscribe(&self, id: u64) {
@@ -649,8 +623,8 @@ mod tests {
         }
 
         impl Server for MachineBusServer {
-            fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-                Arc::clone(&self.inner).call_with_async(ctx, op, payload)
+            fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+                Arc::clone(&self.inner).call_with_raw(ctx, op, payload)
             }
 
             fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -661,13 +635,13 @@ mod tests {
                 self.inner.live()
             }
 
-            fn subscribe_with_async(
+            fn subscribe_with_raw(
                 self: Arc<Self>,
                 ctx: CallerContext,
                 name: String,
                 payload: Value,
             ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-                Arc::clone(&self.inner).subscribe_with_async(ctx, name, payload)
+                Arc::clone(&self.inner).subscribe_with_raw(ctx, name, payload)
             }
 
             fn unsubscribe(&self, id: u64) {

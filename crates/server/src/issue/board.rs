@@ -16,12 +16,12 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_core::{Move, status_move};
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
+use vibevalley_oar::Registry;
 use vibevalley_protocol::{
     ActorRef, ApiError, AppliedIssue, Assignment, Attachment, BacklogTriageSuggestion, BizCode, Deliverable, DeliveryReceipt, HumanPause, HumanPauseSource,
     Issue, IssueCanceled, IssueConstraints, IssueMandate, IssueRelation, IssueStageKind as StageKind, IssueStatus, JsNumber, Landing, Outcome, Phase, Priority,
     PullRequestState, ResumeCondition, Run, RunTriggerKind, Session, SessionClose, SliceBundle, StuckReason,
 };
-use vibevalley_runtime::oar::Registry;
 
 use super::store::{BoardConfig, BoardError, IssueChange, IssueState, Opened, Result, find_issue};
 use super::types::{board_io, read_round};
@@ -233,9 +233,9 @@ pub trait IssueThreadPort: Send + Sync {
         issue_title: &'a str,
         words: &'a str,
         send_key: Option<&'a str>,
-    ) -> vibevalley_runtime::agent::durable::BoxFuture<'a, std::result::Result<(), String>>;
+    ) -> vibevalley_agent::durable::BoxFuture<'a, std::result::Result<(), String>>;
 
-    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_runtime::agent::durable::BoxFuture<'a, ()>;
+    fn seat_worker_caught_up<'a>(&'a self, issue_id: &'a str, session_id: &'a str, upto: i64) -> vibevalley_agent::durable::BoxFuture<'a, ()>;
 }
 
 /// Issue board domain service.
@@ -273,7 +273,7 @@ impl Drop for InFlightGuard<'_> {
 struct Heard(Weak<Board>);
 
 impl Rounds for Heard {
-    fn lookup_issue<'a>(&'a self, issue_id: &'a str) -> vibevalley_runtime::agent::durable::BoxFuture<'a, Option<Issue>> {
+    fn lookup_issue<'a>(&'a self, issue_id: &'a str) -> vibevalley_agent::durable::BoxFuture<'a, Option<Issue>> {
         let weak = self.0.clone();
         Box::pin(async move {
             let board = weak.upgrade()?;
@@ -281,7 +281,7 @@ impl Rounds for Heard {
         })
     }
 
-    fn round_ended(&self, end: RoundEnd) -> vibevalley_runtime::agent::durable::BoxFuture<'_, ()> {
+    fn round_ended(&self, end: RoundEnd) -> vibevalley_agent::durable::BoxFuture<'_, ()> {
         let weak = self.0.clone();
         Box::pin(async move {
             if let Some(board) = weak.upgrade() {
@@ -290,7 +290,7 @@ impl Rounds for Heard {
         })
     }
 
-    fn after(&self) -> vibevalley_runtime::agent::durable::BoxFuture<'_, ()> {
+    fn after(&self) -> vibevalley_agent::durable::BoxFuture<'_, ()> {
         let weak = self.0.clone();
         Box::pin(async move {
             if let Some(board) = weak.upgrade() {
@@ -347,7 +347,10 @@ impl Board {
         let state = Arc::new(IssueState::new(ctx.clone()));
         let triage_path = config.data_dir.join("triage.json");
         let triage_store: TriageStore = match tokio::fs::read_to_string(&triage_path).await {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|err| {
+                tracing::error!(path = %triage_path.display(), error = %err, "issue.board failed to decode triage.json");
+                TriageStore::default()
+            }),
             Err(_) => TriageStore::default(),
         };
         let board = Arc::new(Board {
@@ -592,7 +595,7 @@ impl Board {
         if issue.criteria.iter().all(|line| line.trim().is_empty()) {
             return Ok(None);
         }
-        let round = read_round(&issue, vibevalley_runtime::oar::StopReason::Completed, snap.report.as_ref(), candidate, &[]);
+        let round = read_round(&issue, vibevalley_oar::StopReason::Completed, snap.report.as_ref(), candidate, &[]);
         if round.outcome != Outcome::Completed || !round.questions.is_empty() {
             return Ok(None);
         }
@@ -624,10 +627,7 @@ impl Board {
             .await;
             return;
         }
-        let failed = matches!(
-            end.reason,
-            vibevalley_runtime::oar::StopReason::Error | vibevalley_runtime::oar::StopReason::MaxTurns
-        );
+        let failed = matches!(end.reason, vibevalley_oar::StopReason::Error | vibevalley_oar::StopReason::MaxTurns);
         let mut round = read_round(
             &issue,
             end.reason.clone(),
@@ -638,7 +638,7 @@ impl Board {
         if failed {
             let error_fact = end.failure.as_deref().map(str::trim).filter(|e| !e.is_empty()).or_else(|| {
                 end.report.as_ref().map(|_| match end.reason {
-                    vibevalley_runtime::oar::StopReason::MaxTurns => "达到最大轮次",
+                    vibevalley_oar::StopReason::MaxTurns => "达到最大轮次",
                     _ => "会话连接异常断开",
                 })
             });
@@ -755,10 +755,9 @@ impl Board {
                     return Err(BoardError::Other(format!("note {existing_id} not found")));
                 };
                 let summary = existing_note
-                    .preview_json
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<vibevalley_protocol::NotePreview>(raw).ok())
-                    .map(|p| vibevalley_core::note::summary_from_note_preview(&p))
+                    .preview
+                    .as_ref()
+                    .map(vibevalley_core::note::summary_from_note_preview)
                     .unwrap_or_default();
                 (existing_note.id, summary)
             } else {
@@ -1611,15 +1610,17 @@ impl Board {
     }
 
     async fn load_auto_review_async(&self, issue_id: &str) -> AutoReviewDoc {
-        self.ctx
-            .service
-            .issue
-            .get_auto_review(issue_id)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|raw| serde_json::from_str::<AutoReviewDoc>(&raw).ok())
-            .unwrap_or_default()
+        match self.ctx.service.issue.get_auto_review(issue_id).await {
+            Ok(Some(raw)) => serde_json::from_str::<AutoReviewDoc>(&raw).unwrap_or_else(|err| {
+                tracing::error!(issue_id, error = %err, "issue.board failed to decode auto_review state");
+                AutoReviewDoc::default()
+            }),
+            Ok(None) => AutoReviewDoc::default(),
+            Err(err) => {
+                tracing::error!(issue_id, error = %err, "issue.board failed to load auto_review state");
+                AutoReviewDoc::default()
+            }
+        }
     }
 
     async fn save_auto_review_async(&self, issue_id: &str, doc: &AutoReviewDoc) {
@@ -1981,11 +1982,7 @@ impl Board {
         Ok(())
     }
 
-    fn close_issue_for_locked_parent_async<'a>(
-        &'a self,
-        issue: &'a Issue,
-        why: IssueCanceled,
-    ) -> vibevalley_runtime::agent::durable::BoxFuture<'a, Result<()>> {
+    fn close_issue_for_locked_parent_async<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> vibevalley_agent::durable::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let children: Vec<Issue> = self
                 .issues_async()

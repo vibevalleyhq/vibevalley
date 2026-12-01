@@ -12,7 +12,9 @@ use sea_orm::{
 use vibevalley_protocol::{Attachment, MediaInput, MediaInputPhase, MediaInputRequest};
 
 use super::{MAX_SQL_BIND_PARAMS, with_write_tx};
+use crate::db::column::DbJson;
 use crate::db::entity::{attachment, channel_message, issue, media_input, media_input_pin, media_library_item};
+use crate::db::enums::DbMediaInputPhase;
 use crate::db::{Database, DbError, DbResult, Tx};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -36,24 +38,20 @@ fn attachment_from_model(row: attachment::Model) -> Attachment {
     }
 }
 
-fn media_input_from_model(row: media_input::Model, can_delete: bool) -> DbResult<MediaInput> {
-    let meta: MediaInputRequest = serde_json::from_str(&row.metadata).map_err(|e| DbError::custom(e.to_string()))?;
-    let phase = MediaInputPhase::ALL
-        .into_iter()
-        .find(|p| p.as_str() == row.phase)
-        .ok_or_else(|| DbError::custom(format!("unknown media_input phase `{}`", row.phase)))?;
-    Ok(MediaInput {
+fn media_input_from_model(row: media_input::Model, can_delete: bool) -> MediaInput {
+    let meta = row.metadata.into_inner();
+    MediaInput {
         id: row.id,
         kind: meta.kind,
         name: meta.name,
         mime: meta.mime,
         size: meta.size,
-        phase,
+        phase: row.phase.into(),
         hash: row.hash,
         created_at: row.created_at,
         expires_at: row.expires_at,
         can_delete,
-    })
+    }
 }
 
 async fn find_media_input_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<Option<MediaInput>> {
@@ -65,7 +63,7 @@ async fn find_media_input_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResu
         .one(conn)
         .await?
         .is_none();
-    media_input_from_model(row, free).map(Some)
+    Ok(Some(media_input_from_model(row, free)))
 }
 
 async fn list_media_inputs_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<MediaInput>> {
@@ -82,12 +80,13 @@ async fn list_media_inputs_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<Me
         .all(conn)
         .await?;
     let pinned: HashSet<String> = pins.into_iter().collect();
-    rows.into_iter()
+    Ok(rows
+        .into_iter()
         .map(|row| {
             let free = !pinned.contains(&row.id);
             media_input_from_model(row, free)
         })
-        .collect()
+        .collect())
 }
 
 async fn media_input_quota_impl<C: ConnectionTrait>(conn: &C) -> DbResult<MediaInputQuota> {
@@ -110,12 +109,11 @@ async fn media_input_quota_impl<C: ConnectionTrait>(conn: &C) -> DbResult<MediaI
 }
 
 async fn create_media_input_impl<C: ConnectionTrait>(conn: &C, id: &str, req: &MediaInputRequest, created_at: i64, expires_at: i64) -> DbResult<MediaInput> {
-    let metadata = serde_json::to_string(req).map_err(|e| DbError::custom(e.to_string()))?;
     media_input::ActiveModel {
         id: Set(id.to_owned()),
-        metadata: Set(metadata),
+        metadata: Set(DbJson(req.clone())),
         size: Set(req.size),
-        phase: Set(MediaInputPhase::Reserved.as_str().to_owned()),
+        phase: Set(DbMediaInputPhase::Reserved),
         hash: Set(None),
         created_at: Set(created_at),
         expires_at: Set(expires_at),
@@ -228,7 +226,7 @@ impl StorageService {
 
     pub(crate) async fn set_media_input_phase(&self, id: &str, phase: MediaInputPhase) -> DbResult<()> {
         Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(phase.as_str()))
+            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::from(phase)))
             .filter(media_input::Column::Id.eq(id))
             .exec(self.db.write_conn())
             .await?;
@@ -246,7 +244,7 @@ impl StorageService {
 
     pub(crate) async fn mark_media_input_ready(&self, id: &str, expires_at: i64) -> DbResult<()> {
         Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(MediaInputPhase::Ready.as_str()))
+            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::Ready))
             .col_expr(media_input::Column::ExpiresAt, Expr::value(expires_at))
             .filter(media_input::Column::Id.eq(id))
             .exec(self.db.write_conn())
@@ -257,8 +255,8 @@ impl StorageService {
     /// Marks any `uploading` inputs interrupted by a crash as `failed`.
     pub(crate) async fn fail_uploading_media_inputs(&self) -> DbResult<u64> {
         let res = Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(MediaInputPhase::Failed.as_str()))
-            .filter(media_input::Column::Phase.eq(MediaInputPhase::Uploading.as_str()))
+            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::Failed))
+            .filter(media_input::Column::Phase.eq(DbMediaInputPhase::Uploading))
             .exec(self.db.write_conn())
             .await?;
         Ok(res.rows_affected)
@@ -272,7 +270,7 @@ impl StorageService {
             .and_where(Expr::col((media_input_pin::Entity, media_input_pin::Column::InputId)).equals((media_input::Entity, media_input::Column::Id)))
             .to_owned();
         let res = Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(MediaInputPhase::Deleting.as_str()))
+            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::Deleting))
             .filter(media_input::Column::Id.eq(id))
             .filter(Expr::exists(pinned_subquery).not())
             .exec(self.db.write_conn())
@@ -298,7 +296,7 @@ impl StorageService {
             .filter(
                 Condition::any()
                     .add(media_input::Column::ExpiresAt.lte(now_ms))
-                    .add(media_input::Column::Phase.eq(MediaInputPhase::Deleting.as_str())),
+                    .add(media_input::Column::Phase.eq(DbMediaInputPhase::Deleting)),
             )
             .filter(Expr::exists(pinned_subquery).not())
             .into_tuple()

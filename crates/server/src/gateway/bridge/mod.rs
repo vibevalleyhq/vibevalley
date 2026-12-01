@@ -22,7 +22,7 @@ pub mod fake;
 
 pub use crate::gateway::api::{
     ApiError, BizCode, BridgeRpc, Caller, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, ClientRpc, Envelope, GatewayPorts, LiveEvent,
-    LiveVoiceLine, LiveVoicePort, Server, SharedLiveVoice, SliceKind, refusal,
+    LiveVoiceLine, LiveVoicePort, Server, ServerExt, SharedLiveVoice, SliceKind, refusal,
 };
 pub use bridge::{Bridge, Client, ClientSnapshot, Outlet};
 

@@ -8,7 +8,8 @@ use serde::Serialize;
 
 use crate::rust_scan::{
     LineIndex, RustPathRef as PathRef, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test, is_ident_char, is_snake_case_module_name,
-    normalize_posix_path, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, tokenize_rust, walk_matching_files,
+    normalize_posix_path, strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_ts_comments_keep_strings as strip_ts_comments,
+    tokenize_rust, walk_matching_files,
 };
 
 const USAGE: &str = "\
@@ -523,68 +524,6 @@ fn finalize_module_graph(
     }
 
     (modules, cycles, reverse_violations, sccs.len())
-}
-
-fn strip_ts_comments(source: &str) -> String {
-    let bytes = source.as_bytes();
-    let len = bytes.len();
-    let mut out = Vec::with_capacity(len);
-    let mut i = 0usize;
-
-    while i < len {
-        let ch = bytes[i];
-        let next = bytes.get(i + 1).copied();
-
-        if ch == b'/' && next == Some(b'/') {
-            out.push(b' ');
-            out.push(b' ');
-            i += 2;
-            while i < len && bytes[i] != b'\n' {
-                out.push(b' ');
-                i += 1;
-            }
-            continue;
-        }
-        if ch == b'/' && next == Some(b'*') {
-            out.push(b' ');
-            out.push(b' ');
-            i += 2;
-            while i < len {
-                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    out.push(b' ');
-                    out.push(b' ');
-                    i += 2;
-                    break;
-                }
-                out.push(if bytes[i] == b'\n' { b'\n' } else { b' ' });
-                i += 1;
-            }
-            continue;
-        }
-        if ch == b'"' || ch == b'\'' || ch == b'`' {
-            let quote = ch;
-            out.push(quote);
-            i += 1;
-            while i < len {
-                let b = bytes[i];
-                out.push(b);
-                i += 1;
-                if b == b'\\' && i < len {
-                    out.push(bytes[i]);
-                    i += 1;
-                    continue;
-                }
-                if b == quote {
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push(ch);
-        i += 1;
-    }
-
-    String::from_utf8(out).expect("TS comment stripper preserves valid UTF-8")
 }
 
 fn extract_ts_import_specifiers(source: &str) -> Vec<(usize, String)> {

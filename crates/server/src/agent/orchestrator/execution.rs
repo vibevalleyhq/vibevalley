@@ -7,19 +7,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use vibevalley_agent::core::engine::{BrainProvider, Request};
+use vibevalley_agent::core::pipeline::Transcript;
+use vibevalley_agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
+use vibevalley_agent::extensions::budget::BudgetExtension;
+use vibevalley_agent::extensions::codemode::CodeModeExtension;
+use vibevalley_agent::extensions::governance::{self, GovernanceExtension, Permissions};
+use vibevalley_agent::extensions::grader::{GraderExtension, OutcomeReview, ReviewProvider, ReviewRequest, Rubric};
+use vibevalley_agent::extensions::subagent::SubagentExtension;
+use vibevalley_agent::extensions::todo::TodoExtension;
+use vibevalley_agent::harness::{Harness, SharedExecution, generation_kind};
+use vibevalley_agent::{AgentEvent, Brain, BrainError, Message, TurnOutcome};
+use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, SessionApproval, SessionApprovalResolveInput};
-use vibevalley_runtime::BoxFuture;
-use vibevalley_runtime::agent::core::engine::{BrainProvider, Request};
-use vibevalley_runtime::agent::core::pipeline::Transcript;
-use vibevalley_runtime::agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
-use vibevalley_runtime::agent::extensions::budget::BudgetExtension;
-use vibevalley_runtime::agent::extensions::codemode::CodeModeExtension;
-use vibevalley_runtime::agent::extensions::governance::{self, GovernanceExtension, Permissions};
-use vibevalley_runtime::agent::extensions::grader::{GraderExtension, OutcomeReview, ReviewProvider, ReviewRequest, Rubric};
-use vibevalley_runtime::agent::extensions::subagent::SubagentExtension;
-use vibevalley_runtime::agent::extensions::todo::TodoExtension;
-use vibevalley_runtime::agent::harness::{Harness, SharedExecution, generation_kind};
-use vibevalley_runtime::agent::{AgentEvent, Brain, BrainError, Message, TurnOutcome};
 
 use super::state::Orchestrator;
 use super::types::Input;
@@ -434,7 +434,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn run_async(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_runtime::agent::Result<TurnOutcome> {
+    pub(super) async fn run_async(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_agent::Result<TurnOutcome> {
         let id = run.me_id().to_owned();
         let (send, mut events) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
         self.bound.listeners.lock().insert(id.clone(), send);
@@ -584,7 +584,10 @@ impl Execution {
                     for e in tx.entries_async(conv, 1).await? {
                         match e.kind.as_str() {
                             "pi.user" => {
-                                let payload = serde_json::from_value::<UserEntryPayload>(e.payload).unwrap_or_default();
+                                let payload = serde_json::from_value::<UserEntryPayload>(e.payload).map_err(|err| {
+                                    tracing::error!(seq = e.seq, error = %err, "failed to decode UserEntryPayload");
+                                    err
+                                })?;
                                 out.push(EvalEntry::TurnStarted { input: payload.text });
                             }
                             "pi.assistant" | "pi.tool_result" => {
@@ -597,7 +600,10 @@ impl Execution {
                                 out.extend(tr.messages().into_iter().map(EvalEntry::Message));
                             }
                             "pi.compaction" => {
-                                let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).unwrap_or_default();
+                                let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).map_err(|err| {
+                                    tracing::error!(seq = e.seq, error = %err, "failed to decode CompactionEntryPayload");
+                                    err
+                                })?;
                                 out.push(EvalEntry::Compacted { summary: payload.summary });
                             }
                             _ => (),
@@ -615,10 +621,15 @@ impl Execution {
             .read_with_async(conv, |tx, conv| {
                 Box::pin(async move {
                     let found = tx.visible_entries_async(conv).await?.into_iter().rev().find(|e| e.kind == "pi.compaction");
-                    Ok(found.map(|e| {
-                        let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).unwrap_or_default();
-                        (e.seq, payload.summary)
-                    }))
+                    found
+                        .map(|e| {
+                            let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).map_err(|err| {
+                                tracing::error!(seq = e.seq, error = %err, "failed to decode CompactionEntryPayload");
+                                err
+                            })?;
+                            Ok((e.seq, payload.summary))
+                        })
+                        .transpose()
                 })
             })
             .await

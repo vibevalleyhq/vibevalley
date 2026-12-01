@@ -37,8 +37,8 @@ fn eval_export_and_inspect_work_end_to_end_on_sqlite_and_jsonl() {
         assert_eq!((sub, help.code, help.out.contains("Examples:")), (sub, 0, true), "{}", help.out);
     }
 
-    vibevalley_runtime::rt::block_on(async {
-        let store = vibevalley_runtime::agent::durable::Store::open(&db_path).await.unwrap();
+    vibevalley_kit::rt::block_on(async {
+        let store = vibevalley_agent::durable::Store::open(&db_path).await.unwrap();
         store
             .write_async(|tx| {
                 Box::pin(async move {

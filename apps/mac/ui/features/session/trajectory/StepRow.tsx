@@ -1,18 +1,17 @@
-import { Clipboard, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { Scroll, Text, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionEvent } from "@vibevalley/protocol";
 
 import { ButtonLink } from "../../../design/Button";
+import { useCopy, useCopySlot } from "../../../design/copy";
 import { Icon } from "../../../design/Icon";
 import { Markdown } from "../../../design/Markdown";
 import { motionClass } from "../../../design/motion";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
-import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { singleLine } from "../../../infra/base/format";
-import { useTimeout } from "../../../infra/base/timer";
 import { fixHrefOf } from "../../../infra/readiness";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { collapsedStepSummary, collapsedSummaryText, farmToolText, secondsText } from "../runs";
@@ -187,23 +186,8 @@ function CopyStepButton(props: { testID: string; copied: boolean; label?: string
 }
 
 function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined; readableInput?: string | undefined }) {
-  const copiedSlot = signal<"input" | "output" | undefined>(undefined);
-  const resetCopy = useTimeout();
-  createEffect(
-    () => props.step.seq,
-    () => copiedSlot.set(undefined),
-    { defer: true },
-  );
-  const copyPayload = (slot: "input" | "output", value: string) => {
-    void Clipboard.writeText(value).then(
-      () => {
-        copiedSlot.set(slot);
-        resetCopy(() => copiedSlot.set(undefined), 1500);
-        toast(t("web.base.rich.copied"));
-      },
-      () => undefined,
-    );
-  };
+  const { copied: copiedSlot, copy: copyPayload, reset: resetCopied } = useCopySlot<"input" | "output">({ toast: true });
+  createEffect(() => props.step.seq, resetCopied, { defer: true });
   const input = () => props.readableInput ?? props.step.input?.trim() ?? "";
   const running = () => props.step.ok === undefined;
   const failed = () => props.step.ok === false;
@@ -270,24 +254,10 @@ function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined;
 }
 
 function ErrorDetail(props: { step: SessionEvent }) {
-  const copied = signal(false);
-  const resetCopy = useTimeout();
-  createEffect(
-    () => props.step.seq,
-    () => copied.set(false),
-    { defer: true },
-  );
+  const { copied, copy, reset: resetCopied } = useCopy({ toast: true });
+  createEffect(() => props.step.seq, resetCopied, { defer: true });
   const settingsHref = () => fixHrefOf(props.step.fix);
-  const copyRaw = () => {
-    void Clipboard.writeText(props.step.text).then(
-      () => {
-        copied.set(true);
-        resetCopy(() => copied.set(false), 1500);
-        toast(t("web.base.rich.copied"));
-      },
-      () => undefined,
-    );
-  };
+  const copyRaw = () => copy(props.step.text);
   return (
     <View testID="error-callout" class="gap-2 rounded-md border bg-bad-soft px-3 py-2.5" style={{ borderColor: mix("berry", 0.3) }}>
       <View class="flex-row items-start gap-2">
@@ -311,23 +281,11 @@ function ErrorDetail(props: { step: SessionEvent }) {
 }
 
 function BodyDetail(props: { step: SessionEvent; tag: string; body: string; durationMs: number | undefined }) {
-  const copied = signal(false);
-  const resetCopy = useTimeout();
-  createEffect(
-    () => props.step.seq,
-    () => copied.set(false),
-    { defer: true },
-  );
+  const { copied, copy, reset: resetCopied } = useCopy({ toast: true });
+  createEffect(() => props.step.seq, resetCopied, { defer: true });
   const copyBody = () => {
     if (!props.body) return;
-    void Clipboard.writeText(props.body).then(
-      () => {
-        copied.set(true);
-        resetCopy(() => copied.set(false), 1500);
-        toast(t("web.base.rich.copied"));
-      },
-      () => undefined,
-    );
+    copy(props.body);
   };
   const durationLabel = () => (props.durationMs !== undefined && props.durationMs >= 100 ? secondsText(props.durationMs) : undefined);
   return (

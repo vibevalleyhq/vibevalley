@@ -61,7 +61,7 @@ test("McpSettingsPage lists project-scoped hosts, installs with gitExclude, clea
   let hosts: McpHostInfo[] = makeHosts(REPO_A);
   let legacyGlobalHosts: McpHostId[] = ["claude", "codex"];
 
-  const fake = fakeHost(scenarios.typical, { route: "/settings/integrations/mcp", locale: "en" });
+  const fake = fakeHost(scenarios.typical, { route: "/settings/mcp", locale: "en" });
   fake.respond("repo.list", () => [
     {
       name: "alpha",

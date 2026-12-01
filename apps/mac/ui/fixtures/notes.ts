@@ -22,7 +22,10 @@ import type {
   NoteId,
   NoteTreeMoveRequest,
   NoteType,
+  OpInput,
 } from "@vibevalley/protocol";
+
+import type { FixtureResponses } from "../infra/fixtures";
 
 const min = 60_000;
 const now = Date.now();
@@ -475,19 +478,19 @@ const defaultFile: NoteFileContent =
   makeFile(id("art-plan"), "structure/doc.json", JSON.stringify({ version: 1, blocks: planDocBlocks }, null, 2));
 
 /** `{ op: data }`, a function of the call's payload where the answer depends on it. */
-export const responses: Record<string, unknown> = {
+export const responses = {
   "note.list": Object.assign(
-    (p: { issue?: string; channel?: string; noteType?: string; parentId?: string }) =>
+    (p: OpInput<"note.list">) =>
       notes.filter(
         (n) =>
-          (p?.issue === undefined || (issueNoteLinks[p.issue]?.includes(n.id) ?? false)) &&
-          (p?.channel === undefined || (channelNoteLinks[p.channel]?.includes(n.id) ?? false)) &&
-          (p?.noteType === undefined || n.noteType === p.noteType) &&
-          (p?.parentId === undefined || n.parentId === p.parentId),
+          (p.issue === undefined || (issueNoteLinks[p.issue]?.includes(n.id) ?? false)) &&
+          (p.channel === undefined || (channelNoteLinks[p.channel]?.includes(n.id) ?? false)) &&
+          (p.noteType === undefined || n.noteType === p.noteType) &&
+          (p.parentId === undefined || n.parentId === p.parentId),
       ),
     { toJSON: () => notes },
   ),
-  "note.get": Object.assign((p: unknown) => one(p) ?? missing, { toJSON: () => notes[0] }),
+  "note.get": Object.assign((p: OpInput<"note.get">) => one(p) ?? missing, { toJSON: () => notes[0] }),
   "note.content.get": Object.assign(
     (p: { id: string; version?: number }): NoteContent | typeof missing => {
       const n = one(p);
@@ -674,11 +677,11 @@ export const responses: Record<string, unknown> = {
   "note.update": notes[0],
   "note.delete": null,
   "note.cover.set": Object.assign(
-    (p: { id: string; seq: number; mime: string; width?: number; height?: number }) => ({
-      path: `/tmp/${p.id}-cover-${p.seq}.png`,
-      url: `/api/v1/note/${p.id}/cover?seq=${p.seq}`,
-      mime: p.mime,
-      seq: p.seq,
+    (p: OpInput<"note.cover.set">) => ({
+      path: `/tmp/${p.id}-cover-${p.seq ?? 1}.png`,
+      url: `/api/v1/note/${p.id}/cover?seq=${p.seq ?? 1}`,
+      mime: p.mime ?? "image/png",
+      seq: p.seq ?? 1,
       ...(p.width !== undefined ? { width: p.width } : {}),
       ...(p.height !== undefined ? { height: p.height } : {}),
       updatedAt: Date.now(),
@@ -707,4 +710,4 @@ export const responses: Record<string, unknown> = {
   "note.history.fork": { ...notes[0], id: id("art-forked"), title: "看板拖拽的方案（分支）" },
   "note.history.undoOrigin": notes[0],
   "note.history.compact": notes[0],
-};
+} satisfies FixtureResponses;

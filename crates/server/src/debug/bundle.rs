@@ -9,7 +9,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use super::redact::Redactor;
-use crate::context::now;
+use crate::context::{ApiResultExt as _, now};
 
 pub struct BundlePayloads {
     pub overview_json: String,
@@ -35,9 +35,7 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
 
     let mut prepared: Vec<(&str, Vec<u8>)> = Vec::with_capacity(raw_entries.len());
     for (name, raw_json) in raw_entries {
-        let bytes = redactor
-            .redact_json_pretty_bytes(&raw_json, &mut redacted_count)
-            .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
+        let bytes = redactor.redact_json_pretty_bytes(&raw_json, &mut redacted_count).map_internal()?;
         if let Some(reason) = redactor.contains_leak(&bytes) {
             return Err(ApiError::new(BizCode::InternalError, format!("redaction guard tripped on {name}: {reason}")));
         }
@@ -45,23 +43,17 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
     }
 
     let zip_entries: Vec<(&str, &[u8])> = prepared.iter().map(|(n, b)| (*n, b.as_slice())).collect();
-    let archive = write_zip_deflated(&zip_entries).map_err(|e| ApiError::new(BizCode::InternalError, format!("build debug bundle zip: {e}")))?;
+    let archive = write_zip_deflated(&zip_entries).internal_ctx("build debug bundle zip")?;
 
     let dir = home.join("debug-bundles");
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("create debug-bundles: {e}")))?;
+    tokio::fs::create_dir_all(&dir).await.internal_ctx("create debug-bundles")?;
     let stamp = now();
     let file_name = format!("debug-bundle-{stamp}.zip");
     let final_path = dir.join(&file_name);
     let tmp_path = dir.join(format!(".{file_name}.tmp"));
 
-    write_private_bytes_async(&tmp_path, &archive)
-        .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("write debug bundle: {e}")))?;
-    tokio::fs::rename(&tmp_path, &final_path)
-        .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, format!("finalize debug bundle: {e}")))?;
+    write_private_bytes_async(&tmp_path, &archive).await.internal_ctx("write debug bundle")?;
+    tokio::fs::rename(&tmp_path, &final_path).await.internal_ctx("finalize debug bundle")?;
 
     Ok(DebugBundleResult {
         path: final_path.to_string_lossy().into_owned(),

@@ -530,17 +530,6 @@
     "justNow": "刚刚",
     "reviewAfterFailedCheck": "核对修复后，再次完成工单以重跑检查"
   },
-  "shortcuts": {
-    "title": "键盘快捷键",
-    "new": "新建工单",
-    "next": "选中下一张",
-    "previous": "选中上一张",
-    "peek": "预览选中的工单",
-    "open": "打开选中的工单",
-    "status": "在详情里改状态",
-    "palette": "命令面板",
-    "help": "显示快捷键"
-  },
   "new": {
     "title": "新工单",
     "card": "新工单",

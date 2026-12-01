@@ -14,7 +14,7 @@ pub mod types;
 
 pub use library::{AddedBy, Library};
 pub use manager::{Maker, Manager};
-pub(in crate::note) use manager::{encode_manifest_title_if_needed, new_id, note_type_of, q, refused};
+pub(in crate::note) use manager::{encode_manifest_title_if_needed, new_id, q, refused};
 pub use media::{Media, MediaAnnouncement};
 
 pub(in crate::note) const NOTE_USER_ORIGIN: &str = "user";

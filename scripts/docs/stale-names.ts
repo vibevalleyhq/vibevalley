@@ -423,16 +423,16 @@ const userWords = (source: string) => source.startsWith("crates/i18n/locales/");
 const han = /\p{Script=Han}/u;
 
 function placeOf(ns: string): string {
-  if (ns === "shared") return "packages/protocol/src/rules/words.ts";
+  if (ns === "shared") return "packages/protocol/src/words.ts";
   if (ns === "cli") return "crates/cli/src/words.rs";
-  if (ns === "mac") return "apps/mac/src/words.rs";
+  if (ns === "desktop" || ns === "mac") return "apps/mac/src/words.rs";
   const [host, ...parts] = ns.split(".");
   if (host === "server") {
     return `crates/server/src/${[...parts, "words.rs"].join("/")}`;
   }
   if (host === "web" && parts.length > 0) {
     if (parts[0] === "shell") return "apps/mac/ui/workspace/words.ts";
-    if (parts[0] === "base") return "apps/mac/ui/infra/base/words.ts";
+    if (parts[0] === "base") return "apps/mac/ui/infra/words.ts";
     if (parts[0] === "ui") return `apps/mac/ui/design/${parts.slice(1).concat("words.ts").join("/")}`;
     const feature = `apps/mac/ui/features/${parts[0]}`;
     if (existsSync(resolve(root, feature))) return `${feature}/${parts.slice(1).concat("words.ts").join("/")}`;
@@ -459,6 +459,11 @@ export function staleNamesIn(source: string, text: string): string[] {
 }
 
 if (import.meta.main) {
+  for (const dir of [...DIRS, "crates/i18n/locales"]) {
+    if (!existsSync(resolve(root, dir))) {
+      throw new Error(`stale-names: expected directory does not exist: ${dir}`);
+    }
+  }
   const catalogs = globSync("crates/i18n/locales/*/*.json", { cwd: root }).toSorted();
   const files = [
     ...new Set(

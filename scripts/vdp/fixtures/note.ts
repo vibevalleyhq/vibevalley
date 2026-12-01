@@ -1,8 +1,7 @@
 import { deflateSync } from "node:zlib";
 
-import { z } from "zod";
+import type { VdpRpcTransport, VdpScenarioContext } from "@vibevalley/vdp";
 
-import type { VdpRpcTransport, VdpScenarioContext } from "../dsl.ts";
 import { seedWorkspaceCore } from "./workspace.ts";
 
 function crc32(buf: Uint8Array): number {
@@ -104,12 +103,6 @@ export function buildWalkthroughMockupPngDataUri(): string {
 
 const WALKTHROUGH_MOCKUP_PNG = buildWalkthroughMockupPngDataUri();
 
-const CreatedNoteSchema = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  seq: z.number().int().min(0),
-});
-
 const DAY_MS = 86_400_000;
 
 function isoDayOffset(baseMs: number, offsetDays: number): string {
@@ -158,137 +151,121 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
   const issue16Id = core.issueIds[15] ?? issue1Id;
   const issue18Id = core.issueIds[17] ?? issue11Id;
 
-  const childPage = await v.rpc(
-    "note.create",
-    {
-      title: "OAuth2 令牌轮换与接口限流设计规范",
-      noteType: "doc",
-      sortOrder: 20,
-      issue: issue2Id,
-      content: JSON.stringify(
-        {
-          version: 1,
-          blocks: [
-            { id: "c1", type: "heading", level: 1, text: "OAuth2 令牌轮换与接口限流设计规范" },
-            {
-              id: "c2",
-              type: "prose",
-              text: "统一通过租户粒度 `KeyLock` 串行化 Refresh Token 旋转流程，并在下游 Redis 不可用时平滑切换本地令牌桶。",
-            },
-            {
-              id: "c3",
-              type: "callout",
-              tone: "ok",
-              title: "性能与一致性基线",
-              text: "10 并发刷新同一租户仅触发 1 次上游换票请求；P99 响应稳定在 6.4ms 以内。",
-            },
-          ],
-        },
-        null,
-        2,
-      ),
-    },
-    CreatedNoteSchema,
-  );
+  const childPage = await v.rpc("note.create", {
+    title: "OAuth2 令牌轮换与接口限流设计规范",
+    noteType: "doc",
+    sortOrder: 20,
+    issue: issue2Id,
+    content: JSON.stringify(
+      {
+        version: 1,
+        blocks: [
+          { id: "c1", type: "heading", level: 1, text: "OAuth2 令牌轮换与接口限流设计规范" },
+          {
+            id: "c2",
+            type: "prose",
+            text: "统一通过租户粒度 `KeyLock` 串行化 Refresh Token 旋转流程，并在下游 Redis 不可用时平滑切换本地令牌桶。",
+          },
+          {
+            id: "c3",
+            type: "callout",
+            tone: "ok",
+            title: "性能与一致性基线",
+            text: "10 并发刷新同一租户仅触发 1 次上游换票请求；P99 响应稳定在 6.4ms 以内。",
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  });
 
-  const childMotionPage = await v.rpc(
-    "note.create",
-    {
-      title: "12 月新员工首周入职与开发环境配置清单",
-      noteType: "doc",
-      sortOrder: 22,
-      issue: issue11Id,
-      content: JSON.stringify(
-        {
-          version: 1,
-          blocks: [
-            { id: "m1", type: "heading", level: 1, text: "12 月新员工首周入职与开发环境配置清单" },
-            {
-              id: "m2",
-              type: "prose",
-              text: "面向 12 月 2 日报到的 6 位研发与产品新同学：入职当日上午由行政交付办公电脑、门禁卡与工位铭牌，下午由导师引导完成仓库拉取与本地启动。",
-            },
-            { id: "m3", type: "todo", checked: true, text: "签收 MacBook Pro 并校验 SSH Ed25519 密钥与 VPN 证书" },
-            { id: "m4", type: "todo", checked: false, text: "加入 GitHub 团队仓库并跑通 core-gateway 本地单测" },
-            { id: "m5", type: "todo", checked: false, text: "周五前在人事系统确认直属导师一对一首周总结" },
-          ],
-        },
-        null,
-        2,
-      ),
-    },
-    CreatedNoteSchema,
-  );
+  const childMotionPage = await v.rpc("note.create", {
+    title: "12 月新员工首周入职与开发环境配置清单",
+    noteType: "doc",
+    sortOrder: 22,
+    issue: issue11Id,
+    content: JSON.stringify(
+      {
+        version: 1,
+        blocks: [
+          { id: "m1", type: "heading", level: 1, text: "12 月新员工首周入职与开发环境配置清单" },
+          {
+            id: "m2",
+            type: "prose",
+            text: "面向 12 月 2 日报到的 6 位研发与产品新同学：入职当日上午由行政交付办公电脑、门禁卡与工位铭牌，下午由导师引导完成仓库拉取与本地启动。",
+          },
+          { id: "m3", type: "todo", checked: true, text: "签收 MacBook Pro 并校验 SSH Ed25519 密钥与 VPN 证书" },
+          { id: "m4", type: "todo", checked: false, text: "加入 GitHub 团队仓库并跑通 core-gateway 本地单测" },
+          { id: "m5", type: "todo", checked: false, text: "周五前在人事系统确认直属导师一对一首周总结" },
+        ],
+      },
+      null,
+      2,
+    ),
+  });
 
-  const childEmptyStatePage = await v.rpc(
-    "note.create",
-    {
-      title: "月度差旅报销、考勤折算与设备申领制度",
-      noteType: "doc",
-      sortOrder: 24,
-      issue: issue15Id,
-      content: JSON.stringify(
-        {
-          version: 1,
-          blocks: [
-            { id: "e1", type: "heading", level: 1, text: "月度差旅报销、考勤折算与设备申领制度" },
-            {
-              id: "e2",
-              type: "prose",
-              text: "每月 25 日 18:00 为当月报销单据与异常考勤核对截止时间；跨自然月连续休假优先抵扣加班调休余额，剩余天数按年假顺序核减。",
-            },
-            {
-              id: "e3",
-              type: "table",
-              headers: ["补贴类别", "一线城市上限", "审批要求"],
-              alignments: ["left", "right", "left"],
-              rows: [
-                ["差旅住宿", "650 元/晚", "需附酒店水单与行程审批单"],
-                ["外出餐补", "120 元/天", "随月度报销单统一核算"],
-                ["外设增补", "按工位配额", "行政资产台账登记序列号"],
-              ],
-            },
-          ],
-        },
-        null,
-        2,
-      ),
-    },
-    CreatedNoteSchema,
-  );
+  const childEmptyStatePage = await v.rpc("note.create", {
+    title: "月度差旅报销、考勤折算与设备申领制度",
+    noteType: "doc",
+    sortOrder: 24,
+    issue: issue15Id,
+    content: JSON.stringify(
+      {
+        version: 1,
+        blocks: [
+          { id: "e1", type: "heading", level: 1, text: "月度差旅报销、考勤折算与设备申领制度" },
+          {
+            id: "e2",
+            type: "prose",
+            text: "每月 25 日 18:00 为当月报销单据与异常考勤核对截止时间；跨自然月连续休假优先抵扣加班调休余额，剩余天数按年假顺序核减。",
+          },
+          {
+            id: "e3",
+            type: "table",
+            headers: ["补贴类别", "一线城市上限", "审批要求"],
+            alignments: ["left", "right", "left"],
+            rows: [
+              ["差旅住宿", "650 元/晚", "需附酒店水单与行程审批单"],
+              ["外出餐补", "120 元/天", "随月度报销单统一核算"],
+              ["外设增补", "按工位配额", "行政资产台账登记序列号"],
+            ],
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  });
 
-  const siblingChecklist = await v.rpc(
-    "note.create",
-    {
-      title: "本周版本封板与行政采购周会纪要",
-      noteType: "doc",
-      sortOrder: 60,
-      channel: core.channelId,
-      content: JSON.stringify(
-        {
-          version: 1,
-          blocks: [
-            { id: "s1", type: "heading", level: 1, text: "本周版本封板与行政采购周会纪要" },
-            {
-              id: "s_kpi",
-              type: "kpi",
-              items: [
-                { label: "研发交付率", value: "91.4%", delta: "+6.2%", tone: "ok" },
-                { label: "秋招 Offer 发出", value: "9 / 9 份", delta: "已完成", tone: "ok" },
-                { label: "11 月报销待复核", value: "42 笔", delta: "25 日截单", tone: "info" },
-              ],
-            },
-            { id: "s2", type: "todo", checked: true, text: "网关连接池与 WebSocket 断点恢复合入主干" },
-            { id: "s3", type: "todo", checked: true, text: "四楼研发工区 12 台 4K 显示器完成资产贴标验收" },
-            { id: "s4", type: "todo", checked: false, text: "macOS Alpha 公证流程与 CSV UTF-8 BOM 导出下周合入" },
-          ],
-        },
-        null,
-        2,
-      ),
-    },
-    CreatedNoteSchema,
-  );
+  const siblingChecklist = await v.rpc("note.create", {
+    title: "本周版本封板与行政采购周会纪要",
+    noteType: "doc",
+    sortOrder: 60,
+    channel: core.channelId,
+    content: JSON.stringify(
+      {
+        version: 1,
+        blocks: [
+          { id: "s1", type: "heading", level: 1, text: "本周版本封板与行政采购周会纪要" },
+          {
+            id: "s_kpi",
+            type: "kpi",
+            items: [
+              { label: "研发交付率", value: "91.4%", delta: "+6.2%", tone: "ok" },
+              { label: "秋招 Offer 发出", value: "9 / 9 份", delta: "已完成", tone: "ok" },
+              { label: "11 月报销待复核", value: "42 笔", delta: "25 日截单", tone: "info" },
+            ],
+          },
+          { id: "s2", type: "todo", checked: true, text: "网关连接池与 WebSocket 断点恢复合入主干" },
+          { id: "s3", type: "todo", checked: true, text: "四楼研发工区 12 台 4K 显示器完成资产贴标验收" },
+          { id: "s4", type: "todo", checked: false, text: "macOS Alpha 公证流程与 CSV UTF-8 BOM 导出下周合入" },
+        ],
+      },
+      null,
+      2,
+    ),
+  });
 
   const baseDoc = {
     version: 1,
@@ -588,17 +565,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const baseNote = await v.rpc(
-    "note.create",
-    {
-      title: "Q4 研发交付与人事行政重点事项台账",
-      noteType: "base",
-      sortOrder: 30,
-      issue: issue2Id,
-      content: JSON.stringify(baseDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const baseNote = await v.rpc("note.create", {
+    title: "Q4 研发交付与人事行政重点事项台账",
+    noteType: "base",
+    sortOrder: 30,
+    issue: issue2Id,
+    content: JSON.stringify(baseDoc, null, 2),
+  });
 
   const hrBaseDoc = {
     version: 1,
@@ -762,17 +735,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const hrBaseNote = await v.rpc(
-    "note.create",
-    {
-      title: "2026 秋招候选人面试与 Offer 审批库",
-      noteType: "base",
-      sortOrder: 32,
-      issue: issue11Id,
-      content: JSON.stringify(hrBaseDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const hrBaseNote = await v.rpc("note.create", {
+    title: "2026 秋招候选人面试与 Offer 审批库",
+    noteType: "base",
+    sortOrder: 32,
+    issue: issue11Id,
+    content: JSON.stringify(hrBaseDoc, null, 2),
+  });
 
   const whiteboardDoc = {
     version: 1,
@@ -927,16 +896,12 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     },
   };
 
-  const canvasNote = await v.rpc(
-    "note.create",
-    {
-      title: "网关高并发鉴权与主从容灾架构白板",
-      noteType: "canvas",
-      sortOrder: 40,
-      content: JSON.stringify(whiteboardDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const canvasNote = await v.rpc("note.create", {
+    title: "网关高并发鉴权与主从容灾架构白板",
+    noteType: "canvas",
+    sortOrder: 40,
+    content: JSON.stringify(whiteboardDoc, null, 2),
+  });
 
   const hrWhiteboardDoc = {
     version: 1,
@@ -1066,16 +1031,12 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     },
   };
 
-  const hrCanvasNote = await v.rpc(
-    "note.create",
-    {
-      title: "2026 秋招审批与 12 月新员工入职全流程白板",
-      noteType: "canvas",
-      sortOrder: 42,
-      content: JSON.stringify(hrWhiteboardDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const hrCanvasNote = await v.rpc("note.create", {
+    title: "2026 秋招审批与 12 月新员工入职全流程白板",
+    noteType: "canvas",
+    sortOrder: 42,
+    content: JSON.stringify(hrWhiteboardDoc, null, 2),
+  });
 
   const mediaDoc = {
     version: 1,
@@ -1158,17 +1119,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const mediaNote = await v.rpc(
-    "note.create",
-    {
-      title: "跨部门周会实录：网关压测与入职排期",
-      noteType: "media",
-      sortOrder: 50,
-      issue: issue2Id,
-      content: JSON.stringify(mediaDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const mediaNote = await v.rpc("note.create", {
+    title: "跨部门周会实录：网关压测与入职排期",
+    noteType: "media",
+    sortOrder: 50,
+    issue: issue2Id,
+    content: JSON.stringify(mediaDoc, null, 2),
+  });
 
   const mainDoc = {
     version: 1,
@@ -1434,17 +1391,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const docNote = await v.rpc(
-    "note.create",
-    {
-      title: "研发与人事协同总纲：网关高可用与 Q4 入职",
-      noteType: "doc",
-      sortOrder: 10,
-      issue: issue2Id,
-      content: JSON.stringify(mainDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const docNote = await v.rpc("note.create", {
+    title: "研发与人事协同总纲：网关高可用与 Q4 入职",
+    noteType: "doc",
+    sortOrder: 10,
+    issue: issue2Id,
+    content: JSON.stringify(mainDoc, null, 2),
+  });
 
   await v.rpc("note.cover.set", {
     id: docNote.id,
@@ -1457,33 +1410,29 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
   await v.rpc("note.tree.move", { id: childMotionPage.id, parentId: docNote.id, sortOrder: 20 });
   await v.rpc("note.tree.move", { id: childEmptyStatePage.id, parentId: docNote.id, sortOrder: 30 });
 
-  const perfDoc = await v.rpc(
-    "note.create",
-    {
-      title: "2026 年度 360 绩效互评与晋升答辩指引",
-      noteType: "doc",
-      sortOrder: 55,
-      issue: issue18Id,
-      content: JSON.stringify(
-        {
-          version: 1,
-          blocks: [
-            { id: "pf_h1", type: "heading", level: 1, text: "2026 年度 360 绩效互评与晋升答辩指引" },
-            {
-              id: "pf_p1",
-              type: "prose",
-              text: "请各位研发与职能同事在 12 月 5 日前完成 3–5 位协作方互评提名；申请 P7/T4 及以上晋升的同事同步提交年度代表项目复盘。",
-            },
-            { id: "pf_t1", type: "todo", checked: true, text: "12 月 5 日：开启互评提名与自评草稿提交" },
-            { id: "pf_t2", type: "todo", checked: false, text: "12 月 18 日：直属主管绩效一对一面谈" },
-          ],
-        },
-        null,
-        2,
-      ),
-    },
-    CreatedNoteSchema,
-  );
+  const perfDoc = await v.rpc("note.create", {
+    title: "2026 年度 360 绩效互评与晋升答辩指引",
+    noteType: "doc",
+    sortOrder: 55,
+    issue: issue18Id,
+    content: JSON.stringify(
+      {
+        version: 1,
+        blocks: [
+          { id: "pf_h1", type: "heading", level: 1, text: "2026 年度 360 绩效互评与晋升答辩指引" },
+          {
+            id: "pf_p1",
+            type: "prose",
+            text: "请各位研发与职能同事在 12 月 5 日前完成 3–5 位协作方互评提名；申请 P7/T4 及以上晋升的同事同步提交年度代表项目复盘。",
+          },
+          { id: "pf_t1", type: "todo", checked: true, text: "12 月 5 日：开启互评提名与自评草稿提交" },
+          { id: "pf_t2", type: "todo", checked: false, text: "12 月 18 日：直属主管绩效一对一面谈" },
+        ],
+      },
+      null,
+      2,
+    ),
+  });
 
   void siblingChecklist;
   void perfDoc;
@@ -1575,17 +1524,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const reviewBaseNote = await v.rpc(
-    "note.create",
-    {
-      title: "控制台审批台走查清单 Base",
-      noteType: "base",
-      sortOrder: 35,
-      issue: issue2Id,
-      content: JSON.stringify(reviewBaseDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const reviewBaseNote = await v.rpc("note.create", {
+    title: "控制台审批台走查清单 Base",
+    noteType: "base",
+    sortOrder: 35,
+    issue: issue2Id,
+    content: JSON.stringify(reviewBaseDoc, null, 2),
+  });
 
   const reviewWalkthroughDoc = {
     version: 1,
@@ -1650,17 +1595,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const reviewDocNote = await v.rpc(
-    "note.create",
-    {
-      title: "控制台审批台视觉标注评审",
-      noteType: "doc",
-      sortOrder: 15,
-      issue: issue2Id,
-      content: JSON.stringify(reviewWalkthroughDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const reviewDocNote = await v.rpc("note.create", {
+    title: "控制台审批台视觉标注评审",
+    noteType: "doc",
+    sortOrder: 15,
+    issue: issue2Id,
+    content: JSON.stringify(reviewWalkthroughDoc, null, 2),
+  });
 
   const suggestedDoc = {
     ...mainDoc,
@@ -1724,17 +1665,13 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
     ],
   };
 
-  const showcaseDocNote = await v.rpc(
-    "note.create",
-    {
-      title: "Doc 原语双主题回归样板",
-      noteType: "doc",
-      sortOrder: 12,
-      issue: issue2Id,
-      content: JSON.stringify(showcaseDoc, null, 2),
-    },
-    CreatedNoteSchema,
-  );
+  const showcaseDocNote = await v.rpc("note.create", {
+    title: "Doc 原语双主题回归样板",
+    noteType: "doc",
+    sortOrder: 12,
+    issue: issue2Id,
+    content: JSON.stringify(showcaseDoc, null, 2),
+  });
 
   return {
     issueIds: core.issueIds,

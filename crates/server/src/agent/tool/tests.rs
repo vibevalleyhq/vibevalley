@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::json;
+use vibevalley_oar::Registry;
+use vibevalley_oar::scripted::ScriptedRuntime;
 use vibevalley_protocol::{
     ActorKind, Agent, AgentRole, Build, CronRequest, CronWhen, CronWhenEvery, CronWhenOnce, ExecutionPolicy, Head, Look, MandateStrength, PersonaMode, Session,
     SessionController, Toolset,
 };
-use vibevalley_runtime::oar::Registry;
-use vibevalley_runtime::oar::scripted::ScriptedRuntime;
 
 use super::dispatch::parse_args;
 use super::toolset::{Role, allows, can_role, toolset_of};

@@ -204,7 +204,7 @@ fn an_unconfigured_connection_is_saved_without_a_default() {
 #[test]
 fn updates_keep_the_key_and_follow_revisions() {
     let home = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),
@@ -261,7 +261,7 @@ fn updates_keep_the_key_and_follow_revisions() {
 #[test]
 fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_policies() {
     let home = tempfile::tempdir().unwrap();
-    vibevalley_runtime::rt::block_on(async {
+    vibevalley_kit::rt::block_on(async {
         let setting = Setting::open_async(SettingConfig {
             home: home.path().into(),
             work_root: home.path().into(),

@@ -390,6 +390,8 @@ export default defineConfig({
           "vibevalley/nsh-no-direct-storage-in-event": "error",
           "vibevalley/nsh-keymap-no-text-signal": "error",
           "vibevalley/tooltip-repeats-label": "error",
+          "vibevalley/vdp-anchor-no-onpress": "error",
+          "vibevalley/vdp-anchor-no-duplicate-testid": "error",
         },
       },
       {

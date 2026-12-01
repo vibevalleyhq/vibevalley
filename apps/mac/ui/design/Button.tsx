@@ -1,7 +1,7 @@
 // nsh's text styles do not come down from a View, so the words are a Text of their own in the tone's ink.
 import { Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
-import { followDesignHref, useDesignHost } from "./host";
+import { followDesignHref, useDesignHost, useDesignProbe } from "./host";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { motionClass } from "./motion";
@@ -141,8 +141,25 @@ export function ButtonLink(props: {
   const designHost = useDesignHost();
   const tone = () => props.tone ?? "plain";
   const compact = () => props.size === "compact";
+  let linkRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testID,
+    () => ({
+      role: "link",
+      text: () => (typeof props.children === "string" || typeof props.children === "number" ? String(props.children) : props.accessibilityLabel),
+      getRef: () => linkRef,
+      onPress: () => followDesignHref(designHost, props.href),
+    }),
+  );
   return (
     <View
+      ref={
+        probed
+          ? (el) => {
+              linkRef = el;
+            }
+          : undefined
+      }
       role="link"
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}

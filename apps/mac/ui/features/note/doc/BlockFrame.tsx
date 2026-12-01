@@ -1,5 +1,6 @@
-import { Text, View, type JSX } from "nsh";
+import { Text, View, type JSX, type ViewRef } from "nsh";
 
+import { useDesignProbe } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 
@@ -30,8 +31,27 @@ export function BlockFrame(props: {
   readonly flush?: boolean | undefined;
   readonly children?: JSX.Element;
 }) {
+  let frameRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testID,
+    () => ({
+      role: "figure",
+      text: () => props.title,
+      getRef: () => frameRef,
+    }),
+  );
   return (
-    <View testID={props.testID} class="group relative min-w-0 overflow-hidden rounded-lg border border-line">
+    <View
+      ref={
+        probed
+          ? (el) => {
+              frameRef = el;
+            }
+          : undefined
+      }
+      testID={props.testID}
+      class="group relative min-w-0 overflow-hidden rounded-lg border border-line"
+    >
       <View class="min-h-8 min-w-0 flex-row items-center gap-2 px-3 py-1">
         <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="muted" />}</If>
         <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{props.title}</Text>

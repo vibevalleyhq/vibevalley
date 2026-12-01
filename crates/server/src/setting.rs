@@ -9,14 +9,12 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use vibevalley_agent::{OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     ApiError, BizCode, Feature, KeySource, KeyStatus, LitFalse, LitTrue, Locale, MemorySource, MemorySourceKind, Missing, ModelCapability, ProviderBinding,
     ProviderConnection, ProviderConnectionAdapter, ProviderModel, ProviderScene, ProviderScenePolicy, ProviderStatus, ProviderVerification, Readiness,
     SettingsStatus, SettingsUpdate, SettingsUpdateVoice, SpacePaths, UserProfile, Validation, VoiceSettings, WebSearchConfig, WebSearchEngine,
-};
-use vibevalley_runtime::agent::{
-    OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price,
 };
 
 pub const MOSS: &str = "https://api.mosi.cn/v1";

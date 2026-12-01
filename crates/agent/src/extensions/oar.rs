@@ -1264,7 +1264,7 @@ mod tests {
         let mut reg = Registry::new();
         reg.register(Arc::new(ScriptedRuntime::demo()));
 
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let harness = Harness::from_store(store.clone(), Arc::new(WorkersOnly));
         harness.register_extension(Arc::new(OarExtension::new(
             Arc::new(reg),
@@ -1380,7 +1380,7 @@ mod tests {
             })),
         )));
 
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let harness = Harness::from_store(store.clone(), Arc::new(WorkersOnly));
         harness.register_extension(Arc::new(OarExtension::new(Arc::new(reg), OarPolicy::default())));
         harness.recover().await?;
@@ -1451,7 +1451,7 @@ mod tests {
             })),
         )));
 
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let ext = Arc::new(OarExtension::new(Arc::new(reg), OarPolicy::default()));
         let harness = Harness::from_store(store.clone(), Arc::new(WorkersOnly));
         harness.register_extension(ext.clone());
@@ -1576,7 +1576,7 @@ mod tests {
             .await
             .unwrap();
 
-        let store = Store::memory()?;
+        let store = Store::sqlite_memory().await?;
         let ext = OarExtension::new(Arc::new(reg), OarPolicy::default());
         let harness = Harness::from_store(store.clone(), Arc::new(WorkersOnly));
         harness.register_extension(Arc::new(ext.clone()));

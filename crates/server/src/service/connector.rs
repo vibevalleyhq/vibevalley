@@ -10,6 +10,7 @@ use vibevalley_protocol::ConnectorID;
 
 use super::{batch_chunk_rows, with_write_tx};
 use crate::db::entity::{connector_account, connector_inbound, connector_outbox};
+use crate::db::enums::DbConnectorOutboxState;
 use crate::db::{Database, DbResult};
 
 const CONNECTOR_INBOUND_BATCH_ROWS: usize = batch_chunk_rows(9);
@@ -71,10 +72,10 @@ async fn forget_impl<C: ConnectionTrait>(db: &C, id: ConnectorID, retired: &str)
         .exec(db)
         .await?;
     Update::many(connector_outbox::Entity)
-        .col_expr(connector_outbox::Column::State, Expr::value("dropped"))
+        .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Dropped))
         .col_expr(connector_outbox::Column::Error, Expr::value(Some(retired.to_owned())))
         .filter(connector_outbox::Column::Connector.eq(id.as_str()))
-        .filter(connector_outbox::Column::State.eq("pending"))
+        .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
         .exec(db)
         .await?;
     Ok(())
@@ -294,7 +295,7 @@ impl ConnectorService {
                 let existing = connector_outbox::Entity::find()
                     .filter(connector_outbox::Column::Connector.eq(id.as_str()))
                     .filter(connector_outbox::Column::MessageId.eq(message))
-                    .filter(connector_outbox::Column::State.ne("dropped"))
+                    .filter(connector_outbox::Column::State.ne(DbConnectorOutboxState::Dropped))
                     .count(tx)
                     .await?;
                 if existing > 0 {
@@ -306,7 +307,7 @@ impl ConnectorService {
                     connector: Set(id.as_str().to_owned()),
                     message_id: Set(message.to_owned()),
                     body: Set(piece.clone()),
-                    state: Set("pending".to_owned()),
+                    state: Set(DbConnectorOutboxState::Pending),
                     ext_id: Set(None),
                     error: Set(None),
                     created_at: Set(at),
@@ -333,7 +334,7 @@ impl ConnectorService {
     pub(crate) async fn pending_outgoing(&self, id: ConnectorID) -> DbResult<Vec<ConnectorOutgoingRow>> {
         let rows = connector_outbox::Entity::find()
             .filter(connector_outbox::Column::Connector.eq(id.as_str()))
-            .filter(connector_outbox::Column::State.eq("pending"))
+            .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
             .order_by_asc(connector_outbox::Column::Seq)
             .all(self.db.read_conn())
             .await?;
@@ -350,7 +351,7 @@ impl ConnectorService {
     pub(crate) async fn count_pending(&self, id: ConnectorID) -> DbResult<i64> {
         let count = connector_outbox::Entity::find()
             .filter(connector_outbox::Column::Connector.eq(id.as_str()))
-            .filter(connector_outbox::Column::State.eq("pending"))
+            .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
             .count(self.db.read_conn())
             .await?;
         Ok(count as i64)
@@ -358,10 +359,10 @@ impl ConnectorService {
 
     pub(crate) async fn withdraw(&self, message: &str) -> DbResult<()> {
         Update::many(connector_outbox::Entity)
-            .col_expr(connector_outbox::Column::State, Expr::value("dropped"))
+            .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Dropped))
             .col_expr(connector_outbox::Column::Error, Expr::value("withdrawn"))
             .filter(connector_outbox::Column::MessageId.eq(message))
-            .filter(connector_outbox::Column::State.eq("pending"))
+            .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
             .exec(self.db.write_conn())
             .await?;
         Ok(())
@@ -373,7 +374,7 @@ impl ConnectorService {
         }
         with_write_tx(&self.db, async |tx| {
             Update::many(connector_outbox::Entity)
-                .col_expr(connector_outbox::Column::State, Expr::value("sent"))
+                .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Sent))
                 .col_expr(connector_outbox::Column::SentAt, Expr::value(Some(at)))
                 .col_expr(connector_outbox::Column::ExtId, Expr::value(nonempty(ext)))
                 .col_expr(connector_outbox::Column::Error, Expr::value(Option::<String>::None))
@@ -422,7 +423,7 @@ impl ConnectorService {
             .exec(self.db.write_conn())
             .await?;
         connector_outbox::Entity::delete_many()
-            .filter(connector_outbox::Column::State.ne("pending"))
+            .filter(connector_outbox::Column::State.ne(DbConnectorOutboxState::Pending))
             .filter(connector_outbox::Column::CreatedAt.lt(before))
             .exec(self.db.write_conn())
             .await?;

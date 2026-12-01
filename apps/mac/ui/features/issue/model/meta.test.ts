@@ -15,7 +15,6 @@ import {
   indexedChildrenOf,
   normalizeTagList,
   ownerMatches,
-  parseIsoDateInput,
   parseStatusFilter,
   statusMatches,
 } from "./meta";
@@ -57,13 +56,8 @@ test("eligibleParentOptions excludes self and transitive descendants to prevent 
   expect(childIssuesOf("i1", all).map((i) => i.id)).toEqual(["i2"]);
 });
 
-test("date helpers format and parse ISO YYYY-MM-DD dates and normalizeTagList deduplicates", () => {
-  const ms = parseIsoDateInput("2026-12-01");
-  expect(ms).toBe(Date.UTC(2026, 11, 1));
-  expect(formatIsoDate(ms)).toBe("2026-12-01");
-  expect(parseIsoDateInput("")).toBe(0);
-  expect(parseIsoDateInput("2026-02-30")).toBeUndefined();
-  expect(parseIsoDateInput("not-a-date")).toBeUndefined();
+test("date helpers format ISO YYYY-MM-DD dates and normalizeTagList deduplicates", () => {
+  expect(formatIsoDate(Date.UTC(2026, 11, 1))).toBe("2026-12-01");
   expect(normalizeTagList([" UX ", "MCP", "UX", "", "  "])).toEqual(["UX", "MCP"]);
 });
 

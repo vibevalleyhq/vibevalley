@@ -169,7 +169,7 @@ async fn run_worker_turn(harness: &Harness, conv: &str, b: Arc<Brain>, prompt: &
 
 #[tokio::test]
 async fn a_turn_with_a_tool_call_runs_the_tool_and_answers() {
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     let harness = worker_harness(store).await;
     let runs = Arc::new(Mutex::new(0));
     let client = Scripted::new(vec![call("c1", "count", json!({})), say("done")]);
@@ -383,7 +383,7 @@ async fn a_read_only_tool_cut_off_mid_run_is_run_again() {
 
 #[tokio::test]
 async fn abort_stops_before_the_next_step() {
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     let harness = worker_harness(store).await;
     let runs = Arc::new(Mutex::new(0));
     let client = Scripted::new(vec![call("c1", "count", json!({})), say("never")]);
@@ -421,7 +421,7 @@ async fn abort_stops_before_the_next_step() {
 
 #[tokio::test]
 async fn governance_extension_allows_readonly_tools_and_parks_on_unsafe_tool() {
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     let conv = worker_conversation("gov");
     let conv_seed = conv.clone();
     store
@@ -543,7 +543,7 @@ async fn grader_extension_uses_json_object_and_strips_fenced_verdict() {
         }
     }
 
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     let client = Scripted::new(vec![
         say("draft 1"),
         say("```json\n{\"satisfied\":false,\"summary\":\"missing tests\",\"unmetItems\":[\"add test\"]}\n```"),
@@ -691,7 +691,7 @@ async fn todo_extension_persists_graph_to_todo_doc_across_reopen() {
 
 #[tokio::test]
 async fn standin_and_durable_follow_up_work_through_harness() {
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     let harness = worker_harness(store.clone()).await;
     let conv = worker_conversation("standin-fu");
     let client = Scripted::new(vec![say("first"), say("followed up")]);
@@ -833,7 +833,7 @@ async fn deepseek_live_tool_turn() {
     let client = Arc::new(OpenAiClient::deepseek(move || Some(key.clone())));
     let mut b = Brain::new(client, "deepseek-flash", "You are a careful assistant. Use tools to look at files.");
     b.tools = coding_tools(&Workspace::new(dir.path()));
-    let store = Store::memory().unwrap();
+    let store = Store::sqlite_memory().await.unwrap();
     let harness = worker_harness(store).await;
     let conv = worker_conversation("live");
     let (events, _) = run_worker_turn(&harness, &conv, Arc::new(b), "What number is in secret.txt? Reply with the number only.").await;

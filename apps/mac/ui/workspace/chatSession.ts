@@ -194,15 +194,7 @@ async function outcome<T extends object>(pending: Promise<T>): Promise<Outcome<T
 
 const done = (pending: Promise<unknown>): Promise<Outcome> => outcome(pending.then(() => ({})));
 
-export function formatDurationMs(ms: number | undefined): string | undefined {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
-  if (ms < 1_000) return `${Math.round(ms)}ms`;
-  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`;
-  const totalSeconds = Math.floor(ms / 1_000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}m ${seconds}s`;
-}
+export { formatDurationMs } from "../infra/base/format";
 
 /** Single-line collapsed preview for thinking traces. */
 export function thinkingPreview(text: string, maxChars = 96): string {

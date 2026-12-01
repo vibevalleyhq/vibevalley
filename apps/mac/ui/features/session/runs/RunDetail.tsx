@@ -1,9 +1,10 @@
-import { Clipboard, computed, signal, Text, untracked, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type Look } from "@vibevalley/protocol";
 
 import { Button, ButtonLink } from "../../../design/Button";
+import { useCopy } from "../../../design/copy";
 import { AgentFace, OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
@@ -49,15 +50,8 @@ export function RunDetail(props: {
     },
     { defer: true },
   );
-  const copyRunId = () => {
-    const id = props.entry.id;
-    void Clipboard.writeText(id).then(
-      () => {
-        toast(t("web.base.rich.copied"));
-      },
-      () => undefined,
-    );
-  };
+  const { copy } = useCopy({ toast: true });
+  const copyRunId = () => copy(props.entry.id);
   const runStatus = computed(() => runStatusOf(props.entry));
   const status = computed(() => statusMeta(runStatus()));
   const pillStyle = () => {

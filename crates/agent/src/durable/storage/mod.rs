@@ -2,12 +2,11 @@
 
 pub mod jsonl;
 pub mod live;
-pub mod memory;
+mod memory;
 mod ops;
 pub mod sea_orm;
 
 pub use jsonl::{JsonlOptions, JsonlStorage};
-pub use memory::MemoryStorage;
 pub use sea_orm::{DbTx, SeaOrmStorage};
 
 use serde_json::Value;

@@ -1,18 +1,17 @@
-import { Clipboard, context, effect, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { context, effect, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
 
 import { ConfirmDialog } from "../../../design/ConfirmButton";
+import { useCopy } from "../../../design/copy";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Bubble } from "../../../design/Tip";
-import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
-import { useTimeout } from "../../../infra/base/timer";
 import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import type { Tone } from "../model/cards";
@@ -107,12 +106,13 @@ export function useIssueDanger(action: () => IssueDangerAction | undefined) {
 }
 
 const issueMorePopupClass = `min-w-48 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
-const issueMoreItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
+import { menuRowClass } from "../../../design/MenuRow";
 
 /** Overflow actions menu placed in the Issue top bar so secondary links stay out of the main content flow. */
 export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
   const chrome = IssueChromeContext();
   const router = useRouter();
+  const { copy } = useCopy({ toast: true });
   const hasAny = () =>
     chrome?.bodyNoteHref() !== undefined || chrome?.trajectoryHref() !== undefined || chrome?.danger() !== undefined || props.issueNumber !== undefined;
   const asking = signal<IssueDangerAction | undefined>(undefined);
@@ -146,7 +146,7 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
       >
         <If when={chrome?.bodyNoteHref()}>
           {(href) => (
-            <MenuItem testID="issue-open-body-note" onSelect={() => router.navigate(href())} class={issueMoreItemClass}>
+            <MenuItem testID="issue-open-body-note" onSelect={() => router.navigate(href())} class={menuRowClass}>
               <Icon name="notes" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.canvas.openPage")}</Text>
             </MenuItem>
@@ -154,7 +154,7 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
         </If>
         <If when={chrome?.trajectoryHref()}>
           {(href) => (
-            <MenuItem testID="issue-open-trajectory" onSelect={() => router.navigate(href())} class={issueMoreItemClass}>
+            <MenuItem testID="issue-open-trajectory" onSelect={() => router.navigate(href())} class={menuRowClass}>
               <Icon name="log" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.issue.detail.openTrajectory")}</Text>
             </MenuItem>
@@ -162,16 +162,7 @@ export function IssueMoreMenu(props: { issueNumber?: number | undefined }) {
         </If>
         <If when={props.issueNumber !== undefined}>
           {() => (
-            <MenuItem
-              testID="issue-copy-ref"
-              onSelect={() => {
-                void Clipboard.writeText(`#${props.issueNumber}`).then(
-                  () => toast(t("web.base.rich.copied")),
-                  () => undefined,
-                );
-              }}
-              class={issueMoreItemClass}
-            >
+            <MenuItem testID="issue-copy-ref" onSelect={() => copy(`#${props.issueNumber}`)} class={menuRowClass}>
               <Icon name="copy" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{`${t("web.base.rich.copy")} #${props.issueNumber}`}</Text>
             </MenuItem>
@@ -500,23 +491,9 @@ export function ReadOnlyValue(props: { children: string; empty?: boolean | undef
 
 /** Clickable `#number` pill that copies the issue reference with transient check feedback. */
 export function IssueNumberPill(props: { number: number }) {
-  const copied = signal(false);
-  const reset = useTimeout();
-  createEffect(
-    () => props.number,
-    () => copied.set(false),
-    { defer: true },
-  );
-  const copy = () => {
-    void Clipboard.writeText(`#${props.number}`).then(
-      () => {
-        copied.set(true);
-        reset(() => copied.set(false), 1500);
-        toast(t("web.base.rich.copied"));
-      },
-      () => undefined,
-    );
-  };
+  const { copied, copy: writeCopy, reset } = useCopy({ toast: true });
+  createEffect(() => props.number, reset, { defer: true });
+  const copy = () => writeCopy(`#${props.number}`);
   return (
     <View
       role="button"

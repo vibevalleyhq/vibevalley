@@ -12,7 +12,7 @@ use crate::BoxFuture;
 
 impl Memory {
     /// An agent's notes as its prompt carries them (`forAgent`'s port).
-    pub async fn port_async(self: &Arc<Self>, agent: &str, by: By) -> Arc<dyn vibevalley_runtime::agent::extensions::memory::MemoryPort> {
+    pub async fn port_async(self: &Arc<Self>, agent: &str, by: By) -> Arc<dyn vibevalley_agent::extensions::memory::MemoryPort> {
         let cached = Self::render_prompt(self, agent).await;
         Arc::new(AgentMemory {
             store: self.clone(),
@@ -54,7 +54,7 @@ struct AgentMemory {
     cached_prompt: ArcSwap<String>,
 }
 
-impl vibevalley_runtime::agent::extensions::memory::MemoryPort for AgentMemory {
+impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
     fn prompt(&self) -> String {
         self.cached_prompt.load().as_ref().clone()
     }

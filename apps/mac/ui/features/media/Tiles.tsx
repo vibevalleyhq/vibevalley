@@ -1,4 +1,4 @@
-import { computed, effect, Image, List, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Image, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type Note, type NoteAppletInfo } from "@vibevalley/protocol";
@@ -6,6 +6,7 @@ import { isHumanParticipant, type Issue, type LibraryItem, type MediaJob, type N
 import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import { Pressable } from "../../design/layout";
 import { MoreMenu, type MoreItem } from "../../design/MoreMenu";
 import { Bubble } from "../../design/Tip";
 import { verb } from "../../design/verbs";
@@ -13,7 +14,6 @@ import { useAttachmentUrl } from "../../infra/attachmentFile";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { createSelector } from "../../infra/base/selector";
-import { isVdpEnabled, VdpAnchor } from "../../infra/vdpProbe";
 import { kindLabel, noteIcon } from "../note";
 import { durationText, extOf, justify, kindOf, type Placed } from "./items";
 import { NotePreview } from "./NotePreview";
@@ -414,7 +414,6 @@ function NoteCardTile(props: {
   readonly onMenuOpenChange: (open: boolean) => void;
   readonly onRequestDelete: () => void;
 }) {
-  let cardRef: ViewRef | undefined;
   const moreItems = computed((): readonly MoreItem[] => {
     if (!props.hasDelete) return [];
     return [
@@ -428,23 +427,16 @@ function NoteCardTile(props: {
     ];
   });
   return (
-    <View
-      ref={
-        isVdpEnabled()
-          ? (el) => {
-              cardRef = el;
-            }
-          : undefined
-      }
+    <Pressable
       role="button"
       testID={`library-note-${props.note.id}`}
+      text={() => props.note.title}
       accessibilityLabel={props.note.title}
       tooltip={<Bubble text={props.note.title} />}
       onPress={() => props.onOpen()}
       style={{ width: props.cardWidth }}
       class="group relative shrink-0 overflow-hidden rounded-lg border border-line bg-page hover:border-faint focus-visible:outline-2 focus-visible:outline-focus"
     >
-      <VdpAnchor testId={`library-card-${props.note.id}`} role="button" text={() => props.note.title} getRef={() => cardRef} onPress={() => props.onOpen()} />
       <View class="relative overflow-hidden border-b border-line bg-side" style={{ width: props.stageWidth, height: props.stageHeight }}>
         <NotePreview note={props.note} width={props.stageWidth} height={props.stageHeight} notesById={props.notesById} issuesById={props.issuesById} />
         <View
@@ -518,6 +510,6 @@ function NoteCardTile(props: {
           <Text class="min-w-0 flex-1 truncate text-xs text-muted tabular-nums">{noteMetaLine(props.note, props.nowMs)}</Text>
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }

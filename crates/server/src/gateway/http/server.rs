@@ -24,7 +24,7 @@ use super::auth::{Authenticated, AuthenticatedQuery, LocalOnly, bearer_token};
 use super::machine_ws;
 use super::media;
 use super::shared::{FileRangeSpec, FileServeError, HttpState, Shared, refuse, reply, serve_file_range};
-use crate::gateway::api::{CallerContext, GatewayPorts};
+use crate::gateway::api::{CallerContext, GatewayPorts, ServerExt as _};
 
 const HEARTBEAT: Duration = Duration::from_secs(20);
 const MAX_JSON_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -123,7 +123,7 @@ fn bind_and_serve(server: Shared, ports: Option<GatewayPorts>, addr: SocketAddr,
     let std_listener = std::net::TcpListener::bind(addr)?;
     std_listener.set_nonblocking(true)?;
     let addr = std_listener.local_addr()?;
-    let handle = vibevalley_runtime::rt::current_or_global_handle();
+    let handle = vibevalley_kit::rt::current_or_global_handle();
     let listener = {
         let _guard = handle.enter();
         tokio::net::TcpListener::from_std(std_listener)?

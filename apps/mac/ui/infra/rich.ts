@@ -6,18 +6,9 @@ import { nativeModule } from "nsh";
 import { setTranslator } from "@vibevalley/i18n";
 import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
-import type { VvCoreModule, VvGenUiActionEvent, VvI18nModule, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
+import type { VvCoreModule, VvI18nModule, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
 
 export type * from "./rich.gen";
-
-/** Formats a GenUI action event into a concise human-readable line for toasts or channel feedback. */
-export function formatGenUiAction(event: Pick<VvGenUiActionEvent, "action" | "payload">): string {
-  const action = event.action.trim();
-  const payload = event.payload.trim();
-  if (action === "state_change") return payload;
-  if (!action) return payload;
-  return payload ? `${action}: ${payload}` : action;
-}
 
 /** `VvCore` helpers as TS sees them: each may be missing (older hosts, headless test stubs). */
 export type VvCoreBridge = Partial<VvCoreModule>;

@@ -22,6 +22,7 @@ import { Button } from "../../../design/Button";
 import { SearchField, TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import type { Picture } from "../../../design/Lightbox";
 import { Segmented } from "../../../design/Segmented";
 import { Dot } from "../../../design/Tag";
@@ -33,7 +34,6 @@ import { api, reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { coreBridge } from "../../../infra/rich";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 import { createTypedNote, noteBaseQuery } from "../store";
 import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
@@ -1096,7 +1096,7 @@ export function BaseEmbedBlockView(props: {
                           };
                           const pinResolved = () => linked()?.annotation.status === "resolved";
                           return (
-                            <View
+                            <Pressable
                               role="button"
                               testID={`doc-base-embed-row-${props.block.id}-${row().id}`}
                               accessibilityState={{ selected: isHighlighted() }}
@@ -1106,11 +1106,6 @@ export function BaseEmbedBlockView(props: {
                               <If when={isHighlighted()}>
                                 <View class="pointer-events-none absolute top-0 bottom-0 left-0 w-0.5 bg-focus" />
                               </If>
-                              <VdpAnchor
-                                testId={`doc-base-embed-row-${props.block.id}-${row().id}`}
-                                role="button"
-                                onPress={() => props.onSelectReviewRow?.(row().id, linked())}
-                              />
                               <If when={hasAnyLinkedPin()}>
                                 <View class="w-16 shrink-0 flex-row items-center">
                                   <If when={linked()} else={<Text class="font-mono text-2xs text-faint">—</Text>}>
@@ -1148,7 +1143,7 @@ export function BaseEmbedBlockView(props: {
                                   </View>
                                 )}
                               </Each>
-                            </View>
+                            </Pressable>
                           );
                         }}
                       </Each>

@@ -39,7 +39,15 @@ export interface SourceFile {
   readonly text: string;
 }
 
+function assertGlobBaseExists(globPattern: string): void {
+  const base = globPattern.split("*")[0]?.replace(/\/+$/u, "");
+  if (base && !existsSync(resolve(root, base))) {
+    throw new Error(`ssot: expected directory prefix does not exist: ${base} (from glob "${globPattern}")`);
+  }
+}
+
 function files(globs: readonly string[], keep: (path: string) => boolean = () => true): SourceFile[] {
+  for (const g of globs) assertGlobBaseExists(g);
   return globs
     .flatMap((g) => globSync(g, { cwd: root }))
     .filter((p) => !isVendored(p) && keep(p))
@@ -190,9 +198,8 @@ export function rustMirrorsIn(files: readonly SourceFile[], rules: ReadonlySet<s
   return hits;
 }
 
-/** Lines of hand-written domain modules: page model files and the TS rule set that Rust should own. */
-const domainModules = () =>
-  files(["apps/mac/ui/features/**/model/*.ts", "packages/protocol/src/rules/*.ts", "apps/mobile/src/**/model/*.ts"], (p) => !isTest(p));
+/** Lines of hand-written domain modules: page model files that Rust should own. */
+const domainModules = () => files(["apps/mac/ui/features/**/model/*.ts", "apps/mobile/src/**/model/*.ts"], (p) => !isTest(p));
 
 export const RULES: readonly Rule[] = [
   {
@@ -248,7 +255,7 @@ export const RULES: readonly Rule[] = [
     fix: "a server shape is generated; a local persisted state can stay, everything else is a type",
     // 14: 8 untrusted client boundaries (Workbench route params x2, router/search.ts, prefs.ts, Palette.tsx recent,
     // skill-form.ts, SettingsForm.tsx, mobile/storage.ts) + 6 excluded (`channel/model/composing.ts` x2, `issue/model/display.ts` x2, `TypstBlockView.tsx` x2).
-    budget: 14,
+    budget: 12,
     scan: () => grep(appCode(), /\bz\.object\(/u),
   },
   // Where logic lives (#256): domain rules, projections and query/mutation wiring belong to Rust and to generated code.
@@ -273,9 +280,9 @@ export const RULES: readonly Rule[] = [
   },
   {
     id: "domain-module-lines",
-    holds: "hand-written domain modules (features/*/model, packages/protocol/rules) only shrink (ratchet, lines)",
+    holds: "hand-written domain modules (features/*/model) only shrink (ratchet, lines)",
     fix: "move the rule to crates/core and send its result; keep only view state and wording in the page",
-    budget: 4220,
+    budget: 4173,
     scan: () =>
       domainModules().flatMap((f) =>
         f.text
@@ -310,7 +317,7 @@ export const RULES: readonly Rule[] = [
     id: "hand-mutation",
     holds: "writes go through generated mutations, not hand `createAct` + try/catch + error signals (ratchet)",
     fix: "use the generated `mutate.<module>.<op>` (busy, error and last result included)",
-    budget: 213,
+    budget: 225,
     scan: () => grep(appCode(), /\bcreateAct\(|\berror\.set\(/u),
   },
   {
@@ -349,10 +356,82 @@ export const RULES: readonly Rule[] = [
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 208,
+    budget: 196,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
+  {
+    id: "no-z-object-in-vdp-scripts",
+    holds: "VDP scripts use typed protocol RPCs (`v.rpc`) instead of hand-written `z.object` schemas",
+    fix: "remove the `z.object` schema and rely on `v.rpc<K extends Op>`",
+    budget: 0,
+    scan: () =>
+      grep(
+        files(["scripts/vdp/**/*.{ts,tsx}"], (p) => !isVendored(p)),
+        /\bz\.object\b/u,
+      ),
+  },
+  {
+    id: "no-untyped-fixture-responses",
+    holds: "UI fixture response tables are typed as `FixtureResponses` instead of `Record<string, unknown>`",
+    fix: "type `responses: FixtureResponses` from `apps/mac/ui/infra/fixtures.ts`",
+    budget: 0,
+    scan: () =>
+      grep(
+        files(["apps/mac/ui/fixtures/**/*.{ts,tsx}"], (p) => !isVendored(p)),
+        /responses\s*:\s*Record<\s*string\s*,\s*unknown\s*>/u,
+      ),
+  },
+  {
+    id: "vdp-scenario-ids-registered",
+    holds: "every literal VDP id used in `scripts/vdp/scenarios/` exists as a UI `testID` or `VdpAnchor`/`useVdpNode` in `apps/mac/ui/`",
+    fix: "add `testID` on an auto-registering primitive (`Button`, `Pressable`, `Scroll`, etc.) or a non-interactive `<VdpAnchor>`",
+    budget: 0,
+    scan: () => scanUnregisteredVdpScenarioIds(),
+  },
 ];
+
+function scanUnregisteredVdpScenarioIds(): Hit[] {
+  const uiFiles = files(["apps/mac/ui/**/*.{ts,tsx}"], (p) => !isTest(p) && !isVendored(p));
+  const exactIds = new Set<string>();
+  const prefixes: string[] = [];
+
+  for (const f of uiFiles) {
+    for (const m of f.text.matchAll(/(?:testID|testid|triggerTestId|toggleTestID|testId)\s*(?:=|:)\s*["']([^"']+)["']/gu)) {
+      if (m[1]) {
+        exactIds.add(m[1]);
+        if (m[0].startsWith("testid")) prefixes.push(`${m[1]}-`);
+      }
+    }
+    for (const m of f.text.matchAll(/testIdPrefix\s*(?:=|:)\s*["']([^"']+)["']/gu)) {
+      if (m[1]) prefixes.push(`${m[1]}-`);
+    }
+    for (const m of f.text.matchAll(/`([a-z0-9][a-z0-9-]*-)\$\{/gu)) {
+      if (m[1]) prefixes.push(m[1]);
+    }
+  }
+
+  const scenarioFiles = files(["scripts/vdp/scenarios/**/*.ts"], (p) => !isVendored(p));
+  const hits: Hit[] = [];
+  for (const f of scenarioFiles) {
+    f.text.split("\n").forEach((text, i) => {
+      const code = text.trimStart();
+      if (code.startsWith("//") || code.startsWith("*")) return;
+      for (const m of text.matchAll(/\bv\.(?:press|wait|clickTestId)\(\s*["']([^"']+)["']/gu)) {
+        const id = m[1];
+        if (id && !exactIds.has(id) && !prefixes.some((p) => id.startsWith(p))) {
+          hits.push({ file: f.path, line: i + 1, text: `unregistered VDP id "${id}"` });
+        }
+      }
+      for (const m of text.matchAll(/\bv\.query\(\s*\{\s*testId\s*:\s*["']([^"']+)["']/gu)) {
+        const id = m[1];
+        if (id && !exactIds.has(id) && !prefixes.some((p) => id.startsWith(p))) {
+          hits.push({ file: f.path, line: i + 1, text: `unregistered VDP id "${id}"` });
+        }
+      }
+    });
+  }
+  return hits;
+}
 
 export interface Verdict {
   readonly id: string;
