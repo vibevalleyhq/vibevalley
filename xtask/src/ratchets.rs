@@ -34,6 +34,7 @@ pub const SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING: usize = 0;
 /// user-facing copy belongs in `crates/i18n/locales`).
 pub const CJK_LITERAL_CEILING: usize = 499;
 pub const MIRROR_ENUM_BRANCH_CEILING: usize = 111;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1269;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
@@ -59,6 +60,7 @@ pub enum RustRatchetRule {
     NoRawSystemTimeNow,
     NoUnboundedCommandOutput,
     NoScatteredVibeValleyEnv,
+    RedundantAsyncSuffixCeiling,
 }
 
 impl RustRatchetRule {
@@ -85,6 +87,7 @@ impl RustRatchetRule {
             Self::NoRawSystemTimeNow => "no-raw-system-time-now",
             Self::NoUnboundedCommandOutput => "no-unbounded-command-output",
             Self::NoScatteredVibeValleyEnv => "no-scattered-vibevalley-env",
+            Self::RedundantAsyncSuffixCeiling => "redundant-async-suffix-ceiling",
         }
     }
 }
@@ -1260,7 +1263,76 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         violations.extend(check_no_scattered_vibevalley_env(file));
     }
 
+    let async_suffix_sites = collect_redundant_async_suffix_sites(&sorted, &excluded_server_tests);
+    if async_suffix_sites.len() > REDUNDANT_ASYNC_SUFFIX_CEILING {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::RedundantAsyncSuffixCeiling,
+            file: "crates/".to_owned(),
+            line: 1,
+            message: format!(
+                "`async fn <name>_async` definitions across `crates/` and `apps/mac/src/` reached {}, exceeding shrink-only ceiling {}",
+                async_suffix_sites.len(),
+                REDUNDANT_ASYNC_SUFFIX_CEILING
+            ),
+            fix: "Drop the redundant `_async` suffix on `async fn` declarations (`async fn foo` already communicates async in the signature; #236).".to_owned(),
+            see: "docs/style/naming.md",
+            details: async_suffix_sites
+                .iter()
+                .take(15)
+                .map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet))
+                .collect(),
+        });
+    }
+
     (block_on_sites.len(), violations)
+}
+
+fn is_redundant_async_suffix_audited_path(rel_path: &str) -> bool {
+    (rel_path.starts_with("crates/") || rel_path.starts_with("apps/mac/src/"))
+        && rel_path.ends_with(".rs")
+        && !rel_path.ends_with("_tests.rs")
+        && !rel_path.ends_with("/tests.rs")
+        && !rel_path.contains("/tests/")
+}
+
+fn line_has_async_fn_async_suffix(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    let Some(pos) = code.find("async fn ") else {
+        return false;
+    };
+    let rest = code[pos + "async fn ".len()..].trim_start();
+    let ident: &str = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("");
+    ident.len() > "_async".len() && ident.ends_with("_async")
+}
+
+struct RedundantAsyncSuffixSite {
+    file: String,
+    line: usize,
+    snippet: String,
+}
+
+fn collect_redundant_async_suffix_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<RedundantAsyncSuffixSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_redundant_async_suffix_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_async_fn_async_suffix(line) {
+                sites.push(RedundantAsyncSuffixSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().chars().take(100).collect(),
+                });
+            }
+        }
+    }
+    sites
 }
 
 fn is_mirror_enum_audited_path(rel_path: &str) -> bool {
@@ -2321,5 +2393,13 @@ pub struct Sample {
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].rule, RustRatchetRule::NoScatteredVibeValleyEnv);
         assert_eq!(violations[0].file, "crates/server/src/bad.rs");
+    }
+
+    #[test]
+    fn redundant_async_suffix_scanner_matches_async_fn_ending_in_async() {
+        assert!(line_has_async_fn_async_suffix("    pub async fn send_frame_async(&self) {}"));
+        assert!(line_has_async_fn_async_suffix("async fn run_async() {}"));
+        assert!(!line_has_async_fn_async_suffix("    pub async fn send_frame(&self) {}"));
+        assert!(!line_has_async_fn_async_suffix("    // pub async fn foo_async() {}"));
     }
 }

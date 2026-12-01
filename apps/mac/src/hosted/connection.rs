@@ -295,7 +295,7 @@ pub fn default_device_name() -> String {
 
 /// Exchanges a one-time pairing code against `POST <base_url>/api/v1/remote/pair/exchange`
 /// for a persistent Bearer device token.
-pub async fn exchange_pair_code_async(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
+pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
     let normalized = normalize_url(base_url)?;
     let trimmed_code = code.trim();
     if trimmed_code.is_empty() {
@@ -345,7 +345,7 @@ pub async fn exchange_pair_code_async(base_url: &str, code: &str, device_name: &
 }
 
 /// Validates and persists a remote Control Plane target, exchanging a pairing code when no direct token is provided.
-pub async fn configure_remote_async(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
+pub async fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
     let url = normalize_url(&req.url)?;
     let custom_label = non_empty_trimmed(req.label.as_deref());
     let mode = if let Some(raw_token) = non_empty_trimmed(req.token.as_deref()) {
@@ -356,7 +356,7 @@ pub async fn configure_remote_async(home: &Path, req: ConnectionSaveRequest) -> 
         }
     } else if let Some(pair_code) = non_empty_trimmed(req.pair_code.as_deref()) {
         let device_name = non_empty_trimmed(req.device_name.as_deref()).unwrap_or_else(default_device_name);
-        let exchanged = exchange_pair_code_async(&url, &pair_code, &device_name).await?;
+        let exchanged = exchange_pair_code(&url, &pair_code, &device_name).await?;
         let label = custom_label.or_else(|| non_empty_trimmed(Some(&exchanged.server_name)));
         Mode::Remote {
             url,

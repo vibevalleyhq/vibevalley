@@ -693,7 +693,7 @@ mod tests {
     use vibevalley_server::gateway::http;
 
     use super::*;
-    use crate::hosted::connection::{ConnectionSaveRequest, configure_remote_async, exchange_pair_code_async};
+    use crate::hosted::connection::{ConnectionSaveRequest, configure_remote, exchange_pair_code};
 
     fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
         vibevalley_kit::rt::block_on(async move {
@@ -1032,11 +1032,11 @@ mod tests {
         let listener = http::serve_remote(authed.clone(), ([127, 0, 0, 1], 0).into()).unwrap();
         let base_url = listener.url();
 
-        // 1. Pair code exchange and configure_remote_async persistence.
+        // 1. Pair code exchange and configure_remote persistence.
         let tmp = tempfile::tempdir().unwrap();
         let (exchanged, saved) = vibevalley_kit::rt::block_on(async {
-            let exchanged = exchange_pair_code_async(&base_url, "123456", "Laptop").await.unwrap();
-            let saved = configure_remote_async(
+            let exchanged = exchange_pair_code(&base_url, "123456", "Laptop").await.unwrap();
+            let saved = configure_remote(
                 tmp.path(),
                 ConnectionSaveRequest {
                     url: base_url.clone(),

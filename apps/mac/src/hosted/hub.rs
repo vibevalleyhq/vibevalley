@@ -181,7 +181,7 @@ impl BridgeHub {
             if let Ok(running) = running_rx.await {
                 let close_now = cx.update(|cx| cx.global_mut::<crate::serving::RunningServer>().install(running));
                 if let Some(running) = close_now {
-                    vibevalley_kit::rt::current_or_global_handle().spawn(async move { running.shutdown_async().await });
+                    vibevalley_kit::rt::current_or_global_handle().spawn(async move { running.shutdown().await });
                 }
             }
         })
@@ -283,7 +283,7 @@ impl BridgeHub {
                                 });
                                 let running = crate::serving::Running::new(app, listener, announced, Some(wake_observer));
                                 if let Err(running) = running_tx.send(running) {
-                                    running.shutdown_async().await;
+                                    running.shutdown().await;
                                 }
                                 server
                             }
@@ -328,7 +328,7 @@ impl vibevalley_server::gateway::bridge::Outlet for ChannelOutlet {
 }
 
 /// Handles desktop Control Plane connection inspection and switching without touching `crates/protocol`.
-pub(super) async fn handle_desktop_connection_op_async(
+pub(super) async fn handle_desktop_connection_op(
     op: &str,
     payload: Value,
     home: &std::path::Path,
@@ -349,7 +349,7 @@ pub(super) async fn handle_desktop_connection_op_async(
                 Ok(req) => req,
                 Err(err) => return refusal(BizCode::InvalidInput, format!("invalid connection request: {err}")),
             };
-            match connection::configure_remote_async(home, req).await {
+            match connection::configure_remote(home, req).await {
                 Ok(_) => reply_snapshot(),
                 Err(err) => refusal(BizCode::InvalidInput, err),
             }

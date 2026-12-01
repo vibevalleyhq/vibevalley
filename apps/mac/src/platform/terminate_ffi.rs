@@ -3,7 +3,7 @@
 //! GPUI's built-in `on_app_quit` runs inside `applicationWillTerminate:` with a fixed
 //! 200ms `SHUTDOWN_TIMEOUT`, which truncates the embedded server's 15s graceful drain
 //! (`App::close`). Installing `applicationShouldTerminate:` on GPUI's `NSApplicationDelegate`
-//! class lets AppKit wait asynchronously (`NSTerminateLater`) until `Running::shutdown_async`
+//! class lets AppKit wait asynchronously (`NSTerminateLater`) until `Running::shutdown`
 //! completes (bounded by `vibevalley_server::SHUTDOWN_BUDGET`), then replies with
 //! `[NSApp replyToApplicationShouldTerminate:YES]`.
 

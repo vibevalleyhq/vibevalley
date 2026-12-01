@@ -114,7 +114,7 @@ fn resolve_deepseek_client() -> Result<Arc<dyn ModelClient>, Failure> {
     Ok(Arc::new(OpenAiClient::deepseek(move || Some(key.clone()))))
 }
 
-async fn run_async(cli: EvalCli) -> Done {
+async fn run(cli: EvalCli) -> Done {
     let output = Output { json: cli.json };
     match cli.command {
         EvalCommand::Export {
@@ -266,5 +266,5 @@ async fn run_async(cli: EvalCli) -> Done {
 }
 
 fn main() {
-    std::process::exit(run_cli_async(std::env::args_os(), run_async));
+    std::process::exit(run_cli_async(std::env::args_os(), run));
 }

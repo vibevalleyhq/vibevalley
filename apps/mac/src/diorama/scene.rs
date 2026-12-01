@@ -244,7 +244,7 @@ pub struct DioramaScene {
 }
 
 impl DioramaScene {
-    pub async fn load_async(dist_dir: &Path) -> Result<Self, String> {
+    pub async fn load(dist_dir: &Path) -> Result<Self, String> {
         let full_bundle = AssetBundle::load(dist_dir)?;
         let meta_bundle = Arc::new(full_bundle.metadata_only());
         let mut world = DioramaWorld::new(&meta_bundle);

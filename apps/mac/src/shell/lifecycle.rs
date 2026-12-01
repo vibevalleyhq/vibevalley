@@ -105,7 +105,7 @@ impl Shell {
                         }
                         ws.shutdown_all_and_wait().await;
                         if let Some(running) = running {
-                            running.shutdown_async().await;
+                            running.shutdown().await;
                         }
                     })
                     .await;

@@ -232,7 +232,7 @@ impl ManagedSession {
                 .await
                 .map_err(|e| e.to_string()),
             MachineInputKind::Dispose => {
-                self.dispose_async().await;
+                self.dispose().await;
                 Ok(())
             }
         };
@@ -296,7 +296,7 @@ impl ManagedSession {
         }
     }
 
-    pub async fn dispose_async(&self) {
+    pub async fn dispose(&self) {
         if self.disposed.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -311,7 +311,7 @@ impl ManagedSession {
         }
     }
 
-    pub fn dispose(&self) {
+    pub fn signal_dispose(&self) {
         if self.disposed.swap(true, Ordering::AcqRel) {
             return;
         }

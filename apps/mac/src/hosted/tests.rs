@@ -7,8 +7,8 @@ use vibevalley_server::{ClientRpc, HostDebugBridge};
 
 use super::bundle::{build_embedded_bundle, capabilities_from, is_workbench_view, resolve_bundle_dir_from};
 use super::hub::{
-    BRIDGE_CONCURRENCY, FailedServer, PortPreference, bind_preferred_or_ephemeral, client_identity_for, handle_desktop_connection_op_async,
-    next_client_identity, port_preference_from,
+    BRIDGE_CONCURRENCY, FailedServer, PortPreference, bind_preferred_or_ephemeral, client_identity_for, handle_desktop_connection_op, next_client_identity,
+    port_preference_from,
 };
 use super::view::route_to_bridge;
 use super::*;
@@ -333,9 +333,9 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
     let active = connection::Mode::Embedded;
 
     let (initial, saved, reset) = vibevalley_kit::rt::block_on(async {
-        let initial = handle_desktop_connection_op_async("host.connectionState", json!({}), dir.path(), &active).await;
+        let initial = handle_desktop_connection_op("host.connectionState", json!({}), dir.path(), &active).await;
         let raw_token = "vv_dev_host_op_secret_token_7788";
-        let saved = handle_desktop_connection_op_async(
+        let saved = handle_desktop_connection_op(
             "host.connectionSave",
             json!({
                 "url": "https://hub.tailnet.ts.net:8791/",
@@ -346,7 +346,7 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
             &active,
         )
         .await;
-        let reset = handle_desktop_connection_op_async("host.connectionReset", json!({}), dir.path(), &active).await;
+        let reset = handle_desktop_connection_op("host.connectionReset", json!({}), dir.path(), &active).await;
         (initial, saved, reset)
     });
     assert_eq!(initial.biz_code, 0);

@@ -154,7 +154,7 @@ fn main() {
         if cx.has_global::<serving::RunningServer>() {
             let shutdown_handle = cx.global::<serving::RunningServer>().shutdown_handle();
             platform::terminate_ffi::install_deferred_termination(vibevalley_server::SHUTDOWN_BUDGET, move || {
-                shutdown_handle.take().map(|running| Box::pin(running.shutdown_async()) as _)
+                shutdown_handle.take().map(|running| Box::pin(running.shutdown()) as _)
             });
         }
         applet::set_open_note_handler(cx, open_note_in_host);
@@ -171,7 +171,7 @@ fn main() {
             async move {
                 if let Some(running) = running {
                     // Closing the server drains Tokio tasks and sqlx pools, so it must run on the shared runtime, not a GPUI executor.
-                    vibevalley_kit::rt::on_runtime(running.shutdown_async()).await;
+                    vibevalley_kit::rt::on_runtime(running.shutdown()).await;
                 }
             }
         })

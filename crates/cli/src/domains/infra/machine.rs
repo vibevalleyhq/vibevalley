@@ -216,7 +216,7 @@ async fn run_up(client: &Client, args: MachineUpArgs) -> Done {
     let registry = build_runtime_registry(&args.runtime, args.scripted);
     let cancel = CancellationToken::new();
 
-    let agent = MachineAgent::new_async(config, registry, cancel.clone()).await;
+    let agent = MachineAgent::new(config, registry, cancel.clone()).await;
     let sig_cancel = cancel.clone();
     let sig_task = tokio::spawn(async move {
         wait_for_shutdown_signal().await;
