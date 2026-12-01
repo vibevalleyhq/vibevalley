@@ -18,6 +18,7 @@ import { coreBridge, richNative } from "../infra/rich";
 import { useRouter } from "../infra/router";
 import { prefsNow, setWidth } from "../infra/state/prefs";
 import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
+import { reportIgnored } from "../infra/uiLogger";
 
 // Wire module-level bridges once when the desktop composition root loads.
 setDefaultActReporter((reason) => toast(reason, "bad"));
@@ -53,7 +54,7 @@ export function createAppDesignHost(navigate: DesignHost["navigate"]): DesignHos
     openFile: (path) => api.host.openFile({ path: path }),
     navigate,
     saveFile: (path, name) => saveFile(path, name),
-    renderQr: (text, border): Promise<QrMatrix | undefined> => api.host.qr({ text, border }).catch(() => undefined),
+    renderQr: (text, border): Promise<QrMatrix | undefined> => api.host.qr({ text, border }).catch((err) => reportIgnored("designHost.renderQr", err)),
     toast,
     motion: (choice) => currentHost().motion?.(choice),
     getPrefWidth: (pane) => prefsNow().widths[pane],

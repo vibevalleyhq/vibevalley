@@ -19,6 +19,7 @@ import { languageShares, number, percent } from "../../infra/repos";
 import { githubRepositoryName } from "../../infra/rich";
 import { createMemo, untrack } from "../../infra/solid";
 import { calendarOf, type CalendarDay, dayText, streaksOf } from "./calendar";
+import { reportIgnored } from "../../infra/uiLogger";
 
 const tile = 12;
 const tileGap = 3;
@@ -330,7 +331,7 @@ export function NewRepoForm(props: { initialMode?: "local" | "new" | "github" | 
   });
   const pickLocalFolder = async () => {
     error.set(undefined);
-    const got = await api.host.pickFolder().catch(() => null);
+    const got = await api.host.pickFolder().catch((err) => { reportIgnored("repo.pickFolder", err); return null; });
     if (!got) return;
     localPath.set(got.path);
     initGit.set(!got.git);

@@ -18,6 +18,8 @@ import type {
 } from "@vibevalley/protocol";
 import { reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
+
+import { installMobileLogger, logMobile } from "./logger";
 import {
   createHttpRemoteTransport,
   normalizeServerUrl,
@@ -160,6 +162,7 @@ function isValidHttpUrl(url: string): boolean {
 }
 
 export function createRemoteSession(options?: RemoteSessionOptions): RemoteSession {
+  installMobileLogger();
   const tokenStore = options?.tokenStore ?? createSecureTokenStore();
   const credentials = signal<StoredCredentials | undefined>(undefined);
   const ready = signal(false);
@@ -410,6 +413,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
         if (!disposed) connectionState.set(state);
       },
       onDecodeError: (error) => {
+        logMobile("warn", "mobile/session", `remote decode error (${error.stream}:${error.topic}): ${error.reason}`);
         console.warn(`[mobile/session] remote decode error (${error.stream}:${error.topic}): ${error.reason}`);
       },
     });

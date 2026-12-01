@@ -12,6 +12,7 @@ import { detectWikilinkTrigger, formatWikilinkToken, makeBlockId, matchMarkdownI
 import { useInlineSlash } from "./inlineSlash";
 import { RichInlineField, type RichInlineCaretContext } from "./RichInlineField";
 import { WikilinkMenu, type WikilinkSuggestion } from "./WikilinkMenu";
+import { reportIgnored } from "../../../infra/uiLogger";
 
 type ProseBlockData = Extract<DocBlock, { type: "prose" }>;
 
@@ -74,7 +75,7 @@ export function ProseBlockView(props: {
       .then((meta) => {
         props.onUpdate({ id: props.block.id, type: "embed", url, mode, meta });
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("proseBlock.op", err));
   };
 
   const wikiTrigger = computed(() => {

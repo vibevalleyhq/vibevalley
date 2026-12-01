@@ -12,6 +12,7 @@ import { dictateSlot } from "./features/voice";
 import { act, viewName } from "./infra/bridge";
 import { useBridge } from "./infra/bridged";
 import { readHostMotion } from "./infra/hostParams";
+import { installUiErrorLogging } from "./infra/uiLogger";
 import { installVdpProbe } from "./infra/vdpProbe";
 import { BridgeProbe } from "./workspace/BridgeProbe";
 import { WorkspaceChatPane } from "./workspace/ChatPane";
@@ -43,6 +44,7 @@ installMotionReporter();
 applyMotion(readHostMotion());
 host.on("motion", applyMotion);
 if (host.available()) {
+  installUiErrorLogging(viewName());
   useBridge();
   installVdpProbe();
 }

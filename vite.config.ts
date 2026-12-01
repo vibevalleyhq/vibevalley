@@ -323,7 +323,11 @@ export default defineConfig({
         // from a press on a view that takes no focus.
         files: ["apps/mac/ui/**"],
         excludeFiles: ["apps/mac/ui/design/**"],
-        rules: { "vibevalley/no-base-popup": "error", "vibevalley/no-blur-dismiss": "error" },
+        rules: {
+          "vibevalley/no-base-popup": "error",
+          "vibevalley/no-blur-dismiss": "error",
+          "vibevalley/no-empty-catch-callback": "error",
+        },
       },
       {
         // Native UI layers flow one way: infra -> design -> features -> (app | farm | workspace) (scripts/audit/oxlint-plugin.ts, ui-layer-boundaries).

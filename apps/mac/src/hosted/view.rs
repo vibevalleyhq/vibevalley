@@ -143,16 +143,26 @@ impl HostedView {
             // stateless host ops answer directly here; decoded shell host ops go to the GPUI thread.
             host.handle("action", move |call| {
                 let v = call.data();
-                match v["type"].as_str() {
-                    Some("vdp_ui_res") => {
-                        crate::vdp_bus::resolve_ui_response(v);
-                        return;
+                #[derive(serde::Deserialize)]
+                #[serde(tag = "type")]
+                enum UiActionHeader {
+                    #[serde(rename = "vdp_ui_res")]
+                    VdpUiRes,
+                    #[serde(rename = "vdp_ui_log")]
+                    VdpUiLog(crate::vdp_bus::UiLogMessage),
+                    #[serde(rename = "ui_log")]
+                    UiLog(crate::vdp_bus::UiLogMessage),
+                }
+                if let Ok(header) = serde_json::from_value::<UiActionHeader>(v.clone()) {
+                    match header {
+                        UiActionHeader::VdpUiRes => {
+                            crate::vdp_bus::resolve_ui_response(v);
+                        }
+                        UiActionHeader::VdpUiLog(msg) | UiActionHeader::UiLog(msg) => {
+                            crate::vdp_bus::record_ui_console(&vdp_view_name, msg);
+                        }
                     }
-                    Some("vdp_ui_log") => {
-                        crate::vdp_bus::emit_ui_console(&vdp_view_name, v);
-                        return;
-                    }
-                    _ => {}
+                    return;
                 }
                 if v["type"].as_str() == Some("call")
                     && let Some(op) = v["op"].as_str()

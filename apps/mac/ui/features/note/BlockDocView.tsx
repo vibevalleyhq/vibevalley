@@ -85,6 +85,7 @@ import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
 import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
 import { useNoteSuggestions } from "./store";
+import { reportIgnored } from "../../infra/uiLogger";
 
 interface BlockBoxLayout {
   readonly x: number;
@@ -317,7 +318,7 @@ export function BlockDocView(props: BlockDocViewProps) {
           );
         }
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("blockDoc.op", err));
   };
 
   let syncedNoteId = untracked(() => props.note.id);

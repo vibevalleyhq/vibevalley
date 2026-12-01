@@ -1946,9 +1946,42 @@ const noBlurDismiss = defineRule({
   },
 });
 
+const noEmptyCatchCallback = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Forbid silent `.catch(() => {})` / `.catch(() => undefined)` / `.catch(() => null)` callbacks; log via `reportIgnored(reason, err)`." },
+    messages: {
+      emptyCatch: "Silent `.catch(...)` swallows errors without logging. Use `.catch((err) => reportIgnored(reason, err))` instead.",
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node: ESTree.CallExpression) {
+        const callee = node.callee;
+        if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier" || callee.property.name !== "catch") {
+          return;
+        }
+        const arg = node.arguments[0];
+        if (!arg || arg.type !== "ArrowFunctionExpression" || arg.params.length > 0) {
+          return;
+        }
+        const body = arg.body;
+        const isSilent =
+          (body.type === "BlockStatement" && body.body.length === 0) ||
+          (body.type === "Identifier" && body.name === "undefined") ||
+          (body.type === "Literal" && body.value === null);
+        if (isSilent) {
+          context.report({ node: arg, messageId: "emptyCatch" });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "vibevalley" },
   rules: {
+    "no-empty-catch-callback": noEmptyCatchCallback,
     "no-test-sleep": noTestSleep,
     "no-component-interval": noComponentInterval,
     "no-comment-divider": noCommentDivider,

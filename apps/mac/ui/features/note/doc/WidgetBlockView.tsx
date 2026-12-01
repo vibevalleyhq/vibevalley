@@ -12,6 +12,7 @@ import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { activeNoteViewContext } from "../store";
 import { BlockFrame } from "./BlockFrame";
+import { reportIgnored } from "../../../infra/uiLogger";
 
 export type WidgetBlockData = Extract<DocBlock, { readonly type: "widget" }>;
 export type WidgetMode = "preview" | "source" | "state";
@@ -113,7 +114,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
         ],
         summary: `Update widget:${key} state`,
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("widgetBlock.op", err));
   };
 
   const resetState = () => {
@@ -162,7 +163,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
               ...(payload.summary != null ? { summary: payload.summary } : {}),
             },
           })
-          .catch(() => {});
+          .catch((err) => reportIgnored("widgetBlock.op", err));
       }
       return;
     }
@@ -180,7 +181,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
             baseRev: 0,
             change: { summary, target: props.block.id },
           })
-          .catch(() => {});
+          .catch((err) => reportIgnored("widgetBlock.op", err));
       }
       host.toast(summary, "bad");
     }

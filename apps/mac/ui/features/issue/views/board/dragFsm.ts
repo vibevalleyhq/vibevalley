@@ -4,6 +4,7 @@ import { isClosedIssueStatus, type BoardSummary, type Issue } from "@vibevalley/
 
 import { type BoardCard, cardMove, type Lane } from "../../model/cards";
 import type { BoardDensity, GroupBy, HierarchyMode, IssueFieldVisibility, Ordering } from "../../model/display";
+import { reportIgnored } from "../../../../infra/uiLogger";
 
 export const isOrderLane = (lane: Lane) => lane === "backlog" || lane === "todo";
 /** Lanes a new issue may start in from the lane header; closed lanes take only finished work. */
@@ -404,7 +405,7 @@ export function createDrag(board: () => BoardProps) {
       const started = dispatch({ kind: "start", card, ...(number !== undefined ? { number } : {}), title, at: { x: x0, y: y0 } });
       const epoch = started.epoch;
       if (scrollView) {
-        const sm = await scrollView.measure().catch(() => undefined);
+        const sm = await scrollView.measure().catch((err) => reportIgnored("dragFsm.measure", err));
         if (sm) scrollViewportLeft = sm.pagePosition.x;
       }
       const otherCards = [...cardRefs.entries()].filter(([id]) => id !== card.id);

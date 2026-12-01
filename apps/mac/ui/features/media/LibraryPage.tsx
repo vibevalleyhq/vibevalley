@@ -89,6 +89,7 @@ import {
 } from "./libraryView";
 import { publicationKey } from "./publication";
 import { knows, MakingTiles, NoteTiles, ratioOf, type Seen, tileGap, Tiles } from "./Tiles";
+import { reportIgnored } from "../../infra/uiLogger";
 
 const tileMin = 96;
 const tileMax = 280;
@@ -350,7 +351,7 @@ export function LibraryPage() {
             const pathOrUri = localPathFromUri(uri) ?? uri;
             const basename = pathOrUri.split("/").at(-1)?.trim() ?? "";
             if (noteFileNameRe.test(basename)) {
-              const read = await api.host.readFile({ path: uri }).catch(() => undefined);
+              const read = await api.host.readFile({ path: uri }).catch((err) => reportIgnored("library.readFile", err));
               if (!read) continue;
               const filename = read.name.trim() || basename || "file";
               lastNote = await importNoteFile(filename, decodeBase64Utf8(read.data));

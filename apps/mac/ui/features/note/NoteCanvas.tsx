@@ -28,6 +28,7 @@ import { createBaseHostActions, noteBaseQuery, noteDocQuery, noteLinksQuery } fr
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
+import { reportIgnored } from "../../infra/uiLogger";
 
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 const menuSeparatorClass = "my-1 h-px bg-line";
@@ -250,7 +251,7 @@ function CanvasBody(props: {
                       onSelect={() => {
                         void currentHost()
                           .applet?.open(props.note.id)
-                          .catch(() => undefined);
+                          .catch((err) => reportIgnored("noteCanvas.op", err));
                       }}
                       class={menuRowClass}
                     >

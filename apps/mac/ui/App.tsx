@@ -14,6 +14,7 @@ import { FarmPhone } from "./farm/FarmPhone";
 import { viewName } from "./infra/bridge";
 import { useBridge } from "./infra/bridged";
 import { readHostMotion } from "./infra/hostParams";
+import { installUiErrorLogging } from "./infra/uiLogger";
 import { installVdpProbe } from "./infra/vdpProbe";
 
 function Unknown() {
@@ -39,6 +40,7 @@ installMotionReporter();
 applyMotion(readHostMotion());
 host.on("motion", applyMotion);
 if (host.available()) {
+  installUiErrorLogging(viewName());
   useBridge();
   installVdpProbe();
 }
