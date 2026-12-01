@@ -68,6 +68,7 @@
 | `singleLine` | `base/format.ts` | Runs of white space are one space. |
 | `ago` | `base/format.ts` |  |
 | `tookText` | `base/format.ts` |  |
+| `durationText` | `base/format.ts` | Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). |
 | `wallClockText` | `base/format.ts` |  |
 | `numberText` | `base/format.ts` | A whole number without its .0, as the server writes ids and counts. |
 | `momentText` | `base/format.ts` | A moment as a date and a time of day. |
@@ -266,6 +267,7 @@
 | `subscribeSlice` | `state/atom.ts` | Re-subscribes when a test swaps the registry's source, emitting its current value at once. |
 | `subscribeLink` | `state/atom.ts` | Re-subscribes when a test swaps the registry's source, emitting the current link at once. |
 | `useLatest` | `state/atom.ts` | The answer to the newest `key()` while the component lives; undefined while there is nothing to ask. |
+| `noteTypeLabel` | `state/contentNav.ts` |  |
 | `contentSidebarOpen` | `state/contentNav.ts` |  |
 | `contentBrowseBucket` | `state/contentNav.ts` |  |
 | `activeNoteType` | `state/contentNav.ts` |  |
