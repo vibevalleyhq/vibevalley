@@ -797,8 +797,8 @@ export function BlockItem(props: BlockItemProps) {
     props.onUpdateBlock(props.block.id, collapsed ? { ...rest, collapsed: true } : rest);
   };
   const blockPresences = () => filterRemotePresences(props.presences ?? []).filter((p) => p.nodeId === props.block.id || p.selector === props.block.id);
-  const isSelectedSubtle = () =>
-    !isCardLikeBlock(props.block.type) && (props.focusedBlockId === props.block.id || props.highlighted === true || blockPresences().length > 0);
+  const isFocusedBlock = () => props.focusedBlockId === props.block.id;
+  const isSelectedSubtle = () => !isCardLikeBlock(props.block.type) && (props.highlighted === true || blockPresences().length > 0);
   const stripLeadingPlus = (label: string): string => label.replace(/^\+\s*/u, "");
 
   const dropBefore = () => props.dropTarget?.kind === "before" && props.dropTarget.targetBlockId === props.block.id;
@@ -1039,7 +1039,7 @@ export function BlockItem(props: BlockItemProps) {
       </If>
 
       <View
-        class={`absolute flex-row items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 ${gutterTopClass(
+        class={`absolute flex-row items-center justify-end gap-0.5 ${isFocusedBlock() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"} ${gutterTopClass(
           props.block,
           compact(),
         )} ${rootEmbedded() ? "-left-10 w-9 pr-0.5" : nested() ? "-left-7 w-7 pr-0.5" : compact() ? "left-0 w-7 pr-0.5" : "left-0.5 w-10"}`}
