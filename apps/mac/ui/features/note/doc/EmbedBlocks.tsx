@@ -1059,8 +1059,8 @@ export function BaseEmbedBlockView(props: {
                 </View>
               </View>
               <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
-                <Scroll horizontal scrollbar={false} class="w-full" contentClass="flex-row">
-                  <View class="min-w-full">
+                <Scroll horizontal scrollbar={false} class="w-full" contentClass="min-w-full flex-row">
+                  <View class="min-w-full flex-1">
                     <View class="flex-row items-center gap-2 border-b border-line bg-side px-2.5 py-1.5">
                       <If when={hasAnyLinkedPin()}>
                         <View class="w-16 shrink-0">
