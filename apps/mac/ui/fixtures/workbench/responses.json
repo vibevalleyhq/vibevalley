@@ -3363,7 +3363,10 @@
       "model": "moss-live"
     },
     "vision": null,
-    "scenePolicies": []
+    "scenePolicies": [],
+    "chat": {
+      "ready": true
+    }
   },
   "provider.update": {
     "revision": 3,
@@ -3479,7 +3482,10 @@
       "model": "moss-live"
     },
     "vision": null,
-    "scenePolicies": []
+    "scenePolicies": [],
+    "chat": {
+      "ready": true
+    }
   },
   "provider.verify": {
     "revision": 3,
@@ -3595,7 +3601,10 @@
       "model": "moss-live"
     },
     "vision": null,
-    "scenePolicies": []
+    "scenePolicies": [],
+    "chat": {
+      "ready": true
+    }
   },
   "voice.moss.verify": {
     "problem": ""
