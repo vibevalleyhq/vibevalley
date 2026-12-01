@@ -286,6 +286,8 @@ fn run_shell_command(shell: &mut Shell, cmd: &str, window: &mut Window, cx: &mut
         "close_palette" => shell.close_palette(window, cx),
         "query" => shell.on_action(Action::PaletteQuery { query: arg.into() }, window, cx),
         "toggle_theme" => shell.toggle_theme(cx),
+        "toggle_sidebar" => shell.toggle_sidebar(cx),
+        "toggle_inspector" => shell.toggle_inspector(cx),
         "save" => shell.save_now(cx),
         "send" => {
             let _ = exec_send_terminal_input(

@@ -492,7 +492,7 @@ impl Shell {
             if self.chrome.sidebar_visible {
                 views.push(("sidebar".to_string(), self.chrome.global_rail_width, 0.0, self.chrome.sidebar.clone()));
             }
-            if let Some(inspector) = &self.chrome.inspector {
+            if let Some(inspector) = self.shown_inspector() {
                 views.push((
                     "inspector".to_string(),
                     (vp_w - self.chrome.inspector_width).max(0.0),
@@ -577,7 +577,7 @@ impl Shell {
                     }),
                 });
             }
-            if self.chrome.inspector.is_some() {
+            if self.shown_inspector().is_some() {
                 let div_x = (vp_w - self.chrome.inspector_width).max(0.0);
                 candidates.push(VdpUiInspectAtResult {
                     hit: true,
@@ -598,7 +598,7 @@ impl Shell {
 
             let main_left = rail_w + if self.chrome.sidebar_visible { self.chrome.sidebar_width + 1.0 } else { 0.0 };
             let main_right = vp_w
-                - if self.chrome.inspector.is_some() {
+                - if self.shown_inspector().is_some() {
                     self.chrome.inspector_width + 1.0
                 } else {
                     0.0

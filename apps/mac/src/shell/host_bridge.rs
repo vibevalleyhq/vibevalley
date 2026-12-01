@@ -9,6 +9,7 @@ use crate::host::percent_decode;
 use crate::hosted::{Action, HostedEvent, HostedView};
 use crate::theme::Ui;
 
+use super::inspector::{INSPECTOR_KEEP_ALIVE, INSPECTOR_REVEAL_TIMEOUT};
 use super::{InspectorSlot, Shell, should_mount_inspector, should_start_sidebar, update_menus};
 
 impl Shell {
@@ -789,13 +790,26 @@ impl Shell {
         self.chrome.sidebar.update(cx, |view, cx| view.start(cx));
     }
 
-    /// Lazily spawns the inspector QuickJS view only when the workspace inspector is visible
-    /// at a wide enough viewport, and drops it immediately when closed.
+    /// Makes the inspector QuickJS view the first time the workspace inspector is visible at a wide enough viewport.
+    /// A closed inspector keeps its view, hidden, and drops it once it has stayed closed for [`INSPECTOR_KEEP_ALIVE`].
     pub(super) fn sync_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.chrome.inspector_open {
-            self.chrome.inspector = None;
+            if self.chrome.inspector.is_some()
+                && let Some(ticket) = self.chrome.inspector_retention.closed()
+            {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(INSPECTOR_KEEP_ALIVE).await;
+                    let _ = this.update(cx, |s, _| {
+                        if s.chrome.inspector_retention.expire(ticket) {
+                            s.chrome.inspector = None;
+                        }
+                    });
+                })
+                .detach();
+            }
             return;
         }
+        self.chrome.inspector_retention.opened();
         if !should_mount_inspector(
             self.chrome.native_workspace,
             self.chrome.inspector_open,
@@ -813,7 +827,25 @@ impl Shell {
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => this.push_sidebar(cx),
         });
-        self.chrome.inspector = Some(InspectorSlot { view, _sub: sub });
+        // The view notifies once it has drawn pushed content; the panel then swaps its placeholder for it.
+        let observe = cx.observe(&view, |_, _, cx| cx.notify());
+        let id = view.entity_id();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(INSPECTOR_REVEAL_TIMEOUT).await;
+            let _ = this.update(cx, |s, cx| {
+                if let Some(slot) = s.chrome.inspector.as_mut().filter(|slot| slot.view.entity_id() == id && !slot.reveal_anyway) {
+                    slot.reveal_anyway = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        self.chrome.inspector = Some(InspectorSlot {
+            view,
+            reveal_anyway: false,
+            _sub: sub,
+            _observe: observe,
+        });
     }
 }
 
