@@ -23,6 +23,12 @@ pub trait CronHost: Send + Sync + 'static {
     fn issue_of_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Option<String>>;
     fn cron_of_issue_async<'a>(&'a self, issue_id: &'a str) -> CronBoxFuture<'a, Option<String>>;
     fn upsert_cron_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>>;
+    /// Atomically persists the advanced cron `last_run` and enqueues its durable
+    /// dispatch event in a single transaction.
+    fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
+        let _ = due;
+        self.upsert_cron_async(cron, issue_id)
+    }
     fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>>;
     fn remove_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<(), ApiError>>;
 }
@@ -104,6 +110,18 @@ impl Scheduler {
     async fn put_async(&self, cron: Cron) -> Result<(), ApiError> {
         let issue_id = self.issue_of_async(&cron.id).await;
         self.host.upsert_cron_async(&cron, issue_id.as_deref()).await?;
+        self.apply_local_cron(cron);
+        Ok(())
+    }
+
+    async fn advance_due_async(&self, due: &DueCron) -> Result<(), ApiError> {
+        let issue_id = self.issue_of_async(&due.cron.id).await;
+        self.host.advance_and_enqueue_due_async(&due.cron, issue_id.as_deref(), due).await?;
+        self.apply_local_cron(due.cron.clone());
+        Ok(())
+    }
+
+    fn apply_local_cron(&self, cron: Cron) {
         let (changed, was_pending, is_pending) = {
             let mut list = self.crons.lock();
             let pending_after = cron.pending;
@@ -127,7 +145,6 @@ impl Scheduler {
             }
             self.host.mark_dirty(dirty);
         }
-        Ok(())
     }
 
     /// Links (or unlinks) `cron_id` with `issue_id` and marks issue slices dirty.
@@ -254,18 +271,19 @@ impl Scheduler {
             .collect();
         let mut claimed = Vec::with_capacity(due_runs.len());
         for (after, words, prev_last_run) in due_runs {
-            if let Err(e) = self.put_async(after.clone()).await {
-                // Not kept: due again at the next tick.
-                self.host
-                    .publish_notice(self.host.now(), NoticeLevel::Warn, format!("cron {}: {}", after.id, e.message));
-                continue;
-            }
-            claimed.push(DueCron {
+            let due = DueCron {
                 cron: after,
                 words,
                 prev_last_run,
                 at,
-            });
+            };
+            if let Err(e) = self.advance_due_async(&due).await {
+                // Not kept: due again at the next tick.
+                self.host
+                    .publish_notice(self.host.now(), NoticeLevel::Warn, format!("cron {}: {}", due.cron.id, e.message));
+                continue;
+            }
+            claimed.push(due);
         }
         claimed
     }

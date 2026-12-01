@@ -578,6 +578,19 @@ async fn delete_events_impl<C: ConnectionTrait>(db: &C, session_id: &str) -> DbR
     Ok(())
 }
 
+/// Default crash-recovery lease duration for claimed `session_mailbox` rows (5 minutes).
+pub const DEFAULT_MAILBOX_LEASE_MS: i64 = 5 * 60 * 1000;
+
+fn mailbox_claimable_condition(at: i64) -> Condition {
+    Condition::any().add(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending)).add(
+        Condition::all().add(session_mailbox::Column::Status.eq(DbMailboxStatus::Claimed)).add(
+            Condition::any()
+                .add(session_mailbox::Column::LockedUntil.is_null())
+                .add(session_mailbox::Column::LockedUntil.lte(at)),
+        ),
+    )
+}
+
 async fn enqueue_mailbox_impl<C: ConnectionTrait>(
     db: &C,
     session_id: &str,
@@ -597,6 +610,7 @@ async fn enqueue_mailbox_impl<C: ConnectionTrait>(
         created_at: Set(at),
         updated_at: Set(at),
         result: Set(None),
+        locked_until: Set(None),
         ..Default::default()
     };
     session_mailbox::Entity::insert(model)
@@ -615,8 +629,22 @@ async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_
     let res = Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(to_status))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+        .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
         .filter(session_mailbox::Column::IdempotencyKey.eq(idempotency_key))
         .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
+        .exec(db)
+        .await?;
+    Ok(res.rows_affected > 0)
+}
+
+async fn claim_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_key: &str, at: i64, lease_ms: i64) -> DbResult<bool> {
+    let locked_until = at.saturating_add(Ord::max(lease_ms, 0));
+    let res = Update::many(session_mailbox::Entity)
+        .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Claimed))
+        .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+        .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Some(locked_until)))
+        .filter(session_mailbox::Column::IdempotencyKey.eq(idempotency_key))
+        .filter(mailbox_claimable_condition(at))
         .exec(db)
         .await?;
     Ok(res.rows_affected > 0)
@@ -626,6 +654,7 @@ async fn withdraw_mailbox_by_message_impl<C: ConnectionTrait>(db: &C, message_id
     let res = Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Withdrawn))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+        .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
         .filter(session_mailbox::Column::SourceMessageId.eq(message_id))
         .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
         .exec(db)
@@ -633,20 +662,22 @@ async fn withdraw_mailbox_by_message_impl<C: ConnectionTrait>(db: &C, message_id
     Ok(res.rows_affected)
 }
 
-async fn claim_next_mailbox_impl<C: ConnectionTrait>(db: &C, session_id: &str, at: i64) -> DbResult<Option<MailboxEntry>> {
+async fn claim_next_mailbox_impl<C: ConnectionTrait>(db: &C, session_id: &str, at: i64, lease_ms: i64) -> DbResult<Option<MailboxEntry>> {
+    let locked_until = at.saturating_add(Ord::max(lease_ms, 0));
     let next_id_subquery = Query::select()
         .column(session_mailbox::Column::Id)
         .from(session_mailbox::Entity)
         .and_where(session_mailbox::Column::SessionId.eq(session_id))
-        .and_where(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
+        .cond_where(mailbox_claimable_condition(at))
         .order_by(session_mailbox::Column::Id, Order::Asc)
         .limit(1)
         .to_owned();
     let rows = Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Claimed))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+        .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Some(locked_until)))
         .filter(session_mailbox::Column::Id.in_subquery(next_id_subquery))
-        .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
+        .filter(mailbox_claimable_condition(at))
         .exec_with_returning(db)
         .await?;
     Ok(rows.into_iter().next().map(read_mailbox_row))
@@ -658,6 +689,7 @@ async fn settle_mailbox_impl<C: ConnectionTrait>(db: &C, id: i64, ok: bool, resu
         .col_expr(session_mailbox::Column::Status, Expr::value(status))
         .col_expr(session_mailbox::Column::Result, Expr::value(result.map(str::to_owned)))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+        .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
         .filter(session_mailbox::Column::Id.eq(id))
         .exec(db)
         .await?;
@@ -1056,11 +1088,11 @@ impl SessionService {
     }
 
     pub async fn claim_next_mailbox(&self, session_id: &str, at: i64) -> DbResult<Option<MailboxEntry>> {
-        claim_next_mailbox_impl(self.db.write_conn(), session_id, at).await
+        claim_next_mailbox_impl(self.db.write_conn(), session_id, at, DEFAULT_MAILBOX_LEASE_MS).await
     }
 
     pub async fn claim_mailbox_by_key(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
-        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, DbMailboxStatus::Claimed, at).await
+        claim_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, at, DEFAULT_MAILBOX_LEASE_MS).await
     }
 
     pub async fn settle_mailbox(&self, id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> {
@@ -1086,12 +1118,14 @@ impl SessionService {
     }
 
     pub async fn claim_pending_issue_comments(&self, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
+        let locked_until = at.saturating_add(DEFAULT_MAILBOX_LEASE_MS);
         let rows = Update::many(session_mailbox::Entity)
             .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Claimed))
             .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+            .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Some(locked_until)))
             .filter(session_mailbox::Column::SessionId.eq(session_id))
             .filter(session_mailbox::Column::Source.eq(DbMailboxSource::IssueComment))
-            .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
+            .filter(mailbox_claimable_condition(at))
             .exec_with_returning(self.db.write_conn())
             .await?;
         let mut entries: Vec<MailboxEntry> = rows.into_iter().map(read_mailbox_row).collect();
@@ -1107,12 +1141,42 @@ impl SessionService {
             Update::many(session_mailbox::Entity)
                 .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Pending))
                 .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+                .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
                 .filter(session_mailbox::Column::Id.is_in(chunk.iter().copied()))
                 .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Claimed))
                 .exec(self.db.write_conn())
                 .await?;
         }
         Ok(())
+    }
+
+    /// Requeues every `claimed` mailbox row left over from an unclean shutdown back to `pending`.
+    pub async fn recover_claimed_mailboxes(&self, at: i64) -> DbResult<u64> {
+        let res = Update::many(session_mailbox::Entity)
+            .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Pending))
+            .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+            .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
+            .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Claimed))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected)
+    }
+
+    /// Requeues `claimed` mailbox rows whose `locked_until` lease has expired (`<= at`) back to `pending`.
+    pub async fn reclaim_expired_mailboxes(&self, at: i64) -> DbResult<u64> {
+        let res = Update::many(session_mailbox::Entity)
+            .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Pending))
+            .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
+            .col_expr(session_mailbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
+            .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Claimed))
+            .filter(
+                Condition::any()
+                    .add(session_mailbox::Column::LockedUntil.is_null())
+                    .add(session_mailbox::Column::LockedUntil.lte(at)),
+            )
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected)
     }
 
     /// Deletes up to `limit` settled mailbox rows (`status NOT IN ('pending', 'claimed')` and `updated_at < before_ms`).

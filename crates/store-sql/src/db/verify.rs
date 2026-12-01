@@ -74,7 +74,17 @@ fn expected_kit_schema() -> Vec<ExpectedTable> {
     vec![
         ExpectedTable::new(
             "outbox_item",
-            ["id", "topic", "payload_json", "status", "attempts", "available_at", "created_at", "last_error"],
+            [
+                "id",
+                "topic",
+                "payload_json",
+                "status",
+                "attempts",
+                "available_at",
+                "created_at",
+                "last_error",
+                "locked_until",
+            ],
         ),
         ExpectedTable::new("seq_counter", ["name", "last_number"]),
     ]

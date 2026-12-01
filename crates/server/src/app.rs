@@ -150,6 +150,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     apply_env_overrides(&mut config);
     let home_lock = crate::home::acquire_lock(&config.home).map_err(StartError::from_home_lock)?;
     let ctx = open_context(&config).await?;
+    crate::reconcile::run_startup_reconciliation_async(&ctx).await?;
     let active_subscriptions = Arc::new(AtomicUsize::new(0));
 
     let setting = Setting::open_async(SettingConfig {

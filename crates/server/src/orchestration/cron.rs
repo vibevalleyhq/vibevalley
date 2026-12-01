@@ -15,7 +15,7 @@ use super::connector::ConnectorWorkflow;
 use super::cron_digest::{DigestSpec, DigestTargets, format_digest_directive, format_progress_digest, parse_digest_directive, progress_digest_from_morning};
 use crate::agent::{Orchestrator, Profile};
 use crate::channel::{Chat, Noticing};
-use crate::context::{Context, Ticker};
+use crate::context::{Context, OUTBOX_CRON_DUE, OutboxCronDue, Ticker};
 use crate::cron::{DueCron, Scheduler as CronScheduler};
 use crate::issue::{Board, NewIssue};
 
@@ -74,7 +74,7 @@ impl CronWorkflow {
             let connector = connector.clone();
             Box::pin(async move { connector.deliver_digest_async(&cron_id, at, targets, &text).await })
         });
-        Arc::new(Self {
+        let wf = Arc::new(Self {
             ctx,
             scheduler,
             board,
@@ -83,7 +83,37 @@ impl CronWorkflow {
             orchestrator_trigger,
             digest_sender: Some(digest_sender),
             ticker: Mutex::new(None),
-        })
+        });
+        wf.register_outbox();
+        wf
+    }
+
+    /// Registers the durable [`OUTBOX_CRON_DUE`] handler so every cron firing persisted
+    /// atomically with `last_run` is dispatched through [`crate::context::Outbox`].
+    pub(crate) fn register_outbox(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        self.ctx.outbox.register(OUTBOX_CRON_DUE, move |delivery| {
+            let weak = weak.clone();
+            async move {
+                let Some(wf) = weak.upgrade() else {
+                    return Ok(());
+                };
+                let payload: OutboxCronDue = delivery.decode().map_err(|e| format!("decode cron.due payload: {e}"))?;
+                let due = DueCron {
+                    cron: payload.cron,
+                    words: payload.words,
+                    prev_last_run: payload.prev_last_run,
+                    at: payload.at,
+                };
+                if let Err(err) = wf.dispatch_due_async(&due).await {
+                    wf.ctx
+                        .live
+                        .publish_notice(wf.ctx.now(), NoticeLevel::Warn, format!("{}: {}", due.cron.name, err.message));
+                    return Err(err.message);
+                }
+                Ok(())
+            }
+        });
     }
 
     pub fn scheduler(&self) -> &Arc<CronScheduler> {
@@ -178,12 +208,8 @@ impl CronWorkflow {
 
     pub async fn tick_async(&self) {
         let due_list = self.scheduler.take_due_async().await;
-        for due in due_list {
-            if let Err(err) = self.dispatch_due_async(&due).await {
-                self.ctx
-                    .live
-                    .publish_notice(self.ctx.now(), NoticeLevel::Warn, format!("{}: {}", due.cron.name, err.message));
-            }
+        if !due_list.is_empty() {
+            let _ = self.ctx.outbox.drain_once_now().await;
         }
     }
 
@@ -313,7 +339,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).await.unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-        let outbox = Arc::new(Outbox::new(service.clone()));
+        let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
         let ctx = Arc::new(Context::new(
             service.clone(),
             TaskGroup::new(),
@@ -350,6 +376,7 @@ mod tests {
             digest_sender: None,
             ticker: Mutex::new(None),
         });
+        crons.register_outbox();
 
         let past = crons
             .add_async(
@@ -449,6 +476,7 @@ mod tests {
             })),
             ticker: Mutex::new(None),
         });
+        crons.register_outbox();
 
         let skip_empty = crons
             .add_digest_async(

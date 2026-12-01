@@ -24,6 +24,7 @@ pub mod m20261129_100003_batch4_entity_link_and_drop_issue_relations;
 pub mod m20261201_100001_add_session_run_fix;
 pub mod m20261202_100001_issue_acceptance_table;
 pub mod m20261202_100002_add_session_run_pgid;
+pub mod m20261202_100003_queue_leases;
 
 use sea_orm_migration::prelude::*;
 
@@ -57,6 +58,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_100001_add_session_run_fix::Migration),
             Box::new(m20261202_100001_issue_acceptance_table::Migration),
             Box::new(m20261202_100002_add_session_run_pgid::Migration),
+            Box::new(m20261202_100003_queue_leases::Migration),
         ]
     }
 }

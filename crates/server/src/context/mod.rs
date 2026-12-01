@@ -33,7 +33,8 @@ pub use http::{
 };
 pub use live::{FarmEffect, LiveSessionSnapshot, LiveState, Sink, bridge_live_receiver};
 pub use outbox::{
-    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_SESSION_REPORTED, Outbox, OutboxConnectorNotify, OutboxDeadLetter, OutboxDelivery, OutboxEvent, OutboxSessionReported,
+    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_SESSION_REPORTED, Outbox, OutboxConnectorNotify, OutboxCronDue, OutboxDeadLetter, OutboxDelivery,
+    OutboxEvent, OutboxSessionReported,
 };
 pub use task::{TaskGroup, Ticker};
 

@@ -7,7 +7,7 @@ use vibevalley_core::SliceMask;
 use vibevalley_protocol::{ApiError, Cron, Millis, NoticeLevel};
 pub use vibevalley_work::cron::*;
 
-use crate::context::Context;
+use crate::context::{Context, OutboxCronDue, OutboxEvent};
 use crate::service::internal_db;
 
 struct ServerCronHost {
@@ -41,6 +41,39 @@ impl CronHost for ServerCronHost {
 
     fn upsert_cron_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move { self.ctx.service.cron.upsert(cron, issue_id).await.map_err(internal_db) })
+    }
+
+    fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let ctx = self.ctx.clone();
+            let cron_owned = cron.clone();
+            let issue_owned = issue_id.map(str::to_owned);
+            let event = OutboxEvent::CronDue(OutboxCronDue {
+                cron: due.cron.clone(),
+                words: due.words.clone(),
+                prev_last_run: due.prev_last_run,
+                at: due.at,
+            });
+            self.ctx
+                .service
+                .write_with_hooks(move |tx, hooks| {
+                    let ctx = ctx.clone();
+                    let cron_owned = cron_owned.clone();
+                    let issue_owned = issue_owned.clone();
+                    let event = event.clone();
+                    Box::pin(async move {
+                        ctx.service
+                            .cron
+                            .upsert_in_tx(tx, &cron_owned, issue_owned.as_deref())
+                            .await
+                            .map_err(internal_db)?;
+                        ctx.outbox.enqueue_event_in_tx_with_hooks(tx, hooks, &event).await?;
+                        Ok(((), SliceMask::OPS))
+                    })
+                })
+                .await
+                .map(|_| ())
+        })
     }
 
     fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>> {

@@ -1,7 +1,7 @@
 //! Shared cross-domain live telemetry snapshots and durable outbox event envelopes.
 
 use serde::{Deserialize, Serialize};
-use vibevalley_protocol::{ApiError, ConnectorID, Millis, Outcome, Phase, SessionSubagents, SessionTelemetry, Spent, ToolConnection};
+use vibevalley_protocol::{ApiError, ConnectorID, Cron, Millis, Outcome, Phase, SessionSubagents, SessionTelemetry, Spent, ToolConnection};
 
 use crate::error::ApiResultExt as _;
 
@@ -9,6 +9,7 @@ pub const OUTBOX_SESSION_REPORTED: &str = "work.session.reported";
 pub const OUTBOX_SESSION_REMEMBER: &str = "memory.session_remember";
 pub const OUTBOX_ISSUE_EPISODE: &str = "memory.issue_episode";
 pub const OUTBOX_CONNECTOR_NOTIFY: &str = "connector.notify";
+pub const OUTBOX_CRON_DUE: &str = "cron.due";
 
 /// Ephemeral telemetry snapshot for an active session while it is running in memory.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -48,6 +49,15 @@ pub struct OutboxConnectorNotify {
     pub urgent: bool,
 }
 
+/// Durable due-cron trigger persisted atomically with `cron.last_run` via `Outbox`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutboxCronDue {
+    pub cron: Cron,
+    pub words: String,
+    pub prev_last_run: Option<Millis>,
+    pub at: Millis,
+}
+
 /// Closed typed event catalog carried by the durable outbox.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "topic", content = "payload")]
@@ -66,6 +76,8 @@ pub enum OutboxEvent {
     },
     #[serde(rename = "connector.notify")]
     ConnectorNotify(OutboxConnectorNotify),
+    #[serde(rename = "cron.due")]
+    CronDue(OutboxCronDue),
 }
 
 #[derive(Serialize)]
@@ -91,6 +103,7 @@ impl OutboxEvent {
             Self::SessionRemember { .. } => OUTBOX_SESSION_REMEMBER,
             Self::IssueEpisode { .. } => OUTBOX_ISSUE_EPISODE,
             Self::ConnectorNotify(_) => OUTBOX_CONNECTOR_NOTIFY,
+            Self::CronDue(_) => OUTBOX_CRON_DUE,
         }
     }
 
@@ -112,6 +125,7 @@ impl OutboxEvent {
                 session,
             }),
             Self::ConnectorNotify(notify) => serde_json::to_string(notify),
+            Self::CronDue(due) => serde_json::to_string(due),
         };
         res.internal_ctx("outbox payload serialize failed")
     }

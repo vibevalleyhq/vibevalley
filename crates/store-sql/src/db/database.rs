@@ -155,7 +155,7 @@ impl Database {
         };
 
         let seq = SeqAllocator::new(write_sql_pool.clone());
-        let sql_outbox = SqlOutbox::with_options(write_sql_pool, read_sql_pool, DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::AvailableAtColumn)?;
+        let sql_outbox = SqlOutbox::with_options(write_sql_pool, read_sql_pool, DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::LockedUntilColumn)?;
 
         let optimize_cancel = CancellationToken::new();
         let optimize_task = if matches!(backend_state, DbBackendState::Sqlite { .. }) {

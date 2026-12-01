@@ -82,6 +82,8 @@ pub trait ConnectorStore: Send + Sync + 'static {
     fn add_outgoing_once_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], at: i64) -> BoxFuture<'a, Result<bool, ApiError>>;
     fn pending_outgoing_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<Vec<ConnectorOutgoingRow>, ApiError>>;
     fn count_pending_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<i64, ApiError>>;
+    fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], at: i64, lease_ms: i64) -> BoxFuture<'a, Result<bool, ApiError>>;
+    fn reclaim_expired_outbox_async(&self, at: i64) -> BoxFuture<'_, Result<u64, ApiError>>;
     fn withdraw_async<'a>(&'a self, message: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
     fn sent_async<'a>(&'a self, rows: &'a [i64], at: i64, ext: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
     fn not_sent_async<'a>(&'a self, rows: &'a [i64], error: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;

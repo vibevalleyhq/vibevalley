@@ -438,6 +438,9 @@ impl Bridge {
         };
         let id = self.id();
         let store = &self.env.store;
+        if let Err(e) = store.reclaim_expired_outbox_async(store.now()).await {
+            eprintln!("vibevalley-server: connector: {}: outbox lease reclaim failed: {}", id.as_str(), e.message);
+        }
         let listed = match store.pending_outgoing_async(id).await {
             Ok(l) => l,
             Err(e) => {
@@ -510,12 +513,22 @@ impl Bridge {
             Ok(None) => return true,
             Err(()) => return false,
         };
+        const OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
         let id = self.id();
         let store = &self.env.store;
         for batch in batches {
+            match store.claim_outgoing_async(&batch.seqs, store.now(), OUTBOX_LEASE_MS).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    self.set_err_async(e.message).await;
+                    return false;
+                }
+            }
             let mut last_ext = String::new();
             for piece in batch.pieces {
                 if cancel.is_cancelled() {
+                    let _ = store.not_sent_async(&batch.seqs, "").await;
                     return false;
                 }
                 match self.app.send(&a.keys, &a.user, &piece, &a.reply_context).await {
@@ -1281,6 +1294,15 @@ mod tests {
         fn count_pending_async(&self, id: ConnectorID) -> BoxFuture<'_, Result<i64, ApiError>> {
             let n = self.state.lock().outbox.iter().filter(|(cid, _, pending)| *cid == id && *pending).count() as i64;
             Box::pin(async move { Ok(n) })
+        }
+
+        fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], _at: i64, _lease_ms: i64) -> BoxFuture<'a, Result<bool, ApiError>> {
+            let claimed = self.state.lock().outbox.iter().any(|(_, r, pending)| *pending && rows.contains(&r.seq));
+            Box::pin(async move { Ok(claimed) })
+        }
+
+        fn reclaim_expired_outbox_async(&self, _at: i64) -> BoxFuture<'_, Result<u64, ApiError>> {
+            Box::pin(async { Ok(0) })
         }
 
         fn withdraw_async<'a>(&'a self, message: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {

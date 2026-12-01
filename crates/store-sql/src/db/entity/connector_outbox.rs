@@ -17,6 +17,7 @@ pub struct Model {
     pub error: Option<String>,
     pub created_at: i64,
     pub sent_at: Option<i64>,
+    pub locked_until: Option<i64>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
